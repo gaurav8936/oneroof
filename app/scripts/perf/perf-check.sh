@@ -28,7 +28,8 @@ MAIN="$(cd "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/
 PROFILE="${ONEROOF_PERF_PROFILE:-$MAIN/../labs-data/oneroof/perf-profile}"
 [ -f "$PROFILE/sessions.sqlite" ] || { echo "perf-check: no profile at $PROFILE (set ONEROOF_PERF_PROFILE)" >&2; exit 2; }
 pgrep -f oneroof-install >/dev/null && { echo "perf-check: an install is running (it quits test builds); try later" >&2; exit 2; }
-mkdir -p "$OUT"; LOG="$OUT/perf-check.log"; say() { echo "$*" | tee -a "$LOG"; }
+mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"; LOG="$OUT/perf-check.log"; say() { echo "$*" | tee -a "$LOG"; }
+FAILED=""
 
 # ── the test copy ──
 BUILD="$OUT/build"; APP="$BUILD/One Roof.app"; mkdir -p "$BUILD"
@@ -38,6 +39,7 @@ if [ -z "$SRC" ]; then
 else
   ditto "$SRC" "$APP"
 fi
+[ -x "$APP/Contents/MacOS/OneRoof" ] || { say "perf-check: no app at $APP"; exit 2; }
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier io.github.gaurav8936.oneroof.perf" "$APP/Contents/Info.plist"
 codesign --force --deep -s - "$APP" >> "$LOG" 2>&1
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")
@@ -75,7 +77,7 @@ run_window() {   # run_window <name> <warm s> [VAR=value …]  — the standard 
   local f="$HERE/scenarios/$name.txt"; [ "$name" = learn ] && f="$HERE/scenarios/idle.txt"
   say "· $name: launch, warm ${warm}s, measure ${SECS}s, profile ${TP}s (load $(sysctl -n vm.loadavg))"
   local pid; pid=$(launch "$d" "$f" "$@"); sleep "$warm"
-  kill -0 "$pid" 2>/dev/null || { say "  $name: the app exited during warm-up"; return 1; }
+  kill -0 "$pid" 2>/dev/null || { say "  $name: the app exited during warm-up"; FAILED="$FAILED $name"; cleanup; return 1; }
   python3 "$HERE/measure.py" "$d" "$SECS" "$pid" "$d/st-log.txt" > /dev/null
   xcrun xctrace record --template 'Time Profiler' --attach "$pid" --time-limit "${TP}s" --output "$d/tp.trace" > "$d/tp.log" 2>&1 &&
     python3 "$HERE/parse_tp.py" "$d/tp.trace" "$d/tp.json" > /dev/null
@@ -103,4 +105,6 @@ for s in "${LIST[@]}"; do case "$s" in
 AFTER=$(installed)
 [ "$BEFORE" = "$AFTER" ] || say "⚠ INSTALLED ROOFD CHANGED during the check: $BEFORE → $AFTER"
 python3 "$HERE/report.py" "$OUT" "$VERSION" "$BASE" "$HERE/gates.json" "$GATE" | tee -a "$LOG"
-exit "${PIPESTATUS[0]}"
+rc=${PIPESTATUS[0]}
+[ -n "$FAILED" ] && { say "**FAIL**: no measurement for:$FAILED"; rc=1; }
+exit "$rc"

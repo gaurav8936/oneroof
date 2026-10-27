@@ -44,6 +44,7 @@ for d in sorted(p for p in out.iterdir() if p.is_dir() and p.name not in ('build
 
 fails, rows = [], []
 gate = gates.get(phase, {}) if phase else {}
+if not res: fails.append('no scenario produced a measurement')
 if phase and phase not in gates: fails.append(f'no gate named {phase} in gates.json')
 for s, r in res.items():
     b = base.get(s, {})
