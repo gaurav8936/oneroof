@@ -13,7 +13,7 @@
 #
 # The test copy gets its own bundle id (io.github.gaurav8936.oneroof.perf), its own roofd (ROOFD_DIR under /tmp), a
 # scratch home (CFFIXED_USER_HOME) and a copy of the profile in $ONEROOF_PERF_PROFILE (sessions.sqlite +
-# defaults.plist; default: the labs-data folder beside this repo, never committed). The installed app and its roofd
+# defaults.plist; default: scratchpad/perf-profile in the main checkout, git-ignored, never committed). The installed app and its roofd
 # are never touched: the check verifies the installed roofd's pid and build before and after.
 # Exit: 0 pass · 1 regression or gate miss · 2 usage / environment.
 set -uo pipefail
@@ -25,7 +25,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --out) OUT=$2; shift 2 ;; --secs) SECS=$2; shift 2 ;; --tp) TP=$2; shift 2 ;;
   -h|--help) sed -n 2,20p "$0"; exit 0 ;; *) echo "perf-check: unknown option $1" >&2; exit 2 ;; esac; done
 MAIN="$(cd "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)"   # the main checkout, also from a worktree
-PROFILE="${ONEROOF_PERF_PROFILE:-$MAIN/../labs-data/oneroof/perf-profile}"
+PROFILE="${ONEROOF_PERF_PROFILE:-$MAIN/scratchpad/perf-profile}"
 [ -f "$PROFILE/sessions.sqlite" ] || { echo "perf-check: no profile at $PROFILE (set ONEROOF_PERF_PROFILE)" >&2; exit 2; }
 pgrep -f oneroof-install >/dev/null && { echo "perf-check: an install is running (it quits test builds); try later" >&2; exit 2; }
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"; LOG="$OUT/perf-check.log"; say() { echo "$*" | tee -a "$LOG"; }
