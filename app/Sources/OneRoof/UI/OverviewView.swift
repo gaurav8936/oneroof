@@ -5,6 +5,8 @@ import OneRoofCore
 /// Overview (⇧⌘L / ⌃↑, replaces Launchpad): every workspace window as a card with its sessions, and a rail with
 /// the FYI feed, objectives, workstreams in play and the foundations. Covers all windows (one store, one roofd).
 struct OverviewView: View {
+    /// LAB-1338: captions, feed, chapters and subagents redraw this view (they left AppModel).
+    @ObservedObject var engineState = EngineState.shared
     @ObservedObject var model: AppModel
     @ObservedObject var win: WindowState
     @Environment(\.theme) private var t
