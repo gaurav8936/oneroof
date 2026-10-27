@@ -56,6 +56,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
     @Published var v2Bar = V2Layout.toolbarFit(room: 1400)
     /// The last Plan-fits answer at Full, so a window resize re-lays the columns out only when it crosses it (LAB-831).
     var v2PlanFitsLast: Bool?
+    /// LAB-1337: the layout v2ApplyLayout last put in place (target + the split's state after it).
+    var v2LastLayout: String?
     var splitView: NSSplitView { split.splitView }
     var splitController: NSSplitViewController { split }
     var centreItemRef: NSSplitViewItem { centreItem }

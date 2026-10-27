@@ -165,6 +165,13 @@ extension MainWindowController {
         let planMode: (collapsed: Bool, edge: Bool) = !sessions || step == .focus ? (true, false) : (step == .full && fits ? (false, false) : (false, true))
         v2PlanEdge = planMode.edge
 
+        // LAB-1337: places outside Sessions share one layout (rail, no column, no Plan): moving between them changed
+        // nothing here but still forced a full layout of every panel, the largest cost of switching places.
+        let dockShownNow = v2DockOverride ?? (step == .full)
+        // The split's actual state is part of the key: a panel opened or closed by hand since is put back.
+        let key = "\(showRail)|\(sessions)|\(step)|\(planMode.collapsed)|\(planMode.edge)|\(columnWidth)|\(dockShownNow)|\(win.planWidth ?? 0)"
+            + "|\(rail.isCollapsed)|\(sideItemRef.isCollapsed)|\(planItemRef.isCollapsed)|\(filesItemRef.isCollapsed)"
+        if key == v2LastLayout, window?.inLiveResize != true { return }
         let apply = {
             rail.isCollapsed = !showRail
             side.isCollapsed = !sessions
@@ -180,6 +187,8 @@ extension MainWindowController {
             self.filesItemRef.isCollapsed = true   // LAB-1306: was a no-op (x = x); the v2 file tree is the Files tab
         }
         apply()
+        v2LastLayout = "\(showRail)|\(sessions)|\(step)|\(planMode.collapsed)|\(planMode.edge)|\(columnWidth)|\(dockShownNow)|\(win.planWidth ?? 0)"
+            + "|\(rail.isCollapsed)|\(sideItemRef.isCollapsed)|\(planItemRef.isCollapsed)|\(filesItemRef.isCollapsed)"
         splitView.layoutSubtreeIfNeeded()
         // Widths after the collapse changes have settled.
         DispatchQueue.main.async { [weak self] in
