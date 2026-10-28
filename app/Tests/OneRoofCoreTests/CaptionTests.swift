@@ -153,6 +153,20 @@ final class CaptionModelTests: XCTestCase {
         XCTAssertNotNil(CaptionEngine.validationError(CaptionEngine.ModelReply(caption: "  "), input: input))
     }
 
+    /// LAB-1385: step counts are kept only when a step list could show them (1…Caption.maxSteps).
+    func testImpossibleStepCountsAreDropped() {
+        XCTAssertNil(Caption(text: "x", step: 1, steps: 1_000_000_000_000_000).steps)
+        XCTAssertNil(Caption(text: "x", step: 1, steps: 1_000_000_000_000_000).step)
+        XCTAssertNil(Caption(text: "x", step: 2, steps: 0).steps)
+        XCTAssertNil(Caption(text: "x", step: 5, steps: 4).step)
+        let c = Caption(text: "x", step: 3, steps: Caption.maxSteps)
+        XCTAssertEqual(c.step, 3); XCTAssertEqual(c.steps, Caption.maxSteps)
+        let decoded = try? JSONDecoder().decode(Caption.self, from: Data(#"{"text":"x","step":1,"steps":1000000000000000,"updatedAt":0,"source":"model"}"#.utf8))
+        XCTAssertNotNil(decoded); XCTAssertNil(decoded?.steps)
+        let r = CaptionEngine.ModelReply(caption: "Running 63 tests", step: 1, steps: 1_000_000_000_000_000)
+        XCTAssertEqual(CaptionEngine.validationError(r, input: input), "steps above \(Caption.maxSteps)")
+    }
+
     func testRejectsInventedNumbers() {
         let r = CaptionEngine.ModelReply(caption: "Running 120 tests")
         XCTAssertEqual(CaptionEngine.validationError(r, input: input), "invented number 120")

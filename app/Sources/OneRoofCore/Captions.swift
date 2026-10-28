@@ -20,6 +20,8 @@ public enum CaptionSource: String, Codable, CaseIterable, Sendable {
 public struct Caption: Codable, Equatable, Sendable {
     public static let maxText = 72
     public static let maxNow = 90
+    /// LAB-1385 · the most steps a caption may claim; more is a bad reading (the local model once wrote 10^15).
+    public static let maxSteps = 99
 
     public var text: String
     public var step: Int?
@@ -30,7 +32,21 @@ public struct Caption: Codable, Equatable, Sendable {
     public var source: CaptionSource
 
     public init(text: String, step: Int? = nil, steps: Int? = nil, now: String? = nil, updatedAt: Date = Date(), source: CaptionSource = .heuristic) {
-        self.text = text; self.step = step; self.steps = steps; self.now = now; self.updatedAt = updatedAt; self.source = source
+        // LAB-1385: step lists are built one row per step, so an impossible count (a saved "1 of 10^15") quit the app.
+        // A step is kept only inside a sane count (or with no count at all).
+        let n = steps.flatMap { (1...Caption.maxSteps).contains($0) ? $0 : nil }
+        let bad = steps != nil && n == nil
+        self.text = text; self.step = bad ? nil : step.flatMap { (1...(n ?? Int.max)).contains($0) ? $0 : nil }; self.steps = n
+        self.now = now; self.updatedAt = updatedAt; self.source = source
+    }
+
+    private enum CodingKeys: String, CodingKey { case text, step, steps, now, updatedAt, source }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(text: try c.decode(String.self, forKey: .text), step: try c.decodeIfPresent(Int.self, forKey: .step),
+                  steps: try c.decodeIfPresent(Int.self, forKey: .steps), now: try c.decodeIfPresent(String.self, forKey: .now),
+                  updatedAt: try c.decode(Date.self, forKey: .updatedAt), source: try c.decode(CaptionSource.self, forKey: .source))
     }
 }
 
@@ -388,6 +404,7 @@ public enum CaptionEngine {
         if cap.count > Caption.maxText { return "caption longer than \(Caption.maxText)" }
         if let n = r.now, n.count > Caption.maxNow { return "now longer than \(Caption.maxNow)" }
         if let s = r.step, s < 1 { return "step below 1" }
+        if let t = r.steps, t > Caption.maxSteps { return "steps above \(Caption.maxSteps)" }
         if let s = r.step, let t = r.steps, s > t { return "step beyond steps" }
         if let plan = input.plan, let t = r.steps, t != plan.titles.count { return "steps differ from the plan" }
         var known = Set(numbers(in: input.text) + numbers(in: input.objective))

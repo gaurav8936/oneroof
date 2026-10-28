@@ -390,7 +390,7 @@ struct PlanDetail: View {
                                      state: done ? .done : (s.id == mine ? .now : .todo))
             }
         }
-        if let c = model.captions[it.id], let n = c.steps, let i = c.step, n > 0 {
+        if let c = model.captions[it.id], let n = c.steps, let i = c.step, (1...Caption.maxSteps).contains(n) {   // LAB-1385
             return (1...n).map { k in StepList.Step(id: k, title: "Step \(k)", note: k == i ? c.text : nil, state: k < i ? .done : (k == i ? .now : .todo)) }
         }
         return []

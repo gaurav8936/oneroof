@@ -58,6 +58,19 @@ final class StoreV2Tests: XCTestCase {
         XCTAssertNil(store.caption(session: "nope"))
     }
 
+    /// LAB-1385: a caption saved by an older build with an impossible step count (the local model once wrote
+    /// "step 1 of 1000000000000000") must load without it, or the Plan panel's step list traps and quits the app.
+    func testCaptionWithImpossibleStepCountLoadsWithoutIt() throws {
+        let store = try SessionStore(path: path)
+        var bad = Caption(text: "Exited", updatedAt: now, source: .model)
+        bad.step = 1; bad.steps = 1_000_000_000_000_000
+        store.saveCaption(bad, session: "s1")
+        let c = store.caption(session: "s1")
+        XCTAssertEqual(c?.text, "Exited")
+        XCTAssertNil(c?.steps)
+        XCTAssertNil(c?.step)
+    }
+
     func testFeedNewestFirstAndPrune() throws {
         let store = try SessionStore(path: path)
         let old = FeedEvent(at: now.addingTimeInterval(-8 * 86_400), sessionId: "s", kind: .done, text: "old")
