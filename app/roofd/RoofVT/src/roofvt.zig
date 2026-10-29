@@ -135,7 +135,9 @@ fn trailingBlankRows(screen: *const gvt.Screen, rows: usize) usize {
 fn writeScreen(w: *std.Io.Writer, screen: *const gvt.Screen, rows: usize) !void {
     var aw: std.Io.Writer.Allocating = .init(alloc);
     defer aw.deinit();
-    const sf: gvt.formatter.ScreenFormatter = .init(screen, .{ .emit = .vt });
+    // unwrap: a soft-wrapped row goes out as one line, so the attached terminal wraps it itself and can still reflow
+    // it on resize; written as \r\n it became a hard break, and widening left text cut mid-word (LAB-1505).
+    const sf: gvt.formatter.ScreenFormatter = .init(screen, .{ .emit = .vt, .unwrap = true });
     try aw.writer.print("{f}", .{sf});
     const body = aw.written();
     if (body.len == 0) return;
@@ -382,4 +384,32 @@ test "resize reflows" {
     const t = try takeText(r, 0);
     defer alloc.free(t);
     try std.testing.expectEqualStrings("abcdefghijklmnopqrstuvwxyz", t);
+}
+
+test "redraw keeps soft wraps, so a reattached screen still reflows when widened (LAB-1505)" {
+    const a = rvt_new(80, 6, 1 << 20).?;
+    defer rvt_free(a);
+    var i: usize = 0;
+    while (i < 4) : (i += 1) {
+        // Claude Code's way of writing a line: words placed with CSI G, row ended with \r\r\n.
+        feedStr(a, "\x1b[2G-\x1b[4GMoving\x1b[11Gthe\x1b[15G29\x1b[18GIn\x1b[21GReview\x1b[28Gissues\x1b[35Gto\x1b[38GDone.\x1b[44GAgents\x1b[51Gnever\x1b[57Gmark\x1b[62GDone\x1b[67Gthemselves.\r\r\n");
+        feedStr(a, "\x1b[2G-\x1b[4GReleases:\x1b[14Gyour\x1b[19Grule\x1b[24Gis\x1b[27Gstill\x1b[33Gin\x1b[36Gforce.\r\r\n");
+    }
+    // The pane is narrowed (soft wraps), a terminal reattaches at that width and is rebuilt from the redraw...
+    try std.testing.expect(rvt_resize(a, 40, 6));
+    var p: [*c]u8 = null;
+    const n = rvt_redraw(a, &p);
+    defer rvt_bytes_free(p, n);
+    const b = rvt_new(40, 6, 1 << 20).?;
+    defer rvt_free(b);
+    rvt_feed(b, p, n);
+    // ...then widened again: the rebuilt terminal must reflow exactly like the session's own screen.
+    try std.testing.expect(rvt_resize(a, 120, 6));
+    try std.testing.expect(rvt_resize(b, 120, 6));
+    const ta = try takeText(a, 0);
+    defer alloc.free(ta);
+    const tb = try takeText(b, 0);
+    defer alloc.free(tb);
+    try std.testing.expectEqualStrings(ta, tb);
+    try std.testing.expect(std.mem.indexOf(u8, tb, "Done. Agents never mark Done themselves.") != null);
 }
