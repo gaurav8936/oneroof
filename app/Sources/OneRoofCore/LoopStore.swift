@@ -201,6 +201,35 @@ public enum LoopCheck {
                                duration: Date().timeIntervalSince(started))
     }
 
+    /// The editor's Test the check, never in the live checkout (LAB-686: before the loop's worktree existed it ran in
+    /// the repo, so a check that writes files wrote into your checkout). A saved loop (`id` set) tests in its own
+    /// worktree, made on the first test; a loop not saved yet tests in a throwaway worktree of HEAD, removed afterwards.
+    public static func test(_ command: String, repo: String, id: String, timeout: TimeInterval) -> (result: LoopCheckResult, folder: String) {
+        let git = "/usr/bin/git"
+        do {
+            if !id.isEmpty {
+                let wt = try LoopWorktree.ensure(repo: repo, id: id)
+                return (run(command, in: wt, timeout: timeout), wt)
+            }
+            guard FileManager.default.fileExists(atPath: (repo as NSString).appendingPathComponent(".git")) else {
+                throw LoopStoreError("\(repo) is not a git repo")
+            }
+            let tmp = (NSTemporaryDirectory() as NSString).appendingPathComponent("oneroof-test-check-" + UUID().uuidString)
+            let (_, out) = Foundations.run(git, ["-C", repo, "worktree", "add", "--detach", tmp, "HEAD"], timeout: 120)
+            defer {
+                _ = Foundations.run(git, ["-C", repo, "worktree", "remove", "--force", tmp], timeout: 30)
+                try? FileManager.default.removeItem(atPath: tmp)
+                _ = Foundations.run(git, ["-C", repo, "worktree", "prune"], timeout: 20)
+            }
+            guard LoopWorktree.isWorktree(tmp) else {
+                throw LoopStoreError("could not make a test worktree. git said: " + out.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            return (run(command, in: tmp, timeout: timeout), "a test copy of \(repo) (removed after the test)")
+        } catch {
+            return (LoopCheckResult(passed: false, exitCode: 2, output: "Not run: \(error)"), repo)
+        }
+    }
+
     /// The last lines of an output, as kept in rounds.jsonl and shown in round prompts.
     public static func tail(_ s: String, lines: Int = tailLines, chars: Int = tailChars) -> String {
         let all = s.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)

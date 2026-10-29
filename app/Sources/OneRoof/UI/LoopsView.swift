@@ -651,16 +651,14 @@ struct LoopEditor: View {
         return nil
     }
 
-    /// Test the check: in the loop's worktree when it exists, else in the repo (read-only use of your checkout:
-    /// the check runs there as it is).
+    /// Test the check: in the loop's worktree (made on the first test), or a throwaway one for a loop not saved yet;
+    /// never in your checkout (LAB-686).
     private func test() {
         let x = draft.loop
-        let wt = x.id.isEmpty ? nil : x.worktreePath
-        let folder = wt.flatMap { FileManager.default.fileExists(atPath: $0 + "/.git") ? $0 : nil } ?? x.repoPath
         testing = true
         testResult = nil
         DispatchQueue.global(qos: .userInitiated).async {
-            let r = LoopCheck.run(x.check, in: folder, timeout: min(x.checkTimeout, 300))
+            let (r, folder) = LoopCheck.test(x.check, repo: x.repoPath, id: x.id, timeout: min(x.checkTimeout, 300))
             DispatchQueue.main.async { testResult = TestOutcome(result: r, folder: folder); testing = false }
         }
     }

@@ -289,6 +289,22 @@ final class LoopsTests: XCTestCase {
         XCTAssertThrowsError(try LoopWorktree.ensure(repo: try tempDir(), id: "x"))
     }
 
+    /// LAB-686: Test the check never runs in the live checkout. A saved loop tests in its own worktree (made on the
+    /// first test); a loop not saved yet tests in a throwaway worktree that is removed afterwards.
+    func test_LAB686_testTheCheckNeverWritesIntoTheLiveCheckout() throws {
+        let repo = try gitRepo()
+        let check = "touch made-by-check"
+        for id in ["", "fix-ci"] {
+            let r = LoopCheck.test(check, repo: repo, id: id, timeout: 30).result
+            XCTAssertTrue(r.passed, "id '\(id)': \(r.output)")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: repo + "/made-by-check"), "id '\(id)' wrote into the live checkout")
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: repo + "/.worktrees/loop-fix-ci/made-by-check"), "a saved loop tests in its worktree")
+        let left = Foundations.run("/usr/bin/git", ["-C", repo, "worktree", "list", "--porcelain"]).1
+        XCTAssertEqual(left.components(separatedBy: "\n").filter { $0.hasPrefix("worktree ") }.count, 2, "the throwaway worktree is removed: \(left)")
+        XCTAssertFalse(LoopCheck.test(check, repo: try tempDir(), id: "", timeout: 30).result.passed, "not a git repo: not run anywhere")
+    }
+
     func gitRepo() throws -> String {
         let repo = try tempDir()
         XCTAssertEqual(Foundations.run("/usr/bin/git", ["-C", repo, "init", "-q", "-b", "main"]).0, 0)
