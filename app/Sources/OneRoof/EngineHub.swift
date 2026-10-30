@@ -244,10 +244,13 @@ final class EngineHub {
     }
 
     /// Answer a decision: the agent's own keys via the runtime (y / a / n or the CLI's numbers; Esc then text for Reply).
-    func answer(_ d: Decision, _ a: Answer, reply: String? = nil, pane: String?) {
+    /// LAB-1607: `choice` picks one of a question's own answers (its number); a reply then goes through "Type something.".
+    func answer(_ d: Decision, _ a: Answer, reply: String? = nil, choice: DecisionChoice? = nil, pane: String?) {
         q.async { [weak self] in
             guard let self, let pane else { return }
-            let keys = AnswerKeys.keys(for: a, prompt: self.prompts[d.sessionId], agent: d.agent, reply: reply)
+            let keys = d.choices.flatMap { AnswerKeys.choose(choice, from: $0, reply: reply) }
+                ?? AnswerKeys.keys(for: a, prompt: self.prompts[d.sessionId], agent: d.agent, reply: reply)
+            let reply = choice.map { c in c.freeText ? reply ?? c.label : c.label } ?? reply
             for k in keys.sends {
                 switch k {
                 case AnswerKeys.escape, "esc": try? self.runtime.keys(pane: pane, [.escape])
@@ -404,11 +407,12 @@ final class EngineHub {
 extension Decision {
     /// A blocked session whose prompt no matcher recognises: still a decision, with the question line and no guess.
     static func fallback(sessionId: String, agent: AgentKind, text: String, repo: String, now: Date) -> Decision {
-        let question = DecisionBuilder.fallbackQuestion(text)
+        let menu = DecisionMatcher.questionMenu(text)   // LAB-1607: a question's own choices, when it has them
+        let question = menu?.question ?? DecisionBuilder.fallbackQuestion(text)
         return Decision(sessionId: sessionId, agent: agent, kind: .other, why: DecisionBuilder.noWhy, whyMissing: true,
-                        touches: DecisionBuilder.unreadPrompt,
+                        touches: menu == nil ? DecisionBuilder.unreadPrompt : "A question: nothing runs until you pick an answer or type your own.",
                         risk: .high, ifNo: "The agent keeps waiting; it does nothing until you answer.",
-                        pattern: "ask:" + question, repo: Workspace.repoLabel(for: repo), askedAt: now)
+                        pattern: "ask:" + question, repo: Workspace.repoLabel(for: repo), askedAt: now, choices: menu?.choices)
     }
 
     /// What the card says: the engine's title, or the agent's own question when the prompt was not recognised.

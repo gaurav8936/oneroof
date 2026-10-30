@@ -53,15 +53,20 @@ public struct Decision: Codable, Equatable, Identifiable, Sendable {
     public var answeredAt: Date?
     public var answer: Answer?
     public var replyText: String?
+    /// LAB-1607: a question's own answer choices (Claude's AskUserQuestion menu); the card offers these instead of
+    /// Allow once / Deny. Nil for a permission prompt. Not stored (open decisions live in memory).
+    public var choices: [DecisionChoice]?
 
     public init(id: UUID = UUID(), sessionId: String, agent: AgentKind, kind: DecisionKind, command: String? = nil, path: String? = nil,
                 planId: UUID? = nil, why: String, whySource: CaptionSource = .heuristic, whyMissing: Bool = false, touches: String,
                 risk: Risk, ifNo: String, where_: String = "", history: DecisionHistory = DecisionHistory(), pattern: String,
-                repo: String, askedAt: Date = Date(), answeredAt: Date? = nil, answer: Answer? = nil, replyText: String? = nil) {
+                repo: String, askedAt: Date = Date(), answeredAt: Date? = nil, answer: Answer? = nil, replyText: String? = nil,
+                choices: [DecisionChoice]? = nil) {
         self.id = id; self.sessionId = sessionId; self.agent = agent; self.kind = kind; self.command = command; self.path = path
         self.planId = planId; self.why = why; self.whySource = whySource; self.whyMissing = whyMissing; self.touches = touches
         self.risk = risk; self.ifNo = ifNo; self.where_ = where_; self.history = history; self.pattern = pattern; self.repo = repo
         self.askedAt = askedAt; self.answeredAt = answeredAt; self.answer = answer; self.replyText = replyText
+        self.choices = choices
     }
 
     public var isOpen: Bool { answer == nil }
@@ -90,6 +95,21 @@ public struct DecisionRule: Codable, Equatable, Identifiable, Sendable {
         self.id = id; self.pattern = pattern; self.repo = repo; self.createdAt = createdAt
     }
     public func matches(_ d: Decision) -> Bool { d.pattern == pattern && d.repo == repo }
+}
+
+/// LAB-1607: one of a question's own answers: its label and the key that picks it (the option number).
+public struct DecisionChoice: Codable, Equatable, Sendable {
+    public var label: String
+    public var key: String
+    /// The "Type something." choice: picking it lets you type your own answer.
+    public var freeText: Bool
+    public init(label: String, key: String, freeText: Bool = false) { self.label = label; self.key = key; self.freeText = freeText }
+}
+
+/// LAB-1607: a question menu read off the terminal: the question and its numbered choices.
+public struct QuestionMenu: Equatable, Sendable {
+    public var question: String
+    public var choices: [DecisionChoice]
 }
 
 // MARK: - Reading the prompt
@@ -285,6 +305,43 @@ public enum DecisionMatcher {
         let first = body.first?.trimmingCharacters(in: CharacterSet(charactersIn: "` "))
         if m.ask == .command { m.command = first } else { m.path = first }
         return m
+    }
+
+    /// LAB-1607: a question menu (Claude's AskUserQuestion): the last run of numbered choices "1. … 2. … n." at the
+    /// bottom of the screen (each may have a description line under it), and the question above it. Nil when there is
+    /// no such run of at least two choices, or when the agent kept writing after it (a stale menu).
+    public static func questionMenu(_ text: String) -> QuestionMenu? {
+        let all = TerminalText.lines(text)
+        let lines = Array(all.suffix(80)).map(TerminalText.unboxed)
+        guard let last = lines.lastIndex(where: isOption) else { return nil }
+        let after = lines[(last + 1)...].filter { !$0.isEmpty && !TerminalText.isChrome($0) }
+        guard after.count <= 4 else { return nil }
+        func number(_ l: String) -> Int? {
+            Int(l.replacingOccurrences(of: #"^[❯›>●▸]?\s*"#, with: "", options: .regularExpression).prefix { $0.isNumber })
+        }
+        // Walk up from the last choice: n, n-1, …, 1; other lines between them are descriptions or separators.
+        var picked: [(Int, String)] = []
+        var want = number(lines[last]) ?? 0
+        var i = last
+        var first = last
+        while i >= 0, want >= 1 {
+            let l = lines[i]
+            if isOption(l) {
+                guard number(l) == want else { return nil }
+                picked.append((want, l)); first = i; want -= 1
+            }
+            i -= 1
+        }
+        guard want == 0, picked.count >= 2 else { return nil }
+        let above = lines[..<first].filter { !$0.isEmpty && !TerminalText.isChrome($0) && !isOption($0) }
+        let question = above.last { $0.contains("?") } ?? above.last ?? "The agent is asking you"
+        let choices = picked.reversed().map { n, l -> DecisionChoice in
+            let s = l.replacingOccurrences(of: #"^[❯›>●▸]?\s*\d+\.\s*"#, with: "", options: .regularExpression)
+            let label = s.trimmingCharacters(in: .whitespaces)
+            let low = label.lowercased()
+            return DecisionChoice(label: label, key: String(n), freeText: low.hasPrefix("type something") || low == "other")
+        }
+        return QuestionMenu(question: String(question.prefix(400)), choices: choices)
     }
 
     static func isOption(_ l: String) -> Bool {
@@ -799,6 +856,14 @@ public struct AnswerKeys: Equatable, Sendable {
         case .agy: return ("y", "a", "n")
         case .shell: return ("y", nil, "n")
         }
+    }
+
+    /// LAB-1607: the keys for a question's own choice: its number; for "Type something." with text, the number, the
+    /// text and Return. Reply text without a picked choice goes through the free-text choice when the menu has one.
+    public static func choose(_ choice: DecisionChoice?, from choices: [DecisionChoice], reply: String? = nil) -> AnswerKeys? {
+        let text = (reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let c = choice ?? (text.isEmpty ? nil : choices.first(where: \.freeText)) else { return nil }
+        return AnswerKeys(sends: c.freeText && !text.isEmpty ? [c.key, text, "\r"] : [c.key], exact: true)
     }
 
     /// The agent's interrupt: Esc for Claude, Ctrl-C otherwise.

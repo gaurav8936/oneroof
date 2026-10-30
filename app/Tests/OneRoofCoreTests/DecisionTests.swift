@@ -369,3 +369,60 @@ final class FallbackQuestionTests: XCTestCase {
         XCTAssertEqual(DecisionBuilder.fallbackQuestion("working\npress enter to continue\n"), "press enter to continue")
     }
 }
+
+/// LAB-1607: a question menu (Claude's AskUserQuestion) offers its own answer choices, not Allow once / Deny.
+final class QuestionMenuTests: XCTestCase {
+    // The shape Claude Code draws for AskUserQuestion: tab header, question, numbered choices with a description line
+    // under each, the "Type something." and "Chat about this" extras, and the footer.
+    let screen = """
+    ⏺ I need one decision before I start.
+
+    ────────────────────────────────────────────────
+     ☐ Approach
+
+    Which approach should we take for the cache?
+
+    ❯ 1. Keep it in memory
+         Fastest; lost on restart
+      2. Write it to SQLite
+         Survives restarts; a little slower
+      3. Type something.
+    ────────────────────────────────────────────────
+      4. Chat about this
+
+    Enter to select · ↑/↓ to navigate · Esc to cancel
+    """
+
+    func test_LAB1607_readsTheQuestionAndItsOwnChoices() throws {
+        let m = try XCTUnwrap(DecisionMatcher.questionMenu(screen))
+        XCTAssertEqual(m.question, "Which approach should we take for the cache?")
+        XCTAssertEqual(m.choices.map(\.label), ["Keep it in memory", "Write it to SQLite", "Type something.", "Chat about this"])
+        XCTAssertEqual(m.choices.map(\.key), ["1", "2", "3", "4"])
+        XCTAssertEqual(m.choices.map(\.freeText), [false, false, true, false])
+    }
+
+    func test_LAB1607_isNotReadAsAPermissionPrompt() {
+        // No matcher recognises it, so it falls back; the fallback now carries the choices (EngineHub).
+        XCTAssertNil(DecisionMatcher.match(screen, agent: .claude))
+    }
+
+    func test_LAB1607_pickingAChoiceSendsItsNumber() throws {
+        let m = try XCTUnwrap(DecisionMatcher.questionMenu(screen))
+        XCTAssertEqual(AnswerKeys.choose(m.choices[1], from: m.choices)?.sends, ["2"])
+    }
+
+    func test_LAB1607_freeTextReplyGoesThroughTypeSomething() throws {
+        let m = try XCTUnwrap(DecisionMatcher.questionMenu(screen))
+        XCTAssertEqual(AnswerKeys.choose(nil, from: m.choices, reply: "Use Redis")?.sends, ["3", "Use Redis", "\r"])
+        XCTAssertNil(AnswerKeys.choose(nil, from: m.choices, reply: "  "))
+    }
+
+    func test_LAB1607_staleMenuWithOutputAfterItIsIgnored() {
+        let stale = screen + "\n⏺ Going with SQLite.\nline\nline\nline\nline\n"
+        XCTAssertNil(DecisionMatcher.questionMenu(stale))
+    }
+
+    func test_LAB1607_numbersMustRunFromOne() {
+        XCTAssertNil(DecisionMatcher.questionMenu("Pick one?\n  2. A\n  3. B\n"))
+    }
+}

@@ -191,16 +191,32 @@ struct DecisionsView: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(t.card.color))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(replyFocused ? t.accent.color : t.separator.color))
                 .onSubmit { send(d, .reply) }
-            HStack(spacing: 10) {
-                RoofButton("Allow once ↩", .primary) { send(d, .allowOnce) }.keyboardShortcut(.defaultAction)
-                if !d.pattern.hasPrefix("ask:") {
-                    if v2 {   // A6.1: short label; what it allows is in the tooltip
-                        RoofButton("Always allow this") { send(d, .always) }.help("Always allow \(d.pattern) in \(d.repo)")
-                    } else {
-                        RoofButton("Always allow \(d.pattern) in \(d.repo)") { send(d, .always) }
+            if let choices = d.choices, !choices.isEmpty {
+                // LAB-1607: a question offers its own answers (each presses its number), not Allow once / Deny.
+                HStack(spacing: 10) {
+                    ForEach(Array(choices.filter { !$0.freeText }.enumerated()), id: \.offset) { i, c in
+                        if i == 0 {
+                            RoofButton(c.label + " ↩", .primary) { choose(d, c) }.keyboardShortcut(.defaultAction).help("Press \(c.key)")
+                        } else {
+                            RoofButton(c.label) { choose(d, c) }.help("Press \(c.key)")
+                        }
                     }
+                    RoofButton("Cancel esc") { send(d, .deny) }.keyboardShortcut(.cancelAction)
+                    Spacer()
                 }
-                RoofButton("Deny esc") { send(d, .deny) }.keyboardShortcut(.cancelAction)
+            }
+            HStack(spacing: 10) {
+                if d.choices?.isEmpty != false {   // a question's own answers are above
+                    RoofButton("Allow once ↩", .primary) { send(d, .allowOnce) }.keyboardShortcut(.defaultAction)
+                    if !d.pattern.hasPrefix("ask:") {
+                        if v2 {   // A6.1: short label; what it allows is in the tooltip
+                            RoofButton("Always allow this") { send(d, .always) }.help("Always allow \(d.pattern) in \(d.repo)")
+                        } else {
+                            RoofButton("Always allow \(d.pattern) in \(d.repo)") { send(d, .always) }
+                        }
+                    }
+                    RoofButton("Deny esc") { send(d, .deny) }.keyboardShortcut(.cancelAction)
+                }
                 Spacer()
                 Button { step(1) } label: { Text("Next decision ⌘]").ui(12.5).foregroundStyle(t.text2.color) }
                     .buttonStyle(.plain).keyboardShortcut("]", modifiers: .command)
@@ -334,6 +350,13 @@ struct DecisionsView: View {
             undoRule = d
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if undoRule == d { undoRule = nil } }
         }
+        withAnimation(Motion.base) { step(1) }
+    }
+
+    /// LAB-1607: pick one of a question's own answers.
+    private func choose(_ d: Decision, _ c: DecisionChoice) {
+        model.answer(d, .reply, choice: c)
+        reply = ""
         withAnimation(Motion.base) { step(1) }
     }
 

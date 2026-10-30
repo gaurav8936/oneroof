@@ -79,8 +79,8 @@ extension AppModel {
     /// Open prompts plus plans waiting for approval (S03 list, toolbar count, Dock badge).
     var openDecisionCount: Int { openDecisions.count + objectives.filter { $0.status == .review && $0.plan != nil }.count }
 
-    func answer(_ d: Decision, _ a: Answer, reply: String? = nil) {
-        engines.answer(d, a, reply: reply, pane: item(d.sessionId)?.paneId)
+    func answer(_ d: Decision, _ a: Answer, reply: String? = nil, choice: DecisionChoice? = nil) {
+        engines.answer(d, a, reply: reply, choice: choice, pane: item(d.sessionId)?.paneId)
     }
 
     /// Dock badge = open decisions across all windows, else sessions that need you.
