@@ -12,6 +12,7 @@ only; the few steps that need Inspect re-run this file under the engine's own py
   prices [--refresh]               live per-million prices (OpenRouter's public list), dated
   estimate <task> --model M [--limit N] [--epochs E] [--json]
   run <task> --model M [--limit 50] [--epochs 1] [--seed 42] [--temperature T] [--max-cost 2] [--background] [--json]
+      [--where local|daytona|modal]   where code-running benchmarks execute (cloud sandboxes need no Docker here)
   status [--json]   cancel <run>   resume <run>   results [<run>] [--json]   index
   samples <run> [--json]           every question: id, attempt, score, answer, target, time, tokens
   sample <run> <id> [--epoch N] [--json]   one question's full transcript (messages, tool calls, scorer's reasoning)
@@ -61,7 +62,19 @@ PROVIDER_ENV = {
     "anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "google": "GOOGLE_API_KEY",
     "openrouter": "OPENROUTER_API_KEY", "fireworks": "FIREWORKS_API_KEY", "together": "TOGETHER_API_KEY",
     "mistral": "MISTRAL_API_KEY", "grok": "XAI_API_KEY", "groq": "GROQ_API_KEY", "deepseek": "DEEPSEEK_API_KEY",
+    # Cloud sandboxes (not models): where code-running benchmarks execute. Modal signs in with `modal setup` instead.
+    "daytona": "DAYTONA_API_KEY", "e2b": "E2B_API_KEY",
 }
+# Where a benchmark that runs code executes: this Mac's Docker, or a cloud sandbox (inspect-sandboxes).
+WHERE = {"local": None, "daytona": "daytona", "modal": "modal"}
+
+
+def where_ready(where: str) -> bool:
+    if where == "local":
+        return True
+    if where == "modal":
+        return (Path.home() / ".modal.toml").exists() or bool(os.environ.get("MODAL_TOKEN_ID"))
+    return read_key(where) is not None or bool(os.environ.get(PROVIDER_ENV[where]))
 FREE_PREFIXES = ("mockllm/", "ollama/", "openai-api/local/", "hf/", "llama-cpp-python/", "vllm/", "sglang/")
 # Used only until this Mac has measured a task: typical prompt and answer sizes, labelled as a guess.
 DEFAULT_TOKENS = {"input": 1000, "output": 500}
@@ -276,12 +289,14 @@ def cmd_doctor(argv):
     prov = provider_table()
     pr = read_json(PRICES, {})
     rep = {"engine": info, "uv": find_uv(), "docker": dk, "providers": prov,
-           "prices_checked": pr.get("checked"), "runs": len(list(RUNS.glob("*/run.json"))) if RUNS.exists() else 0}
+           "prices_checked": pr.get("checked"), "runs": len(list(RUNS.glob("*/run.json"))) if RUNS.exists() else 0,
+           "where": {w: where_ready(w) if w != "local" else dk.startswith("running") for w in WHERE}}
     lines = [f"engine    {'ready' if info.get('ready') else 'NOT INSTALLED (roof eval setup)'}"
              + (f" · inspect-ai {info.get('inspect_ai')} · inspect-evals {info.get('inspect_evals')}" if info.get("ready") else ""),
              f"folder    {EVALS}", f"uv        {rep['uv'] or 'missing (brew install uv)'}", f"docker    {dk}",
              f"prices    {'checked ' + pr['checked'] if pr.get('checked') else 'none yet (roof eval prices --refresh)'}",
-             "providers " + ", ".join(f"{p}:{'key' if v['ready'] else '-'}" for p, v in prov.items())]
+             "providers " + ", ".join(f"{p}:{'key' if v['ready'] else '-'}" for p, v in prov.items()),
+             "sandboxes " + ", ".join(f"{w}:{'ready' if ok else '-'}" for w, ok in rep['where'].items())]
     out(rep, o["json"], "\n".join(lines))
 
 
@@ -480,6 +495,8 @@ def inspect_cmd(r: dict) -> list[str]:
         c += ["--epochs", str(r["epochs"])]
     for a in r.get("task_args") or []:
         c += ["-T", a]
+    if WHERE.get(r.get("where") or "local"):
+        c += ["--sandbox", WHERE[r["where"]]]   # the task's own Dockerfile / compose file is reused by the provider
     if r.get("seed") is not None:
         c += ["--seed", str(r["seed"]), "--sample-shuffle", str(r["seed"])]
     if r.get("temperature") is not None:
@@ -525,7 +542,7 @@ def pid_alive(pid: int | None) -> bool:
 
 def cmd_run(argv):
     pos, o = args_of(argv, {"--model": "", "--limit": "50", "--epochs": "", "--seed": "42", "--temperature": "",
-                            "--task-args": "", "--max-cost": "2", "--allow-unknown-cost": False, "--background": False,
+                            "--task-args": "", "--where": "local", "--max-cost": "2", "--allow-unknown-cost": False, "--background": False,
                             "--json": False})
     if len(pos) != 1 or not o["model"]:
         die("run <task> --model M [--limit 50] [--epochs 1] [--seed 42] [--temperature T] [--max-cost 2] [--background]",
@@ -540,6 +557,11 @@ def cmd_run(argv):
     limit, epochs, cap = int(o["limit"]), (int(o["epochs"]) if o["epochs"] else None), float(o["max_cost"])
     if limit < 1 or (epochs is not None and epochs < 1) or cap < 0:
         die("limit and epochs must be ≥ 1 and the cap ≥ 0", 2, o["json"])
+    if o["where"] not in WHERE:
+        die(f"--where must be one of {', '.join(WHERE)}", 2, o["json"])
+    if not where_ready(o["where"]):
+        die(f"no sign-in for {o['where']}: " + ("run  python3 -m modal setup  once" if o["where"] == "modal" else
+            f"roof eval providers set {o['where']} --key-file PATH"), 6, o["json"])
     env = run_env(model)  # refuses early when the key is missing
     entry = catalog_entry(task)
     if entry and entry.get("extra") and entry["extra"].replace("_", "-") not in installed_extras():
@@ -558,7 +580,7 @@ def cmd_run(argv):
     r = {"id": rid, "task": task_name(task), "task_ref": task, "model": model, "limit": limit, "epochs": epochs,
          "seed": int(o["seed"]) if o["seed"] != "" else None,
          "temperature": float(o["temperature"]) if o["temperature"] != "" else None,
-         "task_args": [a for a in o["task_args"].split(",") if a], "max_cost": cap, "estimate": est, "status": "queued", "created": now(), "dir": str(d)}
+         "task_args": [a for a in o["task_args"].split(",") if a], "where": o["where"], "max_cost": cap, "estimate": est, "status": "queued", "created": now(), "dir": str(d)}
     pr = est.get("price")
     if pr and not pr.get("free"):
         # Hard cap: no sample may spend more than its share, so the run can never pass the cap.

@@ -90,8 +90,22 @@ public struct EvalDoctor: Decodable, Equatable, Sendable {
     public var docker: String
     public var providers: [String: Provider]
     public var pricesChecked: String?
-    enum CodingKeys: String, CodingKey { case engine, uv, docker, providers, pricesChecked = "prices_checked" }
+    /// Where code-running benchmarks can execute: local (Docker), daytona, modal → ready (LAB-2000).
+    public var places: [String: Bool]
+    enum CodingKeys: String, CodingKey { case engine, uv, docker, providers, pricesChecked = "prices_checked", places = "where" }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        engine = try c.decode(Engine.self, forKey: .engine); uv = try c.decodeIfPresent(String.self, forKey: .uv)
+        docker = try c.decode(String.self, forKey: .docker); providers = try c.decode([String: Provider].self, forKey: .providers)
+        pricesChecked = try c.decodeIfPresent(String.self, forKey: .pricesChecked)
+        places = try c.decodeIfPresent([String: Bool].self, forKey: .places) ?? ["local": true]
+    }
     public var readyProviders: [String] { providers.filter(\.value.ready).map(\.key).sorted() }
+    /// The order the run sheet offers them: this Mac first.
+    public static let placeOrder = ["local", "daytona", "modal"]
+    public static func placeTitle(_ p: String) -> String {
+        switch p { case "local": return "This Mac (Docker)"; case "daytona": return "Daytona (cloud)"; case "modal": return "Modal (cloud)"; default: return p }
+    }
 }
 
 // MARK: - Catalog

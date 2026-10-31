@@ -161,6 +161,10 @@ final class EvalsTests: XCTestCase {
         """)
         XCTAssertTrue(d.engine.ready)
         XCTAssertEqual(d.readyProviders, ["anthropic"])
+        XCTAssertEqual(d.places, ["local": true])   // older engines send no "where"
+        let d2 = try decode(EvalDoctor.self, #"{"docker": "x", "engine": {"ready": true}, "providers": {}, "where": {"local": false, "daytona": true, "modal": false}}"#)
+        XCTAssertEqual(d2.places["daytona"], true)
+        XCTAssertEqual(EvalDoctor.placeTitle("modal"), "Modal (cloud)")
     }
 
     func test_run_rows() throws {

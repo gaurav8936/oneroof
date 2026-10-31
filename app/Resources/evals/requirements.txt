@@ -5,3 +5,5 @@ inspect-evals==0.27.0
 anthropic==2.3.0
 openai==3.42.0
 google-genai==2.34.0
+# Cloud sandboxes (Daytona, Modal, E2B) for benchmarks that run code, so this Mac needs no Docker (LAB-2000).
+inspect-sandboxes==0.6.1

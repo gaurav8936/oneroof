@@ -93,6 +93,7 @@ final class EvalsBoard: ObservableObject {
                 if let s = plan.seed { a += ["--seed", String(s)] }
                 if let t = plan.temperature { a += ["--temperature", String(t)] }
                 if !plan.taskArgs.isEmpty { a += ["--task-args", plan.taskArgs] }
+                if plan.place != "local" { a += ["--where", plan.place] }
                 if case .failure(let e) = EvalEngine.decode(Started.self, EvalEngine.run(a, timeout: 300)) {
                     errors.append("\(task) × \(model): \(e.message)")
                 }
@@ -140,6 +141,7 @@ struct EvalRunPlan: Identifiable, Equatable {
     var temperature: Double?
     var cap = 2.0
     var taskArgs = ""
+    var place = "local"   // where code-running benchmarks execute (LAB-2000)
 }
 
 struct EvalsView: View {
@@ -188,7 +190,8 @@ struct EvalsView: View {
         }
         .onDisappear { board.stop() }
         .sheet(item: $plan) { p in
-            EvalRunSheet(board: board, plan: p, providers: board.doctor?.readyProviders ?? []) { final in
+            EvalRunSheet(board: board, plan: p, providers: board.doctor?.readyProviders ?? [],
+                         places: board.doctor?.places ?? ["local": true]) { final in
                 plan = nil
                 if let final { board.start(final) }
             }
@@ -396,6 +399,7 @@ struct EvalRunSheet: View {
     @ObservedObject var board: EvalsBoard
     @State var plan: EvalRunPlan
     let providers: [String]
+    var places: [String: Bool] = ["local": true]
     var done: (EvalRunPlan?) -> Void
     @Environment(\.theme) private var t
     @State private var customModel = ""
@@ -453,6 +457,20 @@ struct EvalRunSheet: View {
                 Stepper(String(format: "Spending cap: $%.2f", plan.cap), value: $plan.cap, in: 0...500, step: plan.cap < 5 ? 0.5 : 5)
             }
             .ui(TypeScale.small)
+            if plan.benchmark?.sandbox == true {
+                HStack(spacing: 8) {
+                    Text("Where its code runs").ui(TypeScale.small, .semibold).foregroundStyle(t.text2.color)
+                    Segmented(options: EvalDoctor.placeOrder.map { ($0, EvalDoctor.placeTitle($0) + ((places[$0] ?? false) ? "" : " · not set up")) },
+                              selection: $plan.place)
+                }
+                if !(places[plan.place] ?? false) {
+                    Text(plan.place == "modal" ? "Sign in once in a terminal: python3 -m modal setup"
+                         : plan.place == "local" ? "Start Docker first." : "Add a key file: roof eval providers set \(plan.place) --key-file PATH")
+                        .ui(TypeScale.caption).foregroundStyle(t.needsText.color)
+                }
+                Text("Cloud sandboxes bill per second of sandbox time, on top of the model; that cost is not in the estimate yet.")
+                    .ui(TypeScale.caption).foregroundStyle(t.text3.color)
+            }
             estimatesView
             HStack {
                 Text("Runs start in the background and queue (two at a time); closing One Roof does not stop them.")
@@ -466,7 +484,7 @@ struct EvalRunSheet: View {
                     done(p)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(plan.tasks.isEmpty || plan.models.isEmpty || overCap)
+                .disabled(plan.tasks.isEmpty || plan.models.isEmpty || overCap || (plan.benchmark?.sandbox == true && !(places[plan.place] ?? false)))
             }
         }
         .padding(22)
