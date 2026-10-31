@@ -113,6 +113,17 @@ class Unit(unittest.TestCase):
         self.assertNotIn("dummy", (Path(self.tmp) / "providers.json").read_text())
         self.assertEqual(oct((Path(self.tmp) / "providers.json").stat().st_mode & 0o777), "0o600")
 
+    def test_key_file_with_other_text_is_refused(self):
+        kf = Path(self.tmp) / "two-lines.txt"
+        kf.write_text("my gemini key\nAIzaFAKEFAKEFAKEFAKEFAKE\n")
+        self.e.write_json(self.e.PROVIDERS, {"google": {"key_file": str(kf)}})
+        with self.assertRaises(SystemExit) as cm:
+            self.e.run_env("google/gemini-2.5-flash")
+        self.assertEqual(cm.exception.code, 6)
+        kf.write_text("AIzaFAKEFAKEFAKEFAKEFAKE\n")
+        env = self.e.run_env("google/gemini-2.5-flash")
+        self.assertEqual(env["GOOGLE_API_KEY"], "AIzaFAKEFAKEFAKEFAKEFAKE")
+
     def test_run_refuses_without_engine(self):
         r = subprocess.run([sys.executable, str(ENGINE), "run", "gsm8k", "--model", "mockllm/model"],
                            capture_output=True, text=True, env=dict(os.environ, ONEROOF_EVALS_DIR=self.tmp))

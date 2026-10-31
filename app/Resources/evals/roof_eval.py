@@ -327,7 +327,12 @@ def run_env(model: str) -> dict:
     if p in PROVIDER_ENV:
         kf = (read_json(PROVIDERS, {}).get(p) or {}).get("key_file")
         if kf and os.path.isfile(os.path.expanduser(kf)):
-            env[PROVIDER_ENV[p]] = Path(os.path.expanduser(kf)).read_text().strip()
+            key = Path(os.path.expanduser(kf)).read_text(errors="replace").strip()
+            if not key or any(c in key for c in "\r\n\t ") or any(ord(c) < 32 for c in key):
+                # Never guess which part is the key: a label or a second key next to it would be sent as a header.
+                die(f"the key file for {p} ({kf}) must hold only the key, on one line; it has other text. "
+                    f"Point {p} at a file with just the key: roof eval providers set {p} --key-file PATH", 6)
+            env[PROVIDER_ENV[p]] = key
         if not env.get(PROVIDER_ENV[p]):
             die(f"no key for {p}: roof eval providers set {p} --key-file PATH", 6)
     env.setdefault("INSPECT_LOG_LEVEL", "warning")
@@ -742,7 +747,8 @@ for p in sys.argv[1:]:
       "started": l.stats.started_at, "finished": l.stats.completed_at,
       "samples_total": l.results.total_samples if l.results else None,
       "samples_done": l.results.completed_samples if l.results else 0,
-      "input_tokens": sum(x.input_tokens for x in u.values()), "output_tokens": sum(x.output_tokens for x in u.values()),
+      "input_tokens": sum(x.input_tokens + (x.input_tokens_cache_read or 0) + (x.input_tokens_cache_write or 0) for x in u.values()),
+      "output_tokens": sum(x.output_tokens for x in u.values()),
       "cost": sum(cost) if cost else None,
       "scores": [{"scorer": s.name, "metrics": {k: m.value for k, m in s.metrics.items()}} for s in (l.results.scores if l.results else [])]}
 print(json.dumps(out))
