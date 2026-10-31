@@ -320,21 +320,29 @@ def provider_of(model: str) -> str:
     return model.split("/", 1)[0]
 
 
+def read_key(p: str) -> str | None:
+    """The key in provider p's key file, or None; a file with more than the key is refused (never guess)."""
+    kf = (read_json(PROVIDERS, {}).get(p) or {}).get("key_file")
+    if not kf or not os.path.isfile(os.path.expanduser(kf)):
+        return None
+    key = Path(os.path.expanduser(kf)).read_text(errors="replace").strip()
+    if not key or any(c in key for c in "\r\n\t ") or any(ord(c) < 32 for c in key):
+        die(f"the key file for {p} ({kf}) must hold only the key, on one line; it has other text. "
+            f"Point {p} at a file with just the key: roof eval providers set {p} --key-file PATH", 6)
+    return key
+
+
 def run_env(model: str) -> dict:
-    """The run's environment: the provider key (from its key file) and nothing written anywhere."""
+    """The run's environment: every configured provider key (a benchmark's grader model can be from any provider),
+    given to the run's process only and written nowhere. The model under test must have one."""
     env = dict(os.environ)
+    for p, var in PROVIDER_ENV.items():
+        k = read_key(p)
+        if k:
+            env[var] = k
     p = provider_of(model)
-    if p in PROVIDER_ENV:
-        kf = (read_json(PROVIDERS, {}).get(p) or {}).get("key_file")
-        if kf and os.path.isfile(os.path.expanduser(kf)):
-            key = Path(os.path.expanduser(kf)).read_text(errors="replace").strip()
-            if not key or any(c in key for c in "\r\n\t ") or any(ord(c) < 32 for c in key):
-                # Never guess which part is the key: a label or a second key next to it would be sent as a header.
-                die(f"the key file for {p} ({kf}) must hold only the key, on one line; it has other text. "
-                    f"Point {p} at a file with just the key: roof eval providers set {p} --key-file PATH", 6)
-            env[PROVIDER_ENV[p]] = key
-        if not env.get(PROVIDER_ENV[p]):
-            die(f"no key for {p}: roof eval providers set {p} --key-file PATH", 6)
+    if p in PROVIDER_ENV and not env.get(PROVIDER_ENV[p]):
+        die(f"no key for {p}: roof eval providers set {p} --key-file PATH", 6)
     env.setdefault("INSPECT_LOG_LEVEL", "warning")
     return env
 
