@@ -5,11 +5,13 @@ public struct AgentDefaults: Codable, Equatable, Sendable {
     public var account: String?
     public var model: String
     public var args: String
+    public var hostedConnectionID: String?
 
-    public init(account: String? = nil, model: String = "", args: String = "") {
+    public init(account: String? = nil, model: String = "", args: String = "", hostedConnectionID: String? = nil) {
         self.account = account
         self.model = model
         self.args = args
+        self.hostedConnectionID = hostedConnectionID
     }
 }
 
@@ -141,7 +143,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     /// The permission mode new sessions of `agent` start in (LAB-1600; Auto unless the owner chose another).
     public func permissionMode(for agent: AgentKind) -> PermissionMode {
-        permissionModes[agent.rawValue] ?? PermissionMode.defaultMode
+        permissionModes[agent.rawValue] ?? (agent.isHosted ? .manual : PermissionMode.defaultMode)
     }
 
     public func defaults(for agent: AgentKind) -> AgentDefaults {

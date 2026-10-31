@@ -240,7 +240,7 @@ public enum AccountResolver {
             return (c as NSString).lastPathComponent
         case .gemini, .agy:
             return nil
-        case .kimi, .shell:
+        case .kimi, .opencode, .goose, .shell:
             return nil
         }
     }

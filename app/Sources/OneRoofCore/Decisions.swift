@@ -139,6 +139,7 @@ public enum DecisionMatcher {
         case .kimi: return kimi
         case .gemini: return gemini
         case .agy: return antigravity
+        case .opencode, .goose: return { _ in nil } // native fixture adapters follow in LAB-1801
         case .shell: return { _ in nil }
         }
     }
@@ -797,6 +798,7 @@ public struct AnswerKeys: Equatable, Sendable {
     public static let escape = "\u{1B}"
 
     public static func keys(for answer: Answer, prompt: PromptMatch?, agent: AgentKind, reply: String? = nil) -> AnswerKeys {
+        if agent.isHosted { return AnswerKeys(sends: [], exact: false) } // no guessed approval keys
         let opts = prompt?.options ?? []
         func find(_ test: (String) -> Bool) -> String? { opts.first { test($0.label.lowercased()) }?.key }
         let alwaysWords = ["don't ask again", "always", "allow all", "for this session", "auto-accept"]
@@ -833,6 +835,7 @@ public struct AnswerKeys: Equatable, Sendable {
         case .kimi: return ("1", "2", "3")
         case .gemini: return ("1", "2", escape)
         case .agy: return ("y", "a", "n")
+        case .opencode, .goose: return ("", nil, "")
         case .shell: return ("y", nil, "n")
         }
     }

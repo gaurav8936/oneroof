@@ -6,8 +6,12 @@ public enum LaunchPlan {
     public enum Refusal: Error, Equatable, CustomStringConvertible {
         /// Rule zero: agents start only inside ~/Projects.
         case outsideProjects(String)
+        case hostedSetupRequired
         public var description: String {
-            switch self { case .outsideProjects(let d): return "Agents start only inside ~/Projects. \(d) is outside it." }
+            switch self {
+            case .outsideProjects(let d): return "Agents start only inside ~/Projects. \(d) is outside it."
+            case .hostedSetupRequired: return "Set up a guarded hosted connection before launching this agent."
+            }
         }
     }
 
@@ -18,6 +22,7 @@ public enum LaunchPlan {
     public static func spec(_ s: Session, stored: [Session], command: String? = nil, deliverOpening: Bool = false) -> Result<LaunchSpec, Refusal> {
         let dir = s.launchDirectory
         guard Workspace.isInsideProjects(dir) else { return .failure(.outsideProjects(dir)) }
+        guard !s.agent.isHosted else { return .failure(.hostedSetupRequired) }
         var spec = LaunchSpec(
             id: Session.runtimeName(for: s.id), label: s.name, cwd: dir,
             env: AccountResolver.launchEnv(agent: s.agent, account: s.account),

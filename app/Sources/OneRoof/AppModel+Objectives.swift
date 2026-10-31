@@ -172,7 +172,10 @@ extension AppModel {
     }
 
     private func startStep(_ step: PlanStep, of o: inout Objective) {
-        let agent = step.agentKind
+        guard let agent = step.resolvedAgentKind, agent.isAgent else {
+            o.stepResults[step.id] = StepResult(ok: false, text: "Unknown plan agent: \(step.agent)")
+            return
+        }
         let repo = step.repo.flatMap { Workspace.isInsideProjects($0) ? $0 : nil } ?? o.repoPath
         let runDir = o.runDir(common: settings.sharedFolder)
         let marker = "\n\nWhen this step is finished and its done-when check passes, write a short summary to \(runDir)/\(step.id).done. If it cannot be done, write the reason to \(runDir)/\(step.id).failed. Do not start other steps."

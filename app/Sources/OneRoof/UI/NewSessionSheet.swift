@@ -616,6 +616,8 @@ struct NewSessionSheet: View {
         case .kimi: return "Kimi"
         case .gemini: return "Gemini"
         case .antigravity: return "Antigravity"
+        case .opencode: return "OpenCode"
+        case .goose: return "Goose"
         case .shell: return "Terminal"
         }
     }
@@ -627,6 +629,8 @@ struct NewSessionSheet: View {
         case .kimi: return .kimi
         case .gemini: return .gemini
         case .antigravity: return .agy
+        case .opencode: return .opencode
+        case .goose: return .goose
         case .shell: return .shell
         }
     }
