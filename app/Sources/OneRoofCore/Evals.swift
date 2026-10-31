@@ -325,7 +325,7 @@ public enum EvalModels {
         ("Free", ["mockllm/model"]),
         ("Anthropic", ["anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-5", "anthropic/claude-opus-5-5"]),
         ("OpenAI", ["openai/gpt-5-nano", "openai/gpt-5-mini", "openai/gpt-5"]),
-        ("Google", ["google/gemini-2.5-flash", "google/gemini-2.5-pro"]),
+        ("Google", ["google/gemini-3.8-flash", "google/gemini-3.1-pro-preview"]),
         ("Open weights (OpenRouter)", ["openrouter/qwen/qwen3-coder", "openrouter/deepseek/deepseek-chat", "openrouter/meta-llama/llama-3.3-70b-instruct"]),
         ("On this Mac", ["ollama/qwen3:1.7b"]),
     ]
