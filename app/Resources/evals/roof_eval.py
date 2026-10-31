@@ -82,6 +82,27 @@ KEYLIKE = re.compile(r"(sk-[A-Za-z0-9_*\-]{4,}|AIza[0-9A-Za-z_\-]{10,}|fw_[A-Za-
                      r"(?i:api[_ ]?key(?: provided)?[:= ]+)\S+)")
 
 
+HINTS = [
+    (re.compile(r"gated (dataset|repo)|GatedRepoError|must be authenticated", re.I),
+     "This dataset is gated on Hugging Face: sign in once (hf auth login, or HF_TOKEN) and accept the dataset's terms on its page."),
+    (re.compile(r"optional dependenc|pip install", re.I),
+     "This benchmark needs an extra package: roof eval setup --extra <benchmark folder>."),
+    (re.compile(r"requires (\d+) epochs", re.I),
+     "This benchmark scores several attempts per question: leave --epochs unset or raise it."),
+    (re.compile(r"401|Incorrect API key|AuthenticationError|invalid x-api-key", re.I),
+     "A provider rejected the key. If the model under test has a valid key, this is the grader model: set its key, or "
+     "choose the grader with --task-args judge_llm=<model> (name varies per benchmark)."),
+    (re.compile(r"docker|sandbox", re.I), "This benchmark runs code in a sandbox: start Docker (or see LAB-2000 for hosted options)."),
+]
+
+
+def hint_for(err: str | None) -> str | None:
+    for pat, hint in HINTS:
+        if err and pat.search(err):
+            return hint
+    return None
+
+
 def redact(text: str | None) -> str | None:
     """Errors from providers can echo a masked key; nothing key-like is stored or shown by One Roof."""
     return KEYLIKE.sub("[redacted]", text) if text else text
@@ -151,7 +172,7 @@ def task_name(task: str) -> str:
 
 # ── setup / doctor ─────────────────────────────────────────────────────────────────────────────────────────────────
 def cmd_setup(argv):
-    _, o = args_of(argv, {"--repair": False, "--json": False})
+    _, o = args_of(argv, {"--repair": False, "--extra": "", "--json": False})
     uv = find_uv()
     if not uv:
         die("uv is not installed. Install it once with `brew install uv`, then run `roof eval setup` again.", 5, o["json"])
@@ -162,9 +183,63 @@ def cmd_setup(argv):
         subprocess.run([uv, "venv", "--quiet", "--python", "3.12", str(VENV)], check=True)
     env = dict(os.environ, VIRTUAL_ENV=str(VENV))
     subprocess.run([uv, "pip", "install", "--quiet", "-r", str(HERE / "requirements.txt")], check=True, env=env)
+    install_extras(sorted(set(STARTER_EXTRAS) | {x for x in o["extra"].split(",") if x}), uv)
     info = engine_info()
-    write_json(EVALS / "engine.json", dict(info, installed=now()))
+    write_json(EVALS / "engine.json", dict(read_json(EVALS / "engine.json", {}) or {}, **info, installed=now()))
     out(info, o["json"], f"eval engine ready: inspect-ai {info.get('inspect_ai')} · inspect-evals {info.get('inspect_evals')} · {EVALS}")
+
+
+# Optional packages some starter benchmarks need (inspect-evals extras); setup installs them with the engine.
+STARTER_EXTRAS = ["ifeval", "math", "niah", "bfcl", "gaia"]
+# Extras whose dependency is not on PyPI: installed from source at a pinned commit first (Apache-2.0).
+EXTRA_SOURCES = {"ifeval": "instruction_following_eval @ git+https://github.com/josejg/instruction_following_eval"
+                           "@0c495b2f95155e8b10acb919ae283bfb4d5be6e2"}
+
+
+def pinned(name: str) -> str:
+    for line in (HERE / "requirements.txt").read_text().splitlines():
+        if line.startswith(name + "=="):
+            return line.split("==", 1)[1].strip()
+    return ""
+
+
+def installed_extras() -> list[str]:
+    return (read_json(EVALS / "engine.json", {}) or {}).get("extras", [])
+
+
+def install_extras(extras: list[str], uv: str | None = None) -> None:
+    """inspect-evals[<extra>] at the pinned version; extra names use dashes (eval.yaml may say swe_bench)."""
+    extras = [x.replace("_", "-") for x in extras if x]
+    if not extras:
+        return
+    uv = uv or find_uv()
+    if not uv:
+        die("uv is not installed (brew install uv)", 5)
+    env = dict(os.environ, VIRTUAL_ENV=str(VENV))
+    done, failed = [], {}
+    for x in extras:  # one at a time: one broken extra must not block the others
+        steps = ([[uv, "pip", "install", "--quiet", EXTRA_SOURCES[x]]] if x in EXTRA_SOURCES else []) + \
+                [[uv, "pip", "install", "--quiet", f"inspect-evals[{x}]=={pinned('inspect-evals')}"]]
+        for cmd in steps:
+            r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+            if r.returncode != 0:
+                failed[x] = (r.stderr.strip().splitlines() or ["install failed"])[-1][:300]
+                break
+        else:
+            done.append(x)
+    info = read_json(EVALS / "engine.json", {}) or {}
+    info["extras"] = sorted(set(info.get("extras", [])) | set(done))
+    info["extras_failed"] = failed
+    write_json(EVALS / "engine.json", info)
+    for x, why in failed.items():
+        print(f"roof eval: extra '{x}' did not install: {why}", file=sys.stderr)
+
+
+def catalog_entry(task: str) -> dict | None:
+    for b in (read_json(CATALOG, {}) or {}).get("benchmarks", []):
+        if any(t["name"] == task_name(task) for t in b["tasks"]):
+            return b
+    return None
 
 
 def engine_info() -> dict:
@@ -381,7 +456,11 @@ def inspect_cmd(r: dict) -> list[str]:
     if ref.endswith(".py"):
         ref = Path(ref).name  # Inspect takes task files relative to the working folder (see task_cwd)
     c = [str(INSPECT), "eval", ref, "--model", r["model"], "--limit", str(r["limit"]),
-         "--epochs", str(r["epochs"]), "--log-dir", r["dir"], "--display", "plain", "--no-log-images"]
+         "--log-dir", r["dir"], "--display", "plain", "--no-log-images"]
+    if r.get("epochs"):
+        c += ["--epochs", str(r["epochs"])]
+    for a in r.get("task_args") or []:
+        c += ["-T", a]
     if r.get("seed") is not None:
         c += ["--seed", str(r["seed"]), "--sample-shuffle", str(r["seed"])]
     if r.get("temperature") is not None:
@@ -389,6 +468,25 @@ def inspect_cmd(r: dict) -> list[str]:
     if r.get("per_sample_cap") is not None:
         c += ["--cost-limit", f"{r['per_sample_cap']:.6f}", "--model-cost-config", str(Path(r["dir"]) / "prices.json")]
     return c
+
+
+_EPOCHS_CODE = r"""
+import json, sys, inspect_evals._registry as r
+t = getattr(r, sys.argv[1])()
+e = t.epochs
+print(json.dumps(getattr(e, "epochs", e) or 1))
+"""
+
+
+def default_epochs(task: str) -> int:
+    """The benchmark's own attempts per question (MBPP: 5 for pass@k). Builds the task once (cached dataset)."""
+    if task.endswith(".py") or "/" in task and not task.startswith("inspect_evals/"):
+        return 1
+    r = subprocess.run([str(VPY), "-c", _EPOCHS_CODE, task_name(task)], capture_output=True, text=True)
+    try:
+        return max(int(json.loads(r.stdout.strip().splitlines()[-1])), 1)
+    except (ValueError, IndexError):
+        return 1
 
 
 def task_cwd(r: dict) -> str | None:
@@ -407,8 +505,9 @@ def pid_alive(pid: int | None) -> bool:
 
 
 def cmd_run(argv):
-    pos, o = args_of(argv, {"--model": "", "--limit": "50", "--epochs": "1", "--seed": "42", "--temperature": "",
-                            "--max-cost": "2", "--allow-unknown-cost": False, "--background": False, "--json": False})
+    pos, o = args_of(argv, {"--model": "", "--limit": "50", "--epochs": "", "--seed": "42", "--temperature": "",
+                            "--task-args": "", "--max-cost": "2", "--allow-unknown-cost": False, "--background": False,
+                            "--json": False})
     if len(pos) != 1 or not o["model"]:
         die("run <task> --model M [--limit 50] [--epochs 1] [--seed 42] [--temperature T] [--max-cost 2] [--background]",
             2, o["json"])
@@ -418,11 +517,18 @@ def cmd_run(argv):
         task = str(Path(os.path.expanduser(task)).resolve())
         if not os.path.isfile(task):
             die(f"no task file {task}", 2, o["json"])
-    limit, epochs, cap = int(o["limit"]), int(o["epochs"]), float(o["max_cost"])
-    if limit < 1 or epochs < 1 or cap < 0:
+    # Epochs: the benchmark's own default unless asked (MBPP needs 2 for pass@2). Estimates assume 1 when unset.
+    limit, epochs, cap = int(o["limit"]), (int(o["epochs"]) if o["epochs"] else None), float(o["max_cost"])
+    if limit < 1 or (epochs is not None and epochs < 1) or cap < 0:
         die("limit and epochs must be ≥ 1 and the cap ≥ 0", 2, o["json"])
     env = run_env(model)  # refuses early when the key is missing
-    est = estimate(task, model, limit, epochs)
+    entry = catalog_entry(task)
+    if entry and entry.get("extra") and entry["extra"].replace("_", "-") not in installed_extras():
+        install_extras([entry["extra"]])
+    attempts = epochs or default_epochs(task)
+    est = estimate(task, model, limit, attempts)
+    if epochs is None and attempts > 1:
+        est["note_epochs"] = f"this benchmark answers each question {attempts} times by default (pass@k)"
     if est["usd"] is None and not o["allow_unknown_cost"]:
         die(est["note"], 3, o["json"])
     if est["usd"] is not None and est["usd"] > cap:
@@ -433,11 +539,11 @@ def cmd_run(argv):
     r = {"id": rid, "task": task_name(task), "task_ref": task, "model": model, "limit": limit, "epochs": epochs,
          "seed": int(o["seed"]) if o["seed"] != "" else None,
          "temperature": float(o["temperature"]) if o["temperature"] != "" else None,
-         "max_cost": cap, "estimate": est, "status": "queued", "created": now(), "dir": str(d)}
+         "task_args": [a for a in o["task_args"].split(",") if a], "max_cost": cap, "estimate": est, "status": "queued", "created": now(), "dir": str(d)}
     pr = est.get("price")
     if pr and not pr.get("free"):
         # Hard cap: no sample may spend more than its share, so the run can never pass the cap.
-        r["per_sample_cap"] = cap / (limit * epochs)
+        r["per_sample_cap"] = cap / (limit * attempts)
         write_json(d / "prices.json", {model: {"input": pr["input"], "output": pr["output"],
                                                "input_cache_write": pr["input"], "input_cache_read": pr["input"]}})
     write_json(d / "run.json", r)
@@ -479,8 +585,15 @@ def work(rid: str, env: dict | None = None, retry_log: str | None = None) -> int
         status = "done"
     else:
         status = "failed"
+    if status != "done" and not err:
+        try:  # errors before the log exists (dataset download, missing package) are only in the console
+            lines = [x for x in (d / "console.log").read_text(errors="ignore").splitlines() if x.strip()]
+            err = next((x for x in reversed(lines) if re.search(r"Error|error:|requires", x)), lines[-1] if lines else None)
+        except OSError:
+            pass
     error = None if status == "done" else redact(err or f"inspect exited {rc}; see console.log")[:2000]
-    set_status(d, status=status, finished=now(), returncode=rc, log_status=log_status, error=error)
+    set_status(d, status=status, finished=now(), returncode=rc, log_status=log_status, error=error,
+               hint=hint_for(err) if status != "done" else None)
     index()
     return 0 if status == "done" else 1
 
@@ -653,6 +766,25 @@ def interval(value: float, n: int | None, stderr: float | None, bounded: bool) -
 PROPORTION_METRICS = {"accuracy", "mean", "pass_at_1", "resolved", "pass@1"}
 
 
+def is_stderr(metric: str) -> bool:
+    return metric == "stderr" or metric.endswith("_stderr")
+
+
+def is_proportion(metric: str) -> bool:
+    return metric in PROPORTION_METRICS or metric.endswith(("_acc", "accuracy")) or metric.startswith("pass_at")
+
+
+def stderr_for(s: dict, scores: list[dict]) -> float | None:
+    """'stderr' belongs to the scorer's metrics; 'final_stderr' to 'final_acc' (shared prefix before the last _)."""
+    same = [x for x in scores if x["scorer"] == s["scorer"] and is_stderr(x["metric"])]
+    prefix = s["metric"].rsplit("_", 1)[0] if "_" in s["metric"] else None
+    for x in same:
+        if prefix and x["metric"] == prefix + "_stderr":
+            return x["value"]
+    plain = [x for x in same if x["metric"] == "stderr"]
+    return plain[0]["value"] if len(plain) == 1 else None
+
+
 def results_for(rid: str | None = None) -> list[dict]:
     if not DB.exists():
         index()
@@ -663,14 +795,20 @@ def results_for(rid: str | None = None) -> list[dict]:
         for r in runs:
             sc = [dict(x) for x in db.execute("SELECT scorer, metric, value FROM scores WHERE run_id=?", (r["id"],))]
             r["metrics"] = []
+            n = (r["samples_done"] or 0) or None
             for s in sc:
-                if s["metric"] == "stderr":
+                if is_stderr(s["metric"]):
                     continue
-                se = next((x["value"] for x in sc if x["scorer"] == s["scorer"] and x["metric"] == "stderr"), None)
-                bounded = s["metric"] in PROPORTION_METRICS and 0 <= s["value"] <= 1
-                n = (r["samples_done"] or 0) or None
-                lo, hi, how = interval(s["value"], n, se, bounded)
-                r["metrics"].append({"scorer": s["scorer"], "metric": s["metric"], "value": s["value"], "stderr": se,
+                se = stderr_for(s, sc)
+                v = s["value"]
+                if v is None or (isinstance(v, float) and math.isnan(v)):
+                    r["metrics"].append({"scorer": s["scorer"], "metric": s["metric"], "value": None, "stderr": se,
+                                         "n": n, "ci95": None, "ci_method": "none",
+                                         "note": "not computable on these samples (e.g. too few for this metric)"})
+                    continue
+                bounded = is_proportion(s["metric"]) and 0 <= v <= 1
+                lo, hi, how = interval(v, n, se, bounded)
+                r["metrics"].append({"scorer": s["scorer"], "metric": s["metric"], "value": v, "stderr": se,
                                      "n": n, "ci95": [round(lo, 4), round(hi, 4)], "ci_method": how})
     return runs
 
@@ -685,7 +823,11 @@ def render_result(rid: str) -> str:
             f"{r['input_tokens'] or 0:,} in / {r['output_tokens'] or 0:,} out tokens · {cost}").replace("/None samples", f"/{r['limit_n'] * (r['epochs'] or 1)} samples")
     if r.get("error"):
         head += "\n  error: " + r["error"].strip().splitlines()[-1][:300]
-    lines = [head] + [f"  {m['scorer']}/{m['metric']}: {m['value']:.3f}  95% [{m['ci95'][0]:.3f}, {m['ci95'][1]:.3f}] "
+        h = hint_for(r["error"])
+        if h:
+            head += "\n  what to do: " + h
+    lines = [head] + [f"  {m['scorer']}/{m['metric']}: n/a ({m['note']})" if m["value"] is None else
+                      f"  {m['scorer']}/{m['metric']}: {m['value']:.3f}  95% [{m['ci95'][0]:.3f}, {m['ci95'][1]:.3f}] "
                       f"({m['ci_method']}, n={m['n']})" for m in r["metrics"]]
     return "\n".join(lines)
 

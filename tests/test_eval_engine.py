@@ -76,6 +76,21 @@ class Unit(unittest.TestCase):
         self.assertAlmostEqual(est["usd"], 100 * (1000 * 0.05 + 500 * 0.4) / 1e6)
         self.assertIn("default guess", est["token_basis"])
 
+    def test_named_stderr_pairs_with_its_metric(self):
+        sc = [{"scorer": "if", "metric": "final_acc", "value": 0.5}, {"scorer": "if", "metric": "final_stderr", "value": 0.1},
+              {"scorer": "m", "metric": "accuracy", "value": 0.4}, {"scorer": "m", "metric": "stderr", "value": 0.05}]
+        self.assertEqual(self.e.stderr_for(sc[0], sc), 0.1)
+        self.assertEqual(self.e.stderr_for(sc[2], sc), 0.05)
+        self.assertTrue(self.e.is_stderr("final_stderr"))
+        self.assertTrue(self.e.is_proportion("inst_loose_acc"))
+        self.assertFalse(self.e.is_proportion("mean_tokens"))
+
+    def test_failure_hints(self):
+        self.assertIn("Hugging Face", self.e.hint_for("Dataset 'cais/hle' is a gated dataset on the Hub."))
+        self.assertIn("several attempts", self.e.hint_for("Reducer 'pass_at_2' requires 2 epochs"))
+        self.assertIn("grader", self.e.hint_for("Error code: 401 - Incorrect API key"))
+        self.assertIsNone(self.e.hint_for("something else"))
+
     def test_redact_removes_key_material(self):
         for t in ("Incorrect API key provided: sk-h7Fl4****rOp4. You", "bad AIzaSyA1234567890abcdef here",
                   "fw_3abcdefghijklmnop", "api_key=abc123secret"):
