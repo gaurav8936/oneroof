@@ -410,7 +410,7 @@ extension Decision {
         let menu = DecisionMatcher.questionMenu(text)   // LAB-1607: a question's own choices, when it has them
         let question = menu?.question ?? DecisionBuilder.fallbackQuestion(text)
         return Decision(sessionId: sessionId, agent: agent, kind: .other, why: DecisionBuilder.noWhy, whyMissing: true,
-                        touches: menu == nil ? DecisionBuilder.unreadPrompt : "A question: nothing runs until you pick an answer or type your own.",
+                        touches: menu == nil ? DecisionBuilder.unreadPrompt : menu?.note ?? "A question: nothing runs until you pick an answer or type your own.",
                         risk: .high, ifNo: "The agent keeps waiting; it does nothing until you answer.",
                         pattern: "ask:" + question, repo: Workspace.repoLabel(for: repo), askedAt: now, choices: menu?.choices)
     }

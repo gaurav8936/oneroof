@@ -426,3 +426,45 @@ final class QuestionMenuTests: XCTestCase {
         XCTAssertNil(DecisionMatcher.questionMenu("Pick one?\n  2. A\n  3. B\n"))
     }
 }
+
+/// LAB-1825: Gemini's sign-in menu is a question with its own three choices, not a permission prompt; when Google
+/// refuses the client, the card says so and points to Antigravity or an API key.
+final class GeminiSignInMenuTests: XCTestCase {
+    // Gemini CLI 0.64.0 at start-up for a personal Google account (2026-10-30): the menu box is drawn again after
+    // each refused sign-in, with the red "Failed to sign in" line in it.
+    let box = """
+    ╭─────────────────────────────────────────────────────────────────────╮
+    │ ? Get started                                                       │
+    │   How would you like to authenticate for this project?              │
+    │   ● 1. Sign in with Google                                          │
+    │     2. Use Gemini API Key                                           │
+    │     3. Vertex AI                                                    │
+    │   Failed to sign in. This client is no longer supported for Gemini  │
+    │   Code Assist for individuals. Please migrate to Antigravity.       │
+    │   (Use Enter to select)                                             │
+    │   Terms of Services and Privacy Notice for Gemini CLI               │
+    │   https://geminicli.com/docs/resources/tos-privacy/                 │
+    ╰─────────────────────────────────────────────────────────────────────╯
+    """
+    var screen: String { box + "\n" + box + "\n" + box }
+
+    func test_LAB1825_isNotReadAsAPermissionPrompt() {
+        XCTAssertNil(DecisionMatcher.match(screen, agent: .gemini))
+    }
+
+    func test_LAB1825_offersTheMenusOwnThreeChoices() throws {
+        let m = try XCTUnwrap(DecisionMatcher.questionMenu(screen))
+        XCTAssertEqual(m.question, "How would you like to authenticate for this project?")
+        XCTAssertEqual(m.choices.map(\.label), ["Sign in with Google", "Use Gemini API Key", "Vertex AI"])
+        XCTAssertEqual(AnswerKeys.choose(m.choices[1], from: m.choices)?.sends, ["2"])
+    }
+
+    func test_LAB1825_saysTheSignInIsRefused() throws {
+        let m = try XCTUnwrap(DecisionMatcher.questionMenu(screen))
+        let note = try XCTUnwrap(m.note)
+        XCTAssertTrue(note.contains("no longer supported"), note)
+        XCTAssertTrue(note.contains("Antigravity"), note)
+        let plain = box.components(separatedBy: "\n").filter { !$0.contains("Failed to sign in") && !$0.contains("Code Assist") }
+        XCTAssertNil(try XCTUnwrap(DecisionMatcher.questionMenu(plain.joined(separator: "\n"))).note, "no note when sign-in is not refused")
+    }
+}

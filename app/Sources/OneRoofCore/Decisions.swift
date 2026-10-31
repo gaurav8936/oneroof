@@ -110,6 +110,8 @@ public struct DecisionChoice: Codable, Equatable, Sendable {
 public struct QuestionMenu: Equatable, Sendable {
     public var question: String
     public var choices: [DecisionChoice]
+    /// LAB-1825: a plain-words warning the screen gives with the menu (a refused sign-in), shown on the card.
+    public var note: String? = nil
 }
 
 // MARK: - Reading the prompt
@@ -314,7 +316,9 @@ public enum DecisionMatcher {
         let all = TerminalText.lines(text)
         let lines = Array(all.suffix(80)).map(TerminalText.unboxed)
         guard let last = lines.lastIndex(where: isOption) else { return nil }
-        let after = lines[(last + 1)...].filter { !$0.isEmpty && !TerminalText.isChrome($0) }
+        // LAB-1825: lines inside the menu's own box (Gemini's hint, terms and error lines) are part of it, not output after it.
+        let close = lines[(last + 1)...].firstIndex { $0.hasPrefix("╰") } ?? last
+        let after = lines[(close + 1)...].filter { !$0.isEmpty && !TerminalText.isChrome($0) }
         guard after.count <= 4 else { return nil }
         func number(_ l: String) -> Int? {
             Int(l.replacingOccurrences(of: #"^[❯›>●▸]?\s*"#, with: "", options: .regularExpression).prefix { $0.isNumber })
@@ -341,7 +345,11 @@ public enum DecisionMatcher {
             let low = label.lowercased()
             return DecisionChoice(label: label, key: String(n), freeText: low.hasPrefix("type something") || low == "other")
         }
-        return QuestionMenu(question: String(question.prefix(400)), choices: choices)
+        // LAB-1825: Google refuses Gemini CLI for personal accounts; say so instead of offering a sign-in that loops.
+        let menuText = lines[first...max(close, last)].joined(separator: " ").lowercased()
+        let note = menuText.contains("no longer supported")
+            ? "Sign-in refused: this client is no longer supported for your account. Use Antigravity, or a Gemini API key." : nil
+        return QuestionMenu(question: String(question.prefix(400)), choices: choices, note: note)
     }
 
     static func isOption(_ l: String) -> Bool {
