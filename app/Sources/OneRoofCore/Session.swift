@@ -198,6 +198,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     public var model: String?
     /// Stable reference only; credentials belong to the supervised launcher.
     public var hostedConnectionID: String?
+    public var hostedLaunch: HostedPreparedLaunch?
     /// An emoji shown instead of the agent logo.
     public var icon: String?
     /// Row colour from `Sticker.palette`, e.g. "blue".
@@ -293,6 +294,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         self.agentArgs = agentArgs
         self.model = model
         self.hostedConnectionID = hostedConnectionID
+        self.hostedLaunch = nil
         self.icon = icon
         self.color = color
         self.pinned = pinned
@@ -305,7 +307,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         case id, name, agent, account, repoPath, workstream, objective, openingMessage, tags, notes, lifecycle,
              createdAt, launchedAt, startInRepo, openingSent, agentArgs, model, icon, color, pinned, ticket, ticketId, ticketTeam,
              moreTickets, reviewedTickets, pendingMessages, lastRepo, writtenFiles, parentSessionId,
-             conversationId, conversationPath, archived, permissionMode, hostedConnectionID
+             conversationId, conversationPath, archived, permissionMode, hostedConnectionID, hostedLaunch
         // Renamed in LAB-15 (herdr → runtime); the stored keys stay, so old rows load unchanged.
         case runtimeId = "herdrAgent", runtimeGroup = "herdrWorkspace"
     }
@@ -333,6 +335,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         agentArgs = try c.decodeIfPresent([String].self, forKey: .agentArgs) ?? []
         model = try c.decodeIfPresent(String.self, forKey: .model)
         hostedConnectionID = try c.decodeIfPresent(String.self, forKey: .hostedConnectionID)
+        hostedLaunch = try c.decodeIfPresent(HostedPreparedLaunch.self, forKey: .hostedLaunch)
         icon = try c.decodeIfPresent(String.self, forKey: .icon)
         color = try c.decodeIfPresent(String.self, forKey: .color)
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
@@ -367,6 +370,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         launchedAt = o.launchedAt
         openingSent = o.openingSent
         lifecycle = o.lifecycle
+        if o.agent.isHosted { hostedConnectionID = o.hostedConnectionID; hostedLaunch = o.hostedLaunch; model = o.model }
     }
 
     /// A waiting message can go in now: the agent is at its prompt (not working, not on a permission question).

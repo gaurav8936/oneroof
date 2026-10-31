@@ -106,6 +106,7 @@ public struct PlanStep: Codable, Equatable, Identifiable, Sendable {
     public var agent: String
     public var account: String?
     public var model: String?
+    public var hosted_connection_id: String? = nil
     public var depends: [String]?
     public var done_when: String?
     public var cost: String?

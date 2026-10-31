@@ -45,6 +45,8 @@ final class HostedAgentTests: XCTestCase {
         default: XCTFail("Must not launch the raw CLI or substitute another agent")
         }
         XCTAssertEqual(AppSettings().permissionMode(for: .goose), .manual)
+        var attemptedAuto = AppSettings(); attemptedAuto.permissionModes["goose"] = .auto
+        XCTAssertEqual(attemptedAuto.permissionMode(for: .goose), .manual)
         XCTAssertEqual(AppSettings().permissionMode(for: .codex), .auto)
         XCTAssertTrue(AnswerKeys.keys(for: .allowOnce, prompt: nil, agent: .goose).sends.isEmpty)
     }
