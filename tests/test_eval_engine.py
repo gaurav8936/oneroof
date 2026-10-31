@@ -128,6 +128,50 @@ class Unit(unittest.TestCase):
         self.assertEqual(len({b["task"] for b in s["shelf"]}), 24)
 
 
+class XRay(unittest.TestCase):
+    """xray.py on a throwaway repo with a known history: Claude adds 10 lines, a person rewrites 4 of them 2 days later,
+    Claude's second commit is reverted, and a 'fix' follows Claude's first commit on the same file."""
+
+    def test_churn_revert_fixup(self):
+        repo = tempfile.mkdtemp(prefix="roof-xray-")
+        self.addCleanup(shutil.rmtree, repo, True)
+        base = int(time.time()) - 20 * 86400
+
+        def commit(msg, when_days, trailer=None, author="Pat Person"):
+            env = dict(os.environ, GIT_AUTHOR_NAME=author, GIT_AUTHOR_EMAIL="p@x", GIT_COMMITTER_NAME=author,
+                       GIT_COMMITTER_EMAIL="p@x", GIT_AUTHOR_DATE=f"{base + when_days * 86400} +0000",
+                       GIT_COMMITTER_DATE=f"{base + when_days * 86400} +0000")
+            full = msg + (f"\n\nCo-Authored-By: {trailer}" if trailer else "")
+            subprocess.run(["git", "-C", repo, "add", "-A"], check=True, env=env)
+            subprocess.run(["git", "-C", repo, "commit", "-qm", full], check=True, env=env)
+            return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        f = Path(repo) / "a.py"
+        f.write_text("".join(f"x{i} = {i}\n" for i in range(10)))
+        commit("add a", 0, "Claude Opus 5.5 <noreply@anthropic.com>")
+        lines = f.read_text().splitlines(keepends=True)
+        lines[2:6] = [f"y{i} = {i}\n" for i in range(4)]
+        f.write_text("".join(lines))
+        commit("fix a: rename", 2)
+        (Path(repo) / "b.py").write_text("b = 1\n")
+        bad = commit("add b", 3, "Claude Opus 5.5 <noreply@anthropic.com>")
+        subprocess.run(["git", "-C", repo, "revert", "--no-edit", bad], check=True,
+                       stdout=subprocess.DEVNULL, env=dict(os.environ, GIT_AUTHOR_NAME="Pat", GIT_AUTHOR_EMAIL="p@x", GIT_COMMITTER_NAME="Pat",
+                                GIT_COMMITTER_EMAIL="p@x", GIT_AUTHOR_DATE=f"{base + 4 * 86400} +0000",
+                                GIT_COMMITTER_DATE=f"{base + 4 * 86400} +0000"))
+        r = subprocess.run([sys.executable, str(ROOT / "app/Resources/evals/xray.py"), "--repo", repo, "--days", "30",
+                            "--horizon", "7", "--json"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c = json.loads(r.stdout)["agents"]["Claude"]
+        self.assertEqual(c["commits"], 2)
+        self.assertEqual(c["lines_added"], 11)
+        self.assertAlmostEqual(c["churn"], 5 / 11, places=3)     # 4 lines of a.py rewritten + b.py's line removed by the revert
+        self.assertEqual(c["self_churn_share"], 0.0)              # a person did the rewrite and the revert
+        self.assertEqual(c["revert_rate"], 0.5)
+        self.assertEqual(c["fixup_rate"], 1.0)                    # 'fix a' after 'add a'; the revert after 'add b' 
+
+
 @unittest.skipUnless(os.environ.get("ROOF_EVAL_INTEGRATION") == "1", "set ROOF_EVAL_INTEGRATION=1")
 class Integration(unittest.TestCase):
     @classmethod

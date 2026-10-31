@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Agent X-ray from git (LAB-1961): how much of each agent's work survives, per agent, over a window.
+
+  python3 xray.py --repo PATH [--repo PATH …] [--days 30] [--horizon 14] [--json]
+  (also: roof eval xray …)
+
+Attribution: a commit belongs to an agent when its Co-Authored-By trailer or author names one (Claude, Codex, Gemini,
+Kimi, Copilot, Cursor, Devin, Jules, Antigravity, OpenCode, Goose); everything else is "unattributed" (a person, or an
+agent that does not sign its commits). Merge commits are skipped.
+
+Metrics, per agent (definitions in labs-docs projects/lab-evals/02_agent-xray.md):
+  commits, lines_added                         volume
+  churn       lines it added that any later commit deleted or rewrote within the horizon, ÷ lines it added
+              (GitClear's "code churn"; only commits at least `horizon` days old count, so every line had a full window)
+  self_churn  the part of that churn done by the same agent (fixing its own work) vs by others
+  revert_rate commits later reverted ("This reverts commit <sha>") ÷ commits
+  fixup_rate  commits followed within 3 days by a commit that touches a same file and whose subject says fix/bug/
+              regress/broke/revert ÷ commits (a proxy: it does not prove the fix was for this commit)
+Only source-code files count (py, swift, ts/js, sh, go, rs, …); generated pages, data, docs, lock files and vendored trees
+are left out. A repo younger than the horizon has no mature commits: use a shorter --horizon and say so.
+"""
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+
+AGENTS = ["Claude", "Codex", "Gemini", "Kimi", "Copilot", "Cursor", "Devin", "Jules", "Antigravity", "OpenCode", "Goose"]
+# Source code only: generated pages, data, lock files and vendored trees would swamp the numbers.
+CODE = re.compile(r"\.(py|swift|ts|tsx|js|jsx|mjs|sh|bash|go|rs|rb|java|kt|c|h|m|mm|cc|cpp|css|scss|sql|zig)$")
+_EXCL = re.compile(r"(^|/)(Vendor|vendor|dist|build|node_modules|\.build)/|\.min\.")
+
+
+class _Skip:
+    @staticmethod
+    def search(path: str) -> bool:
+        return not CODE.search(path) or bool(_EXCL.search(path))
+
+
+SKIP = _Skip()
+FIXY = re.compile(r"\b(fix|fixes|fixed|bug|regress|regression|broke|broken|revert|hotfix)\b", re.I)
+SEP = "\x1e"
+
+
+def git(repo: str, *args: str) -> str:
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, errors="replace").stdout
+
+
+def agent_of(author: str, trailers: str) -> str:
+    text = f"{author} {trailers}"
+    for a in AGENTS:
+        if re.search(rf"\b{a}\b", text, re.I):
+            return a
+    return "unattributed"
+
+
+def commits(repo: str, since: datetime) -> list[dict]:
+    fmt = f"%H{SEP}%P{SEP}%an{SEP}%at{SEP}%s{SEP}%(trailers:key=Co-Authored-By,valueonly,separator=|){SEP}%b"
+    out = git(repo, "log", "--no-merges", "--reverse", f"--since={since.isoformat()}", f"--format={fmt}%x00", "HEAD")
+    rows = []
+    for rec in out.split("\x00"):
+        p = rec.strip("\n").split(SEP)
+        if len(p) < 7:
+            continue
+        sha, parents, author, at, subj, trailers, body = p[:7]
+        rows.append({"sha": sha, "parent": parents.split()[0] if parents else None, "author": author,
+                     "time": datetime.fromtimestamp(int(at), timezone.utc), "subject": subj,
+                     "agent": agent_of(author, trailers), "body": body})
+    return rows
+
+
+def numstat(repo: str, sha: str) -> dict[str, int]:
+    added = {}
+    for line in git(repo, "show", "--numstat", "--format=", sha).splitlines():
+        p = line.split("\t")
+        if len(p) == 3 and p[0].isdigit() and not SKIP.search(p[2]):
+            added[p[2]] = int(p[0])
+    return added
+
+
+def deleted_ranges(repo: str, sha: str) -> dict[str, list[tuple[int, int]]]:
+    """Old-side line ranges each commit removes or rewrites, per file (from the unified diff's hunk headers)."""
+    ranges: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    cur = None
+    for line in git(repo, "show", "-U0", "--format=", "--no-renames", sha).splitlines():
+        if line.startswith("--- "):
+            cur = None if line == "--- /dev/null" else line[6:] if line.startswith("--- a/") else None
+        elif line.startswith("@@") and cur and not SKIP.search(cur):
+            m = re.match(r"@@ -(\d+)(?:,(\d+))? \+", line)
+            if m:
+                start, n = int(m.group(1)), int(m.group(2) or "1")
+                if n > 0:
+                    ranges[cur].append((start, start + n - 1))
+    return ranges
+
+
+def blame_origins(repo: str, parent: str, path: str, ranges: list[tuple[int, int]]) -> list[str]:
+    """For each line in the ranges at `parent`, the commit that last wrote it."""
+    args = ["blame", "--porcelain"]
+    for a, b in ranges:
+        args += ["-L", f"{a},{b}"]
+    out = git(repo, *args, parent, "--", path)
+    origins = []
+    for line in out.splitlines():
+        m = re.match(r"^([0-9a-f]{40}) \d+ \d+", line)
+        if m:
+            origins.append(m.group(1))
+    return origins
+
+
+def xray(repos: list[str], days: int, horizon: int) -> dict:
+    now = datetime.now(timezone.utc)
+    window_start, mature = now - timedelta(days=days), now - timedelta(days=horizon)
+    per = defaultdict(lambda: defaultdict(float))
+    for repo in repos:
+        cs = commits(repo, window_start - timedelta(days=1))
+        by_sha = {c["sha"]: c for c in cs}
+        for c in cs:
+            c["files"] = numstat(repo, c["sha"])
+        # Volume, maturity
+        for c in cs:
+            if c["time"] < window_start:
+                continue
+            a = per[c["agent"]]
+            a["commits"] += 1
+            a["lines_added"] += sum(c["files"].values())
+            if c["time"] <= mature:
+                a["mature_commits"] += 1
+                a["mature_lines"] += sum(c["files"].values())
+        # Churn: lines later commits removed, traced back to who wrote them
+        for later in cs:
+            if not later["parent"]:
+                continue
+            for path, rng in deleted_ranges(repo, later["sha"]).items():
+                for origin in blame_origins(repo, later["parent"], path, rng):
+                    o = by_sha.get(origin)
+                    if not o or o["time"] < window_start or o["time"] > mature:
+                        continue
+                    if later["time"] - o["time"] <= timedelta(days=horizon):
+                        per[o["agent"]]["churned"] += 1
+                        if later["agent"] == o["agent"]:
+                            per[o["agent"]]["self_churned"] += 1
+        # Reverts and fix-ups
+        for c in cs:
+            for m in re.finditer(r"This reverts commit ([0-9a-f]{7,40})", c["body"]):
+                o = next((x for s, x in by_sha.items() if s.startswith(m.group(1))), None)
+                if o and o["time"] >= window_start:
+                    per[o["agent"]]["reverted"] += 1
+        for i, c in enumerate(cs):
+            if c["time"] < window_start:
+                continue
+            files = set(c["files"])
+            for later in cs[i + 1:]:
+                if later["time"] - c["time"] > timedelta(days=3):
+                    break
+                if FIXY.search(later["subject"]) and files & set(later["files"]):
+                    per[c["agent"]]["fixed_up"] += 1
+                    break
+    out = {}
+    for agent, a in sorted(per.items(), key=lambda kv: -kv[1]["commits"]):
+        n, ml = a["commits"], a["mature_lines"]
+        out[agent] = {
+            "commits": int(n), "lines_added": int(a["lines_added"]), "mature_commits": int(a["mature_commits"]),
+            "churn": round(a["churned"] / ml, 4) if ml else None,
+            "self_churn_share": round(a["self_churned"] / a["churned"], 4) if a["churned"] else None,
+            "revert_rate": round(a["reverted"] / n, 4) if n else None,
+            "fixup_rate": round(a["fixed_up"] / n, 4) if n else None,
+        }
+    return {"window_days": days, "horizon_days": horizon, "computed": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "repos": len(repos), "agents": out}
+
+
+def main(argv: list[str]) -> None:
+    repos, days, horizon, as_json = [], 30, 14, False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--repo":
+            repos.append(argv[i + 1]); i += 1
+        elif a == "--days":
+            days = int(argv[i + 1]); i += 1
+        elif a == "--horizon":
+            horizon = int(argv[i + 1]); i += 1
+        elif a == "--json":
+            as_json = True
+        else:
+            print(__doc__); sys.exit(2)
+        i += 1
+    if not repos:
+        print(__doc__); sys.exit(2)
+    r = xray(repos, days, horizon)
+    if as_json:
+        print(json.dumps(r, indent=2))
+        return
+    print(f"Agent X-ray · last {days} days · churn horizon {horizon} days · {len(repos)} repo(s)")
+    print(f"{'agent':<14}{'commits':>8}{'lines':>9}{'churn':>10}{'self':>7}{'revert':>8}{'fixup':>7}")
+    pct = lambda v: "–" if v is None else f"{v * 100:.1f}%"
+    for agent, m in r["agents"].items():
+        print(f"{agent:<14}{m['commits']:>8}{m['lines_added']:>9}{pct(m['churn']):>10}{pct(m['self_churn_share']):>7}"
+              f"{pct(m['revert_rate']):>8}{pct(m['fixup_rate']):>7}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

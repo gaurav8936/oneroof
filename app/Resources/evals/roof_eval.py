@@ -16,6 +16,7 @@ only; the few steps that need Inspect re-run this file under the engine's own py
   samples <run> [--json]           every question: id, attempt, score, answer, target, time, tokens
   sample <run> <id> [--epoch N] [--json]   one question's full transcript (messages, tool calls, scorer's reasoning)
   export [--format csv|json] [--out FILE]  every run with its metrics and 95 % intervals
+  xray --repo PATH [--repo …] [--days 30] [--horizon 14] [--json]   agent X-ray from git: churn, reverts, fix-ups
   Runs started with --background wait for a free slot (ONEROOF_EVALS_SLOTS, default 2), so a queue of runs survives
   closing One Roof.
 
@@ -990,6 +991,11 @@ def cmd_export(argv):
         print(text)
 
 
+def cmd_xray(argv):
+    """The agent X-ray from git (LAB-1961): xray.py beside this file, standard library only."""
+    os.execv(sys.executable, [sys.executable, str(HERE / "xray.py"), *argv])
+
+
 # ── catalog ────────────────────────────────────────────────────────────────────────────────────────────────────────
 _CATALOG_CODE = r"""
 import json, os, sys, yaml, inspect_evals
@@ -1053,7 +1059,7 @@ def cmd_catalog(argv):
 COMMANDS = {"setup": cmd_setup, "doctor": cmd_doctor, "catalog": cmd_catalog, "providers": cmd_providers,
             "prices": cmd_prices, "estimate": cmd_estimate, "run": cmd_run, "status": cmd_status, "cancel": cmd_cancel,
             "resume": cmd_resume, "results": cmd_results, "index": cmd_index, "_worker": cmd_worker,
-            "samples": cmd_samples, "sample": cmd_sample, "export": cmd_export}
+            "samples": cmd_samples, "sample": cmd_sample, "export": cmd_export, "xray": cmd_xray}
 
 
 def main(argv: list[str]) -> None:
