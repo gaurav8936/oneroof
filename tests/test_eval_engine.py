@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Tests for the One Roof eval engine (app/Resources/evals/roof_eval.py, LAB-EVALS).
+
+  python3 tests/test_eval_engine.py            unit tests: offline, no engine needed (seconds)
+  ROOF_EVAL_INTEGRATION=1 python3 tests/...    also install the engine into a temp folder and run a tiny task on the
+                                               mock model: setup, run, background, status, results, index (needs uv;
+                                               the first install downloads packages)
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE = ROOT / "app/Resources/evals/roof_eval.py"
+TINY = ROOT / "tests/evals/tiny_task.py"
+
+
+def load(evals_dir: str):
+    os.environ["ONEROOF_EVALS_DIR"] = evals_dir
+    spec = importlib.util.spec_from_file_location("roof_eval", ENGINE)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+class Unit(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="roof-eval-unit-")
+        self.e = load(self.tmp)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_task_ref(self):
+        self.assertEqual(self.e.task_ref("gsm8k"), "inspect_evals/gsm8k")
+        self.assertEqual(self.e.task_ref("inspect_evals/gpqa_diamond"), "inspect_evals/gpqa_diamond")
+        self.assertEqual(self.e.task_ref("/x/tiny_task.py"), "/x/tiny_task.py")
+        self.assertEqual(self.e.task_name("/x/tiny_task.py"), "tiny_task")
+
+    def test_wilson_interval_is_honest_at_zero_and_small_n(self):
+        lo, hi, how = self.e.interval(0.0, 5, 0.0, True)
+        self.assertEqual(how, "wilson")
+        self.assertEqual(lo, 0.0)
+        self.assertAlmostEqual(hi, 0.4345, places=3)  # 0/5 right still allows up to ~43 %
+        lo, hi, _ = self.e.interval(0.8, 1000, None, True)
+        self.assertLess(hi - lo, 0.06)
+
+    def test_normal_interval_for_unbounded_metrics(self):
+        lo, hi, how = self.e.interval(3.0, 50, 0.5, False)
+        self.assertEqual(how, "normal")
+        self.assertAlmostEqual(lo, 2.02)
+        self.assertAlmostEqual(hi, 3.98)
+
+    def test_price_lookup_maps_inspect_names_to_the_price_list(self):
+        doc = {"models": {"anthropic/claude-sonnet-5.5": {"input": 2.0, "output": 10.0},
+                          "openai/gpt-5-nano": {"input": 0.05, "output": 0.4},
+                          "qwen/qwen3-coder": {"input": 0.2, "output": 0.8}}}
+        self.assertEqual(self.e.price_for("anthropic/claude-sonnet-5-5", doc)["input"], 2.0)
+        self.assertEqual(self.e.price_for("openai/gpt-5-nano", doc)["output"], 0.4)
+        self.assertEqual(self.e.price_for("openrouter/qwen/qwen3-coder", doc)["input"], 0.2)
+        self.assertTrue(self.e.price_for("mockllm/model", doc)["free"])
+        self.assertTrue(self.e.price_for("ollama/llama3", doc)["free"])
+        self.assertIsNone(self.e.price_for("nosuch/model", doc))
+
+    def test_estimate_and_cap(self):
+        self.e.write_json(self.e.PRICES, {"checked": self.e.now(), "models": {"openai/gpt-5-nano": {"input": 0.05, "output": 0.4}}})
+        est = self.e.estimate("gsm8k", "openai/gpt-5-nano", 50, 2)
+        self.assertEqual(est["calls"], 100)
+        self.assertAlmostEqual(est["usd"], 100 * (1000 * 0.05 + 500 * 0.4) / 1e6)
+        self.assertIn("default guess", est["token_basis"])
+
+    def test_redact_removes_key_material(self):
+        for t in ("Incorrect API key provided: sk-h7Fl4****rOp4. You", "bad AIzaSyA1234567890abcdef here",
+                  "fw_3abcdefghijklmnop", "api_key=abc123secret"):
+            r = self.e.redact(t)
+            for frag in ("sk-h7", "AIzaSy", "fw_3abc", "abc123secret"):
+                self.assertNotIn(frag, r)
+        self.assertEqual(self.e.redact("plain error"), "plain error")
+
+    def test_providers_need_a_key_file_never_a_value(self):
+        r = subprocess.run([sys.executable, str(ENGINE), "providers", "set", "anthropic", "--key-file", "sk-not-a-file"],
+                           capture_output=True, text=True, env=dict(os.environ, ONEROOF_EVALS_DIR=self.tmp))
+        self.assertNotEqual(r.returncode, 0)
+        kf = Path(self.tmp) / "k.txt"
+        kf.write_text("dummy")
+        r = subprocess.run([sys.executable, str(ENGINE), "providers", "set", "anthropic", "--key-file", str(kf)],
+                           capture_output=True, text=True, env=dict(os.environ, ONEROOF_EVALS_DIR=self.tmp))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        conf = json.loads((Path(self.tmp) / "providers.json").read_text())
+        self.assertEqual(conf["anthropic"]["key_file"], str(kf))
+        self.assertNotIn("dummy", (Path(self.tmp) / "providers.json").read_text())
+        self.assertEqual(oct((Path(self.tmp) / "providers.json").stat().st_mode & 0o777), "0o600")
+
+    def test_run_refuses_without_engine(self):
+        r = subprocess.run([sys.executable, str(ENGINE), "run", "gsm8k", "--model", "mockllm/model"],
+                           capture_output=True, text=True, env=dict(os.environ, ONEROOF_EVALS_DIR=self.tmp))
+        self.assertEqual(r.returncode, 4)
+        self.assertIn("roof eval setup", r.stderr)
+
+    def test_starter_shelf_is_well_formed(self):
+        s = json.loads((ROOT / "app/Resources/evals/starter.json").read_text())
+        self.assertEqual(len(s["shelf"]), 24)
+        for b in s["shelf"]:
+            self.assertIn(b["category"], s["categories"])
+            self.assertTrue(b["teaches"])
+        self.assertEqual(len({b["task"] for b in s["shelf"]}), 24)
+
+
+@unittest.skipUnless(os.environ.get("ROOF_EVAL_INTEGRATION") == "1", "set ROOF_EVAL_INTEGRATION=1")
+class Integration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="roof-eval-int-")
+        cls.env = dict(os.environ, ONEROOF_EVALS_DIR=cls.tmp)
+        r = cls.sh("setup")
+        assert r.returncode == 0, r.stderr
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    @classmethod
+    def sh(cls, *a):
+        return subprocess.run([sys.executable, str(ENGINE), *a], capture_output=True, text=True, env=cls.env)
+
+    def test_foreground_run_scores_and_indexes(self):
+        r = self.sh("run", str(TINY), "--model", "mockllm/model", "--limit", "4", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        res = json.loads(r.stdout)
+        self.assertEqual(res["status"], "done")
+        m = res["results"][0]["metrics"][0]
+        self.assertEqual((m["metric"], m["n"], m["ci_method"]), ("accuracy", 4, "wilson"))
+        self.assertTrue(0 <= m["ci95"][0] <= m["value"] <= m["ci95"][1] <= 1)
+        db = Path(self.tmp) / "evals.db"
+        db.unlink()
+        self.assertEqual(self.sh("index").returncode, 0)  # the logs rebuild the index
+        self.assertTrue(json.loads(self.sh("results", res["id"], "--json").stdout)[0]["metrics"])
+
+    def test_background_run_finishes_and_cancel_on_done_is_refused(self):
+        r = self.sh("run", str(TINY), "--model", "mockllm/model", "--limit", "4", "--background", "--json")
+        rid = json.loads(r.stdout)["id"]
+        for _ in range(120):
+            st = {x["id"]: x for x in json.loads(self.sh("status", "--json").stdout)}
+            if st[rid]["status"] in ("done", "failed"):
+                break
+            time.sleep(1)
+        self.assertEqual(st[rid]["status"], "done")
+        self.assertEqual(st[rid]["progress"], "4/4")
+        self.assertIn("already done", self.sh("cancel", rid).stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
