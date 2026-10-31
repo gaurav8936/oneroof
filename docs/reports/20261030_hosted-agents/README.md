@@ -36,3 +36,9 @@ No automatic paid routing or recurring hosted schedules are enabled. Hosted loop
 Together has full interactive/app acceptance here. OpenRouter and Fireworks had earlier authenticated tool-call smoke tests; this does not claim full interactive acceptance on every provider/model combination. Fireworks prices require manual verification from its official model page. The Cost section remains a separate backlog project.
 
 Local landing/rebase validation and standard functional harness results are appended below when complete. Nothing in this report means the installed app has this feature yet.
+
+## Combined-code validation
+
+After preserving concurrent Gemini UI and loop title/origin changes, the combined code passed 793 tests. The portability test exposed workspace-specific lookup paths introduced by the concurrent loops change; discovery now uses the configured/bundled kit or workspace repositories instead of an author-specific name. The test was retained unchanged. Relaunch also checks the current connection rates, limits, key reference and runtime before reusing a prepared phase; a newly prepared phase retains the same aggregate ledger.
+
+A real managed Goose holder survived two client detach/reattach cycles and an isolated control-daemon restart with the same PID. Its opening stayed unsent (`none` in this no-opening trial), reservation ledger bytes did not change, and closing the test holder reaped its supervisor. Both independent coding-trial native processes exited zero.

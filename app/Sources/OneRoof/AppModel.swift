@@ -931,9 +931,16 @@ final class AppModel: ObservableObject {
                 return
             }
         }
-        if s.agent.isHosted, s.hostedLaunch == nil {
-            prepareHostedLaunch(s, foundationsChecked: foundationsChecked)
-            return
+        if s.agent.isHosted {
+            guard let runtime = settings.hostedRuntime,
+                  let connection = settings.hostedConnections.first(where: { $0.id == s.hostedConnectionID }) else {
+                lastError = "Configure the hosted runtime and connection in Settings › Seats & accounts."
+                return
+            }
+            if s.hostedLaunch?.isCurrent(connection: connection, runtime: runtime) != true {
+                prepareHostedLaunch(s, foundationsChecked: foundationsChecked)
+                return
+            }
         }
         let spec: LaunchSpec
         switch LaunchPlan.spec(s, stored: stored, command: pendingCommands[s.id], deliverOpening: true) {

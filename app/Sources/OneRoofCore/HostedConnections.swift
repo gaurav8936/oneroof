@@ -339,3 +339,25 @@ public struct HostedSessionUsage: Equatable, Sendable {
             reportedTokens: totals.isEmpty || overflow ? nil : total)
     }
 }
+
+public extension HostedPreparedLaunch {
+    /// Refresh a managed phase when the owner verifies new rates or changes connection/runtime settings.
+    /// The stable connection aggregate ledger still enforces the retained shared ceiling.
+    func isCurrent(connection c: HostedConnection, runtime r: HostedRuntimeConfiguration) -> Bool {
+        guard connectionID == c.id, provider == c.provider, model == c.model,
+              executable == r.pythonExecutable, environment["PYTHONPATH"] == HostedPreparation.fullPath(r.kitDirectory),
+              let binary = r.nativeExecutables[agent.rawValue],
+              arguments.contains(binary), arguments.last == String(r.timeoutSeconds),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: profilePath),
+              let size = attributes[.size] as? NSNumber, size.intValue < 65_536,
+              let data = try? Data(contentsOf: URL(fileURLWithPath: profilePath)),
+              let profile = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              profile["key_file"] as? String == HostedPreparation.fullPath(c.keyFile),
+              profile["price_checked"] as? String == c.priceChecked,
+              c.priceChecked == HostedConnection.today() else { return false }
+        let expected: [String: Double] = ["input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion,
+            "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "max_requests": Double(c.maxRequests),
+            "max_output_tokens": Double(c.maxOutputTokens), "max_request_bytes": Double(c.maxRequestBytes), "max_turns": Double(c.maxTurns)]
+        return expected.allSatisfy { (profile[$0.key] as? Double) == $0.value }
+    }
+}

@@ -54,5 +54,14 @@
   "provider_bill_verified": false,
   "app_functional_journey_checks": 4,
   "app_permission_journey_checks": 2,
-  "pre_landing_unit_tests": 773
+  "pre_landing_unit_tests": 773,
+  "reconnect": {
+    "agent": "goose",
+    "reattach_same_pid": true,
+    "daemon_restart_preserved_holder": true,
+    "opening_not_resent": true,
+    "no_inference_reservations_added": true,
+    "owned_supervisor_reaped": true
+  },
+  "rebased_unit_tests": 793
 }

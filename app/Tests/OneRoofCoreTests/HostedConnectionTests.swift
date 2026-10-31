@@ -93,6 +93,11 @@ final class HostedConnectionTests: XCTestCase {
         }
         XCTAssertEqual(calls, 1)
         XCTAssertEqual(ready.connectionID, c.id)
+        XCTAssertTrue(ready.isCurrent(connection: c, runtime: runtime))
+        var repriced = c; repriced.inputPerMillion = 0.2
+        XCTAssertFalse(ready.isCurrent(connection: repriced, runtime: runtime))
+        var changedRuntime = runtime; changedRuntime.timeoutSeconds = 20
+        XCTAssertFalse(ready.isCurrent(connection: c, runtime: changedRuntime))
         let text = try String(contentsOfFile: p.profilePath)
         XCTAssertFalse(text.contains("fake-upstream-value-never-serialized"))
         XCTAssertTrue(text.contains(key.path))

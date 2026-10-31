@@ -643,6 +643,7 @@ public enum LoopBuiltIns {
             let p = (e as NSString).expandingTildeInPath
             if fm.fileExists(atPath: p + "/.git") { return p }
         }
+        if let repo = Workspace.listRepos().first(where: { fm.fileExists(atPath: $0 + "/kit/loops/catalog.json") && fm.fileExists(atPath: $0 + "/.git") }) { return repo }
         if fm.fileExists(atPath: Workspace.sharedRoot + "/.git") { return Workspace.sharedRoot }
         return Workspace.projectsRoot
     }
