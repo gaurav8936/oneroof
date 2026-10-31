@@ -13,6 +13,11 @@ only; the few steps that need Inspect re-run this file under the engine's own py
   estimate <task> --model M [--limit N] [--epochs E] [--json]
   run <task> --model M [--limit 50] [--epochs 1] [--seed 42] [--temperature T] [--max-cost 2] [--background] [--json]
   status [--json]   cancel <run>   resume <run>   results [<run>] [--json]   index
+  samples <run> [--json]           every question: id, attempt, score, answer, target, time, tokens
+  sample <run> <id> [--epoch N] [--json]   one question's full transcript (messages, tool calls, scorer's reasoning)
+  export [--format csv|json] [--out FILE]  every run with its metrics and 95 % intervals
+  Runs started with --background wait for a free slot (ONEROOF_EVALS_SLOTS, default 2), so a queue of runs survives
+  closing One Roof.
 
 Data: ~/Library/Application Support/One Roof/evals (ONEROOF_EVALS_DIR overrides; tests use it).
 Keys: never stored here. providers.json holds the path of a key file you chose; the key is read at run time and given
@@ -598,8 +603,35 @@ def work(rid: str, env: dict | None = None, retry_log: str | None = None) -> int
     return 0 if status == "done" else 1
 
 
+def take_slot(rid: str):
+    """Wait for one of N slot locks (flock); the lock is held for the run's life and freed when the worker exits."""
+    import fcntl
+    n = max(int(os.environ.get("ONEROOF_EVALS_SLOTS", "2") or 2), 1)
+    (EVALS / "slots").mkdir(parents=True, exist_ok=True)
+    d = RUNS / rid
+    while True:
+        if (d / "CANCEL").exists():
+            return None
+        for i in range(n):
+            f = open(EVALS / "slots" / f"slot{i}.lock", "w")
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            except OSError:
+                f.close()
+        time.sleep(2)
+
+
 def cmd_worker(argv):
-    rc = work(argv[0])
+    rid = argv[0]
+    set_status(RUNS / rid, pid=os.getpid())  # queued and alive
+    slot = take_slot(rid)
+    if slot is None:
+        set_status(RUNS / rid, status="cancelled", finished=now())
+        index()
+        sys.exit(1)
+    rc = work(rid)
+    slot.close()
     sys.exit(0 if rc == 0 else 1)
 
 
@@ -614,7 +646,7 @@ def cmd_cancel(argv):
         return
     (d / "CANCEL").write_text(now())
     # Interrupt Inspect only: it writes a partial 'cancelled' log, and the worker (left alive) records the outcome.
-    if pid_alive(r.get("child")):
+    if r.get("status") == "running" and pid_alive(r.get("child")):
         try:
             os.kill(r["child"], signal.SIGINT)
         except OSError:
@@ -651,7 +683,7 @@ def cmd_status(argv):
     rows = []
     for f in sorted(RUNS.glob("*/run.json")) if RUNS.exists() else []:
         r = read_json(f, {})
-        if r.get("status") == "running" and not pid_alive(r.get("pid")):
+        if r.get("status") in ("running", "queued") and r.get("pid") and not pid_alive(r.get("pid")):
             r = set_status(f.parent, status="cancelled" if (f.parent / "CANCEL").exists() else "interrupted")
         rows.append({k: r.get(k) for k in ("id", "task", "model", "limit", "epochs", "status", "created", "finished")}
                     | {"progress": progress(f.parent)})
@@ -849,6 +881,115 @@ def cmd_index(argv):
     out({"runs": n, "db": str(DB)}, o["json"], f"indexed {n} runs into {DB}")
 
 
+_SAMPLES_CODE = r"""
+import json, sys
+from inspect_ai.log import read_eval_log_samples
+from inspect_ai.scorer import value_to_float
+to_f = value_to_float()
+def text(x, n):
+    if x is None: return None
+    if isinstance(x, list): x = "\n".join(getattr(m, "text", str(m)) for m in x)
+    x = str(x); return x if len(x) <= n else x[:n] + " …"
+rows = []
+for s in read_eval_log_samples(sys.argv[1], all_samples_required=False):
+    sc = s.scores or {}
+    first = next(iter(sc.values()), None)
+    u = s.model_usage or {}
+    rows.append({"id": str(s.id), "epoch": s.epoch,
+      "score": to_f(first.value) if first is not None and not isinstance(first.value, dict) else None,
+      "scores": {k: (to_f(v.value) if not isinstance(v.value, dict) else None) for k, v in sc.items()},
+      "raw": {k: str(v.value)[:40] for k, v in sc.items()},
+      "answer": text(first.answer if first else None, 200), "target": text(s.target, 200),
+      "input": text(s.input, 400), "output": text(s.output.completion if s.output else None, 400),
+      "explanation": text(first.explanation if first else None, 600),
+      "time": s.total_time, "input_tokens": sum(x.input_tokens for x in u.values()),
+      "output_tokens": sum(x.output_tokens for x in u.values()), "error": text(s.error.message if s.error else None, 400)})
+print(json.dumps(rows))
+"""
+
+_SAMPLE_CODE = r"""
+import json, sys
+from inspect_ai.log import read_eval_log_samples
+want, epoch = sys.argv[2], int(sys.argv[3])
+for s in read_eval_log_samples(sys.argv[1], all_samples_required=False):
+    if str(s.id) != want or s.epoch != epoch: continue
+    msgs = []
+    for m in s.messages:
+        calls = [{"function": c.function, "arguments": json.dumps(c.arguments)[:2000]} for c in (getattr(m, "tool_calls", None) or [])]
+        msgs.append({"role": m.role, "text": (m.text or "")[:20000], "tool_calls": calls})
+    sc = {k: {"value": str(v.value), "answer": v.answer, "explanation": (v.explanation or "")[:20000]} for k, v in (s.scores or {}).items()}
+    print(json.dumps({"id": str(s.id), "epoch": s.epoch, "target": str(s.target)[:20000], "messages": msgs, "scores": sc,
+                      "time": s.total_time, "error": s.error.message[:4000] if s.error else None}))
+    break
+else:
+    print(json.dumps({"error": "no such sample"}))
+"""
+
+
+def cmd_samples(argv):
+    pos, o = args_of(argv, {"--json": False})
+    if len(pos) != 1:
+        die("samples <run>", 2, o["json"])
+    need_engine(o["json"])
+    log = latest_log(run_dir(pos[0]))
+    if not log:
+        die("this run has no log yet", 3, o["json"])
+    r = subprocess.run([str(VPY), "-c", _SAMPLES_CODE, str(log)], capture_output=True, text=True)
+    if r.returncode != 0:
+        die(f"could not read the log: {r.stderr.strip()[-300:]}", 8, o["json"])
+    rows = json.loads(r.stdout)
+    for x in rows:
+        x["error"] = redact(x.get("error"))
+    out(rows, o["json"], "\n".join(f"{x['id']:<24} e{x['epoch']} score={x['score']} answer={x['answer']!r} target={x['target']!r}"
+                                   for x in rows) or "no samples yet")
+
+
+def cmd_sample(argv):
+    pos, o = args_of(argv, {"--epoch": "1", "--json": False})
+    if len(pos) != 2:
+        die("sample <run> <id> [--epoch N]", 2, o["json"])
+    need_engine(o["json"])
+    log = latest_log(run_dir(pos[0]))
+    if not log:
+        die("this run has no log yet", 3, o["json"])
+    r = subprocess.run([str(VPY), "-c", _SAMPLE_CODE, str(log), pos[1], o["epoch"]], capture_output=True, text=True)
+    if r.returncode != 0:
+        die(f"could not read the log: {r.stderr.strip()[-300:]}", 8, o["json"])
+    d = json.loads(r.stdout)
+    if d.get("error"):
+        d["error"] = redact(d["error"])
+    out(d, o["json"], "\n\n".join(f"[{m['role']}]\n{m['text']}" for m in d.get("messages", [])) or json.dumps(d))
+
+
+def cmd_export(argv):
+    _, o = args_of(argv, {"--format": "csv", "--out": "", "--json": False})
+    index()
+    rows = []
+    for r in results_for():
+        base = {k: r.get(k) for k in ("id", "task", "model", "status", "started", "finished", "limit_n", "epochs", "seed",
+                                      "temperature", "samples_done", "input_tokens", "output_tokens", "cost", "est_cost",
+                                      "inspect_ai", "inspect_evals", "task_version")}
+        for m in r["metrics"] or [{}]:
+            ci = m.get("ci95") or [None, None]
+            rows.append(dict(base, scorer=m.get("scorer"), metric=m.get("metric"), value=m.get("value"),
+                             stderr=m.get("stderr"), ci95_low=ci[0], ci95_high=ci[1], ci_method=m.get("ci_method")))
+    if o["format"] == "json":
+        text = json.dumps(rows, indent=2)
+    else:
+        import csv, io
+        buf = io.StringIO()
+        cols = list(rows[0].keys()) if rows else ["id"]
+        w = csv.DictWriter(buf, fieldnames=cols)
+        w.writeheader()
+        w.writerows(rows)
+        text = buf.getvalue()
+    if o["out"]:
+        Path(os.path.expanduser(o["out"])).write_text(text)
+        out({"rows": len(rows), "file": o["out"]}, o["json"], f"wrote {len(rows)} rows to {o['out']}")
+    else:
+        print(text)
+
+
 # ── catalog ────────────────────────────────────────────────────────────────────────────────────────────────────────
 _CATALOG_CODE = r"""
 import json, os, sys, yaml, inspect_evals
@@ -911,7 +1052,8 @@ def cmd_catalog(argv):
 # ── main ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 COMMANDS = {"setup": cmd_setup, "doctor": cmd_doctor, "catalog": cmd_catalog, "providers": cmd_providers,
             "prices": cmd_prices, "estimate": cmd_estimate, "run": cmd_run, "status": cmd_status, "cancel": cmd_cancel,
-            "resume": cmd_resume, "results": cmd_results, "index": cmd_index, "_worker": cmd_worker}
+            "resume": cmd_resume, "results": cmd_results, "index": cmd_index, "_worker": cmd_worker,
+            "samples": cmd_samples, "sample": cmd_sample, "export": cmd_export}
 
 
 def main(argv: list[str]) -> None:
