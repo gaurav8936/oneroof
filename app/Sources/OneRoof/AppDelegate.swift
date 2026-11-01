@@ -98,6 +98,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .openFoundations, object: nil, queue: .main) { [weak self] _ in
             self?.showFoundations(nil)
         }
+        NotificationCenter.default.addObserver(forName: .openEvalsSettings, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.v2Panes.firstIndex(of: "Evals") ?? 0) }   // LAB-2117
+            else { self.showSettings(nil) }
+        }
         NotificationCenter.default.addObserver(forName: .openSetup, object: nil, queue: .main) { [weak self] _ in
             self?.showSetup(nil)
         }
