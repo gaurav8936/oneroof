@@ -271,7 +271,7 @@ def install_extras(extras: list[str], uv: str | None = None) -> None:
 
 
 def catalog_entry(task: str) -> dict | None:
-    for b in (read_json(CATALOG, {}) or {}).get("benchmarks", []):
+    for b in build_catalog().get("benchmarks", []):
         if any(t["name"] == task_name(task) for t in b["tasks"]):
             return b
     return None
@@ -552,14 +552,16 @@ def cmd_prices(argv):
 
 
 def cmd_estimate(argv):
-    pos, o = args_of(argv, {"--model": "", "--limit": "50", "--epochs": "1", "--where": "local", "--json": False})
+    pos, o = args_of(argv, {"--model": "", "--limit": "50", "--epochs": "1", "--where": "local", "--agent": "", "--json": False})
     if len(pos) != 1 or not o["model"]:
         die("estimate <task> --model M [--limit N] [--epochs E] [--where local|daytona|modal]", 2, o["json"])
     if o["where"] not in WHERE:
         die(f"--where must be one of {', '.join(WHERE)}", 2, o["json"])
-    e = estimate(pos[0], o["model"], int(o["limit"]), int(o["epochs"]), o["where"])
+    if o["agent"] and o["agent"] not in AGENTS:
+        die(f"--agent must be one of {', '.join(AGENTS)}", 2, o["json"])
+    e = estimate(pos[0], o["model"], int(o["limit"]), int(o["epochs"]), o["where"], o["agent"] or None)
     usd = "unknown" if e["usd"] is None else f"${e['usd']:.4f}"
-    lines = [f"{e['task']} × {e['model']}: {e['calls']} calls · estimate {usd}",
+    lines = [f"{e['task']} × {(e['agent'] + ' on ') if e.get('agent') else ''}{e['model']}: {e['calls']} calls · estimate {usd}",
              f"  model    ~{e['tokens_per_sample']['input']} in / {e['tokens_per_sample']['output']} out per answer "
              f"({e['token_basis']}) → " + ("unknown" if e["model_usd"] is None else f"${e['model_usd']:.4f}"),
              f"  grader   {', '.join(e['grader']['models']) or 'none'} → ${e['grader']['usd']:.4f} ({e['grader']['basis']})"]
@@ -1220,15 +1222,14 @@ print(json.dumps(out))
 """
 
 
-def cmd_catalog(argv):
-    _, o = args_of(argv, {"--refresh": False, "--json": False})
-    need_engine(o["json"])
+def build_catalog(refresh: bool = False, as_json: bool = False) -> dict:
+    """The benchmark catalog, scanned from the installed inspect_evals when missing, stale or asked."""
     info = engine_info()
     cat = read_json(CATALOG, {})
-    if o["refresh"] or cat.get("inspect_evals") != info.get("inspect_evals"):
+    if refresh or cat.get("inspect_evals") != info.get("inspect_evals"):
         r = subprocess.run([str(VPY), "-c", _CATALOG_CODE], capture_output=True, text=True)
         if r.returncode != 0:
-            die(f"catalog scan failed: {r.stderr.strip()[-400:]}", 8, o["json"])
+            die(f"catalog scan failed: {r.stderr.strip()[-400:]}", 8, as_json)
         starter = read_json(HERE / "starter.json", {"shelf": []})
         shelf = {s["task"]: dict(s, rank=i) for i, s in enumerate(starter["shelf"])}
         benches = json.loads(r.stdout)
@@ -1242,6 +1243,13 @@ def cmd_catalog(argv):
                "categories": starter.get("categories", []), "benchmarks": benches,
                "count": len(benches), "tasks": sum(len(b["tasks"]) for b in benches)}
         write_json(CATALOG, cat)
+    return cat
+
+
+def cmd_catalog(argv):
+    _, o = args_of(argv, {"--refresh": False, "--json": False})
+    need_engine(o["json"])
+    cat = build_catalog(o["refresh"], o["json"])
     if o["json"]:
         out(cat, True)
         return
