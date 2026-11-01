@@ -360,8 +360,11 @@ public enum HistoryPaging {
     /// Days (sticky headers) holding runs of one session's moments, in the list's order.
     public static func days(_ entries: [ScrollEntry], calendar: Calendar = .current) -> [HistoryDay] {
         var out: [HistoryDay] = []
+        // LAB-2105: startOfDay is slow; moments come in day runs, so one lookup per run (the day's interval) is enough.
+        var span: DateInterval?
         for e in entries {
-            let d = calendar.startOfDay(for: e.at)
+            if span.map({ !($0.start <= e.at && e.at < $0.end) }) ?? true { span = calendar.dateInterval(of: .day, for: e.at) }
+            let d = span?.start ?? calendar.startOfDay(for: e.at)
             if out.last?.day != d { out.append(HistoryDay(id: "day-\(d.timeIntervalSince1970)", day: d, groups: [])) }
             if out[out.count - 1].groups.last?.sessionId == e.sessionId {
                 out[out.count - 1].groups[out[out.count - 1].groups.count - 1].entries.append(e)

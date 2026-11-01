@@ -65,6 +65,7 @@ struct V2HistoryPage: View {
     @State private var slow = false
     @State private var failure: String?
     @State private var generation = 0
+    @State private var shapeGeneration = 0
     /// LAB-2105: what the list shows, worked out when the moments or the query change — never while drawing.
     @State private var list: [ScrollEntry] = []
     @State private var dayRows: [HistoryDayRows] = []
@@ -129,27 +130,42 @@ struct V2HistoryPage: View {
     private func reload() {
         generation += 1
         let gen = generation, store = model.store, live = HistoryLoader.live(model), names = HistoryLoader.sessions(model)
-        let range = win.historyQuery.range
+        let range = win.historyQuery.range, q = win.historyQuery
         if store == nil { failure = "the session store isn't open"; loaded = true; return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { if gen == generation, !loaded { slow = true } }
         DispatchQueue.global(qos: .userInitiated).async {
             let entries = HistoryLoader.entries(store: store, live: live, sessions: names, range: range, now: Date())
+            let shaped = Self.shape(entries, query: q, sessions: names)
             DispatchQueue.main.async {
                 guard gen == generation else { return }
-                noteNew(entries)
+                noteNew(shaped.list, order: q.order)
                 all = entries; sessions = names; loaded = true; slow = false; failure = nil
-                recompute()
+                shapeGeneration += 1
+                if q == win.historyQuery { show(shaped) } else { recompute() }
             }
         }
     }
 
-    /// LAB-2105: filter, sort and lay out the lines once per change of the moments or the query.
+    /// LAB-2105: filter, sort and lay out the lines off the main thread, once per change of the moments or the query.
     private func recompute() {
-        let names = sessions
-        let l = win.historyQuery.apply(all, session: { names[$0] })
-        list = l
-        dayRows = HistoryPaging.rows(HistoryPaging.days(l))
-        sessionCount = Set(l.map(\.sessionId)).count
+        shapeGeneration += 1
+        let gen = shapeGeneration, entries = all, names = sessions, q = win.historyQuery
+        DispatchQueue.global(qos: .userInitiated).async {
+            let shaped = Self.shape(entries, query: q, sessions: names)
+            DispatchQueue.main.async { if gen == shapeGeneration { show(shaped) } }
+        }
+    }
+
+    private typealias Shaped = (list: [ScrollEntry], rows: [HistoryDayRows], sessions: Int)
+
+    private static func shape(_ entries: [ScrollEntry], query: HistoryQuery, sessions: [String: HistorySession]) -> Shaped {
+        let l = query.apply(entries, session: { sessions[$0] })
+        return (l, HistoryPaging.rows(HistoryPaging.days(l)), Set(l.map(\.sessionId)).count)
+    }
+
+    private func show(_ s: Shaped) {
+        if s.list != list { list = s.list; dayRows = s.rows }
+        sessionCount = s.sessions
     }
 
     private static func liveKey(_ items: [BoardItem]) -> [String] {
@@ -161,13 +177,11 @@ struct V2HistoryPage: View {
     }
 
     /// A moment arrived at the top while you are scrolled down: the "N new ↑" pill counts it; the view stays put.
-    private func noteNew(_ entries: [ScrollEntry]) {
-        let q = win.historyQuery
-        let top = q.apply(entries, session: { sessions[$0] }).first?.id
+    private func noteNew(_ shown: [ScrollEntry], order: HistoryOrder) {
+        let top = shown.first?.id
         defer { lastTop = top }
-        guard q.order == .newestFirst, loaded, !atTop, let old = lastTop, let top, top != old else { return }
-        let fresh = q.apply(entries, session: { sessions[$0] }).prefix { $0.id != old }.count
-        newCount += fresh
+        guard order == .newestFirst, loaded, !atTop, let old = lastTop, let top, top != old else { return }
+        newCount += shown.prefix { $0.id != old }.count
     }
 
     // MARK: Header and controls
