@@ -67,6 +67,7 @@ PROVIDER_ENV = {
 }
 # Where a benchmark that runs code executes: this Mac's Docker, or a cloud sandbox (inspect-sandboxes).
 WHERE = {"local": None, "daytona": "daytona", "modal": "modal"}
+MODAL_IMAGE_BUILDER = "2025.06"
 
 
 def where_ready(where: str) -> bool:
@@ -612,7 +613,11 @@ def work(rid: str, env: dict | None = None, retry_log: str | None = None) -> int
     r = set_status(d, status="running", started=now(), pid=os.getpid())
     cmd = [str(INSPECT), "eval-retry", retry_log, "--log-dir", str(d)] if retry_log else inspect_cmd(r)
     with open(d / "console.log", "ab") as log:
-        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env or run_env(r["model"]), cwd=task_cwd(r))
+        env = dict(env or run_env(r["model"]))
+        if r.get("where") == "modal":
+            # Modal 1.5 (held for inspect-sandboxes) predates the newest image builder new accounts default to.
+            env.setdefault("MODAL_IMAGE_BUILDER_VERSION", MODAL_IMAGE_BUILDER)
+        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=task_cwd(r))
         set_status(d, child=p.pid)
         rc = p.wait()
     index()
