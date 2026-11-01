@@ -373,6 +373,51 @@ class EvalSet(unittest.TestCase):
         self.assertFalse(ns["hit"]("C.swift", ["app/x/BC.swift"]))
 
 
+class Judge(unittest.TestCase):
+    """judge.py (LAB-1996): agreement on held-back labels only, TPR/TNR, position consistency, self-preference."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("judge", ROOT / "app/Resources/evals/judge.py")
+        self.j = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.j)
+
+    def doc(self, rows):
+        return {"task": "judge_t_v1", "model": "openai/gpt-5-nano",
+                "samples": [{"id": i, "answer": v, "metadata": {"item": it, "split": sp, "label": lb}} for i, (it, sp, lb, v) in enumerate(rows)]}
+
+    def test_single_agreement_counts_only_held_back_labels(self):
+        rows = [("e1", "example", "pass", "FAIL"),           # an example the judge got wrong: not counted
+                ("h1", "held-out", "pass", "PASS"), ("h2", "held-out", "pass", "FAIL"),
+                ("h3", "held-out", "fail", "FAIL"), ("h4", "held-out", "fail", "FAIL"),
+                ("u1", "unlabelled", None, "PASS")]
+        a = self.j.agreement_for("r", self.doc(rows), {"name": "t", "mode": "single", "models": ["anthropic/claude-haiku-5-5"]}, "openai/gpt-5-nano")
+        self.assertEqual((a["n"], a["agreement"], a["tpr"], a["tnr"]), (4, 0.75, 0.5, 1.0))
+        self.assertEqual(a["judged_pass_rate"], round(2 / 6, 4))   # every answer, labelled or not
+        self.assertNotIn("self_preference", a)
+        self.assertIn("not yet trustworthy", self.j.render(a))   # 4 held back < 10
+
+    def test_pairwise_counts_a_win_only_when_it_holds_both_ways(self):
+        rows = [("q1", "held-out", "a", "A"), ("q1", "held-out", "a", "A"),     # A both orders (already swapped back)
+                ("q2", "held-out", "b", "A"), ("q2", "held-out", "b", "B"),     # flips with the order: position bias
+                ("q3", "unlabelled", None, "TIE"), ("q3", "unlabelled", None, "TIE")]
+        a = self.j.agreement_for("r", self.doc(rows), {"name": "t", "mode": "pairwise", "models": ["openai/gpt-5-nano", "x/y"]}, "openai/gpt-5-nano")
+        self.assertEqual((a["a_wins"], a["b_wins"], a["ties"], a["inconsistent"]), (1, 0, 1, 1))
+        self.assertEqual(a["position_consistency"], round(2 / 3, 4))
+        self.assertEqual((a["n"], a["agreement"]), (2, 0.5))   # q2 inconsistent counts as a miss
+        self.assertIn("self_preference", a)                    # the judge also wrote run A's answers
+
+    def test_judge_task_file_parses_and_reads_verdicts(self):
+        src = self.j.TASK_FILE.format(name="t", version=1, mode="pairwise", func="judge_t_v1")
+        tree = ast.parse(src)
+        ns = {"re": __import__("re"), "MODE": "pairwise"}
+        exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "WORDS"]
+                                + [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "verdict"],
+                                type_ignores=[]), "task", "exec"), ns)
+        self.assertEqual(ns["verdict"]("A is clearer.\nVERDICT: B"), "B")
+        self.assertEqual(ns["verdict"]("verdict: tie"), "TIE")
+        self.assertIsNone(ns["verdict"]("no idea"))
+
+
 @unittest.skipUnless(os.environ.get("ROOF_EVAL_INTEGRATION") == "1", "set ROOF_EVAL_INTEGRATION=1")
 class Integration(unittest.TestCase):
     @classmethod
@@ -414,6 +459,20 @@ class Integration(unittest.TestCase):
         self.assertEqual(st[rid]["status"], "done")
         self.assertEqual(st[rid]["progress"], "4/4")
         self.assertIn("already done", self.sh("cancel", rid).stdout)
+
+    def test_judge_end_to_end_on_the_mock_model(self):
+        r = json.loads(self.sh("run", str(TINY), "--model", "mockllm/model", "--limit", "4", "--json").stdout)
+        new = self.sh("judge", "new", "t", "--runs", r["id"], "--rubric", "Correct and short.", "--json")
+        self.assertEqual(new.returncode, 0, new.stderr)
+        items = [json.loads(x)["id"] for x in (Path(self.tmp) / "judges/t/items.jsonl").read_text().splitlines()]
+        for i, it in enumerate(items):
+            self.sh("judge", "label", "t", "--item", it, "--verdict", "fail" if i else "pass", "--why", "x")
+        b = json.loads(self.sh("judge", "build", "t", "--json").stdout)
+        self.assertEqual((b["examples"], b["held_out"], b["questions"]), (0, 4, 4))
+        jr = json.loads(self.sh("run", b["task_file"], "--model", "mockllm/model", "--limit", "4", "--json").stdout)
+        self.assertEqual(jr["status"], "done")
+        a = jr["results"][0]["judge_agreement"]                  # shown with the judged score
+        self.assertEqual((a["n"], a["tpr"], a["tnr"]), (4, 0.0, 1.0))   # the mock never says PASS
 
     def test_background_run_survives_its_starting_folder_being_removed(self):
         # LAB-1993: started from a release worktree that was deleted while the run went on

@@ -271,6 +271,34 @@ public struct EvalMetric: Decodable, Equatable, Sendable {
     public var label: String { scorer == metric ? metric : "\(scorer) · \(metric)" }
 }
 
+/// A judge run's agreement with the owner's held-back labels (LAB-1996), shown next to the judged score.
+public struct EvalJudgeAgreement: Decodable, Equatable, Sendable {
+    public var mode: String
+    public var n: Int
+    public var agreement: Double?
+    public var tpr: Double?
+    public var tnr: Double?
+    public var positionConsistency: Double?
+    public var judgedPassRate: Double?
+    public var selfPreference: String?
+    enum CodingKeys: String, CodingKey {
+        case mode, n, agreement, tpr, tnr
+        case positionConsistency = "position_consistency", judgedPassRate = "judged_pass_rate", selfPreference = "self_preference"
+    }
+    /// Fewer than 10 held-back labels: the agreement is shown but marked as not yet trustworthy.
+    public var trustworthy: Bool { n >= 10 }
+    private static func pct(_ x: Double?) -> String { x.map { "\(Int(($0 * 100).rounded())) %" } ?? "–" }
+    /// "agrees with you 85 % (n=20) · good 90 % · bad 78 %" — overall, true positive and true negative rates.
+    public var short: String {
+        var s = "agrees with you \(Self.pct(agreement)) (n=\(n))"
+        if mode == "pairwise" { s += " · same winner both orders \(Self.pct(positionConsistency))" }
+        else { s += " · good \(Self.pct(tpr)) · bad \(Self.pct(tnr))" }
+        if !trustworthy { s += " · too few labels" }
+        if selfPreference != nil { s += " · grades its own answers" }
+        return s
+    }
+}
+
 public struct EvalResult: Decodable, Equatable, Identifiable, Sendable {
     public var id: String
     public var task: String?
@@ -291,8 +319,10 @@ public struct EvalResult: Decodable, Equatable, Identifiable, Sendable {
     public var inspectEvals: String?
     public var error: String?
     public var metrics: [EvalMetric]
+    public var judgeAgreement: EvalJudgeAgreement?
     enum CodingKeys: String, CodingKey {
         case id, task, model, status, started, finished, epochs, seed, temperature, cost, error, metrics
+        case judgeAgreement = "judge_agreement"
         case limitN = "limit_n", samplesDone = "samples_done", samplesTotal = "samples_total", inputTokens = "input_tokens"
         case outputTokens = "output_tokens", estCost = "est_cost", inspectEvals = "inspect_evals"
     }

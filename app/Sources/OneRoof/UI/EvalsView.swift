@@ -672,6 +672,10 @@ struct EvalsResultsTab: View {
                     EvalIntervalBar(metric: p).frame(height: 6)
                     Text("n=\(p.n ?? 0)" + ((r.cost ?? 0) > 0 ? String(format: " · $%.3f", r.cost!) : (r.isFree ? " · free" : "")))
                         .ui(TypeScale.micro, mono: true).foregroundStyle(t.text3.color)
+                    if let j = r.judgeAgreement {   // a judged score: how far to trust it (LAB-1996)
+                        Text(j.short).ui(TypeScale.micro).foregroundStyle(j.trustworthy ? t.text2.color : t.needsText.color)
+                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(8).frame(width: 130, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.surface2.color))
@@ -691,6 +695,9 @@ struct EvalsResultsTab: View {
                 Text("\(r.task ?? "?") × \(EvalModels.short(r.model ?? "?"))").ui(TypeScale.small, .medium).foregroundStyle(t.text.color).frame(width: 330, alignment: .leading)
                 Text(r.status ?? "").ui(TypeScale.small).foregroundStyle(r.status == "done" ? t.text2.color : t.needsText.color).frame(width: 70, alignment: .leading)
                 if let p = r.primary, let v = p.value { Text("\(p.metric) \(format(v, p))").ui(TypeScale.small, mono: true).foregroundStyle(t.text.color) }
+                if let j = r.judgeAgreement {
+                    Text(j.short).ui(TypeScale.caption).foregroundStyle(j.trustworthy ? t.text2.color : t.needsText.color).lineLimit(1)
+                }
                 Spacer()
                 Text(EvalModels.when(r.started)).ui(TypeScale.caption, mono: true).foregroundStyle(t.text3.color)
             }

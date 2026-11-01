@@ -52,6 +52,22 @@ final class EvalsTests: XCTestCase {
         XCTAssertEqual(try decode(EvalCatalog.self, catalogJSON).benchmarks[0].firstRunLimit, 50)
     }
 
+    func test_judged_score_carries_its_agreement_with_the_owner() throws {
+        let json = """
+        [{"id": "r1", "task": "judge_t_v1", "status": "done", "metrics": [],
+          "judge_agreement": {"mode": "single", "n": 20, "agreement": 0.85, "tpr": 0.9, "tnr": 0.78, "judged_pass_rate": 0.6}},
+         {"id": "r2", "task": "judge_p_v1", "status": "done", "metrics": [],
+          "judge_agreement": {"mode": "pairwise", "n": 4, "agreement": 0.5, "position_consistency": 0.67,
+                              "self_preference": "the judge model also wrote answers it grades"}},
+         {"id": "r3", "task": "gsm8k", "status": "done", "metrics": []}]
+        """
+        let rs = try decode([EvalResult].self, json)
+        XCTAssertEqual(rs[0].judgeAgreement?.short, "agrees with you 85 % (n=20) · good 90 % · bad 78 %")
+        XCTAssertEqual(rs[1].judgeAgreement?.short,
+                       "agrees with you 50 % (n=4) · same winner both orders 67 % · too few labels · grades its own answers")
+        XCTAssertNil(rs[2].judgeAgreement)
+    }
+
     func test_catalog_filter() throws {
         let bs = try decode(EvalCatalog.self, catalogJSON).benchmarks
         XCTAssertEqual(EvalCatalogFilter(starterOnly: true).apply(bs).map(\.id), ["gsm8k", "swe_bench"])

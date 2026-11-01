@@ -22,6 +22,22 @@ Benchmarks measure other people's tasks. **Your evals** measure yours: a set of 
 - **The no-model floor** on the card is what you get with no model at all, by always guessing the three files fixed most often. A score means something only above it.
 - Sets are versioned and never edited. A rebuild that finds different questions makes a new version; an unchanged one reuses the last. Old results stay comparable to the version they ran on.
 
+## A model as judge
+
+Some answers code can't check: a triage note, an explanation, a summary. A model can grade them, but only after you know how often it agrees with you.
+
+- **Answers to judge** come from any runs: `roof eval judge new <name> --runs RUN[,RUN2] --rubric "<what PASS means>"`. Add `--pairwise` with two runs to have the judge pick the better of two answers to the same question.
+- **You label first.** `roof eval judge label <name>` shows each answer in the terminal: `p` pass, `f` fail (`a`, `b`, `t` for pairs), then one sentence on why. Label 30.
+- **Build and run the judge.** `roof eval judge build <name>` turns your first 10 labels into the judge's worked examples and holds the rest back. Run the task file it prints like any benchmark, with the model you want as judge.
+- **Agreement shows next to the judged score** in Results:
+  - how often the judge agrees with you on the labels it never saw;
+  - how often it passes answers you passed (good) and fails answers you failed (bad). A judge that passes everything looks fine on a mostly-good set; these two numbers expose it;
+  - "too few labels" with fewer than 10 held back;
+  - "grades its own answers" when the judge model also wrote some of them.
+- **Pairwise** judges see each pair twice, in both orders. A win counts only when it holds both ways; "same winner both orders" measures the judge's position bias.
+
+`roof eval evalset build --kind triage` makes a set whose answers are prose, the natural first thing to judge.
+
 ## Run
 
 **Run this…** (or **+ New run**) opens the run sheet: pick the tasks and the models, how many questions, how many attempts per question (empty = the benchmark's own default), the temperature, and a spending cap. The sheet shows the cost of each run before you start. A run over its cap cannot start, and while it runs no answer may spend more than its share of the cap, so the total cannot pass it.
@@ -55,4 +71,4 @@ Some datasets are gated on Hugging Face (Humanity's Last Exam, LiveCodeBench Pro
 
 ## From the command line
 
-`roof eval` does everything the place does: `setup`, `doctor`, `catalog`, `estimate`, `run`, `status`, `cancel`, `resume`, `results`, `samples`, `sample`, `export`, `evalset`. Add `--json` for scripts and loops. The data lives in `~/Library/Application Support/One Roof/evals`.
+`roof eval` does everything the place does: `setup`, `doctor`, `catalog`, `estimate`, `run`, `status`, `cancel`, `resume`, `results`, `samples`, `sample`, `export`, `evalset`, `judge`. Add `--json` for scripts and loops. The data lives in `~/Library/Application Support/One Roof/evals`.

@@ -39,8 +39,15 @@ KEY = re.compile(r"^([A-Z][A-Z0-9]+-\d+)\b")
 FIX_WORDS = re.compile(r"\b(fix|fixes|fixed|bug|bugs|broke|broken|crash|regression)\b|\[[^\]]*(bug|fix)[^\]]*\]", re.I)
 LINEAR_API = "https://api.linear.app/graphql"
 MAX_FILES = 3
+# fix-locator: name the files to change (checked by code). triage: say what is wrong and where to look, in a few
+# sentences: the same questions, but the answer is prose, so a person (and a judge calibrated on them) grades it; the
+# files it names are still checked by code.
+KINDS = ("fix-locator", "triage")
 MAX_REPORT = 2500   # characters of the issue text shown to the model
 
+TRIAGE = ("You are triaging a bug report for a software project. You get the report and the list of the project's "
+          "source files. In two or three sentences, say what is most likely wrong and which file you would open first "
+          "(its path exactly as listed). Plain text.")
 SYSTEM = ("You are helping fix a bug in a software project. You get a bug report and the list of the project's source "
           "files. Answer with the paths of up to three files you would change to fix it, most likely first, one path "
           "per line, exactly as listed. No other text.")
@@ -264,7 +271,7 @@ def frequent_files_baseline(cases: list[dict]) -> int:
     return hits
 
 
-def write_set(name: str, repo: str, cases: list[dict], stats: dict, days: int) -> tuple[Path, bool]:
+def write_set(name: str, repo: str, cases: list[dict], stats: dict, days: int, kind: str = "fix-locator") -> tuple[Path, bool]:
     """A new version unless the newest one holds exactly these tasks (then it is reused, untouched)."""
     old = versions(name)
     body = "".join(json.dumps(c, sort_keys=True) + "\n" for c in cases)
@@ -275,8 +282,9 @@ def write_set(name: str, repo: str, cases: list[dict], stats: dict, days: int) -
     d.mkdir(parents=True)
     func = f"own_{name}_v{v}"
     (d / "cases.jsonl").write_text(body)
-    (d / f"{func}.py").write_text(TASK_FILE.format(title=f"{name} v{v}", repo=Path(repo).name, system=SYSTEM, func=func))
-    meta = {"name": name, "version": v, "task": func, "kind": "fix-locator", "repo": Path(repo).name,
+    (d / f"{func}.py").write_text(TASK_FILE.format(title=f"{name} v{v}", repo=Path(repo).name,
+                                                       system=TRIAGE if kind == "triage" else SYSTEM, func=func))
+    meta = {"name": name, "version": v, "task": func, "kind": kind, "repo": Path(repo).name,
             "head": git(repo, "rev-parse", "--short=12", "HEAD").strip(), "built": now(), "days": days,
             "count": len(cases), "stats": stats, "baseline_frequent_files": frequent_files_baseline(cases),
             "issues": [c["meta"]["issue"] for c in cases]}
@@ -290,16 +298,18 @@ def task_file(d: Path) -> Path:
 
 def cmd_build(argv):
     _, o = args_of(argv, {"--repo": "", "--name": "", "--count": "20", "--days": "120", "--linear-key-file": "",
-                          "--json": False})
+                          "--kind": "fix-locator", "--json": False})
+    if o["kind"] not in KINDS:
+        die(f"--kind is one of {', '.join(KINDS)}", 2, o["json"])
     repo = os.path.expanduser(o["repo"])
     if not repo or not Path(repo, ".git").exists():
         die("--repo must be a git checkout", 2, o["json"])
-    name = slug(o["name"] or Path(repo).resolve().name)
+    name = slug(o["name"] or Path(repo).resolve().name + ("_triage" if o["kind"] == "triage" else ""))
     token = read_key(o["linear_key_file"]) if o["linear_key_file"] else None
     cases, stats = build_cases(repo, int(o["count"]), int(o["days"]), token)
     if not cases:
         die("no fix commits found (an issue key in the subject, fix or bug, one to three source files)", 3, o["json"])
-    d, new = write_set(name, repo, cases, stats, int(o["days"]))
+    d, new = write_set(name, repo, cases, stats, int(o["days"]), o["kind"])
     res = {"name": name, "version": int(d.name[1:]), "new": new, "count": len(cases), "task_file": str(task_file(d)),
            "stats": stats}
     if o["json"]:
@@ -366,12 +376,19 @@ def cmd_show(argv):
         print(f"  {r['id']:<22} {report:<80} → {', '.join(r['target'])}")
 
 
+KIND_TITLE = {"fix-locator": "fix locator", "triage": "bug triage"}
+KIND_ASK = {"fix-locator": "the model names up to three files to change. ",
+            "triage": "the model says in a few sentences what is wrong and where to look (grade the prose with a judge: "
+                      "roof eval judge). "}
+
+
 def catalog_entries() -> list[dict]:
     """The newest version of each set as a catalog benchmark (the Evals place shows these under 'Your evals')."""
-    return [{"folder": f"own-{s['name']}", "title": f"{s['name']} · fix locator (your work)", "group": CATEGORY,
+    return [{"folder": f"own-{s['name']}", "title": f"{s['name']} · {KIND_TITLE.get(s['kind'], s['kind'])} (your work)", "group": CATEGORY,
              "description": (f"{s['count']} real bugs from {s['repo']}'s history (v{s['version']}, built {s['built'][:10]}). "
-                             "Each question gives a bug report and the source files as they were before the fix; the "
-                             "model names up to three files to change. Correct when one of them is a file the fix changed. "
+                             "Each question gives a bug report and the source files as they were before the fix; "
+                             + KIND_ASK.get(s["kind"], "") +
+                             "Correct when one of the first three files named is a file the fix changed. "
                              f"No-model floor: always guessing the three files fixed most often gets "
                              f"{s.get('baseline_frequent_files', '?')} of {s['count']}."),
              "arxiv": None, "version": str(s["version"]), "tags": ["own", s["kind"]], "extra": None, "sandbox": False,

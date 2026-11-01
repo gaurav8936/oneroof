@@ -22,6 +22,7 @@ only; the few steps that need Inspect re-run this file under the engine's own py
   xray --repo PATH [--repo …] [--days 30] [--horizon 14] [--json]   agent X-ray from git: churn, reverts, fix-ups
   evalset build --repo PATH [--count 20] [--linear-key-file PATH] | list | show <name>   your own eval set from a
                                    repo's fix history (evalset.py); the catalog lists it under "Your evals"
+  judge new|label|build|agreement|list|show   a model as judge, measured against your own pass/fail labels (judge.py)
   Runs started with --background wait for a free slot (ONEROOF_EVALS_SLOTS, default 2), so a queue of runs survives
   closing One Roof.
 
@@ -1065,6 +1066,10 @@ def results_for(rid: str | None = None) -> list[dict]:
                 lo, hi, how = interval(v, n, se, bounded)
                 r["metrics"].append({"scorer": s["scorer"], "metric": s["metric"], "value": v, "stderr": se,
                                      "n": n, "ci95": [round(lo, 4), round(hi, 4)], "ci_method": how})
+    for r in runs:
+        a = judge_agreement(r)
+        if a:
+            r["judge_agreement"] = a
     return runs
 
 
@@ -1086,6 +1091,8 @@ def render_result(rid: str) -> str:
     lines = [head] + [f"  {m['scorer']}/{m['metric']}: n/a ({m['note']})" if m["value"] is None else
                       f"  {m['scorer']}/{m['metric']}: {m['value']:.3f}  95% [{m['ci95'][0]:.3f}, {m['ci95'][1]:.3f}] "
                       f"({m['ci_method']}, n={m['n']})" for m in r["metrics"]]
+    if r.get("judge_agreement"):
+        lines.append("  judge: " + _sibling("judge").render(r["judge_agreement"]))
     return "\n".join(lines)
 
 
@@ -1220,14 +1227,36 @@ def cmd_evalset(argv):
     os.execv(sys.executable, [sys.executable, str(HERE / "evalset.py"), *argv])
 
 
+def cmd_judge(argv):
+    """A model as judge, measured against your labels (LAB-1996): judge.py beside this file."""
+    os.execv(sys.executable, [sys.executable, str(HERE / "judge.py"), *argv])
+
+
+def _sibling(name: str):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def judge_agreement(r: dict) -> dict | None:
+    """A judge run's agreement with your held-back labels, measured once from its log and kept (LAB-1996). Never fatal:
+    results must show even when the judge folder is gone or damaged."""
+    if not str(r.get("task") or "").startswith("judge_") or r.get("status") != "done":
+        return None
+    try:
+        j = _sibling("judge")
+        return j.cached(r["id"]) or j.measure(r["id"])
+    except (Exception, SystemExit) as e:   # judge.py's die() exits; a results call must not
+        print(f"roof eval: agreement for {r['id']} not measured: {e}", file=sys.stderr)
+        return None
+
+
 def own_benchmarks() -> list[dict]:
     """Your eval sets as catalog benchmarks, read fresh each time (a new set shows without a catalog refresh)."""
-    import importlib.util
     try:   # cmd_run reads the catalog before every run: your sets must never stop a run
-        spec = importlib.util.spec_from_file_location("evalset", HERE / "evalset.py")
-        m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(m)
-        return m.catalog_entries()
+        return _sibling("evalset").catalog_entries()
     except Exception as e:
         print(f"roof eval: your eval sets were skipped: {e}", file=sys.stderr)
         return []
@@ -1312,7 +1341,7 @@ COMMANDS = {"setup": cmd_setup, "doctor": cmd_doctor, "catalog": cmd_catalog, "p
             "prices": cmd_prices, "estimate": cmd_estimate, "run": cmd_run, "status": cmd_status, "cancel": cmd_cancel,
             "resume": cmd_resume, "results": cmd_results, "index": cmd_index, "_worker": cmd_worker,
             "samples": cmd_samples, "sample": cmd_sample, "export": cmd_export, "xray": cmd_xray,
-            "evalset": cmd_evalset}
+            "evalset": cmd_evalset, "judge": cmd_judge}
 
 
 def main(argv: list[str]) -> None:
