@@ -126,6 +126,18 @@ class Unit(unittest.TestCase):
         self.assertTrue(self.e.is_proportion("inst_loose_acc"))
         self.assertFalse(self.e.is_proportion("mean_tokens"))
 
+    def test_runs_never_use_the_callers_folder(self):
+        # LAB-1993: a run started from a worktree that was removed mid-run crashed at the end (getcwd), marked failed
+        self.assertEqual(self.e.run_cwd({"task_ref": "swe_bench_verified_mini", "dir": "/runs/x"}), "/runs/x")
+        self.assertEqual(self.e.run_cwd({"task_ref": str(TINY), "dir": "/runs/x"}), str(TINY.parent))
+
+    def test_the_log_decides_done(self):
+        fs = self.e.final_status
+        self.assertEqual(fs(1, "success", False), "done")       # scored + logged, then a closing error: still done
+        self.assertEqual(fs(0, "error", False), "failed")       # exit 0 with every call failed
+        self.assertEqual(fs(1, None, False), "failed")          # never wrote a log
+        self.assertEqual(fs(0, "success", True), "cancelled")
+
     def test_failure_hints(self):
         self.assertIn("Hugging Face", self.e.hint_for("Dataset 'cais/hle' is a gated dataset on the Hub."))
         self.assertIn("several attempts", self.e.hint_for("Reducer 'pass_at_2' requires 2 epochs"))
@@ -402,6 +414,20 @@ class Integration(unittest.TestCase):
         self.assertEqual(st[rid]["status"], "done")
         self.assertEqual(st[rid]["progress"], "4/4")
         self.assertIn("already done", self.sh("cancel", rid).stdout)
+
+    def test_background_run_survives_its_starting_folder_being_removed(self):
+        # LAB-1993: started from a release worktree that was deleted while the run went on
+        start = tempfile.mkdtemp(prefix="roof-eval-cwd-")
+        r = subprocess.run([sys.executable, str(ENGINE), "run", str(TINY), "--model", "mockllm/model", "--limit", "4",
+                            "--background", "--json"], capture_output=True, text=True, env=self.env, cwd=start)
+        shutil.rmtree(start)
+        rid = json.loads(r.stdout)["id"]
+        for _ in range(120):
+            st = {x["id"]: x for x in json.loads(self.sh("status", "--json").stdout)}
+            if st[rid]["status"] in ("done", "failed"):
+                break
+            time.sleep(1)
+        self.assertEqual(st[rid]["status"], "done", st[rid])
 
 
 if __name__ == "__main__":

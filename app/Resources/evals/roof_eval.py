@@ -732,7 +732,7 @@ def cmd_run(argv):
     if o["background"]:
         log = open(d / "console.log", "ab")
         p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_worker", rid], stdout=log, stderr=log,
-                             stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+                             stdin=subprocess.DEVNULL, start_new_session=True, env=env, cwd=str(d))
         out({"id": rid, "pid": p.pid, "estimate": est}, o["json"], f"started {rid} in the background (pid {p.pid})")
         return
     rc = work(rid, env)
@@ -748,6 +748,20 @@ def set_status(d: Path, **kw):
     return r
 
 
+def run_cwd(r: dict) -> str:
+    """Where Inspect runs: a task file's own folder, otherwise the run's folder. Never the caller's folder: a run started
+    from a worktree that is removed mid-run would crash at the end (Inspect's closing panel calls getcwd; LAB-1993)."""
+    return task_cwd(r) or r["dir"]
+
+
+def final_status(rc: int, log_status: str | None, cancelled: bool) -> str:
+    """The log decides. Inspect can exit 0 with every call failed (log status 'error'), and can exit non-zero AFTER a
+    complete, scored log (a closing or sandbox-shutdown error): that run is done, with the error kept as a note."""
+    if cancelled:
+        return "cancelled"
+    return "done" if log_status == "success" else "failed"
+
+
 def work(rid: str, env: dict | None = None, retry_log: str | None = None) -> int:
     d = RUNS / rid
     r = set_status(d, status="running", started=now(), pid=os.getpid())
@@ -757,7 +771,7 @@ def work(rid: str, env: dict | None = None, retry_log: str | None = None) -> int
         if r.get("where") == "modal":
             # Modal 1.5 (held for inspect-sandboxes) predates the newest image builder new accounts default to.
             env.setdefault("MODAL_IMAGE_BUILDER_VERSION", MODAL_IMAGE_BUILDER)
-        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=task_cwd(r))
+        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=run_cwd(r))
         set_status(d, child=p.pid)
         rc = p.wait()
     index()
@@ -765,12 +779,7 @@ def work(rid: str, env: dict | None = None, retry_log: str | None = None) -> int
     with sqlite3.connect(DB) as db:
         row = db.execute("SELECT log_status, error FROM runs WHERE id=?", (rid,)).fetchone()
     log_status, err = row if row else (None, None)
-    if (d / "CANCEL").exists():
-        status = "cancelled"
-    elif rc == 0 and log_status == "success":
-        status = "done"
-    else:
-        status = "failed"
+    status = final_status(rc, log_status, (d / "CANCEL").exists())
     if status != "done" and not err:
         try:  # errors before the log exists (dataset download, missing package) are only in the console
             lines = [x for x in (d / "console.log").read_text(errors="ignore").splitlines() if x.strip()]
@@ -778,8 +787,15 @@ def work(rid: str, env: dict | None = None, retry_log: str | None = None) -> int
         except OSError:
             pass
     error = None if status == "done" else redact(err or f"inspect exited {rc}; see console.log")[:2000]
+    closing = None
+    if status == "done" and rc != 0:   # scored and logged, then Inspect failed while closing: keep why, as a note
+        try:
+            lines = [x for x in (d / "console.log").read_text(errors="ignore").splitlines() if x.strip()]
+            closing = redact(next((x for x in reversed(lines) if "Error" in x), f"inspect exited {rc}"))[:500]
+        except OSError:
+            closing = f"inspect exited {rc}"
     set_status(d, status=status, finished=now(), returncode=rc, log_status=log_status, error=error,
-               hint=hint_for(err) if status != "done" else None)
+               closing_error=closing, hint=hint_for(err) if status != "done" else None)
     index()
     return 0 if status == "done" else 1
 
@@ -855,7 +871,7 @@ def cmd_resume(argv):
     env = run_env(r["model"])
     logf = open(d / "console.log", "ab")
     p = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "_retry", argv[0], str(log)], stdout=logf,
-                         stderr=logf, stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+                         stderr=logf, stdin=subprocess.DEVNULL, start_new_session=True, env=env, cwd=str(d))
     out({"id": argv[0], "pid": p.pid}, o["json"], f"resuming {argv[0]} (pid {p.pid}); samples already done are kept")
 
 
