@@ -43,6 +43,12 @@ public enum V2Layout {
         !folded && (step == .full || step == .wide || !inSessions)
     }
 
+    /// LAB-2004 · where the rail belongs but you folded it, the toolbar's icon row starts with a button that brings it
+    /// back (the edge grip alone was an unmarked 12 pt strip: a folded rail looked gone for good).
+    public static func offersRailButton(step: FocusStep, inSessions: Bool, folded: Bool) -> Bool {
+        folded && showsRail(step: step, inSessions: inSessions, folded: false)
+    }
+
     /// LAB-1829 · the rail's edge takes no drag only while the Sessions column is folded beside it in the Sessions
     /// place: there the rail's edge and the column's sit on one spot, and the grab must take the column's (LAB-1612).
     /// Everywhere else the rail drags closed, and back open from the window's left edge.

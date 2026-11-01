@@ -65,6 +65,22 @@ final class V2LayoutTests: XCTestCase {
         XCTAssertEqual(V2Layout.columnWidth(step: .full, saved: 220, windowWidth: 1500, placesRow: true), V2Layout.sessionsColumnMin())
     }
 
+    /// LAB-2004: the rail shows by default in every place at every step (Sessions hides it only at its Sessions and
+    /// Focus steps), and wherever it belongs but is folded, the toolbar's icon row offers a button that brings it back
+    /// (the only way back was an unmarked 12 pt strip at the window's edge, or View › Rail).
+    func test_LAB2004_railShowsInEveryPlaceAndAFoldedOneHasAWayBack() {
+        for p in Place.allCases {
+            for s in FocusStep.allCases {
+                let inSessions = p == .sessions
+                let belongs = !inSessions || s == .full || s == .wide
+                XCTAssertEqual(V2Layout.showsRail(step: s, inSessions: inSessions, folded: false), belongs, "\(p) at \(s)")
+                XCTAssertFalse(V2Layout.showsRail(step: s, inSessions: inSessions, folded: true), "\(p) at \(s), folded")
+                XCTAssertEqual(V2Layout.offersRailButton(step: s, inSessions: inSessions, folded: true), belongs, "\(p) at \(s), folded")
+                XCTAssertFalse(V2Layout.offersRailButton(step: s, inSessions: inSessions, folded: false), "\(p) at \(s), shown")
+            }
+        }
+    }
+
     /// LAB-1829: the rail stretches right from 66 up to 132 pt (a right drag always responds) and keeps that width.
     func test_LAB1829_railStretches() {
         XCTAssertEqual(V2Layout.railWidth(saved: nil), 66)

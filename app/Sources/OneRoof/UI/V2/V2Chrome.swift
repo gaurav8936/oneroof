@@ -94,9 +94,21 @@ struct V2PlacesIconRow: View {
     @ObservedObject var model: AppModel
     @ObservedObject var win: WindowState
     let controller: MainWindowController
+    @ObservedObject private var step: WindowStep   // LAB-2004: the rail button follows the step
+    init(model: AppModel, win: WindowState, controller: MainWindowController) {
+        self.model = model; self.win = win; self.controller = controller; _step = ObservedObject(wrappedValue: win.step)
+    }
 
     var body: some View {
         HStack(spacing: 2) {
+            // LAB-2004: a folded rail comes back from here too, not only by a drag from the window's edge.
+            if V2Layout.offersRailButton(step: win.focusStep, inSessions: win.place == .sessions && !controller.v2OnPage, folded: win.railFolded) {
+                Button { controller.v2ToggleRail() } label: {
+                    Image(systemName: "sidebar.left").font(.system(size: 15, weight: .medium)).foregroundStyle(t.accentText.color)
+                        .frame(width: 26, height: 18)
+                }
+                .buttonStyle(.plain).help("Show the rail (View › Rail)").accessibilityLabel("Show the rail")
+            }
             ForEach(Place.allCases) { p in
                 V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: p == .needsYou ? V2Counts.needsYou(model) : 0,
                               labelled: false) { controller.v2Open(p) }

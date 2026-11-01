@@ -184,7 +184,7 @@ extension MainWindowController {
         v2EdgeTracker?.isHidden = !(step == .focus && sessions && win.focusColumnWidth == nil)
         v2RightTracker?.isHidden = !(step == .focus && sessions)
         // LAB-1829: the grip only where the rail belongs and you folded it.
-        v2RailGrip?.isHidden = !(win.railFolded && V2Layout.showsRail(step: step, inSessions: sessions, folded: false))
+        v2RailGrip?.isHidden = !V2Layout.offersRailButton(step: step, inSessions: sessions, folded: win.railFolded)
 
         // Outside Sessions the rail stays at every step, so Needs you is always visible (audit D2), unless you
         // dragged it closed (LAB-1829: the places then show as the toolbar's icon row).
