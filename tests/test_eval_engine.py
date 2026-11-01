@@ -7,6 +7,7 @@
                                                the first install downloads packages)
 """
 import ast
+import re
 import importlib.util
 import json
 import os
@@ -416,6 +417,48 @@ class Judge(unittest.TestCase):
         self.assertEqual(ns["verdict"]("A is clearer.\nVERDICT: B"), "B")
         self.assertEqual(ns["verdict"]("verdict: tie"), "TIE")
         self.assertIsNone(ns["verdict"]("no idea"))
+
+
+class LmEval(unittest.TestCase):
+    """lmeval_adapter.py (LAB-1997): lm-eval's results file becomes a normal run in the index, beside Inspect's."""
+
+    RESULTS = {"results": {"arc_challenge_chat_letter": {"name": "arc_challenge_chat_letter", "sample_len": 100,
+               "exact_match,letter": 0.64, "exact_match_stderr,letter": 0.048}},
+               "n-samples": {"arc_challenge_chat_letter": {"original": 1172, "effective": 100}},
+               "lm_eval_version": "0.4.13", "total_evaluation_time_seconds": "80.5"}
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="roof-lmeval-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        os.environ["ONEROOF_EVALS_DIR"] = self.tmp
+        spec = importlib.util.spec_from_file_location("lmeval_adapter", ROOT / "app/Resources/evals/lmeval_adapter.py")
+        self.a = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.a)
+
+    def test_results_file_becomes_a_summary(self):
+        s = self.a.summary_of(self.RESULTS, "arc_challenge_chat_letter")
+        self.assertEqual((s["samples_done"], s["dataset_size"], s["status"]), (100, 1172, "success"))
+        self.assertEqual(s["scores"], [{"scorer": "exact_match (letter)", "metrics": {"accuracy": 0.64, "stderr": 0.048}}])
+
+    def test_index_keeps_lm_eval_runs_beside_inspect_runs(self):
+        e = load(self.tmp)
+        d = Path(self.tmp) / "runs/20261031-200817-lm-eval_arc_challenge_chat_letter-tqat"
+        d.mkdir(parents=True)
+        (d / "run.json").write_text(json.dumps({"id": d.name, "task": "lm-eval:arc_challenge_chat_letter", "framework": "lm-eval",
+                                                "model": "openai-api/local/qwen3-1.7b", "status": "done", "limit": 100,
+                                                "summary": self.a.summary_of(self.RESULTS, "arc_challenge_chat_letter")}))
+        e.index()
+        r = e.results_for(d.name)[0]
+        self.assertEqual((r["framework"], r["samples_done"]), ("lm-eval", 100))
+        m = r["metrics"][0]
+        self.assertEqual((m["metric"], m["value"], m["ci_method"], m["n"]), ("accuracy", 0.64, "wilson", 100))
+
+    def test_letter_task_reads_the_whole_sentence(self):
+        y = (ROOT / "app/Resources/evals/lmeval_tasks/arc_challenge_chat_letter.yaml").read_text()
+        pat = re.search(r'regex_pattern: "(.+)"', y).group(1).encode().decode("unicode_escape")
+        self.assertEqual(re.findall(pat, "The best answer is C")[-1], "C")
+        self.assertEqual(re.findall(pat, "The best answer is (B).")[-1], "B")
+        self.assertNotIn("include:", y)   # lm-eval resolves include only inside this folder
 
 
 @unittest.skipUnless(os.environ.get("ROOF_EVAL_INTEGRATION") == "1", "set ROOF_EVAL_INTEGRATION=1")

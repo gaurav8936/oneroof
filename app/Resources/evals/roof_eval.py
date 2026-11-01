@@ -23,6 +23,7 @@ only; the few steps that need Inspect re-run this file under the engine's own py
   evalset build --repo PATH [--count 20] [--linear-key-file PATH] | list | show <name>   your own eval set from a
                                    repo's fix history (evalset.py); the catalog lists it under "Your evals"
   judge new|label|build|agreement|list|show   a model as judge, measured against your own pass/fail labels (judge.py)
+  lmeval setup | run <task> --model openai-api/<svc>/<name> --base-url URL   the same benchmark in lm-evaluation-harness
   Runs started with --background wait for a free slot (ONEROOF_EVALS_SLOTS, default 2), so a queue of runs survives
   closing One Roof.
 
@@ -985,7 +986,7 @@ def index() -> int:
         db.executescript(SCHEMA)
         for d in dirs:
             r = read_json(d / "run.json", {})
-            h = heads.get(str(logs[d]), {}) if logs[d] else {}
+            h = heads.get(str(logs[d]), {}) if logs[d] else (r.get("summary") or {})   # lm-eval runs: no Inspect log
             pk = h.get("packages") or {}
             db.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                 r.get("id"), r.get("task"), h.get("task_version"), r.get("model"), r.get("status"),
@@ -993,7 +994,8 @@ def index() -> int:
                 r.get("epochs"), r.get("seed"), r.get("temperature"), r.get("max_cost"),
                 (r.get("estimate") or {}).get("usd"), h.get("cost"), h.get("input_tokens"), h.get("output_tokens"),
                 h.get("samples_total"), h.get("samples_done"), h.get("dataset"), h.get("dataset_size"),
-                pk.get("inspect_ai"), pk.get("inspect_evals"), str(logs[d]) if logs[d] else None, "inspect",
+                pk.get("inspect_ai"), pk.get("inspect_evals"), str(logs[d]) if logs[d] else r.get("results_file"),
+                r.get("framework") or "inspect",
                 h.get("status"), redact(h.get("error") or r.get("error")), r.get("where") or "local", h.get("sample_seconds"), r.get("agent")))
             for mu in h.get("usage", []):
                 db.execute("INSERT OR REPLACE INTO model_usage VALUES (?,?,?,?,?)",
@@ -1253,6 +1255,11 @@ def judge_agreement(r: dict) -> dict | None:
         return None
 
 
+def cmd_lmeval(argv):
+    """A second framework, lm-evaluation-harness, behind the same runs and results (LAB-1997): lmeval_adapter.py."""
+    os.execv(sys.executable, [sys.executable, str(HERE / "lmeval_adapter.py"), *argv])
+
+
 def own_benchmarks() -> list[dict]:
     """Your eval sets as catalog benchmarks, read fresh each time (a new set shows without a catalog refresh)."""
     try:   # cmd_run reads the catalog before every run: your sets must never stop a run
@@ -1341,7 +1348,7 @@ COMMANDS = {"setup": cmd_setup, "doctor": cmd_doctor, "catalog": cmd_catalog, "p
             "prices": cmd_prices, "estimate": cmd_estimate, "run": cmd_run, "status": cmd_status, "cancel": cmd_cancel,
             "resume": cmd_resume, "results": cmd_results, "index": cmd_index, "_worker": cmd_worker,
             "samples": cmd_samples, "sample": cmd_sample, "export": cmd_export, "xray": cmd_xray,
-            "evalset": cmd_evalset, "judge": cmd_judge}
+            "evalset": cmd_evalset, "judge": cmd_judge, "lmeval": cmd_lmeval}
 
 
 def main(argv: list[str]) -> None:

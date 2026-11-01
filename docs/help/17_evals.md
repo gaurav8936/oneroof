@@ -38,6 +38,17 @@ Some answers code can't check: a triage note, an explanation, a summary. A model
 
 `roof eval evalset build --kind triage` makes a set whose answers are prose, the natural first thing to judge.
 
+## Two frameworks, one benchmark
+
+One Roof runs benchmarks with Inspect. It can also run the same benchmark with EleutherAI's lm-evaluation-harness, so you can see how much the framework itself moves a score.
+
+- Install it once (in its own folder): `roof eval lmeval setup`.
+- Run a local model behind an OpenAI-compatible server, for example llama-server on port 18731: `roof eval lmeval run arc_challenge_chat_letter --model openai-api/local/<name> --base-url http://127.0.0.1:18731/v1 --limit 100`.
+- Run the same questions in Inspect: `LOCAL_BASE_URL=http://127.0.0.1:18731/v1 LOCAL_API_KEY=none roof eval run arc_challenge --model openai-api/local/<name> --limit 100 --seed ''` (no seed means no shuffle, so both frameworks get the first 100 questions).
+- Results show both side by side; the lm-eval column is named `lm-eval:<task>`. **Learn › Two frameworks, one benchmark** explains why they differ, with a measured example.
+
+`arc_challenge_chat_letter` is lm-eval's `arc_challenge_chat` with one change: it reads the answer letter out of the sentence. The original expects the server to continue a pre-filled reply, which llama-server does not, so it scores 0.
+
 ## Run
 
 **Run this…** (or **+ New run**) opens the run sheet: pick the tasks and the models, how many questions, how many attempts per question (empty = the benchmark's own default), the temperature, and a spending cap. The sheet shows the cost of each run before you start. A run over its cap cannot start, and while it runs no answer may spend more than its share of the cap, so the total cannot pass it.
@@ -71,4 +82,4 @@ Some datasets are gated on Hugging Face (Humanity's Last Exam, LiveCodeBench Pro
 
 ## From the command line
 
-`roof eval` does everything the place does: `setup`, `doctor`, `catalog`, `estimate`, `run`, `status`, `cancel`, `resume`, `results`, `samples`, `sample`, `export`, `evalset`, `judge`. Add `--json` for scripts and loops. The data lives in `~/Library/Application Support/One Roof/evals`.
+`roof eval` does everything the place does: `setup`, `doctor`, `catalog`, `estimate`, `run`, `status`, `cancel`, `resume`, `results`, `samples`, `sample`, `export`, `evalset`, `judge`, `lmeval`. Add `--json` for scripts and loops. The data lives in `~/Library/Application Support/One Roof/evals`.
