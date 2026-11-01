@@ -164,6 +164,12 @@ struct V2HistoryPage: View {
     }
 
     private func show(_ s: Shaped) {
+        // LAB-2115: new moments that arrive mid-fling wait until the scroll stops, so the list never reshuffles under it.
+        if let wait = ScrollActivity.wait() {
+            let gen = shapeGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { if gen == shapeGeneration { show(s) } }
+            return
+        }
         if s.list != list { list = s.list; dayRows = s.rows }
         sessionCount = s.sessions
     }
