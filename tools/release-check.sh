@@ -118,6 +118,18 @@ if [ -d app/Resources/evals ] && find app/Resources/evals -type f \( -iname '*.p
   echo "FAIL dataset files under app/Resources/evals (bundled into the app):"; find app/Resources/evals -type f \( -iname '*.parquet' -o -iname '*.arrow' -o -iname '*.jsonl' \); bad=1
 fi
 
+# LAB-2116 · every narrated player says the voice is AI-generated: a view file that plays narration (One Roof's player,
+# play controls, or Evals › How to) must show Narration.disclosure, and THIRD-PARTY-NOTICES.md must carry the line.
+narr_bad=""
+for f in $(git ls-files 'app/Sources/OneRoof/*.swift'); do
+  if { grep -q 'CoursePlayer' "$f" && grep -qE 'play\.fill|play\.circle\.fill' "$f"; } || grep -q 'narrated-player' "$f"; then
+    grep -q 'Narration\.disclosure' "$f" || narr_bad="$narr_bad $f"
+  fi
+done
+grep -qF 'Narration: AI-generated voice (OpenAI text-to-speech).' THIRD-PARTY-NOTICES.md || narr_bad="$narr_bad THIRD-PARTY-NOTICES.md"
+if [ -n "$narr_bad" ]; then echo "FAIL narrated pages without the AI-voice disclosure:$narr_bad"; bad=1
+else echo "ok   every narrated player shows the AI-voice disclosure"; fi
+
 big="$(git ls-files -z | xargs -0 du -k 2>/dev/null | awk '$1 > 5120 {print $2" ("$1" KB)"}')"
 [ -z "$big" ] && echo "ok   no tracked file over 5 MB" || { echo "FAIL tracked files over 5 MB:"; echo "$big"; bad=1; }
 
