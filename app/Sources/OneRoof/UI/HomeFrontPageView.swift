@@ -355,8 +355,10 @@ struct RiverCanvas: View {
             }
             let ty = CGFloat(river.lanes.count) * laneH + 12
             for tk in river.ticks {
+                // The first and last labels keep inside the canvas (00:00 was clipped at the left edge).
+                let anchor: UnitPoint = tk.x < 0.03 ? .leading : tk.x > 0.97 ? .trailing : .center
                 ctx.draw(Text(tk.label).font(.system(size: 10.5, design: .monospaced)).foregroundColor(tokens.text2.color),
-                         at: CGPoint(x: CGFloat(tk.x) * w, y: ty), anchor: .center)
+                         at: CGPoint(x: CGFloat(tk.x) * w, y: ty), anchor: anchor)
             }
         }
     }

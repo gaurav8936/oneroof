@@ -222,7 +222,9 @@ struct EvalsSettingsPane: View {
                     }
                 } else {
                     HStack {
-                        SecureField("Your own access token (hf_…)", text: $pasted).frame(maxWidth: 320)
+                        Text("Your own access token")
+                        SecureField("", text: $pasted, prompt: Text("hf_…")).textFieldStyle(.roundedBorder).labelsHidden()
+                            .frame(minWidth: 220, maxWidth: 320)
                             .accessibilityLabel("Hugging Face access token")
                         Button("Sign in") { hf.signIn(pasted); pasted = "" }.disabled(pasted.isEmpty)
                     }
