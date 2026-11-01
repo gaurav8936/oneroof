@@ -76,6 +76,37 @@ class Unit(unittest.TestCase):
         self.assertAlmostEqual(est["usd"], 100 * (1000 * 0.05 + 500 * 0.4) / 1e6)
         self.assertIn("default guess", est["token_basis"])
 
+    def test_estimate_counts_grader_and_sandbox(self):
+        """LAB-2012: a benchmark that grades with a second model, run before on this Mac, and a cloud sandbox."""
+        import sqlite3
+        e = self.e
+        e.write_json(e.PRICES, {"checked": e.now(), "models": {"openai/gpt-5-nano": {"input": 0.05, "output": 0.4},
+                                                              "z-ai/glm-5.3-flash": {"input": 1.0, "output": 2.0}}})
+        with sqlite3.connect(e.DB) as db:
+            db.executescript(e.SCHEMA)
+            db.execute("INSERT INTO runs (id, task, model, status, started, samples_done, input_tokens, output_tokens, "
+                       "sample_seconds) VALUES ('r1','hle','mockllm/model','done','2026-10-31',10,5000,1000,300)")
+            db.execute("INSERT INTO model_usage VALUES ('r1','mockllm/model',5000,1000,NULL)")
+            db.execute("INSERT INTO model_usage VALUES ('r1','openrouter/z-ai/glm-5.3-flash',10000,2000,0.014)")
+        est = e.estimate("hle", "openai/gpt-5-nano", 20, 1, "daytona")
+        self.assertEqual(est["grader"]["models"], ["openrouter/z-ai/glm-5.3-flash"])
+        # grader: 1,000 in + 200 out per answer × 20 answers at $1 / $2 per million
+        self.assertAlmostEqual(est["grader"]["usd"], 20 * (1000 * 1.0 + 200 * 2.0) / 1e6, places=6)
+        # sandbox: 30 s per answer × 20 at (1 vCPU + 2 GiB) Daytona rates
+        rate = e.SANDBOX_RATES["daytona"]["vcpu_hour"] + 2 * e.SANDBOX_RATES["daytona"]["gib_hour"]
+        self.assertAlmostEqual(est["sandbox"]["usd"], round(20 * 30 / 3600 * rate, 4), places=4)
+        self.assertAlmostEqual(est["usd"], round(est["model_usd"] + est["grader"]["usd"] + est["sandbox"]["usd"], 4), places=3)
+        self.assertGreater(est["cap_check_usd"], est["usd"])          # grader padded ×1.5 for the cap check
+        free = e.estimate("hle", "mockllm/model", 20, 1)
+        self.assertGreater(free["usd"], 0)                              # a free model still pays its grader
+        self.assertNotIn("sandbox", free)                               # this Mac: no sandbox bill
+
+    def test_cost_config_names_every_provider_spelling(self):
+        cfg = self.e.cost_config({"models": {"anthropic/claude-sonnet-5.5": {"input": 2, "output": 10}, "x/y:batch": {"input": 1, "output": 1}}})
+        for k in ("anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5-5", "openrouter/anthropic/claude-sonnet-5.5"):
+            self.assertIn(k, cfg)
+        self.assertNotIn("x/y:batch", cfg)
+
     def test_named_stderr_pairs_with_its_metric(self):
         sc = [{"scorer": "if", "metric": "final_acc", "value": 0.5}, {"scorer": "if", "metric": "final_stderr", "value": 0.1},
               {"scorer": "m", "metric": "accuracy", "value": 0.4}, {"scorer": "m", "metric": "stderr", "value": 0.05}]

@@ -167,6 +167,19 @@ final class EvalsTests: XCTestCase {
         XCTAssertEqual(EvalDoctor.placeTitle("modal"), "Modal (cloud)")
     }
 
+    func test_estimate_breakdown() throws {
+        let e = try decode(EvalEstimate.self, """
+        {"task": "hle", "model": "mockllm/model", "calls": 50, "tokens_per_sample": {"input": 782, "output": 500},
+         "token_basis": "prompt measured", "usd": 0.0306, "model_usd": 0.0, "cap_check_usd": 0.0459,
+         "grader": {"usd": 0.0306, "basis": "measured on this Mac", "models": ["openrouter/z-ai/glm-5.3-flash"]},
+         "sandbox": {"usd": 0.0004, "basis": "guess", "where": "daytona", "seconds_per_question": 120}}
+        """)
+        XCTAssertEqual(e.capCheckUSD, 0.0459)
+        XCTAssertEqual(e.breakdown, "model $0.0000 · grader $0.0306 · sandbox $0.0004")
+        let plain = try decode(EvalEstimate.self, #"{"task": "gsm8k", "model": "m", "calls": 5, "tokens_per_sample": {"input": 1, "output": 1}, "token_basis": "x", "usd": 0.01, "model_usd": 0.01, "grader": {"usd": 0, "basis": "none seen", "models": []}}"#)
+        XCTAssertEqual(plain.breakdown, "model $0.0100")
+    }
+
     func test_run_rows() throws {
         let rows = try decode([EvalRunRow].self, """
         [{"created": "2026-10-31T21:31:42Z", "epochs": 1, "finished": null, "id": "a", "limit": 40, "model": "mockllm/model", "progress": "10/40", "status": "running", "task": "gsm8k"},

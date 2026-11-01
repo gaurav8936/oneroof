@@ -72,9 +72,10 @@ final class EvalsBoard: ObservableObject {
 
     func refreshResults() { call(["results"], [EvalResult].self) { if $0 != self.results { self.results = $0 } } }
 
-    func estimate(task: String, model: String, limit: Int, epochs: Int?, done: @escaping (Result<EvalEstimate, EvalError>) -> Void) {
+    func estimate(task: String, model: String, limit: Int, epochs: Int?, place: String = "local",
+                  done: @escaping (Result<EvalEstimate, EvalError>) -> Void) {
         io.async {
-            var a = ["estimate", task, "--model", model, "--limit", String(limit), "--json"]
+            var a = ["estimate", task, "--model", model, "--limit", String(limit), "--where", place, "--json"]
             if let e = epochs { a += ["--epochs", String(e)] }
             let r = EvalEngine.decode(EvalEstimate.self, EvalEngine.run(a, timeout: 120))
             DispatchQueue.main.async { done(r) }
@@ -462,13 +463,14 @@ struct EvalRunSheet: View {
                     Text("Where its code runs").ui(TypeScale.small, .semibold).foregroundStyle(t.text2.color)
                     Segmented(options: EvalDoctor.placeOrder.map { ($0, EvalDoctor.placeTitle($0) + ((places[$0] ?? false) ? "" : " · not set up")) },
                               selection: $plan.place)
+                        .onChange(of: plan.place) { _, _ in refresh() }
                 }
                 if !(places[plan.place] ?? false) {
                     Text(plan.place == "modal" ? "Sign in once in a terminal: python3 -m modal setup"
                          : plan.place == "local" ? "Start Docker first." : "Add a key file: roof eval providers set \(plan.place) --key-file PATH")
                         .ui(TypeScale.caption).foregroundStyle(t.needsText.color)
                 }
-                Text("Cloud sandboxes bill per second of sandbox time, on top of the model; that cost is not in the estimate yet.")
+                Text("Cloud sandboxes bill per second of sandbox time; the estimate includes it (1 vCPU + 2 GiB, prices checked 2026-10-31).")
                     .ui(TypeScale.caption).foregroundStyle(t.text3.color)
             }
             estimatesView
@@ -520,7 +522,8 @@ struct EvalRunSheet: View {
         return vals.count == all.count ? vals.reduce(0, +) : nil
     }
 
-    private var overCap: Bool { plan.models.flatMap { m in plan.tasks.map { estimates["\($0)|\(m)"]?.usd ?? 0 } }.contains { $0 > plan.cap } }
+    /// Checked as the engine does: grader cost padded ×1.5, since grading is not stopped mid-run (LAB-2012).
+    private var overCap: Bool { plan.models.flatMap { m in plan.tasks.map { k -> Double in let e = estimates["\(k)|\(m)"]; return e?.capCheckUSD ?? e?.usd ?? 0 } }.contains { $0 > plan.cap } }
 
     private var estimatesView: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -533,8 +536,9 @@ struct EvalRunSheet: View {
                         if let e = estimates[k] {
                             Text(e.usd.map { String(format: "$%.4f", $0) } ?? "price unknown")
                                 .ui(TypeScale.small, .semibold).foregroundStyle((e.usd ?? 0) > plan.cap ? t.needsText.color : t.text.color)
-                            Text("· \(e.calls) calls · ~\(e.tokensPerSample.input) in / \(e.tokensPerSample.output) out each (\(e.tokenBasis))")
+                            Text("· \(e.calls) calls · \(e.breakdown) · ~\(e.tokensPerSample.input) in / \(e.tokensPerSample.output) out each (\(e.tokenBasis))")
                                 .ui(TypeScale.caption).foregroundStyle(t.text3.color).lineLimit(1)
+                                .help(e.grader.map { "Grader: \($0.basis)" } ?? "")
                         } else {
                             Text(estimateErrors[k] ?? "…").ui(TypeScale.caption).foregroundStyle(t.text3.color)
                         }
@@ -549,7 +553,7 @@ struct EvalRunSheet: View {
     private func refresh() {
         for task in plan.tasks { for m in plan.models {
             let k = "\(task)|\(m)"
-            board.estimate(task: task, model: m, limit: plan.limit, epochs: Int(epochsText)) { r in
+            board.estimate(task: task, model: m, limit: plan.limit, epochs: Int(epochsText), place: plan.place) { r in
                 switch r {
                 case .success(let e): estimates[k] = e; estimateErrors[k] = nil
                 case .failure(let err): estimates[k] = nil; estimateErrors[k] = err.message

@@ -202,12 +202,34 @@ public struct EvalEstimate: Decodable, Equatable, Sendable {
     public var calls: Int
     public var tokensPerSample: Tokens
     public var tokenBasis: String
+    public struct Part: Decodable, Equatable, Sendable {
+        public var usd: Double
+        public var basis: String
+        public var models: [String]?
+        public var where_: String?
+        public var secondsPerQuestion: Double?
+        enum CodingKeys: String, CodingKey { case usd, basis, models, where_ = "where", secondsPerQuestion = "seconds_per_question" }
+    }
     public var usd: Double?
+    public var modelUSD: Double?
+    /// What the cap is checked against: model + grader × 1.5 + sandbox (grading is not stopped mid-run; LAB-2012).
+    public var capCheckUSD: Double?
+    public var grader: Part?
+    public var sandbox: Part?
     public var pricesChecked: String?
     public var note: String?
     enum CodingKeys: String, CodingKey {
-        case task, model, calls, usd, note
+        case task, model, calls, usd, note, grader, sandbox
         case tokensPerSample = "tokens_per_sample", tokenBasis = "token_basis", pricesChecked = "prices_checked"
+        case modelUSD = "model_usd", capCheckUSD = "cap_check_usd"
+    }
+    /// One line for the run sheet: "model $0.10 · grader $0.03 · sandbox $0.0004".
+    public var breakdown: String {
+        var p: [String] = []
+        if let m = modelUSD { p.append(String(format: "model $%.4f", m)) }
+        if let g = grader, g.usd > 0 || !(g.models ?? []).isEmpty { p.append(String(format: "grader $%.4f", g.usd)) }
+        if let s = sandbox { p.append(String(format: "sandbox $%.4f", s.usd)) }
+        return p.joined(separator: " · ")
     }
 }
 
