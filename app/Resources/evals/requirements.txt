@@ -11,3 +11,5 @@ inspect-sandboxes==0.6.1
 modal==1.5.5
 # Coding agents as the subject under test (Claude Code, Codex, Gemini CLI, Kimi, OpenCode, Antigravity), LAB-1994.
 inspect-swe==0.2.72
+# inspect_evals 0.27.0's SWE-bench scorer imports MAP_REPO_VERSION_TO_SPECS, which swebench 5 removed: hold at 4.1.0.
+swebench==4.1.0
