@@ -212,6 +212,87 @@ def supervision(store: str, days: int) -> dict:
     return {"window_days": days, "agents": out}
 
 
+def transcript_usage(path: str) -> dict:
+    """Token totals per model from a Claude Code transcript (JSONL: message.usage + message.model on each reply).
+    Other agents' transcripts use other formats and come back empty (counted as 'no usage read')."""
+    per = defaultdict(lambda: defaultdict(int))
+    try:
+        with open(os.path.expanduser(path), errors="replace") as f:
+            for line in f:
+                if '"usage"' not in line:
+                    continue
+                try:
+                    m = json.loads(line).get("message") or {}
+                except ValueError:
+                    continue
+                u, model = m.get("usage"), m.get("model")
+                if not isinstance(u, dict) or not model or model.startswith("<"):
+                    continue
+                t = per[model]
+                t["input"] += int(u.get("input_tokens") or 0)
+                t["cache_read"] += int(u.get("cache_read_input_tokens") or 0)
+                t["cache_write"] += int(u.get("cache_creation_input_tokens") or 0)
+                t["output"] += int(u.get("output_tokens") or 0)
+    except OSError:
+        pass
+    return per
+
+
+def issue_cost(store: str, prices_path: str, days: int) -> dict:
+    """LAB-2009 · API-equivalent cost per linked issue, per agent: each One Roof session's transcript tokens priced at
+    list prices (prices.json from `roof eval prices`; cache reads at 10 %, cache writes at 125 % of input), divided
+    over the issues the session was attached to. Subscription seats are not billed per token: this is what the same
+    work would cost on the API, a comparison figure, not a bill."""
+    import sqlite3, time
+    doc = json.load(open(prices_path)) if os.path.exists(prices_path) else {"models": {}}
+    table = doc.get("models", {})
+
+    def price(model: str):
+        m = re.sub(r"-\d{8}$", "", model)
+        for cand in (m, "anthropic/" + m, "anthropic/" + re.sub(r"-(\d+)-(\d+)", r"-\1.\2", m)):
+            if cand in table:
+                return table[cand]
+        return None
+
+    db = sqlite3.connect(f"file:{store}?mode=ro", uri=True)
+    since = time.time() - days * 86400
+    per = defaultdict(lambda: {"sessions": 0, "sessions_priced": 0, "issues": set(), "usd": 0.0, "unpriced_models": set()})
+    for (j, updated) in db.execute("SELECT json, updated FROM sessions"):
+        try:
+            d = json.loads(j)
+        except ValueError:
+            continue
+        if (updated or 0) and updated < since - 978307200 and updated < since:
+            continue
+        agent = d.get("agent") or "?"
+        if agent == "shell":
+            continue
+        a = per[agent]
+        a["sessions"] += 1
+        keys = {t.get("key") for t in (d.get("moreTickets") or []) if isinstance(t, dict) and t.get("key")}
+        a["issues"] |= keys
+        usage = transcript_usage(d.get("conversationPath") or "") if d.get("conversationPath") else {}
+        if not usage:
+            continue
+        a["sessions_priced"] += 1
+        for model, t in usage.items():
+            p = price(model)
+            if not p:
+                a["unpriced_models"].add(model)
+                continue
+            a["usd"] += (t["input"] * p["input"] + t["cache_read"] * p["input"] * 0.1 + t["cache_write"] * p["input"] * 1.25
+                         + t["output"] * p["output"]) / 1e6
+    out = {}
+    for agent, a in sorted(per.items(), key=lambda kv: -kv[1]["usd"]):
+        n = len(a["issues"])
+        out[agent] = {"sessions": a["sessions"], "sessions_with_usage": a["sessions_priced"], "issues_linked": n,
+                      "api_equivalent_usd": round(a["usd"], 2),
+                      "usd_per_linked_issue": round(a["usd"] / n, 2) if n and a["usd"] else None,
+                      "unpriced_models": sorted(a["unpriced_models"])}
+    return {"window_days": days, "basis": "API-equivalent at list prices (prices.json " + str(doc.get("checked")) + ")",
+            "agents": out}
+
+
 def main(argv: list[str]) -> None:
     repos, days, horizon, as_json, store = [], 30, 14, False, None
     i = 0
@@ -235,6 +316,7 @@ def main(argv: list[str]) -> None:
     r = xray(repos, days, horizon) if repos else {"agents": {}}
     if store:
         r["supervision"] = supervision(store, days)
+        r["issue_cost"] = issue_cost(store, os.path.join(os.path.dirname(store), "evals", "prices.json"), days)
     if as_json:
         print(json.dumps(r, indent=2))
         return
@@ -246,6 +328,12 @@ def main(argv: list[str]) -> None:
             fmt = lambda s: "–" if s is None else (f"{s}s" if s < 120 else f"{s // 60}m")
             print(f"{a:<10}{m['asks']:>6}{m['sessions']:>9}{m['asks_per_session'] or 0:>9}{fmt(m['median_wait_s']):>9}"
                   f"{fmt(m['p90_wait_s']):>8}  " + ", ".join(f"{k} {v}" for k, v in sorted(m['answers'].items(), key=lambda kv: -kv[1])))
+        ic = r["issue_cost"]
+        print(f"\nCost per linked issue ({ic['basis']})")
+        print(f"{'agent':<10}{'sessions':>9}{'w/ usage':>9}{'issues':>8}{'API-eq $':>10}{'$/issue':>9}")
+        for a, m in ic["agents"].items():
+            print(f"{a:<10}{m['sessions']:>9}{m['sessions_with_usage']:>9}{m['issues_linked']:>8}{m['api_equivalent_usd']:>10}"
+                  f"{(m['usd_per_linked_issue'] if m['usd_per_linked_issue'] is not None else '–'):>9}")
         if not repos:
             return
     print(f"Agent X-ray · last {days} days · churn horizon {horizon} days · {len(repos)} repo(s)")

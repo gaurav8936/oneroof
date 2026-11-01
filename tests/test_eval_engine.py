@@ -223,6 +223,23 @@ class XRay(unittest.TestCase):
         self.assertEqual(c["fixup_rate"], 1.0)                    # 'fix a' after 'add a'; the revert after 'add b' 
 
 
+class IssueCost(unittest.TestCase):
+    def test_transcript_usage_sums_tokens_per_model(self):
+        spec = importlib.util.spec_from_file_location("xray", ROOT / "app/Resources/evals/xray.py")
+        x = importlib.util.module_from_spec(spec); spec.loader.exec_module(x)
+        tmp = tempfile.mkdtemp(prefix="roof-cost-"); self.addCleanup(shutil.rmtree, tmp, True)
+        t = os.path.join(tmp, "t.jsonl")
+        with open(t, "w") as f:
+            for u in ({"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 100}, {"input_tokens": 1, "output_tokens": 2}):
+                f.write(json.dumps({"message": {"model": "claude-haiku-5-5", "usage": u}}) + "\n")
+            f.write(json.dumps({"message": {"model": "<synthetic>", "usage": {"input_tokens": 999}}}) + "\n")
+            f.write("not json with usage\n")
+        u = x.transcript_usage(t)
+        self.assertEqual(dict(u["claude-haiku-5-5"]), {"input": 11, "output": 7, "cache_read": 100, "cache_write": 0})
+        self.assertNotIn("<synthetic>", u)
+        self.assertEqual(x.transcript_usage(os.path.join(tmp, "missing.jsonl")), {})
+
+
 class Supervision(unittest.TestCase):
     def test_asks_waits_and_answer_mix_per_agent(self):
         import sqlite3
