@@ -6,6 +6,7 @@
 #   tools/release-check.sh --app "<path>/One Roof.app"   only scan a built app for build-machine paths
 #   tools/release-check.sh --zip dist/One-Roof-<v>.zip   only scan a release zip (no __MACOSX, app inside clean)
 #   tools/release-check.sh --learn "<path>/One Roof.app" only check the saved shared Learn page (LAB-1834) in a built app
+#   tools/release-check.sh --tracker <folder or .app>   only check for bundled tracker data (LAB-2102)
 #
 # Allowed on purpose: LICENSE (copyright line), the GitHub repo URL and the app's bundle id.
 set -uo pipefail
@@ -29,6 +30,23 @@ scan_app() {   # scan_app <path.app> → 0 clean, 1 hits (printed)
   hits="$(grep -rlaE '/Users/[A-Za-z0-9._-]|\.cache/zig' "$app" ; grep -rlaiF -- "$HOST" "$app")"
   [ -n "$hits" ] && { echo "FAIL build-machine paths in bundle files:"; echo "$hits" | sed "s|^$app/||" | sort -u | head -20; n=1; }
   [ "$n" = 0 ] && echo "ok   no build-machine paths in $(basename "$app") ($(find "$app" -type f | wc -l | tr -d ' ') files)"
+  local files=(); while IFS= read -r -d '' f; do files+=("$f"); done < <(find "$app" -type f -print0)
+  scan_tracker "$(basename "$app")" "${files[@]}" || n=1
+  return "$n"
+}
+# LAB-2102 · One Roof ships nobody's tracker data: Projects stays empty until the user connects their own Linear. Fail on a
+# Linear cache or export file (by name), and on a link into a real Linear workspace (a placeholder workspace such as
+# example, fixture or acme is fine: tests and self-test fixtures use those).
+TRACKER_FILES='(^|/)[^/]*linear[^/]*\.(json|ndjson|csv|tsv|sqlite|sqlite3|db|plist)$|(^|/)(tracker|issues?|projects?)[-_.](cache|export|dump)[^/]*$'
+TRACKER_LINK='linear\.app/[A-Za-z0-9_-]+/(issue|project|team|view|document)/'
+TRACKER_OK='linear\.app/(example|fixture|acme|someone|you|your-team|yourteam|workspace|x|test|demo)/'
+scan_tracker() {   # scan_tracker <label> <files…> → 0 clean, 1 hits (printed)
+  local label="$1" names links n=0; shift
+  names="$(printf '%s\n' "$@" | grep -iE "$TRACKER_FILES")"
+  [ -n "$names" ] && { echo "FAIL tracker data files in $label:"; echo "$names" | head -20; n=1; }
+  links="$(printf '%s\0' "$@" | xargs -0 grep -HaoE "$TRACKER_LINK" 2>/dev/null | grep -vE "$TRACKER_OK" | sort -u)"
+  [ -n "$links" ] && { echo "FAIL links into a real Linear workspace in $label:"; echo "$links" | head -20; n=1; }
+  [ "$n" = 0 ] && echo "ok   no tracker data in $label ($# files)"
   return "$n"
 }
 scan_zip() {   # scan_zip <zip> → 0 clean, 1 hits
@@ -81,6 +99,9 @@ case "${1:-}" in
   --learn) scan_learn "${2:?usage: release-check.sh --learn <path.app>}"; exit $? ;;
   --app) scan_app "${2:?usage: release-check.sh --app <path.app>}"; exit $? ;;
   --zip) scan_zip "${2:?usage: release-check.sh --zip <zip>}"; exit $? ;;
+  --tracker) d="${2:?usage: release-check.sh --tracker <folder or .app>}"; files=()
+             while IFS= read -r -d '' f; do files+=("$f"); done < <(find "$d" -type f -print0)
+             scan_tracker "$(basename "$d")" "${files[@]}"; exit $? ;;
 esac
 
 pat='/Users/[a-z][a-z0-9_-]+|@gmail\.com|@[a-z0-9-]+\.edu\b|\b(CMN|GBL|HYP|AGM|ZIB)-[0-9]+\b|\bws-(wsp|gg|inf|hy|hyp|el|ae|ca|lc|agm|dl|ed|br|sec|dc|onewksp|blog)(-[a-z0-9]+)*\b|\bganarasi\b|labs-agentic-engineering|labs-data|access_admin|sk-[A-Za-z0-9]{20,}|xox[bp]-|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
@@ -95,6 +116,10 @@ if [ -n "$hits" ]; then
 else
   echo "ok   no private strings in $(git ls-files | wc -l | tr -d ' ') tracked files"
 fi
+
+# LAB-2102: what a clone gets (and app/Resources, which is bundled) holds no tracker data. This script names the patterns.
+tracked=(); while IFS= read -r -d '' f; do [ "$f" = tools/release-check.sh ] || tracked+=("$f"); done < <(git ls-files -z)
+scan_tracker "the tracked tree" "${tracked[@]}" || bad=1
 
 big="$(git ls-files -z | xargs -0 du -k 2>/dev/null | awk '$1 > 5120 {print $2" ("$1" KB)"}')"
 [ -z "$big" ] && echo "ok   no tracked file over 5 MB" || { echo "FAIL tracked files over 5 MB:"; echo "$big"; bad=1; }

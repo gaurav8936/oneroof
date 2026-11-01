@@ -24,7 +24,10 @@ struct WorkView: View {
     var statuses: Set<ProjectStatus> { ProjectStatus.decode(statusesRaw) }
     var folded: Set<String> { ProjectList.decodeTeams(foldedRaw) }
     var result: ProjectList.Result {
-        ProjectList.groups(projects: model.workstreams, teams: model.linearTeams, statuses: statuses, query: query, folded: folded)
+        // LAB-2102: teams hidden in Settings › Linear are left out.
+        let m = model.linearMapping
+        return ProjectList.groups(projects: m.visible(model.workstreams), teams: model.linearTeams.filter { !m.hiddenTeams.contains($0.key) },
+                                  statuses: statuses, query: query, folded: folded)
     }
 
     var current: LinearWorkstream? { model.workstreams.first { $0.id == (selected ?? SelfTest.workSelect) } }
@@ -111,8 +114,13 @@ struct WorkView: View {
                 }
             }
             if !model.linear.hasKey {
-                Button("Connect Linear…") { NotificationCenter.default.post(name: .openSetup, object: nil) }
-                    .controlSize(.small).help("Optional: paste a Linear API key in Setup")
+                // LAB-2102: a fresh profile shows nothing but this: One Roof ships no tracker data.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Projects shows your own Linear workspace. Nothing is bundled: connect Linear to see your teams, projects and tickets.")
+                        .font(.system(size: 11.5)).foregroundStyle(t.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+                    RoofButton("Connect Linear…", .primary) { NotificationCenter.default.post(name: .openLinearSettings, object: nil) }
+                        .help("Settings › Linear: connect, test, and see how One Roof maps your setup")
+                }
             }
             list(r)
         }
@@ -441,8 +449,8 @@ struct WorkstreamDetail: View {
             Text(i.shortTitle).font(.system(size: 12)).foregroundStyle(t.text.color).lineLimit(1)
             Spacer(minLength: 6)
             Menu {
-                ForEach(["Backlog", "Todo", "In Progress", "In Review", "Done", "Canceled"], id: \.self) { st in
-                    Button(st) { model.moveTicket(id: i.id, team: w.team, to: st) }
+                ForEach(LinearMapping.canonicalStates, id: \.self) { st in
+                    Button(model.linearMapping.stateName(st)) { model.moveTicket(id: i.id, team: w.team, to: st) }
                 }
             } label: {
                 Text(i.state).font(.system(size: 9.5, weight: .bold, design: .rounded))

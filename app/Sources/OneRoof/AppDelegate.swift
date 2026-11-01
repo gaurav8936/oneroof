@@ -101,6 +101,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .openSetup, object: nil, queue: .main) { [weak self] _ in
             self?.showSetup(nil)
         }
+        NotificationCenter.default.addObserver(forName: .openLinearSettings, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.linearPane) } else { self.showSetup(nil) }
+        }
         // First run on this Mac (or --fresh-profile): the setup window. Self-tests show it only for a fresh profile.
         if !model.settings.setupDone, !SelfTest.isActive || Prefs.freshProfile {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.showSetup(nil) }
