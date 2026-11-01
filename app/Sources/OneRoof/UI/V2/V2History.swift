@@ -545,8 +545,6 @@ struct V2HistoryPage: View {
                     Text(e.text).ui(13).foregroundStyle(t.text.color).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     Spacer(minLength: 8)
                     // LAB-2107: the session's name on every row, in its colour, so a long run never loses its owner.
-                    Text(name(e.sessionId)).ui(10.5, .medium).foregroundStyle(hue.ink.color).lineLimit(1).frame(maxWidth: 150, alignment: .trailing)
-                        .accessibilityHidden(true)
                     if e.needsInput {
                         Text("Waiting in the Inbox").ui(11, .semibold).foregroundStyle(t.accentText.color)
                             .padding(.horizontal, 8).frame(height: 20)
@@ -587,7 +585,6 @@ struct V2HistoryPage: View {
             // rows carry Open conversation, and VoiceOver has it as an action on every row.
             .accessibilityElement(children: .combine)
             .accessibilityLabel(HistoryFormat.accessibility(e, session: name(e.sessionId)))
-            .accessibilityAction(named: "Open conversation") { openConversation(e.sessionId, moment: e.id) }
         }
     }
 
