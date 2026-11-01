@@ -682,16 +682,13 @@ final class CentreController: NSViewController {
         view = root
     }
 
-    /// LAB-2115: each attached page's edge constraints, so a parked page can let go of the window's size and take it again.
-    private var pins: [ObjectIdentifier: [NSLayoutConstraint]] = [:]
-
     private func pin(_ v: NSView, in root: NSView) {
         v.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(v)
-        let c = [v.topAnchor.constraint(equalTo: root.topAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-                 v.leadingAnchor.constraint(equalTo: root.leadingAnchor), v.trailingAnchor.constraint(equalTo: root.trailingAnchor)]
-        NSLayoutConstraint.activate(c)
-        pins[ObjectIdentifier(v)] = c
+        NSLayoutConstraint.activate([
+            v.topAnchor.constraint(equalTo: root.topAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            v.leadingAnchor.constraint(equalTo: root.leadingAnchor), v.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+        ])
     }
 
     private func host(_ c: CentreView) -> NSView {
@@ -753,25 +750,13 @@ final class CentreController: NSViewController {
     /// LAB-1601 · a centre page that is not on screen leaves the window. A hidden view still takes part in layout: every
     /// width change (a Focus step, Full/Wide, a window resize) laid out every page opened since launch (the Files tab's
     /// whole tree, the catalog, Learn…), on each animation frame. The terminal area stays: its terminals live on.
-    ///
-    /// LAB-2115: leaving the window made every return a rebuild (60–100 ms on the real profile, each time). A parked page now
-    /// stays in the window, hidden, with its size frozen: it lets go of its edge constraints, so a width change no longer
-    /// lays it out (the LAB-1601 cost); coming back re-attaches the edges, one layout if the size changed meanwhile.
     private func park(_ v: NSView) {
         v.isHidden = true
-        guard v !== hosts[.workspace], v.superview != nil else { return }
-        let frame = v.frame
-        NSLayoutConstraint.deactivate(pins[ObjectIdentifier(v)] ?? [])
-        v.translatesAutoresizingMaskIntoConstraints = true
-        v.autoresizingMask = []
-        v.frame = frame
+        if v !== hosts[.workspace], v.superview != nil { v.removeFromSuperview() }
     }
 
     private func unpark(_ v: NSView) {
-        if v.superview == nil { pin(v, in: content); return }
-        guard v.translatesAutoresizingMaskIntoConstraints, let c = pins[ObjectIdentifier(v)] else { return }
-        v.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate(c)
+        if v.superview == nil { pin(v, in: content) }
     }
 }
 
