@@ -6,6 +6,7 @@
                                                mock model: setup, run, background, status, results, index (needs uv;
                                                the first install downloads packages)
 """
+import ast
 import importlib.util
 import json
 import os
@@ -267,6 +268,88 @@ class Supervision(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("ROOF_EVAL_INTEGRATION") == "1", "set ROOF_EVAL_INTEGRATION=1")
+class EvalSet(unittest.TestCase):
+    """evalset.py (LAB-1995) on a throwaway repo with a known history: which fix commits become questions, what the
+    model sees, versions that are never edited, the catalog entry and the scorer's path matching."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="roof-evalset-")
+        self.repo = tempfile.mkdtemp(prefix="roof-evalset-repo-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(shutil.rmtree, self.repo, True)
+        os.environ["ONEROOF_EVALS_DIR"] = self.tmp
+        spec = importlib.util.spec_from_file_location("evalset", ROOT / "app/Resources/evals/evalset.py")
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+
+    def commit(self, msg, files):
+        for name, text in files.items():
+            p = Path(self.repo) / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text)
+        env = dict(os.environ, GIT_AUTHOR_NAME="Pat", GIT_AUTHOR_EMAIL="p@x", GIT_COMMITTER_NAME="Pat", GIT_COMMITTER_EMAIL="p@x")
+        subprocess.run(["git", "-C", self.repo, "add", "-A"], check=True, env=env)
+        subprocess.run(["git", "-C", self.repo, "commit", "-qm", msg], check=True, env=env)
+
+    def history(self):
+        self.commit("XYZ-1 · setup", {"src/alpha.py": "a\n", "src/beta.py": "b\n", "src/gamma.py": "g\n",
+                                      "tests/test_alpha.py": "t\n"})
+        self.commit("XYZ-2 · [demo-bugs] Login button does nothing", {"src/alpha.py": "a2\n", "tests/test_alpha.py": "t2\n"})
+        self.commit("XYZ-2 · release page", {"site/page.js": "p\n"})
+        self.commit("XYZ-3 · fix beta crash on start", {"src/beta.py": "b2\n"})
+        self.commit("XYZ-4 · add a new screen", {"src/gamma.py": "g2\n"})
+        self.commit("XYZ-5 · Fix: dark mode colours wrong", {"src/gamma.py": "g3\n"})
+        self.commit("XYZ-5 · fix follow-up", {"src/alpha.py": "a3\n"})
+
+    def test_picks_first_fix_per_issue_and_hides_the_answer(self):
+        self.history()
+        cases, stats = self.m.build_cases(self.repo, 20, 30, None)
+        self.assertEqual([c["meta"]["issue"] for c in cases], ["XYZ-5", "XYZ-2"])   # newest issue first
+        self.assertEqual(cases[0]["target"], ["src/gamma.py"])     # XYZ-5's FIRST fix, not the follow-up
+        self.assertEqual(cases[1]["target"], ["src/alpha.py"])     # tests and site pages are not the fix
+        self.assertEqual(stats["left_out_leak"], 1)                # 'fix beta crash' names beta.py
+        self.assertEqual(stats["left_out_not_a_fix"], 2)           # setup, 'add a new screen'
+        self.assertIn("Login button does nothing", cases[1]["input"])
+        self.assertNotIn("XYZ-2 ·", cases[1]["input"].split("\n", 1)[1])   # the tag and key are stripped from the report
+        listed = cases[1]["input"].split("Source files:\n", 1)[1].splitlines()
+        self.assertEqual(listed, ["src/alpha.py", "src/beta.py", "src/gamma.py"])   # the tree before the fix, no tests
+
+    def test_versions_are_never_edited(self):
+        self.history()
+        cases, stats = self.m.build_cases(self.repo, 20, 30, None)
+        d1, new1 = self.m.write_set("demo", self.repo, cases, stats, 30)
+        before = (d1 / "cases.jsonl").read_text()
+        d1b, new1b = self.m.write_set("demo", self.repo, cases, stats, 30)
+        self.assertTrue(new1)
+        self.assertEqual((d1b, new1b), (d1, False))                # same tasks: the last version is reused
+        self.commit("XYZ-6 · [demo-bugs] Save loses the title", {"src/beta.py": "b3\n"})
+        cases2, stats2 = self.m.build_cases(self.repo, 20, 30, None)
+        d2, new2 = self.m.write_set("demo", self.repo, cases2, stats2, 30)
+        self.assertEqual((d2.name, new2), ("v2", True))
+        self.assertEqual((d1 / "cases.jsonl").read_text(), before)
+        entry = self.m.catalog_entries()[0]
+        self.assertEqual((entry["folder"], entry["category"], entry["version"]), ("own-demo", "Your evals", "2"))
+        self.assertTrue(entry["tasks"][0]["name"].endswith("own_demo_v2.py"))
+        self.assertEqual(entry["tasks"][0]["samples"], 3)
+
+    def test_frequent_files_floor(self):
+        rows = [{"target": ["a"]}, {"target": ["a"]}, {"target": ["b"]}, {"target": ["c"]}, {"target": ["d"]}]
+        self.assertEqual(self.m.frequent_files_baseline(rows), 2)   # each 'a' is found from the other 'a'
+
+    def test_scorer_reads_paths_like_a_person_writes_them(self):
+        src = self.m.TASK_FILE.format(title="t", repo="r", system="s", func="own_t_v1")
+        tree = ast.parse(src)
+        ns = {"re": __import__("re")}
+        exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "PATH"]
+                                + [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("named", "hit")],
+                                type_ignores=[]), "task", "exec"), ns)
+        names = ns["named"]("1. `app/Sources/A.swift`\n- ./app/B.swift (likely)\nC.swift\nnot a path")
+        self.assertEqual(names, ["app/Sources/A.swift", "app/B.swift", "C.swift"])
+        self.assertTrue(ns["hit"]("C.swift", ["app/x/C.swift"]))
+        self.assertFalse(ns["hit"]("C.swift", ["app/x/BC.swift"]))
+
+
 class Integration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -149,6 +149,12 @@ public struct EvalBenchmark: Decodable, Equatable, Identifiable, Sendable {
     public var category: String
     public var id: String { folder }
     public var name: String { title ?? folder }
+    /// Questions a first run uses: 50, or all of a smaller set (your own 20-question set is priced and run at 20).
+    public var firstRunLimit: Int { min(50, tasks.first(where: { $0.name == defaultTask })?.samples ?? 50) }
+    /// A task as people read it: your own eval sets run from a task file, shown by its name, not its path (LAB-1995).
+    public static func taskLabel(_ task: String) -> String {
+        task.hasSuffix(".py") ? String((task as NSString).lastPathComponent.dropLast(3)) : task
+    }
     public var isStarter: Bool { !starter.isEmpty }
     /// Shelf picks first (LAB-1974); the benchmark's first task otherwise.
     public var defaultTask: String { starter.min { $0.rank < $1.rank }?.task ?? tasks.first?.name ?? folder }

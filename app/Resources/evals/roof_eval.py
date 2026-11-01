@@ -20,6 +20,8 @@ only; the few steps that need Inspect re-run this file under the engine's own py
   sample <run> <id> [--epoch N] [--json]   one question's full transcript (messages, tool calls, scorer's reasoning)
   export [--format csv|json] [--out FILE]  every run with its metrics and 95 % intervals
   xray --repo PATH [--repo …] [--days 30] [--horizon 14] [--json]   agent X-ray from git: churn, reverts, fix-ups
+  evalset build --repo PATH [--count 20] [--linear-key-file PATH] | list | show <name>   your own eval set from a
+                                   repo's fix history (evalset.py); the catalog lists it under "Your evals"
   Runs started with --background wait for a free slot (ONEROOF_EVALS_SLOTS, default 2), so a queue of runs survives
   closing One Roof.
 
@@ -1197,6 +1199,20 @@ def cmd_export(argv):
         print(text)
 
 
+def cmd_evalset(argv):
+    """Your own eval sets (LAB-1995): evalset.py beside this file, standard library only."""
+    os.execv(sys.executable, [sys.executable, str(HERE / "evalset.py"), *argv])
+
+
+def own_benchmarks() -> list[dict]:
+    """Your eval sets as catalog benchmarks, read fresh each time (a new set shows without a catalog refresh)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("evalset", HERE / "evalset.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.catalog_entries()
+
+
 def cmd_xray(argv):
     """The agent X-ray from git (LAB-1961): xray.py beside this file, standard library only."""
     os.execv(sys.executable, [sys.executable, str(HERE / "xray.py"), *argv])
@@ -1249,6 +1265,10 @@ def build_catalog(refresh: bool = False, as_json: bool = False) -> dict:
                "categories": starter.get("categories", []), "benchmarks": benches,
                "count": len(benches), "tasks": sum(len(b["tasks"]) for b in benches)}
         write_json(CATALOG, cat)
+    own = own_benchmarks()
+    if own:
+        cat = dict(cat, benchmarks=own + cat["benchmarks"], count=cat["count"] + len(own), tasks=cat["tasks"] + len(own),
+                   categories=["Your evals"] + [c for c in cat.get("categories", []) if c != "Your evals"])
     return cat
 
 
@@ -1271,7 +1291,8 @@ def cmd_catalog(argv):
 COMMANDS = {"setup": cmd_setup, "doctor": cmd_doctor, "catalog": cmd_catalog, "providers": cmd_providers,
             "prices": cmd_prices, "estimate": cmd_estimate, "run": cmd_run, "status": cmd_status, "cancel": cmd_cancel,
             "resume": cmd_resume, "results": cmd_results, "index": cmd_index, "_worker": cmd_worker,
-            "samples": cmd_samples, "sample": cmd_sample, "export": cmd_export, "xray": cmd_xray}
+            "samples": cmd_samples, "sample": cmd_sample, "export": cmd_export, "xray": cmd_xray,
+            "evalset": cmd_evalset}
 
 
 def main(argv: list[str]) -> None:

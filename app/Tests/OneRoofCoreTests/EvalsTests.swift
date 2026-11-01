@@ -35,6 +35,23 @@ final class EvalsTests: XCTestCase {
         XCTAssertEqual(c.allCategories, ["Math", "Software engineering", "Writing"])   // shelf order, then the rest
     }
 
+    func test_own_eval_set_shows_by_name_under_your_evals() throws {
+        let json = """
+        {"benchmarks": [{"category": "Your evals", "description": "20 real bugs.", "folder": "own-oneroof", "group": "Your evals",
+          "sandbox": false, "internet": false, "starter": [], "tags": ["own", "fix-locator"], "version": "1",
+          "tasks": [{"name": "/data/evals/sets/oneroof/v1/own_oneroof_v1.py", "samples": 20}], "title": "oneroof · fix locator (your work)"}],
+         "categories": ["Your evals", "Math"], "count": 1, "tasks": 1}
+        """
+        let c = try decode(EvalCatalog.self, json)
+        let b = c.benchmarks[0]
+        XCTAssertEqual(c.allCategories, ["Your evals"])
+        XCTAssertEqual(b.defaultTask, "/data/evals/sets/oneroof/v1/own_oneroof_v1.py")   // the engine runs the file
+        XCTAssertEqual(EvalBenchmark.taskLabel(b.defaultTask), "own_oneroof_v1")          // people read its name
+        XCTAssertEqual(EvalBenchmark.taskLabel("gsm8k"), "gsm8k")
+        XCTAssertEqual(b.firstRunLimit, 20)                                                 // priced and run at 20, not 50
+        XCTAssertEqual(try decode(EvalCatalog.self, catalogJSON).benchmarks[0].firstRunLimit, 50)
+    }
+
     func test_catalog_filter() throws {
         let bs = try decode(EvalCatalog.self, catalogJSON).benchmarks
         XCTAssertEqual(EvalCatalogFilter(starterOnly: true).apply(bs).map(\.id), ["gsm8k", "swe_bench"])

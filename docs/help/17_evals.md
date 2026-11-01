@@ -10,7 +10,17 @@ The Evals place (⌃⌘8 in the One Roof 1 window), or the command palette: **Ev
 
 ## Catalog
 
-Every benchmark the engine knows (129 at inspect-evals 0.27.0), with **Start here** (★) first: 24 benchmarks picked so that each teaches something about evals. Filter by category, search by name or task, or hide the ones that need Docker. A benchmark's card says what it measures, how many questions it has, the score people reach where known, what it needs (Docker, internet, a Hugging Face sign-in), and an estimate of what 50 questions cost on a few models.
+Every benchmark the engine knows (129 at inspect-evals 0.27.0), with **Start here** (★) first: 24 benchmarks picked so that each teaches something about evals. Filter by category, search by name or task, or hide the ones that need Docker. A benchmark's card says what it measures, how many questions it has, the score people reach where known, what it needs (Docker, internet, a Hugging Face sign-in), and an estimate of what 50 questions (or all of a smaller set) cost on a few models.
+
+## Your evals
+
+Benchmarks measure other people's tasks. **Your evals** measure yours: a set of questions built from a repo's own history, listed first in the catalog.
+
+- Build one from the command line: `roof eval evalset build --repo <your repo>`, adding `--linear-key-file <file>` to use the Linear issue as each bug report (the file must hold only the key).
+- The first kind of question is the **fix locator**. It shows a real bug report and the repo's source files as they were just before the fix, and asks which files to change. It is checked by code: correct when one of the first three files named is a file the real fix changed.
+- The questions come from fix commits that name an issue and change one to three source files (tests, docs and site pages aside). An issue's first fix commit is the answer. A report that already names the file is left out, and so is an issue that is not fixed.
+- **The no-model floor** on the card is what you get with no model at all, by always guessing the three files fixed most often. A score means something only above it.
+- Sets are versioned and never edited. A rebuild that finds different questions makes a new version; an unchanged one reuses the last. Old results stay comparable to the version they ran on.
 
 ## Run
 
@@ -45,4 +55,4 @@ Some datasets are gated on Hugging Face (Humanity's Last Exam, LiveCodeBench Pro
 
 ## From the command line
 
-`roof eval` does everything the place does: `setup`, `doctor`, `catalog`, `estimate`, `run`, `status`, `cancel`, `resume`, `results`, `samples`, `sample`, `export`. Add `--json` for scripts and loops. The data lives in `~/Library/Application Support/One Roof/evals`.
+`roof eval` does everything the place does: `setup`, `doctor`, `catalog`, `estimate`, `run`, `status`, `cancel`, `resume`, `results`, `samples`, `sample`, `export`, `evalset`. Add `--json` for scripts and loops. The data lives in `~/Library/Application Support/One Roof/evals`.
