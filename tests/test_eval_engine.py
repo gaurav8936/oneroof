@@ -223,6 +223,32 @@ class XRay(unittest.TestCase):
         self.assertEqual(c["fixup_rate"], 1.0)                    # 'fix a' after 'add a'; the revert after 'add b' 
 
 
+class Supervision(unittest.TestCase):
+    def test_asks_waits_and_answer_mix_per_agent(self):
+        import sqlite3
+        spec = importlib.util.spec_from_file_location("xray", ROOT / "app/Resources/evals/xray.py")
+        x = importlib.util.module_from_spec(spec); spec.loader.exec_module(x)
+        tmp = tempfile.mkdtemp(prefix="roof-sup-"); self.addCleanup(shutil.rmtree, tmp, True)
+        store = os.path.join(tmp, "sessions.sqlite")
+        db = sqlite3.connect(store)
+        db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, json TEXT, updated REAL)")
+        db.execute("CREATE TABLE decisions (id TEXT PRIMARY KEY, session_id TEXT, kind TEXT, asked_at REAL, answered_at REAL, answer TEXT, agent TEXT)")
+        now = time.time()
+        for i, (sid, kind, wait, ans) in enumerate([("s1", "other", 5, "reply"), ("s1", "runCommand", 10, "always"),
+                                                     ("s2", "other", 60, "reply"), ("s2", "other", None, None)]):
+            db.execute("INSERT INTO decisions VALUES (?,?,?,?,?,?,?)",
+                       (f"d{i}", sid, kind, now - 3600, (now - 3600 + wait) if wait is not None else None, ans, "codex"))
+        db.execute("INSERT INTO decisions VALUES ('old','s3','other',?,?,'reply','codex')", (now - 90 * 86400, now - 90 * 86400 + 1))
+        db.commit(); db.close()
+        m = x.supervision(store, 30)["agents"]["codex"]
+        self.assertEqual(m["asks"], 4)                       # the 90-day-old ask is outside the window
+        self.assertEqual(m["sessions_with_asks"], 2)
+        self.assertEqual(m["asks_per_session"], 2.0)
+        self.assertEqual(m["median_wait_s"], 10)
+        self.assertEqual(m["answers"], {"reply": 2, "always": 1, "unanswered": 1})
+        self.assertEqual(m["run_command_share"], 0.25)
+
+
 @unittest.skipUnless(os.environ.get("ROOF_EVAL_INTEGRATION") == "1", "set ROOF_EVAL_INTEGRATION=1")
 class Integration(unittest.TestCase):
     @classmethod

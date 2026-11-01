@@ -2,6 +2,7 @@
 """Agent X-ray from git (LAB-1961): how much of each agent's work survives, per agent, over a window.
 
   python3 xray.py --repo PATH [--repo PATH …] [--days 30] [--horizon 14] [--json]
+  python3 xray.py --oneroof ~/Library/Application\ Support/One\ Roof/sessions.sqlite   supervision load (LAB-2008)
   (also: roof eval xray …)
 
 Attribution: a commit belongs to an agent when its Co-Authored-By trailer or author names one (Claude, Codex, Gemini,
@@ -22,6 +23,7 @@ are left out. A repo younger than the horizon has no mature commits: use a short
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -173,8 +175,45 @@ def xray(repos: list[str], days: int, horizon: int) -> dict:
             "repos": len(repos), "agents": out}
 
 
+def supervision(store: str, days: int) -> dict:
+    """LAB-2008 · how much each agent needed the owner, from One Roof's Needs-you decisions (read-only).
+    asks per session, the answer mix (reply = the owner typed an answer or a redirect; always/allowOnce/deny = a
+    permission), and how long an ask waited for the owner. Active hours are not recorded, so no per-hour rate."""
+    import sqlite3, statistics, time
+    db = sqlite3.connect(f"file:{store}?mode=ro", uri=True)
+    since = time.time() - days * 86400
+    sessions = defaultdict(set)
+    for (sj,) in db.execute("SELECT json FROM sessions"):
+        try:
+            d = json.loads(sj)
+        except ValueError:
+            continue
+        t = d.get("launchedAt") or d.get("createdAt") or 0
+        if isinstance(t, (int, float)) and t > since - 978307200:   # Swift dates count from 2001
+            sessions[d.get("agent") or "?"].add(d.get("id"))
+    out = {}
+    rows = db.execute("SELECT coalesce(agent,'?'), session_id, kind, asked_at, answered_at, coalesce(answer,'') "
+                      "FROM decisions WHERE asked_at > ?", (since,)).fetchall()
+    by = defaultdict(list)
+    for r in rows:
+        by[r[0]].append(r)
+    for agent, rs in sorted(by.items(), key=lambda kv: -len(kv[1])):
+        waits = [(r[4] - r[3]) for r in rs if r[4] and r[4] >= r[3]]
+        mix = defaultdict(int)
+        for r in rs:
+            mix[r[5] or "unanswered"] += 1
+        asked_in = len({r[1] for r in rs})
+        n_sessions = max(len(sessions.get(agent, set())), asked_in)
+        out[agent] = {"asks": len(rs), "sessions": n_sessions, "sessions_with_asks": asked_in,
+                      "asks_per_session": round(len(rs) / n_sessions, 2) if n_sessions else None,
+                      "median_wait_s": round(statistics.median(waits)) if waits else None,
+                      "p90_wait_s": round(sorted(waits)[int(0.9 * (len(waits) - 1))]) if waits else None,
+                      "answers": dict(mix), "run_command_share": round(sum(r[2] == "runCommand" for r in rs) / len(rs), 3)}
+    return {"window_days": days, "agents": out}
+
+
 def main(argv: list[str]) -> None:
-    repos, days, horizon, as_json = [], 30, 14, False
+    repos, days, horizon, as_json, store = [], 30, 14, False, None
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -186,15 +225,29 @@ def main(argv: list[str]) -> None:
             horizon = int(argv[i + 1]); i += 1
         elif a == "--json":
             as_json = True
+        elif a == "--oneroof":
+            store = os.path.expanduser(argv[i + 1]); i += 1
         else:
             print(__doc__); sys.exit(2)
         i += 1
-    if not repos:
+    if not repos and not store:
         print(__doc__); sys.exit(2)
-    r = xray(repos, days, horizon)
+    r = xray(repos, days, horizon) if repos else {"agents": {}}
+    if store:
+        r["supervision"] = supervision(store, days)
     if as_json:
         print(json.dumps(r, indent=2))
         return
+    if store:
+        sv = r["supervision"]["agents"]
+        print(f"Supervision (One Roof Needs-you, last {days} days)")
+        print(f"{'agent':<10}{'asks':>6}{'sessions':>9}{'per sess':>9}{'wait p50':>9}{'p90':>8}  answers")
+        for a, m in sv.items():
+            fmt = lambda s: "–" if s is None else (f"{s}s" if s < 120 else f"{s // 60}m")
+            print(f"{a:<10}{m['asks']:>6}{m['sessions']:>9}{m['asks_per_session'] or 0:>9}{fmt(m['median_wait_s']):>9}"
+                  f"{fmt(m['p90_wait_s']):>8}  " + ", ".join(f"{k} {v}" for k, v in sorted(m['answers'].items(), key=lambda kv: -kv[1])))
+        if not repos:
+            return
     print(f"Agent X-ray · last {days} days · churn horizon {horizon} days · {len(repos)} repo(s)")
     print(f"{'agent':<14}{'commits':>8}{'lines':>9}{'churn':>10}{'self':>7}{'revert':>8}{'fixup':>7}")
     pct = lambda v: "–" if v is None else f"{v * 100:.1f}%"
