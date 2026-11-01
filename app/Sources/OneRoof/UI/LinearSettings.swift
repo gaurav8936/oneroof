@@ -15,11 +15,19 @@ struct LinearSettings: View {
     @State private var saveLine: (text: String, ok: Bool)?
     @State private var checking = false
     @State private var problems: [String]?
+    /// Where the key comes from, worked out off the main thread when the pane opens or a key is saved.
+    @State private var keySource = ""
 
-    private var keySource: String {
-        if let e = ProcessInfo.processInfo.environment["LINEAR_API_KEY"], !e.isEmpty { return "from LINEAR_API_KEY in the environment" }
-        if model.linear.hasKey { return "saved in \((LinearClient.keyPath as NSString).abbreviatingWithTildeInPath), readable only by you" }
-        return "not connected"
+    private func readKeySource() {
+        let hasKey = model.linear.hasKey
+        DispatchQueue.global(qos: .utility).async {
+            let s: String
+            if let e = ProcessInfo.processInfo.environment["LINEAR_API_KEY"], !e.isEmpty { s = "from LINEAR_API_KEY in the environment" }
+            else if FileManager.default.fileExists(atPath: LinearClient.keyPath) { s = "saved in \((LinearClient.keyPath as NSString).abbreviatingWithTildeInPath), readable only by you" }
+            else if FileManager.default.fileExists(atPath: LegacyMigration.linearKeyPath) { s = "from an older key file" }
+            else { s = hasKey ? "for this run only" : "" }
+            DispatchQueue.main.async { keySource = s }
+        }
     }
 
     var body: some View {
@@ -31,6 +39,7 @@ struct LinearSettings: View {
         .formStyle(.grouped)
         .onAppear {
             if !loadedDraft { draft = model.linearMapping; loadedDraft = true }
+            readKeySource()
             if model.linear.hasKey && model.linearTeams.isEmpty { model.loadWorkstreams() }
         }
     }
@@ -40,7 +49,7 @@ struct LinearSettings: View {
     private var connect: some View {
         Section("Connect") {
             LabeledContent("Status") {
-                Text(model.linear.hasKey ? "Connected · \(keySource)" : "Not connected")
+                Text(model.linear.hasKey ? "Connected" + (keySource.isEmpty ? "" : " · " + keySource) : "Not connected")
                     .foregroundStyle(model.linear.hasKey ? Color.primary : Color.secondary)
                     .textSelection(.enabled)
             }
@@ -86,8 +95,8 @@ struct LinearSettings: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(LinearMapping.canonicalStates, id: \.self) { c in
                     LabeledContent(c) {
-                        TextField(c, text: Binding(get: { draft.stateName(c) }, set: { draft.setState(c, to: $0) }))
-                            .textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                        TextField(c, text: Binding(get: { draft.stateName(c) }, set: { draft.setState(c, to: $0) }), prompt: Text(c))
+                            .labelsHidden().textFieldStyle(.roundedBorder).frame(maxWidth: 220)
                             .accessibilityLabel("Your name for the \(c) state")
                     }
                 }
@@ -97,8 +106,9 @@ struct LinearSettings: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(LinearMapping.typeKinds) { k in
                     LabeledContent(k.labelNames.first ?? k.rawValue) {
-                        TextField(k.labelNames.first ?? k.rawValue, text: Binding(get: { draft.labelName(k) }, set: { draft.setLabel(k, to: $0) }))
-                            .textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                        TextField(k.labelNames.first ?? k.rawValue, text: Binding(get: { draft.labelName(k) }, set: { draft.setLabel(k, to: $0) }),
+                                  prompt: Text(k.labelNames.first ?? k.rawValue))
+                            .labelsHidden().textFieldStyle(.roundedBorder).frame(maxWidth: 220)
                             .accessibilityLabel("Your label for \(k.rawValue) tickets")
                     }
                 }
@@ -154,6 +164,7 @@ struct LinearSettings: View {
             catch { testLine = ("Could not save the key: \(error)", false); return }
         }
         keyField = ""
+        readKeySource()
         test()
     }
 
