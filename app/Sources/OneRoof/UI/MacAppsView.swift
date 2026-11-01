@@ -15,7 +15,6 @@ struct MacAppsCard: View {
     @Environment(\.theme) private var t
     @ObservedObject var res: ResourceMonitor
     @State private var open: Set<String> = []
-    @State private var forceFor: String?   // LAB-2115: the app whose Quit arrow is open
     @State private var showAll = false
     @State private var showAllProcs: Set<String> = []
     /// LAB-853: browsers whose renderer ("Tab or site") processes are listed one by one (folded into one row otherwise).
@@ -92,7 +91,8 @@ struct MacAppsCard: View {
             leftover(p)
             Hairline()
         }
-        LazyVStack(spacing: 0) {
+        // LAB-2115: built at once (a few dozen apps): a lazy list built its rows during the first fast scroll (dropped frames).
+        VStack(spacing: 0) {
             ForEach(groups) { g in
                 appRow(g, b)
                 if open.contains(g.id) { processes(g) }
@@ -185,25 +185,14 @@ struct MacAppsCard: View {
             .accessibilityHint(isOpen ? "Hides its processes" : "Shows its processes")
             Group {
                 if g.quittable {
-                    // LAB-2115: two plain buttons, not a Menu per row (an AppKit pop-up button each: the dropped frames
-                    // when the list scrolled in). The arrow still offers Force quit.
-                    HStack(spacing: 2) {
-                        Button { pending = .quit(g, force: false) } label: { Text("Quit").ui(11.5, .medium).foregroundStyle(t.text.color) }
-                            .buttonStyle(.plain)
-                            .help("Quit \(g.name) (it may ask to save first). The arrow offers Force quit.")
-                            .accessibilityLabel("Quit \(g.name)")
-                        Button { forceFor = g.id } label: { Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .semibold)).foregroundStyle(t.text2.color) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("More ways to quit \(g.name)")
-                            .popover(isPresented: Binding(get: { forceFor == g.id }, set: { if !$0 { forceFor = nil } }), arrowEdge: .bottom) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Button("Quit \(g.name)…") { forceFor = nil; pending = .quit(g, force: false) }.buttonStyle(.plain)
-                                    Button("Force quit \(g.name)…") { forceFor = nil; pending = .quit(g, force: true) }.buttonStyle(.plain)
-                                }
-                                .padding(10)
-                            }
-                    }
-                    .fixedSize()
+                    Menu {
+                        Button("Quit \(g.name)…") { pending = .quit(g, force: false) }
+                        Button("Force quit \(g.name)…") { pending = .quit(g, force: true) }
+                    } label: { Text("Quit").ui(11.5, .medium).foregroundStyle(t.text.color) }
+                    primaryAction: { pending = .quit(g, force: false) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help("Quit \(g.name) (it may ask to save first). The arrow offers Force quit.")
+                    .accessibilityLabel("Quit \(g.name)")
                 } else {
                     Color.clear
                 }
