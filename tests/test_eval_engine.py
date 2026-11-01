@@ -267,7 +267,6 @@ class Supervision(unittest.TestCase):
         self.assertEqual(m["run_command_share"], 0.25)
 
 
-@unittest.skipUnless(os.environ.get("ROOF_EVAL_INTEGRATION") == "1", "set ROOF_EVAL_INTEGRATION=1")
 class EvalSet(unittest.TestCase):
     """evalset.py (LAB-1995) on a throwaway repo with a known history: which fix commits become questions, what the
     model sees, versions that are never edited, the catalog entry and the scorer's path matching."""
@@ -309,7 +308,7 @@ class EvalSet(unittest.TestCase):
         self.assertEqual(cases[0]["target"], ["src/gamma.py"])     # XYZ-5's FIRST fix, not the follow-up
         self.assertEqual(cases[1]["target"], ["src/alpha.py"])     # tests and site pages are not the fix
         self.assertEqual(stats["left_out_leak"], 1)                # 'fix beta crash' names beta.py
-        self.assertEqual(stats["left_out_not_a_fix"], 2)           # setup, 'add a new screen'
+        self.assertEqual(stats["left_out_not_a_fix"], 1)           # 'add a new screen' (the first commit has no tree before it)
         self.assertIn("Login button does nothing", cases[1]["input"])
         self.assertNotIn("XYZ-2 ·", cases[1]["input"].split("\n", 1)[1])   # the tag and key are stripped from the report
         listed = cases[1]["input"].split("Source files:\n", 1)[1].splitlines()
@@ -333,6 +332,18 @@ class EvalSet(unittest.TestCase):
         self.assertTrue(entry["tasks"][0]["name"].endswith("own_demo_v2.py"))
         self.assertEqual(entry["tasks"][0]["samples"], 3)
 
+    def test_a_damaged_set_is_skipped_not_fatal(self):
+        self.history()
+        cases, stats = self.m.build_cases(self.repo, 20, 30, None)
+        self.m.write_set("good", self.repo, cases, stats, 30)
+        bad = Path(self.tmp) / "sets/bad/v1"
+        bad.mkdir(parents=True)
+        (bad / "set.json").write_text("{not json")
+        self.assertEqual([e["folder"] for e in self.m.catalog_entries()], ["own-good"])
+        entry = self.m.catalog_entries()[0]
+        for k in ("folder", "title", "description", "category", "tasks", "sandbox", "internet", "starter"):
+            self.assertIn(k, entry)                                   # every field the app's EvalBenchmark decodes
+
     def test_frequent_files_floor(self):
         rows = [{"target": ["a"]}, {"target": ["a"]}, {"target": ["b"]}, {"target": ["c"]}, {"target": ["d"]}]
         self.assertEqual(self.m.frequent_files_baseline(rows), 2)   # each 'a' is found from the other 'a'
@@ -350,6 +361,7 @@ class EvalSet(unittest.TestCase):
         self.assertFalse(ns["hit"]("C.swift", ["app/x/BC.swift"]))
 
 
+@unittest.skipUnless(os.environ.get("ROOF_EVAL_INTEGRATION") == "1", "set ROOF_EVAL_INTEGRATION=1")
 class Integration(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

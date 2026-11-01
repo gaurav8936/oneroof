@@ -319,12 +319,16 @@ def all_sets() -> list[dict]:
     out = []
     for d in sorted(SETS.glob("*")) if SETS.is_dir() else []:
         vs = versions(d.name)
-        if vs:
+        if not vs:
+            continue
+        try:   # a damaged set is skipped, never fatal: the catalog (and every run) reads this list
             m = json.loads((vs[-1] / "set.json").read_text())
             if "baseline_frequent_files" not in m:   # sets built before the floor existed: computed, never written
                 rows = [json.loads(x) for x in (vs[-1] / "cases.jsonl").read_text().splitlines()]
                 m["baseline_frequent_files"] = frequent_files_baseline(rows)
             out.append(dict(m, versions=len(vs), task_file=str(task_file(vs[-1]))))
+        except (OSError, ValueError, KeyError) as e:
+            print(f"roof eval evalset: skipped {d.name}: {e}", file=sys.stderr)
     return out
 
 

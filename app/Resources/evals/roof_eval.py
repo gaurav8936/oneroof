@@ -1207,10 +1207,14 @@ def cmd_evalset(argv):
 def own_benchmarks() -> list[dict]:
     """Your eval sets as catalog benchmarks, read fresh each time (a new set shows without a catalog refresh)."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("evalset", HERE / "evalset.py")
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m.catalog_entries()
+    try:   # cmd_run reads the catalog before every run: your sets must never stop a run
+        spec = importlib.util.spec_from_file_location("evalset", HERE / "evalset.py")
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m.catalog_entries()
+    except Exception as e:
+        print(f"roof eval: your eval sets were skipped: {e}", file=sys.stderr)
+        return []
 
 
 def cmd_xray(argv):
