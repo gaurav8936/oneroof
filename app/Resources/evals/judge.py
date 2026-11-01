@@ -217,6 +217,7 @@ def cmd_label(argv):
           "Then a short reason (it becomes the judge's example).\n")
     for x in todo:
         q = x["question"].split("\n\nSource files:\n", 1)[0]   # your own sets: the file list is for the model, not you
+        q = re.sub(r"!\[[^\]]*\]\([^)]*\)", "[image]", q)   # a terminal can't show it; the model still got the link
         q = re.sub(r"\n{3,}", "\n\n", q)
         print("─" * 100 + f"\n{x['id']}\nQUESTION\n{short(q, 1500)}\n")
         if meta["mode"] == "single":
