@@ -174,10 +174,16 @@ def items_of(d: Path) -> list[dict]:
     return [json.loads(x) for x in (d / "items.jsonl").read_text().splitlines()]
 
 
-def labels_of(d: Path) -> dict[str, dict]:
-    """Your labels, the latest per item (the file is append-only: a changed mind is a new line, the old one stays)."""
+# Where a label came from. Each source has its own file and is measured on its own, never mixed:
+#   owner: you (labels.jsonl) · model: a stronger model applying the rubric (labels-model.jsonl, "silver" labels)
+#   code: a fact code can check, e.g. the note names a file the real fix changed (labels-code.jsonl)
+SOURCES = {"owner": "labels.jsonl", "model": "labels-model.jsonl", "code": "labels-code.jsonl"}
+
+
+def labels_of(d: Path, source: str = "owner") -> dict[str, dict]:
+    """Labels from one source, the latest per item (the files are append-only: a changed mind is a new line)."""
     out = {}
-    p = d / "labels.jsonl"
+    p = d / SOURCES[source]
     for line in p.read_text().splitlines() if p.exists() else []:
         try:
             x = json.loads(line)
@@ -187,9 +193,9 @@ def labels_of(d: Path) -> dict[str, dict]:
     return out
 
 
-def add_label(d: Path, item: str, verdict: str, why: str) -> dict:
-    x = {"item": item, "verdict": verdict, "why": why.strip(), "at": now()}
-    with open(d / "labels.jsonl", "a") as f:
+def add_label(d: Path, item: str, verdict: str, why: str, source: str = "owner", by: str | None = None) -> dict:
+    x = {"item": item, "verdict": verdict, "why": why.strip(), "at": now()} | ({"by": by} if by else {})
+    with open(d / SOURCES[source], "a") as f:
         f.write(json.dumps(x) + "\n")
     return x
 
@@ -343,17 +349,22 @@ def cmd_build(argv):
     name, d = pos[0], jdir(pos[0])
     meta = read_json(d / "judge.json")
     items = {x["id"]: x for x in items_of(d)}
-    labels = sorted(labels_of(d).values(), key=lambda x: x["at"])
-    if not labels:
-        die(f"label some answers first (30 recommended): roof eval judge label {name}", 3, o["json"])
+    by_src = {src: labels_of(d, src) for src in SOURCES}
+    teach = "owner" if by_src["owner"] else "model"   # worked examples carry a reason: yours first, else the model's
+    labels = sorted(by_src[teach].values(), key=lambda x: x["at"])
+    if not any(by_src.values()):
+        die(f"no labels yet: label answers yourself (roof eval judge label {name}) or let code and a model label them "
+            f"(roof eval judge autolabel {name} --code --model M)", 3, o["json"])
     k = min(int(o["examples"]), max(len(labels) - MIN_HELD_OUT, 0))
-    examples, held = labels[:k], {x["item"]: x for x in labels[k:]}
+    examples = labels[:k]
     ex_ids = {x["item"] for x in examples}
+    held = {i for src in by_src.values() for i in src} - ex_ids
     ex = example_text(meta["mode"], items, examples)
     cases = []
     for x in items.values():
         split = "example" if x["id"] in ex_ids else "held-out" if x["id"] in held else "unlabelled"
-        label = (held.get(x["id"]) or next((e for e in examples if e["item"] == x["id"]), None) or {}).get("verdict")
+        labs = {src: v[x["id"]]["verdict"] for src, v in by_src.items() if x["id"] in v}
+        label = labs.get("owner") or labs.get("model")
         ref = f"\nREFERENCE (may help)\n{short(x['target'], 800)}\n" if x.get("target") else ""
         orders = [("ab", x.get("a"), x.get("b")), ("ba", x.get("b"), x.get("a"))] if meta["mode"] == "pairwise" else [("", None, None)]
         for order, first, second in orders:
@@ -361,7 +372,7 @@ def cmd_build(argv):
                       if meta["mode"] == "single" else
                       PROMPT_PAIR.format(rubric=meta["rubric"], examples=ex, question=x["question"], a=first, b=second, reference=ref))
             cases.append({"id": x["id"] + (f"|{order}" if order else ""), "input": prompt, "label": label,
-                          "meta": {"item": x["id"], "split": split, "label": label, "order": order or None}})
+                          "meta": {"item": x["id"], "split": split, "label": label, "labels": labs, "order": order or None}})
     vs = sorted((p for p in d.glob("v*") if p.name[1:].isdigit()), key=lambda p: int(p.name[1:]))
     body = "".join(json.dumps(c, sort_keys=True) + "\n" for c in cases)
     if vs and (vs[-1] / "cases.jsonl").read_text() == body:
@@ -374,16 +385,20 @@ def cmd_build(argv):
         (vd / "cases.jsonl").write_text(body)
         (vd / f"{func}.py").write_text(TASK_FILE.format(name=name, version=v, mode=meta["mode"], func=func))
         (vd / "build.json").write_text(json.dumps({"version": v, "task": func, "examples": len(examples),
-                                                    "held_out": len(held), "built": now()}, indent=2) + "\n")
+                                                    "examples_from": teach, "held_out": len(held), "built": now(),
+                                                    "label_models": sorted({x.get("by") for x in by_src["model"].values() if x.get("by")})},
+                                                   indent=2) + "\n")
     vd = d / f"v{v}"
     tf = vd / (read_json(vd / "build.json")["task"] + ".py")
-    res = {"name": name, "version": v, "new": new, "examples": len(examples), "held_out": len(held),
-           "questions": len(cases), "task_file": str(tf)}
+    res = {"name": name, "version": v, "new": new, "examples": len(examples), "examples_from": teach,
+           "held_out": len(held), "questions": len(cases), "task_file": str(tf),
+           "labels": {src: len(v) for src, v in by_src.items()}}
     if o["json"]:
         print(json.dumps(res))
         return
-    print(f"judge {name} v{v}{'' if new else ' (unchanged)'}: {len(examples)} of your labels as examples, "
-          f"{len(held)} held back to measure it, {len(cases)} judge calls")
+    print(f"judge {name} v{v}{'' if new else ' (unchanged)'}: {len(examples)} {'of your' if teach == 'owner' else 'model'} "
+          f"labels as examples, {len(held)} answers held back to measure it (labels: you {res['labels']['owner']}, "
+          f"model {res['labels']['model']}, code {res['labels']['code']}), {len(cases)} judge calls")
     if len(held) < MIN_HELD_OUT:
         print(f"only {len(held)} held back: label more (30 recommended) before trusting the agreement")
     print(f"run it: roof eval run '{tf}' --model <judge model> --limit {len(cases)}")
@@ -394,37 +409,61 @@ def rate(hit: int, n: int) -> float | None:
     return round(hit / n, 4) if n else None
 
 
-def agreement_for(rid: str, doc: dict, meta: dict, judge_model: str) -> dict:
-    """Agreement with your held-back labels; judged score over every answer; pairwise: position consistency."""
+def full_metrics(pairs: list[tuple[str, str]]) -> dict:
+    pos = [j for j, lb in pairs if lb == "pass"]
+    neg = [j for j, lb in pairs if lb == "fail"]
+    return {"n": len(pairs), "agreement": rate(sum(j == lb for j, lb in pairs), len(pairs)),
+            "tpr": rate(pos.count("pass"), len(pos)), "tnr": rate(neg.count("fail"), len(neg)),
+            "label_pass": len(pos), "label_fail": len(neg)}
+
+
+def agreement_for(rid: str, doc: dict, meta: dict, judge_model: str, label_models: list[str] | None = None) -> dict:
+    """Agreement on held-back labels, per source: yours (the measure that counts), a model's (silver: agreement with
+    that model, not with you) and code's. Code labels check one fact (does the note point at a changed file), so
+    against them only 'fails what code fails' is meaningful: a note pointing nowhere right must not pass."""
     by_item: dict[str, dict] = {}
     for s in doc["samples"]:
         m = s["metadata"] or {}
-        it = by_item.setdefault(m.get("item", s["id"]), {"split": m.get("split"), "label": m.get("label"), "v": []})
+        labs = m.get("labels") or ({"owner": m["label"]} if m.get("label") else {})
+        it = by_item.setdefault(m.get("item", s["id"]), {"split": m.get("split"), "labels": labs, "v": []})
         it["v"].append((s["answer"] or "").lower())
     res = {"run": rid, "judge": meta["name"], "mode": meta["mode"], "judge_model": judge_model, "measured": now()}
+    held = {k: x for k, x in by_item.items() if x["split"] == "held-out"}
     if meta["mode"] == "single":
         verdicts = {k: ("pass" if "pass" in x["v"][0] else "fail") for k, x in by_item.items()}
-        held = [(verdicts[k], x["label"]) for k, x in by_item.items() if x["split"] == "held-out" and x["label"]]
-        pos = [j for j, lb in held if lb == "pass"]
-        neg = [j for j, lb in held if lb == "fail"]
-        res.update(n=len(held), agreement=rate(sum(j == lb for j, lb in held), len(held)),
-                   tpr=rate(pos.count("pass"), len(pos)), tnr=rate(neg.count("fail"), len(neg)),
-                   owner_pass=len(pos), owner_fail=len(neg),
-                   judged_pass_rate=rate(sum(v == "pass" for v in verdicts.values()), len(verdicts)))
+        src = {s: [(verdicts[k], x["labels"][s]) for k, x in held.items() if s in x["labels"]] for s in SOURCES}
+        res["by_source"] = {s: full_metrics(src[s]) for s in ("owner", "model") if src[s]}
+        if src["code"]:
+            neg = [j for j, lb in src["code"] if lb == "fail"]
+            pos = [j for j, lb in src["code"] if lb == "pass"]
+            res["code"] = {"n": len(src["code"]), "fails_what_code_fails": rate(neg.count("fail"), len(neg)),
+                           "code_fail": len(neg), "passes_when_code_passes": rate(pos.count("pass"), len(pos)),
+                           "code_pass": len(pos)}
+        res["judged_pass_rate"] = rate(sum(v == "pass" for v in verdicts.values()), len(verdicts))
     else:
         winners = {}
         for k, x in by_item.items():
             vs = set(x["v"])
             winners[k] = x["v"][0] if len(x["v"]) == 2 and len(vs) == 1 else "inconsistent"
-        held = [(winners[k], x["label"]) for k, x in by_item.items() if x["split"] == "held-out" and x["label"]]
         consistent = [w for w in winners.values() if w != "inconsistent"]
-        res.update(n=len(held), agreement=rate(sum(w == lb for w, lb in held), len(held)),
-                   position_consistency=rate(len(consistent), len(winners)),
-                   a_wins=consistent.count("a"), b_wins=consistent.count("b"), ties=consistent.count("tie"),
-                   inconsistent=len(winners) - len(consistent))
+        res["by_source"] = {}
+        for s in ("owner", "model"):
+            pairs = [(winners[k], x["labels"][s]) for k, x in held.items() if s in x["labels"]]
+            if pairs:
+                res["by_source"][s] = {"n": len(pairs), "agreement": rate(sum(w == lb for w, lb in pairs), len(pairs))}
+        res.update(position_consistency=rate(len(consistent), len(winners)), a_wins=consistent.count("a"),
+                   b_wins=consistent.count("b"), ties=consistent.count("tie"), inconsistent=len(winners) - len(consistent))
+    # The headline: your labels once there are enough of them, else the model's, named as such.
+    own = res["by_source"].get("owner", {})
+    ref = "owner" if own.get("n", 0) >= MIN_HELD_OUT or "model" not in res["by_source"] else "model"
+    head = res["by_source"].get(ref, {"n": 0, "agreement": None})
+    res.update(reference="you" if ref == "owner" else "model:" + ",".join(label_models or ["?"]),
+               n=head["n"], agreement=head.get("agreement"), tpr=head.get("tpr"), tnr=head.get("tnr"))
     answering = [m.split("/", 1)[-1] for m in meta.get("models", [])]
     if judge_model.split("/", 1)[-1] in answering:
         res["self_preference"] = "the judge model also wrote answers it grades: expect it to favour its own"
+    if ref == "model" and judge_model.split("/", 1)[-1] in [m.split("/", 1)[-1] for m in (label_models or [])]:
+        res["same_as_labeller"] = "the judge is the model that made the labels: agreement says little"
     return res
 
 
@@ -443,7 +482,8 @@ def measure(rid: str) -> dict | None:
     if not j:
         return None
     meta = read_json(JUDGES / j[0] / "judge.json")
-    res = agreement_for(rid, doc, meta, doc["model"])
+    build = read_json(j[1] / "build.json", {}) or {}
+    res = agreement_for(rid, doc, meta, doc["model"], build.get("label_models"))
     allr = read_json(AGREEMENTS, {}) or {}
     allr[rid] = res
     JUDGES.mkdir(parents=True, exist_ok=True)
@@ -477,18 +517,25 @@ def cmd_agreement(argv):
 
 def render(a: dict) -> str:
     pct = lambda x: "—" if x is None else f"{round(x * 100)} %"
+    who = "you" if a.get("reference", "you") == "you" else a["reference"].split(":", 1)[1].split("/")[-1] + "'s labels"
     if a["mode"] == "single":
-        s = (f"agrees with you on {pct(a['agreement'])} of {a['n']} held-back labels · passes good answers "
-             f"{pct(a['tpr'])} (of {a['owner_pass']}) · fails bad ones {pct(a['tnr'])} (of {a['owner_fail']}) · "
-             f"judged pass rate {pct(a['judged_pass_rate'])}")
+        s = (f"agrees with {who} on {pct(a['agreement'])} of {a['n']} held-back answers · passes good answers "
+             f"{pct(a.get('tpr'))} · fails bad ones {pct(a.get('tnr'))}")
+        c = a.get("code")
+        if c:
+            s += f" · fails {pct(c['fails_what_code_fails'])} of the {c['code_fail']} that point at no changed file (code)"
+        s += f" · judged pass rate {pct(a.get('judged_pass_rate'))}"
     else:
-        s = (f"agrees with you on {pct(a['agreement'])} of {a['n']} held-back pairs · same winner in both orders "
+        s = (f"agrees with {who} on {pct(a['agreement'])} of {a['n']} held-back pairs · same winner in both orders "
              f"{pct(a['position_consistency'])} · A {a['a_wins']} · B {a['b_wins']} · tie {a['ties']} · "
              f"inconsistent {a['inconsistent']}")
     if a["n"] < MIN_HELD_OUT:
         s += f" · only {a['n']} held back: not yet trustworthy"
-    if a.get("self_preference"):
-        s += " · ⚠ " + a["self_preference"]
+    if who != "you":
+        s += " · model labels, not yours"
+    for k in ("self_preference", "same_as_labeller"):
+        if a.get(k):
+            s += " · ⚠ " + a[k]
     return s
 
 
@@ -528,7 +575,114 @@ def cmd_show(argv):
           f"rubric: {s['rubric']}\n" + (render(s["last_agreement"]) if s["last_agreement"] else "not run yet"))
 
 
-COMMANDS = {"new": cmd_new, "label": cmd_label, "build": cmd_build, "agreement": cmd_agreement, "list": cmd_list,
+# ── labels from code and from a model ─────────────────────────────────────────────────────────────────────────────
+NAMED = re.compile(r"[\w./+-]+\.\w+")
+
+
+def code_verdict(answer: str, target: str) -> tuple[str, str]:
+    """Pass when one of the first three paths the note names is a file the real fix changed (as the set's own check)."""
+    changed = [t for t in target.splitlines() if t.strip()]
+    names = []
+    for m in NAMED.findall(answer.replace("`", " ")):
+        n = m.lstrip("./")
+        if n not in names:
+            names.append(n)
+    hit = next((n for n in names[:3] if any(f == n or f.endswith("/" + n) for f in changed)), None)
+    return ("pass", f"names {hit}, changed by the fix") if hit else ("fail", "names none of the files the fix changed")
+
+
+REFERENCE = '''"""Labeller for judge {name}: the rubric alone, no examples (LAB-1996). Its verdicts become model labels."""
+import json
+import re
+from pathlib import Path
+
+from inspect_ai import Task, task
+from inspect_ai.dataset import Sample
+from inspect_ai.scorer import Score, Target, mean, scorer
+from inspect_ai.solver import TaskState, generate
+
+HERE = Path(__file__).resolve().parent
+
+
+@scorer(metrics=[mean()])
+def verdict():
+    async def score(state: TaskState, target: Target) -> Score:
+        m = re.findall(r"VERDICT:\\s*(PASS|FAIL)\\b", state.output.completion.upper())
+        v = m[-1] if m else None
+        return Score(value=1.0 if v == "PASS" else 0.0, answer=v or "(no verdict)", explanation=state.output.completion[-800:])
+    return score
+
+
+@task
+def {func}():
+    rows = [json.loads(line) for line in open(HERE / "cases.jsonl")]
+    return Task(dataset=[Sample(id=r["id"], input=r["input"]) for r in rows], solver=[generate()], scorer=verdict(), name={func!r})
+'''
+
+
+def cmd_autolabel(argv):
+    pos, o = args_of(argv, {"--code": False, "--model": "", "--max-cost": "0.50", "--json": False})
+    if not pos or not (o["code"] or o["model"]):
+        die("judge autolabel <name> [--code] [--model M] [--max-cost 0.50]", 2, o["json"])
+    name, d = pos[0], jdir(pos[0])
+    meta = read_json(d / "judge.json")
+    if meta["mode"] != "single":
+        die("autolabel labels single answers (pairwise needs your labels)", 2, o["json"])
+    items = items_of(d)
+    res = {"name": name}
+    if o["code"]:
+        done = labels_of(d, "code")
+        n = 0
+        for x in items:
+            if x["id"] not in done and x.get("target"):
+                v, why = code_verdict(x["answer"], x["target"])
+                add_label(d, x["id"], v, why, "code", "code")
+                n += 1
+        labs = labels_of(d, "code").values()
+        res["code"] = {"added": n, "pass": sum(x["verdict"] == "pass" for x in labs), "fail": sum(x["verdict"] == "fail" for x in labs)}
+    if o["model"]:
+        if any(o["model"].split("/", 1)[-1] == m.split("/", 1)[-1] for m in meta.get("models", [])):
+            die(f"{o['model']} wrote some of these answers: pick another model to label them", 2, o["json"])
+        rd = d / "labeller"
+        rd.mkdir(exist_ok=True)
+        func = f"labeller_{name}"
+        cases = [{"id": x["id"], "input": PROMPT_SINGLE.format(rubric=meta["rubric"], examples="(none)", question=x["question"],
+                  answer=x["answer"], reference=f"\nREFERENCE (may help)\n{short(x['target'], 800)}\n" if x.get("target") else "")}
+                 for x in items]
+        (rd / "cases.jsonl").write_text("".join(json.dumps(c) + "\n" for c in cases))
+        (rd / f"{func}.py").write_text(REFERENCE.format(name=name, func=func))
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "roof_eval.py"), "run", str(rd / f"{func}.py"),
+                            "--model", o["model"], "--limit", str(len(cases)), "--max-cost", o["max_cost"], "--json"],
+                           capture_output=True, text=True)
+        try:
+            run = json.loads(r.stdout)
+        except ValueError:
+            die(f"the labelling run did not start: {(r.stderr or r.stdout).strip()[-300:]}", 8, o["json"])
+        if run.get("error") or run.get("status") != "done":
+            die(f"the labelling run did not finish: {run.get('error') or run.get('status')}", 8, o["json"])
+        n = 0
+        for s in read_run(run["id"])["samples"]:
+            v = (s["answer"] or "").lower()
+            if v in ("pass", "fail"):
+                why = re.sub(r"\s+", " ", (s["output"] or "").rsplit("VERDICT", 1)[0]).strip()[-300:]
+                add_label(d, s["id"], v, why, "model", o["model"])
+                n += 1
+        labs = labels_of(d, "model").values()
+        res["model"] = {"by": o["model"], "run": run["id"], "added": n, "cost": run.get("cost"),
+                        "pass": sum(x["verdict"] == "pass" for x in labs), "fail": sum(x["verdict"] == "fail" for x in labs)}
+    if o["json"]:
+        print(json.dumps(res))
+        return
+    if "code" in res:
+        print(f"code labels: {res['code']['pass']} name a changed file, {res['code']['fail']} do not")
+    if "model" in res:
+        m = res["model"]
+        print(f"model labels by {m['by']}: {m['pass']} pass, {m['fail']} fail (run {m['run']}, "
+              f"{'$%.4f' % m['cost'] if m.get('cost') else 'cost in the run'}); these are the model's, not yours")
+    print(f"next: roof eval judge build {name}")
+
+
+COMMANDS = {"autolabel": cmd_autolabel, "new": cmd_new, "label": cmd_label, "build": cmd_build, "agreement": cmd_agreement, "list": cmd_list,
             "show": cmd_show}
 
 if __name__ == "__main__":

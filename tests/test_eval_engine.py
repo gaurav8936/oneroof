@@ -407,6 +407,29 @@ class Judge(unittest.TestCase):
         self.assertEqual((a["n"], a["agreement"]), (2, 0.5))   # q2 inconsistent counts as a miss
         self.assertIn("self_preference", a)                    # the judge also wrote run A's answers
 
+    def test_model_and_code_labels_are_measured_apart_and_named(self):
+        def row(it, labs, v):
+            return {"id": it, "answer": v, "metadata": {"item": it, "split": "held-out", "labels": labs}}
+        doc = {"task": "judge_t_v1", "model": "google/gemini-3.8-flash", "samples": [
+            row("1", {"model": "pass", "code": "pass"}, "PASS"), row("2", {"model": "fail", "code": "fail"}, "FAIL"),
+            row("3", {"model": "fail", "code": "fail"}, "PASS"), row("4", {"model": "pass", "code": "pass"}, "PASS")]}
+        a = self.j.agreement_for("r", doc, {"name": "t", "mode": "single", "models": ["x/haiku"]}, "google/gemini-3.8-flash",
+                                 ["anthropic/claude-sonnet-5-5"])
+        self.assertEqual(a["reference"], "model:anthropic/claude-sonnet-5-5")   # no owner labels: the model's, named
+        self.assertEqual((a["n"], a["agreement"], a["tpr"], a["tnr"]), (4, 0.75, 1.0, 0.5))
+        self.assertEqual((a["code"]["fails_what_code_fails"], a["code"]["code_fail"]), (0.5, 2))
+        text = self.j.render(a)
+        self.assertIn("claude-sonnet-5-5's labels", text)
+        self.assertIn("model labels, not yours", text)
+        b = self.j.agreement_for("r", doc, {"name": "t", "mode": "single", "models": []}, "anthropic/claude-sonnet-5-5",
+                                 ["anthropic/claude-sonnet-5-5"])
+        self.assertIn("same_as_labeller", b)
+
+    def test_code_label_reads_the_note_like_the_set_check(self):
+        cv = self.j.code_verdict
+        self.assertEqual(cv("Open `app/UI/V2/V2LearnCard.swift` first.", "app/UI/DocumentPages.swift\napp/UI/V2/V2LearnCard.swift")[0], "pass")
+        self.assertEqual(cv("Look at LearnBlogFeed.swift.", "app/UI/DocumentPages.swift")[0], "fail")
+
     def test_judge_task_file_parses_and_reads_verdicts(self):
         src = self.j.TASK_FILE.format(name="t", version=1, mode="pairwise", func="judge_t_v1")
         tree = ast.parse(src)

@@ -281,18 +281,33 @@ public struct EvalJudgeAgreement: Decodable, Equatable, Sendable {
     public var positionConsistency: Double?
     public var judgedPassRate: Double?
     public var selfPreference: String?
+    /// Whose labels the headline is measured on: "you", or "model:<id>" (silver labels, named as such).
+    public var reference: String?
+    public struct CodeCheck: Decodable, Equatable, Sendable {
+        public var failsWhatCodeFails: Double?
+        public var codeFail: Int
+        enum CodingKeys: String, CodingKey { case failsWhatCodeFails = "fails_what_code_fails", codeFail = "code_fail" }
+    }
+    /// Against a fact code checked (the note points at no changed file): how often the judge failed those too.
+    public var code: CodeCheck?
     enum CodingKeys: String, CodingKey {
-        case mode, n, agreement, tpr, tnr
+        case mode, n, agreement, tpr, tnr, reference, code
         case positionConsistency = "position_consistency", judgedPassRate = "judged_pass_rate", selfPreference = "self_preference"
+    }
+    /// "you", or the labelling model's short name + "'s labels".
+    public var against: String {
+        guard let r = reference, r.hasPrefix("model:") else { return "you" }
+        return (r.dropFirst(6).split(separator: ",").first.map { String($0.split(separator: "/").last ?? $0) } ?? "a model") + "'s labels"
     }
     /// Fewer than 10 held-back labels: the agreement is shown but marked as not yet trustworthy.
     public var trustworthy: Bool { n >= 10 }
     private static func pct(_ x: Double?) -> String { x.map { "\(Int(($0 * 100).rounded())) %" } ?? "–" }
     /// "agrees with you 85 % (n=20) · good 90 % · bad 78 %" — overall, true positive and true negative rates.
     public var short: String {
-        var s = "agrees with you \(Self.pct(agreement)) (n=\(n))"
+        var s = "agrees with \(against) \(Self.pct(agreement)) (n=\(n))"
         if mode == "pairwise" { s += " · same winner both orders \(Self.pct(positionConsistency))" }
         else { s += " · good \(Self.pct(tpr)) · bad \(Self.pct(tnr))" }
+        if let c = code, c.codeFail > 0 { s += " · fails \(Self.pct(c.failsWhatCodeFails)) of \(c.codeFail) wrong-file notes" }
         if !trustworthy { s += " · too few labels" }
         if selfPreference != nil { s += " · grades its own answers" }
         return s

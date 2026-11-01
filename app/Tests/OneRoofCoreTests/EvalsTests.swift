@@ -66,6 +66,11 @@ final class EvalsTests: XCTestCase {
         XCTAssertEqual(rs[1].judgeAgreement?.short,
                        "agrees with you 50 % (n=4) · same winner both orders 67 % · too few labels · grades its own answers")
         XCTAssertNil(rs[2].judgeAgreement)
+        let silver = try decode(EvalJudgeAgreement.self, """
+        {"mode": "single", "n": 30, "agreement": 0.8, "tpr": 0.75, "tnr": 0.85, "reference": "model:anthropic/claude-sonnet-5-5",
+         "code": {"n": 30, "fails_what_code_fails": 0.9, "code_fail": 20}}
+        """)
+        XCTAssertEqual(silver.short, "agrees with claude-sonnet-5-5's labels 80 % (n=30) · good 75 % · bad 85 % · fails 90 % of 20 wrong-file notes")
     }
 
     func test_catalog_filter() throws {

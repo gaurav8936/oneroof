@@ -28,6 +28,9 @@ Some answers code can't check: a triage note, an explanation, a summary. A model
 
 - **Answers to judge** come from any runs: `roof eval judge new <name> --runs RUN[,RUN2] --rubric "<what PASS means>"`. Add `--pairwise` with two runs to have the judge pick the better of two answers to the same question.
 - **You label first.** `roof eval judge label <name>` shows each answer in the terminal: `p` pass, `f` fail (`a`, `b`, `t` for pairs), then one sentence on why. Label 30.
+- **No time to label?** `roof eval judge autolabel <name> --code --model <a stronger model>` labels for you, from two other sources, each measured on its own:
+  - **code** checks one fact, whether the answer points at a file the real fix changed. The judge should fail what code fails.
+  - **a model** (not one that wrote the answers) applies your rubric. Results then say "agrees with <model>'s labels", never "agrees with you". Your own labels, when you add them, take over the headline.
 - **Build and run the judge.** `roof eval judge build <name>` turns your first 10 labels into the judge's worked examples and holds the rest back. Run the task file it prints like any benchmark, with the model you want as judge.
 - **Agreement shows next to the judged score** in Results:
   - how often the judge agrees with you on the labels it never saw;
