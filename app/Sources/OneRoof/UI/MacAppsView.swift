@@ -91,7 +91,8 @@ struct MacAppsCard: View {
             leftover(p)
             Hairline()
         }
-        LazyVStack(spacing: 0) {
+        // LAB-2115: built at once (a few dozen apps): a lazy list built its rows during the first fast scroll (dropped frames).
+        VStack(spacing: 0) {
             ForEach(groups) { g in
                 appRow(g, b)
                 if open.contains(g.id) { processes(g) }
