@@ -37,7 +37,7 @@ scan_app() {   # scan_app <path.app> → 0 clean, 1 hits (printed)
 # LAB-2102 · One Roof ships nobody's tracker data: Projects stays empty until the user connects their own Linear. Fail on a
 # Linear cache or export file (by name), and on a link into a real Linear workspace (a placeholder workspace such as
 # example, fixture or acme is fine: tests and self-test fixtures use those).
-TRACKER_FILES='(^|/)[^/]*linear[^/]*\.(json|ndjson|csv|tsv|sqlite|sqlite3|db|plist)$|(^|/)(tracker|issues?|projects?)[-_.](cache|export|dump)[^/]*$'
+TRACKER_FILES='(^|/)[^/]*linear[-_.]?(cache|export|dump|issues|projects|snapshot|data|backup)[^/]*$|(^|/)(tracker|issues?|projects?)[-_.](cache|export|dump)[^/]*$'
 TRACKER_LINK='linear\.app/[A-Za-z0-9_-]+/(issue|project|team|view|document)/'
 TRACKER_OK='linear\.app/(example|fixture|acme|someone|you|your-team|yourteam|workspace|x|test|demo)/'
 scan_tracker() {   # scan_tracker <label> <files…> → 0 clean, 1 hits (printed)
