@@ -13,6 +13,7 @@ only; the few steps that need Inspect re-run this file under the engine's own py
   estimate <task> --model M [--limit N] [--epochs E] [--json]
   run <task> --model M [--limit 50] [--epochs 1] [--seed 42] [--temperature T] [--max-cost 2] [--background] [--json]
       [--where local|daytona|modal]   where code-running benchmarks execute (cloud sandboxes need no Docker here)
+      [--agent claude_code|codex_cli|gemini_cli|kimi_code|opencode|antigravity|mini_swe_agent]   the real agent CLI is the subject
   status [--json]   cancel <run>   resume <run>   results [<run>] [--json]   index
   samples <run> [--json]           every question: id, attempt, score, answer, target, time, tokens
   sample <run> <id> [--epoch N] [--json]   one question's full transcript (messages, tool calls, scorer's reasoning)
@@ -76,7 +77,12 @@ SANDBOX_RATES = {
 }
 SANDBOX_SHAPE = {"vcpu": 1, "gib": 2}
 DEFAULT_SANDBOX_SECONDS = 120   # per question, until this Mac has measured the benchmark
-GRADER_MARGIN = 1.5             # grader cost varies per answer and is not capped mid-run, so the pre-run check pads it
+GRADER_MARGIN = 1.5
+# Coding agents that can be the subject of a run (inspect-swe): the real CLI runs inside the benchmark's sandbox and
+# calls the chosen model through Inspect, so "Claude Code on Haiku" and "Haiku alone" are separate, comparable runs.
+AGENTS = ["claude_code", "codex_cli", "gemini_cli", "kimi_code", "opencode", "antigravity", "mini_swe_agent"]
+# Agent loops read whole files and call tools many times: per-task token guess until this Mac has measured one.
+AGENT_DEFAULT_TOKENS = {"input": 300000, "output": 15000}             # grader cost varies per answer and is not capped mid-run, so the pre-run check pads it
 
 
 def where_ready(where: str) -> bool:
@@ -424,18 +430,22 @@ def price_for(model: str, doc: dict) -> dict | None:
     return None
 
 
-def tokens_per_sample(task: str) -> tuple[dict, str]:
-    """Measured averages on this Mac (last 10 runs of this task). Prompt size comes from any run (the prompt is the
-    same for every model); answer size only from paid models, since the stand-in model's answers are not real."""
-    tps, basis = dict(DEFAULT_TOKENS), []
+def tokens_per_sample(task: str, agent: str | None = None) -> tuple[dict, str]:
+    """Measured averages on this Mac (last 10 runs of this task, same agent or bare model). Prompt size comes from any
+    such run (the prompt is the same for every model); answer size only from paid models, since the stand-in model's
+    answers are not real. An agent works through many calls per task, so its guess is far larger than a bare model's."""
+    tps, basis = dict(AGENT_DEFAULT_TOKENS if agent else DEFAULT_TOKENS), []
     if DB.exists():
         free = " OR ".join("model LIKE ?" for _ in FREE_PREFIXES)
         q = ("SELECT SUM(input_tokens), SUM(output_tokens), SUM(samples_done) FROM (SELECT * FROM runs WHERE task=? "
-             "AND samples_done>0 AND input_tokens>0 {} ORDER BY started DESC LIMIT 10)")
+             "AND agent IS ? AND samples_done>0 AND input_tokens>0 {} ORDER BY started DESC LIMIT 10)")
         pats = [p + "%" for p in FREE_PREFIXES]
-        with sqlite3.connect(DB) as db:
-            a = db.execute(q.format(""), (task_name(task),)).fetchone()
-            b = db.execute(q.format(f"AND NOT ({free})"), (task_name(task), *pats)).fetchone()
+        try:
+            with sqlite3.connect(DB) as db:
+                a = db.execute(q.format(""), (task_name(task), agent)).fetchone()
+                b = db.execute(q.format(f"AND NOT ({free})"), (task_name(task), agent, *pats)).fetchone()
+        except sqlite3.OperationalError:
+            a = b = None   # an index from before this version; the next `index` rebuilds it
         if a and a[2]:
             tps["input"] = a[0] / a[2]
             basis.append("prompt measured")
@@ -443,7 +453,8 @@ def tokens_per_sample(task: str) -> tuple[dict, str]:
             tps["output"] = max(b[1] / b[2], 1)
             basis.append("answer measured")
     if len(basis) < 2:
-        basis.append("answer is a guess" if basis else "default guess (no run of this task yet)")
+        basis.append("answer is a guess" if basis else
+                     ("agent guess: 300k in / 15k out per task until measured" if agent else "default guess (no run of this task yet)"))
     return tps, ", ".join(basis)
 
 
@@ -491,13 +502,13 @@ def sandbox_rate(where: str) -> float:
     return SANDBOX_SHAPE["vcpu"] * r["vcpu_hour"] + SANDBOX_SHAPE["gib"] * r["gib_hour"]
 
 
-def estimate(task: str, model: str, limit: int, epochs: int, where: str = "local") -> dict:
+def estimate(task: str, model: str, limit: int, epochs: int, where: str = "local", agent: str | None = None) -> dict:
     """Cost before a run: the model under test + the benchmark's grader model + cloud sandbox time (LAB-2012)."""
     doc = prices()
     pr = price_for(model, doc)
-    tps, basis = tokens_per_sample(task)
+    tps, basis = tokens_per_sample(task, agent)
     n = limit * epochs
-    est = {"task": task_name(task), "model": model, "samples": limit, "epochs": epochs, "calls": n,
+    est = {"task": task_name(task), "model": model, "agent": agent, "samples": limit, "epochs": epochs, "calls": n,
            "tokens_per_sample": {k: round(v) for k, v in tps.items()}, "token_basis": basis,
            "prices_checked": doc.get("checked"), "price": pr, "where": where}
     notes = []
@@ -574,17 +585,15 @@ def run_dir(rid: str) -> Path:
     return d
 
 
-def cost_config(doc: dict) -> dict:
-    """Inspect's model-cost config for every priced model, under the names Inspect uses for each provider:
-    openrouter/<id>, <id> for openai/google/…, and anthropic's dashed versions (claude-sonnet-5.5 → claude-sonnet-5-5)."""
+def cost_config(model: str, task: str, doc: dict) -> dict:
+    """Inspect's model-cost config for this run. Inspect checks every name against its own model list and refuses
+    unknown ones, so it holds only names it already used: the model under test, and the grader models seen in this
+    task's earlier logs (their cost then shows in results). The per-answer limit needs only the first."""
     cfg = {}
-    for mid, p in (doc.get("models") or {}).items():
-        if ":" in mid:
-            continue
-        c = {"input": p["input"], "output": p["output"], "input_cache_write": p["input"], "input_cache_read": p["input"]}
-        cfg["openrouter/" + mid] = c
-        cfg[mid] = c
-        cfg[re.sub(r"(\d+)\.(\d+)", r"\1-\2", mid)] = c
+    for m in [model, *grader_usage(task, model)[0]]:
+        p = price_for(m, doc)
+        if p and not p.get("free"):
+            cfg[m] = {"input": p["input"], "output": p["output"], "input_cache_write": p["input"], "input_cache_read": p["input"]}
     return cfg
 
 
@@ -598,6 +607,8 @@ def inspect_cmd(r: dict) -> list[str]:
         c += ["--epochs", str(r["epochs"])]
     for a in r.get("task_args") or []:
         c += ["-T", a]
+    if r.get("agent"):
+        c += ["--solver", f"inspect_swe/{r['agent']}"]   # the real agent CLI is the subject; the model is its brain
     if WHERE.get(r.get("where") or "local"):
         c += ["--sandbox", WHERE[r["where"]]]   # the task's own Dockerfile / compose file is reused by the provider
     if r.get("seed") is not None:
@@ -645,7 +656,7 @@ def pid_alive(pid: int | None) -> bool:
 
 def cmd_run(argv):
     pos, o = args_of(argv, {"--model": "", "--limit": "50", "--epochs": "", "--seed": "42", "--temperature": "",
-                            "--task-args": "", "--where": "local", "--max-cost": "2", "--allow-unknown-cost": False, "--background": False,
+                            "--task-args": "", "--where": "local", "--agent": "", "--max-cost": "2", "--allow-unknown-cost": False, "--background": False,
                             "--json": False})
     if len(pos) != 1 or not o["model"]:
         die("run <task> --model M [--limit 50] [--epochs 1] [--seed 42] [--temperature T] [--max-cost 2] [--background]",
@@ -662,6 +673,8 @@ def cmd_run(argv):
         die("limit and epochs must be ≥ 1 and the cap ≥ 0", 2, o["json"])
     if o["where"] not in WHERE:
         die(f"--where must be one of {', '.join(WHERE)}", 2, o["json"])
+    if o["agent"] and o["agent"] not in AGENTS:
+        die(f"--agent must be one of {', '.join(AGENTS)}", 2, o["json"])
     if not where_ready(o["where"]):
         die(f"no sign-in for {o['where']}: " + ("run  python3 -m modal setup  once" if o["where"] == "modal" else
             f"roof eval providers set {o['where']} --key-file PATH"), 6, o["json"])
@@ -670,7 +683,7 @@ def cmd_run(argv):
     if entry and entry.get("extra") and entry["extra"].replace("_", "-") not in installed_extras():
         install_extras([entry["extra"]])
     attempts = epochs or default_epochs(task)
-    est = estimate(task, model, limit, attempts, o["where"])
+    est = estimate(task, model, limit, attempts, o["where"], o["agent"] or None)
     if epochs is None and attempts > 1:
         est["note_epochs"] = f"this benchmark answers each question {attempts} times by default (pass@k)"
     if est["usd"] is None and not o["allow_unknown_cost"]:
@@ -686,17 +699,25 @@ def cmd_run(argv):
     r = {"id": rid, "task": task_name(task), "task_ref": task, "model": model, "limit": limit, "epochs": epochs,
          "seed": int(o["seed"]) if o["seed"] != "" else None,
          "temperature": float(o["temperature"]) if o["temperature"] != "" else None,
-         "task_args": [a for a in o["task_args"].split(",") if a], "where": o["where"], "max_cost": cap, "estimate": est, "status": "queued", "created": now(), "dir": str(d)}
+         "task_args": [a for a in o["task_args"].split(",") if a], "where": o["where"], "agent": o["agent"] or None, "max_cost": cap, "estimate": est, "status": "queued", "created": now(), "dir": str(d)}
     # Hard cap while answering: no answer may spend more than its share of the cap (Inspect's per-sample cost limit,
     # with every known price so tools and sub-agents count). Inspect applies it to the solver only: grading runs after
     # it (inspect_ai/_eval/task/run.py, the scoring block has only a time limit), and sandbox time is not tokens. Both
     # are covered by the pre-run check instead (estimate, grader × GRADER_MARGIN, must be within the cap).
-    r["per_sample_cap"] = max(cap / (limit * attempts), 1e-6)
-    cfg = cost_config(prices())
-    pr = est.get("price")
-    if pr and not pr.get("free"):
-        cfg[model] = {"input": pr["input"], "output": pr["output"], "input_cache_write": pr["input"], "input_cache_read": pr["input"]}
-    write_json(d / "prices.json", cfg)
+    # Inspect fails a run whose cost limit meets a model without a price (it knows no price for the stand-in model,
+    # and a benchmark's grader is only known after its first run here), so the limit is set only when the model under
+    # test is paid and every grader seen in earlier runs of this benchmark has a price. Otherwise the cost-before-start
+    # check is the only guard, and the run says so.
+    doc = prices()
+    graders = grader_usage(task, model)[0]
+    paid = bool(est.get("price")) and not est["price"].get("free")
+    if paid and history(task) and all(price_for(g, doc) for g in graders):
+        r["per_sample_cap"] = max(cap / (limit * attempts), 1e-6)
+        write_json(d / "prices.json", cost_config(model, task, doc))
+        r["cap_mode"] = "per-answer limit while answering + cost-before-start check"
+    else:
+        r["cap_mode"] = ("cost-before-start check only (" + ("free model" if not paid else
+                         "first run of this benchmark here: its graders are not known yet") + ")")
     write_json(d / "run.json", r)
     if o["background"]:
         log = open(d / "console.log", "ab")
@@ -869,7 +890,7 @@ CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, task TEXT, task_version TE
   started TEXT, finished TEXT, limit_n INTEGER, epochs INTEGER, seed INTEGER, temperature REAL, max_cost REAL,
   est_cost REAL, cost REAL, input_tokens INTEGER, output_tokens INTEGER, samples_total INTEGER, samples_done INTEGER,
   dataset TEXT, dataset_size INTEGER, inspect_ai TEXT, inspect_evals TEXT, log_path TEXT, framework TEXT,
-  log_status TEXT, error TEXT, where_run TEXT, sample_seconds REAL);
+  log_status TEXT, error TEXT, where_run TEXT, sample_seconds REAL, agent TEXT);
 CREATE TABLE IF NOT EXISTS scores (run_id TEXT, scorer TEXT, metric TEXT, value REAL,
   PRIMARY KEY (run_id, scorer, metric));
 CREATE TABLE IF NOT EXISTS model_usage (run_id TEXT, model TEXT, input_tokens INTEGER, output_tokens INTEGER, cost REAL,
@@ -919,6 +940,18 @@ def index() -> int:
     if paths and engine_ready():
         r = subprocess.run([str(VPY), "-c", _INDEX_CODE, *paths], capture_output=True, text=True)
         heads = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else {}
+    # Inspect records cost only for models priced in the run's cost config; for the rest (e.g. a grader on the first
+    # run of a benchmark) the cost comes from the logged tokens and the dated price list.
+    doc = read_json(PRICES, {}) or {}
+    for h in heads.values():
+        for mu in h.get("usage", []):
+            if mu["cost"] is None:
+                pr = price_for(mu["model"], doc)
+                if pr and not pr.get("free"):
+                    mu["cost"] = (mu["input_tokens"] * pr["input"] + mu["output_tokens"] * pr["output"]) / 1e6
+        known = [mu["cost"] for mu in h.get("usage", []) if mu["cost"] is not None]
+        if h.get("cost") is None and known:
+            h["cost"] = sum(known)
     tmp = DB.with_suffix(".tmp")
     tmp.unlink(missing_ok=True)
     with sqlite3.connect(tmp) as db:
@@ -927,14 +960,14 @@ def index() -> int:
             r = read_json(d / "run.json", {})
             h = heads.get(str(logs[d]), {}) if logs[d] else {}
             pk = h.get("packages") or {}
-            db.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+            db.execute("INSERT INTO runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
                 r.get("id"), r.get("task"), h.get("task_version"), r.get("model"), r.get("status"),
                 h.get("started") or r.get("started"), h.get("finished") or r.get("finished"), r.get("limit"),
                 r.get("epochs"), r.get("seed"), r.get("temperature"), r.get("max_cost"),
                 (r.get("estimate") or {}).get("usd"), h.get("cost"), h.get("input_tokens"), h.get("output_tokens"),
                 h.get("samples_total"), h.get("samples_done"), h.get("dataset"), h.get("dataset_size"),
                 pk.get("inspect_ai"), pk.get("inspect_evals"), str(logs[d]) if logs[d] else None, "inspect",
-                h.get("status"), redact(h.get("error") or r.get("error")), r.get("where") or "local", h.get("sample_seconds")))
+                h.get("status"), redact(h.get("error") or r.get("error")), r.get("where") or "local", h.get("sample_seconds"), r.get("agent")))
             for mu in h.get("usage", []):
                 db.execute("INSERT OR REPLACE INTO model_usage VALUES (?,?,?,?,?)",
                            (r.get("id"), mu["model"], mu["input_tokens"], mu["output_tokens"], mu["cost"]))
@@ -1014,7 +1047,9 @@ def render_result(rid: str) -> str:
     if not rs:
         return f"{rid}: no results"
     r = rs[0]
-    cost = "free" if r["model"].startswith(FREE_PREFIXES) else (f"${r['cost']:.4f}" if r["cost"] is not None else "cost unknown")
+    # A free model can still pay its benchmark's grader: show the money spent whenever the log has it.
+    cost = (f"${r['cost']:.4f}" if r["cost"] else "free" if r["model"].startswith(FREE_PREFIXES)
+            else "$0.0000" if r["cost"] == 0 else "cost unknown")
     head = (f"{r['task']} · {r['model']} · {r['status']} · {r['samples_done']}/{r['samples_total']} samples · "
             f"{r['input_tokens'] or 0:,} in / {r['output_tokens'] or 0:,} out tokens · {cost}").replace("/None samples", f"/{r['limit_n'] * (r['epochs'] or 1)} samples")
     if r.get("error"):

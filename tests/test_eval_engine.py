@@ -101,11 +101,20 @@ class Unit(unittest.TestCase):
         self.assertGreater(free["usd"], 0)                              # a free model still pays its grader
         self.assertNotIn("sandbox", free)                               # this Mac: no sandbox bill
 
-    def test_cost_config_names_every_provider_spelling(self):
-        cfg = self.e.cost_config({"models": {"anthropic/claude-sonnet-5.5": {"input": 2, "output": 10}, "x/y:batch": {"input": 1, "output": 1}}})
-        for k in ("anthropic/claude-sonnet-5.5", "anthropic/claude-sonnet-5-5", "openrouter/anthropic/claude-sonnet-5.5"):
-            self.assertIn(k, cfg)
-        self.assertNotIn("x/y:batch", cfg)
+    def test_cost_config_holds_only_names_inspect_used(self):
+        """Inspect refuses a cost config naming a model it does not know, so only the run's model and graders seen in
+        this task's logs go in (a broad list of every price broke every paid run, caught 10-31)."""
+        import sqlite3
+        e = self.e
+        doc = {"checked": e.now(), "models": {"anthropic/claude-haiku-5.5": {"input": 1, "output": 5},
+                                             "z-ai/glm-5.3-flash": {"input": 1, "output": 2}, "aion-labs/aion-2-0": {"input": 1, "output": 1}}}
+        self.assertEqual(list(e.cost_config("anthropic/claude-haiku-5-5", "gsm8k", doc)), ["anthropic/claude-haiku-5-5"])
+        with sqlite3.connect(e.DB) as db:
+            db.executescript(e.SCHEMA)
+            db.execute("INSERT INTO runs (id, task, model, status, started, samples_done) VALUES ('r','hle','mockllm/model','done','x',3)")
+            db.execute("INSERT INTO model_usage VALUES ('r','openrouter/z-ai/glm-5.3-flash',300,60,NULL)")
+        self.assertEqual(sorted(e.cost_config("mockllm/model", "hle", doc)), ["openrouter/z-ai/glm-5.3-flash"])
+        self.assertEqual(e.cost_config("mockllm/model", "gsm8k", doc), {})
 
     def test_named_stderr_pairs_with_its_metric(self):
         sc = [{"scorer": "if", "metric": "final_acc", "value": 0.5}, {"scorer": "if", "metric": "final_stderr", "value": 0.1},

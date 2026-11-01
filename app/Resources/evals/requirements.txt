@@ -9,3 +9,5 @@ google-genai==2.34.0
 inspect-sandboxes==0.6.1
 # inspect-sandboxes 0.6.1 uses modal.sandbox.ARG_MAX_BYTES, which modal 1.6 removed: hold Modal at 1.5.x.
 modal==1.5.5
+# Coding agents as the subject under test (Claude Code, Codex, Gemini CLI, Kimi, OpenCode, Antigravity), LAB-1994.
+inspect-swe==0.2.72

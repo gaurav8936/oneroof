@@ -666,7 +666,7 @@ struct EvalsResultsTab: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(format(v, p)).ui(TypeScale.body, .semibold, mono: true).foregroundStyle(t.text.color)
                     EvalIntervalBar(metric: p).frame(height: 6)
-                    Text("n=\(p.n ?? 0)" + (r.cost.map { String(format: " · $%.3f", $0) } ?? (r.isFree ? " · free" : "")))
+                    Text("n=\(p.n ?? 0)" + ((r.cost ?? 0) > 0 ? String(format: " · $%.3f", r.cost!) : (r.isFree ? " · free" : "")))
                         .ui(TypeScale.micro, mono: true).foregroundStyle(t.text3.color)
                 }
                 .padding(8).frame(width: 130, alignment: .leading)
@@ -863,7 +863,8 @@ struct EvalRunDetail: View {
     private func facts(_ r: EvalResult) -> String {
         var f = ["\(r.status ?? "?")", "\(r.samplesDone ?? 0) answers"]
         if let i = r.inputTokens, let o = r.outputTokens { f.append("\(i.formatted()) in / \(o.formatted()) out tokens") }
-        if r.isFree { f.append("free") } else if let c = r.cost { f.append(String(format: "$%.4f", c)) } else { f.append("cost unknown") }
+        if let c = r.cost, c > 0 { f.append(String(format: "$%.4f", c) + (r.isFree ? " (the benchmark's grader)" : "")) }
+        else if r.isFree { f.append("free") } else { f.append("cost unknown") }
         if let c = r.costPerCorrect { f.append(String(format: "$%.4f per correct answer", c)) }
         if let d = r.duration { f.append(String(format: "%.0f s", d)) }
         if let s = r.seed { f.append("seed \(s)") }
