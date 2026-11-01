@@ -178,7 +178,7 @@ public final class LoopLedger {
             return (try? JSONSerialization.data(withJSONObject: v)).flatMap { String(data: $0, encoding: .utf8) }
         }
 
-        /// What `link` points at: `commit:<sha>@<branch>`, `branch:<branch>`, a URL, a file, or an issue key.
+        /// What `link` points at: `commit:<sha>@<branch>`, `branch:<branch>`, `journal:<path>`, a URL, a file, or an issue key.
         public var target: LinkTarget { LinkTarget(link) }
     }
 
@@ -187,6 +187,8 @@ public final class LoopLedger {
         case branch(String)
         case url(String)
         case file(String)
+        /// LAB-2099: `journal:runs/YYYY/MM/<run>.md`, a run report under the kit's journal root (AEConfig.journalRoots).
+        case journal(String)
         case key(String)
         case none
 
@@ -199,6 +201,7 @@ public final class LoopLedger {
                 self = .commit(sha: parts.first ?? "", branch: parts.count > 1 ? parts[1] : ""); return
             }
             if l.hasPrefix("branch:") { self = .branch(String(l.dropFirst(7))); return }
+            if l.hasPrefix("journal:") { self = .journal(String(l.dropFirst(8))); return }
             if l.hasPrefix("http://") || l.hasPrefix("https://") { self = .url(l); return }
             if l.hasPrefix("/") || l.hasPrefix("~") || l.hasPrefix("file:") { self = .file(l.hasPrefix("file:") ? String(l.dropFirst(5)) : l); return }
             self = .key(l)
