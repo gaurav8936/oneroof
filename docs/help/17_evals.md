@@ -6,6 +6,11 @@
 
 > **Draft · coming soon.** Evals is being redesigned. What you see may change, and results are for trying out only. The Evals place shows a Draft tag and this banner on every tab until the redesign ships.
 
+
+## How to (first tab)
+
+Eight short scenes: what Evals is for (compare models on public benchmarks, test your own agents on your own work, build and keep your own sets and judges), a first eval in two minutes, reading a result, comparing two runs, building a set from a repository, judges, agents on seats versus models via API, and where each thing lives. Each scene has a button that opens the tab it talks about, and the scenes you have read are remembered. When the bundled deck carries the narrated How to card, **Play** reads it in One Roof's player (Narration: AI-generated voice (OpenAI text-to-speech).); until then the tab says **Narration coming**. The first time you open Evals it starts here; later it opens on Overview.
+
 ## Open it
 
 The Evals place (⌃⌘8 in the One Roof 1 window), or the command palette: **Evals**. The first time, choose **Install**: One Roof installs the eval engine (Inspect AI and its benchmark collection, MIT) into its own folder with `uv`. Nothing is added to the app itself. If `uv` is missing, install it once with `brew install uv`.
