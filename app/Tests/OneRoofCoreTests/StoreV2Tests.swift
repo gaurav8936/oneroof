@@ -68,7 +68,7 @@ final class StoreV2Tests: XCTestCase {
         let c = store.caption(session: "s1")
         XCTAssertEqual(c?.text, "Exited")
         XCTAssertNil(c?.steps)
-        XCTAssertNil(c?.step)
+        XCTAssertEqual(c?.step, 1)                                   // main's contract: an in-range step stays
     }
 
     func testFeedNewestFirstAndPrune() throws {
