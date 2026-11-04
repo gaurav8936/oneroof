@@ -8,6 +8,8 @@ import OneRoofCore
 /// opening message once the agent is ready and idle.
 struct NewSessionSheet: View {
     @Environment(\.theme) private var t
+    /// LAB-1571: the Project picker lists In Progress projects only, until switched off (remembered).
+    @AppStorage("newSession.projectsActiveOnly") private var projectsActiveOnly = true
     @ObservedObject var model: AppModel
     @ObservedObject var win: WindowState
     var close: () -> Void
@@ -16,6 +18,9 @@ struct NewSessionSheet: View {
     enum When: String, CaseIterable { case now, next, tonight, every, onDemand }
 
     @State private var kind: Kind = .session
+    /// LAB-1514: the window the new session joins (nil = this window). Case C: sessions piled into whichever window
+    /// was in front, so a busy window collected unrelated work.
+    @State private var targetWindowId: String?
     @State private var ticketType: WorkKind = .deliverable
     @State private var kindTouched = false
     @State private var text = ""
@@ -26,8 +31,9 @@ struct NewSessionSheet: View {
     @State private var textForIssue = ""
     /// The picked issues (LAB-518), shared with the issue picker panel (LAB-523): the first is the session's ticket.
     @StateObject private var selection = IssueSelection()
-    @State private var mark: AgentMark = .claude1
+    @State private var mark: SeatMark = .claude1
     @State private var modelName = ""
+    @State private var hostedConnectionID = ""
     @State private var repo = Workspace.projectsRoot
     @State private var startInRepo = false
     @State private var doneWhen = ""
@@ -39,6 +45,8 @@ struct NewSessionSheet: View {
     @State private var openingSetByHand = false
     @State private var advanced = false
     @State private var args = ""
+    /// LAB-1600: the permission mode picked here; nil = the agent's mode from Settings › Permissions.
+    @State private var permMode: PermissionMode?
     @State private var resumeId = ""
     @State private var roleId = ""
     @State private var roles: [Role] = []
@@ -47,7 +55,7 @@ struct NewSessionSheet: View {
     @State private var nightly = false
     @State private var everyMinutes = 60
     @State private var suggestion: RouteSuggestion?
-    @State private var suggestedMark: AgentMark?
+    @State private var suggestedMark: SeatMark?
     @State private var busy = false
     @State private var error: String?
     @State private var debounce: DispatchWorkItem?
@@ -60,7 +68,13 @@ struct NewSessionSheet: View {
     @StateObject private var sheetWindow = WindowRef()
 
     private let repos = [Workspace.projectsRoot] + Workspace.listRepos()
-    private let marks: [AgentMark] = AgentMark.available([.claude1, .claude2, .codex, .kimi, .gemini, .antigravity, .shell])
+    /// One card per agent account (LAB-1999: Codex2, Gemini3 … follow their agent's first card), then Terminal.
+    private var marks: [SeatMark] { Self.cards(model.settings.agentAccounts()) }
+
+    static func cards(_ accounts: [AgentAccount]) -> [SeatMark] {
+        let kinds: [AgentKind] = [.claude, .codex, .kimi, .gemini, .agy, .opencode, .goose]
+        return kinds.flatMap { k in accounts.filter { $0.agent == k }.map(\.seat) } + [.shell]
+    }
     @State private var wsText = ""
 
     var body: some View {
@@ -81,6 +95,7 @@ struct NewSessionSheet: View {
                         Spacer(minLength: 0)
                     }
                 }
+                if model.windows.count > 1 { windowPicker }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What should happen").ui(12, .semibold).foregroundStyle(t.text.color)
                     TextField("", text: $text, prompt: Text(textForIssue.isEmpty ? "e.g. Help search returns results as you type" : textForIssue))
@@ -111,11 +126,19 @@ struct NewSessionSheet: View {
                         }
                     }
                 }
-                HStack(spacing: 10) { ForEach(marks, id: \.self) { agentCard($0) } }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
+                    ForEach(marks, id: \.self) { agentCard($0) }
+                }
+                if agent(mark).isHosted {
+                    Text("Choose a saved connection; start at \(Workspace.projectsLabel) or in any repository. Hosted sessions use Manual approvals and the connection's exact model and ceilings; timed and recurring starts are disabled.")
+                        .ui(12).foregroundStyle(t.text2.color)
+                }
+                if mark.mark == .gemini { geminiKeyBanner }
                 HStack(alignment: .top, spacing: 10) {
-                    if mark != .shell { labelled("Model") { modelMenu } }
+                    if agent(mark).isHosted { labelled("Hosted connection · model") { hostedMenu } }
+                    else if mark != .shell { labelled("Model") { modelMenu } }
                     labelled("Repo") { repoMenu }
-                    labelled("Start in") { startIn }
+                    if !agent(mark).isHosted { labelled("Start in") { startIn } }
                     if kind == .session && !linked {
                         labelled("Project") {
                             TextField("CODE-…", text: $wsText).textFieldStyle(.plain).ui(13, mono: true)
@@ -257,6 +280,7 @@ struct NewSessionSheet: View {
     private var openWorkstreams: [LinearWorkstream] {
         Intake.rankWorkstreams(text, model.workstreams.filter {
             !["completed", "canceled"].contains($0.state) && (teamKey.isEmpty || $0.team == teamKey)
+                && (!projectsActiveOnly || ActiveFilter.project($0.state) || $0.id == wsId)
         })
     }
 
@@ -275,32 +299,31 @@ struct NewSessionSheet: View {
 
     /// Team first (LAB-237): a ticket or project always has one; a plain session may have none.
     private var teamPicker: some View {
-        Menu {
-            if kind == .session { Button("No team") { pickTeam("") } }
-            ForEach(model.linearTeams) { tm in Button("\(tm.key) · \(tm.name)") { pickTeam(tm.key) } }
-        } label: {
+        SearchPicker(prompt: "Search teams",
+                     rows: model.linearTeams.map { tm in .init(id: tm.key, title: "\(tm.key) · \(tm.name)") { pickTeam(tm.key) } },
+                     top: kind == .session ? [.init(id: "∅team", title: "No team") { pickTeam("") }] : []) {
             pickerLabel("Team", currentTeam.map { "\($0.key) · \($0.name)" }
                         ?? (model.linearLoading ? "Loading teams…" : kind == .session ? "No team" : "Pick a team"),
                         warn: needsTeam && teamKey.isEmpty)
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(maxWidth: 170, alignment: .leading)
+        .frame(maxWidth: 170, alignment: .leading)
         .accessibilityLabel("Team")
     }
 
     private var workstreamPicker: some View {
-        Menu {
-            if linked { Button("No project") { wsId = ""; selection.issues = []; if kind == .workstream { kind = .session }; refreshOpening() } }
-            ForEach(openWorkstreams) { w in Button(Self.short("\(w.wsId ?? "") · \(w.title)")) { pickWorkstream(w) } }
-            if linked {
-                Divider()
-                Button("New project…") { wsId = ""; selection.issues = []; kind = .workstream; kindTouched = true; refreshOpening() }
-            }
-        } label: {
+        SearchPicker(prompt: "Search projects",
+                     rows: openWorkstreams.map { w in .init(id: w.id, title: Self.short("\(w.wsId ?? "") · \(w.title)")) { pickWorkstream(w) } },
+                     top: linked ? [.init(id: "∅project", title: "No project") {
+                         wsId = ""; selection.issues = []; if kind == .workstream { kind = .session }; refreshOpening() }] : [],
+                     bottom: linked ? [.init(id: "+project", title: "New project…") {
+                         wsId = ""; selection.issues = []; kind = .workstream; kindTouched = true; refreshOpening() }] : [],
+                     activeOnly: $projectsActiveOnly,
+                     openOnAppear: ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_PROJECTS"] == "1") {
             pickerLabel("Project", kind == .workstream ? "New project" : currentWorkstream.map { "\($0.wsId ?? "") · \($0.title)" }
                         ?? (model.linearLoading ? "Loading projects…" : linked ? "No project" : "Pick a project"),
                         warn: !linked && currentWorkstream == nil)
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(maxWidth: 290, alignment: .leading)
+        .frame(maxWidth: 290, alignment: .leading)
         .accessibilityLabel("Project")
     }
 
@@ -326,6 +349,20 @@ struct NewSessionSheet: View {
         if kind == .defect { return "New bug" }
         if kind == .ticket { return "New " + (ticketType.labelNames.first ?? "issue").lowercased() }
         return "No issue"
+    }
+
+    /// LAB-1514: which window the session joins; each window is shown with its session count, so two windows with the
+    /// same name can be told apart.
+    private var windowPicker: some View {
+        let target = targetWindowId.flatMap { model.window($0) } ?? win
+        return Menu {
+            ForEach(model.windows, id: \.id) { w in
+                Button("\(w.name) · \(model.items(in: w).count) sessions\(w.id == win.id ? " (this window)" : "")") { targetWindowId = w.id }
+            }
+        } label: { pickerLabel("Window", target.name, warn: false) }
+        .menuStyle(.borderlessButton).fixedSize()
+        .accessibilityLabel("Window for the new session")
+        .accessibilityValue(target.name)
     }
 
     /// Issue: none, one or several existing ones (LAB-518: one session works on all of them), or a new one (LAB-242).
@@ -438,10 +475,18 @@ struct NewSessionSheet: View {
         return c.isEmpty || Workspace.projectCode(name: c + " · x") != nil
     }
 
+    /// LAB-1931: the hosted conditions, in one place for the button and its reason; ~/Projects is a valid start.
+    private var hostedBlock: String? {
+        HostedSheetRules.blockedReason(hasRuntime: model.settings.hostedRuntime != nil,
+                                       connection: model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID }),
+                                       startSupported: when == .now || when == .onDemand || when == .next, repo: repo)
+    }
+
     /// Why the primary button is greyed out, in words.
     private var blockedReason: String? {
         guard !valid else { return nil }
         if text.trimmingCharacters(in: .whitespaces).isEmpty && useTicket == nil { return nil }
+        if agent(mark).isHosted, let why = hostedBlock { return why }
         if doneWhenNeeded && doneWhen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Say when it's done (Settings › General › Done when required)" }
         if model.linearLoading { return "Loading teams and projects from Linear…" }
         if linked && needsTeam && teamKey.isEmpty { return kind == .workstream ? "Pick a team (top right) for the project" : "Pick a team (top right) to file the ticket in" }
@@ -562,48 +607,61 @@ struct NewSessionSheet: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).strokeBorder(t.now.color.opacity(0.35)))
     }
 
+    /// LAB-1826 · Gemini CLI no longer signs in with a personal Google account (Google, June 2026: "This client is no
+    /// longer supported for Gemini Code Assist for individuals"); it needs a Gemini API key. Shown whenever Gemini is
+    /// picked: the key lives in your shell or ~/.gemini, which One Roof does not read.
+    private var geminiKeyBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Gemini needs an API key").ui(12.5, .semibold).foregroundStyle(t.needsText.color)
+                Text("Google no longer lets Gemini CLI sign in with a personal Google account, so \u{201C}Sign in with Google\u{201D} fails and asks again. Set GEMINI_API_KEY (a key from aistudio.google.com/apikey) in your shell before starting, or use Antigravity for Google's models.")
+                    .ui(12).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button { select(.antigravity) } label: {
+                Text("Use Antigravity").ui(12.5, .semibold).foregroundStyle(t.accentText.color)
+            }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(t.needsText.color.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).strokeBorder(t.needsText.color.opacity(0.45)))
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: Agent cards (S09 §1.5)
 
-    private func name(_ m: AgentMark) -> String {
-        switch m {
-        case .claude1: return "Claude1"
-        case .claude2: return "Claude2"
-        case .codex: return "Codex"
-        case .kimi: return "Kimi"
-        case .gemini: return "Gemini"
-        case .antigravity: return "Antigravity"
-        case .shell: return "Terminal"
-        }
+    /// The card's name: Claude1 · Claude2 · Codex · Kimi …, and an added account's name (LAB-1999: "Codex2", or what
+    /// the owner renamed it to).
+    private func name(_ m: SeatMark) -> String {
+        if m == .shell { return "Terminal" }
+        if m.agent == .claude || !m.isFirst { return AgentAccounts.label(of: m.accountID, agent: m.agent) }
+        return m.agent.displayName
     }
 
-    private func agent(_ m: AgentMark) -> AgentKind {
-        switch m {
-        case .claude1, .claude2: return .claude
-        case .codex: return .codex
-        case .kimi: return .kimi
-        case .gemini: return .gemini
-        case .antigravity: return .agy
-        case .shell: return .shell
-        }
+    private func agent(_ m: SeatMark) -> AgentKind { m.agent }
+
+    private func seat(_ m: SeatMark) -> SeatUsage? {
+        guard let n = DockSeats.usageName(m) else { return nil }
+        return model.seats.first { $0.seat == n }
     }
 
-    private func seat(_ m: AgentMark) -> SeatUsage? { model.seats.first { $0.seat == name(m) } }
-
-    private func note(_ m: AgentMark) -> String {
+    private func note(_ m: SeatMark) -> String {
         var parts: [String] = []
         if let s = seat(m) {
             if let f = s.fiveHour { parts.append("5h \(Int(f))%") } else if let w = s.sevenDay { parts.append("7d \(Int(w))%") }
             if let r = s.fiveHourResets { parts.append("resets " + r.formatted(date: .omitted, time: .shortened)) }
         } else if m == .shell {
             parts.append("plain shell, no agent")
+        } else if m.mark == .gemini {
+            parts.append("API key only")   // LAB-1826: needs a Gemini API key
         } else {
-            parts.append([.kimi, .antigravity].contains(m) ? "sessions only" : "no usage feed")
+            parts.append([.kimi, .antigravity].contains(m.mark) ? "sessions only" : "no usage feed")
         }
         if suggestedMark == m { parts.append("suggested") }
         return parts.joined(separator: " · ")
     }
 
-    private func agentCard(_ m: AgentMark) -> some View {
+    private func agentCard(_ m: SeatMark) -> some View {
         let on = mark == m
         return Button { select(m) } label: {
             VStack(alignment: .leading, spacing: 8) {
@@ -611,7 +669,7 @@ struct NewSessionSheet: View {
                     AgentBadge(m, size: 22)
                     Text(name(m)).ui(13, .semibold).foregroundStyle(t.text.color).lineLimit(1)
                 }
-                if m == .shell { Text(note(m)).ui(11).foregroundStyle(t.text3.color) }
+                if m == .shell || agent(m).isHosted { Text(agent(m).isHosted ? "Hosted API · Manual" : note(m)).ui(11).foregroundStyle(t.text3.color) }
                 else { SeatGauge(mark: m, used: seat(m)?.worst, note: note(m), style: .card) }
             }
             .padding(10)
@@ -625,18 +683,43 @@ struct NewSessionSheet: View {
         .accessibilityLabel("\(name(m))\(on ? ", selected" : "")")
     }
 
-    private func select(_ m: AgentMark) {
+    private func select(_ m: SeatMark) {
         mark = m
         let a = agent(m)
         let d = model.settings.defaults(for: a)
         modelName = d.model
         args = d.args
+        permMode = nil
+        if a.isHosted {
+            hostedConnectionID = d.hostedConnectionID ?? model.settings.hostedConnections.first?.id ?? ""
+            modelName = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID })?.model ?? ""
+            args = ""; permMode = .manual; startInRepo = true
+        }
         refreshOpening()
     }
 
     // MARK: Model · repo · start in
 
     /// Any model name works (the CLI gets --model <name>); the menu offers the known ones.
+    /// LAB-1930: each saved connection lists its provider's verified open-weight coding models (its own model first).
+    private var hostedMenu: some View {
+        FieldMenu(title: model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID }).map { "\($0.name) · \(hostedModelLabel($0, modelName))" } ?? "Set up in Settings › Seats & accounts") {
+            ForEach(model.settings.hostedConnections) { c in
+                Section("\(c.name) · \(c.provider.displayName)") {
+                    ForEach(c.sessionModels, id: \.self) { m in
+                        Button { hostedConnectionID = c.id; modelName = m } label: {
+                            Text(hostedModelLabel(c, m) + (c.provider.verifiedModel(m).map { "  ·  \($0.priceLabel)" } ?? ""))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func hostedModelLabel(_ c: HostedConnection, _ id: String) -> String {
+        c.provider.verifiedModel(id)?.displayName ?? id
+    }
+
     private var modelMenu: some View {
         HStack(spacing: 4) {
             TextField("CLI default", text: $modelName).textFieldStyle(.plain).ui(13)
@@ -658,11 +741,11 @@ struct NewSessionSheet: View {
 
     /// "~/Projects · one memory ✓", or the repo folder with the blog rule's warning.
     private var startIn: some View {
-        FieldMenu(title: startInRepo ? "Repo folder ⚠" : "~/Projects · one memory ✓", tint: startInRepo ? t.now : t.statusDone) {
-            Button("~/Projects · one memory") { startInRepo = false }
+        FieldMenu(title: startInRepo ? "Repo folder ⚠" : "\(Workspace.projectsLabel) · one memory ✓", tint: startInRepo ? t.now : t.statusDone) {
+            Button("\(Workspace.projectsLabel) · one memory") { startInRepo = false }
             Button("Repo folder (\(Workspace.repoLabel(for: repo)))") { startInRepo = true }.disabled(repo == Workspace.projectsRoot)
         }
-        .help(startInRepo ? "Claude memory will split from ~/Projects" : "Starts in ~/Projects so every agent shares one memory")
+        .help(startInRepo ? "Claude memory will split from \(Workspace.projectsLabel)" : "Starts in \(Workspace.projectsLabel) so every agent shares one memory")
     }
 
     private func box(_ binding: Binding<String>, minHeight: CGFloat, placeholder: String? = nil) -> some View {
@@ -684,9 +767,21 @@ struct NewSessionSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 labelled("Agent arguments") {
-                    TextField("e.g. --permission-mode plan", text: $args).textFieldStyle(.plain).ui(12.5, mono: true)
+                    TextField("e.g. --permission-mode plan", text: $args).textFieldStyle(.plain).ui(12.5, mono: true).disabled(agent(mark).isHosted)
                         .padding(.horizontal, 8).frame(height: 28)
                         .background(RoundedRectangle(cornerRadius: Radius.field).fill(t.card.color))
+                }
+                labelled("Permissions") {
+                    let a = agent(mark)
+                    let current = permMode ?? model.settings.permissionMode(for: a)
+                    FieldMenu(title: PermissionMode.hasExplicit(Session.parseArgs(args), agent: a) ? "From arguments" : current.label(for: a)) {
+                        ForEach(PermissionMode.allCases) { m in
+                            Button(m.label(for: a) + (m == model.settings.permissionMode(for: a) ? " (default)" : "")) { permMode = m }
+                        }
+                    }
+                    .help(current.meaning(for: a) + " The default is set in Settings › Permissions; arguments that set a mode win.")
+                    .accessibilityLabel("Permission mode: \(current.label(for: a))")
+                    .disabled(!a.isAgent || a.isHosted)
                 }
                 labelled("Role") {
                     FieldMenu(title: roles.first { $0.id == roleId }?.title ?? "None") {
@@ -767,6 +862,7 @@ struct NewSessionSheet: View {
     private var doneWhenNeeded: Bool { model.settings.ui2 && model.settings.doneWhenRequired }
 
     private var valid: Bool {
+        if agent(mark).isHosted && hostedBlock != nil { return false }
         let has = !text.trimmingCharacters(in: .whitespaces).isEmpty || useTicket != nil
         if doneWhenNeeded && doneWhen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }   // NEW-30
         if (kind == .ticket || kind == .defect) && useTicket == nil { return has && (linked ? !teamKey.isEmpty : currentWorkstream != nil) }
@@ -776,14 +872,19 @@ struct NewSessionSheet: View {
 
     // MARK: Behaviour
 
+    /// Self-test only: the agent the next sheet opens with (`newsession <agent>`, LAB-1826).
+    static var selfTestMark: SeatMark?
+
     private func appear() {
         DispatchQueue.main.async { textFocused = true }
+        if SelfTest.isActive, let m = Self.selfTestMark { Self.selfTestMark = nil; DispatchQueue.main.async { select(m) } }
         roles = Role.load(agenticEngineering: model.settings.agenticEngineering.path)
         // LAB-1255: the project picker shows Linear's current list (fetched again when older than 10 s).
         model.loadWorkstreams(force: model.linearTeams.isEmpty, maxAge: 10)
         defaultWorkstream()
         let acc = model.settings.defaults(for: .claude).account
-        select(acc == "Claude2" && marks.contains(.claude2) ? .claude2 : .claude1)
+        let preferred = SeatMark(agent: .claude, account: acc)
+        select(marks.contains(preferred) ? preferred : .claude1)
         let env = ProcessInfo.processInfo.environment
         if let k = env["ONEROOF_SELFTEST_KIND"].flatMap(Kind.init(rawValue:)) { kind = k; kindTouched = true }
         if let k = env["ONEROOF_SELFTEST_TEAM"] { teamKey = k }
@@ -815,7 +916,7 @@ struct NewSessionSheet: View {
             if let w = currentWorkstream { model.loadIssues(w, maxAge: 120) }
             model.suggestAgent(for: v) { r, _ in
                 suggestion = r
-                let m = AgentMark(agent: r.agent, account: r.account)
+                let m = SeatMark(agent: r.agent, account: r.account)
                 withAnimation(Motion.base) { suggestedMark = m }
             }
         }
@@ -849,7 +950,7 @@ struct NewSessionSheet: View {
 
     private func applyRole(_ r: Role) {
         roleId = r.id
-        mark = AgentMark(agent: r.agent, account: model.settings.defaults(for: r.agent).account)
+        mark = SeatMark(agent: r.agent, account: model.settings.defaults(for: r.agent).account)
         if let m = r.model { modelName = m }
         if text.isEmpty { text = r.title }
         opening = r.opening(repo: Workspace.repoLabel(for: repo), workstream: currentWorkstream?.wsId)
@@ -905,7 +1006,7 @@ struct NewSessionSheet: View {
             let sessionName = several ? Intake.sessionName(keys: pickedIssues.map(\.identifier), title: typed)
                 : ticket.map { Intake.sessionName(key: $0.identifier, title: title) } ?? title
             var s = Session(name: sessionName, agent: a,
-                            account: a == .claude ? name(mark) : (AccountResolver.choices(for: a).first),
+                            account: a == .claude || mark.number > 1 ? mark.accountID : (AccountResolver.choices(for: a).first),
                             repoPath: repo,
                             workstream: w?.wsId ?? (wsText.trimmingCharacters(in: .whitespaces).isEmpty ? Workspace.workstream(in: title) : wsText.trimmingCharacters(in: .whitespaces).uppercased()),
                             objective: doneWhen, openingMessage: a.isAgent ? ImageAttachments.openingMessage(opening, images: images) : "",
@@ -915,9 +1016,15 @@ struct NewSessionSheet: View {
                             model: modelName.trimmingCharacters(in: .whitespaces).isEmpty ? nil : modelName,
                             ticket: ticket?.identifier, ticketId: ticket?.id,
                             ticketTeam: ticket == nil ? w?.team : (w?.team ?? (teamKey.isEmpty ? nil : teamKey)))
+            if a.isHosted { s.hostedConnectionID = hostedConnectionID; s.model = modelName; s.startInRepo = true; s.agentArgs = []; s.permissionMode = .manual }
+            else if a.isAgent {   // LAB-1600; LAB-1935: the owner's own flags for that mode come along
+                let m = permMode ?? model.settings.permissionMode(for: a)
+                s.permissionMode = m
+                s.permissionFlags = model.settings.permissionFlags(for: a, mode: m)
+            }
             if several { s.moreTickets = moreTickets.map { SessionIssue(key: $0.identifier, id: $0.id, team: s.ticketTeam) } }
             if let r = roles.first(where: { $0.id == roleId }) { s.tags = [Sticker.resolve(r.kind).builtIn ? r.kind : "review"] }
-            model.createPlanned(s, launchNow: launch && !forcePlanned, in: win)
+            model.createPlanned(s, launchNow: launch && !forcePlanned, in: targetWindowId.flatMap { model.window($0) } ?? win)   // LAB-1514
             if when == .tonight && !forcePlanned, let i = model.item(s.id) { model.schedule(i, hour: 2, minute: 0, nightly: nightly) }
             if when == .every && !forcePlanned, let i = model.item(s.id) { model.repeatEvery(i, minutes: everyMinutes) }
             close()

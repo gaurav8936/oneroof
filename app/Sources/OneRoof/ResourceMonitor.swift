@@ -32,6 +32,7 @@ final class ResourceMonitor: ObservableObject {
 
     func start(model: AppModel) {
         self.model = model
+        ScrollActivity.start()
         tick()
         timer = Timer.scheduledTimer(withTimeInterval: ResourceHistory.interval, repeats: true) { [weak self] _ in self?.tick() }
         timer?.tolerance = 0.3
@@ -60,12 +61,29 @@ final class ResourceMonitor: ObservableObject {
                 DispatchQueue.global(qos: .utility).async { LocalModel.shared.stop() }
             }
             DispatchQueue.main.async {
-                if self.viewers > 0 { self.objectWillChange.send() }
-                self.snapshot = snap
+                let snap = self.withFixtureSessions(snap)   // LAB-2052 self-test sessions (none outside a self-test)
                 self.history.record(snap)
-                if wantsMac { self.mac = SelfTestMacFixture.breakdown ?? mac }   // LAB-853 self-test data
+                // LAB-2115: a sample that lands while a list is scrolling waits until the scroll stops (Resources'
+                // rebuild was the dropped frames in a fast fling); the newest one is shown then.
+                self.publish { if wantsMac { self.mac = SelfTestMacFixture.breakdown ?? mac }; self.snapshot = snap }
             }
         }
+    }
+
+    private var pending: (() -> Void)?
+
+    private func publish(_ apply: @escaping () -> Void) {
+        let waiting = pending != nil
+        pending = apply
+        if waiting { return }
+        func flush() {
+            if let wait = ScrollActivity.wait() { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { flush() }; return }
+            guard let apply = pending else { return }
+            pending = nil
+            if viewers > 0 { objectWillChange.send() }
+            apply()
+        }
+        flush()
     }
 
     /// A Resources page appeared or went away: the whole-Mac sample runs while at least one is showing.
@@ -98,8 +116,28 @@ final class ResourceMonitor: ObservableObject {
         }
     }
 
-    /// Show the result of a quit soon, not at the next 3 s tick.
-    private func soon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.tick() } }
+    /// LAB-2052 · with ONEROOF_SELFTEST_MACFIXTURE, three running sessions (SelfTestMacFixture) join the sample; the first
+    /// time, ten minutes of their history are filled in so the sparklines have a line to draw.
+    private var fixtureTick = 0
+    private func withFixtureSessions(_ snap: ResourceSnapshot) -> ResourceSnapshot {
+        guard SelfTestMacFixture.mode != nil else { return snap }
+        let n = ResourceHistory.capacity
+        if fixtureTick == 0 {
+            for k in 0..<(n - 1) {
+                var past = snap
+                past.at = snap.at.addingTimeInterval(-ResourceHistory.interval * Double(n - 1 - k))
+                past.sessions.merge(SelfTestMacFixture.sessions(at: k)) { a, _ in a }
+                history.record(past)
+            }
+        }
+        var out = snap
+        out.sessions.merge(SelfTestMacFixture.sessions(at: n - 1 + fixtureTick)) { a, _ in a }
+        fixtureTick += 1
+        return out
+    }
+
+    /// Show the result of a quit soon, not at the next 3 s tick (LAB-2054: also after a tab or window is closed).
+    func soon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.tick() } }
 
     /// At launch: a local model (llama-server on One Roof's port) that no process owns any more was left by a
     /// force-quit or crash; it keeps its memory and grows (8.4 GB on 10-22). One Roof starts a fresh one when needed.
@@ -121,5 +159,27 @@ struct WatchesResources: ViewModifier {
     let res: ResourceMonitor
     func body(content: Content) -> some View {
         content.onAppear { res.watch(true) }.onDisappear { res.watch(false) }
+    }
+}
+
+/// LAB-2115: when a list last scrolled (any clip view moving in any window), so periodic updates can hold off until the
+/// scroll has stopped instead of rebuilding a page under a fling.
+enum ScrollActivity {   // main thread only
+    nonisolated(unsafe) private static var last: CFTimeInterval = 0
+    nonisolated(unsafe) private static var observer: NSObjectProtocol?
+    /// How long a scroll counts as still going after the last movement.
+    static let quiet: CFTimeInterval = 0.25
+
+    static func start() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: nil, queue: nil) { n in
+            if n.object is NSClipView { last = CACurrentMediaTime() }
+        }
+    }
+
+    /// nil when nothing is scrolling; otherwise how long to wait before checking again.
+    static func wait() -> CFTimeInterval? {
+        let since = CACurrentMediaTime() - last
+        return since < quiet ? quiet - since + 0.01 : nil
     }
 }

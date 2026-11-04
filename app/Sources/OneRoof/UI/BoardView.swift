@@ -54,7 +54,7 @@ struct BoardView: View {
 
     // MARK: Columns
 
-    private var all: [BoardItem] { model.items }
+    private var all: [BoardItem] { model.sessionItems }
 
     private var columns: [Column] {
         switch grouping {
@@ -103,6 +103,8 @@ struct BoardView: View {
         case .kimi: return "Kimi"
         case .gemini: return "Gemini"
         case .antigravity: return "Antigravity"
+        case .opencode: return "OpenCode"
+        case .goose: return "Goose"
         case .shell: return "Shells"
         }
     }

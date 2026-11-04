@@ -14,11 +14,13 @@ extension Place {
         switch self {
         case .home: return .overview
         case .needsYou: return .decisions
+        case .history: return .history   // LAB-2044
         case .sessions: return .workspace
         case .work: return .work
         case .machine: return .resources
         case .loops: return .loops
         case .learn: return .learn
+        case .evals: return .evals
         }
     }
 }
@@ -28,13 +30,15 @@ extension CentreView {
     /// follows). Views of a session (editor, review, subagents, objective) stay in the place you were in.
     var place: Place? {
         switch self {
-        case .workspace: return .sessions
+        case .workspace, .catalog: return .sessions   // LAB-1509: the catalog belongs to Sessions
         case .overview: return .home
         case .decisions: return .needsYou
         case .work, .board: return .work
         case .resources: return .machine
         case .loops: return .loops
         case .learn: return .learn
+        case .evals: return .evals
+        case .history: return .history   // LAB-2044
         case .subagents, .objective, .editor, .review: return nil
         }
     }
@@ -43,14 +47,18 @@ extension CentreView {
 /// Live counts the chrome shows (needs you, tonight), shared by the rail, the icon row, the avatars and the dock.
 enum V2Counts {
     @MainActor static func needsYou(_ model: AppModel) -> Int {
-        max(model.openDecisionCount, model.items.filter { $0.status == .needsYou }.count)
+        model.needsYouBadge   // LAB-1933
+    }
+    /// LAB-2112: something critical waits (an agent blocked until you act): the badge turns red.
+    @MainActor static func critical(_ model: AppModel) -> Bool {
+        model.openDecisions.contains { InboxUrgency.of($0) == .critical } || model.loopInbox.contains { _ in true }
     }
     @MainActor static func tonight(_ model: AppModel) -> Int {
         model.scheduleRecords.values.filter { if case .tonight = $0.schedule { return true }; if case .nightly = $0.schedule { return true }; return false }.count
     }
 }
 
-/// The 66 pt place rail (steps 0 and 2): icon + label per place, Needs you badged, Look at the foot; at step 2 the
+/// The 66 pt place rail (steps 0 and 2): icon + label per place, the Inbox badged, Look at the foot; at step 2 the
 /// seat bars sit above Look instead of a dock.
 struct V2Rail: View {
     @Environment(\.theme) private var t
@@ -61,21 +69,24 @@ struct V2Rail: View {
     var body: some View {
         VStack(spacing: 4) {
             ForEach(Place.allCases) { p in
-                V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: p == .needsYou ? V2Counts.needsYou(model) : 0,
+                V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: p == .needsYou ? V2Counts.needsYou(model) : 0, critical: p == .needsYou && V2Counts.critical(model),
                               labelled: true) { controller.v2Open(p) }
             }
             Spacer(minLength: 8)
-            if win.focusStep == .wide { V2RailSeats(model: model) { controller.v2OpenSettings(tab: 2) }.padding(.bottom, 6) }
-            Button { controller.v2ShowLooks() } label: {
+            StepReader(step: win.step) { s in   // LAB-1736: only this part follows the step
+                if s.focusStep == .wide { V2RailSeats(model: model) { controller.v2OpenSettings(tab: 2) }.padding(.bottom, 6) }
+            }
+            Button { controller.v2OpenSettings(tab: 0) } label: {   // LAB-2040: Settings, not only the look
                 VStack(spacing: 3) {
-                    Image(systemName: "circle.lefthalf.filled").font(.system(size: 14, weight: .medium))
-                    Text("Look").ui(10.5)
+                    Image(systemName: "gearshape").font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(t.accentText.color).frame(height: 22)   // LAB-2002: as the places above
+                    Text("Settings").ui(10.5)
                 }
-                .foregroundStyle(t.text2.color).frame(width: 54, height: 44).contentShape(Rectangle())
+                .foregroundStyle(t.text2.color).frame(minWidth: 54, maxWidth: .infinity, minHeight: 44, maxHeight: 44).padding(.horizontal, 5).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Look: one preset sets every panel at once (Settings › Appearance)")
-            .accessibilityLabel("Look")
+            .help("Settings: agents, seats, appearance and looks, notifications, shortcuts (⌘,)")
+            .accessibilityLabel("Settings")
         }
         .padding(.top, 8).padding(.bottom, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -93,7 +104,7 @@ struct V2PlacesIconRow: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Place.allCases) { p in
-                V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: p == .needsYou ? V2Counts.needsYou(model) : 0,
+                V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: p == .needsYou ? V2Counts.needsYou(model) : 0, critical: p == .needsYou && V2Counts.critical(model),
                               labelled: false) { controller.v2Open(p) }
             }
         }
@@ -105,25 +116,42 @@ struct V2PlaceButton: View {
     let place: Place
     let selected: Bool
     let badge: Int
+    var critical = false
     let labelled: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: place.symbol).font(.system(size: labelled ? 14 : 12.5, weight: selected ? .semibold : .regular))
+                // LAB-2002: bigger icons in the accent text colour so they read at a glance; the label keeps its size and
+                // grey, and the frames below are unchanged, so the rail and the toolbar row keep their widths.
+                Image(systemName: place.symbol(count: badge)).font(.system(size: labelled ? 19 : 15, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(t.accentText.color)
+                    .frame(height: labelled ? 22 : 18)
                     .overlay(alignment: .topTrailing) {
                         if badge > 0 {
                             Text("\(badge)").ui(9, .bold).foregroundStyle(t.onAccent.color)
                                 .padding(.horizontal, 4).frame(minWidth: 14, minHeight: 14)
-                                .background(Capsule().fill(t.statusColor(.needsYou).color))
-                                .offset(x: 9, y: -7)
+                                .background(Capsule().fill((critical ? t.statusColor(.needsYou) : t.accent).color))   // LAB-2112
+                                .offset(x: labelled ? 11 : 9, y: labelled ? -6 : -7)
                         }
                     }
                 if labelled { Text(place.title).ui(10.5, selected ? .semibold : .regular).lineLimit(1).minimumScaleFactor(0.8) }
             }
+            .overlay(alignment: .top) {
+                // LAB-2072: Evals is a draft until its redesign ships: a one-line tag above the icon's right shoulder.
+                if place == .evals && EvalsDraft.isDraft {
+                    Text(EvalsDraft.tag.uppercased()).ui(labelled ? 7.5 : 6.5, .bold).foregroundStyle(t.onAccent.color)
+                        .lineLimit(1).fixedSize()
+                        .padding(.horizontal, 3).padding(.vertical, 1)
+                        .background(Capsule().fill(t.accent.color))   // LAB-2170: the same blue as the banner, not the needs-you colour
+                        .offset(x: labelled ? 16 : 10, y: labelled ? -5 : -7)
+                        .accessibilityHidden(true)
+                }
+            }
             .foregroundStyle(selected ? t.text.color : t.text2.color)
-            .frame(width: labelled ? 56 : 26, height: labelled ? 44 : 24)
+            .frame(minWidth: labelled ? 56 : 26, maxWidth: labelled ? .infinity : 26, minHeight: labelled ? 44 : 24, maxHeight: labelled ? 44 : 24)
+            .padding(.horizontal, labelled ? 5 : 0)   // LAB-1829: a wider rail gives the label room
             .background(RoundedRectangle(cornerRadius: labelled ? 9 : 7, style: .continuous)
                 .fill(selected ? t.surface.color : .clear)
                 .shadow(color: selected ? t.separator.color : .clear, radius: 0.5, y: 0.5))
@@ -131,8 +159,8 @@ struct V2PlaceButton: View {
         }
         .buttonStyle(.plain)
         // The icon row sits in the toolbar, where only an AppKit tooltip shows (LAB-1236); the rail is in the window.
-        .modifier(PlaceHelp(text: place.title + " (⌃⌘\(place.controlKey))", inToolbar: !labelled))
-        .accessibilityLabel(place.title + (badge > 0 ? ", \(badge) waiting" : "") + (selected ? ", selected" : ""))
+        .modifier(PlaceHelp(text: place.title + (place == .evals && EvalsDraft.isDraft ? " · " + EvalsDraft.banner : "") + " (⌃⌘\(place.controlKey))", inToolbar: !labelled))
+        .accessibilityLabel(place.title + (place == .evals && EvalsDraft.isDraft ? ", " + EvalsDraft.banner : "") + (badge > 0 ? ", \(badge) waiting" : "") + (selected ? ", selected" : ""))
     }
 }
 
@@ -149,28 +177,31 @@ private struct PlaceHelp: ViewModifier {
 /// One seat in the dock: badge, then usage ("9% · 5h"), dimmed when the seat is off.
 struct V2SeatChip: View {
     @Environment(\.theme) private var t
-    let mark: AgentMark
+    let mark: SeatMark
     let usage: SeatUsage?
     var compact = false
 
     var body: some View {
         HStack(spacing: 5) {
             AgentBadge(mark, size: compact ? 16 : 20)
-            Text(Self.label(usage)).ui(compact ? 10.5 : 11).foregroundStyle(usage == nil ? t.text3.color : t.text2.color).lineLimit(1).fixedSize()
+            Text(Self.label(usage, mark: mark)).ui(compact ? 10.5 : 11).foregroundStyle(usage == nil ? t.text3.color : t.text2.color).lineLimit(1).fixedSize()
         }
         .opacity(usage == nil ? 0.55 : 1)
         .help(Self.help(mark, usage))
     }
 
-    static func label(_ u: SeatUsage?) -> String {
-        guard let u else { return "off" }
+    static func label(_ u: SeatUsage?, mark: SeatMark? = nil) -> String {
+        guard let u else { return mark.map { DockSeats.usageName($0) == nil } == true ? "ready" : "off" }
         if let f = u.fiveHour { return "\(Int(f))% · 5h" }
         if let w = u.sevenDay { return "\(Int(w))% · week" }
         return "–"
     }
 
-    static func help(_ m: AgentMark, _ u: SeatUsage?) -> String {
-        guard let u else { return "\(m.mono): not signed in or no usage feed" }
+    static func help(_ m: SeatMark, _ u: SeatUsage?) -> String {
+        let who = m.accountID.map { "\(m.mono) · " + AgentAccounts.label(of: $0, agent: m.agent) } ?? m.mono
+        guard let u else {
+            return DockSeats.usageName(m) == nil ? "\(who): set up; this agent has no usage feed" : "\(who): not signed in or no usage feed"
+        }
         var parts: [String] = []
         if let f = u.fiveHour { parts.append("5 h \(Int(f))%") }
         if let w = u.sevenDay { parts.append("7 d \(Int(w))%") }
@@ -179,21 +210,19 @@ struct V2SeatChip: View {
     }
 }
 
+/// LAB-1998: one list of seats for the dock, its compact line and the rail: the agents set up on this Mac, minus the
+/// ones hidden in Settings › Seats & accounts (was a fixed C1 · C2 · CX · KM · GM).
 enum V2Seats {
-    static let marks: [AgentMark] = [.claude1, .claude2, .codex, .kimi, .gemini]
-    static func name(_ m: AgentMark) -> String {
-        switch m { case .claude1: return "Claude1"; case .claude2: return "Claude2"; case .codex: return "Codex"; case .kimi: return "Kimi"
-        case .gemini: return "Gemini"; default: return m.rawValue }
-    }
-    @MainActor static func usage(_ model: AppModel) -> [AgentMark: SeatUsage] {
+    @MainActor static func marks(_ model: AppModel) -> [SeatMark] { model.dockMarks }
+    @MainActor static func usage(_ model: AppModel) -> [SeatMark: SeatUsage] {
         let byName = Dictionary(model.seats.map { ($0.seat, $0) }, uniquingKeysWith: { a, _ in a })
-        var out: [AgentMark: SeatUsage] = [:]
-        for m in AgentMark.available(marks) { if let u = byName[name(m)] { out[m] = u } }
+        var out: [SeatMark: SeatUsage] = [:]
+        for m in marks(model) { if let n = DockSeats.usageName(m), let u = byName[n] { out[m] = u } }
         return out
     }
 }
 
-/// The full dock (step 0, 50 pt across the window): seats · roofd · foundations · Mac load · Needs you · Tonight.
+/// The full dock (step 0, 50 pt across the window): seats · roofd · foundations · Mac load · Inbox · Tonight.
 /// Every part opens where its details are (LAB-1085).
 struct V2Dock: View {
     @Environment(\.theme) private var t
@@ -218,10 +247,10 @@ struct V2Dock: View {
 
 extension V2Dock {
     /// The dock at a narrowness level: 0 everything, 1 compact seats, 2 no Mac line, 3 status and pills only.
-    private func row(usage: [AgentMark: SeatUsage], level: Int) -> some View {
+    private func row(usage: [SeatMark: SeatUsage], level: Int) -> some View {
         HStack(spacing: level == 0 ? 14 : 10) {
             if level < 3 {
-                ForEach(AgentMark.available(V2Seats.marks), id: \.self) { m in
+                ForEach(V2Seats.marks(model), id: \.self) { m in
                     Button { controller.v2OpenSettings(tab: 2) } label: { V2SeatChip(mark: m, usage: usage[m], compact: level >= 1) }.buttonStyle(.plain)
                 }
             }
@@ -233,7 +262,7 @@ extension V2Dock {
                 }
                 .buttonStyle(.plain).help("This Mac: One Roof's memory and CPU (Machine)")
             }
-            V2DockPill(title: "Needs you", count: V2Counts.needsYou(model), urgent: true) { controller.v2Open(.needsYou) }
+            V2DockPill(title: "Inbox", count: V2Counts.needsYou(model), urgent: true) { controller.v2Open(.needsYou) }
             V2DockPill(title: "Tonight", count: V2Counts.tonight(model), urgent: false) { controller.v2Open(.loops) }
         }
     }
@@ -315,7 +344,7 @@ struct V2DockLine: View {
                 }
             }
             .buttonStyle(.plain).help(model.runtimeState)
-            let seats = AgentMark.available(V2Seats.marks).filter { usage[$0] != nil }
+            let seats = V2Seats.marks(model).filter { usage[$0] != nil }
             if !seats.isEmpty { Text("·").ui(11).foregroundStyle(t.text3.color) }   // no dangling dot without seats
             ForEach(seats, id: \.self) { m in
                 Text("\(m.mono) \(usage[m]?.worst.map { "\(Int($0))%" } ?? "–")").ui(11).foregroundStyle(t.text2.color)
@@ -323,7 +352,7 @@ struct V2DockLine: View {
             }
             if needs > 0 {
                 Button { controller.v2Open(.needsYou) } label: {
-                    Text("· Needs you \(needs)").ui(11, .semibold).foregroundStyle(t.needsText.color).fixedSize()
+                    Text("· Inbox \(needs)").ui(11, .semibold).foregroundStyle(t.needsText.color).fixedSize()
                 }
                 .buttonStyle(.plain)
             }
@@ -363,33 +392,38 @@ struct V2RailSeats: View {
     static let help = "Seats: usage this window — open Seats & accounts"
 
     /// "C1 12%, C2 off, …" for VoiceOver (the bars carry no text of their own).
-    static func spoken(_ marks: [AgentMark], _ usage: [AgentMark: SeatUsage]) -> String {
+    static func spoken(_ marks: [SeatMark], _ usage: [SeatMark: SeatUsage]) -> String {
         marks.map { m in usage[m].map { "\(m.mono) \(Int($0.worst ?? 0))%" } ?? "\(m.mono) off" }.joined(separator: ", ")
     }
 
     var body: some View {
         let usage = V2Seats.usage(model)
-        let marks = AgentMark.available(V2Seats.marks)
+        let marks = V2Seats.marks(model)
         Button(action: open) {
-            VStack(spacing: 3) {
+            VStack(spacing: 6) {
+                // LAB-2041: each seat as large as a place icon (20 pt agent mark, like the dock), its use in words and a
+                // bar thick enough to read, spaced apart; a seat with no feed is dimmed but still readable.
                 ForEach(marks, id: \.self) { m in
-                    HStack(spacing: 3) {
-                        Text(m.mono).font(.system(size: 8.5, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(usage[m] == nil ? t.text3.color : t.text2.color)
-                            .frame(width: 14, alignment: .leading)
-                        GeometryReader { g in
+                    HStack(spacing: 5) {
+                        AgentBadge(m, size: 22)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(usage[m]?.worst.map { "\(Int($0))%" } ?? "off").ui(10.5, .semibold)
+                                .foregroundStyle(usage[m] == nil ? t.text3.color : t.text.color).lineLimit(1).fixedSize()
+                            // 2.0.0 gate: a fixed 30 pt bar (no GeometryReader per seat), so stepping to Wide stays smooth.
                             ZStack(alignment: .leading) {
-                                Capsule().fill(t.separator.color)
-                                Capsule().fill(m.fill.color).frame(width: g.size.width * CGFloat(min(100, max(0, usage[m]?.worst ?? 0))) / 100)
+                                Capsule().fill(t.separatorStrong.color.opacity(0.45))
+                                Capsule().fill(m.fill.color).frame(width: 30 * CGFloat(min(100, max(0, usage[m]?.worst ?? 0))) / 100)
                             }
+                            .frame(width: 30, height: 5)
                         }
-                        .frame(width: 30, height: 3)
+                        .frame(width: 30)
                     }
-                    .frame(height: 9)
+                    .opacity(usage[m] == nil ? 0.7 : 1)
+                    .frame(height: 24)
                 }
-                Text("seats").ui(9.5).foregroundStyle(hover ? t.text2.color : t.text3.color)
+                Text("seats").ui(10.5).foregroundStyle(hover ? t.text.color : t.text2.color)
             }
-            .padding(.vertical, 5).frame(width: 54)
+            .padding(.vertical, 6).frame(width: 60)
             .contentShape(Rectangle())
         }
         .buttonStyle(RailSeatsStyle(hover: hover))
@@ -456,7 +490,9 @@ struct V2FocusHint: View {
 /// agent's prompt and the composer for as long as Focus lasted).
 struct V2FocusHintSlot: View {
     @ObservedObject var win: WindowState
+    @ObservedObject private var step: WindowStep   // LAB-1736
     @State private var shown = false
+    init(win: WindowState) { self.win = win; _step = ObservedObject(wrappedValue: win.step) }
     var body: some View {
         Group {
             if win.focusStep == .focus && shown { V2FocusHint().transition(.opacity) } else { Color.clear.frame(width: 1, height: 1) }

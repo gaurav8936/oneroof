@@ -14,18 +14,32 @@ You should be able to look at the left panel and know, without clicking, which a
 
 | State | Where it comes from | What it means for you |
 |---|---|---|
-| Needs you | roofd (a prompt is waiting) | Stopped on a question or a permission prompt; it waits for you. Answer in its terminal, on the card over the bottom of its terminal (**Allow once**, **Always allow**, **Deny**, **Reply…**; hover a button to see what it does), or in Decisions (⌘I). Counted on the Dock badge. |
+| Needs you | roofd (a prompt is waiting) | Stopped on a question or a permission prompt; it waits for you. Answer in its terminal (its own options, by click or key) or in the Inbox (⌘I), which shows every option the prompt shows. No card covers the terminal (since 1.9.33). Counted on the Dock badge. |
 | Working | roofd | Busy right now: thinking, running a tool or writing. Goes back to Ready or Idle a few seconds after it stops. |
-| Ready | roofd | Finished a turn you have not looked at yet. Turns Idle as soon as you open the session or type in it. There is no timer. |
+| Ready | roofd | Finished a turn you have not looked at yet. Turns Idle as soon as you open the session or type in it. There is no timer. The finished turn also waits in the Inbox (with what it said last and a reply box) until you reply, set it aside or close the session. |
 | Idle | roofd | Alive at its prompt with nothing new for you; not executing. Plain terminals are always Idle (they have no agent). |
 | Next | One Roof | Planned and up next (When › Next, Mark as Next, or the Next sticker). |
 | Planned | One Roof | Written ahead of time, not started. |
-| Exited | One Roof | The agent's process has ended. Relaunch it, or remove it. |
+| Exited | One Roof | The agent's process has ended. Resume the conversation (Claude), start a new session, or remove it. |
 | Parked (Do not use) | One Roof | Put aside by you. The name is struck through. |
 
 Working, Ready and Idle are all **Active**: alive and not waiting on you. The list groups them together, so a session that switches between working and resting keeps its place; its dot and the line under its name say which it is right now. Grouped by status the panel shows **Needs you · Active · Next · Planned · Exited**, needs you first, and rows inside a group stay in name order. A row moves to another group only once its new status has held for a moment (2 seconds for Needs you, 6 for the rest), so a quick flicker never moves it. Pinned sessions always sit in a Pinned group on top.
 
 The chips use the same names: **All · Needs you · Active · Exited**. Hover a chip or a heading to see what it means.
+
+## Inbox: answer every session in one place
+
+**Needs you** is a session's state; the **Inbox** (⌘I, ⌃⌘2, the tray in the rail) is the place where you answer them all. It is one column of dark, terminal-style blocks, newest at the top, one per session that needs you: a permission prompt with every option it shows, a question, a menu, a finished turn waiting for your next message, then plans waiting for approval and loop items. Type a reply (several lines; paste or drop a screenshot and the agent reads it), press any of the prompt's own options, or **Open session ↗**. Sessions with nothing for you are left out and counted in the header. Keys: ↑ ↓ move, Return the first option, Esc deny or cancel, 1–9 an option, ⌘↩ open the session, Tab the reply box. Full detail: Launchpad, Board, palette and shortcuts › Inbox (LAB-2042, LAB-2043).
+
+## History: what every session did (⌃⌘9)
+
+History (⌃⌘9, the clock at the bottom of the rail; View › History) is the record of every session's important moments, newest first. It is read-only; answer asks in the Inbox. Finished steps, findings, choices, subagents, errors, what each agent asked you and what you answered, finished turns, and the handovers: **Session started**, **Session closed**, **Handed off**, **Handoff written**, **Release started** and **Release finished** (or failed). Never code, diffs or tool output. A session that was closed or deleted keeps its moments, shown as "<name> (closed)". Moments are kept 30 days (decisions are kept for good in Inbox › Decided). Each session has its own colour on every line and its name on every row; every card and answer has **Open conversation ↗**. (LAB-2044, LAB-2045, LAB-2046)
+
+- **Every line** shows its date and time ("Sat 31 Oct · 23:06"; hover for the seconds), under a day heading (Today, Yesterday, Thu 29 Oct). Each run of one session's moments is its own card with the session's badge, name and agent.
+- **Each kind looks different**: Error is red with a tinted row and a red bar; Asks you, Question and Finished have a blue bar; Done is green ✓, Found amber ★, steps grey •; your answer is its own indented, tinted row under the ask ("↩ You: Allowed once"); handovers are centred dividers. An ask still open says **Waiting in the Inbox**.
+- **Search** (⌘F; Esc clears) matches the moments, session names and your answers. **Sort**: Newest first or Oldest first. **Filters**: Session (search the list, pick several), Agent, Kind (Asks, Your answers, Errors, Done, Found, Steps, Handovers) and Date (Today, Yesterday, Last 7 days, Last 30 days, Custom… with both days included; Last 7 days by default). Active filters show as chips with ×, and **Clear all**. Right-click a session's card for **Show only this session**. Filters and sort are kept per window; the search is not.
+- Two examples: "everything session X did yesterday" is Session = X, then Date = Yesterday; "every error this week" is Kind = Errors (Last 7 days is the default).
+- If you have scrolled down when new moments arrive, the list stays put and **N new ↑** takes you to the top.
 
 ## Where sessions live (roofd)
 
@@ -34,6 +48,7 @@ Every session runs in **roofd**, One Roof's own session manager, which ships ins
 | When | Your sessions |
 |---|---|
 | You quit, update or reopen One Roof | keep running; each terminal comes back with its screen and history |
+| You quit Claude (⌃D twice, /exit) | the pane keeps the terminal and its text; a strip says the session ended, with **Resume** (types `claude --resume <id>` in the same terminal and folder), **New session** and the handoff |
 | One session's process crashes | only that session ends (Exited, with Relaunch) |
 | The Mac sleeps | keep running |
 | You log out or restart the Mac | end; their rows stay, with Relaunch (Claude and Codex can resume the conversation) |
@@ -50,7 +65,7 @@ Each main window is a **workspace** with its own sessions. A session belongs to 
 
 ## The top of the panel
 
-- **Seat bars:** how much of each seat's usage window is used (Claude1, Claude2, Codex). They stay empty when there is no usage data. In the new window at the Wide step they sit at the foot of the rail, each labelled (C1, C2, CX, KM, GM); click the block to open Settings › Seats & accounts. See [Seats and routing](07_seats-router-and-on-device-model.md).
+- **Seat bars:** how much of each seat's usage window is used (Claude1, Claude2, Codex). They stay empty when there is no usage data. In the new window at the Wide step they sit at the foot of the rail, each labelled (C1, C2, CX, KM, GM, and X2, G2 … for accounts you added); click the block to open Settings › Seats & accounts. See [Seats and routing](07_seats-router-and-on-device-model.md).
 - **Count chips:** All, **Needs you**, **Active** (working, ready or idle) and **Exited** (agent sessions whose agent has ended; terminals are not counted), the same names as the group headings. Click one to show only that state; click **All** (or the same chip again) to get the full list back. Under **Exited**, *Remove all exited sessions* clears them. Next and planned sessions are under All.
 - **Group ▾:** Status, Repo, Project, Agent, Account or Folder (also View › Group by, ⌘1 to ⌘6).
   - **Repo** is the git repo a session works in. Sessions start at the workspace root, which is not a repo, so One Roof learns the repo as the agent works: from the files Claude's tools touch and the folders its commands `cd` into, or from a terminal's current folder. It keeps the last one after the session ends. Until then the session is under **Workspace root · no repo yet** (last). Codex, Kimi, Gemini and Antigravity have no hooks, so they show their repo only when started in one.
@@ -61,7 +76,7 @@ Each main window is a **workspace** with its own sessions. A session belongs to 
 
 - **Agent logo** on the left, always the same for an agent (your emoji never replaces it), with a small **status dot**.
 - **Pin**, the **unread dot** (new since you last looked, see [Review, split panes and session rows](10_review-split-panes-and-session-rows.md)), your **emoji** if you picked one, and the **name**. Double-click the name to rename it; Return saves, Esc cancels.
-- **Second line:** the account (Claude1, Claude2) or the agent name, the repo, the time since it was last active, and a status pill when the list is not grouped by status.
+- **Second line:** the account (Claude1, Claude2, Codex2 …) or the agent name, the repo, the time since it was last active, and a status pill when the list is not grouped by status.
 - **Caption:** one line on what the session is doing right now, read from its terminal.
 - **Third line:** the **branch and uncommitted change** chip (`⎇ main +34 −5`), **stickers**, the **Linear ticket** key and the **project** code.
 - **Colour:** a row colour fills the whole row (Settings › Appearance › Fill rows with their colour).
@@ -110,6 +125,7 @@ The top of a running agent's pane lists its **steps**: each prompt you gave it (
 
 - **Capped:** the list shows six steps; more scroll inside it, and it keeps the current step in view.
 - **Rewind:** click a step to scroll the terminal back to where it started, then scroll on from there. The pane shows **Viewing step n**; **Back to current** (or the **Current** button above the steps, or clicking the same step again) returns to the live bottom.
+- **Current ↓:** scrolled up in a terminal (for any reason), a **Current** button floats at the bottom right; click it, or press **⌘↓**, to jump to the live bottom (**⌘↑** jumps to the top).
 - **Step review (right panel, off until you switch it on):** each step it reviews is one more Claude call, so the box has its own switch (also in Settings › Captions). On, the Plan tab shows a **Step review** of the latest finished step, without a click: Claude (Haiku, run with no tools and nothing saved, on the session's Claude account) reads that step and says **what was asked**, **what happened**, the **decisions** and the **risks**, in a small scrolling box. Click a step above the terminal and the review follows it (marked *selected*; **Latest** goes back). ↻ reads it again. It reads only the terminal text, so check anything that matters.
 
 The steps cover the session's last 5,000 lines; an older step can no longer be rewound to or explained.

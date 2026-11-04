@@ -13,11 +13,74 @@ struct V2SessionColumn: View {
     var overlay = false
 
     var body: some View {
-        Group {
-            if win.focusStep == .focus && !overlay { V2AvatarColumn(model: model, win: win, controller: controller) }
-            else { V2SessionList(model: model, win: win, controller: controller, overlay: overlay) }
-        }
+        // LAB-1736: the list is built once and kept. At the Focus lane it waits, hidden, at its last width under the
+        // avatars, so a step into or out of Focus neither tears the list down nor builds it again (search, chips,
+        // menus, rows: half of a step's main-thread stall), and its text is not measured again at a passing width.
+        // LAB-1366 / LAB-1382: a lane dragged wide shows the list (cut off, more of it as it widens).
+        StepReader(step: win.step) { step in GeometryReader { g in
+            let lane = step.focusStep == .focus && !overlay
+            let avatars = lane && (step.focusLaneSettling || !V2Layout.focusLaneShowsList(width: g.size.width))   // LAB-1601
+            ZStack(alignment: .topLeading) {
+                V2SessionList(model: model, win: win, controller: controller, overlay: overlay)
+                    .keptLaidOut(hidden: avatars, minWidth: 200, room: g.size.width)
+                if avatars {
+                    V2AvatarColumn(model: model, win: win, controller: controller)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+        } }
         .themed(model.themes.sidebar, scale: win.textScale)
+    }
+}
+
+/// The dock's one-line summary under the list at step 1, while the dock is folded. LAB-1736: it alone follows the step
+/// (and the dock), so a step does not redraw the list.
+private struct V2DockLineSlot: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var step: WindowStep
+    @ObservedObject var controller: MainWindowController
+    var body: some View {
+        if step.focusStep == .sessions && controller.v2DockFolded {
+            Hairline()
+            V2DockLine(model: model, controller: controller)
+        }
+    }
+}
+
+/// LAB-1736 · a heavy panel kept alive while a step hides it: laid out at the last width it was shown at and clipped,
+/// so hiding and showing it neither rebuilds it nor measures its text again. Below `minWidth` (a split item passing
+/// through a narrow width, an edge tab) it keeps that width too. Never shown yet and hidden: not built at all.
+struct KeptLaidOut: ViewModifier {
+    let hidden: Bool
+    let minWidth: CGFloat
+    let room: CGFloat
+    @State private var shownWidth: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let showable = !hidden && room >= minWidth
+        let width: CGFloat? = showable ? nil : (shownWidth > 0 ? shownWidth : nil)
+        if showable || shownWidth > 0 {
+            content
+                .frame(width: width)
+                // The container's width, never the kept one: a wider child would widen the stack it sits in, and the
+                // edge tab or avatars beside it with it.
+                .frame(width: max(0, room), alignment: .topLeading)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .clipped()
+                .opacity(hidden ? 0 : 1)
+                .allowsHitTesting(!hidden)
+                .accessibilityHidden(hidden)
+                .onAppear { if showable { shownWidth = room } }
+                .onChange(of: room) { _, w in if !hidden && w >= minWidth { shownWidth = w } }
+                .onChange(of: hidden) { _, h in if !h && room >= minWidth { shownWidth = room } }
+        }
+    }
+}
+
+extension View {
+    func keptLaidOut(hidden: Bool, minWidth: CGFloat, room: CGFloat) -> some View {
+        modifier(KeptLaidOut(hidden: hidden, minWidth: minWidth, room: room))
     }
 }
 
@@ -42,6 +105,7 @@ private struct V2SessionList: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 switcher
+                scope
                 search
                 chips
                 HStack {
@@ -53,7 +117,7 @@ private struct V2SessionList: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1, pinnedViews: [.sectionHeaders]) {
                     if win.statusFilter == .exited, !groups.isEmpty {
-                        Button("Remove all exited sessions") { model.removeExited() }
+                        Button("Remove all exited (they stay in All sessions)") { model.removeExited() }
                             .buttonStyle(.link).ui(12).padding(.horizontal, 8).padding(.vertical, 6)
                     }
                     ForEach(groups) { g in
@@ -75,18 +139,41 @@ private struct V2SessionList: View {
                         } header: { groupHeader(g) }
                     }
                     if groups.isEmpty { empty }
+                    olderLink
                 }
                 .padding(.horizontal, 6).padding(.bottom, 8)
             }
-            if win.focusStep == .sessions && !overlay && controller.v2DockFolded {
-                Hairline()
-                V2DockLine(model: model, controller: controller)
-            }
+            if !overlay { V2DockLineSlot(model: model, step: win.step, controller: controller) }
         }
         .background(t.sidebar.color)
     }
 
     // MARK: Top
+
+    /// LAB-1530 · "This window · All sessions": the catalog is this list without the "this window, live or recent" limit,
+    /// so it opens from here (owner, 10-28). All sessions shows the catalog in the centre; ⌃⌘O does the same.
+    private var scope: some View {
+        Picker("Sessions", selection: Binding(get: { win.centre == .catalog ? 1 : 0 },
+                                               set: { model.show($0 == 1 ? .catalog : .workspace, in: win) })) {
+            Text("This window").tag(0)
+            Text("All sessions").tag(1)
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        .accessibilityLabel("Show this window's sessions or all sessions")
+        .help("All sessions: every session from every window, by repo, with Resume (⌃⌘O)")
+    }
+
+    /// LAB-1530 · where the history went: sessions that ended over a day ago left this list (LAB-1514).
+    @ViewBuilder private var olderLink: some View {
+        let older = model.items(in: win).filter { model.isOldHistory($0) }.count
+        if older > 0 {
+            Button { model.show(.catalog, in: win) } label: {
+                Text("\(older) older session\(older == 1 ? "" : "s") → All sessions").ui(11.5).foregroundStyle(t.accentText.color)
+            }
+            .buttonStyle(.plain).padding(.horizontal, 8).padding(.vertical, 8)
+            .accessibilityLabel("\(older) older sessions, open All sessions")
+        }
+    }
 
     /// "● Blogs & Public Presence   1 of 3 ▾": the window switcher (A10.4 right menu).
     private var switcher: some View {
@@ -148,7 +235,7 @@ private struct V2SessionList: View {
                     .foregroundStyle(on ? t.onAccent.color : (c == .needs && n > 0 ? t.needsText.color : t.text2.color))
                     .lineLimit(1).fixedSize()
                     .padding(.horizontal, 8).frame(height: 22)
-                    .background(Capsule().fill(on ? t.text.color : t.surface.color))
+                    .background(Capsule().fill(on ? t.accent.color : t.surface.color))   // LAB-2139: t.text is light in dark looks
             }
             .buttonStyle(.plain)
             .help(c.meaning)
@@ -183,7 +270,7 @@ private struct V2SessionList: View {
     private func row(_ item: BoardItem, now: Date) -> some View {
         SessionRow(row: model.rowData(item, now: now), density: .full, selected: win.selectedId == item.id, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
-                   closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove session (⇧⌘T reopens it)")
+                   closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
             .modifier(RunTerminalIndent(isRun: item.session.parentSessionId != nil, colour: t.text2.color))
             .onTapGesture {
                 win.selectedId = item.id
@@ -254,7 +341,7 @@ struct V2AvatarColumn: View {
         ScrollView {
             VStack(spacing: 8) {
                 ForEach(shown) { i in
-                    let mark = AgentMark(agent: i.session.agent, account: i.account)
+                    let mark = SeatMark(agent: i.session.agent, account: i.account ?? i.session.account)
                     Button { win.selectedId = i.id; controller.v2Open(.sessions) } label: {
                         AgentBadge(mark, size: 30, status: i.status, ring: t.sidebar)
                             .padding(3)
@@ -271,7 +358,8 @@ struct V2AvatarColumn: View {
                     .opacity(i.status.isLive ? 1 : 0.45)
                 }
                 if rest > 0 {
-                    Button { controller.v2Open(.sessions) } label: {
+                    // LAB-1366: widens the lane to the full list (v2Open(.sessions) did nothing at Focus in Sessions).
+                    Button { controller.v2SetFocusLane(250) } label: {
                         Text("+\(rest)").ui(11, .semibold).foregroundStyle(t.text2.color)
                             .frame(width: 36, height: 24)
                             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(t.surface.color))

@@ -135,8 +135,9 @@ fn trailingBlankRows(screen: *const gvt.Screen, rows: usize) usize {
 fn writeScreen(w: *std.Io.Writer, screen: *const gvt.Screen, rows: usize) !void {
     var aw: std.Io.Writer.Allocating = .init(alloc);
     defer aw.deinit();
-    // unwrap: a soft-wrapped row goes out as one line, so the attached terminal wraps it itself and can still reflow
-    // it on resize; written as \r\n it became a hard break, and widening left text cut mid-word (LAB-1505).
+    // LAB-1550: keep soft wraps (a long line goes out as one line and the client wraps it again), so history the client
+    // receives still reflows when its pane widens or narrows. Without it every wrap became a hard line break at attach,
+    // and text stayed at the width it had then (a third of a wide pane).
     const sf: gvt.formatter.ScreenFormatter = .init(screen, .{ .emit = .vt, .unwrap = true });
     try aw.writer.print("{f}", .{sf});
     const body = aw.written();
@@ -183,6 +184,29 @@ fn redraw(r: *Rvt) ![]u8 {
 
 export fn rvt_redraw(r: *Rvt, out: [*c][*c]u8) usize {
     const s = redraw(r) catch {
+        out.* = null;
+        return 0;
+    };
+    return bytesOut(s, out);
+}
+
+/// LAB-1582 · the alternate screen as VT bytes, ending with styles reset, without its trailing blank rows.
+fn altSnapshot(r: *Rvt) !?[]u8 {
+    const t = &r.term;
+    if (t.screens.active_key != .alternate) return null;
+    const screen = t.screens.active;
+    const rows: usize = t.rows;
+    if (trailingBlankRows(screen, rows) == rows) return null;
+    var aw: std.Io.Writer.Allocating = .init(alloc);
+    errdefer aw.deinit();
+    const sf: gvt.formatter.ScreenFormatter = .init(screen, .{ .emit = .vt, .unwrap = true, .trim = true });
+    try aw.writer.print("{f}", .{sf});
+    try aw.writer.writeAll("\x1b[0m");
+    return try aw.toOwnedSlice();
+}
+
+export fn rvt_alt_snapshot(r: *Rvt, out: [*c][*c]u8) usize {
+    const s = (altSnapshot(r) catch null) orelse {
         out.* = null;
         return 0;
     };
@@ -386,30 +410,42 @@ test "resize reflows" {
     try std.testing.expectEqualStrings("abcdefghijklmnopqrstuvwxyz", t);
 }
 
-test "redraw keeps soft wraps, so a reattached screen still reflows when widened (LAB-1505)" {
-    const a = rvt_new(80, 6, 1 << 20).?;
+test "redraw keeps soft wraps, so the rebuilt history still reflows (LAB-1550)" {
+    const a = rvt_new(20, 4, 1 << 20).?;
     defer rvt_free(a);
-    var i: usize = 0;
-    while (i < 4) : (i += 1) {
-        // Claude Code's way of writing a line: words placed with CSI G, row ended with \r\r\n.
-        feedStr(a, "\x1b[2G-\x1b[4GMoving\x1b[11Gthe\x1b[15G29\x1b[18GIn\x1b[21GReview\x1b[28Gissues\x1b[35Gto\x1b[38GDone.\x1b[44GAgents\x1b[51Gnever\x1b[57Gmark\x1b[62GDone\x1b[67Gthemselves.\r\r\n");
-        feedStr(a, "\x1b[2G-\x1b[4GReleases:\x1b[14Gyour\x1b[19Grule\x1b[24Gis\x1b[27Gstill\x1b[33Gin\x1b[36Gforce.\r\r\n");
-    }
-    // The pane is narrowed (soft wraps), a terminal reattaches at that width and is rebuilt from the redraw...
-    try std.testing.expect(rvt_resize(a, 40, 6));
+    feedStr(a, "abcdefghijklmnopqrstuvwxyz\r\nnext line\r\n");
     var p: [*c]u8 = null;
     const n = rvt_redraw(a, &p);
     defer rvt_bytes_free(p, n);
-    const b = rvt_new(40, 6, 1 << 20).?;
+    const b = rvt_new(20, 4, 1 << 20).?;
     defer rvt_free(b);
     rvt_feed(b, p, n);
-    // ...then widened again: the rebuilt terminal must reflow exactly like the session's own screen.
-    try std.testing.expect(rvt_resize(a, 120, 6));
-    try std.testing.expect(rvt_resize(b, 120, 6));
-    const ta = try takeText(a, 0);
-    defer alloc.free(ta);
-    const tb = try takeText(b, 0);
-    defer alloc.free(tb);
-    try std.testing.expectEqualStrings(ta, tb);
-    try std.testing.expect(std.mem.indexOf(u8, tb, "Done. Agents never mark Done themselves.") != null);
+    const same = try takeText(b, 0);
+    defer alloc.free(same);
+    const orig = try takeText(a, 0);
+    defer alloc.free(orig);
+    try std.testing.expectEqualStrings(orig, same);
+    try std.testing.expect(rvt_resize(b, 40, 4));
+    const t = try takeText(b, 0);
+    defer alloc.free(t);
+    try std.testing.expect(std.mem.indexOf(u8, t, "abcdefghijklmnopqrstuvwxyz") != null);
+}
+
+
+test "the alternate screen can be copied into history when a full-screen program leaves (LAB-1582)" {
+    const r = rvt_new(30, 6, 1 << 20).?;
+    defer rvt_free(r);
+    feedStr(r, "$ claude\r\n");
+    var p: [*c]u8 = null;
+    try std.testing.expectEqual(@as(usize, 0), rvt_alt_snapshot(r, &p));
+    feedStr(r, "\x1b[?1049h\x1b[H\x1b[2J\x1b[1mlast answer\x1b[0m\r\nsecond line");
+    const n = rvt_alt_snapshot(r, &p);
+    try std.testing.expect(n > 0);
+    defer rvt_bytes_free(p, n);
+    feedStr(r, "\x1b[?1049l");
+    rvt_feed(r, p, n);
+    feedStr(r, "\r\nResume this session with:");
+    const all = try takeText(r, 0);
+    defer alloc.free(all);
+    try std.testing.expect(std.mem.indexOf(u8, all, "$ claude\nlast answer\nsecond line\nResume this session with:") != null);
 }

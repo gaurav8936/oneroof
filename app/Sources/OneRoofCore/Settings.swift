@@ -5,11 +5,13 @@ public struct AgentDefaults: Codable, Equatable, Sendable {
     public var account: String?
     public var model: String
     public var args: String
+    public var hostedConnectionID: String?
 
-    public init(account: String? = nil, model: String = "", args: String = "") {
+    public init(account: String? = nil, model: String = "", args: String = "", hostedConnectionID: String? = nil) {
         self.account = account
         self.model = model
         self.args = args
+        self.hostedConnectionID = hostedConnectionID
     }
 }
 
@@ -17,6 +19,8 @@ public struct AgentDefaults: Codable, Equatable, Sendable {
 public struct AppSettings: Codable, Equatable, Sendable {
     /// Per agent (AgentKind raw value).
     public var agents: [String: AgentDefaults]
+    public var hostedConnections: [HostedConnection]
+    public var hostedRuntime: HostedRuntimeConfiguration?
     /// Count of sessions that need you on the Dock icon.
     public var dockBadge: Bool
     /// Desktop notifications (LAB-197): an agent needs you · an agent finished its turn · a long command finished
@@ -38,12 +42,24 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var projectsPath: String
     /// Extra folders shown in Learn: every .md file is a page, every sub-folder of .mp3 files a narration list.
     public var learnFolders: [String]
+    /// LAB-1621 · Learn: a card played to its end counts down three seconds and opens the next card, playing. On by default.
+    public var learnAutoAdvance: Bool
     /// The on-device router model (.gguf); "" = `LocalModel.defaultModelPath`.
     public var localModelPath: String
     /// The first-run setup window has been completed (or skipped by a settings migration).
     public var setupDone: Bool
     /// "bold" (filled stickers, white text) or "soft" (tinted stickers, coloured text). Owner picks.
     public var stickerStyle: String
+    /// LAB-1524 · When an agent ends, its shell stays (so its last screen can be read). Close that shell after this many
+    /// minutes untouched: -1 = keep it (the old behaviour), 0 = right away. The row stays and Resume works from the
+    /// session catalog (the conversation id is saved since 1.9.15).
+    public var closeFinishedAfterMinutes: Int
+    /// LAB-1535 · close a running session nobody touched for this many hours (agent, shell and holder); -1 = never.
+    /// Never a working, waiting, pinned or loop session, nor one that cannot be resumed.
+    public var closeIdleSessionsAfterHours: Int
+    /// LAB-1535 · 2 = "When an agent ends" defaults to 10 minutes (owner rules, 10-29: exiting Claude closes its roofd
+    /// session); settings saved by 1.9.16/1.9.17 with the old 60-minute default move to 10 minutes once.
+    public var finishedPolicyVersion: Int
     /// Panels follow macOS light/dark: in Dark Mode light themes use their dark twins.
     public var followSystemAppearance: Bool
     /// Menu shortcut overrides by item title; "" removes a shortcut.
@@ -66,6 +82,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// ❯ line) is typed into in the terminal, and the composer shows only on demand (Compose in the pane header) or while
     /// the pane shows its Table view.
     public var alwaysShowComposer: Bool
+    /// LAB-1907: One Roof's approval card over a terminal prompt. Hidden (default): every agent shows its own choices
+    /// on screen and takes a click or a key there; the card covered them. Kept, off, in case it is wanted back.
+    public var terminalApprovalCard: Bool
+    /// LAB-2061: the redesigned Evals place (Overview · Your evals · Explore · Run · Results · Learn). On by default in
+    /// 2.0.0; off shows the 1.9.37 Evals (Catalog · Runs · Results · Learn), so nothing is out of reach during the build.
+    public var evalsRedesign: Bool
     /// One Roof 1.x v2 window (LAB-ONEROOF-UI-REDESIGN). Off: the classic 0.5 layout. On by default from 1.6.0.
     public var ui2: Bool
     /// True once the owner picked a window (Classic layout / Use the new window). Until then 1.6.0 moves them to v2.
@@ -78,6 +100,22 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var handOffAt: Int
     /// Seat routing (NEW-6): a review step goes to a different model family from the one that wrote the code.
     public var reviewOtherFamily: Bool
+    /// LAB-1600: Settings › Permissions, one mode per agent (AgentKind raw value). Missing = PermissionMode.defaultMode.
+    public var permissionModes: [String: PermissionMode]
+    /// LAB-1935: the owner's own flags for one agent's mode, keyed "<agent>.<mode>" (e.g. "agy.full"); missing = the
+    /// mode's standard flags. Edited in Settings › Permissions, with Reset.
+    public var permissionFlags: [String: String]
+    /// LAB-1935: one-time moves of the permission defaults already applied (1 = Antigravity to Full, 10-31; 2 = the old
+    /// defaults written into the profile before new profiles moved to Manual, LAB-2169, 11-01).
+    public var permissionDefaultsVersion: Int
+    /// LAB-1998: agents (AgentMark raw values) the owner took out of the bottom bar in Settings › Seats & accounts.
+    /// Every agent that is set up on this Mac shows there unless it is listed here.
+    public var dockHidden: [String]
+    /// LAB-1999: accounts the owner added in Settings › Seats & accounts (and renamed ones). With none, the list is
+    /// the first account of every agent plus Claude2 when ~/.claude-2 exists (`agentAccounts()`), as before.
+    public var accounts: [AgentAccount]
+    /// LAB-1999: account ids the owner removed from One Roof (their folders stay on disk).
+    public var removedAccounts: [String]
     /// The look, or nil when the panels were customised one by one.
     public var look: Look? {
         get { Look(rawValue: lookName) }
@@ -91,8 +129,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
         doneWhenRequired = false
         handOffAt = 0
         reviewOtherFamily = true
+        permissionModes = [:]
+        permissionFlags = [:]
+        permissionDefaultsVersion = 2
+        dockHidden = []
+        accounts = []
+        removedAccounts = []
         stepReview = false
         alwaysShowComposer = false
+        terminalApprovalCard = false
+        evalsRedesign = true
         captionsModel = true
         scheduledRuns = false
         tintRows = true
@@ -101,7 +147,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
         shortcuts = [:]
         globalHotkey = ""
         stickerStyle = "bold"
+        closeFinishedAfterMinutes = FinishedShellPolicy.defaultMinutes   // owner rules, 10-29: 10 minutes after the agent exits
+        finishedPolicyVersion = 2
+        closeIdleSessionsAfterHours = 24 // owner, 10-28: a day untouched
         agents = ["claude": AgentDefaults(account: "Claude1")]
+        hostedConnections = []
+        hostedRuntime = nil
         dockBadge = true
         notifyNeedsYou = true
         notifyDone = true
@@ -112,8 +163,25 @@ public struct AppSettings: Codable, Equatable, Sendable {
         commonPath = ""
         projectsPath = ""
         learnFolders = []
+        learnAutoAdvance = true
         localModelPath = ""
         setupDone = false
+    }
+
+    /// The permission mode new sessions of `agent` start in (LAB-1600; Auto unless the owner chose another).
+    public func permissionMode(for agent: AgentKind) -> PermissionMode {
+        agent.isHosted ? .manual : (permissionModes[agent.rawValue] ?? PermissionMode.defaultMode(for: agent))
+    }
+
+    /// The owner's own flags for `agent` in `mode`, or nil for the mode's standard flags (LAB-1935).
+    public func permissionFlags(for agent: AgentKind, mode: PermissionMode) -> [String]? {
+        let t = (permissionFlags["\(agent.rawValue).\(mode.rawValue)"] ?? "").trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : Session.parseArgs(t)
+    }
+
+    /// The flags a new `agent` session in `mode` launches with: the owner's own, else the standard ones.
+    public func effectiveFlags(for agent: AgentKind, mode: PermissionMode) -> [String] {
+        permissionFlags(for: agent, mode: mode) ?? mode.args(for: agent)
     }
 
     public func defaults(for agent: AgentKind) -> AgentDefaults {
@@ -124,11 +192,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let fresh = AppSettings()
         let c = try d.container(keyedBy: CodingKeys.self)
         agents = try c.decodeIfPresent([String: AgentDefaults].self, forKey: .agents) ?? fresh.agents
+        hostedConnections = try c.decodeIfPresent([HostedConnection].self, forKey: .hostedConnections) ?? []
+        hostedRuntime = try c.decodeIfPresent(HostedRuntimeConfiguration.self, forKey: .hostedRuntime)
         dockBadge = try c.decodeIfPresent(Bool.self, forKey: .dockBadge) ?? fresh.dockBadge
         notifyNeedsYou = try c.decodeIfPresent(Bool.self, forKey: .notifyNeedsYou) ?? fresh.notifyNeedsYou
         notifyDone = try c.decodeIfPresent(Bool.self, forKey: .notifyDone) ?? fresh.notifyDone
         notifyLongCommands = try c.decodeIfPresent(Bool.self, forKey: .notifyLongCommands) ?? fresh.notifyLongCommands
         longCommandSeconds = try c.decodeIfPresent(Int.self, forKey: .longCommandSeconds) ?? fresh.longCommandSeconds
+        closeFinishedAfterMinutes = try c.decodeIfPresent(Int.self, forKey: .closeFinishedAfterMinutes) ?? fresh.closeFinishedAfterMinutes
+        closeIdleSessionsAfterHours = try c.decodeIfPresent(Int.self, forKey: .closeIdleSessionsAfterHours) ?? fresh.closeIdleSessionsAfterHours
+        finishedPolicyVersion = try c.decodeIfPresent(Int.self, forKey: .finishedPolicyVersion) ?? 1
+        if finishedPolicyVersion < 2 {                       // LAB-1535: the old untouched default (1 h) becomes 10 minutes
+            if closeFinishedAfterMinutes == 60 { closeFinishedAfterMinutes = FinishedShellPolicy.defaultMinutes }
+            finishedPolicyVersion = 2
+        }
         startupCheck = try c.decodeIfPresent(Bool.self, forKey: .startupCheck) ?? fresh.startupCheck
         agenticEngineeringPath = try c.decodeIfPresent(String.self, forKey: .agenticEngineeringPath) ?? fresh.agenticEngineeringPath
         commonPath = try c.decodeIfPresent(String.self, forKey: .commonPath) ?? fresh.commonPath
@@ -142,6 +219,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         scheduledRuns = try c.decodeIfPresent(Bool.self, forKey: .scheduledRuns) ?? fresh.scheduledRuns
         stepReview = try c.decodeIfPresent(Bool.self, forKey: .stepReview) ?? fresh.stepReview
         alwaysShowComposer = try c.decodeIfPresent(Bool.self, forKey: .alwaysShowComposer) ?? fresh.alwaysShowComposer
+        terminalApprovalCard = try c.decodeIfPresent(Bool.self, forKey: .terminalApprovalCard) ?? fresh.terminalApprovalCard
+        evalsRedesign = try c.decodeIfPresent(Bool.self, forKey: .evalsRedesign) ?? fresh.evalsRedesign
         ui2 = try c.decodeIfPresent(Bool.self, forKey: .ui2) ?? fresh.ui2
         ui2Chosen = try c.decodeIfPresent(Bool.self, forKey: .ui2Chosen) ?? false
         if !ui2Chosen { ui2 = true }   // 1.6.0: the new window by default, unless the owner chose the classic one
@@ -151,8 +230,29 @@ public struct AppSettings: Codable, Equatable, Sendable {
         doneWhenRequired = try c.decodeIfPresent(Bool.self, forKey: .doneWhenRequired) ?? false
         handOffAt = try c.decodeIfPresent(Int.self, forKey: .handOffAt) ?? 0
         reviewOtherFamily = try c.decodeIfPresent(Bool.self, forKey: .reviewOtherFamily) ?? true
+        permissionModes = (try? c.decodeIfPresent([String: PermissionMode].self, forKey: .permissionModes)) ?? [:]
+        permissionFlags = (try? c.decodeIfPresent([String: String].self, forKey: .permissionFlags)) ?? [:]
+        dockHidden = (try? c.decodeIfPresent([String].self, forKey: .dockHidden)) ?? []
+        accounts = (try? c.decodeIfPresent([AgentAccount].self, forKey: .accounts)) ?? []
+        removedAccounts = (try? c.decodeIfPresent([String].self, forKey: .removedAccounts)) ?? []
+        permissionDefaultsVersion = (try? c.decodeIfPresent(Int.self, forKey: .permissionDefaultsVersion)) ?? 0
+        // LAB-1935 (owner 10-31): Antigravity moves to Full once, even where Auto was saved; a later choice stays.
+        if permissionDefaultsVersion < 1 {
+            if (permissionModes[AgentKind.agy.rawValue] ?? .auto) == .auto { permissionModes[AgentKind.agy.rawValue] = .full }
+            permissionDefaultsVersion = 1
+        }
+        // LAB-2169 (owner 11-01): new profiles start in Manual; a profile saved before that keeps its Auto / Full.
+        if permissionDefaultsVersion < 2 {
+            for a in AgentKind.allCases where a.isAgent && !a.isHosted && permissionModes[a.rawValue] == nil {
+                permissionModes[a.rawValue] = PermissionMode.previousDefault(for: a)
+            }
+            permissionDefaultsVersion = 2
+        }
         projectsPath = try c.decodeIfPresent(String.self, forKey: .projectsPath) ?? fresh.projectsPath
         learnFolders = try c.decodeIfPresent([String].self, forKey: .learnFolders) ?? fresh.learnFolders
+        learnAutoAdvance = try c.decodeIfPresent(Bool.self, forKey: .learnAutoAdvance) ?? fresh.learnAutoAdvance
+        // LAB-1894 · `learnClassic` (Settings › Learn › classic screens, 1.9.32–1.9.34) is gone with the classic screens: a saved
+        // value is ignored and no longer written.
         localModelPath = try c.decodeIfPresent(String.self, forKey: .localModelPath) ?? fresh.localModelPath
         setupDone = try c.decodeIfPresent(Bool.self, forKey: .setupDone) ?? fresh.setupDone
     }

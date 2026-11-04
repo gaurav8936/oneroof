@@ -26,12 +26,86 @@ public enum V2Layout {
     }
 
     /// Session column width at a step: the width you dragged it to (kept per window), else the handover's (280 pt at
-    /// Sessions, 250 pt at Full and Wide), within the column's limits; Focus is always 52 pt avatars.
-    public static func columnWidth(step: FocusStep, saved: Double?) -> Double {
-        if step == .focus { return 52 }
-        if let saved, saved > 0 { return min(440, max(200, saved)) }
-        return step == .sessions ? 280 : 250
+    /// Sessions, 250 pt at Full and Wide), within the column's limits; Focus is the avatar lane (`focusLane`) unless
+    /// the lane was dragged wide (`focusWide`, LAB-1366). LAB-1783: at Sessions the column also holds the places icon
+    /// row in the toolbar above it (`sessionsColumnMin`), so the icons never run over the column's edge.
+    /// `placesRow`: the toolbar's places icon row is over the column (step 1, or any step with the rail folded, LAB-1829).
+    public static func columnWidth(step: FocusStep, saved: Double?, focusWide: Double? = nil, windowWidth: Double? = nil,
+                                   placesRow: Bool? = nil) -> Double {
+        if step == .focus { return focusWide.map { min(440, max(focusLaneSnapPoint, $0)) } ?? focusLane }
+        let w: Double
+        if let saved, saved > 0 { w = min(440, max(columnMin, saved)) } else { w = step == .sessions ? 280 : 250 }
+        return placesRow ?? (step == .sessions) ? max(w, sessionsColumnMin(windowWidth: windowWidth)) : w
     }
+
+    /// LAB-1829 · the rail shows at Full and Wide, and in every place but Sessions (audit D2), unless you folded it.
+    public static func showsRail(step: FocusStep, inSessions: Bool, folded: Bool) -> Bool {
+        !folded && (step == .full || step == .wide || !inSessions)
+    }
+
+    /// LAB-1829 · the rail's edge takes no drag only while the Sessions column is folded beside it in the Sessions
+    /// place: there the rail's edge and the column's sit on one spot, and the grab must take the column's (LAB-1612).
+    /// Everywhere else the rail drags closed, and back open from the window's left edge.
+    public static func railEdgeLocked(inSessions: Bool, columnFolded: Bool, railShown: Bool) -> Bool {
+        inSessions && columnFolded && railShown
+    }
+
+    /// LAB-1783 · the avatar lane at Focus is as wide as the rail, so the window's buttons sit inside the same left
+    /// strip at every step and in every place (at 52 pt the zoom button hung over the lane's edge).
+    public static let focusLane: Double = railWidth
+
+    /// LAB-1783 · the narrowest Sessions column at step 1: up to where the toolbar's places icon row ends, plus the
+    /// gap the toolbar keeps before its next section; never so wide that the centre loses its minimum (a narrow
+    /// window keeps `columnMin`, LAB-596: the window is never grown to fit).
+    public static func sessionsColumnMin(windowWidth: Double? = nil) -> Double {
+        let want = Bar.lights + Bar.placesRow + 12
+        guard let windowWidth else { return want }
+        return max(columnMin, min(want, windowWidth - planEdge - centreMin - 4))
+    }
+
+    /// LAB-1366 / LAB-1382: the Focus lane's width after a drag: back to the avatars (nil) below the snap point, else
+    /// where you let go (up to the column's maximum).
+    public static let focusLaneSnapPoint: Double = 110
+    public static func focusLaneSnap(dragged: Double) -> Double? {
+        dragged < focusLaneSnapPoint ? nil : min(440, dragged)
+    }
+
+    /// LAB-1383: what a step request (button click, menu, ⌥⌘F) does. At Focus with the lane widened it snaps the lane
+    /// back to the avatars and stays at Focus; entering Focus from another step starts with the thin lane.
+    public enum StepRequest: Equatable { case step(FocusStep), snapLane, enterFocusThin }
+    public static func stepRequest(current: FocusStep, requested: FocusStep, laneWide: Bool) -> StepRequest {
+        if current == .focus && laneWide { return .snapLane }
+        if requested == .focus && current != .focus { return .enterFocusThin }
+        return .step(requested)
+    }
+
+    /// LAB-1382: the Focus lane shows the session list (names cut off, never wrapped) as soon as it is wider than the
+    /// avatars need, so text appears progressively while you drag; narrower, the avatars.
+    public static func focusLaneShowsList(width: Double) -> Bool { width >= focusLaneSnapPoint }
+
+    /// LAB-1620 · where the window's first button goes so all three sit inside the rail (or the Focus lane, as wide)
+    /// instead of straddling its edge.
+    public static func trafficLightsStart(rail: Double, gap: Double, button: Double) -> Double {
+        // LAB-1783: centred in the strip (6 pt each side at macOS's spacing), the same spot at every step and place.
+        max(6, ((rail - button - 2 * gap) / 2).rounded())
+    }
+
+    /// LAB-1363: whether the terminal shows "Current ↓": scrolled up from the live bottom (libghostty has reported
+    /// a position and it is not the bottom), and the pane shows the live terminal (not the Table view or raw stream).
+    public static func showsCurrentPill(atBottom: Bool?, raw: Bool, table: Bool) -> Bool {
+        atBottom == false && !raw && !table
+    }
+
+    /// LAB-1363: terminal keys added to libghostty's defaults: ⌘↓ / ⌘↑ jump to the live bottom / the top, as in
+    /// standalone terminals. Bound in the terminal (not a menu) so the editor and composer keep ⌘↓ for themselves.
+    public static let terminalKeybinds = """
+    keybind = super+arrow_down=scroll_to_bottom
+    keybind = super+arrow_up=scroll_to_top
+    """
+
+    /// LAB-1367 / LAB-1368: seconds the pointer rests at a window edge at Focus before the session column (left) or
+    /// the Plan (right) slides in. Opening on contact made them flash while the pointer just passed the edge.
+    public static let edgeRevealDwell: TimeInterval = 1.0
 
     /// Plan inspector width at Full: the dragged width (kept per window), else 270 pt, within 240–520.
     public static func planWidth(saved: Double?) -> Double {
@@ -45,6 +119,10 @@ public enum V2Layout {
     /// `PanelMinimums.windowWidth` (its four panels need it).
     public static let minWindowWidth: Double = 600
     public static let railWidth: Double = 66
+    /// LAB-1829 · the rail stretches to the right up to this (owner: a right drag must always respond; longer labels).
+    public static let railMax: Double = 132
+    /// The rail's width: the one you dragged it to (kept per window), within 66…132.
+    public static func railWidth(saved: Double?) -> Double { min(railMax, max(railWidth, saved ?? railWidth)) }
     public static let columnMin: Double = 200
     public static let centreMin: Double = 300
     public static let planMin: Double = 240
@@ -53,8 +131,8 @@ public enum V2Layout {
     /// At Full the Plan inspector shows in its column only while rail + column + a usable centre + the inspector fit;
     /// narrower, it folds to its 28 pt edge tab (the Plan then slides over the terminal, as at steps 1-2). Judged on
     /// the window width and the column's chosen width, never on live frames, so it cannot flap while you resize.
-    public static func planFits(windowWidth: Double, rail: Bool, column: Double) -> Bool {
-        windowWidth >= (rail ? railWidth : 0) + max(columnMin, column) + centreMin + planMin + 4
+    public static func planFits(windowWidth: Double, rail: Bool, column: Double, railSize: Double = railWidth) -> Bool {
+        windowWidth >= (rail ? railSize : 0) + max(columnMin, column) + centreMin + planMin + 4
     }
 
     /// The narrowest window each step needs with the Plan folded: rail, the column at its minimum, the edge tab and
@@ -63,7 +141,7 @@ public enum V2Layout {
         switch step {
         case .full, .wide: return railWidth + columnMin + planEdge + centreMin + 4
         case .sessions: return columnMin + planEdge + centreMin + 4
-        case .focus: return 52 + centreMin + 4
+        case .focus: return focusLane + centreMin + 4
         }
     }
 
@@ -83,20 +161,155 @@ public enum V2Layout {
 
     /// Measured widths of the toolbar pieces (points, 1.8.2 captures), with the toolbar's 10 pt item gap.
     public enum Bar {
-        public static let layout: Double = 140, stepFull: Double = 136, stepShort: Double = 102, new: Double = 86
+        public static let layout: Double = 192, stepFull: Double = 136, stepShort: Double = 102, new: Double = 86
         public static let gap: Double = 10, trailing: Double = 14, titleLead: Double = 8, slack: Double = 16
+        /// The centre's content (tabs, page headings) starts this far in from its left edge.
+        public static let contentLead: Double = 20
+        /// The title's text starts at least this far after the zoom button.
+        public static let lightsGap: Double = 18
         /// After the column's tracking separator the toolbar starts its next item this far in.
         public static let sectionLead: Double = 32
-        /// The traffic lights; the icon row (step 1) starts after them.
-        public static let lights: Double = 84
-        /// The places icon row: 4 + 7 × 26 + 6 × 2 and the item's own gap.
-        public static let placesRow: Double = 208
+        /// Where macOS starts the first toolbar item, after the traffic lights' reserved room (measured, 1.9.28:
+        /// 91 pt whatever the buttons' own position); the icon row (step 1) starts here.
+        public static let lights: Double = 91
+        /// The places icon row: 4 + 7 × 26 + 6 × 2 (measured 198 pt, 1.9.28).
+        public static let placesRow: Double = 198
     }
 
     /// Where the toolbar's centre section starts: after the column's divider, or after the traffic lights and the
     /// icon row when they reach further.
     public static func toolbarStart(divider: Double, placesRow: Bool) -> Double {
         max(divider, Bar.lights + (placesRow ? Bar.placesRow : 0)) + Bar.sectionLead
+    }
+
+    /// LAB-1783 · the title item's text sits `Bar.titleLead` in from the item, and should start `Bar.contentLead` in
+    /// from the centre's left edge, as the centre's tabs and page headings do: the title is drawn there, left over the
+    /// room macOS keeps after the window buttons, or right past the session column. Never over the window's buttons:
+    /// with nothing left of the centre (it starts at the window's edge) the text stops `Bar.lightsGap` after the zoom
+    /// button (`lightsEnd`).
+    public static func titleShift(itemX: Double, centreX: Double, lightsEnd: Double = 0) -> Double {
+        max(centreX + Bar.contentLead, lightsEnd + Bar.lightsGap) - (itemX + Bar.titleLead)
+    }
+
+    /// LAB-1932 · one toolbar piece as the window lays it out: its left and right edge in window points.
+    public struct BarSpan: Equatable, Sendable {
+        public var name: String
+        public var minX: Double
+        public var maxX: Double
+        public init(_ name: String, _ minX: Double, _ maxX: Double) { self.name = name; self.minX = minX; self.maxX = maxX }
+        public func intersects(_ o: BarSpan, tolerance: Double = 0.5) -> Bool {
+            minX < o.maxX - tolerance && o.minX < maxX - tolerance
+        }
+    }
+
+    /// LAB-1932 · the title's reserved slot: how far its text is moved from the item (`shift`) and the widest it may
+    /// draw (`maxWidth`, 0 = no room: the title hides, it never draws over anything).
+    public struct TitleSlot: Equatable, Sendable {
+        public var shift: Double
+        public var maxWidth: Double
+        public init(shift: Double, maxWidth: Double) { self.shift = shift; self.maxWidth = maxWidth }
+    }
+
+    /// The narrowest title worth drawing; below it the title hides rather than squeeze or overlap.
+    public static let titleMinWidth: Double = 40
+    /// Clear room kept between the title and its neighbours.
+    public static let titleClearance: Double = 8
+
+    /// LAB-1932 · where the title may draw, from the toolbar as it is laid out now. The title wants to start on the
+    /// centre's content edge (LAB-1783, `titleShift`), but it is fenced in: never left of the window buttons
+    /// (`lightsEnd`) or of anything the toolbar shows left of it (`left`: the places icon row), never right of the
+    /// first item right of it (`right`: the player, Single · Grid · Wall, the Focus button, + New) or the window's
+    /// edge. The space between the fences is the title's; what doesn't fit truncates, and with less than
+    /// `titleMinWidth` the title hides. Before 1.9.34 only the window buttons fenced it, so with the icon row shown
+    /// (rail folded, or step 1) the title was moved back over the row's icons (owner screenshots, LAB-1932).
+    public static func titleSlot(itemX: Double, centreX: Double, lightsEnd: Double, left: [BarSpan], right: [BarSpan],
+                                 windowWidth: Double) -> TitleSlot {
+        let leftFence = max(lightsEnd + Bar.lightsGap, (left.map(\.maxX).max() ?? 0) + titleClearance)
+        let start = max(centreX + Bar.contentLead, leftFence)
+        let rightFence = min(right.map(\.minX).min() ?? .infinity, windowWidth - Bar.trailing) - titleClearance
+        let room = rightFence - start
+        return TitleSlot(shift: start - (itemX + Bar.titleLead), maxWidth: room < titleMinWidth ? 0 : room)
+    }
+
+    /// LAB-1932 · the guard: the names of the pieces (window buttons, toolbar items) the title's drawn span crosses.
+    /// Empty = nothing overlaps. Self-test step `barcheck` and the unit tests fail on any name.
+    public static func barOverlaps(title: BarSpan?, others: [BarSpan]) -> [String] {
+        guard let title, title.maxX - title.minX > 0.5 else { return [] }
+        return others.filter { $0.maxX - $0.minX > 2 && title.intersects($0) }.map(\.name)
+    }
+
+    /// LAB-1938 · clear band kept around the right-hand group, so its edge never sits on a colour line.
+    public static let bandGroupPad: Double = 8
+    /// LAB-1938 · a column's band left narrower than this past the group is the group's colour too (no thin sliver).
+    public static let bandSliverMin: Double = 24
+
+    /// LAB-1938 · the toolbar band's segments (right edge, colour), left to right, from the columns under it, with the
+    /// right-hand group (player, Single · Grid · Wall · Scroll, the Focus step button, + New: `group`, its left and
+    /// right edge) kept on ONE colour: the centre's (`groupColour`), the theme the group is drawn in. Each column's
+    /// colour still runs under its part of the band, except where the group is: there the centre's colour runs on to
+    /// the group's far edge (+ `bandGroupPad`; to the window's edge when less than `bandSliverMin` would be left), and a column that ends under it starts after it.
+    /// Before 1.9.35 the Plan's darker colour started under the middle of the group in the Full step (owner, 1400 pt:
+    /// the layout control at 994–1179, the Plan band from 1131).
+    public static func bandSegments<C: Equatable>(columns: [(Double, C)], group: BarSpan?, groupColour: C,
+                                                  windowWidth: Double) -> [(Double, C)] {
+        guard let group, group.maxX - group.minX > 2, !columns.isEmpty else { return columns }
+        let lo = max(0, group.minX - bandGroupPad)
+        var hi = min(windowWidth, group.maxX + bandGroupPad)
+        if windowWidth - hi < bandSliverMin { hi = windowWidth }   // + New ends 14 pt from the edge: no 6 pt sliver after it
+        var out: [(Double, C)] = []
+        func push(_ end: Double, _ c: C) {
+            guard end > (out.last?.0 ?? 0) + 0.01 else { return }
+            if let last = out.last, last.1 == c { out[out.count - 1].0 = end } else { out.append((end, c)) }
+        }
+        var start = 0.0
+        for (end, c) in columns {
+            defer { start = max(start, end) }
+            guard end > start else { continue }
+            if end <= lo || start >= hi { push(end, c); continue }   // wholly left or right of the group
+            if start < lo { push(lo, c) }                            // its part before the group
+            push(hi, groupColour)                                    // under the group: the centre's colour
+            if end > hi { push(end, c) }                             // its part after the group
+        }
+        return out
+    }
+
+    /// LAB-1938 · the guard: the colours the band shows under the group (one = pass). `segments` as `bandSegments`.
+    public static func bandColours<C: Equatable>(under group: BarSpan, segments: [(Double, C)]) -> [C] {
+        var start = 0.0, out: [C] = []
+        for (end, c) in segments {
+            if end > group.minX + 0.5 && start < group.maxX - 0.5 && !out.contains(c) { out.append(c) }
+            start = end
+        }
+        return out
+    }
+
+    /// LAB-1932 · the Needs you list column: dragged between these widths, and always leaving the detail
+    /// `centreMin` (a narrow window narrows the list first).
+    public static let needsListMin: Double = 240
+    public static let needsListMax: Double = 560
+    public static let needsListDefault: Double = 340
+    public static func needsListWidth(saved: Double?, available: Double) -> Double {
+        let w = min(needsListMax, max(needsListMin, saved ?? needsListDefault))
+        return max(needsListMin, min(w, available - centreMin))
+    }
+
+    /// LAB-1828 · the Focus step button arranges the Sessions place (column, Plan, dock): only there, not on a page
+    /// over it (Settings, All windows). Elsewhere every step showed the same layout and only folded the dock.
+    public static func showsStepButton(inSessions: Bool, page: String?) -> Bool { inSessions && page == nil }
+
+    /// LAB-1828 · Single · Grid · Wall arrange the Sessions place's terminals; they also stay while the Wall (the All
+    /// windows page) is open, so it can be left the way it was opened.
+    public static func showsLayoutControl(inSessions: Bool, page: String?) -> Bool {
+        inSessions && (page == nil || page.flatMap(layout(forPage:)) != nil)
+    }
+
+    /// The layouts that are pages over the Sessions place: Wall is "All windows" (A4.2). Leaving the page goes back to
+    /// Single. (LAB-2044: Scroll was one too; it is the History place now.)
+    public static func page(for layout: SessionLayout) -> String? {
+        switch layout { case .wall: return "All windows"; default: return nil }
+    }
+    public static func layout(forPage page: String) -> SessionLayout? {
+        SessionLayout.allCases.first { self.page(for: $0) == page }
     }
 
     /// `room`: the width from the centre section's start to the window's right edge; `extras`: the Learn player /

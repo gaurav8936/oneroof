@@ -4,11 +4,11 @@
 // ---- Launch config: edit here, then push. ----
 const LAUNCH = {
   released: true,
-  version: '1.9.9',
+  version: '2.0.3',
   releaseDate: 'Sun 25 Oct 2026',
-  downloadUrl: 'https://github.com/gaurav8936/oneroof/releases/latest/download/One-Roof-1.9.9.zip',
+  downloadUrl: 'https://github.com/gaurav8936/oneroof/releases/latest/download/One-Roof-2.0.3.zip',
   repo: 'https://github.com/gaurav8936/oneroof',
-  blogUrl: 'https://gabblegrid.ai/blog/one-workspace',
+  blogUrl: 'https://console.zibajoon.com/blog/chorus-coding',
 };
 
 // Which app screenshot goes with each page theme (file names in shots/).
@@ -77,10 +77,33 @@ function smoothAnchors() {
   });
 }
 
+// ---- Visit counter: our own cookie-less counter on Zibajoon (no third party, nothing stored in the browser). ----
+// One "view" when the page loads and one "download" per click on a download link, sent with navigator.sendBeacon so it
+// never blocks or delays the download. Any failure is silent. Set localStorage 'zj-self' = '1' to mark your own visits.
+const COUNTER = 'https://console.zibajoon.com/api/t/hit';
+function ping(event, link) {
+  try {
+    if (!navigator.sendBeacon) return;
+    let self = 0;
+    try { self = localStorage.getItem('zj-self') === '1' ? 1 : 0; } catch (e) { /* private mode */ }
+    const body = { s: 'oneroof', p: location.pathname, e: event, self: self };
+    if (link) body.l = link;
+    navigator.sendBeacon(COUNTER, JSON.stringify(body));
+  } catch (e) { /* counting must never break the page */ }
+}
+function countVisits() {
+  ping('view');
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (a && /\/releases\/(latest\/)?download\//.test(a.href)) ping('download', a.href);
+  }, true);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   applyLaunch();
   applyTheme(currentTheme(), false);
   document.querySelectorAll('[data-theme-btn]').forEach(b =>
     b.addEventListener('click', () => applyTheme(b.getAttribute('data-theme-btn'), true)));
   smoothAnchors();
+  countVisits();
 });

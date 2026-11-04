@@ -4,6 +4,11 @@ import OneRoofCore
 
 /// Settings (⌘,): General · Appearance · Agents · Foundations · Shortcuts.
 struct SettingsView: View {
+    /// LAB-1533: Claude's conversation limit as its settings file says now (read when General opens), and a lower choice
+    /// waiting for confirmation (lowering lets Claude delete older conversations).
+    @State private var retention: Int? = ConversationRetention.current()
+    @State private var pendingRetention: Int??
+    @State private var retentionError: String?
     @ObservedObject var model: AppModel
     @State var tab = Int(ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_SETTINGS_TAB"] ?? "") ?? 0
     /// What macOS says about One Roof's notifications (LAB-197).
@@ -16,8 +21,13 @@ struct SettingsView: View {
         if let p = v2Pane { v2Content(p) } else { tabs05 }
     }
 
-    /// The nine panes (B1.x, LAB-1084 order): every 0.5 setting is in one of them.
-    static let v2Panes = ["General", "Appearance", "Seats & accounts", "Notifications", "On-device model", "Foundations", "Learn", "Shortcuts", "Updates"]
+    /// The panes (B1.x, LAB-1084 order): every 0.5 setting is in one of them. Permissions (LAB-1600) is added last so
+    /// the self-test pane numbers stay the same.
+    static let v2Panes = ["General", "Appearance", "Seats & accounts", "Notifications", "On-device model", "Foundations", "Learn", "Shortcuts", "Updates", "Permissions", "Linear", "Evals"]
+    /// LAB-2102: Settings › Linear (added last, so the other pane numbers stay the same).
+    static let linearPane = 10
+    /// LAB-2117: Settings › Evals (after Linear).
+    static let evalsPane = 11
 
     @ViewBuilder private func v2Content(_ p: Int) -> some View {
         switch p {
@@ -27,8 +37,11 @@ struct SettingsView: View {
         case 3: Form { notifications }.formStyle(.grouped)
         case 4: v2Model
         case 5: v2Foundations
-        case 6: Form { aeRow; learnFoldersRow }.formStyle(.grouped)
+        case 6: Form { autoAdvanceRow; aeRow; learnFoldersRow }.formStyle(.grouped)
         case 7: ShortcutsSettings(model: model)
+        case 9: permissions
+        case 10: LinearSettings(model: model)
+        case 11: EvalsSettingsPane()   // LAB-2117
         default: v2Updates
         }
     }
@@ -45,6 +58,27 @@ struct SettingsView: View {
                 Text("Checks roofd (the session manager), agent logins, skill links, hooks, the memory pin and, when a shared folder is set, its doors and MCP list. Red items ask before an agent launches.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Show sessions that need you on the Dock icon", isOn: $model.settings.dockBadge)
+            // LAB-1524
+            Picker("When an agent ends", selection: $model.settings.closeFinishedAfterMinutes) {
+                ForEach(FinishedShellPolicy.choices, id: \.minutes) { c in Text(c.label).tag(c.minutes) }
+            }
+            Text("The agent's shell stays so you can read its last screen. One Roof closes it after this long untouched — never while something runs in it, never a pinned session. The row stays, and Resume works from All sessions (⌃⌘O).")
+                .font(.caption).foregroundStyle(.secondary)
+            // LAB-1535
+            Picker("Close sessions untouched for", selection: $model.settings.closeIdleSessionsAfterHours) {
+                ForEach(IdleSessionPolicy.choices, id: \.hours) { c in Text(c.label).tag(c.hours) }
+            }
+            Text(verbatim: "Housekeeping, so you don't have to: a session nobody touched this long is closed (agent, shell and roofd's holder) and stays in All sessions, where Resume brings its conversation back. Never one that is working or waiting for you, a pinned session, a loop, or one that can't be resumed. Closing a window only hides it.")
+                .font(.caption).foregroundStyle(.secondary)
+            // LAB-1533
+            Picker("Keep agent conversations on this Mac", selection: Binding(get: { retention }, set: { new in
+                if ConversationRetention.deletes(from: retention, to: new) { pendingRetention = .some(new) } else { setRetention(new) }
+            })) {
+                ForEach(ConversationRetention.choices, id: \.label) { c in Text(c.label).tag(c.days) }
+            }
+            Text(verbatim: "Resume needs an agent's conversation file. By default Claude Code deletes its conversations on this Mac (~/.claude/projects) after 30 days, so older sessions can no longer be resumed. One Roof sets this for every Claude account. Codex (~/.codex/sessions) and Kimi (~/.kimi-code/sessions) keep theirs until you delete them; there is no limit to set. Lowering the limit lets Claude delete older conversations the next time it starts.")
+                .font(.caption).foregroundStyle(.secondary)
+            if let retentionError { Text(retentionError).font(.caption).foregroundStyle(.red) }
                 LabeledContent("Sessions") { Text(model.runtimeState).foregroundStyle(model.runtimeOK ? .green : .red) }
             }
             Section("New sessions") {
@@ -63,6 +97,8 @@ struct SettingsView: View {
                 Text("roofd starts Tonight, Nightly and repeating sessions on time, with One Roof open or closed. Off, they run only while One Roof is open. Nothing is merged or committed on its own.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Menu-bar extra", isOn: $model.settings.menuBarExtra)
+                Toggle("Redesigned Evals (Overview · Your evals · Explore · Run · Results · Learn)", isOn: $model.settings.evalsRedesign)
+                    .help("Off: the earlier Evals (Catalog · Runs · Results · Learn).")
             }
             Section("Layout · 1.x") {
                 LabeledContent("Classic layout") {
@@ -171,9 +207,15 @@ struct SettingsView: View {
             captions.tabItem { Label("Captions", systemImage: "text.bubble") }.tag(5)
             foundations.tabItem { Label("Foundations", systemImage: "building.columns") }.tag(3)
             ShortcutsSettings(model: model).tabItem { Label("Shortcuts", systemImage: "keyboard") }.tag(4)
+            permissions.tabItem { Label("Permissions", systemImage: "lock.shield") }.tag(6)
         }
         .padding(20)
         .frame(width: 660, height: 500)
+    }
+
+    private func setRetention(_ days: Int?) {
+        do { try ConversationRetention.apply(days); retention = days; retentionError = nil }
+        catch { retentionError = "Could not update Claude's settings: \(error.localizedDescription)" }
     }
 
     private var general: some View {
@@ -195,6 +237,13 @@ struct SettingsView: View {
             LabeledContent("Window") { Button("Use the new window…") { Self.switchToNew(model) } }
         }
         .formStyle(.grouped)
+        .alert("Keep conversations for less time?", isPresented: Binding(get: { pendingRetention != nil }, set: { if !$0 { pendingRetention = nil } }),
+               presenting: pendingRetention) { new in
+            Button("Keep \(ConversationRetention.label(new).lowercased())", role: .destructive) { setRetention(new); pendingRetention = nil }
+            Button("Cancel", role: .cancel) { pendingRetention = nil }
+        } message: { new in
+            Text("The next time Claude starts, it deletes conversations older than \(ConversationRetention.effective(new)) days from this Mac. Those sessions can no longer be resumed, and raising the limit again does not bring them back.")
+        }
     }
 
     /// Desktop notifications (LAB-197): what is worth a banner, and whether macOS lets One Roof show them.
@@ -325,6 +374,7 @@ struct SettingsView: View {
             Text("roofd starts Tonight, Nightly and repeating sessions on time, with One Roof open or closed. Off, they run only while One Roof is open. Nothing is merged or committed on its own.")
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Menu-bar extra", isOn: $model.settings.menuBarExtra)
+            Toggle("Redesigned Evals (Overview · Your evals · Explore · Run · Results · Learn)", isOn: $model.settings.evalsRedesign)
         }
         .formStyle(.grouped)
     }
@@ -333,19 +383,90 @@ struct SettingsView: View {
         Form {
             Text("Defaults used when you plan a session. You can change them for each session.")
                 .font(.caption).foregroundStyle(.secondary)
-            ForEach(AgentKind.allCases.filter(\.isAgent)) { agent in
+            AccountsSettings(model: model)   // LAB-1999: more accounts per agent
+            // LAB-1998: the bottom bar shows every agent set up on this Mac; switch one off to take it out.
+            Section("Bottom bar") {
+                let shown = model.dockFacts.map { DockSeats.setUp($0, usageSeats: Set(model.seats.map(\.seat))) } ?? model.dockMarks
+                ForEach(shown, id: \.self) { m in
+                    Toggle(isOn: Binding(
+                        get: { !model.settings.dockHidden.contains(m.rawValue) },
+                        set: { on in
+                            model.settings.dockHidden.removeAll { $0 == m.rawValue }
+                            if !on { model.settings.dockHidden.append(m.rawValue) }
+                        })) {
+                        HStack(spacing: 8) {
+                            AgentBadge(m, size: 18)
+                            Text(m.isFirst && m != .claude2 ? m.agent.displayName
+                                 : m == .claude2 && AgentAccounts.label(of: "Claude2", agent: .claude) == "Claude2" ? "Claude (second account)"
+                                 : AgentAccounts.label(of: m.accountID, agent: m.agent))
+                        }
+                    }
+                    .accessibilityLabel("Show \(m.mono) in the bottom bar")
+                }
+                Text("Agents appear here once they are set up: installed, signed in, or (OpenCode, Goose) with a hosted connection. Each account added above is a seat of its own.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HostedSettingsView(model: model)
+            ForEach(AgentKind.allCases.filter { $0.isAgent && !$0.isHosted }) { agent in
                 Section(agent.displayName) {
                     if !AccountResolver.choices(for: agent).isEmpty {
                         Picker("Account", selection: binding(agent, \.account)) {
-                            ForEach(AccountResolver.choices(for: agent), id: \.self) { Text($0).tag(Optional($0)) }
+                            ForEach(AccountResolver.choices(for: agent), id: \.self) { Text(AgentAccounts.label(of: $0, agent: agent)).tag(Optional($0)) }
                         }
                     } else if agent == .codex {
                         LabeledContent("Account") { Text("One seat (~/.codex)").foregroundStyle(.secondary) }
                     }
                     ModelField(agent: agent, model: binding(agent, \.model))
-                    TextField("Extra arguments", text: binding(agent, \.args), prompt: Text("optional"))
+                    // LAB-1934: a bordered field you can see is editable (the grouped form drew it as a grey label).
+                    LabeledContent("Extra arguments") {
+                        TextField("", text: binding(agent, \.args), prompt: Text("optional, e.g. --verbose"))
+                            .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                            .font(.system(size: 12, design: .monospaced)).frame(minWidth: 240)
+                            .accessibilityLabel("\(agent.displayName) extra arguments")
+                    }
                 }
             }
+        }
+        .formStyle(.grouped)
+    }
+
+    /// LAB-1600: one permission mode per agent, used by every new session (Auto unless chosen otherwise). The New
+    /// session sheet can pick another for one session; arguments that set a mode win. Loops keep their own setting.
+    private var permissions: some View {
+        Form {
+            Text("How much each agent may do without asking. Auto lets routine work run; Full never asks. A new profile starts every agent in Manual (asks before it acts); pick Auto or Full here. Every new session starts in its agent's mode; the New session sheet can change it for one session, and arguments that set a mode win. Type your own flags to replace a mode's flags; Reset puts the standard ones back. Loops and objective steps keep their own setting; the objective planner uses Claude's mode.")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(AgentKind.allCases.filter(\.isAgent)) { agent in
+                Section(agent.displayName) {
+                    Picker("Mode", selection: Binding(
+                        get: { model.settings.permissionMode(for: agent) },
+                        set: { model.settings.permissionModes[agent.rawValue] = $0 })) {
+                        ForEach(PermissionMode.allCases) { m in Text(m.label(for: agent)).tag(m) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(agent.isHosted)
+                    .accessibilityLabel("\(agent.displayName) permission mode")
+                    let m = model.settings.permissionMode(for: agent)
+                    // LAB-1935: the flags are the owner's to change; empty = the mode's standard flags (shown as the hint).
+                    let key = "\(agent.rawValue).\(m.rawValue)"
+                    LabeledContent("Flags") {
+                        HStack(spacing: 6) {
+                            TextField("", text: Binding(
+                                get: { model.settings.permissionFlags[key] ?? "" },
+                                set: { model.settings.permissionFlags[key] = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }),
+                                      prompt: Text(m.args(for: agent).isEmpty ? "none (the CLI asks)" : m.args(for: agent).joined(separator: " ")))
+                                .labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
+                                .font(.system(size: 11.5, design: .monospaced)).frame(minWidth: 260)
+                                .disabled(agent.isHosted)
+                                .accessibilityLabel("\(agent.displayName) \(m.label(for: agent)) flags")
+                            Button("Reset") { model.settings.permissionFlags[key] = nil }
+                                .disabled(model.settings.permissionFlags[key] == nil)
+                        }
+                    }
+                    Text(m.meaning(for: agent)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            PermissionRulesSection(model: model)   // LAB-2110: moved here from the Action log
         }
         .formStyle(.grouped)
     }
@@ -406,6 +527,15 @@ struct SettingsView: View {
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         panel.message = message
         return panel.runModal() == .OK ? panel.url?.path : nil
+    }
+
+    /// LAB-1621 · a card played to its end rolls over to the next one after a three-second countdown.
+    private var autoAdvanceRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Auto-advance to the next card", isOn: $model.settings.learnAutoAdvance)
+            Text("When a card finishes, count down three seconds, then open the next card on the band and keep playing. Stay, Esc or pause cancels the countdown.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// Extra Learn folders: posts in them (`<folder>/<post>/index.md`) join Learn › Writing; in the classic window their
@@ -504,6 +634,8 @@ struct ModelField: View {
         LabeledContent("Model") {
             HStack(spacing: 6) {
                 TextField("", text: $model, prompt: Text("CLI default")).labelsHidden()
+                    .textFieldStyle(.roundedBorder).multilineTextAlignment(.leading).frame(minWidth: 200)   // LAB-1934
+                    .accessibilityLabel("\(agent.displayName) model")
                 if !agent.suggestedModels.isEmpty {
                     Menu {
                         Button("CLI default") { model = "" }

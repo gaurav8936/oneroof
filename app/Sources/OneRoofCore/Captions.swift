@@ -20,8 +20,9 @@ public enum CaptionSource: String, Codable, CaseIterable, Sendable {
 public struct Caption: Codable, Equatable, Sendable {
     public static let maxText = 72
     public static let maxNow = 90
-    /// LAB-1385 · the most steps a caption may claim; more is a bad reading (the local model once wrote 10^15).
-    public static let maxSteps = 99
+    /// LAB-1385: a step count larger than this is not a plan (the on-device model once wrote 1,000,000,000,000,000
+    /// steps; the Plan panel's step list asked for that many rows and the app aborted on launch, exit 6).
+    public static let maxSteps = 50
 
     public var text: String
     public var step: Int?
@@ -32,21 +33,11 @@ public struct Caption: Codable, Equatable, Sendable {
     public var source: CaptionSource
 
     public init(text: String, step: Int? = nil, steps: Int? = nil, now: String? = nil, updatedAt: Date = Date(), source: CaptionSource = .heuristic) {
-        // LAB-1385: step lists are built one row per step, so an impossible count (a saved "1 of 10^15") quit the app.
-        // A step is kept only inside a sane count (or with no count at all).
+        // LAB-1385: keep a step count only when it is a real plan (1…maxSteps) and a step only inside it. Every caption,
+        // including one loaded from the store, comes through here, so a bad stored row heals on load.
         let n = steps.flatMap { (1...Caption.maxSteps).contains($0) ? $0 : nil }
-        let bad = steps != nil && n == nil
-        self.text = text; self.step = bad ? nil : step.flatMap { (1...(n ?? Int.max)).contains($0) ? $0 : nil }; self.steps = n
-        self.now = now; self.updatedAt = updatedAt; self.source = source
-    }
-
-    private enum CodingKeys: String, CodingKey { case text, step, steps, now, updatedAt, source }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(text: try c.decode(String.self, forKey: .text), step: try c.decodeIfPresent(Int.self, forKey: .step),
-                  steps: try c.decodeIfPresent(Int.self, forKey: .steps), now: try c.decodeIfPresent(String.self, forKey: .now),
-                  updatedAt: try c.decode(Date.self, forKey: .updatedAt), source: try c.decode(CaptionSource.self, forKey: .source))
+        self.text = text; self.steps = n; self.now = now; self.updatedAt = updatedAt; self.source = source
+        self.step = step.flatMap { s in s >= 1 && s <= (n ?? Caption.maxSteps) ? s : nil }
     }
 }
 
@@ -404,7 +395,7 @@ public enum CaptionEngine {
         if cap.count > Caption.maxText { return "caption longer than \(Caption.maxText)" }
         if let n = r.now, n.count > Caption.maxNow { return "now longer than \(Caption.maxNow)" }
         if let s = r.step, s < 1 { return "step below 1" }
-        if let t = r.steps, t > Caption.maxSteps { return "steps above \(Caption.maxSteps)" }
+        if let t = r.steps, t < 1 || t > Caption.maxSteps { return "steps outside 1…\(Caption.maxSteps)" }   // LAB-1385
         if let s = r.step, let t = r.steps, s > t { return "step beyond steps" }
         if let plan = input.plan, let t = r.steps, t != plan.titles.count { return "steps differ from the plan" }
         var known = Set(numbers(in: input.text) + numbers(in: input.objective))
@@ -475,7 +466,27 @@ public enum TerminalText {
     public static func isChrome(_ s: String) -> Bool {
         guard let f = s.unicodeScalars.first else { return true }
         if "╭╰─━┌└╮╯".unicodeScalars.contains(f), s.unicodeScalars.allSatisfy({ "╭╰─━┌└╮╯┐┘ ".unicodeScalars.contains($0) }) { return true }
-        return s.contains("? for shortcuts") || s.hasPrefix("esc to interrupt") || s.contains("⏵⏵")
+        return s.contains("? for shortcuts") || s.hasPrefix("esc to interrupt") || s.contains("⏵⏵") || isStatusLine(s) || isFurniture(s)
+    }
+
+    /// LAB-2108: the agent CLI's moving screen furniture, never a message or a moment: the subagent panel ("main ○
+    /// general-purpose  Reviewing … 4m 46s · ↓ 292.4k tokens"), "Working (10s • esc to interrupt)", "New activity · ↓
+    /// Back to bottom · esc", tree branches ("⎿ …").
+    public static func isFurniture(_ s: String) -> Bool {
+        let t = unboxed(s)
+        if t.isEmpty { return false }
+        if t.contains("esc to interrupt") || t.contains("Back to bottom") || t.hasPrefix("⎿") { return true }
+        if t.range(of: #"·\s*[↓↑]\s*[\d.,]+\s*[kKmM]?\s*tokens\s*\)?\s*$"#, options: .regularExpression) != nil { return true }
+        if t.range(of: #"^\S+\s+[○◯●◉]\s+[\w-]+"#, options: .regularExpression) != nil, t.contains("tokens") || t.contains("general-purpose") { return true }
+        return false
+    }
+
+    /// QA M4: an agent's own status line ("[Claude1] you@host · Max 20x · 7d 9%"): a bracketed seat, " · " parts and a
+    /// usage percentage. It is screen furniture, never a message, so captions, History and the Inbox skip it.
+    public static func isStatusLine(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        guard t.hasPrefix("["), let close = t.firstIndex(of: "]"), t.distance(from: t.startIndex, to: close) < 24 else { return false }
+        return t.contains(" · ") && t.range(of: #"\d+%\s*$"#, options: .regularExpression) != nil
     }
 }
 

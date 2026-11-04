@@ -54,22 +54,48 @@ public struct Decision: Codable, Equatable, Identifiable, Sendable {
     public var answer: Answer?
     public var replyText: String?
     /// LAB-1607: a question's own answer choices (Claude's AskUserQuestion menu); the card offers these instead of
-    /// Allow once / Deny. Nil for a permission prompt. Not stored (open decisions live in memory).
+    /// Allow once / Deny. Nil for a permission prompt. Stored since 2.0.0 (LAB-2048: the action log shows them).
     public var choices: [DecisionChoice]?
+    /// LAB-1907: the prompt as the agent draws it (question and its options, bottom of its screen), for Needs you,
+    /// which has no terminal. Stored since 2.0.0 (LAB-2048).
+    public var screen: [String]?
+    /// LAB-2048: the label of the option you picked (nil: no option, or an ask from before 2.0.0).
+    public var chosen: String?
 
     public init(id: UUID = UUID(), sessionId: String, agent: AgentKind, kind: DecisionKind, command: String? = nil, path: String? = nil,
                 planId: UUID? = nil, why: String, whySource: CaptionSource = .heuristic, whyMissing: Bool = false, touches: String,
                 risk: Risk, ifNo: String, where_: String = "", history: DecisionHistory = DecisionHistory(), pattern: String,
                 repo: String, askedAt: Date = Date(), answeredAt: Date? = nil, answer: Answer? = nil, replyText: String? = nil,
-                choices: [DecisionChoice]? = nil) {
+                choices: [DecisionChoice]? = nil, screen: [String]? = nil, chosen: String? = nil) {
         self.id = id; self.sessionId = sessionId; self.agent = agent; self.kind = kind; self.command = command; self.path = path
         self.planId = planId; self.why = why; self.whySource = whySource; self.whyMissing = whyMissing; self.touches = touches
         self.risk = risk; self.ifNo = ifNo; self.where_ = where_; self.history = history; self.pattern = pattern; self.repo = repo
         self.askedAt = askedAt; self.answeredAt = answeredAt; self.answer = answer; self.replyText = replyText
-        self.choices = choices
+        self.choices = choices; self.screen = screen; self.chosen = chosen
     }
 
     public var isOpen: Bool { answer == nil }
+
+    /// LAB-1606: the agent ended its turn with a question ("asked a question"), not a permission prompt.
+    public static let questionPrefix = "asked:"
+    public var isQuestion: Bool { pattern.hasPrefix(Self.questionPrefix) }
+
+    /// LAB-1827: the agent finished its turn and waits for you (reply to continue, close, or set it aside).
+    public static let finishedPrefix = "finished:"
+    public var isFinished: Bool { pattern.hasPrefix(Self.finishedPrefix) }
+
+    /// LAB-1607 / LAB-1825: a menu (a question with its own numbered answers, a sign-in menu), not a permission ask:
+    /// no risk, no Allow / Deny.
+    public var isMenu: Bool { pattern.hasPrefix("ask:") && choices?.isEmpty == false }
+
+    /// What the card says: the engine's title, or the agent's own question when the prompt was not recognised.
+    /// (Moved from the app for the Inbox, LAB-2042.)
+    public var headline: String {
+        if isQuestion { return "\(agent.displayName) asked: " + pattern.dropFirst(Decision.questionPrefix.count) }
+        if isFinished { return "\(agent.displayName) finished · waiting for you" }
+        if pattern.hasPrefix("ask:") { return "\(agent.displayName) is asking: " + pattern.dropFirst(4) }
+        return title
+    }
 
     /// "Claude wants to run swift test".
     public var title: String {
@@ -104,14 +130,38 @@ public struct DecisionChoice: Codable, Equatable, Sendable {
     /// The "Type something." choice: picking it lets you type your own answer.
     public var freeText: Bool
     public init(label: String, key: String, freeText: Bool = false) { self.label = label; self.key = key; self.freeText = freeText }
+
+    /// LAB-1839: one choice per option of a permission prompt, in its order and words. "No, and tell Claude what to
+    /// do differently" / "Reject with feedback" take your own words (free text).
+    public static func from(_ options: [PromptMatch.Option]) -> [DecisionChoice] {
+        options.map { o in
+            let l = o.label.lowercased()
+            let free = l.contains("what to do") || l.contains("with feedback") || l.contains("tell the agent") || l.hasPrefix("type something")
+            return DecisionChoice(label: o.label, key: o.key, freeText: free)
+        }
+    }
+
+    /// What picking it means for history and rules: allow once, always, deny (or a plain reply for a menu answer).
+    public var meaning: Answer {
+        let l = label.lowercased()
+        if ["don't ask again", "always", "allow all", "for this session", "auto-accept"].contains(where: { l.contains($0) }) { return .always }
+        if l.hasPrefix("no") || l.hasPrefix("deny") || l.hasPrefix("reject") || l.hasPrefix("cancel") || key == "\u{1B}" { return .deny }
+        if l.hasPrefix("yes") || l.hasPrefix("allow") || l.hasPrefix("approve") || l.hasPrefix("proceed") { return .allowOnce }
+        return .reply
+    }
+
+    /// True when One Roof can press it (OpenCode's allow options can only be picked in its own terminal).
+    public var pressable: Bool { !key.isEmpty }
 }
 
 /// LAB-1607: a question menu read off the terminal: the question and its numbered choices.
 public struct QuestionMenu: Equatable, Sendable {
     public var question: String
     public var choices: [DecisionChoice]
-    /// LAB-1825: a plain-words warning the screen gives with the menu (a refused sign-in), shown on the card.
-    public var note: String? = nil
+    /// LAB-1907: the menu as drawn (question to last choice and its footer).
+    public var screen: [String] = []
+    /// LAB-1825: a plain-words note when the screen says the choice will not work (Gemini's refused sign-in).
+    public var note: String?
 }
 
 // MARK: - Reading the prompt
@@ -142,7 +192,7 @@ public enum DecisionMatcher {
         let all = TerminalText.lines(text)
         let base = max(0, all.count - 80)
         let lines = Array(all[base...]).map(TerminalText.unboxed)
-        let order: [AgentKind] = agent.map { a in [a] + [.claude, .codex, .kimi, .gemini, .agy].filter { $0 != a } }
+        let order: [AgentKind] = agent.map { a in a.isHosted ? [a] : [a] + [.claude, .codex, .kimi, .gemini, .agy].filter { $0 != a } }
             ?? [.claude, .codex, .kimi, .gemini, .agy]
         for k in order {
             if var m = matcher(k)(lines) { m.startLine += base; return m }
@@ -157,8 +207,43 @@ public enum DecisionMatcher {
         case .kimi: return kimi
         case .gemini: return gemini
         case .agy: return antigravity
+        case .opencode: return opencode
+        case .goose: return goose
         case .shell: return { _ in nil }
         }
+    }
+
+    // Pinned 1.57.0 radio menu. Selection is explicit in text, unlike OpenCode's color-only highlight.
+    static func goose(_ lines: [String]) -> PromptMatch? {
+        guard let q = lines.lastIndex(where: { $0.contains("Goose would like to call the above tool, do you allow?") }) else { return nil }
+        let rows = lines[(q + 1)...].filter { $0.contains("●") || $0.contains("○") }
+        guard rows.count == 4, let selected = rows.firstIndex(where: { $0.contains("●") }),
+              rows[0].contains("Allow (Allow the tool call once)"), rows[1].contains("Always Allow"),
+              rows[2].contains("Deny"), rows[3].contains("Cancel") else { return nil }
+        let labels = ["Allow once", "Always Allow", "Deny", "Cancel"]
+        let options = labels.enumerated().map { i, label in
+            PromptMatch.Option(label: label, key: String(repeating: i >= selected ? "\u{1b}[B" : "\u{1b}[A", count: abs(i - selected)) + "\r")
+        }
+        var command: String?, path: String?
+        if let start = lines[..<q].lastIndex(where: { $0 == "Tool approval request" }),
+           let data = lines[(start + 1)..<q].joined(separator: "\n").data(using: .utf8),
+           let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            command = (body["arguments"] as? [String: Any])?["command"] as? String
+            path = (body["arguments"] as? [String: Any])?["path"] as? String
+        } else {
+            let commands = lines[..<q].filter { $0.hasPrefix("command: ") }
+            if commands.count == 1 { command = String(commands[0].dropFirst(9)) }
+        }
+        return PromptMatch(agent: .goose, ask: path != nil ? .edit : command == nil ? .other : .command, question: lines[q], command: command, path: path, options: options, startLine: q)
+    }
+
+    // Pinned 1.19.5: Escape rejects independently of the invisible color selection. Allow stays in the terminal.
+    static func opencode(_ lines: [String]) -> PromptMatch? {
+        guard let q = lines.lastIndex(where: { $0.contains("Permission required") }),
+              lines[(q + 1)...].contains(where: { $0.contains("Allow once") && $0.contains("Allow always") && $0.contains("Reject") && $0.contains("enter confirm") }) else { return nil }
+        let command = lines[(q + 1)...].first(where: { $0.hasPrefix("$ ") }).map { String($0.dropFirst(2)) }
+        return PromptMatch(agent: .opencode, ask: command == nil ? .other : .command, question: lines[q], command: command,
+            options: [.init(label: "Allow once · use terminal", key: ""), .init(label: "Allow always · use terminal", key: ""), .init(label: "Reject", key: "\u{1b}")], startLine: q)
     }
 
     // Claude Code:  Bash command / <cmd> / <description> / Do you want to proceed? / ❯ 1. Yes / 2. Yes, and don't ask…
@@ -168,7 +253,14 @@ public enum DecisionMatcher {
         guard !opts.isEmpty else { return nil }
         let header = lines[..<q].lastIndex { ["Bash command", "Edit file", "Create file", "Write file", "Fetch", "Read file", "Web fetch", "Tool use"].contains($0) }
         let start = header ?? q
-        let body = header.map { lines[($0 + 1)..<q].filter { !$0.isEmpty && !TerminalText.isChrome($0) } } ?? []
+        var body = header.map { lines[($0 + 1)..<q].filter { !$0.isEmpty && !TerminalText.isChrome($0) } } ?? []
+        // LAB-1592: Claude Code 2.1 puts the description first and the command between two dashed rules
+        // ("Create empty file x" / ╌╌╌ / "touch x" / ╌╌╌): the command is what sits between the rules.
+        let isRule: (String) -> Bool = { l in l.count >= 3 && l.unicodeScalars.allSatisfy { "╌┄┈╍┅┉".unicodeScalars.contains($0) } }
+        if let r1 = body.firstIndex(where: isRule), let r2 = body[(r1 + 1)...].firstIndex(where: isRule), r2 > r1 + 1 {
+            body = [body[(r1 + 1)..<r2].joined(separator: " ")] + body[..<r1]
+        }
+        body = body.filter { !isRule($0) }
         var m = PromptMatch(agent: .claude, ask: .other, question: lines[q], options: opts, startLine: start)
         let question = lines[q]
         switch header.map({ lines[$0] }) {
@@ -316,9 +408,7 @@ public enum DecisionMatcher {
         let all = TerminalText.lines(text)
         let lines = Array(all.suffix(80)).map(TerminalText.unboxed)
         guard let last = lines.lastIndex(where: isOption) else { return nil }
-        // LAB-1825: lines inside the menu's own box (Gemini's hint, terms and error lines) are part of it, not output after it.
-        let close = lines[(last + 1)...].firstIndex { $0.hasPrefix("╰") } ?? last
-        let after = lines[(close + 1)...].filter { !$0.isEmpty && !TerminalText.isChrome($0) }
+        let after = lines[(last + 1)...].filter { !$0.isEmpty && !TerminalText.isChrome($0) }
         guard after.count <= 4 else { return nil }
         func number(_ l: String) -> Int? {
             Int(l.replacingOccurrences(of: #"^[❯›>●▸]?\s*"#, with: "", options: .regularExpression).prefix { $0.isNumber })
@@ -345,11 +435,26 @@ public enum DecisionMatcher {
             let low = label.lowercased()
             return DecisionChoice(label: label, key: String(n), freeText: low.hasPrefix("type something") || low == "other")
         }
-        // LAB-1825: Google refuses Gemini CLI for personal accounts; say so instead of offering a sign-in that loops.
-        let menuText = lines[first...max(close, last)].joined(separator: " ").lowercased()
-        let note = menuText.contains("no longer supported")
-            ? "Sign-in refused: this client is no longer supported for your account. Use Antigravity, or a Gemini API key." : nil
-        return QuestionMenu(question: String(question.prefix(400)), choices: choices, note: note)
+        let qIndex = lines[..<first].lastIndex { $0.contains("?") && !isOption($0) } ?? first
+        let drawn = lines[qIndex...].filter { !$0.isEmpty && !TerminalText.isChrome($0) }
+        return QuestionMenu(question: String(question.prefix(400)), choices: choices, screen: Array(drawn.prefix(24)),
+                            note: signInNote(lines))
+    }
+
+    /// LAB-1825: Gemini CLI refuses personal Google sign-in since 2026-06-18 ("This client is no longer supported for
+    /// Gemini Code Assist for individuals"): picking "Sign in with Google" brings the same menu back.
+    public static let geminiSignInRefused = "Google no longer lets personal accounts sign in to Gemini CLI, so \u{201C}Sign in with Google\u{201D} brings this menu back. Use a Gemini API key (or Vertex AI), or run Antigravity instead."
+
+    static func signInNote(_ lines: [String]) -> String? {
+        lines.contains { $0.localizedCaseInsensitiveContains("no longer supported") && ($0.localizedCaseInsensitiveContains("gemini") || $0.localizedCaseInsensitiveContains("client")) }
+            ? geminiSignInRefused : nil
+    }
+
+    /// LAB-1907: a permission prompt as drawn: from its first line to the bottom of the screen (at most 24 lines).
+    public static func screen(_ text: String, from m: PromptMatch) -> [String] {
+        let all = TerminalText.lines(text).map(TerminalText.unboxed)
+        guard m.startLine < all.count else { return [] }
+        return Array(all[m.startLine...].filter { !$0.isEmpty && !TerminalText.isChrome($0) }.prefix(24))
     }
 
     static func isOption(_ l: String) -> Bool {
@@ -359,9 +464,26 @@ public enum DecisionMatcher {
     /// Numbered options under the question: "❯ 1. Yes", "2. Yes, and don't ask again (a)", "3. No … (esc)".
     static func options(after q: Int, in lines: [String]) -> [PromptMatch.Option] {
         var out: [PromptMatch.Option] = []
-        for l in lines[(q + 1)...] {
+        var lastNumber = -9
+        let number: (String) -> Int? = { Int($0.replacingOccurrences(of: #"^[❯›>●▸]?\s*"#, with: "", options: .regularExpression).prefix { $0.isNumber }) }
+        let rest = Array(lines[(q + 1)...])
+        var i = 0
+        while i < rest.count {
+            let l = rest[i]
+            i += 1
             if l.isEmpty && out.isEmpty { continue }
-            guard isOption(l) else { if out.isEmpty { continue } else { break } }
+            guard isOption(l) else {
+                if out.isEmpty { continue }
+                // LAB-1592: a long option wraps onto the next lines ("2. Yes, and always allow access to" / "<path>
+                // from" / "this project" / "3. No"): those lines belong to it when the next option follows.
+                let next = rest[(i - 1)...].prefix(4).firstIndex(where: isOption)
+                if let n = next, !l.isEmpty, number(rest[n]) == lastNumber + 1 {
+                    out[out.count - 1].label += " " + rest[(i - 1)..<n].filter { !$0.isEmpty && !TerminalText.isChrome($0) }.joined(separator: " ")
+                    i = n
+                    continue
+                }
+                break
+            }
             let s = l.replacingOccurrences(of: #"^[❯›>●▸]?\s*"#, with: "", options: .regularExpression)
             let num = String(s.prefix { $0.isNumber })
             var label = s.drop { $0.isNumber || $0 == "." }.trimmingCharacters(in: .whitespaces)
@@ -372,6 +494,7 @@ public enum DecisionMatcher {
                 label = label[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
             }
             out.append(.init(label: label, key: key))
+            lastNumber = Int(num) ?? -9
         }
         return out
     }
@@ -747,7 +870,37 @@ public enum DecisionBuilder {
                         whySource: .heuristic, whyMissing: why == nil, touches: touchText, risk: risk(kind: kind, touches: touches),
                         ifNo: ifNo(kind: kind, isTest: touches?.isTest ?? false, step: c.step, agent: c.agent),
                         where_: whereText(c), history: history(c.past, pattern: pattern, repo: repo, now: c.now),
-                        pattern: pattern, repo: repo, askedAt: c.now)
+                        pattern: pattern, repo: repo, askedAt: c.now,
+                        choices: m.options.isEmpty ? nil : DecisionChoice.from(m.options),
+                        screen: DecisionMatcher.screen(c.terminalText, from: m))
+    }
+
+    /// LAB-1827: what the agent said last before it finished its turn (its final message, at most 4 sentences).
+    public static func lastWords(_ text: String) -> String? {
+        guard let msg = CaptionEngine.assistantMessages(in: TerminalText.lines(text)).last ?? replyAtBottom(text) else { return nil }
+        let s = CaptionEngine.sentences(msg).suffix(4).joined(separator: " ")
+        return s.isEmpty ? nil : String(s.prefix(600))
+    }
+
+    /// LAB-1827: the reply at the bottom of a screen without Claude/Codex markers (Goose, OpenCode, …): walking up from
+    /// the bottom, skip the input box, status and progress lines; the reply is the lines above them, up to the
+    /// previous prompt you typed ("> …" or OpenCode's "┃ …"). At most 6 lines.
+    static func replyAtBottom(_ text: String) -> String? {
+        let noise: (String) -> Bool = { l in
+            l.isEmpty || TerminalText.isChrome(l) || l.hasPrefix("⏱") || l.hasPrefix("▣") || l.hasPrefix("+ Thought") || l.hasPrefix("╹")
+                || l.localizedCaseInsensitiveContains("ctrl+") || l.contains("Enter to send")
+                || l.contains("╌") || l.contains("━") || l.contains("▀")
+        }
+        let typed: (String) -> Bool = { $0.hasPrefix(">") || $0.hasPrefix("┃") || $0.hasPrefix("❯") }
+        var reply: [String] = []
+        for raw in TerminalText.lines(text).suffix(80).reversed() {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if typed(l) { if reply.isEmpty { continue } else { break } }
+            if noise(l) { if reply.isEmpty { continue } else { continue } }
+            reply.insert(l, at: 0)
+            if reply.count == 6 { break }
+        }
+        return reply.isEmpty ? nil : reply.joined(separator: " ")
     }
 
     /// A plan approval from the objectives runner.
@@ -833,6 +986,18 @@ public struct AnswerKeys: Equatable, Sendable {
     public static let escape = "\u{1B}"
 
     public static func keys(for answer: Answer, prompt: PromptMatch?, agent: AgentKind, reply: String? = nil) -> AnswerKeys {
+        if agent.isHosted {
+            guard let prompt, prompt.agent == agent else { return AnswerKeys(sends: [], exact: false) }
+            let key: String?
+            switch answer {
+            case .allowOnce: key = prompt.options.first { $0.label == "Allow once" }?.key
+            case .always: key = prompt.options.first { $0.label == "Always Allow" }?.key
+            case .deny: key = prompt.options.first { $0.label == "Deny" || $0.label == "Reject" }?.key
+            case .reply: key = nil // do not type a follow-up into a native permission dialog
+            }
+            guard let key, !key.isEmpty else { return AnswerKeys(sends: [], exact: false) }
+            return AnswerKeys(sends: [key], exact: true)
+        }
         let opts = prompt?.options ?? []
         func find(_ test: (String) -> Bool) -> String? { opts.first { test($0.label.lowercased()) }?.key }
         let alwaysWords = ["don't ask again", "always", "allow all", "for this session", "auto-accept"]
@@ -854,6 +1019,13 @@ public struct AnswerKeys: Equatable, Sendable {
         }
     }
 
+    /// LAB-1606: the answer to a question the agent asked at the end of its turn: the text and Enter at its input box
+    /// (no Esc first: nothing is being denied). An empty reply sends nothing.
+    public static func reply(_ text: String?) -> AnswerKeys {
+        let t = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return AnswerKeys(sends: t.isEmpty ? [] : [t, "\r"], exact: true)
+    }
+
     /// Per-agent keys when the prompt's options could not be read.
     static func defaults(_ agent: AgentKind) -> (allow: String, always: String?, deny: String) {
         switch agent {
@@ -862,15 +1034,19 @@ public struct AnswerKeys: Equatable, Sendable {
         case .kimi: return ("1", "2", "3")
         case .gemini: return ("1", "2", escape)
         case .agy: return ("y", "a", "n")
+        case .opencode, .goose: return ("", nil, "")
         case .shell: return ("y", nil, "n")
         }
     }
+
+    /// Cancel a menu: Esc, for every agent (a menu has no "deny" key of its own).
+    public static let cancelMenu = AnswerKeys(sends: [escape], exact: true)
 
     /// LAB-1607: the keys for a question's own choice: its number; for "Type something." with text, the number, the
     /// text and Return. Reply text without a picked choice goes through the free-text choice when the menu has one.
     public static func choose(_ choice: DecisionChoice?, from choices: [DecisionChoice], reply: String? = nil) -> AnswerKeys? {
         let text = (reply ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let c = choice ?? (text.isEmpty ? nil : choices.first(where: \.freeText)) else { return nil }
+        guard let c = choice ?? (text.isEmpty ? nil : choices.first(where: \.freeText)), c.pressable else { return nil }
         return AnswerKeys(sends: c.freeText && !text.isEmpty ? [c.key, text, "\r"] : [c.key], exact: true)
     }
 

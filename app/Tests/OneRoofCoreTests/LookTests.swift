@@ -70,7 +70,8 @@ final class LookTests: XCTestCase {
         for p in [Place.home, .needsYou, .work, .machine, .loops] { XCTAssertEqual(p.defaultStep, .full, "\(p)") }
         XCTAssertEqual(SessionLayout.grid.defaultStep, .wide)
         XCTAssertEqual(SessionLayout.wall.defaultStep, .wide)
-        XCTAssertEqual(Place.allCases.map(\.controlKey), ["1", "2", "3", "4", "5", "6", "7"])
+        // LAB-2114: History is last on the rail and keeps ⌃⌘9; every other place keeps its digit.
+        XCTAssertEqual(Place.allCases.map(\.controlKey), ["1", "2", "3", "4", "5", "6", "7", "8", "9"])
         XCTAssertEqual(Place.home.symbol, "house")
         XCTAssertEqual(Place.learn.symbol, "graduationcap")
     }
@@ -88,5 +89,17 @@ final class LookTests: XCTestCase {
         let back = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(classic))
         XCTAssertNil(back.look)
         XCTAssertFalse(back.ui2, "Classic layout, once chosen, stays")
+    }
+
+    /// LAB-1951 · ONEROOF_SELFTEST_LOOK sets the panels' themes, by look or by theme name (it set only the look's name).
+    func test_LAB1951_selfTestLookSetsEveryPanelTheme() {
+        let all = { (t: ThemeName) in PanelThemes(sidebar: t, files: t, terminal: t, plan: t, centre: t) }
+        XCTAssertEqual(Look.selfTestThemes("midnight"), all(.midnight))
+        XCTAssertEqual(Look.selfTestThemes("graphite"), all(.graphite))
+        XCTAssertEqual(Look.selfTestThemes("daylight"), all(.daylight))
+        XCTAssertEqual(Look.selfTestThemes("dim"), all(.graphite), "v0.1 names map as stored themes do")
+        XCTAssertEqual(Look.selfTestThemes("skyStudio"), Look.skyStudio.panelThemes)
+        XCTAssertNil(Look.selfTestThemes("nonsense"))
+        XCTAssertNotEqual(Look.selfTestThemes("midnight"), PanelThemes(), "differs from a fresh profile's defaults")
     }
 }

@@ -160,7 +160,7 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         for fd: Int32 in [0, 1, 2] { posix_spawn_file_actions_addopen(&actions, fd, "/dev/null", fd == 0 ? O_RDONLY : O_WRONLY, 0) }
-        var env = ProcessInfo.processInfo.environment
+        var env = HostedPreparation.safeEnvironment([:])
         for k in AccountResolver.accountVariables { env.removeValue(forKey: k) }   // never leak an account into sessions
         for k in env.keys where RoofdRuntime.appTestVariable(k) { env.removeValue(forKey: k) }
         env["ROOFD_DIR"] = dir
@@ -203,11 +203,13 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
         let requests = (s["issues"] as? [[String: Any]] ?? []).compactMap(IssueRequest.init(json:))
         // roofd's status engine (LAB-14) names the foreground agent and its status; no agent = a plain shell.
         if let agent = s["agent"] as? String {
-            return RuntimeSessionState(
+            var st = RuntimeSessionState(
                 id: id, isAgent: true, agentName: agent, status: RuntimeStatus(s["status"] as? String),
                 ready: s["ready"] as? Bool ?? false, title: title, cwd: cwd, pane: id, seq: s["seq"] as? Int,
                 workPath: (s["work"] as? String).flatMap { $0.isEmpty ? nil : $0 }, activeAt: active, pid: pid, memoryWarning: warning,
                 issueRequests: requests)
+            st.question = (s["question"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-1606
+            return st
         } else {
             return RuntimeSessionState(
                 id: id, isAgent: false, status: .unknown, ready: true, title: title, cwd: cwd, pane: id,
@@ -258,8 +260,16 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
         env["SSL_CERT_FILE"] = bundle
     }
 
+    /// LAB-1550: Claude Code draws either "classic" (into the terminal's history, reprinting the whole conversation on
+    /// every width change: copies pile up and tables break) or "fullscreen" (its own screen, redrawn cleanly at any width).
+    /// It picks per launch from its own settings and rollouts; One Roof asks for fullscreen every time.
+    static func addRendererDefault(_ env: inout [String: String], agent: AgentKind) {
+        guard agent == .claude, env["CLAUDE_CODE_NO_FLICKER"] == nil else { return }
+        env["CLAUDE_CODE_NO_FLICKER"] = "1"
+    }
+
     func environment(_ spec: LaunchSpec) -> [String: String] {
-        var env = ProcessInfo.processInfo.environment
+        var env = spec.agent.isHosted ? HostedPreparation.safeEnvironment([:]) : ProcessInfo.processInfo.environment
         for k in AccountResolver.accountVariables { env.removeValue(forKey: k) }
         for k in ["GHOSTTY_BIN_DIR", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "ROOFD_DIR"] + RoofdRuntime.holderVariables {
             env.removeValue(forKey: k)
@@ -282,12 +292,14 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
             if let z = env["ZDOTDIR"] { env["GHOSTTY_ZSH_ZDOTDIR"] = z }
             env["ZDOTDIR"] = res + "/shell-integration/zsh"
         }
-        for (k, v) in spec.env { env[k] = v }
+        RoofdRuntime.addRendererDefault(&env, agent: spec.agent)
+        for (k, v) in spec.env where !spec.agent.isHosted || k == "PYTHONPATH" { env[k] = v }
         return env
     }
 
     /// Q2: an agent starts through the owner's login shell and leaves a shell behind when it exits.
     func argv(_ spec: LaunchSpec) -> [String] {
+        if spec.agent.isHosted { return [spec.executableOverride ?? "/usr/bin/false"] + spec.args }
         let shell = "/bin/zsh"
         guard spec.agent.isAgent else { return [shell, "-l", "-i"] }
         let cmd = ([spec.agent.cliName] + spec.args).map(RoofdRuntime.shellQuote).joined(separator: " ")

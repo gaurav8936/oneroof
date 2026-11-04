@@ -64,11 +64,14 @@ struct V2SettingsPage: View {
     @ObservedObject var controller: MainWindowController
 
     static let subtitles = ["Where sessions start, what runs at startup and in the background, and how new sessions start.",
-                            "One look sets every panel at once.", "Each agent's default account, model and arguments.",
+                            "One look sets every panel at once.", "Each agent's accounts, and its default account, model and arguments.",
                             "What is worth a banner, and whether macOS lets One Roof show them.",
                             "Optional local captions; nothing leaves this Mac.", "The folders One Roof reads: projects, shared rules, the kit, memory.",
                             "The bundled deck and your own Learn folders.", "Every menu shortcut, and the global hotkey.",
-                            "Which build you run, and how new ones arrive."]
+                            "Which build you run, and how new ones arrive.",
+                            "How much each agent may do without asking: Manual, Plan, Auto or Full (never asks).",
+                            "Connect your Linear, test it, and see how One Roof reads your teams, projects, statuses and labels.",
+                            "Your own Hugging Face account for gated eval datasets, and each one's terms."]
 
     var body: some View {
         let pane = min(max(controller.v2SettingsPane, 0), SettingsView.v2Panes.count - 1)

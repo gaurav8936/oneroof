@@ -4,8 +4,37 @@ import WebKit
 import OneRoofCore
 
 /// In-process checks driven by environment variables, so tests never send keystrokes system-wide.
-///   ONEROOF_SELFTEST_UI2=1 · LOOK=<look> · PLACE=<place> · FOCUS=<0-3> · LAYOUT=<single|grid|wall>   v2 window (1.x)
+///   ONEROOF_SELFTEST_UI2=1 · LOOK=<look | daylight|graphite|midnight: every panel> · PLACE=<place> · FOCUS=<0-3> · LAYOUT=<single|grid|wall>   v2 window (1.x)
 ///   ONEROOF_SELFTEST_WIDTH=<pt>                 the window this wide (1.8.2: narrow-window and toolbar checks)
+///   ONEROOF_SELFTEST_INBOX=<0-7>                LAB-2042: with DEMO=1, the demo sessions ask you things (permission with
+///                                               4 options, menu, question, finished turn, plan, loop item, fixed answers;
+///                                               n ≥ 6 adds an answered ask), see SelfTestInbox.swift; INBOXPICK=<i> focuses
+///                                               block i (=decided: the newest decided ask), INBOXDECIDED=1 opens Decided, INBOXIMAGE=<png> attaches an image,
+///                                               INBOXREPLY=<text> sends a reply, INBOXPRESS=<n> presses option n,
+///                                               INBOXOFFLINE=1 makes the seeded sessions unreachable
+///   ONEROOF_SELFTEST_HISTORY=<n> · HISTORYFILTER=<f> · HISTORYNEW=<n> · ACTIONLOG=decisions|rules|open:<i> · ACTIONLOGFILTER=<f>
+///                                               LAB-2044–2048: seed History (one moment of every kind over three days, a
+///                                               deleted session, answered asks with options, rules; n > 1 adds n more),
+///                                               filter it, show the "N new ↑" pill, open the Action log (SelfTestHistory.swift).
+///                                               PLACE=history opens History (LAYOUT=scroll does too, LAB-2044)
+///   ONEROOF_SELFTEST_PROJECTS=1 · PROJECTSTATUSES=<ids|all> · PROJECTSQUERY=<text> · PROJECTSFOLD=<team keys|all>
+///                                               LAB-2050: the Projects page reads a fixture Linear (6 teams, 18 projects in
+///                                               every status, milestones and issues; never the network, writes refused) and
+///                                               starts with that status filter, text and folded teams (SelfTestProjects.swift);
+///                                               WORK=<code> picks a project, PLACE=work opens the page
+///   ONEROOF_SELFTEST_MACFIXTURE=<tabs|windows|sites|notasked|denied|safari|brave>   Resources › This Mac from fake
+///                                               data (SelfTestMacFixture.swift): a browser with fake windows and tabs,
+///                                               big and small helpers, a One Roof leftover and three running sessions
+///                                               (LAB-853, LAB-2052, LAB-2053). The real browser is never asked anything.
+///   ONEROOF_SELFTEST_TABCLOSE=tab:<id>,window:<id>,ask:<id>,hung:<id>,changed:<id> · TABHOVER=<tabId> · ALLPROCS=1
+///                                               LAB-2054: press Close on fake tabs and windows (logged to <out>.tabclose.txt,
+///                                               the row dropped from the fixture; never the owner's browser), draw a tab
+///                                               row hovered, open "All processes"
+///   ONEROOF_SELFTEST_LOOPVIEW=kinds|activity|kind:<family>|loop:<id>|empty   LAB-2055 (with PLACE=loops): the Loops page on
+///                                               Kinds (the four family cards), Activity, a family's page (watch, check,
+///                                               report, improve, other), a loop's pop-out card over Kinds, or the
+///                                               no-loops card (empty, drawn for the capture only); never saved.
+///                                               LOOPGALLERY=1 maps to kinds in the v2 window; LOOP=<id> opens the pop-out too
 ///   ONEROOF_SELFTEST_TRANSCRIPT=<jsonl>         LAB-1286: every pane's Table view reads this Claude transcript
 ///   ONEROOF_SELFTEST_TERMTEXT=<file>            LAB-1286: the Table view's terminal text (a locked screen has no surface)
 ///   ONEROOF_SELFTEST_TERMCOLS=<n>               LAB-1299: the width the TERMTEXT rows were cut at (rows that long rejoin)
@@ -43,6 +72,10 @@ import OneRoofCore
 ///   ONEROOF_SELFTEST_PAGECLICK=<id>[@<s>]      Learn card page: click that element once loaded (LAB-1305, e.g. playAll;
 ///                                               with PLAYCARD=…@muted the page's clips play muted too)
 ///   ONEROOF_SELFTEST_PLAY=<page title>[@terminals]  play that Learn page's narration (then show the terminals)
+///   ONEROOF_SELFTEST_LEARNHASH=#ae/<screen>    Learn's shared page opens at that screen (LAB-1893: #ae/post/<slug>, #ae/cards/folder …)
+///   ONEROOF_SELFTEST_LEARNJS=<s>@<js>[;;<s>@<js>…]  run scripts in Learn's shared page that many seconds after it mounted
+///   ONEROOF_SELFTEST_LEARNFOLDERS=<dir>[:<dir>…]  Settings › Learn folders for this run (never saved)
+///   ONEROOF_SELFTEST_LEARNMODE / RAILFOLDED / AUTOADVANCE / CARDENDED / PAGECLICK / PAGEJS   the shared page (LearnSharedSelfTest)
 ///   ONEROOF_SELFTEST_CENTRE_AFTER=<view>        switch the centre view after TYPE (decisions, board, review …)
 ///   ONEROOF_SELFTEST_KIND=session|ticket|defect|workstream   ONEROOF_SELFTEST_TEAM=<key>   ONEROOF_SELFTEST_PROJECT=<code>   New session sheet starting state
 ///   ONEROOF_SELFTEST_PICK=KEY,KEY,…   tick those issues (LAB-518)   ONEROOF_SELFTEST_ISSUES=1   open the issue checklist
@@ -136,7 +169,7 @@ enum SelfTest {
         if app.model.settings.ui2, let p = env["ONEROOF_SELFTEST_PLACE"], let place = Place(rawValue: p) { app.model.active.open(place) }
         if let l = env["ONEROOF_SELFTEST_LAYOUT"], let layout = SessionLayout(rawValue: l) {
             app.model.active.layout = layout
-        }
+        } else if env["ONEROOF_SELFTEST_LAYOUT"] == "scroll", app.model.settings.ui2 { app.model.active.open(.history) }   // LAB-2044
         if let f = Int(env["ONEROOF_SELFTEST_FOCUS"] ?? ""), let step = FocusStep(rawValue: f) { app.model.active.focusStep = step }
         // SELECTFIRST=1 selects the window's first session (demo ids are random) so the Plan and session tabs have one.
         if env["ONEROOF_SELFTEST_SELECTFIRST"] == "1" {
@@ -159,7 +192,52 @@ enum SelfTest {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { NotificationCenter.default.post(name: StepHintAnchor.HintAnchorView.show, object: nil) }
         }
         if env["ONEROOF_SELFTEST_V2EDGE"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { app.main.v2ShowEdgeReveal() } }
+        // LAB-1919 · LAB-1941 · LAB-1920 · LAB-1921 · LAB-1922 (loops, 1.9.34; point ONEROOF_SHARED at a scratch folder):
+        //   LOOPPICK=<n>   Needs you shows its n-th loop item (failures and asks, then Today)
+        //   LOOP=<id>      the Loops page opens that loop (its outcomes and rounds)
+        //   LOOPDRAFT=<words>   the New loop editor opens with the rule-based draft of those words (LOOPPREVIEW=1 opens the dry run)
+        //   LOOPGALLERY=1  the Loops page shows the gallery (v2: Kinds, LAB-2055)
+        //   LOOPVIEW=kinds|activity|kind:<family>|loop:<id>   read by LoopsView itself (LAB-2055)
+        if env.keys.contains(where: { $0.hasPrefix("ONEROOF_SELFTEST_LOOP") }) { app.model.refreshLoopInbox() }
+        if let n = Int(env["ONEROOF_SELFTEST_LOOPPICK"] ?? "") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                let items = LoopInboxState.shared.items
+                if n < items.count { app.model.needsPick = "loop-" + items[n].id }
+            }
+        }
+        if let id = env["ONEROOF_SELFTEST_LOOP"] { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { app.model.openLoop(id) } }
+        if let words = env["ONEROOF_SELFTEST_LOOPDRAFT"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                let repo = WorkspaceSearch.repos().first ?? Workspace.projectsRoot
+                LoopInboxState.shared.draftRequest = LoopDrafter.rules(words).apply(to: Loop(id: "", name: "", repoPath: repo))
+                app.model.show(.loops)
+            }
+        }
         if env["ONEROOF_SELFTEST_DEMO"] == "1" { seedDemo(app.model) }
+        if SelfTestProjects.active { SelfTestProjects.install(app.model) }   // LAB-2050: a fixture Linear (SelfTestProjects.swift)
+        SelfTestHistory.run(app, env: env)   // LAB-2044–2048: History and the Action log (SelfTestHistory.swift)
+        // LAB-2042 · the Inbox's blocks from the demo sessions (SelfTestInbox.swift says what each n adds).
+        if let n = Int(env["ONEROOF_SELFTEST_INBOX"] ?? "") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { SelfTestInbox.seed(app.model, count: n) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                if env["ONEROOF_SELFTEST_INBOXDECIDED"] == "1" { NotificationCenter.default.post(name: .inboxSelfTest, object: ["decided": true]) }
+                if env["ONEROOF_SELFTEST_INBOXPICK"] == "decided", let d = app.model.inboxDecided.first {   // the newest decided ask
+                    app.model.needsPick = d.id.uuidString
+                } else if let i = Int(env["ONEROOF_SELFTEST_INBOXPICK"] ?? ""), i < app.model.inboxLayout.all.count {
+                    app.model.needsPick = app.model.inboxLayout.all[i].id
+                }
+            }
+            if let text = env["ONEROOF_SELFTEST_INBOXREPLY"] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { NotificationCenter.default.post(name: .inboxSelfTest, object: ["reply": text]) }
+            }
+            if let k = Int(env["ONEROOF_SELFTEST_INBOXPRESS"] ?? "") {
+                let at = Double(env["ONEROOF_SELFTEST_INBOXPRESSAT"] ?? "") ?? 6.2
+                DispatchQueue.main.asyncAfter(deadline: .now() + at) { NotificationCenter.default.post(name: .inboxSelfTest, object: ["press": k]) }
+            }
+            if let png = env["ONEROOF_SELFTEST_INBOXIMAGE"] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { NotificationCenter.default.post(name: .inboxSelfTest, object: ["attach": png]) }
+            }
+        }
         if env["ONEROOF_SELFTEST_FOUNDATIONS"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { app.showFoundations(nil) } }
         if let w = env["ONEROOF_SELFTEST_WORK"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { app.model.workMode = true; app.model.loadWorkstreams() }
@@ -215,6 +293,14 @@ enum SelfTest {
         }
         if env["ONEROOF_SELFTEST_LAUNCHPAD"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { app.model.launchpadMode = true } }
         if env["ONEROOF_SELFTEST_FILES"] == "1" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { app.main.toggleFiles() } }
+        // LAB-1893 · the shared Learn page's own self-test hooks (LearnSharedController.selfTest runs LEARNJS once it mounts).
+        // LAB-1894 · LEARNMODE (the classic screens' places) opens the same place on the shared page (LearnSharedSelfTest).
+        if let m = env["ONEROOF_SELFTEST_LEARNMODE"] {
+            let plan = LearnSharedSelfTest.mode(m)
+            MainActor.assumeIsolated { LearnSharedController.lastHash = plan.hash; LearnSharedController.selfTestSteps += plan.scripts }
+        }
+        if let h = env["ONEROOF_SELFTEST_LEARNHASH"], h.hasPrefix("#ae/") { MainActor.assumeIsolated { LearnSharedController.lastHash = h } }
+        if let f = env["ONEROOF_SELFTEST_LEARNFOLDERS"] { app.model.settings.learnFolders = f.split(separator: ":").map(String.init) }
         if let l = env["ONEROOF_SELFTEST_LEARN"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 if l.hasPrefix("/") { app.model.learnTarget = l }
@@ -361,6 +447,13 @@ enum SelfTest {
         if let pg = env["ONEROOF_SELFTEST_PAGE"], app.model.settings.ui2 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { app.main.v2ShowPage(pg == "notes" ? "Release notes" : "Help") }
         }
+        // EDITAGENTS=1 (LAB-1934): open Settings › Seats & accounts in the main window, click into every agent's Model and
+        // Extra arguments field the way a person would, type into it, and write <out>.editagents.txt: what the click hit,
+        // who has the keyboard, what the field shows and what was saved.
+        if env["ONEROOF_SELFTEST_EDITAGENTS"] == "1", let out = env["ONEROOF_SELFTEST_OUT"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { app.main.v2ShowSettings(pane: 2) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { editAgentsProbe(app: app, out: out + ".editagents.txt") }
+        }
         if env["ONEROOF_SELFTEST_SETTINGS"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 app.showSettings(nil)
@@ -504,7 +597,9 @@ enum SelfTest {
              "account": i.account ?? "", "repo": i.repoLabel, "workstream": i.session.workstream ?? "",
              "live": i.liveAgent ?? "", "adopted": i.adopted ? "yes" : "no"]
         }
+        let inbox = app.model.inboxLayout.all.map { "\($0.kind.rawValue) \($0.id)" }   // LAB-2042: the Inbox's blocks, top to bottom
         let meta: [String: Any] = ["rows": rows, "runtime": app.model.runtimeState, "selected": app.model.selectedId ?? "",
+                                   "inbox": inbox, "inboxBadge": app.model.needsYouBadge, "loopItems": LoopInboxState.shared.items.map(\.id),
                                    "firstResponder": app.main.window?.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "-",
                                    "themes": [app.model.themes.sidebar.rawValue, app.model.themes.terminal.rawValue, app.model.themes.plan.rawValue],
                                    "grouping": app.model.grouping.rawValue, "error": app.model.lastError ?? "",
@@ -614,6 +709,57 @@ enum SelfTest {
         return out
     }
 
+    /// LAB-1934: every editable text field whose placeholder is "optional" (Extra arguments) or "CLI default" (Model),
+    /// top to bottom. Each is found again at its turn (a saved edit redraws Settings, so earlier views go stale), scrolled
+    /// into view, given the keyboard, typed into through the window's own key path, then read back from the saved settings.
+    static func editAgentsProbe(app: AppDelegate, out: String) {
+        guard let w = app.main.window, let root = w.contentView else { return }
+        func fields(_ v: NSView) -> [NSTextField] {
+            var r: [NSTextField] = []
+            if let f = v as? NSTextField, f.isEditable {
+                let ph = f.placeholderString ?? f.placeholderAttributedString?.string ?? ""
+                if ph.hasPrefix("optional") || ph == "CLI default" { r.append(f) }
+            }
+            for s in v.subviews where !s.isHidden { r += fields(s) }
+            return r
+        }
+        var lines = ["fields found: \(fields(root).count)"]
+        func save() { try? lines.joined(separator: "\n").appending("\n").write(toFile: out, atomically: true, encoding: .utf8) }
+        save()
+        func step(_ i: Int) {
+            let all = fields(root)
+            guard i < all.count else {
+                for a in AgentKind.allCases where a.isAgent && !a.isHosted {
+                    let d = app.model.settings.defaults(for: a)
+                    lines.append("saved \(a.rawValue): model=\(d.model) args=\(d.args)")
+                }
+                lines.append("done")
+                save()
+                return
+            }
+            let f = all[i]
+            f.scrollToVisible(f.bounds)
+            let ph = f.placeholderString ?? f.placeholderAttributedString?.string ?? ""
+            let took = w.makeFirstResponder(f)
+            let editing = f.currentEditor() != nil && w.firstResponder === f.currentEditor()
+            for ch in "p\(i)" {
+                for t in [NSEvent.EventType.keyDown, .keyUp] {
+                    if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                windowNumber: w.windowNumber, context: nil, characters: String(ch),
+                                                charactersIgnoringModifiers: String(ch), isARepeat: false, keyCode: 0) {
+                        w.sendEvent(e)
+                    }
+                }
+            }
+            let shown = f.stringValue
+            lines.append("#\(i) [\(ph)] key=\(w.isKeyWindow) tookFocus=\(took) editing=\(editing) shows=\"\(shown)\" bordered=\(f.isBordered) bezeled=\(f.isBezeled) align=\(f.alignment.rawValue)")
+            save()
+            w.makeFirstResponder(nil)   // end editing: the value is committed, as when a person tabs away
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { step(i + 1) }
+        }
+        step(0)
+    }
+
     static func type(_ text: String, into window: NSWindow?) {
         guard let window, let responder = window.firstResponder as? NSView else { return }
         for ch in text {
@@ -628,4 +774,40 @@ enum SelfTest {
             }
         }
     }
+
+    /// LAB-1556: drag divider `index` of `split` to window x `toX` with real mouse events: the split view's own drag
+    /// loop reads them, so collapse rules apply exactly as for a hand drag.
+    static func dragDivider(_ split: NSSplitView, in w: NSWindow, index: Int, toX: CGFloat) {
+        let views = split.arrangedSubviews
+        guard views.indices.contains(index) else { return }
+        // A folded (hidden) panel comes back by a drag from AppKit's 15 pt strip where it starts (LAB-1829: the folded
+        // rail, at the window's left edge; the outer 3 pt are the window's own resize edge).
+        let x = views[index].isHidden ? views[index].frame.minX + 10 : views[index].frame.maxX + split.dividerThickness / 2
+        let y = split.bounds.midY
+        let start = split.convert(NSPoint(x: x, y: y), to: nil)
+        let end = split.convert(NSPoint(x: toX, y: y), to: nil)
+        func ev(_ type: NSEvent.EventType, _ p: NSPoint) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        let steps = 12
+        if views[index].isHidden {
+            // A folded panel's edge is hidden: a real drag there goes through the window to what it hits (LAB-1829: the
+            // rail grip), so queue press, drags and release in order.
+            if let down = ev(.leftMouseDown, start) { NSApp.postEvent(down, atStart: false) }
+            for i in 1...steps {
+                let p = NSPoint(x: start.x + (end.x - start.x) * CGFloat(i) / CGFloat(steps), y: start.y)
+                if let e = ev(.leftMouseDragged, p) { NSApp.postEvent(e, atStart: false) }
+            }
+            if let up = ev(.leftMouseUp, end) { NSApp.postEvent(up, atStart: false) }
+            return
+        }
+        for i in 1...steps {
+            let p = NSPoint(x: start.x + (end.x - start.x) * CGFloat(i) / CGFloat(steps), y: start.y)
+            if let e = ev(.leftMouseDragged, p) { NSApp.postEvent(e, atStart: false) }
+        }
+        if let up = ev(.leftMouseUp, end) { NSApp.postEvent(up, atStart: false) }
+        if let down = ev(.leftMouseDown, start) { split.mouseDown(with: down) }
+    }
 }
+

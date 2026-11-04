@@ -356,6 +356,7 @@ struct PlanDetail: View {
     private func facts(_ it: BoardItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             fact("Agent", [it.session.agent.displayName, it.account, it.session.model].compactMap { $0 }.joined(separator: " · "))
+            if let mode = PermissionBadge.label(for: it.session) { fact("Permissions", mode) }   // LAB-1600
             fact("Repo", it.repoLabel)
             HStack(alignment: .top) {
                 Text("Start folder").ui(12).foregroundStyle(t.text3.color).frame(width: 82, alignment: .leading)
@@ -390,7 +391,8 @@ struct PlanDetail: View {
                                      state: done ? .done : (s.id == mine ? .now : .todo))
             }
         }
-        if let c = model.captions[it.id], let n = c.steps, let i = c.step, (1...Caption.maxSteps).contains(n) {   // LAB-1385
+        // LAB-1385: never draw more rows than a plan can have (a bad count once aborted the app on launch).
+        if let c = model.captions[it.id], let n = c.steps, let i = c.step, (1...Caption.maxSteps).contains(n) {
             return (1...n).map { k in StepList.Step(id: k, title: "Step \(k)", note: k == i ? c.text : nil, state: k < i ? .done : (k == i ? .now : .todo)) }
         }
         return []

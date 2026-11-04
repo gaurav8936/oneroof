@@ -59,6 +59,8 @@ public struct RuntimeSessionState: Sendable, Equatable {
     public var memoryWarning: Bool = false
     /// Issue updates the session's agent asked for and the app has not answered yet (LAB-518).
     public var issueRequests: [IssueRequest] = []
+    /// LAB-1606: the question the agent's turn ended with, while it waits for your reply (roofd).
+    public var question: String?
 
     public init(id: RuntimeID, isAgent: Bool, agentName: String? = nil, status: RuntimeStatus = .unknown, ready: Bool = false,
                 title: String? = nil, cwd: String? = nil, pane: String, groupId: String? = nil, seq: Int? = nil,
@@ -102,6 +104,8 @@ public struct LaunchSpec: Sendable {
     public var claimed: Set<RuntimeID>
     /// The opening message, for a runtime that delivers it itself once the agent is ready (roofd); nil = the app does.
     public var opening: String?
+    /// Trusted supervised launcher; hosted sessions bypass the owner login shell.
+    public var executableOverride: String? = nil
 
     public init(id: RuntimeID, label: String, cwd: String, env: [String: String] = [:], agent: AgentKind, args: [String] = [],
                 command: String? = nil, previousGroup: String? = nil, adoptOrphan: Bool = false, claimed: Set<RuntimeID> = []) {

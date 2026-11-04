@@ -17,6 +17,16 @@ enum Prefs {
         return d
     }()
 
+    /// LAB-2050 · page state a view remembers (the Projects filter, chips and folded teams): `defaults`, except in a
+    /// self-test, where it is a separate suite emptied at launch, so a capture never changes the owner's settings.
+    static let viewState: UserDefaults = {
+        guard ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("ONEROOF_SELFTEST_") }), !freshProfile,
+              let d = UserDefaults(suiteName: selfTestSuite) else { return defaults }
+        d.removePersistentDomain(forName: selfTestSuite)
+        return d
+    }()
+    static let selfTestSuite = "io.github.gaurav8936.oneroof.selftest"
+
     /// Test only (1.8.1 real-profile audit): ONEROOF_PROFILE_SEED=<plist> imports an exported defaults domain into the
     /// emptied fresh suite, so a self-test starts with someone's real settings and window state. Honoured only with a
     /// fresh profile: it can never write the app's own defaults domain.
@@ -61,7 +71,16 @@ enum Prefs {
         let env = ProcessInfo.processInfo.environment
         // Self-tests keep testing the classic window unless they ask for the new one (ONEROOF_SELFTEST_UI2=1).
         if SelfTest.isActive { st.ui2 = env["ONEROOF_SELFTEST_UI2"] == "1" }
-        if let v = env["ONEROOF_SELFTEST_LOOK"], let l = Look(rawValue: v) { st.look = l }
+        // LAB-1951: a look or a theme name; the panel themes themselves are set in AppModel.init (Look.selfTestThemes).
+        if let v = env["ONEROOF_SELFTEST_LOOK"], let t = Look.selfTestThemes(v) { st.lookName = Look.matching(t)?.rawValue ?? "custom" }
+        // LAB-1999: ONEROOF_SELFTEST_ACCOUNTS=codex2,gemini2 lists added accounts in this run only (no folder is made).
+        if SelfTest.isActive, let v = env["ONEROOF_SELFTEST_ACCOUNTS"] {
+            for raw in v.split(separator: ",") {
+                guard let m = SeatMark(rawValue: String(raw)), m.number > 1 else { continue }
+                st.accounts.removeAll { $0.agent == m.agent && $0.number == m.number }
+                st.accounts.append(AgentAccount(agent: m.agent, number: m.number))
+            }
+        }
         return st
     }
 }

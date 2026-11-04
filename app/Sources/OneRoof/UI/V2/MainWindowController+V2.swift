@@ -14,7 +14,8 @@ extension MainWindowController {
         let rail = NSHostingController(rootView: V2RailHost(model: model, win: win, controller: self))
         rail.sizingOptions = []
         let item = NSSplitViewItem(viewController: rail)
-        item.minimumThickness = 66; item.maximumThickness = 66
+        // LAB-1829: 66 pt (icons and labels) out to 132 pt; a drag past the left edge folds it.
+        item.minimumThickness = CGFloat(V2Layout.railWidth); item.maximumThickness = CGFloat(V2Layout.railMax)
         item.canCollapse = true
         item.holdingPriority = .init(270)
         item.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
@@ -23,8 +24,16 @@ extension MainWindowController {
         filesItemRef.isCollapsed = true
 
         // Dividers: 0 rail|column · 1 column|files · 2 files|centre · 3 centre|plan.
+        // LAB-1612 / LAB-1829: the folded Files item's edge never drags; the rail's only while the Sessions column is
+        // folded beside it (the grab there is the column's).
+        (splitController as? RoofSplitViewController)?.fixedDividers = [2]
+        (splitController as? RoofSplitViewController)?.lockedNow = { [weak self] i in
+            guard i == 0, let self, let rail = self.v2RailItem else { return false }
+            return V2Layout.railEdgeLocked(inSessions: self.win.place == .sessions && self.v2Page == nil,
+                                           columnFolded: self.sideItemRef.isCollapsed, railShown: !rail.isCollapsed)
+        }
         let tb = NSToolbar(identifier: "OneRoofToolbarV2." + win.id)
-        let d = V2ToolbarDelegate(model: model, win: win, controller: self, splitView: splitView, centreDivider: 2)
+        let d = V2ToolbarDelegate(model: model, win: win, controller: self)
         v2V2Toolbar = d
         tb.delegate = d
         tb.displayMode = .iconOnly
@@ -78,11 +87,25 @@ extension MainWindowController {
         right.onEnter = { [weak self] in self?.v2ShowPlanOverlay(hover: true) }
         right.isHidden = true
         v2RightTracker = right
+        // LAB-1829: a folded rail comes back by a drag from the window's left edge. Its edge is hidden while folded
+        // (AppKit's own reveal strip only serves sidebar items), so this grip takes the drag.
+        let grip = V2RailGrip()
+        grip.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(grip)
+        NSLayoutConstraint.activate([
+            grip.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            grip.widthAnchor.constraint(equalToConstant: 12),
+            grip.topAnchor.constraint(equalTo: top),
+            grip.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        grip.onPull = { [weak self] in self?.v2ToggleRail() }
+        grip.isHidden = true
+        v2RailGrip = grip
     }
 
     func v2Start() {
         if let c = win.centre.place, c != win.place { win.place = c }
-        win.$focusStep.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
+        win.step.$focusStep.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.v2DockOverride = nil
             self?.v2ApplyLayout(animated: true)
         }.store(in: &v2Bag)
@@ -109,10 +132,12 @@ extension MainWindowController {
         // Wall (A4.2) is the "All windows" page; leaving it (Esc, ⌘[, a place, a tile) goes back to Single.
         win.$layout.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] l in
             guard let self else { return }
-            if l == .wall { self.v2ShowPage("All windows") } else if self.v2Page == "All windows" { self.v2Page = nil }
+            if let page = V2Layout.page(for: l) { self.v2ShowPage(page) }
+            else if let p = self.v2Page, V2Layout.layout(forPage: p) != nil { self.v2Page = nil }
         }.store(in: &v2Bag)
         $v2Page.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] p in
-            if p != "All windows", self?.win.layout == .wall { self?.win.layout = .single }
+            guard let self, let page = V2Layout.page(for: self.win.layout), p != page else { return }
+            self.win.layout = .single
         }.store(in: &v2Bag)
         // Posted on the main thread: handled at once, so the mouse event that caused it is still the current one (a
         // queued handler ran after the drag and often missed it, so a dragged width was not kept, LAB-829).
@@ -124,6 +149,8 @@ extension MainWindowController {
                 if let i = n.userInfo?["NSSplitViewDividerIndex"] as? Int,
                    [.leftMouseDragged, .leftMouseUp].contains(NSApp.currentEvent?.type) {
                     self?.v2RememberWidth(divider: i)
+                } else {
+                    self?.v2PinFocusLane()
                 }
             }.store(in: &v2Bag)
         // LAB-1337: during a live resize only the band's colours follow each frame; fitting the toolbar (a SwiftUI
@@ -152,32 +179,42 @@ extension MainWindowController {
         guard let rail = v2RailItem else { return }
         let step = win.focusStep, sessions = win.place == .sessions && v2Page == nil
         v2HidePlanOverlay(); v2HideEdgeReveal()
-        v2EdgeTracker?.isHidden = !(step == .focus && sessions)
+        // LAB-1366: a Focus lane dragged wide already shows the list: no left-edge reveal over it.
+        v2EdgeTracker?.isHidden = !(step == .focus && sessions && win.focusColumnWidth == nil)
         v2RightTracker?.isHidden = !(step == .focus && sessions)
+        // LAB-1829: the grip only where the rail belongs and you folded it.
+        v2RailGrip?.isHidden = !(win.railFolded && V2Layout.showsRail(step: step, inSessions: sessions, folded: false))
 
-        // Outside Sessions the rail stays at every step, so Needs you is always visible (audit D2).
-        let showRail = step == .full || step == .wide || !sessions
+        // Outside Sessions the rail stays at every step, so Needs you is always visible (audit D2), unless you
+        // dragged it closed (LAB-1829: the places then show as the toolbar's icon row).
+        let showRail = V2Layout.showsRail(step: step, inSessions: sessions, folded: win.railFolded)
+        let placesRow = step == .sessions || win.railFolded
         let side = sideItemRef, plan = planItemRef
-        let columnWidth = CGFloat(V2Layout.columnWidth(step: step, saved: win.columnWidth))
+        let windowWidth = window.map { Double($0.frame.width) }
+        let columnWidth = CGFloat(V2Layout.columnWidth(step: step, saved: win.columnWidth, focusWide: win.focusColumnWidth,
+                                                       windowWidth: windowWidth, placesRow: placesRow))
         // At Full the inspector takes its column only while it fits; a narrower window gets the edge tab (LAB-831).
         let fits = v2PlanFits(step: step, column: Double(columnWidth))
         v2PlanFitsLast = fits
         let planMode: (collapsed: Bool, edge: Bool) = !sessions || step == .focus ? (true, false) : (step == .full && fits ? (false, false) : (false, true))
-        v2PlanEdge = planMode.edge
+        if v2PlanEdge != planMode.edge { v2PlanEdge = planMode.edge }   // LAB-1736: a same-value set still redraws every observer
 
         // LAB-1337: places outside Sessions share one layout (rail, no column, no Plan): moving between them changed
         // nothing here but still forced a full layout of every panel, the largest cost of switching places.
         let dockShownNow = v2DockOverride ?? (step == .full)
         // The split's actual state is part of the key: a panel opened or closed by hand since is put back.
-        let key = "\(showRail)|\(sessions)|\(step)|\(planMode.collapsed)|\(planMode.edge)|\(columnWidth)|\(dockShownNow)|\(win.planWidth ?? 0)"
+        let key = "\(showRail)|\(win.railWidth ?? 0)|\(placesRow)|\(sessions)|\(step)|\(planMode.collapsed)|\(planMode.edge)|\(columnWidth)|\(dockShownNow)|\(win.planWidth ?? 0)"
             + "|\(rail.isCollapsed)|\(sideItemRef.isCollapsed)|\(planItemRef.isCollapsed)|\(filesItemRef.isCollapsed)"
         if key == v2LastLayout, window?.inLiveResize != true { return }
         let apply = {
             rail.isCollapsed = !showRail
             side.isCollapsed = !sessions
             if sessions {
-                side.minimumThickness = step == .focus ? 52 : 200
-                side.maximumThickness = step == .focus ? 52 : 440
+                // LAB-1366: at Focus the lane can be dragged from the avatars out to the full list. LAB-1783: the lane is
+                // the rail's width, and at Sessions a drag stops where the toolbar's icon row ends.
+                side.minimumThickness = step == .focus ? CGFloat(V2Layout.focusLane)
+                    : placesRow ? CGFloat(V2Layout.sessionsColumnMin(windowWidth: windowWidth)) : CGFloat(V2Layout.columnMin)
+                side.maximumThickness = 440
             }
             plan.isCollapsed = planMode.collapsed
             if !planMode.collapsed {
@@ -187,15 +224,20 @@ extension MainWindowController {
             self.filesItemRef.isCollapsed = true   // LAB-1306: was a no-op (x = x); the v2 file tree is the Files tab
         }
         apply()
-        v2LastLayout = "\(showRail)|\(sessions)|\(step)|\(planMode.collapsed)|\(planMode.edge)|\(columnWidth)|\(dockShownNow)|\(win.planWidth ?? 0)"
+        v2LastLayout = "\(showRail)|\(win.railWidth ?? 0)|\(placesRow)|\(sessions)|\(step)|\(planMode.collapsed)|\(planMode.edge)|\(columnWidth)|\(dockShownNow)|\(win.planWidth ?? 0)"
             + "|\(rail.isCollapsed)|\(sideItemRef.isCollapsed)|\(planItemRef.isCollapsed)|\(filesItemRef.isCollapsed)"
         splitView.layoutSubtreeIfNeeded()
         // Widths after the collapse changes have settled.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let sv = self.splitView
-            let railW: CGFloat = showRail ? 66 : 0
+            let railW: CGFloat = showRail ? CGFloat(V2Layout.railWidth(saved: self.win.railWidth)) : 0
+            // LAB-1829: the width you gave it, only when it differs: an unconditional setPosition laid every panel out
+            // again after each step (1.9.32 gate: step hitches doubled).
+            if showRail, let rv = self.v2RailItem?.viewController.view, abs(rv.frame.width - railW) > 0.5 { sv.setPosition(railW, ofDividerAt: 0) }
             if sessions && !side.isCollapsed { sv.setPosition(railW + columnWidth, ofDividerAt: 1) }
+            // LAB-1601: the lane has its width now; it follows its live width again (the drag to widen it).
+            if self.win.focusLaneSettling { self.win.focusLaneSettling = false }
             if !plan.isCollapsed {
                 let w: CGFloat = planMode.edge ? 28 : CGFloat(V2Layout.planWidth(saved: self.win.planWidth))
                 sv.setPosition(sv.bounds.width - w, ofDividerAt: 3)
@@ -205,17 +247,16 @@ extension MainWindowController {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.v2PaintBand(); self?.syncPanels() }
         }
         let dockShown = v2DockOverride ?? (step == .full)
-        v2DockFolded = !dockShown
-        if animated && !Motion.reduce {
-            NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.18; v2DockHeight?.animator().constant = dockShown ? 50 : 0 }
-        } else { v2DockHeight?.constant = dockShown ? 50 : 0 }
+        if v2DockFolded != !dockShown { v2DockFolded = !dockShown }
+        v2SetDock(shown: dockShown, animated: animated)
         window?.toolbar?.items.forEach { $0.view?.needsLayout = true }
     }
 
     /// Whether the Plan inspector fits in its column at this step (LAB-831; only Full shows it there).
     func v2PlanFits(step: FocusStep, column: Double) -> Bool {
         guard let w = window?.frame.width else { return true }
-        return V2Layout.planFits(windowWidth: Double(w), rail: step == .full || step == .wide, column: column)
+        return V2Layout.planFits(windowWidth: Double(w), rail: step == .full || step == .wide, column: column,
+                                 railSize: V2Layout.railWidth(saved: win.railWidth))
     }
 
     /// A window resize that crosses the Plan's fit at Full folds it to the edge tab or brings it back (LAB-831).
@@ -230,32 +271,165 @@ extension MainWindowController {
     /// After a drag: the session column (divider 1, or 2 beside the folded Files item) at steps 0-2, the Plan
     /// inspector (divider 3) at Full.
     func v2RememberWidth(divider i: Int) {
+        // LAB-1829: the rail's edge, in any place (a fold is v2RailDragged's).
+        if i == 0, let rail = v2RailItem, !rail.isCollapsed {
+            let w = Double(rail.viewController.view.frame.width)
+            if w >= V2Layout.railWidth - 0.5 { win.railWidth = V2Layout.railWidth(saved: w) }
+        }
         guard win.place == .sessions, v2Page == nil else { return }
         if i == 1 || i == 2, win.focusStep != .focus, !sideItemRef.isCollapsed { win.columnWidth = Double(sideItemRef.viewController.view.frame.width) }
+        // LAB-1366: the Focus lane snaps when the drag ends: back to the avatars, or wide enough for the full list.
+        // LAB-1601: only after a real drag of it. A click (the Focus button's mouse-up) is also the last event while the
+        // step lays out; read as a drag's end, it snapped the lane to 200, the step put it back to 52, and the two
+        // fought for ~1,700 layouts (two seconds of a stuck window on every click into Focus).
+        if i == 1 || i == 2, win.focusStep == .focus, NSApp.currentEvent?.type == .leftMouseDragged { v2LaneDragged = true }
+        if i == 1 || i == 2, win.focusStep == .focus, !sideItemRef.isCollapsed, v2LaneDragged, NSApp.currentEvent?.type == .leftMouseUp {
+            v2LaneDragged = false
+            v2SetFocusLane(V2Layout.focusLaneSnap(dragged: Double(sideItemRef.viewController.view.frame.width)))
+        }
         if i == 3, win.focusStep == .full, !planItemRef.isCollapsed, !v2PlanEdge { win.planWidth = Double(planItemRef.viewController.view.frame.width) }
     }
 
-    /// The toolbar band takes the colour of the column under each part of it.
+    /// LAB-1382: at Focus the lane may be dragged (maximum 440), so the split also hands it width it was not asked
+    /// to take (the classic Files item folding gave it its width: an empty box with one avatar). Anything but your
+    /// drag puts it back at its own width.
+    func v2PinFocusLane() {
+        guard win.focusStep == .focus, win.place == .sessions, v2Page == nil, !sideItemRef.isCollapsed,
+              window?.inLiveResize != true else { return }
+        let want = CGFloat(V2Layout.columnWidth(step: .focus, saved: win.columnWidth, focusWide: win.focusColumnWidth))
+        guard abs(sideItemRef.viewController.view.frame.width - want) > 1 else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.win.focusStep == .focus, !self.sideItemRef.isCollapsed else { return }
+            let railW: CGFloat = self.v2RailItem?.isCollapsed == false ? CGFloat(V2Layout.railWidth(saved: self.win.railWidth)) : 0
+            self.splitView.setPosition(railW + want, ofDividerAt: 1)
+        }
+    }
+
+    /// LAB-1366: the Focus lane at this width (nil = avatars); re-applied even when the width is unchanged, so a drag
+    /// that snaps back lands exactly on the snapped width.
+    func v2SetFocusLane(_ width: Double?) {
+        win.focusColumnWidth = width
+        v2LastLayout = nil
+        v2ApplyLayout(animated: false)
+    }
+
+    /// The toolbar band takes the colour of the column under each part of it, except under the right-hand group, which
+    /// sits on the centre's colour only (LAB-1938, `V2Layout.bandSegments`).
     func v2PaintBand(fit: Bool = true) {
+        let segs = v2BandSegments()
+        backdropRef.setSegments(segs.map { (CGFloat($0.0), $0.1) })
+        if fit { v2FitToolbar() } else { v2PlaceTitle() }
+        v2NudgeTrafficLights()
+    }
+
+    /// LAB-1938 · the band as it would be painted now (window points), for the paint and the `barcheck` guard.
+    func v2BandSegments() -> [(Double, RGB)] {
         let t = model.themes
-        var segs: [(CGFloat, RGB)] = []
+        var cols: [(Double, RGB)] = []
         let views = splitView.subviews
         let colours: [RGB] = [t.sidebar.tokens.control, t.sidebar.tokens.sidebar, t.files.tokens.sidebar, t.centre.tokens.window, t.plan.tokens.surface]
         for (i, v) in views.enumerated() where i < colours.count && !v.isHidden && v.frame.width > 0.5 {
-            segs.append((v.frame.maxX, colours[i]))
+            cols.append((Double(v.frame.maxX), colours[i]))
         }
-        backdropRef.setSegments(segs)
-        if fit { v2FitToolbar() }
+        return V2Layout.bandSegments(columns: cols, group: v2RightGroupSpan, groupColour: t.centre.tokens.window,
+                                     windowWidth: Double(window?.frame.width ?? 0))
+    }
+
+    /// LAB-1938 · the right-hand group (player, Single · Grid · Wall · Scroll, Focus step, + New) as laid out now.
+    var v2RightGroupSpan: V2Layout.BarSpan? {
+        let ids: Set<String> = ["extras", "layout", "step", "new"]
+        let spans = v2BarSpans(excludingTitle: true).filter { ids.contains($0.name) }
+        guard let lo = spans.map(\.minX).min(), let hi = spans.map(\.maxX).max() else { return nil }
+        return V2Layout.BarSpan("group", lo, hi)
+    }
+
+    /// LAB-1620 · the window's close, minimise and zoom buttons sit inside the rail's colour (66 pt): at macOS's own
+    /// place the green one straddled the line where the rail's band ends, half in each colour. Same spacing, moved left.
+    func v2NudgeTrafficLights() {
+        guard let w = window, !w.styleMask.contains(.fullScreen),
+              let close = w.standardWindowButton(.closeButton), let mini = w.standardWindowButton(.miniaturizeButton),
+              let zoom = w.standardWindowButton(.zoomButton) else { return }
+        let gap = mini.frame.minX - close.frame.minX
+        guard gap > 0 else { return }
+        let first = V2Layout.trafficLightsStart(rail: 66, gap: Double(gap), button: Double(zoom.frame.width))
+        for (k, b) in [close, mini, zoom].enumerated() {
+            let x = CGFloat(first) + CGFloat(k) * gap
+            if abs(b.frame.minX - x) > 0.5 { b.setFrameOrigin(NSPoint(x: x, y: b.frame.minY)) }
+        }
     }
 
     /// The toolbar's room right of the column (LAB-1237): published only when the fit changes.
     func v2FitToolbar() {
         guard let window else { return }
         let centreX = centreItemRef.viewController.view.convert(CGPoint.zero, to: nil).x
-        let start = V2Layout.toolbarStart(divider: Double(centreX), placesRow: win.focusStep == .sessions && win.place == .sessions)
+        let start = V2Layout.toolbarStart(divider: Double(centreX), placesRow: v2PlacesRowShown)
         let extras = window.toolbar?.items.first { $0.itemIdentifier == V2ToolbarDelegate.extras }?.view?.fittingSize.width ?? 0
         let fit = V2Layout.toolbarFit(room: Double(window.frame.width) - start, extras: Double(extras))
         if fit != v2Bar { v2Bar = fit; DispatchQueue.main.async { [weak self] in self?.v2KickToolbar() } }
+        v2PlaceTitle()
+    }
+
+    /// LAB-1932 · the title's slot from the toolbar's frames as they are now. Cheap (frames only), so it runs on every
+    /// band paint, during a live resize too, and whenever a toolbar item's frame changes (V2ToolbarDelegate).
+    func v2PlaceTitle() {
+        guard let window else { return }
+        let centreX = centreItemRef.viewController.view.convert(CGPoint.zero, to: nil).x
+        // LAB-1783: the title's text starts where the centre's content does (its tabs, a page's heading).
+        // LAB-1932: inside the slot between its neighbours as they are laid out now, never over them.
+        if let title = window.toolbar?.items.first(where: { $0.itemIdentifier == V2ToolbarDelegate.title })?.view, title.window != nil {
+            let itemX = Double(title.convert(CGPoint.zero, to: nil).x)
+            let others = v2BarSpans(excludingTitle: true)
+            let slot = V2Layout.titleSlot(itemX: itemX, centreX: Double(centreX), lightsEnd: v2LightsEnd,
+                                          left: others.filter { $0.maxX <= itemX + 1 }, right: others.filter { $0.minX > itemX + 1 },
+                                          windowWidth: Double(window.frame.width))
+            if Self.titleUnfenced {   // self-test only: 1.9.33's placement, to prove `barcheck` catches it
+                let old = V2Layout.titleShift(itemX: itemX, centreX: Double(centreX), lightsEnd: v2LightsEnd)
+                if abs(CGFloat(old) - v2TitleShift.x) > 0.5 { v2TitleShift.x = CGFloat(old) }
+                if v2TitleShift.maxWidth != nil { v2TitleShift.maxWidth = nil }
+                return
+            }
+            if abs(CGFloat(slot.shift) - v2TitleShift.x) > 0.5 { v2TitleShift.x = CGFloat(slot.shift) }
+            if v2TitleShift.maxWidth.map({ abs($0 - CGFloat(slot.maxWidth)) > 0.5 }) ?? true { v2TitleShift.maxWidth = CGFloat(slot.maxWidth) }
+        }
+    }
+
+    /// ONEROOF_SELFTEST_TITLE_UNFENCED=1 (self-test only): place the title as 1.9.33 did, for before/after captures.
+    static let titleUnfenced = ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_TITLE_UNFENCED"] == "1"
+
+    /// Where the zoom button ends (window points), 0 in full screen.
+    var v2LightsEnd: Double {
+        window?.standardWindowButton(.zoomButton).flatMap { $0.isHidden ? nil : Double($0.convert($0.bounds, to: nil).maxX) } ?? 0
+    }
+
+    /// LAB-1932 · every toolbar item the window shows now (not in »), with its frame in window points; the 1 pt
+    /// placeholders of hidden slots are left out.
+    func v2BarSpans(excludingTitle: Bool) -> [V2Layout.BarSpan] {
+        guard let tb = window?.toolbar else { return [] }
+        let visible = Set((tb.visibleItems ?? []).map(\.itemIdentifier))
+        return tb.items.compactMap { i -> V2Layout.BarSpan? in
+            guard visible.contains(i.itemIdentifier), !(excludingTitle && i.itemIdentifier == V2ToolbarDelegate.title),
+                  let v = i.view, v.window != nil, !v.isHiddenOrHasHiddenAncestor else { return nil }
+            let r = v.convert(v.bounds, to: nil)
+            guard r.width > 2 else { return nil }
+            return V2Layout.BarSpan(i.itemIdentifier.rawValue.replacingOccurrences(of: "oneroof.v2.", with: ""), Double(r.minX), Double(r.maxX))
+        }
+    }
+
+    /// LAB-1932 · the title's text as drawn (window points), nil when it is hidden or not in the toolbar.
+    var v2TitleDrawnSpan: V2Layout.BarSpan? {
+        guard let tb = window?.toolbar, (tb.visibleItems ?? []).contains(where: { $0.itemIdentifier == V2ToolbarDelegate.title }),
+              let v = tb.items.first(where: { $0.itemIdentifier == V2ToolbarDelegate.title })?.view, v.window != nil,
+              v2TitleShift.maxWidth != 0, v2TitleShift.drawnWidth > 0.5 else { return nil }
+        let x = Double(v.convert(CGPoint.zero, to: nil).x) + V2Layout.Bar.titleLead + Double(v2TitleShift.x)
+        return V2Layout.BarSpan("title", x, x + Double(v2TitleShift.drawnWidth))
+    }
+
+    /// LAB-1932 · what the title crosses now: window buttons or toolbar items (empty = clear). `barcheck` fails on any.
+    func v2TitleOverlaps() -> [String] {
+        guard let w = window else { return [] }
+        let lights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { w.standardWindowButton($0) }
+            .filter { !$0.isHidden }.map { b -> V2Layout.BarSpan in let r = b.convert(b.bounds, to: nil); return .init("lights", Double(r.minX), Double(r.maxX)) }
+        return V2Layout.barOverlaps(title: v2TitleDrawnSpan, others: lights + v2BarSpans(excludingTitle: true))
     }
 
     /// NSToolbar measures an item once it moved into » and never again, so after a window shrink with a long title
@@ -284,18 +458,32 @@ extension MainWindowController {
         v2Page = nil
         if p == .sessions && win.place == .sessions {
             if win.centre != .workspace { model.show(.workspace, in: win) }
+            // LAB-1576: a Sessions column folded away by a drag comes back with one click on Sessions.
+            if sideItemRef.isCollapsed && win.focusStep != .focus {
+                sideItemRef.animator().isCollapsed = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.v2PaintBand() }
+            }
             return
         }
         win.open(p)
     }
 
     func v2SetStep(_ s: FocusStep) {
+        // LAB-1383: Focus is the thin lane: a widened lane snaps back first; entering Focus starts thin.
+        switch V2Layout.stepRequest(current: win.focusStep, requested: s, laneWide: win.focusColumnWidth != nil) {
+        case .snapLane: v2SetFocusLane(nil); return
+        case .enterFocusThin: win.focusColumnWidth = nil
+        case .step: break
+        }
         if s == .focus && win.focusStep != .focus { v2BeforeFocus = win.focusStep }
         win.focusStep = s
     }
     /// ⌥⌘F steps on; at Focus it leaves Focus again, as the 0.5.2.9 toggle did (Esc can't while the terminal has
     /// the keyboard, so without this a window could stay stuck at step 3, even across launches).
-    func v2StepOn() { if win.focusStep == .focus { v2LeaveFocus() } else { v2SetStep(win.focusStep.next) } }
+    func v2StepOn() {
+        if win.focusStep == .focus && win.focusColumnWidth != nil { v2SetFocusLane(nil); return }   // LAB-1383
+        if win.focusStep == .focus { v2LeaveFocus() } else { v2SetStep(win.focusStep.next) }
+    }
     /// A click on the toolbar's step button: the next step, and from Focus round to Full (LAB-1235).
     func v2StepClick() { v2SetStep(win.focusStep.clicked) }
     func v2StepBack() { win.focusStep = win.focusStep.previous }
@@ -307,8 +495,19 @@ extension MainWindowController {
         let shown = v2DockOverride ?? (win.focusStep == .full)
         v2DockOverride = !shown
         v2DockFolded = shown
-        if Motion.reduce { v2DockHeight?.constant = shown ? 0 : 50 }
-        else { NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.18; v2DockHeight?.animator().constant = shown ? 0 : 50 } }
+        v2SetDock(shown: !shown, animated: true)
+    }
+
+    /// LAB-1736 · the split's bottom is pinned to the dock's top, so animating the dock's height re-laid out every panel
+    /// and the terminal on each frame of the animation (Full ↔ Wide, ⌃⌘J). The height changes once; the dock fades in.
+    func v2SetDock(shown: Bool, animated: Bool) {
+        let h: CGFloat = shown ? 50 : 0
+        guard let c = v2DockHeight, c.constant != h else { return }
+        c.constant = h
+        if animated && !Motion.reduce && shown, let dock = v2Dock {
+            dock.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.18; dock.animator().alphaValue = 1 }
+        } else { v2Dock?.alphaValue = 1 }
     }
 
     /// ⌥⌘S: the session column on or off, without changing the step.
@@ -483,13 +682,33 @@ struct V2PlanSlot: View {
     @ObservedObject var win: WindowState
     @ObservedObject var controller: MainWindowController
     var body: some View {
-        if controller.v2PlanEdge {
-            V2InspectorEdgeTab { tab in controller.v2ShowPlanOverlay(tab: tab) }
-                .themed(model.themes.plan, scale: win.textScale)
-        } else {
-            PlanPanelView(model: model, win: win) { controller.togglePlanPanel() }
+        // LAB-1736: the Plan is built once and kept under the edge tab (Wide, a narrow window) at its last width, so a
+        // step between Full and Wide neither builds it again nor measures its text again (a third of the step's stall).
+        GeometryReader { g in
+            let edge = controller.v2PlanEdge
+            ZStack(alignment: .topLeading) {
+                V2PlanPanel(model: model, win: win, controller: controller).equatable()
+                    .keptLaidOut(hidden: edge, minWidth: 200, room: g.size.width)
+                if edge {
+                    V2InspectorEdgeTab { tab in controller.v2ShowPlanOverlay(tab: tab) }
+                        .themed(model.themes.plan, scale: win.textScale)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
         }
     }
+}
+
+/// LAB-1736 · the docked Plan, redrawn only by its own model and window changes. Built in V2PlanSlot's body, its close
+/// action was a new closure each time, which SwiftUI counts as a change: the whole Plan redrew, hidden or not, each time
+/// the controller published anything (2–3 times per step).
+private struct V2PlanPanel: View, Equatable {
+    let model: AppModel
+    let win: WindowState
+    let controller: MainWindowController
+    var body: some View { PlanPanelView(model: model, win: win) { [weak controller] in controller?.togglePlanPanel() } }
+    static func == (a: Self, b: Self) -> Bool { a.model === b.model && a.win === b.win && a.controller === b.controller }
 }
 
 /// The Plan slid over the terminal (C7.1).
@@ -510,9 +729,37 @@ enum PlanTabRequest {
     static func post(_ tab: Int, window: String) { NotificationCenter.default.post(name: name, object: nil, userInfo: ["tab": tab, "window": window]) }
 }
 
-/// A thin strip on the window's left edge that reports the mouse entering it.
+/// A thin strip on a window edge that reports the pointer resting there.
+/// LAB-1829 · the window's left edge while the rail is folded: a drag of more than 24 pt to the right brings the
+/// rail back (the resize cursor says it can be pulled). The outer 3 pt stay the window's own resize edge.
+final class V2RailGrip: NSView {
+    var onPull: (() -> Void)?
+    private var startX: CGFloat?
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard !isHidden, let sv = superview else { return nil }
+        let p = convert(point, from: sv)
+        return bounds.contains(p) && p.x >= 3 ? self : nil
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    /// A drag on a window in the background pulls the rail too (as a divider drag does), not just brings it forward.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { startX = event.locationInWindow.x }
+    override func mouseDragged(with event: NSEvent) {
+        guard let s = startX, event.locationInWindow.x - s > 24 else { return }
+        startX = nil
+        onPull?()
+    }
+    override func mouseUp(with event: NSEvent) { startX = nil }
+}
+
 final class V2EdgeTracker: NSView {
     var onEnter: (() -> Void)?
+    /// LAB-1367 / LAB-1368: open only after the pointer rests at the edge for `V2Layout.edgeRevealDwell`; opening on
+    /// contact made the panels flash whenever the pointer passed the edge.
+    var dwell: TimeInterval = V2Layout.edgeRevealDwell
+    /// How far from the strip the pointer may drift while resting (a window not flush with the screen edge).
+    static let restSlack: CGFloat = 18
+    private var pending: DispatchWorkItem?
     /// Never takes clicks: the avatars and the Plan under the strip stay clickable (tracking areas still fire).
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func updateTrackingAreas() {
@@ -520,7 +767,26 @@ final class V2EdgeTracker: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     }
-    override func mouseEntered(with event: NSEvent) { onEnter?() }
+    override func mouseEntered(with event: NSEvent) {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pending = nil
+            if self.stillResting { self.onEnter?() }
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + dwell, execute: work)
+    }
+    /// At fire time: still shown, in the key window, no button held (a window-edge resize drag is not a rest), and
+    /// the pointer still at the edge (not carried on into the terminal).
+    private var stillResting: Bool {
+        guard !isHiddenOrHasHiddenAncestor, let w = window, w.isKeyWindow, NSEvent.pressedMouseButtons == 0 else { return false }
+        let p = convert(w.mouseLocationOutsideOfEventStream, from: nil)
+        return bounds.insetBy(dx: -Self.restSlack, dy: 0).contains(p)
+    }
+    /// Hiding a view does not always send mouseExited: a pending reveal must not fire for a hidden strip.
+    override var isHidden: Bool { didSet { if isHidden { pending?.cancel(); pending = nil } } }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); pending?.cancel(); pending = nil }
 }
 
 /// A hosting view that reports the mouse leaving it (the edge-reveal overlay hides then).

@@ -3,37 +3,35 @@ import SwiftUI
 import OneRoofCore
 
 /// The v2 toolbar band (handover A1.1-A1.4): the places icon row over the session column (step 1), then — lined up with
-/// the centre by a tracking separator — the title, Single · Grid · Wall, the Focus step button and + New.
+/// the centre by the title's own shift (LAB-1783) — the title, Single · Grid · Wall, the Focus step button and + New.
 final class V2ToolbarDelegate: NSObject, NSToolbarDelegate {
     private let model: AppModel
     private let win: WindowState
     private weak var controller: MainWindowController?
-    private weak var splitView: NSSplitView?
-    /// The divider between the session column (or rail) and the centre.
-    private let centreDivider: Int
 
     static let places = NSToolbarItem.Identifier("oneroof.v2.places")
-    static let centreEdge = NSToolbarItem.Identifier("oneroof.v2.centreEdge")
     static let title = NSToolbarItem.Identifier("oneroof.v2.title")
     static let extras = NSToolbarItem.Identifier("oneroof.v2.extras")
     static let layout = NSToolbarItem.Identifier("oneroof.v2.layout")
     static let step = NSToolbarItem.Identifier("oneroof.v2.step")
     static let new = NSToolbarItem.Identifier("oneroof.v2.new")
 
-    init(model: AppModel, win: WindowState, controller: MainWindowController, splitView: NSSplitView, centreDivider: Int) {
-        self.model = model; self.win = win; self.controller = controller; self.splitView = splitView; self.centreDivider = centreDivider
+    private var observers: [NSObjectProtocol] = []
+
+    init(model: AppModel, win: WindowState, controller: MainWindowController) {
+        self.model = model; self.win = win; self.controller = controller
     }
+    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Self.places, Self.centreEdge, Self.title, .flexibleSpace, Self.extras, Self.layout, Self.step, Self.new]
+        // LAB-1783: no tracking separator (it drew a short line in the band over the column's edge, in some layouts
+        // and not others): every column line ends at the band's bottom edge. The title places itself (titleShift).
+        [Self.places, Self.title, .flexibleSpace, Self.extras, Self.layout, Self.step, Self.new]
     }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         guard let controller else { return nil }
-        if id == Self.centreEdge, let splitView {
-            return NSTrackingSeparatorToolbarItem(identifier: id, splitView: splitView, dividerIndex: centreDivider)
-        }
         let m = model, w = win
         let view: AnyView
         let label: String
@@ -56,6 +54,13 @@ final class V2ToolbarDelegate: NSObject, NSToolbarDelegate {
             // The toolbar may squeeze the title to its minimum (it truncates) instead of moving items into ».
             host.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
+        // LAB-1932: any item that moves or changes width (the icon row appearing, the player, a » change) re-fences
+        // the title at once, so it can never be left drawing over a neighbour; LAB-1938: and repaints the band under
+        // the right-hand group.
+        host.postsFrameChangedNotifications = true
+        observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: host, queue: .main) { [weak controller] _ in
+            MainActor.assumeIsolated { controller?.v2PaintBand(fit: false) }   // LAB-1938: the band follows the group too
+        })
         item.view = host
         item.isBordered = false
         item.label = label
@@ -83,8 +88,12 @@ private struct V2PlacesSlot: View {
     @ObservedObject var model: AppModel
     @ObservedObject var win: WindowState
     let controller: MainWindowController
+    @ObservedObject private var step: WindowStep   // LAB-1736
+    init(model: AppModel, win: WindowState, controller: MainWindowController) {
+        self.model = model; self.win = win; self.controller = controller; _step = ObservedObject(wrappedValue: win.step)
+    }
     var body: some View {
-        if win.focusStep == .sessions && win.place == .sessions {
+        if (win.focusStep == .sessions && win.place == .sessions) || win.railFolded {   // LAB-1829: or the rail is folded
             V2PlacesIconRow(model: model, win: win, controller: controller).padding(.leading, 4)
         } else {
             Color.clear.frame(width: 1, height: 1)
@@ -92,7 +101,32 @@ private struct V2PlacesSlot: View {
     }
 }
 
-/// "Agentic engineering repo  Claude1 · LAB-AGENTIC", or the place's name ("Home", "Needs you  oldest first").
+/// LAB-1783 · where the title draws, apart from the controller so a column drag redraws only the title's offset.
+final class V2TitleShift: ObservableObject {
+    @Published var x: CGFloat = 0
+    /// LAB-1932 · the widest the title may draw between its neighbours (nil = not measured yet; 0 = no room, hidden).
+    @Published var maxWidth: CGFloat?
+    /// The title's drawn width as last laid out (read by the overlap check; not published, so it never loops).
+    var drawnWidth: CGFloat = 0
+}
+
+/// LAB-1932 · the title draws only inside its slot: moved to the centre's edge, no wider than the room between the
+/// window buttons / icon row on its left and the first item on its right, and hidden when that room is too small.
+private struct V2TitleShiftModifier: ViewModifier {
+    @ObservedObject var shift: V2TitleShift
+    func body(content: Content) -> some View {
+        let w = shift.maxWidth
+        content
+            .frame(maxWidth: w.map { max(0, $0) }, alignment: .leading)
+            .clipped()
+            .background(GeometryReader { g in Color.clear.onAppear { shift.drawnWidth = g.size.width }
+                .onChange(of: g.size.width) { _, v in shift.drawnWidth = v } })
+            .opacity(w == 0 ? 0 : 1)
+            .offset(x: shift.x)
+    }
+}
+
+/// "Agentic engineering repo  Claude1 · LAB-AGENTIC", or the place's name ("Home", "Inbox  newest first").
 struct V2TitleView: View {
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
@@ -106,10 +140,12 @@ struct V2TitleView: View {
         if room > 0 {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).ui(14, .bold).foregroundStyle(t.text.color).lineLimit(1).truncationMode(.tail).frame(maxWidth: 360, alignment: .leading)
+                    .layoutPriority(1)   // LAB-1932: the title takes its room before the subtitle ("Needs…" next to "oldest first")
                 if let sub, controller.v2Bar.subtitle { Text(sub).ui(11.5).foregroundStyle(t.text3.color).lineLimit(1).frame(maxWidth: 260, alignment: .leading) }
             }
-            .frame(minWidth: 40, maxWidth: CGFloat(room) - 8, alignment: .leading)
-            .padding(.leading, 8)
+            .frame(minWidth: 0, maxWidth: CGFloat(room) - 8, alignment: .leading)
+            .modifier(V2TitleShiftModifier(shift: controller.v2TitleShift))   // LAB-1932: inside its slot only
+            .padding(.leading, 8)   // LAB-1783: text on the centre's content edge
             .barHelp(sub.map { title + "  " + $0 } ?? title)
             .accessibilityElement(children: .combine)
             .onChange(of: title) { kick() }
@@ -129,16 +165,24 @@ struct V2TitleView: View {
             let who = item.account ?? item.session.agent.rawValue.capitalized
             let ticket = item.session.ticket
             return (item.session.name, [who, ticket].compactMap { $0 }.joined(separator: " · "))
-        case .needsYou: return ("Needs you", "oldest first")
+        case .needsYou: return ("Inbox", "newest first")   // LAB-2042 · LAB-2043 (owner 11-01: newest at the top)
         default: return (win.place.title, nil)
         }
     }
 }
 
-/// Single · Grid · Wall (⌃⌥⌘1-3). Grid arrives in 1.7.0 and Wall in 1.8.0; until then they show and say so.
+/// Single · Grid · Wall (⌃⌥⌘1-3). LAB-2044: Scroll left the switch; it is the History place (⌃⌘9).
 struct V2LayoutControl: View {
     @Environment(\.theme) private var t
     @ObservedObject var win: WindowState
+
+    static func help(_ l: SessionLayout) -> String {
+        switch l {
+        case .single: return "Single (⌃⌥⌘1)"
+        case .grid: return "Grid: every live session, two across (scrolls) (⌃⌥⌘2)"
+        case .wall: return "Wall: every window's live sessions (⌃⌥⌘3)"
+        }
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -152,7 +196,7 @@ struct V2LayoutControl: View {
                         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? t.surface.color : .clear))
                 }
                 .buttonStyle(.plain)
-                .barHelp(l == .single ? "Single (⌃⌥⌘1)" : (l == .grid ? "Grid: every live session, two across (scrolls) (⌃⌥⌘2)" : "Wall: every window's live sessions (⌃⌥⌘3)"))
+                .barHelp(Self.help(l))
                 .accessibilityLabel(l.title + (ready ? "" : ", not available yet"))
             }
         }
@@ -166,7 +210,12 @@ private struct V2LayoutSlot: View {
     @ObservedObject var win: WindowState
     @ObservedObject var controller: MainWindowController
     var body: some View {
-        if controller.v2Bar.layoutControl { V2LayoutControl(win: win) } else { Color.clear.frame(width: 1, height: 1) }
+        // LAB-1828: Single · Grid · Wall arrange the Sessions place (and stay while the Wall is open, to go back).
+        if controller.v2Bar.layoutControl, V2Layout.showsLayoutControl(inSessions: win.place == .sessions, page: controller.v2Page) {
+            V2LayoutControl(win: win)
+        } else {
+            Color.clear.frame(width: 1, height: 1)
+        }
     }
 }
 
@@ -176,10 +225,19 @@ struct V2StepButton: View {
     @Environment(\.theme) private var t
     @ObservedObject var win: WindowState
     @ObservedObject var controller: MainWindowController
+    @ObservedObject private var step: WindowStep   // LAB-1736
+    init(win: WindowState, controller: MainWindowController) {
+        self.win = win; self.controller = controller; _step = ObservedObject(wrappedValue: win.step)
+    }
 
     var body: some View {
+        // LAB-1828: the Focus steps arrange the Sessions place; elsewhere they only folded the dock.
+        if V2Layout.showsStepButton(inSessions: win.place == .sessions, page: controller.v2Page) { button } else { Color.clear.frame(width: 1, height: 1) }
+    }
+
+    @ViewBuilder private var button: some View {
         let focus = win.focusStep == .focus
-        let label = win.place == .sessions ? win.focusStep.title : "Focus"
+        let label = win.focusStep.title
         Menu {
             ForEach(FocusStep.allCases, id: \.self) { s in
                 Button("\(s.rawValue) · \(s.title)") { controller.v2SetStep(s) }

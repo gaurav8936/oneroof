@@ -6,18 +6,24 @@ import OneRoofCore
 /// status dot at the bottom-right ringed in the panel colour. Running dots pulse unless Reduce Motion is on.
 struct AgentBadge: View {
     @Environment(\.theme) private var t
-    let mark: AgentMark
+    /// LAB-1999: an agent on one account, so an added account shows its own monogram (X2, G3) in its agent's colour.
+    let mark: SeatMark
     var size: CGFloat = 30
     var status: SessionStatus?
     /// Ring colour behind the status dot (the panel background).
     var ring: RGB?
 
-    init(_ mark: AgentMark, size: CGFloat = 30, status: SessionStatus? = nil, ring: RGB? = nil) {
+    init(_ mark: SeatMark, size: CGFloat = 30, status: SessionStatus? = nil, ring: RGB? = nil) {
         self.mark = mark; self.size = size; self.status = status; self.ring = ring
     }
 
+    init(_ mark: AgentMark, size: CGFloat = 30, status: SessionStatus? = nil, ring: RGB? = nil) {
+        self.init(SeatMark(mark), size: size, status: status, ring: ring)
+    }
+
     init(item: BoardItem, size: CGFloat = 30, status: Bool = true, ring: RGB? = nil) {
-        self.init(AgentMark(agent: item.session.agent, account: item.account), size: size, status: status ? item.status : nil, ring: ring)
+        self.init(SeatMark(agent: item.session.agent, account: item.account ?? item.session.account), size: size,
+                  status: status ? item.status : nil, ring: ring)
     }
 
     private var radius: CGFloat {
@@ -129,17 +135,21 @@ struct StatusPill: View {
     let status: SessionStatus
     var label: String?
     var scheduled: String?
+    /// LAB-2052 · on Resources: every pill gets the strong edge (≥ 3:1 against the card; Ready, Idle and Working had
+    /// none, Needs you a pale one), and no label is struck through.
+    var strongEdge = false
 
     var body: some View {
         let p = scheduled != nil ? StatusPalette.scheduledPill(theme: t.name) : t.pill(status)
         Text(scheduled.map { "⏱ " + $0 } ?? label ?? StatusPalette.label(status))
             .ui(10.5, .semibold)
-            .strikethrough(p.edge == .strike)
+            .strikethrough(p.edge == .strike && !strongEdge)
             .foregroundStyle(p.text.color)
             .padding(.vertical, 1).padding(.horizontal, 7)
             .background(Capsule().fill(p.fill?.color ?? .clear))
             .overlay {
                 switch p.edge {
+                case _ where strongEdge: Capsule().strokeBorder(t.resourceMarks.pillEdge.color, lineWidth: 1)
                 case .solid(let c): Capsule().strokeBorder(c.color, lineWidth: 1)
                 case .dashed(let c): Capsule().strokeBorder(c.color, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
                 default: EmptyView()
@@ -199,10 +209,18 @@ struct StickerTag: View {
 struct SeatGauge: View {
     @Environment(\.theme) private var t
     enum Style { case bar, chip, card }
-    let mark: AgentMark
+    let mark: SeatMark
     let used: Double?
     var note: String?
     var style: Style = .bar
+
+    init(mark: SeatMark, used: Double?, note: String? = nil, style: Style = .bar) {
+        self.mark = mark; self.used = used; self.note = note; self.style = style
+    }
+
+    init(mark: AgentMark, used: Double?, note: String? = nil, style: Style = .bar) {
+        self.init(mark: SeatMark(mark), used: used, note: note, style: style)
+    }
 
     var body: some View {
         switch style {

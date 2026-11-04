@@ -31,6 +31,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
     var v2DockHeight: NSLayoutConstraint?
     var v2PlanOverlay: NSView?
     var v2EdgeTracker: V2EdgeTracker?
+    /// LAB-1829: the grip at the window's left edge that drags a folded rail back out.
+    var v2RailGrip: V2RailGrip?
     var v2RightTracker: V2EdgeTracker?
     /// The Plan was opened by the 0.5-style Editor rule (the file tree beside it), to fold back afterwards.
     var v2FilesOpenedByEditor = false
@@ -54,10 +56,57 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
     @Published var v2PlanEdge = false
     /// What the toolbar right of the column has room for (LAB-1237), from the window and column widths.
     @Published var v2Bar = V2Layout.toolbarFit(room: 1400)
+    /// LAB-1783 · how far the title draws from its toolbar item so its text lines up with the centre's content. Its
+    /// own object, observed by the title alone: it changes on every frame of a column drag, and as a @Published of
+    /// the controller it redrew every view that observes the controller (LAB-1736 pattern).
+    let v2TitleShift = V2TitleShift()
     /// The last Plan-fits answer at Full, so a window resize re-lays the columns out only when it crosses it (LAB-831).
     var v2PlanFitsLast: Bool?
     /// LAB-1337: the layout v2ApplyLayout last put in place (target + the split's state after it).
     var v2LastLayout: String?
+    /// LAB-1601: the Focus lane's edge is being dragged by the mouse (set by a drag event, cleared when it snaps).
+    var v2LaneDragged = false
+    /// LAB-1612: the rail is showing only because the Sessions column was dragged closed at a step that hides it.
+    var v2RailShownForFold = false
+
+    /// LAB-1612 · a Sessions column dragged closed leaves the rail on screen, so there is always an edge to drag it back
+    /// from (and the Sessions button): at the Sessions step the rail is hidden, and folding the column left nothing at
+    /// the window's left edge. Once the column is back, the step's own layout returns.
+    func v2RailForFoldedColumn() {
+        guard isV2, let rail = v2RailItem, win.place == .sessions, v2Page == nil else { return }
+        let folded = sideItem.isCollapsed
+        if folded, rail.isCollapsed, win.focusStep != .focus {
+            v2RailShownForFold = true
+            DispatchQueue.main.async { rail.isCollapsed = false }
+        } else if !folded, v2RailShownForFold {
+            v2RailShownForFold = false
+            DispatchQueue.main.async { [weak self] in self?.v2LastLayout = nil; self?.v2ApplyLayout(animated: false) }
+        }
+    }
+    /// LAB-1829 · a drag that folded the rail (where it shows) or brought a folded one back: remembered for the window.
+    func v2RailDragged() {
+        guard isV2, let rail = v2RailItem,
+              let e = NSApp.currentEvent, [.leftMouseDragged, .leftMouseUp].contains(e.type), e.window === window else { return }
+        let sessions = win.place == .sessions && v2Page == nil
+        let shown = V2Layout.showsRail(step: win.focusStep, inSessions: sessions, folded: false)
+        var folded = win.railFolded
+        if shown, rail.isCollapsed, !win.railFolded { folded = true }
+        else if !rail.isCollapsed, win.railFolded { folded = false }
+        guard folded != win.railFolded else { return }
+        win.railFolded = folded
+        DispatchQueue.main.async { [weak self] in self?.v2LastLayout = nil; self?.v2ApplyLayout(animated: false) }
+    }
+
+    /// LAB-1829 · View › Rail: folds the rail away or brings it back.
+    func v2ToggleRail() {
+        win.railFolded.toggle()
+        v2LastLayout = nil
+        v2ApplyLayout(animated: true)
+    }
+
+    /// The toolbar's places icon row shows: at the Sessions step in Sessions, or wherever the rail is folded (LAB-1829).
+    var v2PlacesRowShown: Bool { (win.focusStep == .sessions && win.place == .sessions) || win.railFolded }
+
     var splitView: NSSplitView { split.splitView }
     var splitController: NSSplitViewController { split }
     var centreItemRef: NSSplitViewItem { centreItem }
@@ -93,8 +142,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         // ever saved: every launch opened each window at the first-launch default (1700 × 1000, cascaded), and a
         // window tiled to half the screen fell back to that size when macOS untiled it. Cascading stays ours (below).
         shouldCascadeWindows = false
-        // Tests and fresh profiles never read or write the owner's saved layout.
-        if !SelfTest.isActive && !Prefs.freshProfile { windowFrameAutosaveName = autosave }
         window.delegate = self
         Self.all.append(self)
 
@@ -122,7 +169,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         sidebar.sizingOptions = []; plan.sizingOptions = []; files.sizingOptions = []
         centre = CentreController(model: model, win: win, terminalArea: terminalArea, v2: isV2)
 
-        split = NSSplitViewController()
+        split = RoofSplitViewController()
         split.splitView.isVertical = true
         split.splitView.dividerStyle = .thin
         // LAB-596: the minimum widths of all four panels fit the window's minimum width (PanelMinimums), so opening a
@@ -141,6 +188,29 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         planItem = NSSplitViewItem(viewController: plan)
         planItem.minimumThickness = PanelMinimums.plan; planItem.canCollapse = true
         planItem.holdingPriority = .init(251)
+        // LAB-1556: in the v2 window no drag can open the classic Files item (it has no width). LAB-1576: a drag left
+        // still folds the Sessions column away, as before; the Sessions rail button and ⌥⌘S bring it back.
+        if isV2 {
+            // The v2 file tree is the Files tab: the classic item has no width to give, so no drag can open it.
+            filesItem.minimumThickness = 0; filesItem.maximumThickness = 0
+        }
+        if isV2, let roof = split as? RoofSplitViewController {
+            roof.keepOnDrag = { [weak self] v in
+                guard let self else { return false }
+                // The split view hands over the wrapper AppKit puts around each item's view.
+                return self.filesItem.viewController.view.isDescendant(of: v)
+            }
+            // LAB-1576: a drag that folds the Sessions column hands its place to the classic Files item, which has no
+            // width in v2; fold it straight back so nothing reads it as open.
+            roof.afterResize = { [weak self] in
+                guard let self else { return }
+                if !self.filesItem.isCollapsed {
+                    DispatchQueue.main.async { if !self.filesItem.isCollapsed { self.filesItem.isCollapsed = true } }
+                }
+                self.v2RailForFoldedColumn()
+                self.v2RailDragged()
+            }
+        }
         for i in [sideItem, filesItem, centreItem, planItem] {
             i!.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
             split.addSplitViewItem(i!)
@@ -184,6 +254,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
             let shift = CGFloat(Self.all.count - 1) * 28
             window.setFrame(NSRect(x: v.midX - size.width / 2 + shift, y: v.midY - size.height / 2 - shift, width: size.width, height: size.height), display: false)
         }
+        // LAB-1758: the frame is saved only from here on. Named before the content was set (1.9.27 and before), the
+        // window's squeeze to its content's smallest size (600 × 584, then 870 wide) was saved over your frame at once,
+        // and the line above read that back: every launch and install opened a small box in the screen's corner.
+        // Tests and fresh profiles never read or write the owner's saved layout.
+        if !SelfTest.isActive && !Prefs.freshProfile { windowFrameAutosaveName = autosave }
+        ownerFrame = window.frame
         // Default widths (WINDOW_SHELL §3) when there is no saved layout: Sessions 300 · Plan 330.
         let saved = !SelfTest.isActive && !Prefs.freshProfile && UserDefaults.standard.object(forKey: "NSSplitView Subview Frames " + (split.splitView.autosaveName ?? "")) != nil
         if !saved && !isV2 {
@@ -257,9 +333,57 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         return true
     }
 
+    // MARK: LAB-1758 · the window keeps the frame you gave it
+
+    /// The frame you last gave the window (a resize, a move, a tile, the green button, Window › Zoom) or it opened at.
+    private var ownerFrame: NSRect?
+
+    func windowDidResize(_ notification: Notification) { frameChanged() }
+    func windowDidMove(_ notification: Notification) { frameChanged() }
+    func windowDidEndLiveResize(_ notification: Notification) { ownerFrame = window?.frame }
+    func windowDidExitFullScreen(_ notification: Notification) { ownerFrame = window?.frame }
+
+    /// A frame change while a click on one of our controls is handled was not yours: logged with what caused it, and
+    /// undone when it made the window smaller (WindowZoom.undoUnasked). Anything else becomes the frame to keep.
+    private func frameChanged() {
+        guard let w = window, !w.inLiveResize, !w.styleMask.contains(.fullScreen) else { return }
+        let now = w.frame
+        guard let owner = ownerFrame, owner != now else { return }   // nil while the window is being built
+        let event = NSApp.currentEvent
+        let click = Self.isControlClick(event, in: w)
+        let undo = WindowZoom.undoUnasked(owner: owner, now: now, visible: w.screen?.visibleFrame, duringControlClick: click)
+        // LAB-1897: log only what LAB-1758 hunts (a size change during a click on our controls, or one undone). Logging
+        // every programmatic resize symbolicated a 16-frame stack and wrote a file on each step of a tile, a Zoom or
+        // the perf gesture.
+        if now.size != owner.size, click || undo { WindowFrameLog.write(window: win.name, from: owner, to: now, event: event, undone: undo) }
+        guard undo else { ownerFrame = now; return }
+        DispatchQueue.main.async { [weak w] in
+            guard let w, w.frame != owner, !w.inLiveResize else { return }
+            w.setFrame(owner, display: true)
+        }
+    }
+
+    /// A mouse click inside the window's content (the rail, a column, a page) or on a toolbar item, being handled now:
+    /// never a drag of the title bar (the toolbar's empty space), a menu or a key. `currentEvent` stays the last event
+    /// until the next one, so a click more than a second old is not the cause (a self-test's resizes after a drag).
+    static func isControlClick(_ e: NSEvent?, in window: NSWindow) -> Bool {
+        guard let e, e.window === window, ProcessInfo.processInfo.systemUptime - e.timestamp < 1,
+              [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp].contains(e.type) else { return false }
+        if e.locationInWindow.y < window.contentLayoutRect.maxY { return true }
+        return (window.toolbar?.items ?? []).contains { i in
+            guard let v = i.view, v.window === window, !v.isHiddenOrHasHiddenAncestor, v.frame.width > 2 else { return false }
+            return v.convert(v.bounds, to: nil).contains(e.locationInWindow)
+        }
+    }
+
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        WindowCloseGuard.shared.shouldClose(sender, what: "the window \u{201C}\(win.name)\u{201D}",
-            detail: "Its sessions keep running in roofd. Reopen the window from Window \u{25B8} Workspaces.")
+        // LAB-1485: say what is in this window (how many keep running, which agents are working, which are finished
+        // shells, how many are saved rows), instead of one sentence for every window.
+        let rows = model.items(in: win).map {
+            WindowCloseText.Row(name: $0.session.name,
+                                kind: WindowCloseText.kind(liveAgent: $0.liveAgent != nil, endedShell: $0.endedShell != nil, status: $0.status))
+        }
+        return WindowCloseGuard.shared.shouldClose(sender, what: "the window \u{201C}\(win.name)\u{201D}", detail: WindowCloseText.detail(rows))
     }
 
     /// Set when the app quits: AppKit then closes every window, and those closes are not the owner closing them.
@@ -576,7 +700,8 @@ final class CentreController: NSViewController {
         case .overview: v = AnyView(CentreThemed(model: m, win: w) { OverviewView(model: m, win: w) })
         case .resources: v = AnyView(CentreThemed(model: m, win: w) { ResourcesView(model: m, win: w) })
         case .board: v = AnyView(CentreThemed(model: m, win: w) { BoardView(model: m, win: w) })
-        case .decisions: v = AnyView(CentreThemed(model: m, win: w) { DecisionsView(model: m, win: w) })
+        case .decisions: v = v2 ? AnyView(CentreThemed(model: m, win: w) { V2InboxPage(model: m, win: w) })   // LAB-2042: the Inbox
+                                : AnyView(CentreThemed(model: m, win: w) { DecisionsView(model: m, win: w) })
         case .subagents: v = v2 ? AnyView(CentreThemed(model: m, win: w) { V2SubagentsHost(model: m, win: w) })
                                 : AnyView(CentreThemed(model: m, win: w) { SubagentTraceView(model: m, win: w) })
         case .work: v = AnyView(CentreThemed(model: m, win: w) { WorkView(model: m) })
@@ -586,11 +711,13 @@ final class CentreController: NSViewController {
                              : AnyView(CentreThemed(model: m, win: w) { EditorView(model: m, win: w) })
         case .review: v = AnyView(CentreThemed(model: m, win: w) { ReviewChangesView(model: m, win: w) })
         case .loops: v = AnyView(CentreThemed(model: m, win: w) { LoopsView(model: m, win: w) })
+        case .catalog: v = AnyView(CentreThemed(model: m, win: w) { CatalogView(model: m, win: w) })   // LAB-1509
+        case .evals: v = AnyView(CentreThemed(model: m, win: w) { EvalsPlace(model: m, win: w) })   // LAB-EVALS; LAB-2061 redesign behind its flag
+        case .history: v = AnyView(CentreThemed(model: m, win: w) { V2HistoryPage(model: m, win: w) })   // LAB-2044
         }
         let h = NSHostingView(rootView: v)
         h.sizingOptions = []
-        pin(h, in: content)
-        h.isHidden = true
+        h.isHidden = true   // attached by show(c) (LAB-1601: off screen, out of the window)
         hosts[c] = h
         return h
     }
@@ -599,10 +726,11 @@ final class CentreController: NSViewController {
         let next = host(c)
         let prev = hosts[current]
         current = c
-        guard prev !== next else { next.isHidden = false; return }
+        guard prev !== next else { unpark(next); next.isHidden = false; return }
+        unpark(next)
         next.isHidden = false
         if Motion.reduce || prev == nil {
-            prev?.isHidden = true
+            if let prev { park(prev) }
         } else {
             next.alphaValue = 0
             NSAnimationContext.runAnimationGroup({ ctx in
@@ -612,11 +740,41 @@ final class CentreController: NSViewController {
                 prev?.animator().alphaValue = 0
             }, completionHandler: { [weak prev, weak self] in
                 guard let prev, let self, self.hosts[self.current] !== prev else { return }
-                prev.isHidden = true
+                self.park(prev)
                 prev.alphaValue = 1
             })
         }
         if c == .workspace { terminalArea.focusTerminal() }
+    }
+
+    /// LAB-1601 · a centre page that is not on screen leaves the window. A hidden view still takes part in layout: every
+    /// width change (a Focus step, Full/Wide, a window resize) laid out every page opened since launch (the Files tab's
+    /// whole tree, the catalog, Learn…), on each animation frame. The terminal area stays: its terminals live on.
+    private func park(_ v: NSView) {
+        v.isHidden = true
+        if v !== hosts[.workspace], v.superview != nil { v.removeFromSuperview() }
+    }
+
+    private func unpark(_ v: NSView) {
+        if v.superview == nil { pin(v, in: content) }
+    }
+}
+
+/// A view that asks for no width of its own, only its content's height at the width it is given (LAB-874): an
+/// NSHostingView sized by its intrinsic content then never makes its container, or the window, wider.
+struct NoIdealWidth<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View { HeightOnly { content() } }
+
+    private struct HeightOnly: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let w = proposal.width.map { $0.isFinite ? $0 : 0 }
+            let h = subviews.map { $0.sizeThatFits(ProposedViewSize(width: w, height: proposal.height)).height }.max() ?? 0
+            return CGSize(width: w ?? 0, height: h)
+        }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            for s in subviews { s.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height)) }
+        }
     }
 }
 
@@ -648,5 +806,62 @@ struct CentreThemed<Content: View>: View {
             .themed(model.themes.centre, scale: win.textScale)
             .environment(\.v2Window, model.settings.ui2)
             .background(model.themes.centre.tokens.window.color)
+    }
+}
+
+/// LAB-1556: a split view controller that can refuse a drag-collapse for some panels.
+final class RoofSplitViewController: NSSplitViewController {
+    /// Panels a divider drag may not fold away.
+    var keepOnDrag: ((NSView) -> Bool)?
+
+    override func splitView(_ splitView: NSSplitView, canCollapseSubview subview: NSView) -> Bool {
+        if keepOnDrag?(subview) == true { return false }
+        return super.splitView(splitView, canCollapseSubview: subview)
+    }
+
+    /// LAB-1612: dividers no drag may take (v2: the rail's, fixed at 66 pt, and the folded classic Files item's). With
+    /// the Sessions column folded, all of them sit on the same spot as the column's own edge; a grab there took one of
+    /// these and nothing moved, so the column could not be dragged back out.
+    var fixedDividers: Set<Int> = []
+    /// LAB-1829: a divider locked only some of the time (the rail's: while the Sessions column is folded beside it).
+    var lockedNow: ((Int) -> Bool)?
+    override func splitView(_ splitView: NSSplitView, effectiveRect proposedEffectiveRect: NSRect, forDrawnRect drawnRect: NSRect,
+                            ofDividerAt dividerIndex: Int) -> NSRect {
+        if fixedDividers.contains(dividerIndex) || lockedNow?(dividerIndex) == true { return .zero }
+        return super.splitView(splitView, effectiveRect: proposedEffectiveRect, forDrawnRect: drawnRect, ofDividerAt: dividerIndex)
+    }
+
+    /// LAB-1576: runs after every layout change, drags included.
+    var afterResize: (() -> Void)?
+    override func splitViewDidResizeSubviews(_ notification: Notification) {
+        super.splitViewDidResizeSubviews(notification)
+        afterResize?()
+    }
+}
+
+/// LAB-1758 · every change of a main window's size you did not make by dragging its edge, with the event being handled
+/// and the code that did it, in ~/Library/Logs/One Roof/window-frames.log (kept under 256 KB). A self-test writes
+/// next to its other output instead.
+enum WindowFrameLog {
+    static func write(window: String, from: NSRect, to: NSRect, event: NSEvent?, undone: Bool) {
+        let path: String
+        if let out = ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_OUT"] { path = out + "-frames.log" }
+        else if SelfTest.isActive { return }
+        else {
+            let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/One Roof")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            path = dir.appendingPathComponent("window-frames.log").path
+        }
+        if let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int, size > 256_000 {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        let r = { (f: NSRect) in "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))×\(Int(f.height))" }
+        let ev = event.map { "\($0.type.rawValue) at \(Int($0.locationInWindow.x)),\(Int($0.locationInWindow.y)) in \($0.window?.title ?? "-")" } ?? "none"
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        var text = "\(stamp) \(version) [\(window)] \(r(from)) → \(r(to))\(undone ? " UNDONE" : "") · event \(ev)\n"
+        text += Thread.callStackSymbols.dropFirst(2).prefix(16).map { "    " + $0 }.joined(separator: "\n") + "\n"
+        if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(Data(text.utf8)); h.closeFile() }
+        else { try? text.write(toFile: path, atomically: true, encoding: .utf8) }
     }
 }

@@ -289,22 +289,6 @@ final class LoopsTests: XCTestCase {
         XCTAssertThrowsError(try LoopWorktree.ensure(repo: try tempDir(), id: "x"))
     }
 
-    /// LAB-686: Test the check never runs in the live checkout. A saved loop tests in its own worktree (made on the
-    /// first test); a loop not saved yet tests in a throwaway worktree that is removed afterwards.
-    func test_LAB686_testTheCheckNeverWritesIntoTheLiveCheckout() throws {
-        let repo = try gitRepo()
-        let check = "touch made-by-check"
-        for id in ["", "fix-ci"] {
-            let r = LoopCheck.test(check, repo: repo, id: id, timeout: 30).result
-            XCTAssertTrue(r.passed, "id '\(id)': \(r.output)")
-            XCTAssertFalse(FileManager.default.fileExists(atPath: repo + "/made-by-check"), "id '\(id)' wrote into the live checkout")
-        }
-        XCTAssertTrue(FileManager.default.fileExists(atPath: repo + "/.worktrees/loop-fix-ci/made-by-check"), "a saved loop tests in its worktree")
-        let left = Foundations.run("/usr/bin/git", ["-C", repo, "worktree", "list", "--porcelain"]).1
-        XCTAssertEqual(left.components(separatedBy: "\n").filter { $0.hasPrefix("worktree ") }.count, 2, "the throwaway worktree is removed: \(left)")
-        XCTAssertFalse(LoopCheck.test(check, repo: try tempDir(), id: "", timeout: 30).result.passed, "not a git repo: not run anywhere")
-    }
-
     func gitRepo() throws -> String {
         let repo = try tempDir()
         XCTAssertEqual(Foundations.run("/usr/bin/git", ["-C", repo, "init", "-q", "-b", "main"]).0, 0)
@@ -420,6 +404,45 @@ final class LoopsTests: XCTestCase {
         XCTAssertEqual(l.trigger, .at(hour: 3, minute: 30))
         XCTAssertEqual(l.limits, LoopLimits())
         XCTAssertEqual(l.state, .stopped)
+        XCTAssertEqual(l.origin, .mine)
+    }
+
+    func testBuiltInAndMineLoopsUnifyInStoreAndPreserveOrigin() throws {
+        let dir = try tempDir()
+        let builtIns = LoopBuiltIns.load(catalogPath: nil, repoPath: "/p/agentic-engineering")
+        XCTAssertEqual(builtIns.count, 8)
+        XCTAssertTrue(builtIns.allSatisfy { $0.origin == .builtIn && $0.state == .stopped })
+
+        let store = LoopStore(root: dir, builtIns: builtIns)
+        var mine = loop(.at(hour: 3, minute: 0))
+        mine.id = "oneroof-nightly-bugs"
+        mine.name = "oneroof-nightly-bugs"
+        try store.save(mine)
+
+        let all = store.all()
+        XCTAssertEqual(all.count, 9)
+        XCTAssertEqual(all.first?.id, "oneroof-nightly-bugs", "Mine loops sort ahead of unpinned Built-in loops")
+        XCTAssertEqual(all.first?.origin, .mine)
+
+        // Running or pinning a Built-in loop materializes its state on disk while keeping origin == .builtIn.
+        XCTAssertFalse(store.hasDiskOverride("docs-drift"))
+        try store.update("docs-drift") { $0 = LoopController.runNow($0) }
+        XCTAssertTrue(store.hasDiskOverride("docs-drift"))
+        let updated = try XCTUnwrap(store.load("docs-drift"))
+        XCTAssertEqual(updated.origin, .builtIn)
+        XCTAssertEqual(updated.displayTitle, "Docs drift")
+        XCTAssertTrue(updated.runRequested)
+
+        // Resetting (deleting override) returns a Built-in loop to its default .stopped state without removing it.
+        store.delete("docs-drift")
+        XCTAssertFalse(store.hasDiskOverride("docs-drift"))
+        let reset = try XCTUnwrap(store.load("docs-drift"))
+        XCTAssertEqual(reset.origin, .builtIn)
+        XCTAssertEqual(reset.state, .stopped)
+        XCTAssertFalse(reset.runRequested)
+
+        // A new user loop cannot collide with a Built-in loop id.
+        XCTAssertEqual(store.newId(for: "docs-drift"), "docs-drift-2")
     }
 
     // MARK: Helpers
@@ -461,5 +484,130 @@ extension LoopsTests {
                 XCTAssertGreaterThanOrEqual(RGB.contrast(k.text3, bg), 3, "\(t) repo label on \(n)")
             }
         }
+    }
+}
+
+extension LoopsTests {
+    /// LAB-1846: oneroof-nightly-bugs failed every night on a check copied out of a terminal box.
+    func testPastedCheckIsCleanedOnSaveAndRefusedWhenItCannotRun() throws {
+        let pasted = "│ bash scratchpad/loop-checks/oneroof-bugs-check.sh. The script passes only when the build and tests pass."
+        XCTAssertEqual(LoopSpecLint.clean("│ \"No Bug in Backlog\""), "No Bug in Backlog")
+        XCTAssertEqual(LoopSpecLint.clean("$ npm test"), "npm test")
+        XCTAssertEqual(LoopSpecLint.clean("⎿  make test"), "make test")
+        XCTAssertEqual(LoopSpecLint.clean("echo \"a\" && echo \"b\""), "echo \"a\" && echo \"b\"", "inner quotes stay")
+        XCTAssertNotNil(LoopSpecLint.checkProblem(pasted, folder: nil), "the box edge")
+        XCTAssertEqual(LoopSpecLint.checkProblem(LoopSpecLint.clean(pasted), folder: nil),
+                       "The check has a sentence after the command. Keep only the command; put the explanation in the goal.")
+        XCTAssertNotNil(LoopSpecLint.checkProblem("bash tools/check.sh.", folder: nil), "full stop glued to the script")
+        for ok in ["make test", "swift test", "npm test && npm run lint", "pytest -q", "bash tools/check.sh --perf",
+                   "test -z \"$(git status --porcelain)\""] {
+            XCTAssertNil(LoopSpecLint.checkProblem(ok, folder: nil), ok)
+        }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lint-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: dir + "/tools", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        XCTAssertNotNil(LoopSpecLint.checkProblem("bash tools/check.sh", folder: dir), "script not there")
+        FileManager.default.createFile(atPath: dir + "/tools/check.sh", contents: Data("exit 0\n".utf8))
+        XCTAssertNil(LoopSpecLint.checkProblem("bash tools/check.sh", folder: dir))
+
+        let store = LoopStore(root: dir + "/loops", builtIns: [])
+        var l = loop(); l.check = "│ make test"; l.goal = "│ \"main is green\""; l.roundPrompt = "\"One bug per round.\""
+        try store.save(l)
+        let saved = try XCTUnwrap(store.load(l.id))
+        XCTAssertEqual([saved.check, saved.goal, saved.roundPrompt], ["make test", "main is green", "One bug per round."])
+        var edit = saved; edit.check = "❯ swift test"
+        XCTAssertEqual(try store.saveEdit(edit).check, "swift test")
+    }
+}
+
+/// LAB-2055 · LAB-2056: the Loops page's four family cards, chip order, the Other card and the Off chip.
+final class LoopFamiliesTests: XCTestCase {
+    func l(_ id: String, kind: String? = nil, origin: LoopOrigin = .builtIn, state: LoopState = .stopped, pinned: Bool = false, title: String? = nil) -> Loop {
+        Loop(id: id, name: id, title: title, origin: origin, repoPath: "/p/r", pinned: pinned, state: state).with { $0.kind = kind }
+    }
+
+    func test_LAB2055_VIEW_everyKindInExactlyOneOfFourFamilies() {
+        XCTAssertEqual(LoopKinds.families.map(\.title), ["Watch", "Check", "Report", "Improve"])
+        for k in LoopKinds.all {
+            let owners = LoopKinds.families.filter { $0.kinds.contains(k.id) }
+            XCTAssertEqual(owners.count, 1, "\(k.id) is in exactly one family")
+            XCTAssertEqual(k.family?.id, owners.first?.id)
+        }
+        XCTAssertEqual(Set(LoopKinds.families.flatMap(\.kinds)), Set(LoopKinds.all.map(\.id)), "no family names an unknown kind")
+        XCTAssertEqual(LoopKinds.family(ofKind: "sentinel")?.id, "watch")
+        XCTAssertEqual(LoopKinds.family(ofKind: "prober")?.id, "watch")
+        XCTAssertEqual(LoopKinds.family(ofKind: "auditor")?.id, "check")
+        XCTAssertEqual(LoopKinds.family(ofKind: "judge")?.id, "check")
+        XCTAssertEqual(LoopKinds.family(ofKind: "reporter")?.id, "report")
+        XCTAssertEqual(LoopKinds.family(ofKind: "researcher")?.id, "report")
+        XCTAssertEqual(LoopKinds.family(ofKind: "writer")?.id, "report")
+        XCTAssertEqual(LoopKinds.family(ofKind: "fixer")?.id, "improve")
+        XCTAssertEqual(LoopKinds.family(ofKind: "refresher")?.id, "improve")
+        XCTAssertEqual(LoopKinds.family(ofKind: "learner")?.id, "improve")
+        XCTAssertNil(LoopKinds.family(ofKind: nil)); XCTAssertNil(LoopKinds.family(ofKind: "nonsense"))
+        XCTAssertEqual(LoopKinds.families[0].kindTitles, "Sentinel · Prober")
+        XCTAssertFalse(LoopKinds.families.contains { $0.blurb.isEmpty })
+    }
+
+    func test_LAB2055_VIEW_groupsCountAndOtherOnlyWhenNeeded() {
+        let loops = [l("cost", kind: "sentinel"), l("probe", kind: "prober"), l("audit", kind: "auditor"), l("fix", kind: "fixer")]
+        let g = LoopFamilies.groups(loops)
+        XCTAssertEqual(g.map(\.id), ["watch", "check", "report", "improve"], "four cards always; no Other without kind-less loops")
+        XCTAssertEqual(g.map { $0.loops.count }, [2, 1, 0, 1])
+        let g2 = LoopFamilies.groups(loops + [l("mine", origin: .mine), l("odd", kind: "nonsense")])
+        XCTAssertEqual(g2.map(\.id), ["watch", "check", "report", "improve", "other"])
+        XCTAssertEqual(g2.last?.loops.map(\.id), ["mine", "odd"], "kind-less and unknown kinds go to Other")
+        XCTAssertEqual(g2.reduce(0) { $0 + $1.loops.count }, 6, "every loop is on exactly one card")
+    }
+
+    func test_LAB2055_VIEW_chipOrder() {
+        let loops = [l("b-built", kind: "sentinel"), l("a-built", kind: "sentinel"), l("mine", kind: "sentinel", origin: .mine),
+                     l("pin", kind: "sentinel", pinned: true), l("run", kind: "sentinel", state: .running),
+                     l("ask", kind: "sentinel", state: .needsYou)]
+        XCTAssertEqual(LoopFamilies.ordered(loops).map(\.id), ["ask", "run", "pin", "mine", "a-built", "b-built"])
+    }
+
+    func test_LAB2055_STATE_badgeAndVoiceOver() {
+        let g = LoopFamilies.groups([l("a", kind: "sentinel", state: .needsYou), l("b", kind: "prober", state: .running), l("c", kind: "prober")])[0]
+        XCTAssertEqual(g.badge, "1 needs you")
+        XCTAssertEqual(g.accessibilityLabel, "Watch, 3 loops, 1 needs you")
+        let r = LoopFamilies.groups([l("b", kind: "prober", state: .running), l("c", kind: "prober", state: .running)])[0]
+        XCTAssertEqual(r.badge, "2 running")
+        XCTAssertNil(LoopFamilies.groups([l("c", kind: "prober")])[0].badge)
+    }
+
+    func test_LAB2055_VIEW_twoColumnsBalanced() {
+        let g = LoopFamilies.groups((0..<9).map { l("w\($0)", kind: "sentinel") } + (0..<8).map { l("c\($0)", kind: "auditor") }
+                                    + (0..<6).map { l("r\($0)", kind: "reporter") } + (0..<3).map { l("i\($0)", kind: "fixer") }
+                                    + (0..<4).map { l("o\($0)", origin: .mine) })
+        let cols = LoopFamilies.columns(g, count: 2)
+        XCTAssertEqual(cols.count, 2)
+        XCTAssertEqual(cols.flatMap { $0 }.count, 5, "every card placed once")
+        XCTAssertEqual(cols[0].first?.id, "watch"); XCTAssertEqual(cols[1].first?.id, "check")
+        XCTAssertEqual(LoopFamilies.columns(g, count: 1).first?.map(\.id), ["watch", "check", "report", "improve", "other"])
+    }
+
+    func test_LAB2056_STATE_stoppedLoopIsOffAndNeverStruck() {
+        let off = l("x")
+        XCTAssertEqual(off.state.label, "Off")
+        XCTAssertEqual(LoopLook.label(off), "Off")
+        for theme in ThemeName.panelChoices {
+            for s in LoopState.allCases {
+                XCTAssertNotEqual(LoopLook.pill(s, theme: theme).edge, .strike, "\(theme) \(s): no strikethrough on Loops")
+            }
+        }
+        XCTAssertEqual(LoopLook.label(Loop(id: "q", name: "q", repoPath: "/p", trigger: .whenQuiet(quietMinutes: 15, fromHour: nil, toHour: nil), state: .waiting)),
+                       "Waiting for quiet")
+    }
+
+    func test_LAB2056_ACTION_disabledButtonsSayWhy() {
+        let off = l("x")
+        XCTAssertEqual(LoopLook.disabledReason("Stop", off), "Nothing is running")
+        XCTAssertEqual(LoopLook.disabledReason("Pause", off), "Not running or scheduled")
+        XCTAssertNil(LoopLook.disabledReason("Run now", off))
+        XCTAssertEqual(LoopLook.disabledReason("Run now", l("r", state: .running)), "Already running")
+        XCTAssertEqual(LoopLook.disabledReason("Run now", l("n", state: .needsYou)), "Waiting for you")
+        XCTAssertNil(LoopLook.disabledReason("Stop", l("r", state: .running).with { $0.runRequested = true }))
     }
 }

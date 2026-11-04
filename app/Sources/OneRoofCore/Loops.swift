@@ -13,15 +13,51 @@ public enum LoopTrigger: Codable, Equatable, Hashable, Sendable {
     case untilDone(everyMinutes: Int)
     /// Every night at this time: one run of rounds, until the check passes or a limit is hit.
     case at(hour: Int, minute: Int)
+    /// LAB-1369 · When quiet: once no session a person started has been working or waiting on you for `quietMinutes`,
+    /// optionally only between `fromHour` and `toHour` (local, may wrap midnight; nil = any time), at most once per
+    /// window (once per day without one). A session that becomes active during the run does not stop it (v1).
+    case whenQuiet(quietMinutes: Int, fromHour: Int?, toHour: Int?)
+    /// LAB-1865 · On an event (`linear.issue.created`, `woodpecker.pipeline.failed`, `git.push`, `oneroof.release`):
+    /// `ae loops fire <event>` (the kit's adapter, called by a webhook receiver or a git hook) drops it in
+    /// `<loops>/.events/`, and roofd starts one run per event that came after the loop's last run.
+    case onEvent(String)
 
     public var label: String {
         switch self {
         case .untilDone(let m): return m <= 0 ? "Until done" : "Until done · every " + Schedule.every(m)
         case .at(let h, let m): return "Nightly " + Schedule.clock(h, m)
+        case .whenQuiet(let q, let f, let t):
+            let window = (f != nil && t != nil) ? " · \(Schedule.clock(f!, 0))–\(Schedule.clock(t!, 0))" : ""
+            return "When quiet \(Schedule.every(q))" + window
+        case .onEvent(let e): return "On " + e
         }
     }
 
     public var isNightly: Bool { if case .at = self { return true }; return false }
+    /// Starts runs on its own (a clock, quiet or an event), so a saved loop is armed (waiting) rather than stopped.
+    public var isArmed: Bool { if case .untilDone = self { return false }; return true }
+    public var isQuiet: Bool { if case .whenQuiet = self { return true }; return false }
+    public var event: String? { if case .onEvent(let e) = self { return e }; return nil }
+
+    /// The kit's event names (`kit/loops/README.md`, Triggers).
+    public static let knownEvents = ["linear.issue.created", "woodpecker.pipeline.failed", "git.push", "oneroof.release"]
+}
+
+/// LAB-1369 · LAB-1865: what roofd knows besides the clock when it decides whether a loop starts.
+public struct LoopContext: Equatable, Sendable {
+    /// How long no manual session has been working or waiting on you (nil = unknown or busy now: never quiet).
+    public var quietFor: TimeInterval?
+    /// Events fired so far (name, when), newest last.
+    public var events: [LoopEventFire]
+    public init(quietFor: TimeInterval? = nil, events: [LoopEventFire] = []) { self.quietFor = quietFor; self.events = events }
+}
+
+/// One `ae loops fire <event>` (or a One Roof release): `<loops>/.events/<epoch>-<event>.json`.
+public struct LoopEventFire: Codable, Equatable, Sendable {
+    public var event: String
+    public var at: Date
+    public var detail: String?
+    public init(event: String, at: Date, detail: String? = nil) { self.event = event; self.at = at; self.detail = detail }
 }
 
 /// When a run stops on its own.
@@ -67,7 +103,7 @@ public enum LoopState: String, Codable, CaseIterable, Sendable {
         case .needsYou: return "Needs you"
         case .done: return "Done"
         case .failed: return "Stopped at a limit"
-        case .stopped: return "Not running"
+        case .stopped: return "Off"   // LAB-2056: a plain Off chip (was "Not running", struck through)
         }
     }
 
@@ -107,9 +143,25 @@ public struct LoopRun: Codable, Equatable, Sendable {
     }
 }
 
+/// Where a loop comes from (LAB-1663): Built-in (from the Agentic Engineering kit, ships off, read-only default) or
+/// Mine (user-defined in `<shared>/loops`).
+public enum LoopOrigin: String, Codable, Equatable, Hashable, Sendable {
+    case builtIn = "built-in"
+    case mine = "user"
+
+    public var label: String {
+        switch self {
+        case .builtIn: return "Built-in"
+        case .mine: return "Mine"
+        }
+    }
+}
+
 public struct Loop: Codable, Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
+    public var title: String?
+    public var origin: LoopOrigin
     public var goal: String
     /// A shell command (zsh -lc) run in the loop's worktree; exit 0 = done.
     public var check: String
@@ -117,6 +169,8 @@ public struct Loop: Codable, Identifiable, Equatable, Sendable {
     public var repoPath: String
     public var agent: AgentKind
     public var model: String?
+    public var hostedConnection: HostedConnection?
+    public var hostedRuntime: HostedRuntimeConfiguration?
     public var account: String?
     /// Extra instructions added to every round's prompt (the goal, check and last output are always included).
     public var roundPrompt: String
@@ -135,31 +189,61 @@ public struct Loop: Codable, Identifiable, Equatable, Sendable {
     public var lastRunAt: Date?
     /// Why the last run ended, in plain words.
     public var stopReason: String?
+    /// LAB-1866: when you marked the last failure as seen in Needs you (it leaves Needs you until the loop fails again).
+    public var failureSeenAt: Date?
+    /// LAB-1843: the kit loop file (`<loops>/<name>.loop.yaml`) this loop comes from; `ae` owns the file and its
+    /// schedule, One Roof shows it and can run it (Run now) but edits it only in the file.
+    public var specFile: String?
+    /// The kit's schedule for a `.loop.yaml` loop ("cron 0 17 * * 5"), run by `ae` (launchd), never by roofd.
+    public var externalSchedule: String?
+    /// LAB-1867: the branch a harvested PR targets (nil = `develop` when the remote has it, else its default branch).
+    public var harvestBase: String?
+    /// LAB-1922: the kit's kind (reporter, prober, fixer, judge …) and how it acts (none · issue · pr), when known.
+    public var kind: String?
+    public var act: String?
 
-    public init(id: String, name: String, goal: String = "", check: String = "", repoPath: String,
-                agent: AgentKind = .claude, model: String? = nil, account: String? = nil, roundPrompt: String = "",
+    public var displayTitle: String {
+        if let t = title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { return t }
+        return name
+    }
+
+    public init(id: String, name: String, title: String? = nil, origin: LoopOrigin = .mine, goal: String = "", check: String = "",
+                repoPath: String, agent: AgentKind = .claude, model: String? = nil, account: String? = nil, roundPrompt: String = "",
                 trigger: LoopTrigger = .untilDone(everyMinutes: 0), limits: LoopLimits = LoopLimits(), pinned: Bool = false,
                 state: LoopState = .stopped, createdAt: Date = Date(), checkTimeout: TimeInterval = 600) {
-        self.id = id; self.name = name; self.goal = goal; self.check = check; self.repoPath = repoPath
-        self.agent = agent; self.model = model; self.account = account; self.roundPrompt = roundPrompt
+        self.id = id; self.name = name; self.title = title; self.origin = origin; self.goal = goal; self.check = check
+        self.repoPath = repoPath; self.agent = agent; self.model = model; self.account = account; self.roundPrompt = roundPrompt
+        self.hostedConnection = nil; self.hostedRuntime = nil
         self.trigger = trigger; self.limits = limits; self.pinned = pinned; self.state = state; self.createdAt = createdAt
         self.checkTimeout = checkTimeout; self.run = nil; self.runRequested = false; self.lastRunAt = nil; self.stopReason = nil
+        self.failureSeenAt = nil; self.specFile = nil; self.externalSchedule = nil; self.harvestBase = nil; self.kind = nil; self.act = nil
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, goal, check, repoPath, agent, model, account, roundPrompt, trigger, limits, pinned, state, createdAt,
-             checkTimeout, run, runRequested, lastRunAt, stopReason
+        case id, name, title, origin, goal, check, repoPath, agent, model, hostedConnection, hostedRuntime, account, roundPrompt, trigger, limits, pinned, state,
+             createdAt, checkTimeout, run, runRequested, lastRunAt, stopReason, failureSeenAt, specFile, externalSchedule, harvestBase, kind, act
+    }
+
+    /// The failure Needs you shows (LAB-1866): the run stopped at a limit and you have not marked it seen since.
+    public var failureUnseen: Bool {
+        guard state == .failed else { return false }
+        guard let seen = failureSeenAt else { return true }
+        return seen < (lastRunAt ?? .distantPast)
     }
 
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? id
+        title = try c.decodeIfPresent(String.self, forKey: .title)
+        origin = try c.decodeIfPresent(LoopOrigin.self, forKey: .origin) ?? .mine
         goal = try c.decodeIfPresent(String.self, forKey: .goal) ?? ""
         check = try c.decodeIfPresent(String.self, forKey: .check) ?? ""
         repoPath = try c.decodeIfPresent(String.self, forKey: .repoPath) ?? ""
         agent = try c.decodeIfPresent(AgentKind.self, forKey: .agent) ?? .claude
         model = try c.decodeIfPresent(String.self, forKey: .model)
+        hostedConnection = try c.decodeIfPresent(HostedConnection.self, forKey: .hostedConnection)
+        hostedRuntime = try c.decodeIfPresent(HostedRuntimeConfiguration.self, forKey: .hostedRuntime)
         account = try c.decodeIfPresent(String.self, forKey: .account)
         roundPrompt = try c.decodeIfPresent(String.self, forKey: .roundPrompt) ?? ""
         trigger = try c.decodeIfPresent(LoopTrigger.self, forKey: .trigger) ?? .untilDone(everyMinutes: 0)
@@ -172,6 +256,12 @@ public struct Loop: Codable, Identifiable, Equatable, Sendable {
         runRequested = try c.decodeIfPresent(Bool.self, forKey: .runRequested) ?? false
         lastRunAt = try c.decodeIfPresent(Date.self, forKey: .lastRunAt)
         stopReason = try c.decodeIfPresent(String.self, forKey: .stopReason)
+        failureSeenAt = try c.decodeIfPresent(Date.self, forKey: .failureSeenAt)
+        specFile = try c.decodeIfPresent(String.self, forKey: .specFile)
+        externalSchedule = try c.decodeIfPresent(String.self, forKey: .externalSchedule)
+        harvestBase = try c.decodeIfPresent(String.self, forKey: .harvestBase)
+        kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        act = try c.decodeIfPresent(String.self, forKey: .act)
     }
 
     /// The loop's own branch and worktree (never the live checkout).
@@ -276,11 +366,13 @@ public enum LoopDecision: Equatable, Sendable {
 public enum LoopController {
     /// What a loop should do now. `rounds` = its whole `rounds.jsonl` (only the current run's lines count).
     public static func next(_ loop: Loop, rounds: [LoopRound], now: Date, round: LoopRoundStatus,
-                            calendar: Calendar = .current) -> LoopDecision {
+                            calendar: Calendar = .current, context: LoopContext = LoopContext()) -> LoopDecision {
         if loop.state == .paused { return .wait }
         guard let run = loop.run else {
-            // Not in a run: start one on Run now, or at a nightly loop's time.
-            if loop.runRequested || nightlyDue(loop, now: now, calendar: calendar) { return .runCheck }
+            // Not in a run: start one on Run now, at a nightly loop's time, once it is quiet, or on its event.
+            if loop.runRequested || nightlyDue(loop, now: now, calendar: calendar)
+                || quietDue(loop, now: now, quietFor: context.quietFor, calendar: calendar)
+                || eventDue(loop, events: context.events) != nil { return .runCheck }
             return .wait
         }
         let mine = rounds.filter { $0.runId == run.id }
@@ -329,6 +421,31 @@ public enum LoopController {
               let occ = ScheduleClock.occurrence(atOrBefore: now, hour: h, minute: m, calendar: calendar) else { return false }
         let since = max(loop.createdAt, loop.lastRunAt ?? .distantPast)
         return occ > since && now.timeIntervalSince(occ) <= ScheduleClock.grace
+    }
+
+    /// LAB-1369: a When-quiet loop starts once no manual session has been active for its quiet time, inside its window,
+    /// and not already run in this window (once per day without a window).
+    public static func quietDue(_ loop: Loop, now: Date, quietFor: TimeInterval?, calendar: Calendar = .current) -> Bool {
+        guard case .whenQuiet(let q, let f, let t) = loop.trigger, loop.state != .stopped, loop.state != .paused,
+              let quiet = quietFor, quiet >= TimeInterval(max(q, 0) * 60),
+              let start = quietWindowStart(from: f, to: t, now: now, calendar: calendar) else { return false }
+        return (loop.lastRunAt ?? .distantPast) < start
+    }
+
+    /// The start of the window `now` is in (nil = outside it). No window: the start of today.
+    public static func quietWindowStart(from: Int?, to: Int?, now: Date, calendar: Calendar = .current) -> Date? {
+        guard let f = from, let t = to, f != t else { return calendar.startOfDay(for: now) }
+        let h = calendar.component(.hour, from: now)
+        let inside = f < t ? (h >= f && h < t) : (h >= f || h < t)
+        guard inside else { return nil }
+        return ScheduleClock.occurrence(atOrBefore: now, hour: f, minute: 0, calendar: calendar)
+    }
+
+    /// LAB-1865: the newest fired event this loop listens for that came after its last run (and after it was made).
+    public static func eventDue(_ loop: Loop, events: [LoopEventFire]) -> LoopEventFire? {
+        guard let name = loop.trigger.event, loop.state != .stopped, loop.state != .paused else { return nil }
+        let since = max(loop.createdAt, loop.lastRunAt ?? .distantPast)
+        return events.filter { $0.event == name && $0.at > since }.max { $0.at < $1.at }
     }
 
     /// When the loop starts something next, for the list (nil = nothing planned).
@@ -445,8 +562,8 @@ public enum LoopController {
 
     public static func pause(_ loop: Loop) -> Loop {
         var l = loop
-        // Anything that may still start rounds: a run in progress, or a nightly loop that has not been stopped.
-        if l.state.isActive || (l.trigger.isNightly && l.state != .stopped) { l.state = .paused }
+        // Anything that may still start rounds: a run in progress, or an armed loop (clock, quiet, event) not stopped.
+        if l.state.isActive || (l.trigger.isArmed && l.state != .stopped) { l.state = .paused }
         return l
     }
 
@@ -496,6 +613,8 @@ public struct LoopTemplate: Identifiable, Equatable, Sendable {
     public var roundPrompt: String
     public var trigger: LoopTrigger
     public var limits: LoopLimits
+    /// LAB-1921: the library kind (examples by kind in the editor).
+    public var kind: String? = nil
 
     public func apply(to loop: Loop) -> Loop {
         var l = loop
@@ -523,4 +642,148 @@ public enum LoopTemplates {
         trigger: .at(hour: 2, minute: 0), limits: LoopLimits(maxRounds: 3, maxDuration: 3600, sameFailureStop: 2))
 
     public static let all = [fixUntilGreen, nightlyTidy]
+
+    /// Templates derived from the built-in kit loops so "+ New loop" can also clone any built-in loop as Mine.
+    public static func builtInTemplates(catalogPath: String? = AEFolder.loopsCatalog()) -> [LoopTemplate] {
+        LoopBuiltIns.entries(from: catalogPath).map { e in
+            LoopTemplate(
+                id: e.id, title: e.title,
+                summary: e.goal,
+                name: "my-\(e.id)", goal: e.goal,
+                check: e.check, roundPrompt: e.roundPrompt,
+                trigger: .at(hour: e.hour, minute: e.minute),
+                limits: LoopLimits(maxRounds: max(1, e.maxRounds), maxDuration: TimeInterval(max(1, e.maxMinutes) * 60), sameFailureStop: 2),
+                kind: e.kind)
+        }
+    }
+}
+
+/// LAB-1663 · Built-in loops from the Agentic Engineering kit (`kit/loops/catalog.json` in the bundled deck or repo,
+/// with an embedded fallback of the 8 built-in loops). Built-in loops always ship OFF (`.stopped`) so a kit update
+/// never turns a loop on by surprise.
+public enum LoopBuiltIns {
+    public static let referenceDate = Date(timeIntervalSince1970: 1_761_782_400)
+
+    public struct Entry: Codable, Equatable, Sendable {
+        public var id: String
+        public var name: String
+        public var title: String
+        public var origin: String
+        public var goal: String
+        public var check: String
+        public var cron: String
+        public var hour: Int
+        public var minute: Int
+        public var maxRounds: Int
+        public var maxMinutes: Int
+        public var costCapUsd: Double
+        public var roundPrompt: String
+        /// LAB-1922: the library's kind, how it acts, its trigger and what it writes (optional in older catalogs).
+        public var kind: String?
+        public var act: String?
+        public var trigger: String?
+        public var event: String?
+        public var manual: Bool?
+        public var library: Bool?
+        public var writes: [String]?
+        public var dryRun: String?
+
+        public init(id: String, title: String, goal: String, cron: String, hour: Int, minute: Int,
+                    maxRounds: Int = 1, maxMinutes: Int = 15, costCapUsd: Double = 0, roundPrompt: String = "") {
+            self.id = id; self.name = id; self.title = title; self.origin = "built-in"; self.goal = goal
+            self.check = "python3 -m ae.loops run \(id) --no-agent"; self.cron = cron; self.hour = hour; self.minute = minute
+            self.maxRounds = maxRounds; self.maxMinutes = maxMinutes; self.costCapUsd = costCapUsd; self.roundPrompt = roundPrompt
+        }
+    }
+
+    private struct CatalogFile: Codable {
+        var version: Int?
+        var loops: [Entry]
+    }
+
+    public static let fallbackEntries: [Entry] = [
+        Entry(id: "cost-watch", title: "Cost watch",
+              goal: "Spend per provider stays under the owner's limits, with a warning at 80 % and an alert on any usage-limit error.",
+              cron: "0 9-23 * * *", hour: 9, minute: 0, maxRounds: 1, maxMinutes: 5),
+        Entry(id: "dependency-security", title: "Dependency and security updates",
+              goal: "Outdated or vulnerable dependencies in every repo are listed with a proposed update.",
+              cron: "0 8 * * 1", hour: 8, minute: 0, maxRounds: 1, maxMinutes: 30),
+        Entry(id: "docs-drift", title: "Docs drift",
+              goal: "Always-on files, MEMORY.md and indexes are under their limits, links resolve and rendered files match their source, or each gap is proposed as a fix.",
+              cron: "0 6 * * *", hour: 6, minute: 0, maxRounds: 1, maxMinutes: 10),
+        Entry(id: "morning-health", title: "Morning health check",
+              goal: "The stack starts, one real transaction passes and every reader shows the main edition, or a failure is reported before work starts.",
+              cron: "30 7 * * *", hour: 7, minute: 30, maxRounds: 1, maxMinutes: 15),
+        Entry(id: "nightly-reflection", title: "Nightly reflection",
+              goal: "Every correction, repeated mistake and stale note from the last day is either proposed as a fix in proposals/ or recorded as \"nothing to change\".",
+              cron: "30 2 * * *", hour: 2, minute: 30, maxRounds: 2, maxMinutes: 20, costCapUsd: 0.5),
+        Entry(id: "regression-evals", title: "Regression evals",
+              goal: "The golden task set still passes at or above its last baseline after any model, prompt or skill change.",
+              cron: "0 3 * * *", hour: 3, minute: 0, maxRounds: 1, maxMinutes: 30, costCapUsd: 1.0),
+        Entry(id: "usage-report", title: "Monthly usage report",
+              goal: "Which Commands, hooks and loops fired this month, what they cost and what failed are recorded, with dead and missing items named.",
+              cron: "0 9 1 * *", hour: 9, minute: 0, maxRounds: 1, maxMinutes: 20),
+        Entry(id: "weekly-review", title: "Weekly review",
+              goal: "Stale issues are re-planned, notes are pruned, repeated gotchas are proposed as rules, and the week's numbers are recorded: the four passes of the weekly-review card.",
+              cron: "0 17 * * 5", hour: 17, minute: 0, maxRounds: 1, maxMinutes: 30, costCapUsd: 0.75),
+    ]
+
+    public static func entries(from catalogPath: String? = AEFolder.loopsCatalog()) -> [Entry] {
+        if let p = catalogPath, let data = FileManager.default.contents(atPath: p),
+           let decoded = try? JSONDecoder().decode(CatalogFile.self, from: data), !decoded.loops.isEmpty {
+            return decoded.loops
+        }
+        return fallbackEntries
+    }
+
+    /// Where a built-in loop runs until you pick a repo: the Agentic Engineering checkout ONEROOF_AE_PATH names (a
+    /// developer's own copy), else the shared folder (Settings › Foundations), else the projects folder.
+    public static func defaultRepoPath(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+        let fm = FileManager.default
+        if let e = environment["ONEROOF_AE_PATH"], !e.isEmpty {
+            let p = (e as NSString).expandingTildeInPath
+            if fm.fileExists(atPath: p + "/.git") { return p }
+        }
+        if let repo = Workspace.listRepos().first(where: { fm.fileExists(atPath: $0 + "/kit/loops/catalog.json") && fm.fileExists(atPath: $0 + "/.git") }) { return repo }
+        if fm.fileExists(atPath: Workspace.sharedRoot + "/.git") { return Workspace.sharedRoot }
+        return Workspace.projectsRoot
+    }
+
+    public static func load(catalogPath: String? = AEFolder.loopsCatalog(), repoPath: String? = nil) -> [Loop] {
+        let repo = repoPath ?? defaultRepoPath()
+        return entries(from: catalogPath).map { e in
+            Loop(id: e.id, name: e.name, title: e.title, origin: .builtIn, goal: e.goal, check: e.check,
+                 repoPath: repo, agent: .claude, roundPrompt: e.roundPrompt,
+                 trigger: .at(hour: e.hour, minute: e.minute),
+                 limits: LoopLimits(maxRounds: max(1, e.maxRounds), maxDuration: TimeInterval(max(1, e.maxMinutes) * 60), sameFailureStop: 2),
+                 pinned: false, state: .stopped, createdAt: referenceDate)
+            .with { $0.kind = e.kind; $0.act = e.act }
+        }
+    }
+}
+
+extension Loop {
+    /// A changed copy (for building loops in one expression).
+    public func with(_ change: (inout Loop) -> Void) -> Loop { var l = self; change(&l); return l }
+}
+
+/// LAB-1369 · how long the Mac has been quiet: no session a person started working or waiting on you. roofd probes
+/// each live manual session (loop rounds are left out) and keeps the last time one was busy.
+public enum LoopQuiet {
+    /// One live manual session as its holder reports it: `status` (working · blocked · done · idle …) and its last
+    /// activity.
+    public struct Probe: Equatable, Sendable {
+        public var status: String
+        public var active: Date
+        public init(status: String, active: Date) { self.status = status; self.active = active }
+        public var busy: Bool { !["done", "idle"].contains(status) }
+    }
+
+    /// (quiet for, the new last-busy time). Busy now = nil (never quiet). Otherwise the time since the later of the
+    /// last busy moment and the newest activity.
+    public static func quietFor(now: Date, probes: [Probe], lastBusy: Date) -> (TimeInterval?, Date) {
+        if probes.contains(where: \.busy) { return (nil, now) }
+        let last = max(lastBusy, probes.map(\.active).max() ?? .distantPast)
+        return (max(0, now.timeIntervalSince(last)), lastBusy)
+    }
 }

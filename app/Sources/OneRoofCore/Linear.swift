@@ -7,10 +7,24 @@ import Foundation
 public struct LinearWorkstream: Identifiable, Equatable, Sendable {
     public var id: String           // Linear project id
     public var name: String         // "WS-WEB-12 · New checkout"
-    public var state: String        // planned / started / completed / …
+    public var state: String        // the status type: backlog / planned / started / paused / completed / canceled
     public var url: String
     public var team: String         // CMN, GBL, HYP, AGM
     public var milestones: [LinearMilestone]
+    /// LAB-2050: the project status's name ("In Progress"; a status named "In Review" counts as In review).
+    public var statusName: String = ""
+    /// LAB-2050: it has an open issue In Progress (`working`) / In Review (`reviewing`), read with the project list.
+    public var working: Bool = false
+    public var reviewing: Bool = false
+
+    public init(id: String, name: String, state: String, url: String, team: String, milestones: [LinearMilestone],
+                statusName: String = "", working: Bool = false, reviewing: Bool = false) {
+        self.id = id; self.name = name; self.state = state; self.url = url; self.team = team; self.milestones = milestones
+        self.statusName = statusName; self.working = working; self.reviewing = reviewing
+    }
+
+    /// The Projects page status (chip and pill): In review is worked out from the issues (ProjectList.swift).
+    public var status: ProjectStatus { ProjectStatus.of(type: state, name: statusName, working: working, reviewing: reviewing) }
 
     /// The project code at the start of the name (TEAM-TOPIC, or an older WS- id).
     public var wsId: String? { Workspace.projectCode(name: name) }
@@ -18,17 +32,8 @@ public struct LinearWorkstream: Identifiable, Equatable, Sendable {
         guard let r = name.range(of: " · ") else { return name }
         return String(name[r.upperBound...])
     }
-    public var stateLabel: String {
-        switch state {
-        case "started": return "In progress"
-        case "completed": return "Shipped"
-        case "planned": return "Planned"
-        case "backlog": return "Backlog"
-        case "canceled": return "Canceled"
-        case "paused": return "Paused"
-        default: return state.capitalized
-        }
-    }
+    /// The status words the Projects page uses for its chip and pill (LAB-2050: "Completed", never "Shipped").
+    public var stateLabel: String { status.label }
 }
 
 public struct LinearMilestone: Identifiable, Equatable, Sendable {
@@ -84,7 +89,7 @@ public final class LinearClient: @unchecked Sendable {
         case noKey, http(Int, String), api(String)
         public var description: String {
             switch self {
-            case .noKey: return "Linear is not connected: set LINEAR_API_KEY or save a key to ~/.config/oneroof/linear-api-key (One Roof › Setup…)"
+            case .noKey: return "Linear is not connected: connect it in Settings › Linear (the key is saved to ~/.config/oneroof/linear-api-key), or set LINEAR_API_KEY"
             case .http(let c, let b): return "Linear HTTP \(c): \(b.prefix(200))"
             case .api(let m): return "Linear: \(m.prefix(300))"
             }
@@ -106,10 +111,29 @@ public final class LinearClient: @unchecked Sendable {
         return nil
     }
 
-    public init(key: String? = LinearClient.findKey()) { self.key = key }
+    /// LAB-2102: how this workspace's state and label names map to One Roof's (Settings › Linear).
+    public let mapping: LinearMapping
+
+    public init(key: String? = LinearClient.findKey(), mapping: LinearMapping = .standard) { self.key = key; self.mapping = mapping }
 
     public convenience init(keyPath: String) {
         self.init(key: (try? String(contentsOfFile: keyPath, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The same connection with another mapping (a new client, so a fetch already running keeps its own).
+    public func with(mapping: LinearMapping) -> LinearClient {
+        let c = LinearClient(key: key, mapping: mapping)
+        c.transport = transport
+        return c
+    }
+
+    /// LAB-2102 · Settings › Linear › Test connection: who the key belongs to, the workspace, and how many teams it sees.
+    public func testConnection() throws -> (user: String, workspace: String, teams: Int) {
+        let d = try gql("query { viewer { name } organization { name } teams(first: 100) { nodes { id } } }")
+        let user = (d["viewer"] as? [String: Any])?["name"] as? String ?? "?"
+        let org = (d["organization"] as? [String: Any])?["name"] as? String ?? "?"
+        let n = ((d["teams"] as? [String: Any])?["nodes"] as? [Any])?.count ?? 0
+        return (user, org, n)
     }
 
     /// Save `key` to `path` (folder created, file mode 0600).
@@ -205,18 +229,26 @@ public final class LinearClient: @unchecked Sendable {
         var after: String?
         repeat {
             let d = try gql("""
-            query($after: String) { projects(first: 50, after: $after) {
+            query($after: String, $review: String!) { projects(first: 50, after: $after) {
               pageInfo { hasNextPage endCursor }
-              nodes { id name state url teams(first: 1) { nodes { key } } projectMilestones(first: 20) { nodes { id name sortOrder } } } } }
-            """, after.map { ["after": $0] } ?? [:])
+              nodes { id name state status { name type } url teams(first: 1) { nodes { key } } projectMilestones(first: 20) { nodes { id name sortOrder } }
+                working: issues(first: 1, filter: { state: { type: { eq: "started" }, name: { neqIgnoreCase: $review } } }) { nodes { id } }
+                reviewing: issues(first: 1, filter: { state: { name: { eqIgnoreCase: $review } } }) { nodes { id } } } } }
+            """, after.map { ["after": $0, "review": mapping.reviewState] } ?? ["review": mapping.reviewState])
             let p = d["projects"] as? [String: Any] ?? [:]
             for n in p["nodes"] as? [[String: Any]] ?? [] {
                 let ms = ((n["projectMilestones"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).map {
                     LinearMilestone(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", sortOrder: $0["sortOrder"] as? Double ?? 0)
                 }.sorted { $0.sortOrder < $1.sortOrder }
                 let team = (((n["teams"] as? [String: Any])?["nodes"] as? [[String: Any]])?.first?["key"] as? String) ?? ""
-                out.append(LinearWorkstream(id: n["id"] as? String ?? "", name: n["name"] as? String ?? "", state: n["state"] as? String ?? "",
-                                            url: n["url"] as? String ?? "", team: team, milestones: ms))
+                // LAB-2050: `status { name type }` (the deprecated `state` is the fallback), and whether any open issue is
+                // In Progress / In Review (In review is worked out from those).
+                let status = n["status"] as? [String: Any]
+                func has(_ k: String) -> Bool { !(((n[k] as? [String: Any])?["nodes"] as? [Any]) ?? []).isEmpty }
+                out.append(LinearWorkstream(id: n["id"] as? String ?? "", name: n["name"] as? String ?? "",
+                                            state: status?["type"] as? String ?? n["state"] as? String ?? "",
+                                            url: n["url"] as? String ?? "", team: team, milestones: ms,
+                                            statusName: status?["name"] as? String ?? "", working: has("working"), reviewing: has("reviewing")))
             }
             let info = p["pageInfo"] as? [String: Any] ?? [:]
             after = (info["hasNextPage"] as? Bool ?? false) ? info["endCursor"] as? String : nil
@@ -267,7 +299,7 @@ public final class LinearClient: @unchecked Sendable {
             let st = n["state"] as? [String: Any] ?? [:]
             let ms = n["projectMilestone"] as? [String: Any]
             let labels = ((n["labels"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
-            let type = labels.lazy.compactMap(WorkKind.fromLabel).first?.rawValue
+            let type = labels.lazy.compactMap(self.mapping.kind(fromLabel:)).first?.rawValue
             return LinearIssue(id: id, identifier: n["identifier"] as? String ?? "", title: n["title"] as? String ?? "",
                                description: n["description"] as? String ?? "", state: st["name"] as? String ?? "",
                                stateType: st["type"] as? String ?? "", type: type, milestoneId: ms?["id"] as? String,
@@ -334,7 +366,7 @@ public final class LinearClient: @unchecked Sendable {
         ]
         if let workstream { input["projectId"] = workstream.id }
         if let milestone { input["projectMilestoneId"] = milestone }
-        if let kind = WorkKind(rawValue: type), let l = kind.labelNames.lazy.compactMap({ team.labels[$0] }).first { input["labelIds"] = [l] }
+        if let kind = WorkKind(rawValue: type), let l = mapping.labelNames(kind).lazy.compactMap({ team.labels[$0] }).first { input["labelIds"] = [l] }
         if let backlog = team.states.first(where: { $0.type == "backlog" }) { input["stateId"] = backlog.id }
         let d = try gql("""
         mutation($i: IssueCreateInput!) { issueCreate(input: $i) { issue { id identifier title url state { name type } } } }
@@ -346,9 +378,11 @@ public final class LinearClient: @unchecked Sendable {
                            type: type, milestoneId: milestone, milestone: nil, url: n["url"] as? String ?? "")
     }
 
-    /// Move a ticket to the team state with this exact name ("In Review", "Done", …).
+    /// Move a ticket to a state by One Roof's name ("In Review", "Done", …), through the mapping (LAB-2102: the team's
+    /// own name, then the same name in any case, then the state of that type); any other name must match exactly.
     public func setState(issue: String, team: LinearTeam, named name: String) throws {
-        guard let s = team.states.first(where: { $0.name == name }) else { throw Failure.api("no state \(name) in \(team.key)") }
+        let found = mapping.resolveState(name, in: team.states) ?? team.states.first(where: { $0.name == name }).map { ($0.id, $0.name) }
+        guard let s = found else { throw Failure.api("no state \(mapping.stateName(name)) in \(team.key) (Settings › Linear maps state names)") }
         _ = try gql("mutation($id: String!, $s: String!) { issueUpdate(id: $id, input: { stateId: $s }) { success } }", ["id": issue, "s": s.id])
     }
 
@@ -367,7 +401,7 @@ public final class LinearClient: @unchecked Sendable {
         let labels = ((n["labels"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
         let i = LinearIssue(id: id, identifier: n["identifier"] as? String ?? key, title: n["title"] as? String ?? "",
                             description: n["description"] as? String ?? "", state: st["name"] as? String ?? "",
-                            stateType: st["type"] as? String ?? "", type: labels.lazy.compactMap(WorkKind.fromLabel).first?.rawValue,
+                            stateType: st["type"] as? String ?? "", type: labels.lazy.compactMap(mapping.kind(fromLabel:)).first?.rawValue,
                             milestoneId: nil, milestone: nil, url: n["url"] as? String ?? "")
         let project = ((n["project"] as? [String: Any])?["name"] as? String).flatMap { Workspace.projectCode(name: $0) }
         return (i, (n["team"] as? [String: Any])?["key"] as? String ?? "", project)
@@ -538,7 +572,8 @@ public enum Trackers {
         let fm = FileManager.default
         let name = "_MASTER-TRACKER.html"
         var out = [projects + "/" + name]
-        for d in ((try? fm.contentsOfDirectory(atPath: projects)) ?? []).sorted() where !d.hasPrefix(".") {
+        for d in (Workspace.isHome(projects) ? [] : (try? fm.contentsOfDirectory(atPath: projects)) ?? []).sorted()
+        where !d.hasPrefix(".") {   // LAB-2167: never into the home folder's Desktop, Documents…
             out.append(projects + "/" + d + "/" + name)
         }
         out.append(shared + "/" + name)
@@ -566,7 +601,8 @@ public enum Trackers {
         // Older ids live in workstreams/<id>, project codes in projects/<code> (LAB-235).
         let kinds = ["workstreams", "projects"]
         for k in kinds where fm.fileExists(atPath: "\(sharedDir)/docs/\(k)/\(id)") { return "\(sharedDir)/docs/\(k)/\(id)" }
-        let domains = ((try? fm.contentsOfDirectory(atPath: root)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
+        let domains = Workspace.isHome(root) ? []   // LAB-2167
+            : ((try? fm.contentsOfDirectory(atPath: root)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
         func repos(_ d: String) -> [String] {
             ((try? fm.contentsOfDirectory(atPath: root + "/" + d)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
         }

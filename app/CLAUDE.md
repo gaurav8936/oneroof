@@ -16,7 +16,7 @@ Ship the v2 interface on top of the existing v0.1 app. **Nothing that works toda
 
 ## 3. Stack (unchanged)
 - SwiftPM, `swift-tools-version:6.0`, macOS 14+, Swift 5 language mode on every target.
-- AppKit owns app, menus (built in code), window, `NSSplitViewController`, sheets, terminal `NSView`s. SwiftUI draws every panel and centre view inside `NSHostingController` / `NSHostingView` with `sizingOptions = []`. One exception: the centre's file tab strip (`CentreTabStrip`) uses `.intrinsicContentSize`, so it is 30 pt while a file is open and takes no space otherwise.
+- AppKit owns app, menus (built in code), window, `NSSplitViewController`, sheets, terminal `NSView`s. SwiftUI draws every panel and centre view inside `NSHostingController` / `NSHostingView` with `sizingOptions = []`.
 - libghostty (GhosttyKit.xcframework, Ghostty v1.3.1) is the only linked third-party library. herdr 0.9.5 is the only runtime. llama-server (Homebrew llama.cpp, MIT) and the on-device model (Qwen3-1.7B, Apache-2.0, since 0.5.2; Arch-Router before) are optional and never linked; third-party licences are listed in `THIRD-PARTY-NOTICES.md`.
 - **No new dependencies.** The editor is built on `NSTextView` (TextKit 2) with a small in-house tokenizer; diffs come from `git diff --numstat` / `git diff -U3` run through `Foundations.run`-style process calls; no SwiftTerm, no tree-sitter, no Sparkle, no web framework.
 - New pure logic goes in `OneRoofCore` (no AppKit/SwiftUI): `Captions.swift`, `Feed.swift`, `Decisions.swift`, `Subagents.swift`, `FileClaims.swift`, `Schedules.swift`, `ThemeV2.swift`.
@@ -55,7 +55,7 @@ Ship the v2 interface on top of the existing v0.1 app. **Nothing that works toda
 ## 9. Don'ts
 - Don't send keystrokes with System Events; use the in-process self-test or `scripts/ax-drive.swift`.
 - Don't remove a v0.1 menu item or shortcut (shared/SHORTCUTS.md is the contract).
-- Don't auto-approve, auto-merge or auto-commit anything. Humans stay in the loop; schedules only start runs.
+- Don't auto-merge or auto-commit anything; schedules only start runs. Sessions start in the owner's chosen permission mode per agent (Settings › Permissions: Manual · Plan · Auto · Full), **Auto by default since 2026-10-29 (LAB-1600); Antigravity Full by default since 2026-10-31 (LAB-1935)**, and each mode's flags are editable; One Roof itself never answers an agent's permission prompt. Decisions: `docs/decisions/20261029_01_permission-mode-per-agent.md`, `docs/decisions/20261031_01_full-permission-mode-antigravity-default.md`.
 - Don't invent agent output. Captions say "no caption yet" until there is one.
 - Don't use emoji in UI. Glyphs allowed: → ↗ ▸ ▾ ✓ ✕ ● ⏱ ⌘ ⌥ ⇧ ⌃ ↩.
 

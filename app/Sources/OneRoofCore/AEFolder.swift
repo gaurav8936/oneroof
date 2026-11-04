@@ -78,6 +78,20 @@ public enum AEFolder {
         return FileManager.default.fileExists(atPath: d) ? d : nil
     }
 
+    /// Built-in loops catalog from the configured/bundled deck, with workspace kit discovery for developer checkouts.
+    public static func loopsCatalog(_ ae: String = AEFolder.resolve(setting: "").path) -> String? {
+        let fm = FileManager.default
+        var candidates: [String] = []
+        if let deck = deckRoot(ae) {
+            candidates.append(deck + "/kit/loops/catalog.json")
+        }
+        if !ae.isEmpty {
+            candidates.append(ae + "/kit/loops/catalog.json")
+        }
+        if let found = candidates.first(where: { fm.fileExists(atPath: $0) }) { return found }
+        return Workspace.listRepos().map { $0 + "/kit/loops/catalog.json" }.first { fm.fileExists(atPath: $0) }
+    }
+
     /// LAB-768 · your own routing rules: `~/.config/oneroof/agent-routing/<name>` wins over One Roof's own copy, so the
     /// rules stay editable. `name` is "routing.json" or "roles.json". `ae` is kept for callers; the rules are app
     /// configuration (LAB-1257), not part of the agentic-engineering package.

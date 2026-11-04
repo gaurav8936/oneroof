@@ -27,6 +27,10 @@ final class EngineHub {
         var plan: CaptionPlan?
         /// In a pane or selected in a window (LAB-1330: the on-device model is asked for visible sessions only).
         var visible = false
+        /// LAB-1606: the question the agent's turn ended with (it is waiting for your reply, not at a prompt).
+        var question: String?
+        /// LAB-2046: a loop round (History leaves its moments out, LAB-1933).
+        var isLoop = false
     }
 
     private let q = DispatchQueue(label: "oneroof.engines", qos: .utility)
@@ -46,6 +50,12 @@ final class EngineHub {
     private var scannedStatus: [String: SessionStatus] = [:]
     private var subagents: [String: [Subagent]] = [:]
     private var lastCaption: [String: Caption] = [:]
+    /// LAB-2046 · History: what was last written to `history_sessions` per session (name, launch), the sessions in the
+    /// last tick, those already recorded closed, and the handover events seen this run (so a tick writes nothing new).
+    private var historyKnown: [String: (name: String, launched: Date?)] = [:]
+    private var historyLive: Set<String> = []
+    private var historyClosed: Set<String> = []
+    private var historySeen: Set<String> = []
     private let modelClient = CaptionModelClient()
     /// LAB-1330: model calls run here, one at a time, never on `q`.
     private let modelQ = DispatchQueue(label: "oneroof.engines.model", qos: .utility)
@@ -96,6 +106,7 @@ final class EngineHub {
 
     private func step(_ live: [Live], now: Date) {
         let ids = Set(live.map(\.id))
+        recordHistory(live, now: now)
         for (id, _) in revisions where !ids.contains(id) { scheduler.remove(id); revisions[id] = nil }
         for id in Set(agentFiles.keys).union(claudeLinks.keys).union(scanSig.keys) where !ids.contains(id) {
             agentFiles[id] = nil; claudeLinks[id] = nil; lastLinkTry[id] = nil; scanSig[id] = nil
@@ -113,8 +124,19 @@ final class EngineHub {
                     }
                     if s.status == .exited || s.status == .done { claims.endSession(sessionId: s.id) }
                 }
-                if s.status == .needsYou { buildDecision(s, now: now); changed = true }
-                else if old == .needsYou, let open = openDecision[s.id] { closeDecision(open, answeredInTerminal: true); changed = true }
+                if s.status == .needsYou {
+                    // LAB-1827: a finished turn waiting for you gives way to the prompt.
+                    if let open = openDecision[s.id], decisions.first(where: { $0.id == open })?.isFinished == true { closeDecision(open, answeredInTerminal: true, session: s) }
+                    buildDecision(s, now: now); changed = true
+                }
+                else if old == .needsYou, let open = openDecision[s.id] { closeDecision(open, answeredInTerminal: true, session: s); changed = true }
+                if s.status == .done, old != nil, s.agent.isAgent { buildFinished(s, now: now); changed = true }
+            }
+            // LAB-1827: a finished turn stays in Needs you until you reply (here or in the terminal: it works again),
+            // close the session or set it aside. Looking at it (Ready → Idle) does not remove it.
+            if [.running, .exited, .doNotUse].contains(s.status), let open = openDecision[s.id],
+               decisions.first(where: { $0.id == open })?.isFinished == true {
+                closeDecision(open, answeredInTerminal: true, session: s); changed = true
             }
             if let r = s.revision, revisions[s.id] != r {
                 if revisions[s.id] != nil || old == nil { scheduler.noteOutput(s.id, at: now) }
@@ -184,6 +206,7 @@ final class EngineHub {
         }
         // File claims from the tool calls in view (S07 claim banner).
         _ = claims.observe(text: t, sessionId: s.id, repo: s.repoPath, step: cap?.step, at: now)
+        if s.agent.isAgent, !s.isLoop { recordHandovers(s, text: t, now: now) }
         // Chapters: steps in the terminal, never a copy of the output.
         if s.agent.isAgent {
             chapters[s.id] = ChapterSplitter.chapters(t, previous: chapters[s.id] ?? [], sessionStarted: s.launchedAt ?? now,
@@ -211,11 +234,71 @@ final class EngineHub {
         return true
     }
 
+    // MARK: History (LAB-2046)
+
+    /// Names kept for History (written when a session starts and when it is renamed), Session started / closed.
+    private func recordHistory(_ live: [Live], now: Date) {
+        guard let store else { return }
+        let ids = Set(live.map(\.id))
+        for s in live {
+            let known = historyKnown[s.id]
+            if known == nil || known?.name != s.name || known?.launched != s.launchedAt {
+                historyKnown[s.id] = (s.name, s.launchedAt)
+                store.saveHistorySession(HistorySession(id: s.id, name: s.name, agent: s.agent, account: s.account, isLoop: s.isLoop,
+                                                        firstAt: s.launchedAt ?? now, lastAt: now))
+                if let at = s.launchedAt, !s.isLoop, known?.launched != at {
+                    let e = HistoryEvent(id: HistorySignals.eventId(s.id, .sessionStarted, "\(at.timeIntervalSince1970)"), at: at, sessionId: s.id,
+                                         kind: .sessionStarted, text: s.agent.displayName + " · " + Workspace.repoLabel(for: s.repoPath))
+                    store.appendHistory(e)
+                    historyClosed.remove(s.id)
+                }
+            }
+            if s.status == .exited, statuses[s.id] != .exited, historyLive.contains(s.id) { closed(s.id, isLoop: s.isLoop, now: now) }
+        }
+        // A session that left the live list (closed, deleted) without exiting first.
+        for id in historyLive where !ids.contains(id) { closed(id, isLoop: false, now: now) }
+        historyLive = ids
+    }
+
+    private func closed(_ id: String, isLoop: Bool, now: Date) {
+        guard !isLoop, !historyClosed.contains(id), let store else { return }
+        historyClosed.insert(id)
+        let launched = historyKnown[id]?.launched.map { "\($0.timeIntervalSince1970)" } ?? ""
+        store.appendHistory(HistoryEvent(id: HistorySignals.eventId(id, .sessionClosed, launched), at: now, sessionId: id, kind: .sessionClosed, text: ""))
+        store.touchHistorySession(id, lastAt: now)
+    }
+
+    /// Handoff written, release started / finished, from the tool calls in the session's terminal text.
+    private func recordHandovers(_ s: Live, text t: String, now: Date) {
+        guard let store else { return }
+        let launch = s.launchedAt.map { "\($0.timeIntervalSince1970)" } ?? ""
+        let found = HistorySignals.scan(t, finished: s.status == .done || s.status == .exited || s.status == .needsYou)
+        func note(_ kind: ScrollEntry.Kind, _ key: String, _ text: String) {
+            let id = HistorySignals.eventId(s.id, kind, launch + "|" + key)
+            guard historySeen.insert(id).inserted else { return }
+            store.appendHistory(HistoryEvent(id: id, at: now, sessionId: s.id, kind: kind, text: text))
+        }
+        for p in found.handoffs { note(.handoffWritten, p, (p as NSString).lastPathComponent) }
+        for r in found.releases {
+            note(.releaseStarted, r.command, r.command)
+            if let ok = r.ok { note(ok ? .releaseFinished : .releaseFailed, r.command, r.command) }
+        }
+    }
+
     // MARK: Decisions (ENGINES §3)
 
     private func buildDecision(_ s: Live, now: Date) {
         guard openDecision[s.id] == nil else { return }
         let t = text(s, lines: 120)
+        if let q = s.question {
+            // LAB-1606: no prompt on screen, a question at the end of the turn: answered with a reply, never a key.
+            prompts[s.id] = nil
+            let d = Decision.asked(sessionId: s.id, agent: s.agent, question: q, repo: s.repoPath, now: now)
+            decisions.append(d)
+            openDecision[s.id] = d.id
+            store?.save(d, sessionName: s.name)
+            return
+        }
         prompts[s.id] = DecisionMatcher.match(t, agent: s.agent)
         let ctx = DecisionContext(sessionId: s.id, agent: s.agent, terminalText: t, repoPath: s.repoPath,
                                   objective: s.objective.isEmpty ? nil : s.objective, ticket: s.ticket,
@@ -225,19 +308,45 @@ final class EngineHub {
         if let h = store?.decisionHistory(pattern: d.pattern, repo: d.repo, now: now) { d.history = h }
         decisions.append(d)
         openDecision[s.id] = d.id
-        store?.save(d)
+        store?.save(d, sessionName: s.name)
         if let rule = store?.decisionRules().first(where: { $0.matches(d) }) {
             // An "Always allow" rule the owner set: the decision is still shown (humans stay in the loop), marked.
             d.history.ruleSuggestion = "Matches your rule: always allow \(rule.pattern) in \(rule.repo)"
         }
     }
 
-    private func closeDecision(_ id: UUID, answeredInTerminal: Bool) {
+    /// LAB-1827: the agent finished its turn: Needs you shows what it said last, with a reply box, Close and Set aside.
+    private func buildFinished(_ s: Live, now: Date) {
+        guard openDecision[s.id] == nil else { return }
+        let d = Decision.finished(sessionId: s.id, agent: s.agent, said: DecisionBuilder.lastWords(text(s, lines: 120)), repo: s.repoPath, now: now)
+        decisions.append(d)
+        openDecision[s.id] = d.id
+        store?.save(d, sessionName: s.name)
+    }
+
+    /// LAB-1827: "Nothing more for now": the finished turn leaves Needs you; the session stays open.
+    func setAside(_ d: Decision) {
+        q.async { [weak self] in
+            guard let self, let i = self.decisions.firstIndex(where: { $0.id == d.id }), self.decisions[i].answer == nil else { return }
+            self.decisions[i].answer = .reply
+            self.decisions[i].answeredAt = Date()
+            self.decisions[i].replyText = "set aside"
+            self.store?.answer(decision: d.id, .reply, reply: "set aside")
+            if self.openDecision[d.sessionId] == d.id { self.openDecision[d.sessionId] = nil }
+            self.publishAll()
+        }
+    }
+
+    private func closeDecision(_ id: UUID, answeredInTerminal: Bool, session s: Live? = nil) {
         guard let i = decisions.firstIndex(where: { $0.id == id }) else { return }
         if decisions[i].answer == nil {
             decisions[i].answer = .reply
             decisions[i].answeredAt = Date()
-            decisions[i].replyText = answeredInTerminal ? "answered in the terminal" : nil
+            // LAB-2106: a finished turn or a question you answered by typing in the agent's terminal keeps your words
+            // (the newest prompt line on its screen); a permission prompt answered there stays "answered in the terminal".
+            let typed = answeredInTerminal && (decisions[i].isFinished || decisions[i].isQuestion)
+                ? s.flatMap { TerminalReply.lastTyped(in: text($0, lines: 80)) } : nil
+            decisions[i].replyText = answeredInTerminal ? TerminalReply.record(typed) : nil
             store?.answer(decision: id, .reply, reply: decisions[i].replyText)
         }
         openDecision[decisions[i].sessionId] = nil
@@ -248,9 +357,17 @@ final class EngineHub {
     func answer(_ d: Decision, _ a: Answer, reply: String? = nil, choice: DecisionChoice? = nil, pane: String?) {
         q.async { [weak self] in
             guard let self, let pane else { return }
-            let keys = d.choices.flatMap { AnswerKeys.choose(choice, from: $0, reply: reply) }
-                ?? AnswerKeys.keys(for: a, prompt: self.prompts[d.sessionId], agent: d.agent, reply: reply)
+            // LAB-1606: a question at the end of a turn is answered with a reply; LAB-1607: a question menu's own choice.
+            let keys = d.isMenu && a == .deny && choice == nil ? AnswerKeys.cancelMenu
+                : d.isQuestion || d.isFinished ? AnswerKeys.reply(reply)
+                : d.choices.flatMap { AnswerKeys.choose(choice, from: $0, reply: reply) }
+                    ?? AnswerKeys.keys(for: a, prompt: self.prompts[d.sessionId], agent: d.agent, reply: reply)
+            // Unsupported native prompts remain unanswered and visible for manual terminal handling.
+            guard !keys.sends.isEmpty else { return }
             let reply = choice.map { c in c.freeText ? reply ?? c.label : c.label } ?? reply
+            // LAB-1839: a picked option is recorded as what it means (allow once, always, deny), so history and
+            // always-allow rules keep working with the prompt's own buttons.
+            let a = d.isMenu ? a : choice.map(\.meaning).flatMap { $0 == .reply ? nil : $0 } ?? a
             for k in keys.sends {
                 switch k {
                 case AnswerKeys.escape, "esc": try? self.runtime.keys(pane: pane, [.escape])
@@ -263,8 +380,9 @@ final class EngineHub {
                 self.decisions[i].answer = a
                 self.decisions[i].answeredAt = Date()
                 self.decisions[i].replyText = reply
+                self.decisions[i].chosen = choice?.label
             }
-            self.store?.answer(decision: d.id, a, reply: reply)
+            self.store?.answer(decision: d.id, a, reply: reply, chosen: choice?.label)   // LAB-2048: the option you picked
             if a == .always { self.store?.save(DecisionRule(pattern: d.pattern, repo: d.repo)) }
             self.openDecision[d.sessionId] = nil
             self.publishAll()
@@ -409,15 +527,26 @@ extension Decision {
     static func fallback(sessionId: String, agent: AgentKind, text: String, repo: String, now: Date) -> Decision {
         let menu = DecisionMatcher.questionMenu(text)   // LAB-1607: a question's own choices, when it has them
         let question = menu?.question ?? DecisionBuilder.fallbackQuestion(text)
+        // LAB-1825: a menu is not a permission: no risk; a note in plain words when its choice cannot work.
+        let touches = menu.map { $0.note ?? "A question: nothing runs until you pick an answer or type your own." } ?? DecisionBuilder.unreadPrompt
         return Decision(sessionId: sessionId, agent: agent, kind: .other, why: DecisionBuilder.noWhy, whyMissing: true,
-                        touches: menu == nil ? DecisionBuilder.unreadPrompt : menu?.note ?? "A question: nothing runs until you pick an answer or type your own.",
-                        risk: .high, ifNo: "The agent keeps waiting; it does nothing until you answer.",
-                        pattern: "ask:" + question, repo: Workspace.repoLabel(for: repo), askedAt: now, choices: menu?.choices)
+                        touches: touches, risk: menu == nil ? .high : .low, ifNo: "The agent keeps waiting; it does nothing until you answer.",
+                        pattern: "ask:" + question, repo: Workspace.repoLabel(for: repo), askedAt: now, choices: menu?.choices,
+                        screen: menu?.screen)
     }
 
-    /// What the card says: the engine's title, or the agent's own question when the prompt was not recognised.
-    var headline: String {
-        if pattern.hasPrefix("ask:") { return "\(agent.displayName) is asking: " + pattern.dropFirst(4) }
-        return title
+    /// LAB-1827 · the agent finished its turn: what it said last; reply to continue, close, or set it aside.
+    static func finished(sessionId: String, agent: AgentKind, said: String?, repo: String, now: Date) -> Decision {
+        Decision(sessionId: sessionId, agent: agent, kind: .other, why: said ?? "\(agent.displayName) finished its turn.", whyMissing: said == nil,
+                 touches: "Nothing: the turn is over.", risk: .low, ifNo: "The session stays open and waits.",
+                 pattern: Decision.finishedPrefix + (said.map { CaptionEngine.clip($0, 80) } ?? ""), repo: Workspace.repoLabel(for: repo), askedAt: now)
     }
+
+    /// LAB-1606 · a turn that ended with a plain-text question: the card shows the question and a reply box.
+    static func asked(sessionId: String, agent: AgentKind, question: String, repo: String, now: Date) -> Decision {
+        Decision(sessionId: sessionId, agent: agent, kind: .other, why: question, touches: "Nothing: it is a question, not an action.",
+                 risk: .low, ifNo: "The agent keeps waiting for your answer.",
+                 pattern: Decision.questionPrefix + question, repo: Workspace.repoLabel(for: repo), askedAt: now)
+    }
+
 }

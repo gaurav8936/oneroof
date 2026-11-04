@@ -37,6 +37,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // LAB-2110: the old Action log › Rules entry points open Settings › Permissions, where the rules moved.
+        NotificationCenter.default.addObserver(forName: .openPermissionRules, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.v2Panes.firstIndex(of: "Permissions") ?? 9) } else { self.showSettings(nil) }
+            }
+        }
         holdWatchActivity(true)
         napBag = model.$items.combineLatest(model.$schedules).receive(on: DispatchQueue.main).sink { [weak self] items, schedules in
             let watching = !schedules.isEmpty || items.contains { $0.starting || ($0.liveAgent != nil && [.running, .needsYou].contains($0.status)) }
@@ -98,8 +105,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NotificationCenter.default.addObserver(forName: .openFoundations, object: nil, queue: .main) { [weak self] _ in
             self?.showFoundations(nil)
         }
+        NotificationCenter.default.addObserver(forName: .openEvalsSettings, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.v2Panes.firstIndex(of: "Evals") ?? 0) }   // LAB-2117
+            else { self.showSettings(nil) }
+        }
         NotificationCenter.default.addObserver(forName: .openSetup, object: nil, queue: .main) { [weak self] _ in
             self?.showSetup(nil)
+        }
+        NotificationCenter.default.addObserver(forName: .openLinearSettings, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.linearPane) } else { self.showSetup(nil) }
         }
         // First run on this Mac (or --fresh-profile): the setup window. Self-tests show it only for a fresh profile.
         if !model.settings.setupDone, !SelfTest.isActive || Prefs.freshProfile {
@@ -243,6 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     /// Loops (LAB-678): work that repeats until a check passes, or nightly; run by roofd.
     @objc func showLoops(_ sender: Any?) { model.centre = model.centre == .loops ? .workspace : .loops }
+    /// LAB-1509: every session One Roof knows, by repo, with Resume.
+    @objc func showCatalog(_ sender: Any?) { model.centre = model.centre == .catalog ? .workspace : .catalog }
     /// ⌘R: Run in the Editor, Raw stream in a session (SHORTCUTS: context-dependent).
     @objc func toggleRawStream(_ sender: Any?) {
         if model.centre == .editor { NotificationCenter.default.post(name: .runFile, object: [model.active.id]) }
@@ -367,9 +385,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add("Workspace", "Back to the terminals", "terminal", "View") { m.goTerminals() }
         add("Overview", "Every window, the feed, objectives (⇧⌘L)", "square.grid.2x2", "View") { m.centre = .overview }
         add("Resources", "Memory and CPU of One Roof, every window and session (⇧⌘U)", "gauge.with.dots.needle.33percent", "View") { m.centre = .resources }
-        add("Decisions", "\(m.openDecisionCount) waiting (⌘I)", "hand.raised", "View") { m.centre = .decisions }
+        if isV2Window {   // LAB-2043: the Inbox; "Needs you" and "Decisions" stay as words to find it by
+            let n = m.needsYouBadge
+            add("Inbox", "\(n) waiting (⌘I) · Needs you · Decisions", Place.needsYou.symbol(count: n), "View") { m.centre = .decisions }
+            // LAB-2044 · LAB-2047: History (Scroll and transcript are words to find it by) and the Action log.
+            add("History", "every session's important moments, newest first (⌃⌘9) · Scroll · transcript", Place.history.symbol, "View") { [weak self] in
+                self?.main.v2Open(.history)
+            }
+            add("Decided", "what you decided, newest first (⇧⌘I) · Action log", "checkmark.circle", "View") { [weak self] in
+                self?.main.v2Page = nil; self?.main.win.openActionLog(.decisions)
+            }
+            add("Always-allow rules", "Settings › Permissions · Action log rules", "checklist", "View") { [weak self] in
+                self?.main.win.openActionLog(.rules)
+            }
+        } else {
+            add("Decisions", "\(m.openDecisionCount) waiting (⌘I)", "hand.raised", "View") { m.centre = .decisions }
+        }
         add("Subagents", "Trace of every subagent (⇧⌘A)", "point.3.connected.trianglepath.dotted", "View") { m.centre = .subagents }
         add("Loops", "Work that repeats until a check passes, or every night", "arrow.triangle.2.circlepath", "View") { m.centre = .loops }
+        add("Session catalog", "Every session ever run, by repo; resume any of them", "books.vertical", "View") { m.centre = .catalog }
+        add(EvalsDraft.isDraft ? EvalsDraft.menuTitle : "Evals", (EvalsDraft.isDraft ? EvalsDraft.banner + ": " : "") + "run any model on any benchmark; scores with their 95 % range", "chart.bar.xaxis", "View") { m.centre = .evals }
         add("New loop", "Goal, check, agent, limits; test the check first", "plus.arrow.triangle.2.circlepath", "Action") {
             m.centre = .loops
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { NotificationCenter.default.post(name: .newLoop, object: nil) }
@@ -380,7 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             add(d.headline, "Decision · " + (m.item(d.sessionId)?.session.name ?? ""), "hand.raised", "Decision") { m.centre = .decisions }
         }
         add("Board", "Kanban of every session", "rectangle.split.3x1", "View") { m.boardMode = true }
-        add("Work", "Projects, roadmap, tickets", "list.bullet.rectangle", "View") { m.workMode = true }
+        add("Projects", "Teams, projects, roadmap, tickets", "list.bullet.rectangle", "View") { m.workMode = true }
         add("Learn", isV2Window ? "Radio, Writing, All cards" : "Skills, Help, your Learn folders", "graduationcap", "View") { m.learnMode = true }
         add("Foundations", "Startup check, skills, hooks, memory", "checkmark.shield", "View") { [weak self] in self?.showFoundations(nil) }
         add("Settings", "Themes, agents, accounts, foundations", "gearshape", "View") { [weak self] in self?.showSettings(nil) }
@@ -421,7 +456,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 m.chosenThemes = PanelThemes(sidebar: t, files: t, terminal: t, plan: t, centre: t)
             }
         }
-        for i in m.items {
+        for i in m.sessionItems {   // LAB-1933: the palette finds manual sessions
             add(i.session.name, [i.account ?? i.session.agent.displayName, m.caption(for: i).text, m.window(m.workspaceId(of: i))?.name].compactMap { $0 }.joined(separator: " · "),
                 "rectangle.stack", "Session") { m.reveal(i) }
         }
@@ -451,7 +486,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return out
     }
 
-    @objc func findInTerminal(_ sender: Any?) { model.goTerminals(); main.terminalArea.showFind() }
+    @objc func findInTerminal(_ sender: Any?) {
+        // LAB-2050: in Projects, ⌘F focuses the page's filter (elsewhere it finds in the terminal, as before).
+        if model.workMode { NotificationCenter.default.post(name: .projectsFind, object: nil); return }
+        model.goTerminals(); main.terminalArea.showFind()
+    }
     @objc func findNext(_ sender: Any?) { main.terminalArea.findNext() }
     @objc func findPrevious(_ sender: Any?) { main.terminalArea.findPrevious() }
     @objc func openReadme(_ sender: Any?) { openBundled(AppResources.readme, "The README files") }
@@ -654,6 +693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.addItem(item("Decisions", #selector(showDecisions(_:)), "i"))
         view.addItem(item("Subagents", #selector(showSubagents(_:)), "a", [.command, .shift]))
         view.addItem(item("Loops", #selector(showLoops(_:)), ""))
+        view.addItem(item("All Sessions (Session Catalog)", #selector(showCatalog(_:)), "o", [.command, .control]))   // LAB-1530
         view.addItem(item("Learn", #selector(toggleLearn(_:)), "e", [.command, .shift]))
         view.addItem(item("Work: Projects and Roadmap", #selector(toggleWork(_:)), "w", [.command, .shift]))
         view.addItem(.separator())
@@ -801,6 +841,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate: NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(v2ToggleRail(_:)):
+            item.state = main?.win.railFolded == false ? .on : .off; return isV2Window
         case #selector(v2LayoutSingle(_:)):
             item.state = main?.win.layout == .single ? .on : .off; return isV2Window
         case #selector(v2LayoutWall(_:)):

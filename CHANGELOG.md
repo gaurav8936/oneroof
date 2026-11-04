@@ -1,5 +1,632 @@
 # Changelog
 
+## 2.0.3 — Ready for anyone: a safe first run, a setup guide, a readable Home (1 Nov 2026)
+
+- **New users start every agent in Manual** (LAB-2169). On a new Mac each agent asks before it edits a file or runs a
+  command until you choose Auto or Full in Settings › Permissions. If you used One Roof before, nothing changes: your
+  agents keep the mode they had.
+- **Setup never uses your home folder** (LAB-2167). If there is no `~/Projects`, Setup asks you to choose the folder
+  that holds your code or press **Create ~/Projects**, and only then goes on. One Roof never lists your home folder's
+  contents as repos, so macOS no longer asks about Desktop, Documents or Downloads. Labels name your real folder.
+- **A setup guide in Help** (LAB-2141). Help › One Roof Help › Setup guide explains every setup step and every setting
+  that changes what One Roof does: where it starts, what changes if you change it, and which choices act on their own,
+  use your agent accounts, run on a schedule, go online or change another program's files.
+- **Home's overnight timeline reads at a glance** (LAB-2198). The strip shows only dots (hover one for its name and
+  time). Under it: **What went wrong** (each failure once), **What to do next** (up to three steps, with buttons) and
+  **Ran fine** (repeats folded, such as "Cost watch ×12").
+- **Projects without Linear** (LAB-2168) shows only the Connect Linear card, with no error above it.
+- **Evals** (LAB-2170): the Draft banner is one calm line, the badge is blue instead of the "needs you" red, and two
+  menu entries that only led to "coming later" are hidden.
+- **Small fixes from a full visual check** (LAB-2139) of every place in Daylight, Graphite and Midnight at 1280, 1440
+  and 1700 wide: Evals tabs no longer wrap at 1280, the selected filter chip is readable in dark looks, Home's memory
+  headline agrees with Resources, and long names no longer run off the timeline or Resources.
+- **Privacy** (LAB-2140, LAB-2164): the app and its bundled Agentic Engineering deck carry no build paths, personal
+  names, e-mail addresses or private folder names, and the release check now fails if any appear. No keys or tokens
+  were ever in the app or the repository.
+
+## 2.0.1 — Walkthrough fixes: smooth History, a cleaner Inbox, performance budgets on every place (1 Nov 2026)
+
+- **History scrolls smoothly** (LAB-2105). A hard fling deep into History froze for up to 1.1 s; now the longest pause
+  is under 30 ms, and History opens in about 80 ms instead of 650. Only the lines on screen are built, dates are
+  formatted once, sorting and filtering run in the background, and new moments wait until you stop scrolling.
+- **Every place has a performance budget** (LAB-2115). The release gate now opens every place, flings its list down
+  and back and opens it again on a copy of a real profile; a place that is slower than its budget stops the release.
+- **The Inbox shows only what is current** (LAB-2110, LAB-2082). Two tabs: **Inbox** and **Decided** (what you
+  answered, newest first, 50 at a time, searchable, each with Open conversation). The Action log is gone: View ›
+  Decided (⇧⌘I) opens Decided, and the always-allow rules moved to Settings › Permissions.
+- **Tell sessions apart at a glance** (LAB-2109, LAB-2107). Each Inbox block has a coloured session card: its name,
+  what it is about, agent and account, window, folder and age. Each session keeps one colour everywhere: its Inbox
+  card and block edge, its Decided rows and its History card, where every row also names its session.
+- **Critical asks stand out** (LAB-2112). When an agent is blocked until you act (a permission prompt, a menu, a plan,
+  a stopped loop, a halted run), its block gets a bold red border and "Needs your decision" and sorts first; the rail
+  badge turns red only then. A finished turn that only keeps the conversation going stays calm.
+- **History shows what you answered** (LAB-2106). A reply you typed in the agent's own terminal is recorded in your
+  words, and every History card and answer has Open conversation ↗ (a closed session shows its moments in History).
+- **No more screen furniture as moments** (LAB-2108). Claude Code's subagent panel, "esc to interrupt", "Back to
+  bottom" and repeated Finished or Done lines no longer appear in History or the Inbox.
+- **History moved to the bottom of the rail** (LAB-2114), below Evals; it keeps ⌃⌘9.
+- **Projects** (LAB-2101, LAB-2103, LAB-2102). A completed project opens with its done tickets shown, and Show done is
+  always there. Projects re-reads Linear when it opens, every 5 minutes while visible and on ↻, and says when it last
+  did. A new **Settings › Linear** pane connects and tests your key, shows the recommended setup and lets you map your
+  own state and label names; nothing from a tracker is ever bundled with the app.
+- **Loops** (LAB-2099, LAB-2100). A loop's journal links open the report. Loops that need setup (fleet sweep, site
+  prober, visual diff, cost watch, security audit) say "not configured" instead of pass, with what is missing.
+
+- **Home is a morning front page** (LAB-2098). Built from your own data: what needs you, the lead finding and side
+  stories, what to decide now, and an overnight river of sessions, loops, releases and asks. All windows and Subagents
+  are one switch away, unchanged. It opens faster than the old Home (about 60 ms).
+- **Evals says where its data comes from** (LAB-2117). Every benchmark shows its source and licence; gated Hugging Face
+  sets (HLE, GAIA, LiveCodeBench Pro, XSTest) stay locked until you sign in with your own account in Settings › Evals
+  and accept their terms. One Roof never ships a dataset or a token. Evals is still a draft.
+- **Evals › How to** (LAB-2113): a first tab that walks through what Evals is for and how to use each part.
+- **AI voices are labelled** (LAB-2116). Every narrated player says "Narration: AI-generated voice (OpenAI
+  text-to-speech)".
+- **Papers** (LAB-2059): the timeline from the Learn hub now keeps an even month axis with a sticky ruler, zooms and
+  scrolls, and has a Full view.
+
+## 2.0.0 — The owner's review: Inbox, History, Projects, Resources, Loops and a redesigned Evals (draft) (1 Nov 2026)
+
+- **Evals is a draft, coming soon** (LAB-2072). The Evals place carries a Draft tag on the rail, "Evals · Draft" in the
+  menu and palette, and a "Draft · coming soon" banner on every tab and the run sheet: it is being redesigned, what you
+  see may change, and results are for trying out only. Shortcuts set on Evals carry over.
+- **Readable everywhere** (LAB-2071). One contrast pass on the shared colours of every theme (Daylight, Graphite,
+  Midnight and the pastels): small grey text now reads at 4.5:1 or more, card and control edges at 3:1, and hairlines
+  you can see. Each page below then fixed what was left.
+- **Places say what they hold** (LAB-2039, LAB-2040, LAB-2049). Machine is now **Resources**, Work is now **Projects**,
+  and the button at the foot of the rail is **Settings** with a gear (it was Look; the one-click looks are in
+  Settings › Appearance). Shortcuts set under the old names keep working.
+- **Seats you can read** (LAB-2041). The seat list on the rail shows each agent's mark as large as the place icons, its
+  use in words and a bar you can see, with a tooltip each.
+- **Learn: Papers and Start here** (LAB-2057, LAB-2058, LAB-2059). Learn gets a Papers tab: 50 papers that shaped
+  agents, on a timeline that grows from Foundations, every one narrated. The four bands, fifteen tracks and seven
+  building blocks open the Learn home as Start here; the Radio plays the four bands only.
+
+- **Needs you is now the Inbox** (LAB-2042, LAB-2043). One column of dark, terminal-style blocks, one per session that
+  needs you, newest at the top, each answered in place: every option the prompt shows (1–9 and Return press them), a
+  multi-line reply with pasted, dropped or attached images (the agent gets their paths), Set aside and Close session for
+  a finished turn, plans and loop items in their own blocks, Decided at the foot, Open session ↗ (⌘↩). Sessions with
+  nothing for you are hidden and counted ("5 other sessions working"). The name is Inbox in the rail (a tray icon that
+  fills when something waits), the View menu (⌘I, ⌃⌘2), the dock pill, the menu bar and help; shortcuts you set under
+  Needs You or Decisions carry over. A session's state is still called Needs you.
+- **Scroll is now History** (LAB-2044, LAB-2045, LAB-2046). Its own place right under the Inbox on the rail (⌃⌘9, View ›
+  History; the other places keep ⌃⌘1–8): the read-only record of every session's important moments, newest first, with
+  no Reply, Open or answer buttons (an open ask says "Waiting in the Inbox"). Every line has its date and time under day
+  headings; each kind has its own colour, glyph and word (errors red and tinted, asks with a blue bar, your answers as
+  their own indented rows, handovers as dividers), each session's run of moments is its own card, all at 4.5:1 in
+  Daylight, Graphite and Midnight. Search, sort and filters by session, agent, kind and date range, with chips; new
+  handover kinds (session started and closed, handoff written, release started and finished); closed and deleted
+  sessions keep their moments and names; kept 30 days (was 7); a "N new ↑" pill. Single · Grid · Wall arrange
+  terminals only; a window saved with Scroll opens as Single, and a shortcut set on Scroll moves to History.
+- **The Action log** (LAB-2047, LAB-2048). Pinned in the Inbox header ("Action log · 555 decided today · 74 rules ›",
+  View › Action Log, Search). Two tabs instead of two side-by-side cards: **Decisions**, one list newest first with date
+  and time, session, ask and answer, search and date range, session and answer filters, and a click opens the whole ask
+  with the options it showed and the one you chose (stored from 2.0.0 on; decisions are kept for good); **Rules**, where
+  the only remove lives, worded "Stop noting this rule", with Undo.
+- **Projects shows teams and their projects, filtered by status** (LAB-2050). Each team is a header with its name and
+  count (`▾ LAB · Labs   4`) that folds and unfolds (⌥-click: every team; folds are remembered). Status chips in the All
+  sessions style: Backlog · Planned · In progress · In review · Completed · Canceled, each with its count, several at
+  once, opening on In progress + In review with every team unfolded, and Reset. In review is worked out from the tickets
+  (In Progress in Linear, open tickets In Review, none In Progress). Projects read title first, code and status under
+  it, never cut mid-word; the filter matches code and title (⌘F); ↑ ↓ ← → and Return move, fold and open. The pill says
+  Completed, never Shipped. Show shipped is gone: the Completed and Canceled chips do its job.
+- **A project page shows the project only** (LAB-2051): its header, then the roadmap. Sessions stay in Sessions and All
+  sessions. A ticket's state pill now keeps its colour in Graphite and Midnight (its dark text had vanished there).
+- **Evals is redesigned around your own work** (LAB-2061, stages 1 to 3; still marked Draft · coming soon). Six
+  tabs: **Overview · Your evals · Explore · Run · Results · Learn** (⌃⌥1–6), opening on Overview, with the Draft banner
+  on every tab and drill-down, the busy and error lines and the install card as before, and a subtitle that counts
+  benchmarks, your evals, judges and finished runs (the same benchmark count as Explore's list).
+- **Evals › Learn** (LAB-2070): 16 lessons in six groups (Start, Reading a score, How answers are marked, Agents vs
+  models, Your own evals, Reading leaderboards) with ticks you keep; each has its text (1.9.37's explanations word for
+  word, plus new lessons on exact match, your labels, golden sets, frozen versions and saturation), a Try it you can
+  play with at no cost (the 95 % range explorer gives the engine's own Wilson range), this Mac's runs as examples
+  (each opens), where the number shows up in Evals, and Next. Your first eval, free keeps 1.9.37's steps and buttons,
+  now ticked from what you really did, with Continue: step N.
+- **Every number in Evals explains itself** (LAB-2070): hover a score, range, n, ± points, pass@k, cost, dollars per
+  right answer, floor, chance, headroom, judge agreement or compare verdict for a card in words with Lesson ›;
+  right-click for the same; Explore's Why › and a question's Lesson line open the right lesson.
+- **Seat runs never go on with unknown seat use** (M9 QA): a seat whose use is unknown or stale makes the run wait
+  ("seat use unknown") before each case until the use is known and under 90 %, or you press Run anyway on that run
+  (recorded in it; `roof eval run-anyway`). Claude Code answers in restricted mode with every hook off and reads of
+  secrets folders denied; Codex runs without your config, hooks or plugins (it can still read outside the case folder,
+  and Run says so). Case worktrees moved to the temp folder.
+- **Compare calls no winner on fewer than 10 shared questions** (M9 QA): "Can't tell them apart yet — too few shared
+  questions (n)", in Results, Overview's changes and the 1.9.37 Compare.
+  Settings › General › Redesigned Evals (on) switches back to the 1.9.37 Evals.
+- **Evals › Overview** (LAB-2062): a scorecard per eval of yours, agents first, then models, models on this Mac and the
+  free baseline, each with its score, 95 % range, the no-model floor as a dashed line, cost (seat for agents), dollars
+  per right answer and its run; what changed between each contestant's last two runs, in words (inside the noise or a
+  real change, from the paired comparison); what is running; and one suggested next eval. A new profile shows the free
+  first eval and no numbers.
+- **Evals › Explore** (LAB-2063): shelves (Start here, Your evals, Agent tasks, Judges), what it tests, graded by, No
+  Docker needed and I've run it; each benchmark says what it is made of. A benchmark's page has Anatomy (questions,
+  answer, graded by, chance, headroom, how one question is scored, this Mac's runs with a warning under 30 questions,
+  what it teaches and what to watch, needs, the cost of 50 questions, the paper), Questions, Scores and Your runs.
+  **Scores** shows published best scores from one official source per benchmark (12 of the 24 Start-here so far), each
+  with its source link and the date checked, refreshed weekly (`published-scores` loop, or when over a week old); a
+  benchmark without a source says "No published score yet". Search, Start here, No Docker needed, every category (More
+  topics) and Rescan all stay.
+- **Evals › Explore › Questions** (LAB-2064): a benchmark's real questions on this Mac without running it (the dataset
+  downloads after a one-line confirm with its size; gated sets show the Hugging Face terms step and `roof eval providers
+  set hf --key-file`), one dot per run that saw each, All · Seen in your runs · Any run got wrong · Random 10, and one
+  question up close: reference, worked solution, what the model sees, how it's marked, and how each run answered. Run
+  just this one opens the run sheet for that question (cost first).
+- **Evals › Your evals** (LAB-2065): your eval sets with every case and who solved it (n of m runs on that version),
+  hardest first, the floor and the best so far; Build v2 previews the fixes since a version and what was left out, then
+  freezes v2 as that version's cases plus the new ones (the old version is never edited); versions with their runs;
+  make a set from a repo's fixed bugs in the app. From past sessions (LAB-2079) and From a file of questions (LAB-2078)
+  show as coming.
+- **Evals › Your evals › Judge** (LAB-2066): label answers with the keyboard (P pass, F fail, S skip, ↑ ↓, Tab to Why,
+  Return, ⌘Z undo), likely fails first, each answer with its code check; how far to trust the judge updates after every
+  label without a new run (agrees, passes good, fails bad, red under 70 %, too few labels, self-preference); what would
+  help; Rubric drafts for the next version; Agreement per source with the judge × label table; Versions; Rebuild judge.
+- **Evals › Run** (LAB-2067): one page instead of the run sheet. **What** (your sets, recent benchmarks, + any
+  benchmark, a multi-task benchmark's tasks) × **Who**, agents first: Claude Code and Codex **on your subscription
+  seats** (C1, CX, with how full each 5-hour window is), OpenCode, Kimi, Gemini CLI and Antigravity shown with why they
+  can't run yet; models by key (the rest folded), agents on an API model, models on this Mac and any model id × **How
+  much** (questions 5 · All, attempts, temperature, seed, cap per run, where code runs, ••• Advanced task args) and
+  **what this run can tell you** (± points, paired). **Cost before you start** per contestant: a share of the seat's
+  window for agents, dollars for models (the cap still counts the grader ×1.5); **Start N runs** says why when it can't
+  (over the cap, no key, Docker stopped, a seat too full, nothing picked); ↩ starts. The **queue** at the foot: progress,
+  the failure reason in the row, waiting for a seat, Cancel, Resume, Results.
+- **Agents on your seats** (LAB-2067, HP EV-1): an agent answers each case of your own set headless in a fresh git
+  worktree at the commit before the fix, with read-only tools and no API key in its environment; the worktree is removed
+  after every case (also on a failure or cancel; leftovers are swept), nothing is committed or pushed. Before Start the
+  seat must have room under the router's limit (90 %); mid-run a full seat makes the run wait, never fail. Agents score
+  like models and show as Agent everywhere.
+- **Evals › Results** (LAB-2068): By eval · All × all · X-ray, your evals and benchmarks with their run counts (failed
+  in red) and Export CSV · JSON at the foot. **By eval:** the leaderboard (latest run per contestant, agents first, the
+  baseline last and unranked, score, 95 % bar with the floor, cost, $ per right, run date; judged sets show the judge's
+  agreement); **Compare** A vs B on the same cases with the verdict in words ("Can't tell them apart yet"), the
+  difference with its range and the cases only one solved (See the N cases); **Over time** with possible drops circled
+  and what to do (Re-run ×3). Versions are never mixed. **All × all** is the 1.9.37 grid and every run; **X-ray** is a
+  read-only table per agent from git (commits, lines added, churn, fixes own work, reverted, followed by a fix).
+- **Evals › one run, question by question** (LAB-2069): the facts (answers, tokens, cost, $ per right, time, seed, date),
+  Compare with… and Run again; the judged score with its range, the code-checked score and how far to trust the judge;
+  All · Wrong · Judge ≠ you (W, ↑ ↓); the transcript (long inputs and tool calls folded, files named highlighted); Code
+  check · Judge · You side by side, with P / F to label in place; **Label for the judge** opens the judge with this answer
+  first; **Add to a regression set** (and Explore › Questions' **Add to an eval set**) writes the next version of a set,
+  never a frozen one. A question's "transcript ›" opens the run at that question.
+- **Fixed (stage 1 QA):** Explore › Scores no longer opens a tall gap above the first row (its last column's label had no
+  room and wrapped letter by letter); the Evals subtitle and Explore's list footer count benchmarks the same way.
+- **Eval engine** (LAB-2061–2069): `run --agent claude_code|codex_cli --seat C1|CX` (agent_runner.py), `estimate --seat`
+  (seat share), `power`, `compare`, `leaderboard`, `history`, `evalset add`; `status` carries the contestant, the error's
+  last line, what to do and why a run waits; `samples` carries each answer's code check, judge and your label;
+  `overview`, `anatomy`, `items`, `item`, `item-results`, `scores`, `run --sample-id`; runs keep the set name and version they ran on and every question's score; contestants (agent,
+  model, on this Mac, baseline) on every result; `evalset build --dry-run` and `--extend`, `evalset versions`, solve
+  counts in `evalset show`; `judge items`, `queue`, `trust`, `advise`, `rubric`, `versions`, `label --undo`.
+- **Retired on purpose:** the Sessions block on a project page and the per-ticket "Open its session (n)" button
+  (owner, LAB-2051: "this should just be project"); ▷ Plan a session stays on every open ticket.
+- **Resources you can read** (LAB-2052). Same layout, new colours: every number and note at 4.5:1 or more (no more light
+  grey on pale green), bars 6 pt on a visible track, charts with a 2 pt line, status pills with an edge, a hover you can
+  see, the process panel at full strength, and warning rows (a local model left over, roofd over its line) tinted with an
+  amber bar on the left. One Roof itself and the session rows no longer wrap names at 1280 ("One / Roof / app").
+  Checked in Daylight, Graphite, Midnight and the pastels by ResourcesContrastTests.
+- **A browser shows windows and tabs, and only what is big** (LAB-2053). Opening Chrome shows its windows and tabs, then
+  "Using a lot" (helpers or tabs over 250 MB or 10 % CPU, held 30 s so it does not flicker), one line about memory per tab
+  (the full Task Manager note is in its ⓘ), and All processes (N) for the full list as before.
+- **Close a tab or a window from Resources** (LAB-2054 Chrome, LAB-2060 Safari). ✕ on a tab (on hover; also right-click,
+  ⌫ and VoiceOver), Close window per window (asks first with 2 or more tabs), Copy address; the list refreshes after.
+  Nothing closes if the tab moved or the window changed since the list was read; the browser is never launched; no new
+  permission prompt for Chrome. A browser that does not answer in 10 s offers Force quit. Memory per tab and force-closing
+  one tab are not possible (macOS does not map processes to tabs), and the page says so. Brave and Arc stay read-only
+  until tested.
+- **Loops: the kinds first, details in a card** (LAB-2055). Loops opens on **Kinds**: four cards, Watch · Check ·
+  Report · Improve (the ten loop kinds grouped; Other only when a loop has no kind), each with a one-line description,
+  its kinds named, a "needs you" or "running" badge, and every loop's name as a chip (filled = yours, outlined =
+  built-in), two columns from 960 pt: at 1280 × 800 every loop is visible without scrolling and opens in two clicks.
+  A loop's details open in a card over the dimmed page (✕, Esc or a click outside closes it) with everything the full
+  page had: facts (now with Output and the kind's family), Run now, Pause / Resume, Stop, Edit, Duplicate as mine,
+  Pin, Delete or Reset, fences, outcomes (with the last run) and rounds. A family's page lists its kinds with what they
+  produce and one row per loop with its last result ("Never run", "done · Oct 30", "failed ×2") and Start from this.
+  **Activity** (beside Kinds, remembered) is the page as it was; its rows, the Outcomes card and the Inbox's Open loop
+  open the same card. The Gallery button is replaced by Kinds (in the classic window it stays). Self-test
+  `ONEROOF_SELFTEST_LOOPVIEW=kinds|activity|kind:<family>|loop:<id>|empty`.
+- **Loops are easier to read** (LAB-2056). A stopped loop shows a plain **Off** chip (was "Not running", struck
+  through); no Loops chip is struck through. Field labels, origin, schedule and counts are text2 (4.5:1); the mono "No
+  run yet: a sample shows here…" line is gone ("Never run" on a family's page, "Nothing produced yet" in the card);
+  cards have strong edges (3:1 against page and card); a disabled Stop, Run now or Pause stays legible (no faded red)
+  and says why on hover and to VoiceOver; check bars with no result are a neutral bar, not faded red. Tested per
+  token pair in every panel theme (`LoopsContrastTests`).
+- **Retired on purpose:** Scroll's Reply, Open ↗ and in-place Allow / Deny (owner, LAB-2044: History is read-only;
+  every ask is answered in the Inbox); the Scroll layout key ⌃⌥⌘4 (now free).
+- **Retired on purpose:** in the One Roof 1 window, the Needs you list's width drag (LAB-1932): the Inbox has no list
+  column. The classic window keeps its Decisions page, list width included.
+
+## 1.9.37 — Your own evals: questions from your repo's real bugs, a model as judge with its agreement measured, a second framework beside Inspect (31 Oct 2026)
+
+- **Your evals** (LAB-1995). `roof eval evalset build --repo <repo>` turns a repo's own fix history into a versioned
+  question set: each question is a real bug report (the Linear issue) and the source files as they were before the fix,
+  and the model names the files to change, checked by code against the real fix. Listed first in the catalog, priced
+  and run at its own size, with a no-model floor beside it (guessing the most-fixed files). From One Roof's own
+  history: 20 bugs; Haiku 5.5 finds the right file for 80 % of them, the floor is 40 %.
+- **A model as judge, with its agreement measured** (LAB-1996). For answers code can't check, `roof eval judge`
+  builds a judge from your rubric and checks it against labels it never saw, from three sources kept apart: yours
+  (label in the terminal), code (a fact it can check, e.g. the note points at a file the fix changed) and a stronger
+  model applying the rubric (shown as that model's labels, never as yours). Results show the agreement next to every
+  judged score: overall, on good answers and on bad ones. Pairwise judging asks both orders; a judge grading its own
+  answers, or the model that made the labels, is flagged. First judge, GPT-5 mini on 40 triage notes about One Roof
+  bugs: agrees 70 % with Sonnet's labels but fails only half of the bad notes, so it is not trusted yet.
+- **Two frameworks, one benchmark** (LAB-1997). `roof eval lmeval` runs EleutherAI's lm-evaluation-harness (MIT) on
+  the same local model, recorded as a normal run beside Inspect's. On ARC-Challenge with Qwen3-1.7B on this Mac the
+  same 100 questions score 72 % in Inspect and 64 % in lm-eval; Learn › Two frameworks, one benchmark explains why.
+- **A run never depends on the folder it was started from** (LAB-1993). A coding-agent run started from a release
+  worktree that was removed mid-run finished every question but was marked failed; runs now work in their own folder,
+  and a complete, scored log counts as done even if closing fails.
+
+## 1.9.36 — Evals: run any model on any benchmark, read every score with its range; coding agents on SWE-bench; the agent X-ray (31 Oct 2026)
+
+- **Evals place** (⌃⌘8, LAB-EVALS). One Roof installs the eval engine (Inspect AI, MIT) into its own folder with one
+  button, then lists every benchmark it knows (129) with a "Start here" shelf of 24 that each teach something: what a
+  benchmark measures, its size, what it needs (Docker, internet, a Hugging Face sign-in) and what 50 questions cost on
+  a few models.
+- **Run sheet with the cost before you start.** Pick tasks and models, questions, attempts and temperature; each run
+  shows its estimate (the model, the benchmark's grader model, and cloud sandbox time) and cannot start over its cap.
+  Runs queue in the background and keep going when One Roof closes; cancel keeps what finished, resume picks up.
+- **Results you can trust.** A model × benchmark grid where every score carries its 95 % range (dashed when there are
+  fewer than 30 questions), "Compare two runs" that says when a difference is only noise, every question with the
+  answer, the expected answer and the full transcript, cost per correct answer, and CSV/JSON export.
+- **Learn evals.** A free guided first run and plain explanations of accuracy, ranges, pass@k, contamination, a model
+  as the grader, the harness and chance level, beside the numbers they explain. Help: Evals.
+- **Where code runs.** Benchmarks that execute code run on this Mac's Docker, or in a cloud sandbox (Daytona or Modal)
+  with nothing installed here.
+- **Coding agents as the subject.** Claude Code, Codex, Gemini CLI, Kimi, OpenCode or Antigravity can be the agent
+  under test on SWE-bench and other agent benchmarks, so "Claude Code on Haiku" and "Haiku alone" are separate,
+  comparable runs. First result: Claude Code on Haiku 5.5 solved a SWE-bench Verified task for $0.024.
+- **Agent X-ray** (`roof eval xray`). How much of each agent's code survives (churn, reverts, fix-ups), how often it
+  needed you (asks per session, wait for your answer), and what its work would cost on the API. Every agent session
+  now carries ONEROOF_AGENT, so a commit hook can sign each agent's commits.
+- Keys stay yours: One Roof stores only the path of a key file you chose, never the key, and hides key fragments in
+  errors.
+
+## 1.9.35 — Every session knows what the others are doing; Learn grows (new people, deep dives, papers); more accounts per agent (31 Oct 2026)
+
+- **Cross-session memory** (LAB-1971). When you start a session while other work is running, the agent gets a short
+  brief before it does anything: the other sessions and what they are on, releases or deploys in progress, today's
+  commits and worktrees, the issues in flight and your milestone messages. It works across agents: Claude, Codex,
+  Kimi and Antigravity get it from the kit's session-start hook, and OpenCode and Goose now get it in their opening
+  message. Facts only, about a second, and silent when nothing else is running.
+- **Learn: the shared page does everything the old screens did** (LAB-1893), then the old screens go (LAB-1894). The
+  Radio follows One Roof's player, Listen follows the scene that is playing, Transcript has Play from here, posts open
+  in an in-app reader with your Learn folders, By folder shows the real folders with previews and Open in Terminal,
+  and search uses One Roof's ranking.
+- **Learn: new people, deep dives and papers.** Twelve new narrated people in two themes, Pioneers of deep learning
+  and The road to the language model (LAB-1966). An optional **Deep dive** on a person's card opens a narrated
+  walk-through with worked examples, starting with Jason Liu (LAB-1967). A new **Papers** track, starting with ReAct
+  and Lost in the Middle, each traced to the paper's own tables and figures (LAB-1964).
+- **Add as many accounts per agent as you need** (LAB-1999). Settings › Seats & accounts: + Add account for Claude,
+  Codex, Gemini and Kimi (Codex 2, Gemini 3 …), each with its own folder and a one-time sign-in command; rename or
+  remove (the folder is kept). Antigravity, OpenCode and Goose stay on one account: their CLIs cannot keep a second
+  sign-in apart.
+- **The bottom bar follows what is set up** (LAB-1998). Every agent and account you use shows there (Antigravity,
+  OpenCode, Goose and added accounts too), and Settings › Seats & accounts › Bottom bar switches each one off.
+- **Clearer icons** (LAB-2002): the rail and the toolbar's place icons are bigger and in the accent colour; labels and
+  widths are unchanged.
+- **Toolbar on one colour** (LAB-1938), Gallery opens at its top, loop views and Scroll checked in every theme
+  (LAB-1939, LAB-1951).
+- **Loop notifications only when they matter** (LAB-1940): a loop round notifies you when it needs you or a command
+  fails, never for a finished turn.
+- **Release tests never touch your loops** (LAB-2001): test copies use a scratch folder, and the release gate fails if
+  a run changed your loop definitions.
+
+## 1.9.34 — Loops & all: loops leave the session list and get a home; Full permission mode; verified open-source models; Scroll (31 Oct 2026)
+
+- **Loops get their own home** (LAB-LOOPS). Loop runs no longer show in the session list, its counts, search or Needs
+  you: "session" now means one you started (LAB-1933). The Loops page shows runs, every outcome a loop produced, and a
+  per-loop drill-down where you approve or reject each one (LAB-1918, LAB-1941). Needs you gains **Loops · Today**:
+  what the loops staged overnight, with Approve → open PR, Apply, Open or Dismiss right there (LAB-1919), and a loop
+  that stopped shows as a loop item, never a session (LAB-1866). A real **loop editor** with tall, resizable fields
+  and help per field (LAB-1920); **describe a loop in plain words** and an agent drafts it, with a preview of the first
+  run, examples by kind, and Session › Make This a Loop… (LAB-1921); a **Gallery** of loop kinds with real samples
+  (LAB-1922). Your own `*.loop.yaml` loops now show (LAB-1843). New triggers: **when quiet** and **on an event**
+  (LAB-1369, LAB-1865). Approving loop work gates it (its check + a judge) before a PR is opened (LAB-1867). Each
+  loop's definition and run state are now separate files, so definitions can live in git (LAB-1942). roofd writes
+  every run to the outcome ledger and sends one Slack alert when a loop stops (LAB-1848, LAB-1917).
+- **Full permission mode** (LAB-1935). Settings › Permissions adds **Full** (never asks) next to Manual, Plan and
+  Auto, using each CLI's own no-prompt flag. **Antigravity starts in Full.** Each mode's flags are editable, with
+  Reset. Help: what each agent's Auto still asks.
+- **Settings fields look editable** (LAB-1934). Model and Extra arguments under Seats & accounts were editable but
+  drawn as plain grey text; they are real fields now.
+- **Verified open-source coding models for OpenCode and Goose** (LAB-1929, LAB-1930). Fireworks and OpenRouter join
+  Together. The New session picker lists 14 open-weight coding models, each checked with both agents (reply, a real
+  tool call, memory), with its price.
+- **Hosted sessions can start at ~/Projects** (LAB-1931), like every other agent; private folders inside it stay
+  protected from reads and edits.
+- **The title never sits under the toolbar** (LAB-1932). The window title keeps its own space, shortens or hides
+  instead of overlapping, and a check covers every view, rail state and width. The Needs you list column can be
+  dragged wider or narrower.
+- **Scroll** (LAB-1831). Needs you keeps a Decided history, and a Scroll layout (beside Single · Grid · Wall) shows
+  every session's important moments in one feed, where you can answer and reply.
+- **Download page counts visits.** The download page sends a cookie-less count of visits and download
+  clicks to our own counter. No cookies, nothing personal stored, never slows a download.
+- **Faster releases** (LAB-1903): one build, tested and signed as-is, judged against the previous release side by side.
+
+## 1.9.33 — Needs you shows every option; nothing covers the terminal; finished turns wait for you; OpenCode and Goose ready to use (31 Oct 2026)
+
+- **Nothing covers the terminal any more** (LAB-1907). The approval card that sat over an agent's prompt hid the
+  agent's own options. Every agent shows its choices on screen and takes a click or a key there, so the card is gone
+  from the terminal (hidden, not deleted: it can come back if it is wanted). A quiet "Needs you" line stays in the
+  pane's header.
+- **Needs you shows every option the prompt shows** (LAB-1839). Not only Allow once / Always allow / Deny: one button
+  per option, in the prompt's order and words (Antigravity's four, Kimi's four, Codex's three, Goose's four), each
+  pressing that option's own key. An option that takes your words ("No, and tell Claude what to do differently")
+  sends what is in the reply box. "Always" options are still remembered as rules.
+- **A question offers its own answers** (LAB-1607). Claude's question menus show as the agent drew them, with their
+  own choices and "Your own answer", no risk badge and no Allow / Deny. Esc cancels, for every agent.
+- **Gemini's sign-in menu, in plain words** (LAB-1825). It is read as a menu (Sign in with Google · Use Gemini API
+  Key · Vertex AI), and when the screen says Google no longer supports the sign-in, Needs you says so and points to
+  an API key or Antigravity, instead of a High-risk Allow once that brought the same menu back.
+- **A finished turn waits in Needs you** (LAB-1827). When an agent finishes and it is your turn, Needs you shows what
+  it said last, a box for your next message, **Set aside** (leaves the list, keeps the session) and **Close
+  session**. It leaves when you reply here or in the terminal. Works for Goose and OpenCode too, read off their
+  screens.
+- **OpenCode and Goose, set up and checked end to end** (LAB-1803). Both replied and kept their context on a real
+  Together GLM-5.3-Flash session in this release; their prompts show in Needs you with all their options; Goose's
+  Deny and OpenCode's Reject work from there. The kit's OpenCode learn and Goose corpus checks pass (LAB-1790,
+  LAB-1792).
+- The menu bar's Needs you list shows **Allow** only for permission prompts; a finished turn or a menu opens instead.
+
+## 1.9.32 — hosted coding with OpenCode and Goose; the rail stretches (30 Oct 2026)
+
+- **Hosted coding: OpenCode and Goose** (LAB-1799, LAB-1803). Two new agents that run here while the model runs at a
+  provider you choose (no local model or GPU). Settings › Hosted coding saves a connection: the exact model ID, a
+  credential file (never the key itself), prices and spending ceilings per session and per connection. Their own
+  permission prompts stay manual and show in Needs you; scheduled runs stay inside the ceilings.
+- **The rail stretches** (LAB-1829). Drag its edge right to make Home · Needs you · Sessions… wider (up to 132 pt,
+  room for longer labels), back left to its narrowest, or further to fold it away. Each window keeps its width.
+  (1.9.31's rail took a left drag but not a right one.)
+
+## 1.9.31 — Gemini needs an API key; Focus only where it applies; the rail drags; one list of loops; loop checks; shared Learn (30 Oct 2026)
+
+- **Picking Gemini says it needs an API key** (LAB-1826). Google no longer lets Gemini CLI sign in with a personal
+  Google account, so "Sign in with Google" fails and asks again. The New session panel now says so when you pick
+  Gemini (set GEMINI_API_KEY, or use Antigravity, one click away), and Gemini's card says "API key only".
+- **Focus and Single · Grid · Wall show only in Sessions** (LAB-1828). Elsewhere (Learn, Home, Needs you…) they changed
+  nothing but the dock, so the toolbar no longer shows them there.
+- **The rail drags closed and back open** (LAB-1829). Drag its edge left to fold Home · Needs you · Sessions… away
+  (the places then sit in the toolbar), and drag from the window's left edge to bring it back; View › Rail does the
+  same. The window remembers it. The Sessions column still drags closed and open on its own.
+- **One list of loops: Built-in and Mine** (LAB-1663). The Loops page shows the loops that come with the Agentic
+  Engineering kit (labelled Built-in, always off until you switch one on) next to your own (Mine). You can change a
+  built-in loop (your copy is kept apart; remove it to go back to the original) or copy one as your own with + New loop.
+- **A loop's check copied out of a terminal no longer fails every night** (LAB-1846). A check pasted with the
+  terminal's box edge or a sentence after it ("│ bash check.sh. The script passes when …") could not run, so the loop
+  failed and stopped. Saving now drops what the copy added, the editor says why a check can't run before you save it,
+  and a run with such a check stops at once with that reason.
+- **Learn shows the shared Agentic Engineering page** (LAB-1762). The same page every site shows, saved inside the app
+  so it works offline and updates with each release. The classic Learn screens are one toggle away.
+
+## 1.9.30 — a question at the end of a turn waits for you in Needs you; the top-left, finished (30 Oct 2026)
+
+- **The top-left, finished** (LAB-1783). No column line sticks up into the toolbar any more: every one ends at the
+  toolbar's bottom edge, in every layout. The window's title lines up with the tabs under it, and when nothing is
+  left of the centre it starts just after the window's buttons instead of over them.
+- **Needs you shows an agent that ended its turn with a question** (LAB-1606). When Claude finishes with a plain
+  question ("Should I commit this?"), the session now waits in Needs you, marked **Asked a question**, instead of
+  showing as done. The card shows the question and a box for your answer; what you type goes to Claude as its next
+  message. Answering in the terminal works too, and either way it leaves Needs you. Sessions started before this
+  version pick it up once their agent is started again.
+
+## 1.9.29 — the window keeps its size; the top-left lines up (30 Oct 2026)
+
+- **The window keeps the size you gave it** (LAB-1758). After every install or relaunch, a window you had set to half
+  the screen opened as a small box in the screen's top-left corner. The window's saved size was overwritten while
+  the window was being built; it is now saved only once it has its real size. A click on a button can no longer
+  make the window smaller, and any size change you did not make is written to
+  `~/Library/Logs/One Roof/window-frames.log`. A window that is small right now opens small once more: resize it
+  one time and it stays.
+- **The top-left lines up in every layout** (LAB-1783). The window's close, minimise and zoom buttons sit in the same
+  spot at every step and in every place, inside the left strip; the Focus avatar lane is as wide as the rail, so
+  the buttons no longer hang over its edge. At Sessions the column is wide enough for the icon row above it. The
+  title starts on the same line as the tabs and page headings under it, and the column's divider line shows only
+  where there is a column.
+
+## 1.9.28 — switching views is about twice as fast (30 Oct 2026)
+
+- **Full, Wide, Focus and Sessions switch faster** (LAB-1736). Each switch used to hold the window still for 70–120 ms;
+  now about half that. Three causes: every switch redrew the whole app (toolbar, rail, tabs, Plan, Learn) instead of
+  only what shows the step; the Plan and the session list were rebuilt from scratch on each switch (now they are kept
+  and hidden); and the bottom dock's slide laid every panel out again on each frame (it now fades in instead).
+
+## 1.9.27 — Learn: a bigger card, sit-back listening, code that looks like code (29 Oct 2026)
+
+- **Includes 1.9.26** (below), which was not released on its own: the Sessions column drags back open, and the
+  window buttons sit inside the rail.
+- **The card fills the window** (LAB-1619). Learn › a card's Listen tab no longer sits in a narrow column: the card
+  grows with the window, in width and height. The panel on the right (Say it in a session, Pairs with, Read about it,
+  Next on the band) is narrower and folds away with Hide side panel; One Roof remembers it.
+- **Roll over to the next card** (LAB-1621). When a card finishes, "Next: <title> in 3…" counts down, then the next
+  card on the band opens and keeps playing (at the end of a band, the next band's first start-here card). Stay, Esc or
+  pressing play cancels it. Speed, voice and captions carry over. Settings › Learn › Auto-advance to the next card
+  turns it off.
+- **Previous card, next card, back to the band** (LAB-1629). The card's player bar ⏮ ⏭ and Band buttons work in One
+  Roof, and One Roof's own player bar has them too.
+- **People, in six themes** (LAB-1668). Learn › Context › People worth hearing lists the 41 people by theme (labs,
+  coding-agent builders, frameworks, evals, practitioners, strategy), each with a photo or initials and their
+  contribution. A person's card shows their profile beside it: role, a short bio, where to start, their main work
+  with links, and where they publish. Previous card, next card and the roll-over follow the theme order.
+- **Code looks like code** (LAB-1628). Code blocks, a card's Skill file and All cards › By folder previews show code in
+  one dark panel, in light and dark mode: monospace, coloured, with Copy, and long lines wrap instead of being cut. A
+  SKILL.md shows its front-matter as YAML with the rest rendered below.
+
+## 1.9.26 — the Sessions column drags back open (29 Oct 2026)
+
+- **Drag the Sessions column back open** (LAB-1612). After dragging the column closed, dragging its edge back to the
+  right did nothing; only the rail's Sessions button or a step change brought it back. Now the drag reopens it. At
+  the Sessions step the rail also stays on screen while the column is closed, so there is always an edge to drag.
+- **Window buttons inside the rail** (LAB-1620). The green button no longer sits half across the rail's edge: the three
+  buttons move a little to the left, with their usual spacing.
+
+## 1.9.25 — Focus is smooth (29 Oct 2026)
+
+- **Clicking Focus no longer locks the window** (LAB-1601). The click was read as the end of a drag of the Focus
+  lane, so the lane and the step fought over its width for about two seconds. Focus now takes a third of a second,
+  as smoothly as Full and Wide.
+- **Terminals resize once per step.** Switching Full, Wide or Focus no longer re-fits the terminal (and makes the
+  agent redraw) on every frame of the switch: the terminal takes its new size when the panels stop.
+- **Less work on every width change.** Pages you are not looking at (Files, the catalog, Learn…) no longer take part
+  in the window's layout.
+
+## 1.9.24 — permission mode per agent, a steadier session catalog, Needs you fixes, the test harness (29 Oct 2026)
+
+- **Permission mode per agent** (LAB-1600). Settings › Permissions sets how much each agent may do without asking:
+  Manual, Plan or Auto (Codex: Manual, Read only, Auto). New sessions start in Auto unless you choose otherwise; the
+  New session sheet can change it for one session. Each session shows its mode in its header and in the Plan panel.
+- **The session catalog holds still** (LAB-1584). Rows keep their place while the page is open, so a row you act on
+  does not jump; a row you resumed stays listed under the filter you found it with. Resume says what it is doing on
+  the row itself: Starting…, then its new state, or why it did not work.
+- **Resume, stress-tested** (LAB-1583). Every resumable session in a copy of a real profile was resumed one by one
+  (35 of 35 came back with their conversation).
+- **Search by what a session worked on** (LAB-1585). The catalog's search reads each session's conversation, not just
+  its name, and shows the line that matched. Press Return to widen the question with related words from the
+  on-device model ("a bug where the screen hangs" also finds stalls and freezes).
+- **Needs you** (LAB-1592). A permission you denied, or a question you cancelled, no longer leaves the session stuck in
+  Needs you. Claude's newer command prompts show the real command, and prompts with long or wrapped options are
+  recognised without hooks.
+- **For testing One Roof**: a simulator that runs sessions of every agent over three windows and keeps the
+  conversations going, and `app/scripts/oneroof-test`, one command for functional journeys, performance against the
+  last release and a side-by-side comparison, with HTML and Markdown reports (LAB-1590–1599).
+
+## 1.9.23 — Claude's last screen stays after it exits (29 Oct 2026)
+
+- **The last screen stays when Claude exits** (LAB-1582). Since 1.9.20 Claude runs in its fullscreen view, which draws
+  on a separate screen that the terminal drops on exit, so Ctrl+D twice left an empty terminal. When an agent leaves
+  that screen, roofd now copies it into the terminal's history first, so the end of the conversation stays in view.
+  Editors and pagers run from a plain shell still clear on exit, as usual. Applies to sessions started after updating.
+
+## 1.9.22 — the Sessions column can be dragged closed again (29 Oct 2026)
+
+- **Drag the Sessions column closed** (LAB-1576). 1.9.21 stopped the column at its narrowest, so it could no longer be
+  closed by dragging its edge left. A drag left folds it away again; the old folder panel stays shut. One click on
+  Sessions in the rail, or ⌥⌘S, brings the column back.
+
+## 1.9.21 — clicks reach Claude, the Sessions column stays, searchable pickers (29 Oct 2026)
+
+- **Clicks reach Claude's fullscreen view** (LAB-1554). Every plain click in a terminal was turned into a text-selection
+  click, so Claude's own buttons ("Jump to bottom") did nothing. When the program in a terminal asks for the mouse,
+  clicks now go to it, as in other Mac terminals; hold Option to select text there instead.
+- **Dragging the Sessions column can't trap you** (LAB-1556). Dragging its edge far to the left folded the column away
+  and opened an old folder panel in its place; closing that left no way back but Home → Sessions. The column now stops
+  at its narrowest, and the old panel never opens.
+- **Search in New session** (LAB-1559). Team and Project open a list with a search box (type any words, any order;
+  ↑ ↓ and Return to pick); the Issue picker's filter is ready to type into as soon as it opens.
+- **Active only** (LAB-1571). The Project picker shows In Progress projects only (switch it off to see all); the Issue
+  picker has the same switch for In Progress and In Review issues (off by default). Both remember your choice.
+
+## 1.9.20 — terminal text stays whole when a pane changes width (29 Oct 2026)
+
+- **Claude starts in its fullscreen view** (LAB-1550). Claude has two ways of drawing; in the older one it reprinted
+  the whole conversation into the terminal's history on every width change (switching Full / Wide, resizing a
+  window), so copies piled up at different widths and tables broke. One Roof now starts Claude in the fullscreen view,
+  which redraws cleanly at any width. A session already running keeps its old view until restarted
+  (`/tui fullscreen` inside it restarts and resumes the same conversation).
+- **History reflows after a terminal reconnects** (LAB-1550). When a pane reconnected to its session (switching
+  sessions, showing a window again, restarting the app), long wrapped lines came back as fixed line breaks and stayed
+  at that width. Wrapped lines now stay wrapped, so older text fills the pane as it widens or narrows. Applies to
+  sessions started after the update.
+
+## 1.9.19 — finished sessions really close (29 Oct 2026)
+
+- **Finished sessions close as promised** (LAB-1545). A session whose agent had ended was never actually closed: "Close
+  finished" (1.9.16), Close in All sessions and the 10-minute rule (1.9.18) all stopped short because such a session has
+  no live agent. They now close the shell the agent left, as described in 1.9.18.
+
+## 1.9.18 — sessions look after themselves (29 Oct 2026)
+
+- **Exiting an agent closes its session after 10 minutes** (LAB-1535). Ctrl+D twice or /exit ends Claude; its terminal
+  stays for 10 minutes so you can read the last screen, then the shell and roofd's holder close. The bar says so, and
+  says the conversation stays in All sessions (⌃⌘O). Settings › General › When an agent ends: keep, right away,
+  10 minutes, 1 hour.
+- **Sessions nobody touched for a day close by themselves** (LAB-1535). Never one that is working, waiting for you,
+  pinned, a loop, or one that cannot be resumed. Settings › General › Close sessions untouched for. Closing a window
+  still only hides it.
+- **Remove never deletes** (LAB-1537). A removed session leaves its window's list and stays in All sessions; ⇧⌘T
+  brings it back, and resuming it puts it back in its window. Delete forever, in All sessions, asks first.
+- **All sessions for maintenance** (LAB-1538). It shows what runs at each level (working, waiting, finished shells);
+  Close ends anything that runs, and asks first if an agent is working.
+- **Keep agent conversations on this Mac** (LAB-1533). Claude Code deletes its conversations after 30 days unless told
+  otherwise, and Resume needs them. One setting for every Claude account: 30 days (Claude's default), 90 days, 1 year
+  or Forever. Lowering it asks first. Codex and Kimi keep theirs until you delete them.
+
+## 1.9.17 — the catalog, one click from your sessions (28 Oct 2026)
+
+- **This window · All sessions** (LAB-1530). A switch at the top of the Sessions column: All sessions opens the session
+  catalog (every session from every window, by repo, with Resume); This window is today's list. Where older sessions
+  left the list, a link says how many and opens them. ⌃⌘O does the same from anywhere.
+
+## 1.9.16 — the session catalog, and no more quit on launch (28 Oct 2026)
+
+- **Session catalog** (View › Session Catalog, LAB-1509). Every session One Roof knows — live and history, every
+  window, open or closed — grouped by repo, newest first, with search and Working / Waiting / Finished / History /
+  Planned filters. Each row says what it can do: Open (running), Resume (a saved Claude conversation), Launch (planned),
+  New terminal here (a shell), or why it cannot be resumed (LAB-1512, LAB-1513).
+- **Older Claude sessions found again** (LAB-1511). On first opening the catalog, One Roof matches sessions saved before
+  1.9.15 to their conversations on disk — only confident matches (first message within 10 minutes of the launch, and
+  the opening message when there was one); the rest say so instead of guessing.
+- **Close finished sessions in one step** (LAB-1514). Shells whose agent has ended are closed together; their rows stay.
+- **New Session picks its window** (LAB-1514), each window shown with its session count. History older than a day
+  leaves the All list (still under Exited and in the catalog; nothing is deleted).
+- **Finished sessions tidy themselves** (LAB-1524). When an agent ends, its shell stays so you can read the last
+  screen; after an hour untouched One Roof now closes it (Settings › When an agent ends: keep, right away, 15 min,
+  1 hour, 4 hours). Never while something runs in it, never a pinned session; the row stays, resumable from the catalog.
+- **No more quit on launch** (LAB-1385). A caption claiming a billion-billion steps made the Plan panel try to draw them
+  and the app aborted. Step counts are now kept only when they are a real plan (1–50), on load as well.
+
+## 1.9.15 — sessions you can trust: resume, safe saves, honest closing (28 Oct 2026)
+
+- **Every Claude session remembers its conversation** (LAB-1510). One Roof saves the conversation id the first time it
+  sees it, so Resume works after the terminal is gone or One Roof restarts. First step of the session catalog (LAB-1509).
+- **No more lost updates between roofd and the app** (LAB-1516). When a scheduled run or a loop starts a session, roofd
+  writes only the launch fields, and an app save never erases a newer launch.
+- **An older One Roof will not open a newer store** (LAB-1517). It says why and writes nothing.
+- **roofd tidies its folder** (LAB-1518). Lock and socket files left by sessions that ended without cleaning up are
+  removed when roofd starts; live sessions keep theirs.
+- **Closing a window says what is in it** (LAB-1485). How many sessions keep running, which agents are working or
+  waiting, which are finished shells, and how many are saved rows — no more "keep running in roofd" for an empty window.
+- **Repro copies clean up after themselves** (LAB-1486). `app/scripts/test-copy.sh` runs a throwaway copy that always
+  stops its roofd and unregisters itself.
+
+## 1.9.14 — All cards › By band shows every card (28 Oct 2026)
+
+- **By band draws the whole deck again** (LAB-1411). Since the deck dropped suits, each band in Learn › All cards ›
+  By band showed only its Start here cards (7, 5, 5, 5). Now every band lists all its cards under Start here, track by
+  track: Context 35, Loops 62, Evidence 19, Procedure 46. The fix was written for 1.9.9 but missed the release.
+
+## 1.9.13 — the Focus lane, properly (27 Oct 2026)
+
+- **The Focus lane fills in as you drag it** (LAB-1382). Widening the thin avatar lane showed an empty box with one
+  avatar until you let go. Now the session list appears as soon as it is wide enough, names cut off at first and more
+  of them as it widens, and it stays where you let go. Closing the classic Files panel no longer widens the lane.
+- **Focus snaps the lane back** (LAB-1383). With the lane widened, clicking **Focus** (or ⌥⌘F, or 3 · Focus) returns
+  to the thin avatar lane; Focus always opens with the thin lane.
+- Performance check: two new place-switch scenarios (into/out of Sessions, and between the other places) for
+  LAB-1370, the place-switch hitch that is still being worked on.
+
+## 1.9.12 — bug fixes: blank terminals, Current ↓, resume (27 Oct 2026)
+
+- **Terminals no longer come back cut off or blank** (LAB-1365). Since 1.9.10 a terminal you have not shown lately is
+  re-attached when you show it again, and roofd redraws its history. A long session's redraw is bigger than roofd's
+  4 MB send limit, so roofd dropped the terminal part way: part of the history or nothing when you scrolled back. The
+  redraw is now exempt (live output still has the limit). And a terminal resized or re-attached while hidden is
+  redrawn in full at its size when it shows, instead of at its old size until the program printed again.
+- **Current ↓ and ⌘↓** (LAB-1363). Scrolled up in a terminal, a **Current** button floats at the bottom right; click
+  it or press ⌘↓ to jump to the live bottom (⌘↑ to the top).
+- **Edge panels wait for you** (LAB-1367, LAB-1368). At Focus the session list (left edge) and the Plan (right edge)
+  open after the pointer rests at the edge for a second, not the moment it touches it.
+- **The Focus lane widens** (LAB-1366). Drag the thin avatar lane out to see the full session list; drag it back to
+  return to avatars. **+N** widens it too.
+- **Resume after you quit Claude** (LAB-1362). Quitting Claude (⌃D) keeps the terminal and its text; a strip says the
+  session ended, with **Resume** (the same conversation, in the same terminal and folder), **New session** and the
+  handoff. "Relaunch", which started a new session, is gone from there.
+
+## 1.9.11 — lighter under heavy output (27 Oct 2026)
+
+- **roofd spends a third less CPU on heavy output** (LAB-1324). A session's process read the terminal a few KB at a
+  time, with a wake-up and a hand-off to its parser for each piece; under heavy output those system calls and thread
+  wake-ups, not the parsing, were most of its CPU. It now reads everything waiting (up to 64 KB) before forwarding
+  and parsing once. Measured with five terminals printing as fast as they can: 1.0 → 0.66 CPU-seconds per MB, total
+  CPU about 300–400 % → 200 %. Applies to sessions started after the update (running sessions keep their process).
+- Decision record: `docs/decisions/20261027_01_heavy-output-path.md`.
+
 ## 1.9.10 — memory, sessions and layout (27 Oct 2026)
 
 - **Terminal memory stays bounded** (LAB-1321). Every terminal you visited stayed alive (about 30 MB each, never

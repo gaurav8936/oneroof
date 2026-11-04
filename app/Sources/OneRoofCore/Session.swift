@@ -2,13 +2,14 @@ import Foundation
 
 /// The CLI agents One Roof can start. `cliName` is the command that starts it.
 public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
-    case claude, codex, gemini, agy, kimi
+    case claude, codex, gemini, agy, kimi, opencode, goose
     /// A plain shell, no agent: One Roof as an ordinary terminal (kept by roofd like any session).
     case shell
 
     public var id: String { rawValue }
 
     public var isAgent: Bool { self != .shell }
+    public var isHosted: Bool { self == .opencode || self == .goose }
 
     /// The least dangerous mode in which each CLI works without asking per command (objective steps only):
     /// Claude's classifier-gated auto mode, Codex approving for you inside its sandbox, Kimi asking only when needed;
@@ -20,6 +21,7 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimi: return ["--yolo"]
         case .gemini: return ["--approval-mode", "yolo"]
         case .agy: return ["--dangerously-skip-permissions"]
+        case .opencode, .goose: return []
         case .shell: return []
         }
     }
@@ -42,6 +44,8 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .gemini: return "Gemini"
         case .agy: return "Antigravity"
         case .kimi: return "Kimi"
+        case .opencode: return "OpenCode"
+        case .goose: return "Goose"
         case .shell: return "Terminal"
         }
     }
@@ -54,6 +58,8 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .gemini: return "GM"
         case .agy: return "AG"
         case .kimi: return "KM"
+        case .opencode: return "OC"
+        case .goose: return "GS"
         case .shell: return ">_"
         }
     }
@@ -105,7 +111,7 @@ public enum SessionStatus: String, Codable, CaseIterable, Sendable {
         case .needsYou: return "Stopped on a question or a permission prompt. It waits for you."
         case .done: return "Finished a turn you have not looked at yet. It turns Idle as soon as you open the session or type in it."
         case .idle: return "Alive at its prompt with nothing new for you; not executing. Plain terminals are always Idle (they have no agent)."
-        case .exited: return "The agent's process has ended. Relaunch it or remove it."
+        case .exited: return "The agent's process has ended. Resume the conversation (Claude), start a new session, or remove it."
         case .doNotUse: return "Parked by you: kept, but not to be used."
         }
     }
@@ -190,6 +196,9 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     public var agentArgs: [String]
     /// Model for the agent CLI (`--model <name>`); nil = the CLI's own default.
     public var model: String?
+    /// Stable reference only; credentials belong to the supervised launcher.
+    public var hostedConnectionID: String?
+    public var hostedLaunch: HostedPreparedLaunch?
     /// An emoji shown instead of the agent logo.
     public var icon: String?
     /// Row colour from `Sticker.palette`, e.g. "blue".
@@ -215,12 +224,26 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     public var lastRepo: String?
     /// A run terminal's agent session (LAB-598): Right-click › Run in Terminal made this shell for that session.
     public var parentSessionId: String?
+    /// LAB-1510: the agent's own conversation id (Claude's `<id>.jsonl`) and its transcript, saved the first time One
+    /// Roof sees them, so the session can be resumed after its terminal is gone or the app restarted (and found again in
+    /// the session catalog). Nil until seen; the last one wins when the agent moves to another conversation.
+    public var conversationId: String?
+    public var conversationPath: String?
+    /// LAB-1537: removed from its window's list but kept (All sessions shows it; Resume brings it back). Remove never
+    /// deletes a record; Delete forever in All sessions does.
+    public var archived: Bool = false
+    /// LAB-1600: the permission mode the session was given when it was made (Settings › Permissions, or the New
+    /// session sheet). Its flags are added at launch unless `agentArgs` already set a mode. Nil on rows made before.
+    public var permissionMode: PermissionMode?
+    /// LAB-1935: the owner's own flags for that mode (Settings › Permissions), copied when the session was made; nil = the
+    /// mode's standard flags.
+    public var permissionFlags: [String]?
 
-    /// Everything after the agent command: the model flag, then any extra arguments.
+    /// Everything after the agent command: the model flag, then any extra arguments, then the permission mode's flags.
     public var launchArgs: [String] {
         guard agent.isAgent else { return [] }
         let m = model?.trimmingCharacters(in: .whitespaces) ?? ""
-        return (m.isEmpty ? [] : ["--model", m]) + agentArgs
+        return (m.isEmpty ? [] : ["--model", m]) + PermissionMode.launchArgs(agentArgs, mode: permissionMode, agent: agent, flags: permissionFlags)
     }
 
     /// A plain terminal's runtime id; herdr-era rows hold "term:<terminal_id>".
@@ -247,6 +270,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         openingSent: Bool = false,
         agentArgs: [String] = [],
         model: String? = nil,
+        hostedConnectionID: String? = nil,
         icon: String? = nil,
         color: String? = nil,
         pinned: Bool = false,
@@ -272,6 +296,8 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         self.openingSent = openingSent
         self.agentArgs = agentArgs
         self.model = model
+        self.hostedConnectionID = hostedConnectionID
+        self.hostedLaunch = nil
         self.icon = icon
         self.color = color
         self.pinned = pinned
@@ -283,7 +309,8 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, agent, account, repoPath, workstream, objective, openingMessage, tags, notes, lifecycle,
              createdAt, launchedAt, startInRepo, openingSent, agentArgs, model, icon, color, pinned, ticket, ticketId, ticketTeam,
-             moreTickets, reviewedTickets, pendingMessages, lastRepo, writtenFiles, parentSessionId
+             moreTickets, reviewedTickets, pendingMessages, lastRepo, writtenFiles, parentSessionId,
+             conversationId, conversationPath, archived, permissionMode, permissionFlags, hostedConnectionID, hostedLaunch
         // Renamed in LAB-15 (herdr → runtime); the stored keys stay, so old rows load unchanged.
         case runtimeId = "herdrAgent", runtimeGroup = "herdrWorkspace"
     }
@@ -310,6 +337,8 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         openingSent = try c.decodeIfPresent(Bool.self, forKey: .openingSent) ?? false
         agentArgs = try c.decodeIfPresent([String].self, forKey: .agentArgs) ?? []
         model = try c.decodeIfPresent(String.self, forKey: .model)
+        hostedConnectionID = try c.decodeIfPresent(String.self, forKey: .hostedConnectionID)
+        hostedLaunch = try c.decodeIfPresent(HostedPreparedLaunch.self, forKey: .hostedLaunch)
         icon = try c.decodeIfPresent(String.self, forKey: .icon)
         color = try c.decodeIfPresent(String.self, forKey: .color)
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
@@ -322,6 +351,30 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         lastRepo = try c.decodeIfPresent(String.self, forKey: .lastRepo)
         writtenFiles = try c.decodeIfPresent([String].self, forKey: .writtenFiles) ?? []
         parentSessionId = try c.decodeIfPresent(String.self, forKey: .parentSessionId)
+        conversationId = try c.decodeIfPresent(String.self, forKey: .conversationId)
+        conversationPath = try c.decodeIfPresent(String.self, forKey: .conversationPath)
+        archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
+        permissionMode = try? c.decodeIfPresent(PermissionMode.self, forKey: .permissionMode)
+        permissionFlags = try? c.decodeIfPresent([String].self, forKey: .permissionFlags)
+    }
+
+    /// LAB-1516: the launch fields roofd owns when it starts a session (Scheduler, Loops). Saving a row keeps the newer
+    /// launch: if `disk` was started later than `app` knows (or `app` never saw a start), `disk`'s launch fields win, so
+    /// an app save made from a stale copy cannot erase "running as holder X". Everything else is the app's.
+    public static func keepingNewerLaunch(app: Session, disk: Session?) -> Session {
+        guard let disk, let d = disk.launchedAt, app.launchedAt.map({ d > $0 }) ?? true else { return app }
+        var out = app
+        out.copyLaunch(from: disk)
+        return out
+    }
+    /// The fields a launch sets (and nothing else).
+    public mutating func copyLaunch(from o: Session) {
+        runtimeId = o.runtimeId
+        runtimeGroup = o.runtimeGroup
+        launchedAt = o.launchedAt
+        openingSent = o.openingSent
+        lifecycle = o.lifecycle
+        if o.agent.isHosted { hostedConnectionID = o.hostedConnectionID; hostedLaunch = o.hostedLaunch; model = o.model }
     }
 
     /// A waiting message can go in now: the agent is at its prompt (not working, not on a permission question).

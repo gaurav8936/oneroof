@@ -25,9 +25,26 @@ One page that answers "what needs me, and what is going on?" across every window
 
 A Kanban of every session in every window, left to right: **Planned · Next → Working → Needs you → Ready → Idle · Parked → Tonight → Exited → Do not use**. Drag a card onto Planned · Next, Tonight or Do not use to change it; the other columns follow the agents' live state. The Tonight column has **Schedule** with a time and an **Every night** switch. Exited and Do not use can be collapsed. Double-click a card to open that session. **By project** groups the cards by their Linear project. ⌘B again closes the Board.
 
-## Decisions (⌘I)
+## Inbox (⌘I)
 
-Every agent that is waiting on you, in one list: its question in its own words, what the command would touch, the risk and what happens if you say no. **Allow once** (Return), **Always allow** (for that command in that repo), **Deny** (Esc) and a typed reply send the agent's own keys, exactly as if you had typed them in its terminal. Plans waiting for your approval are listed here too. The toolbar shows how many decisions are open.
+The Inbox (it was called Needs you until 2.0) has two tabs, pinned at the top right: **Inbox** (only what waits on you now) and **Decided** (what you answered; ⇧⌘I or View › Decided opens it; ⌘⌥← / ⌘⌥→ switch tabs). The Inbox tab is one column of dark, terminal-style blocks, one per session that needs you: **critical asks first** (an agent blocked until you act: a permission prompt, a menu, a plan, a stopped loop, a halted run, drawn with a bold red border and "Needs your decision"; the rail badge turns red), then the calm ones (a finished turn, a question that keeps the conversation going), each group newest at the top. Left of each block a **session card** in that session's own colour gives its name, what it is about, its agent and account, window, folder and age; the same colour marks the session in Decided and History. Sessions with nothing for you are not shown; the header counts them ("5 other sessions working ›" opens Sessions). Each block shows only the current ask and is answered in place, without opening the terminal:
+
+- **A permission prompt**: the agent's words as its terminal shows them, the risk ("Same command you allowed 3 times this week"), **Details ▸** (why, in the agent's words; what it touches; if you say no; where it sits), then **one button per option the prompt shows**, in its order and words (Antigravity's four, Codex's three, …). Each presses that option's own key, exactly as if you had typed it in the terminal; the first is Return. An option that takes your words ("No, and tell Claude what to do differently") sends what is in the reply box. When the options cannot be read, **Allow once**, **Always allow this** and **Deny** stand in. Picking an "always" option is remembered as a rule for that command in that repo, with **Undo** for 5 seconds.
+- **A question menu** (Claude's question tool, Gemini's sign-in menu): the question as the agent drew it and its own answers; **Cancel** (Esc). If Gemini says Google refuses the sign-in, the block says so and points to an API key or Antigravity.
+- **A question at the end of a turn**: what it asked, and a reply box.
+- **A finished turn** (*Finished · waiting for you*): what the agent said last (12 lines, then **Show all**), a reply box (its next message), **Set aside** (it leaves the Inbox; the session stays open) and **Close session**.
+- **Plans** waiting for your approval: the steps, Done when, **Approve plan · Edit plan · Reject**.
+- **Loops · Today**: loop items (a loop that stopped, a round that asks, what loops staged for you), with their own buttons.
+
+**The reply box** takes several lines (↩ sends, ⇧↩ new line). Paste an image (⌘V), drop image files on the block, or click the paperclip: each shows as a thumbnail you can remove (up to 6, 20 MB each), and the agent gets their paths in your message to read. **Open session ↗** (⌘↩) opens the session's terminal. If the session cannot be reached, the block says so in red and keeps your text and images.
+
+After you answer, the block shows what you chose for a moment and folds away; the next one takes the focus. Nothing covers the terminal: you can always answer an agent in its own terminal instead, and its block folds with "Answered in its terminal". OpenCode's allow options can only be picked in its terminal; its Reject works here. The rail, the Dock and the menu bar show how many are waiting; the rail icon fills when something waits.
+
+## Decided (Inbox › Decided, ⇧⌘I)
+
+The one record of what you decided, newest first, 50 at a time (**‹ Newer · Older ›**), kept for good. Each row, in its session's colour: the session (a closed one reads "<name> (closed)") and agent, what was asked, and what you answered in your words (a reply you typed in the agent's own terminal is recorded too, from 2.0.1), with **Open conversation ↗** (the session's terminal; for a closed session, its moments in History). **Search** matches the ask, the command, your reply, the option you chose and the session's name. It replaced the Action log in 2.0.1 (LAB-2110).
+
+**Always-allow rules** are in Settings › Permissions: each rule with its repo and when it was added, **Stop noting this rule** with **Undo** for 5 seconds. One Roof only notes when a new ask matches a rule; it never answers for you. Always allow also told the agent not to ask again, and the agent keeps that in its own settings: Stop noting this rule only removes One Roof's note.
 
 ## Subagents (⇧⌘A)
 
@@ -110,6 +127,7 @@ All of these are in the menu bar too. Settings › Shortcuts lets you change any
 | (none) | View › Even Out Panes | Every split back to half and half |
 | ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ | View › Focus Pane Left / Right / Up / Down | Move focus to the next pane |
 | ⌥⌘F | View › Focus: Terminal Only | Hide both side panels; again to bring them back |
+| ⌘↓ ⌘↑ | (in a terminal) | Jump to the live bottom / the top of the scrollback; **Current ↓** at the bottom right does the same |
 | ⌘L | View › Focus Terminal | Leave the Overview, Board, Work, Learn or an objective and type in the terminal |
 | ⌘R / ⇧⌘R | View › Raw Stream / Run, Debug | In a session: its raw output; in the editor: run or debug the file |
 | ⌘. | Session › Interrupt | Interrupt the selected agent |
@@ -132,5 +150,5 @@ Without a shortcut, in the menus: Run Startup Check (One Roof menu); Ask Agent A
 | Command palette | ↑ ↓, Return | Move, run |
 | Review comment box | ⌘↩ | Send the comment to the agent |
 | Review panel | ⌘↩ / ⌥⌘D | Commit / side-by-side diff on or off |
-| Decisions | Return / Esc / ⌘] ⌘[ | Allow once / Deny / next or previous decision |
+| Inbox | ↑ ↓ or ⌘] ⌘[ / Return / Esc / 1–9 / ⌘↩ / Tab | Move between blocks / the first option (or Allow once) / Deny or cancel / press option n / open the session / into the reply box |
 | Terminal | ⌘-click a link | Files open in the viewer, web links in the browser |

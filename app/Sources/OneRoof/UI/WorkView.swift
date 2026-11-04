@@ -2,40 +2,59 @@ import AppKit
 import SwiftUI
 import OneRoofCore
 
-/// View › Work (⌘⇧W): every workstream, its roadmap (phases → tickets), and the sessions working on it, in one place.
-/// Linear holds the tickets and their status; the master tracker holds the narrative; One Roof shows both and is where
-/// new work starts (through the intake filter), so tab names, tracker and Linear stop drifting apart.
+/// Projects (⌘⇧W): every Linear project grouped by team, filtered by status, and the open project's roadmap
+/// (phases → tickets). Linear holds the tickets and their status; the master tracker holds the narrative; One Roof shows
+/// both and is where new work starts (through the intake filter), so tab names, tracker and Linear stop drifting apart.
+/// LAB-2050: teams fold (with counts), status chips as in All sessions (default In progress + In review), title first.
+/// LAB-2051: a project page shows the project only (no Sessions block); ▷ on an issue still plans a session.
 struct WorkView: View {
     @ObservedObject var model: AppModel
     @State private var selected: String?
-    @State private var query = ""
-    @State private var showShipped = false
+    @AppStorage("projects.query", store: Prefs.viewState) private var query = ""
+    /// The chosen status chips (ProjectStatus raw values); never saved = the default, "" = no chip (every status).
+    @AppStorage("projects.statuses", store: Prefs.viewState) private var statusesRaw = ProjectStatus.encode(ProjectStatus.defaultSet)
+    @AppStorage("projects.foldedTeams", store: Prefs.viewState) private var foldedRaw = ""
     @State private var showIntake = false
     @State private var intakeWorkstream: String?
+    @FocusState private var filterFocused: Bool
+    @FocusState private var listFocused: Bool
     @Environment(\.colorScheme) private var scheme
 
     var t: ThemeTokens { model.themes.centre.tokens }
-
-    var list: [LinearWorkstream] {
-        let q = query.lowercased()
-        return model.workstreams.filter { w in
-            (showShipped || !["completed", "canceled"].contains(w.state)) && (q.isEmpty || w.name.lowercased().contains(q))
-        }
+    var statuses: Set<ProjectStatus> { ProjectStatus.decode(statusesRaw) }
+    var folded: Set<String> { ProjectList.decodeTeams(foldedRaw) }
+    var result: ProjectList.Result {
+        // LAB-2102: teams hidden in Settings › Linear are left out.
+        let m = model.linearMapping
+        return ProjectList.groups(projects: m.visible(model.workstreams), teams: model.linearTeams.filter { !m.hiddenTeams.contains($0.key) },
+                                  statuses: statuses, query: query, folded: folded)
     }
 
     var current: LinearWorkstream? { model.workstreams.first { $0.id == (selected ?? SelfTest.workSelect) } }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar.frame(width: 300)
-            Divider()
-            if let w = current { WorkstreamDetail(model: model, w: w, newItem: { intakeWorkstream = w.id; showIntake = true }) }
-            else { empty }
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                // 340 pt at a 1280 window, 360 at 1440 and wider (the centre is the window less the rail).
+                sidebar.frame(width: geo.size.width >= 1300 ? 360 : 340)
+                Divider()
+                if let w = current { WorkstreamDetail(model: model, w: w, newItem: { intakeWorkstream = w.id; showIntake = true }) }
+                else { empty }
+            }
         }
         .background(t.background.color)
         .environment(\.colorScheme, model.themes.centre.colorScheme)
         .onAppear { model.loadWorkstreams() }
+        // LAB-2103: read Linear again every few minutes while Projects is visible (the task ends when it closes).
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(LinearFreshness.refreshInterval * 1_000_000_000))
+                if Task.isCancelled { break }
+                model.loadWorkstreams(force: true)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .newWorkItem)) { _ in intakeWorkstream = selected; showIntake = true }
+        .onReceive(NotificationCenter.default.publisher(for: .projectsFind)) { _ in filterFocused = true }
         .sheet(isPresented: $showIntake) {
             IntakeSheet(model: model, preselected: intakeWorkstream) { showIntake = false }
                 .environment(\.colorScheme, model.themes.centre.colorScheme)
@@ -43,9 +62,10 @@ struct WorkView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let r = result
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Work").font(.system(size: 17, weight: .bold)).foregroundStyle(t.text.color)
+                Text("Projects").font(.system(size: 17, weight: .bold)).foregroundStyle(t.text.color)   // LAB-2049
                 Spacer()
                 Button { intakeWorkstream = selected; showIntake = true } label: { Label("New item", systemImage: "plus") }
                     .buttonStyle(.borderedProminent).controlSize(.small)
@@ -53,78 +73,231 @@ struct WorkView: View {
             }
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(t.secondaryText.color)
-                TextField("Filter projects", text: $query).textFieldStyle(.plain).font(.system(size: 12))
-            }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6).fill(t.surface.color))
-            HStack {
-                Toggle("Show shipped", isOn: $showShipped).toggleStyle(.checkbox).font(.system(size: 11))
-                Spacer()
-                Button { model.loadWorkstreams(force: true) } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).help("Reload from Linear")
-                Button { model.workMode = false } label: { Image(systemName: "terminal") }
-                    .buttonStyle(.borderless).help("Back to terminals")
-            }
-            if model.linearLoading { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
-            if let e = model.linearError { Text(e).font(.system(size: 11)).foregroundStyle(t.statusNeedsYou.color) }
-            if !model.linear.hasKey {
-                Button("Connect Linear…") { NotificationCenter.default.post(name: .openSetup, object: nil) }
-                    .controlSize(.small).help("Optional: paste a Linear API key in Setup")
-            }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(NSOrderedSet(array: list.map(\.team)).array as? [String] ?? [], id: \.self) { team in
-                        let rows = list.filter { $0.team == team }
-                        if !rows.isEmpty {
-                            Text(teamName(team).uppercased()).font(.system(size: 10, weight: .heavy)).tracking(0.6)
-                                .foregroundStyle(t.secondaryText.color).padding(.top, 8).padding(.leading, 4)
-                            ForEach(rows) { w in row(w) }
-                        }
-                    }
+                TextField("Filter by name or code", text: $query).textFieldStyle(.plain).font(.system(size: 12))
+                    .focused($filterFocused)
+                    .accessibilityLabel("Filter projects by name or code")
+                if !query.isEmpty {
+                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless).foregroundStyle(t.secondaryText.color)
+                        .help("Clear the filter").accessibilityLabel("Clear the filter")
                 }
             }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: Radius.field).fill(t.surface.color))
+            .overlay(RoundedRectangle(cornerRadius: Radius.field)
+                .stroke(filterFocused ? t.accent.color : t.border.color, lineWidth: filterFocused ? 2 : 1))
+            chips(r)
+            HStack(spacing: 10) {
+                if !ProjectList.isDefault(statuses: statuses, query: query) {
+                    RoofButton("Reset", .plain) { reset() }
+                        .help("Back to In progress + In review, no filter text")
+                }
+                Spacer()
+                Button { reloadAll() } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless).help("Read projects (and the open project's tickets) from Linear now")
+                    .accessibilityLabel("Reload from Linear")
+                Button { model.workMode = false } label: { Image(systemName: "terminal") }
+                    .buttonStyle(.borderless).help("Back to terminals").accessibilityLabel("Back to terminals")
+            }
+            if model.linear.hasKey { freshness }
+            if model.linearLoading && model.workstreams.isEmpty {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Loading projects from Linear…").font(.system(size: 11.5)).foregroundStyle(t.secondaryText.color)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            if model.linear.hasKey, let e = model.linearError {   // LAB-2168
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(e).font(.system(size: 11)).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                    RoofButton("Try again", .secondary) { reloadAll() }
+                }
+            }
+            if !model.linear.hasKey {
+                // LAB-2102: a fresh profile shows nothing but this: One Roof ships no tracker data.
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Projects shows your own Linear workspace. Nothing is bundled: connect Linear to see your teams, projects and tickets.")
+                        .font(.system(size: 11.5)).foregroundStyle(t.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+                    RoofButton("Connect Linear…", .primary) { NotificationCenter.default.post(name: .openLinearSettings, object: nil) }
+                        .help("Settings › Linear: connect, test, and see how One Roof maps your setup")
+                }
+            }
+            list(r)
         }
         .padding(12)
     }
 
+    /// LAB-2050: one chip per status, All sessions style (RoofButton primary when on); several can be on; each shows its
+    /// count after the text filter. The row wraps when narrow.
+    private func chips(_ r: ProjectList.Result) -> some View {
+        FlowLayout(spacing: 6) {
+            ForEach(ProjectStatus.allCases, id: \.self) { s in
+                let on = statuses.contains(s), n = r.counts[s] ?? 0
+                RoofButton("\(s.label) \(n)", on ? .primary : .secondary) { toggle(s) }
+                    .help(on ? "Hide \(s.label) projects" : "Show \(s.label) projects")
+                    .accessibilityLabel(ProjectList.chipLabel(s, count: n, on: on))
+                    .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+
+    private func list(_ r: ProjectList.Result) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(r.groups) { g in
+                        teamHeader(g, shown: r.groups.map(\.key))
+                        if !g.folded { ForEach(g.projects) { w in row(w).id(w.id) } }
+                    }
+                    if r.isEmpty && !model.workstreams.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("No projects match. Choose more statuses or clear the filter.")
+                                .font(.system(size: 12)).foregroundStyle(t.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+                            RoofButton("Reset", .secondary) { reset() }
+                        }
+                        .padding(.top, 12).padding(.horizontal, 4)
+                    }
+                    if let line = ProjectList.hiddenLine(r.isEmpty ? 0 : r.hiddenTeams) {
+                        Text(line).font(.system(size: 11)).foregroundStyle(t.text3.color).padding(.top, 10).padding(.leading, 4)
+                    }
+                }
+            }
+            .focusable()
+            .focused($listFocused)
+            .focusEffectDisabled()
+            .onKeyPress(.upArrow) { move(-1, r, proxy) }
+            .onKeyPress(.downArrow) { move(1, r, proxy) }
+            .onKeyPress(.leftArrow) { fold(true, r) }
+            .onKeyPress(.rightArrow) { fold(false, r) }
+            .onKeyPress(.return) {
+                guard let w = current else { return .ignored }
+                model.loadIssues(w, force: true); return .handled
+            }
+        }
+    }
+
+    private func teamHeader(_ g: ProjectGroup, shown: [String]) -> some View {
+        Button {
+            let all = NSEvent.modifierFlags.contains(.option)   // ⌥-click folds or unfolds every team
+            foldedRaw = ProjectList.encodeTeams(ProjectList.toggleFold(g.key, folded: folded, all: all, shown: shown))
+        } label: {
+            HStack(spacing: 6) {
+                Text(g.folded ? "▸" : "▾").font(.system(size: 14, weight: .bold)).foregroundStyle(t.secondaryText.color).frame(width: 14)
+                (Text(g.key).font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                    + Text(g.name != g.key ? " · \(g.name)" : "").font(.system(size: 12, weight: .semibold)))
+                    .foregroundStyle(t.text.color).lineLimit(1)
+                Spacer(minLength: 6)
+                Text("\(g.projects.count)").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(t.secondaryText.color)
+            }
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .hoverHighlight(radius: Radius.row)
+        }
+        .buttonStyle(PressStyle(radius: Radius.row))
+        .padding(.top, 6)
+        .help(g.folded ? "Unfold \(g.key) (⌥-click: every team)" : "Fold \(g.key) (⌥-click: every team)")
+        .accessibilityLabel(g.accessibilityLabel)
+        .accessibilityHint(g.folded ? "Unfolds the team" : "Folds the team")
+    }
+
     private func row(_ w: LinearWorkstream) -> some View {
         let live = model.sessions(in: w).filter { $0.status.isLive }.count
-        let p = statePastel(w.state)
-        return Button { selected = w.id; model.loadIssues(w) } label: {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(w.wsId ?? w.name).font(.system(size: 11, weight: .bold, design: .monospaced)).foregroundStyle(t.text.color)
-                    Text(w.title).font(.system(size: 11.5)).foregroundStyle(t.secondaryText.color).lineLimit(1)
+        let p = Pastel.named(w.status.pastel)!
+        let isSel = (selected ?? SelfTest.workSelect) == w.id
+        return Button { open(w) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                // Title first, up to two lines, wrapping at word boundaries (LAB-2050).
+                Text(w.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(t.text.color)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+                HStack(spacing: 6) {
+                    if let code = w.wsId {
+                        Text(code).font(.system(size: 11, design: .monospaced)).foregroundStyle(t.secondaryText.color)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
+                    Text(w.stateLabel).font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(p.inkColor(scheme)).padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(p.fillColor(scheme)))
+                        .fixedSize()
+                    if live > 0 {
+                        Text("\(live)").font(.system(size: 10, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Pastel.named("sky")!.inkColor(scheme))
+                            .padding(.horizontal, 5).background(Capsule().fill(Pastel.named("sky")!.fillColor(scheme)))
+                            .help("\(live) live sessions")
+                    }
                 }
-                Spacer(minLength: 4)
-                if live > 0 {
-                    Text("\(live)").font(.system(size: 10, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Pastel.named("sky")!.inkColor(scheme))
-                        .padding(.horizontal, 5).background(Capsule().fill(Pastel.named("sky")!.fillColor(scheme)))
-                        .help("\(live) live sessions")
-                }
-                Text(w.stateLabel).font(.system(size: 9.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(p.inkColor(scheme)).padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Capsule().fill(p.fillColor(scheme)))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8).fill(selected == w.id ? t.selection.color : .clear))
+            .padding(.leading, 10)
             .contentShape(Rectangle())
+            .hoverHighlight(radius: Radius.row, selected: isSel)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle(radius: Radius.row))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ProjectList.rowLabel(w, live: live))
+        .accessibilityAddTraits(isSel ? [.isButton, .isSelected] : .isButton)
     }
 
     private var empty: some View {
         VStack(spacing: 10) {
             Image(systemName: "square.stack.3d.up").font(.system(size: 34)).foregroundStyle(t.secondaryText.color)
-            Text("Pick a project to see its roadmap, tickets and sessions").font(.system(size: 13)).foregroundStyle(t.secondaryText.color)
+            Text("Pick a project to see its roadmap and tickets").font(.system(size: 13)).foregroundStyle(t.secondaryText.color)
             Text("New work starts with New item: One Roof asks whether it is a project, a ticket, a defect or just a session before creating anything.")
                 .font(.system(size: 11.5)).foregroundStyle(t.secondaryText.color).multilineTextAlignment(.center).frame(maxWidth: 420)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func teamName(_ k: String) -> String { k }
+    /// LAB-2103: when Projects was last read from Linear, or that it could not be (with the last good read).
+    private var freshness: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let line = LinearFreshness.line(fetchedAt: model.workstreamsFetchedAt, error: model.linearError,
+                                            loading: model.linearLoading, now: ctx.date)
+            HStack(spacing: 6) {
+                if model.linearLoading { ProgressView().controlSize(.mini) }
+                Text(line.text).font(.system(size: 11, weight: line.isError ? .semibold : .regular))
+                    .foregroundStyle((line.isError ? t.needsText : t.secondaryText).color)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    // MARK: Actions
+
+    /// ↻ and Try again: the project list and the open project's tickets, now.
+    private func reloadAll() {
+        model.loadWorkstreams(force: true)
+        if let w = current { model.loadIssues(w, force: true) }
+    }
+
+    private func open(_ w: LinearWorkstream) { selected = w.id; SelfTest.workSelect = nil; model.loadIssues(w) }
+
+    private func toggle(_ s: ProjectStatus) {
+        var set = statuses
+        if set.contains(s) { set.remove(s) } else { set.insert(s) }
+        statusesRaw = ProjectStatus.encode(set)
+    }
+
+    private func reset() {
+        let r = ProjectList.reset()
+        statusesRaw = ProjectStatus.encode(r.statuses); query = r.query
+    }
+
+    private func move(_ delta: Int, _ r: ProjectList.Result, _ proxy: ScrollViewProxy) -> KeyPress.Result {
+        guard let id = ProjectList.step(from: selected ?? SelfTest.workSelect, by: delta, in: r.visibleRows),
+              let w = model.workstreams.first(where: { $0.id == id }) else { return .ignored }
+        open(w); proxy.scrollTo(id)
+        return .handled
+    }
+
+    /// ← folds the selected project's team, → unfolds it.
+    private func fold(_ on: Bool, _ r: ProjectList.Result) -> KeyPress.Result {
+        guard let team = current?.team else { return .ignored }
+        var f = folded
+        if on { f.insert(team) } else { f.remove(team) }
+        foldedRaw = ProjectList.encodeTeams(f)
+        return .handled
+    }
 }
 
 func statePastel(_ state: String) -> Pastel {
@@ -144,136 +317,158 @@ struct WorkstreamDetail: View {
     @ObservedObject var model: AppModel
     let w: LinearWorkstream
     let newItem: () -> Void
-    @State private var showDone = false
+    /// LAB-2101: the owner's Show done choice per project (none = the default: on for a finished project).
+    @State private var showDoneChoice: [String: Bool] = [:]
+    /// LAB-2101: the roadmap, rebuilt when the project or its tickets change (not on every draw).
+    @State private var phases: [Roadmap.Phase] = []
+    /// The tracker pane and docs folder, looked up off the main thread when the project changes (file scans).
+    @State private var trackerPane: URL?
+    @State private var docsFolder: String?
     @Environment(\.colorScheme) private var scheme
 
     var t: ThemeTokens { model.themes.centre.tokens }
     var tickets: [LinearIssue] { (model.issues[w.id] ?? []).filter { $0.type != "commit" } }
+    var showDone: Bool { Roadmap.showDone(choice: showDoneChoice[w.id], status: w.status, tickets: tickets) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                header
-                sessionsBlock
+                header      // LAB-2051: the project only (no Sessions block); the roadmap sits 14 pt under the header
                 roadmap
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onAppear { rebuild() }
+        .onChange(of: w) { _, _ in rebuild() }
+        .onChange(of: model.issues[w.id]) { _, _ in rebuild() }
+        .task(id: w.wsId) {
+            guard let id = w.wsId else { trackerPane = nil; docsFolder = nil; return }
+            let found = await Task.detached(priority: .utility) { (Trackers.pane(for: id), Trackers.docsFolder(for: id)) }.value
+            trackerPane = found.0; docsFolder = found.1
+        }
+        // LAB-2103: the open project's tickets are read again every few minutes while the page is visible.
+        .task(id: w.id) {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(LinearFreshness.refreshInterval * 1_000_000_000))
+                if Task.isCancelled { break }
+                model.loadIssues(w, force: true)
+            }
+        }
+    }
+
+    private func rebuild() {
+        let next = Roadmap.phases(milestones: w.milestones, tickets: tickets)
+        if next != phases { phases = next }
     }
 
     private var header: some View {
-        let all = tickets, done = all.filter { $0.stateType == "completed" }.count
+        let all = phases.reduce(0) { $0 + $1.tickets.count }, done = phases.reduce(0) { $0 + $1.doneCount }
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(w.wsId ?? "").font(.system(size: 13, weight: .heavy, design: .monospaced)).foregroundStyle(t.accent.color)
                 Text(w.stateLabel).font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(statePastel(w.state).inkColor(scheme)).padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Capsule().fill(statePastel(w.state).fillColor(scheme)))
+                    .foregroundStyle(Pastel.named(w.status.pastel)!.inkColor(scheme)).padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(Pastel.named(w.status.pastel)!.fillColor(scheme)))
                 Spacer()
                 Button(action: newItem) { Label("New item here", systemImage: "plus") }.controlSize(.small)
             }
             Text(w.title).font(.system(size: 20, weight: .bold)).foregroundStyle(t.text.color)
             HStack(spacing: 14) {
-                if !all.isEmpty {
-                    ProgressView(value: Double(done), total: Double(max(all.count, 1))).frame(width: 160)
-                    Text("\(done) of \(all.count) tickets done").font(.system(size: 11)).foregroundStyle(t.secondaryText.color)
+                if all > 0 {
+                    ProgressView(value: Double(done), total: Double(max(all, 1))).frame(width: 160)
+                    Text("\(done) of \(all) tickets done").font(.system(size: 11)).foregroundStyle(t.secondaryText.color)
                 }
                 Link(destination: URL(string: w.url) ?? URL(string: "https://linear.app")!) { Label("Linear", systemImage: "arrow.up.right.square") }
                     .font(.system(size: 11))
-                if let id = w.wsId, let pane = Trackers.pane(for: id) {
+                if let pane = trackerPane {
                     Button { NSWorkspace.shared.open(pane) } label: { Label("Tracker pane", systemImage: "list.bullet.rectangle") }
                         .buttonStyle(.link).font(.system(size: 11))
                 }
-                if let id = w.wsId, let docs = Trackers.docsFolder(for: id) {
+                if let docs = docsFolder {
                     Button { model.openInViewer(docs) } label: { Label("Docs", systemImage: "doc.text") }
                         .buttonStyle(.link).font(.system(size: 11))
                 }
                 Button { model.loadIssues(w, force: true) } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.borderless)
+                    .help("Read this project's tickets from Linear now").accessibilityLabel("Reload tickets from Linear")
             }
-        }
-    }
-
-    private var sessionsBlock: some View {
-        let s = model.sessions(in: w)
-        return VStack(alignment: .leading, spacing: 6) {
-            Text("SESSIONS (\(s.count))").font(.system(size: 10, weight: .heavy)).tracking(0.6).foregroundStyle(t.secondaryText.color)
-            if s.isEmpty {
-                Text("No sessions yet. Plan one from a ticket below.").font(.system(size: 11.5)).foregroundStyle(t.secondaryText.color)
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 6)], spacing: 6) {
-                    ForEach(s) { i in SessionRow(row: model.rowData(i), density: .compact).onTapGesture { model.reveal(i) } }
-                }
+            // LAB-2103: when the tickets were last read (or why they could not be).
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                let line = LinearFreshness.line(fetchedAt: model.issuesFetchedAt[w.id], error: model.linearError,
+                                                loading: model.issuesLoading.contains(w.id), now: ctx.date)
+                Text("Tickets · " + line.text).font(.system(size: 11))
+                    .foregroundStyle((line.isError ? t.needsText : t.secondaryText).color)
             }
         }
     }
 
     private var roadmap: some View {
-        let groups = phases()
+        let on = showDone
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("ROADMAP").font(.system(size: 10, weight: .heavy)).tracking(0.6).foregroundStyle(t.secondaryText.color)
                 Spacer()
-                Toggle("Show done", isOn: $showDone).toggleStyle(.checkbox).font(.system(size: 11))
+                // LAB-2101: always here, on every project; on by default for a finished one.
+                Toggle(isOn: Binding(get: { on }, set: { showDoneChoice[w.id] = $0 })) {
+                    Text("Show done").font(.system(size: 11)).foregroundStyle(t.text.color)
+                }
+                .toggleStyle(.checkbox)
+                .help(on ? "Hide done and canceled tickets" : "List done and canceled tickets too")
+                .accessibilityLabel("Show done tickets")
             }
             if model.issues[w.id] == nil { ProgressView().controlSize(.small) }
-            ForEach(groups, id: \.0) { name, list in
-                let open = list.filter { $0.stateType != "completed" && $0.stateType != "canceled" }
-                let shown = showDone ? list : open
+            else if phases.isEmpty {
+                Text("No tickets in this project yet.").font(.system(size: 11.5)).foregroundStyle(t.secondaryText.color)
+            }
+            ForEach(phases) { ph in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(name).font(.system(size: 13, weight: .bold)).foregroundStyle(t.text.color)
-                        Text("\(list.count - open.count)/\(list.count) done").font(.system(size: 10.5)).foregroundStyle(t.secondaryText.color)
+                        Text(ph.name).font(.system(size: 13, weight: .bold)).foregroundStyle(t.text.color)
+                        Text("\(ph.doneCount)/\(ph.tickets.count) done").font(.system(size: 10.5)).foregroundStyle(t.secondaryText.color)
                     }
-                    if shown.isEmpty {
-                        Text(list.isEmpty ? "No tickets" : "All done").font(.system(size: 11)).foregroundStyle(t.secondaryText.color)
+                    if let line = ph.emptyLine(showDone: on) {
+                        Text(line).font(.system(size: 11)).foregroundStyle(t.secondaryText.color)
                     }
-                    ForEach(shown) { ticketRow($0) }
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(ph.shown(showDone: on)) { ticketRow($0) }
+                    }
                 }
                 .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(t.surface.color.opacity(0.7)))
             }
         }
     }
 
-    /// Tickets grouped by phase (milestone), in the workstream's phase order; tickets without one last.
-    private func phases() -> [(String, [LinearIssue])] {
-        var out: [(String, [LinearIssue])] = w.milestones.map { m in (m.name, tickets.filter { $0.milestoneId == m.id }) }
-        let loose = tickets.filter { $0.milestoneId == nil }
-        if !loose.isEmpty { out.append(("Not in a phase", loose)) }
-        return out
-    }
-
     private func ticketRow(_ i: LinearIssue) -> some View {
-        let p = statePastel(i.state), linked = model.sessions(for: i)
+        let p = statePastel(i.state)
         return HStack(spacing: 8) {
             Text(i.identifier).font(.system(size: 10.5, weight: .bold, design: .monospaced)).foregroundStyle(t.secondaryText.color)
                 .frame(width: 64, alignment: .leading)
             if let type = i.type, let st = typeSticker(type) { StickerView(sticker: st, size: 9.5) }
             Text(i.shortTitle).font(.system(size: 12)).foregroundStyle(t.text.color).lineLimit(1)
             Spacer(minLength: 6)
-            if !linked.isEmpty {
-                Button { model.selectedId = linked[0].id; model.workMode = false } label: {
-                    Label("\(linked.count)", systemImage: "terminal").font(.system(size: 10, weight: .bold))
-                }.buttonStyle(.borderless).help("Open its session")
-            }
             Menu {
-                ForEach(["Backlog", "Todo", "In Progress", "In Review", "Done", "Canceled"], id: \.self) { st in
-                    Button(st) { model.moveTicket(id: i.id, team: w.team, to: st) }
+                ForEach(LinearMapping.canonicalStates, id: \.self) { st in
+                    Button(model.linearMapping.stateName(st)) { model.moveTicket(id: i.id, team: w.team, to: st) }
                 }
             } label: {
                 Text(i.state).font(.system(size: 9.5, weight: .bold, design: .rounded))
                     .foregroundStyle(p.inkColor(scheme)).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(p.fillColor(scheme)))
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            // A button-style menu draws the pill as made; the borderless style dropped its fill, and in Midnight and
+            // Graphite its dark ink then vanished on the dark page (seen in the M5 before captures).
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("Change the ticket's state in Linear")
+            .accessibilityLabel("\(i.identifier) state: \(i.state). Change it in Linear")
             if i.stateType != "completed" && i.stateType != "canceled" {
                 Button { model.planSession(for: i, in: w); model.workMode = false } label: { Image(systemName: "play.circle") }
                     .buttonStyle(.borderless).help("Plan a session for \(i.identifier)")
+                    .accessibilityLabel("Plan a session for \(i.identifier)")
             }
             Link(destination: URL(string: i.url) ?? URL(string: "https://linear.app")!) { Image(systemName: "arrow.up.right.square") }
-                .help("Open in Linear")
+                .help("Open in Linear").accessibilityLabel("Open \(i.identifier) in Linear")
         }
         .padding(.vertical, 2)
     }

@@ -38,6 +38,8 @@ final class Holder {
         let fd: Int32
         var inbuf: [UInt8] = []
         var out = ByteQueue()
+        /// Bytes of the attach redraw still queued: they don't count against `clientQueueLimit` (LAB-1365).
+        var redrawLeft = 0
         var attached = false
         var closeAfterFlush = false
         init(_ fd: Int32) { self.fd = fd }
@@ -141,6 +143,9 @@ final class Holder {
         env["ONEROOF_SESSION"] = spec.id
         env["ONEROOF_ROOFD"] = Paths.control
         env["ONEROOF_ROOFD_BIN"] = Daemon.selfPath()   // what agent hooks call: `$ONEROOF_ROOFD_BIN report claude`
+        // LAB-2006: which agent this session is, so a commit hook can sign the agent's commits (the agent X-ray needs
+        // every agent's commits attributed, not only Claude's). Never inherited: a plain shell gets none.
+        if let k = spec.kind, k != .shell { env["ONEROOF_AGENT"] = k.rawValue } else { env.removeValue(forKey: "ONEROOF_AGENT") }
         let envList = env.map { "\($0.key)=\($0.value)" }
         let args = [path] + spec.argv.dropFirst()
         var m: Int32 = -1
@@ -208,28 +213,40 @@ final class Holder {
         return true
     }
 
+    /// LAB-1324: the most one wake-up reads from the PTY before forwarding.
+    static let readBatch = 64 * 1024
+
     private func readMaster(_ buf: inout [UInt8]) {
-        // One read per wake-up: draining the PTY first would hold output back from the terminal.
+        // LAB-1324: read what the PTY holds now, up to 64 KB, then forward and parse it once. A PTY read returns a few
+        // KB; one read per wake-up meant a poll, a read and a parse dispatch per few KB, and under heavy output those
+        // syscalls and worker-thread wake-ups were most of a holder's CPU (the parse itself a few percent). The PTY is
+        // non-blocking, so the extra reads stop at once when it is empty; forwarding waits microseconds, not frames.
         let k = read(master, &buf, buf.count)
-        let n = max(k, 0)
-        let gone = k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)
+        var n = max(k, 0)
+        var gone = k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)
+        while n > 0, n < Holder.readBatch, !gone {
+            let more = buf.withUnsafeMutableBytes { read(master, $0.baseAddress! + n, min($0.count, Holder.readBatch) - n) }
+            if more > 0 { n += more; continue }
+            gone = more == 0 || (errno != EAGAIN && errno != EINTR)
+            break
+        }
         if n > 0 {
-            // Hot path: forward first (written at once when the client keeps up); the parse runs on vtQ.
-            for c in clients.values where c.attached {
-                c.out.appendFrame(.output, buf[0..<n])
-                flush(c)
-            }
-            seq += n
-            lastOutput = Date()
-            if !Holder.skipVT {
-                let bytes = Array(buf[0..<n])
-                let t = vt
-                vtQ.async { [weak self] in
-                    bytes.withUnsafeBufferPointer { rvt_feed(t, $0.baseAddress, $0.count) }
-                    var codes = [UInt8](repeating: 0, count: 32)
-                    let n = rvt_take_query_list(t, &codes, codes.count)
-                    if n > 0 { self?.queriesSeen(Array(codes.prefix(n))) }
+            if let cut = keepsLastScreen(buf[0..<n]) {
+                // LAB-1582: a full-screen agent is leaving its screen. Pass on what came before, copy that screen as it
+                // stands, then send the leave sequence followed by the copy, so it stays in the terminal's history
+                // (here and in every attached terminal) instead of vanishing with the alternate screen.
+                if cut.lowerBound > 0 { output(buf[0..<cut.lowerBound]) }
+                var rest = Array(buf[cut])
+                vtQ.sync {
+                    drainVT()
+                    var p: UnsafeMutablePointer<UInt8>?
+                    let len = rvt_alt_snapshot(vt, &p)
+                    if let p, len > 0 { rest += Array(UnsafeBufferPointer(start: p, count: len)) + [13, 10]; rvt_bytes_free(p, len) }
                 }
+                rest += buf[cut.upperBound..<n]
+                output(rest[...])
+            } else {
+                output(buf[0..<n])
             }
         }
         if gone {
@@ -237,6 +254,73 @@ final class Holder {
             close(master)
             master = -1
             reapChild(block: true)
+        }
+    }
+
+    /// LAB-1582 · the sequences that leave the alternate screen (1049 is what full-screen agents use).
+    static let altLeaves: [[UInt8]] = ["\u{1b}[?1049l", "\u{1b}[?1047l", "\u{1b}[?47l"].map { Array($0.utf8) }
+
+    /// Where an agent leaves the alternate screen in this output, if one is in the foreground and that screen is up.
+    /// Only agents: an editor or pager run from a plain shell clears its screen on exit, as in any terminal.
+    private func keepsLastScreen(_ bytes: ArraySlice<UInt8>) -> Range<Int>? {
+        guard agent != nil, !Holder.skipVT, bytes.contains(0x1b) else { return nil }
+        for seqBytes in Holder.altLeaves {
+            if let r = Holder.find(seqBytes, in: bytes) { return r }
+        }
+        return nil
+    }
+
+    static func find(_ needle: [UInt8], in hay: ArraySlice<UInt8>) -> Range<Int>? {
+        guard hay.count >= needle.count else { return nil }
+        var i = hay.startIndex
+        while i <= hay.endIndex - needle.count {
+            if hay[i] == needle[0], hay[i..<(i + needle.count)].elementsEqual(needle) { return i..<(i + needle.count) }
+            i += 1
+        }
+        return nil
+    }
+
+    /// Forward program output to attached terminals, then queue it for the parse.
+    private func output(_ bytes: ArraySlice<UInt8>) {
+        // Hot path: forward first (written at once when the client keeps up); the parse runs on vtQ.
+        for c in clients.values where c.attached {
+            c.out.appendFrame(.output, bytes)
+            flush(c)
+        }
+        seq += bytes.count
+        lastOutput = Date()
+        if !Holder.skipVT {
+            // LAB-1324: one parse block at a time, fed everything read since it last ran. A block per read (a PTY
+            // read is a few KB) woke a GCD worker hundreds of times a second under heavy output: that churn, not
+            // the parse, was most of a busy holder's CPU. Order is kept: bytes join `vtPending` in read order, and
+            // a drain is always queued ahead of any later vtQ.sync (snapshot, resize, screen), which so sees them.
+            vtLock.lock()
+            vtPending.append(contentsOf: bytes)
+            let schedule = !vtScheduled
+            vtScheduled = true
+            vtLock.unlock()
+            if schedule { vtQ.async { [weak self] in self?.drainVT() } }
+        }
+    }
+
+    /// LAB-1324 · bytes read but not yet parsed, and whether a drain is queued (both under vtLock).
+    private let vtLock = NSLock()
+    private var vtPending: [UInt8] = []
+    private var vtScheduled = false
+
+    /// On vtQ: parse everything pending, until nothing is left.
+    private func drainVT() {
+        let t = vt
+        while true {
+            vtLock.lock()
+            if vtPending.isEmpty { vtScheduled = false; vtLock.unlock(); return }
+            let bytes = vtPending
+            vtPending.removeAll(keepingCapacity: true)
+            vtLock.unlock()
+            bytes.withUnsafeBufferPointer { rvt_feed(t, $0.baseAddress, $0.count) }
+            var codes = [UInt8](repeating: 0, count: 32)
+            let n = rvt_take_query_list(t, &codes, codes.count)
+            if n > 0 { queriesSeen(Array(codes.prefix(n))) }
         }
     }
 
@@ -388,7 +472,11 @@ final class Holder {
                     defer { if let p { rvt_bytes_free(p, len) } }
                     return p.map { Array(UnsafeBufferPointer(start: $0, count: len)) } ?? []
                 }
-                if !snapshot.isEmpty { enqueue(c, Wire.encodeChunked(.redraw, snapshot)) }
+                if !snapshot.isEmpty {
+                    let frames = Wire.encodeChunked(.redraw, snapshot)
+                    enqueue(c, frames)
+                    c.redrawLeft = c.out.count
+                }
             }
             enqueue(c, Wire.encode(.redrawn, []))
             c.attached = true
@@ -452,6 +540,8 @@ final class Holder {
             }
             if fg == nil { agentLeader = 0 }
         }
+        // The supervisor owns the outer PTY; the native hosted agent owns an inner PTY.
+        if let kind = spec.kind, kind.isHosted, exitedAt == nil, pid > 0, kill(pid, 0) == 0 { fg = kind }
         if fg != agent {
             // A new agent in the foreground: it may have drawn everything before it was seen, so read the screen now
             // and count that as its last change (otherwise a CLI that then goes quiet never becomes ready).
@@ -491,7 +581,8 @@ final class Holder {
         if openingState == "none" { openingState = "pending" }
         switch openingState {
         case "pending":
-            if engine.ready, engine.status == .idle, agent != nil {
+            if engine.ready, engine.status == .idle, agent != nil,
+               !kind.isHosted || StatusEngine.hostedInputVisible(screen, agent: kind) {
                 if idleSince == nil { idleSince = now }
             } else {
                 idleSince = nil
@@ -508,7 +599,7 @@ final class Holder {
         case "sent":
             if engine.status.started { openingState = "done"; return }
             guard let at = openingSentAt, now.timeIntervalSince(at) >= 45 else { return }
-            if openingTries < 2 { openingState = "pending"; idleSince = now } else { openingState = "failed" }
+            if !kind.isHosted && openingTries < 2 { openingState = "pending"; idleSince = now } else { openingState = "failed" }
         default:
             return
         }
@@ -535,6 +626,7 @@ final class Holder {
         var out: [String: Any] = [
             "status": exitedAt == nil ? engine.status.rawValue : "unknown", "ready": engine.ready && exitedAt == nil,
             "agent": agent?.rawValue as Any, "opening": openingState,
+            "question": (exitedAt == nil && engine.status == .blocked ? engine.question : nil) ?? "",   // LAB-1606
             "x": Int(x), "y": Int(y), "modes": modes,
             "id": spec.id, "label": spec.label, "cwd": spec.cwd, "pid": Int(pid), "seq": seq, "title": title, "pwd": pwd, "work": workPath,
             "alt": alt, "attached": clients.values.contains { $0.attached }, "created": created.timeIntervalSince1970,
@@ -580,7 +672,8 @@ final class Holder {
             return [:]
         case "report":
             // `roofd report <agent>` from an agent hook (Claude): the strongest status signal.
-            engine.hook(j["event"] as? String ?? "", message: j["message"] as? String, at: Date())
+            engine.hook(j["event"] as? String ?? "", message: j["message"] as? String,
+                        question: (j["question"] as? String).flatMap { $0.isEmpty ? nil : $0 }, at: Date())
             if let p = j["path"] as? String, p.hasPrefix("/") { workPath = p }
             evaluateStatus()
             return [:]
@@ -635,7 +728,12 @@ final class Holder {
 
     private func flush(_ c: Client) {
         guard c.out.write(to: c.fd) else { drop(c); return }
-        if c.out.count > Holder.clientQueueLimit { drop(c); return }   // a slow client reattaches with a redraw
+        // LAB-1365: the redraw of a long session is often over the limit by itself (an SGR per coloured cell), and
+        // since 1.9.10 terminals re-attach whenever they are shown again: dropping the client mid-redraw left the
+        // terminal with part of its history, or none. The redraw is sent once and bounded by the scrollback, so it
+        // is exempt; only what queues behind it (live output) counts.
+        c.redrawLeft = min(c.redrawLeft, c.out.count)
+        if c.out.count - c.redrawLeft > Holder.clientQueueLimit { drop(c); return }   // a slow client reattaches with a redraw
         if c.out.isEmpty && c.closeAfterFlush { drop(c) }
     }
 
