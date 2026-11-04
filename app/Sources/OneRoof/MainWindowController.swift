@@ -778,24 +778,6 @@ struct NoIdealWidth<Content: View>: View {
     }
 }
 
-/// A view that asks for no width of its own, only its content's height at the width it is given (LAB-874): an
-/// NSHostingView sized by its intrinsic content then never makes its container, or the window, wider.
-struct NoIdealWidth<Content: View>: View {
-    @ViewBuilder var content: () -> Content
-    var body: some View { HeightOnly { content() } }
-
-    private struct HeightOnly: Layout {
-        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-            let w = proposal.width.map { $0.isFinite ? $0 : 0 }
-            let h = subviews.map { $0.sizeThatFits(ProposedViewSize(width: w, height: proposal.height)).height }.max() ?? 0
-            return CGSize(width: w ?? 0, height: h)
-        }
-        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-            for s in subviews { s.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height)) }
-        }
-    }
-}
-
 /// Wraps a centre view in the centre theme and the window's text size.
 struct CentreThemed<Content: View>: View {
     @ObservedObject var model: AppModel
