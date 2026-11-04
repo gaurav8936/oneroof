@@ -109,4 +109,13 @@ public enum ScrollFeed {
         }
         .sorted { ($0.answeredAt ?? $0.askedAt) > ($1.answeredAt ?? $1.askedAt) }
     }
+
+    /// LAB-2018 · the Needs you list's row ids, top to bottom: the open entries, then the Decided asks.
+    public static func listRowIds(open: [String], decided: [Decision]) -> [String] { open + decided.map(\.id.uuidString) }
+
+    /// LAB-2018 · the row the list scrolls to when `selected` changes: the selected row while it is in the list.
+    public static func scrollTarget(selected: String?, rows: [String]) -> String? {
+        guard let s = selected, rows.contains(s) else { return nil }
+        return s
+    }
 }

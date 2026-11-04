@@ -103,8 +103,8 @@ struct DecisionsView: View {
     }
 
     private func queueRow(listWidth w: Double) -> some View {
-        HStack(spacing: 0) {
-            list.frame(width: CGFloat(w))
+        HStack(alignment: .top, spacing: 0) {   // LAB-2018: the list column starts level with the detail
+            list.frame(width: CGFloat(w)).frame(maxHeight: .infinity, alignment: .top)
             listEdge(current: w).zIndex(1)
             Group {
                 switch current {
@@ -136,6 +136,7 @@ struct DecisionsView: View {
                 }
             }
             .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 14)
+            ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(list.filter { !$0.isLoop }) { e in listItem(e) }
@@ -149,10 +150,16 @@ struct DecisionsView: View {
                     let done = decided
                     if !done.isEmpty {
                         MicroLabel("Decided · \(done.count)").padding(.horizontal, 6).padding(.top, list.isEmpty ? 0 : 10)
-                        ForEach(done, id: \.id) { d in decidedItem(d) }
+                        ForEach(done, id: \.id) { d in decidedItem(d).id(d.id.uuidString) }
                     }
                 }
                 .padding(.horizontal, 12)
+            }
+            // LAB-2018: a selected row (a Decided ask below the fold too) is scrolled into view.
+            .onChange(of: selected) { _, id in
+                let rows = ScrollFeed.listRowIds(open: list.map(\.id), decided: decided)
+                if let target = ScrollFeed.scrollTarget(selected: id, rows: rows) { withAnimation(Motion.fast) { proxy.scrollTo(target) } }
+            }
             }
             Hairline().padding(.horizontal, 12)
             if v2 {
