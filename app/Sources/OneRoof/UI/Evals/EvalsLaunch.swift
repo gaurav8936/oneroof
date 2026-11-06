@@ -2,8 +2,8 @@ import SwiftUI
 import OneRoofCore
 
 /// LAB-2259 · E1.1 Launch (Evals v3, Claude Design 13A, adapted): "What can we trust to do our work?" Two kinds of job, the
-/// agent sheet drawn on the one-shot sheet (agent jobs are built on a model), each with its tasks, its loops (placed by
-/// definition, D1), what it is made of, and one evidence bar whose segments are buttons (width = share of the evidence).
+/// agent sheet drawn on the model-only sheet (agent-directed jobs are built on a model), each with its tasks, its loops (placed
+/// by verified run evidence, LAB-2299; unverified ones listed apart), what it is made of, and one evidence bar whose segments are buttons (width = share of the evidence).
 /// Added so nothing is lost: public agent benchmarks as their own button under the agent bar (D3), the loops that use no
 /// model (D2), and three answer buttons (D9: Changes, Real history, All results). No tab bar: this view is the navigation.
 struct EvalsLaunchView: View {
@@ -28,11 +28,12 @@ struct EvalsLaunchView: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What can we trust to do our work?").ui(30, .bold).tracking(-0.5).foregroundStyle(t.text.color)
-                    Text("Two kinds of job. Each bar shows where its evidence comes from. Click a colour to see it.")
+                    Text("Two kinds of job, placed by how they really run. Each bar shows where its evidence comes from. Click a colour to see it.")
                         .ui(15).foregroundStyle(t.text2.color)
                 }
                 oneShotSheet
                 legend
+                unverifiedLine
                 noModelLine
                 answers
                 if let g = EvalsALayers.graderLine(EvalEvidence.graderRuns(board.results)) {
@@ -101,7 +102,7 @@ struct EvalsLaunchView: View {
         let ls = loops.rows.filter { $0.place.jobKind == k }.sorted { ($0.runs, $0.title) > ($1.runs, $1.title) }
         return VStack(alignment: .leading, spacing: 8) {
             chipRow("Tasks", k, Array(Set(tasks + graders)).sorted().map { ($0, false, true, nil as String?) })
-            chipRow("Loops", k, ls.prefix(8).map { ($0.title, true, $0.runs > 0, "\($0.countLine) in 30 days · good run: \($0.goodRun)") },
+            chipRow("Loops", k, ls.prefix(8).map { ($0.title, true, $0.runs > 0, "\($0.placeNote)\n\($0.countLine) in 30 days · good run: \($0.goodRun)") },
                     more: ls.count > 8 ? ls.count - 8 : 0)
         }
     }
@@ -115,7 +116,7 @@ struct EvalsLaunchView: View {
 
     @ViewBuilder private func chipItems(_ label: String, _ kind: EvalJobKind, _ items: [(String, Bool, Bool, String?)], more: Int) -> some View {
             if items.isEmpty {
-                Text(label == "Loops" ? (loops.loaded ? "none of this kind" : "reading the loops…") : "none yet").ui(TypeScale.caption).foregroundStyle(t.text3.color)
+                Text(label == "Loops" ? (loops.loaded ? "none verified as this kind yet" : "reading the loops…") : "none yet").ui(TypeScale.caption).foregroundStyle(t.text3.color)
             }
             ForEach(items, id: \.0) { name, loop, live, help in
                 HStack(spacing: 4) {
@@ -157,6 +158,20 @@ struct EvalsLaunchView: View {
         }
     }
 
+    /// LAB-2299: loops that call a model but no real run shows how (dry or never run, or the check passed before the model
+    /// was reached) sit on neither sheet and add nothing to either bar.
+    @ViewBuilder private var unverifiedLine: some View {
+        let open = loops.rows.filter { $0.place == .unverified }
+        if !open.isEmpty {
+            EvalsGoTile(title: "\(EvalsAWords.count(open.count, "loop")) not placed yet: no run shows how they use the model",
+                        detail: open.sorted { ($0.runs, $0.title) > ($1.runs, $1.title) }.prefix(6).map(\.title).joined(separator: " · ")
+                            + (open.count > 6 ? " and \(open.count - 6) more" : "")
+                            + ". Each one lands on a sheet after a live run calls the model; until then its runs count on neither bar.",
+                        symbol: "questionmark.circle") { nav.openLoops() }
+                .help(open.map { "\($0.title): \($0.placeNote)" }.joined(separator: "\n"))
+        }
+    }
+
     /// D2: the loops that use no model are listed, not judged.
     @ViewBuilder private var noModelLine: some View {
         let none = loops.rows.filter { $0.place == .noModel }
@@ -181,7 +196,7 @@ struct EvalsLaunchView: View {
 
 // MARK: - Pieces
 
-/// "ONE-SHOT JOBS" (slate) / "AGENT JOBS" (ink).
+/// "MODEL-ONLY WORKFLOWS" (slate) / "AGENT-DIRECTED JOBS" (ink).
 struct EvalsJobTag: View {
     @Environment(\.theme) private var t
     let kind: EvalJobKind
@@ -345,7 +360,11 @@ final class EvalsLoopsStore: ObservableObject {
             var err: String?
             do { counts = try LoopLedger(readingOnly: LoopLedger.defaultPath()).counts(since: Date().addingTimeInterval(-30 * 86_400)) }   // counted in SQLite: the whole window
             catch { err = "The loops' outcome ledger could not be read: \(error)" }
-            let rows = EvalLoopRuns.summarize(loops: all, counts: counts)
+            // LAB-2299: place each loop by what its runs show (agent step / one call / never reached the model)
+            let cfg = AEConfig.find().flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
+            let evidence = EvalLoopEvidence.read(loops: all, ledger: try? LoopLedger(readingOnly: LoopLedger.defaultPath()),
+                                                 store: LoopStore(), journalRoots: AEConfig.journalRoots(config: cfg))
+            let rows = EvalLoopRuns.summarize(loops: all, counts: counts, evidence: evidence)
             DispatchQueue.main.async { self.rows = rows; self.error = err; self.loaded = true }
         }
     }

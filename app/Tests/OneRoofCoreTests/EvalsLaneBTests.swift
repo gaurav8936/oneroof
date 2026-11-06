@@ -369,15 +369,15 @@ final class EvalsLaneBTests: XCTestCase {
         // The six 2.0.4 tabs, each at its 2.0.5 home.
         func home(_ f: String) -> String? { v3.first { $0.feature == f }?.home }
         XCTAssertEqual(v3.first { $0.feature == "Header: six tabs" }?.v3, .launch)
-        XCTAssertTrue(home("Compare: task cards")?.contains("One-shot jobs › Our tests and Agent jobs › Our tests") == true)
+        XCTAssertTrue(home("Compare: task cards")?.contains("Model-only workflows › Our tests and Agent-directed jobs › Our tests") == true)
         XCTAssertEqual(v3.first { $0.feature == "Compare: Agent × model grid" }?.v3, .agentOurs)
-        XCTAssertTrue(home("Changes: intro line")?.hasPrefix("Agent jobs › Changes") == true)
-        XCTAssertTrue(home("Real history: repo picker (several repos, Add a repo, Back to our tasks' repos)")?.hasPrefix("Agent jobs › Real history") == true)
+        XCTAssertTrue(home("Changes: intro line")?.hasPrefix("Agent-directed jobs › Changes") == true)
+        XCTAssertTrue(home("Real history: repo picker (several repos, Add a repo, Back to our tasks' repos)")?.hasPrefix("Agent-directed jobs › Real history") == true)
         XCTAssertEqual(v3.first { $0.feature == "Overview: question 3, what git says" }?.v3, .realHistory)
         XCTAssertTrue(home("Public benchmarks: headline")?.contains("Public agent benchmarks") == true)
         // The 2.0.5 additions.
         let added = v3.filter { $0.status == .added }.map(\.feature).joined(separator: " | ")
-        for k in ["Two kinds of job", "Evidence bars", "Loop runs", "no model", "Breadcrumb", "⌃⌥0–8", "Lesson: One-shot jobs and agent jobs",
+        for k in ["Two kinds of job", "Evidence bars", "Loop runs", "no model", "Breadcrumb", "⌃⌥0–8", "Lesson: Model-only workflows and agent-directed jobs",
                   "Lesson: Loop runs as evidence", "the commits behind a count"] {
             XCTAssertTrue(added.contains(k), k)
         }

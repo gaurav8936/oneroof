@@ -314,27 +314,27 @@
   {
    "id": "job-kinds",
    "section": "agents",
-   "title": "One-shot jobs and agent jobs",
-   "body": "Evals sorts work into two kinds of job. A one-shot job is one prompt to a model and one answer back: label this, sum it up, name the files. It is tested as the model alone, so public benchmarks say something about it. An agent job is Claude Code or Codex on our code with our setup: our rules files, skills, hooks and tools, many steps, then a change. It is tested the way we use it, on tasks from our own repos. Public benchmarks never test that: nobody else has our code or setup. So agent tests run with our rules on by default; rules off (clean) is the agent out of the box, kept to compare.",
-   "example": "Naming the files a bug touches is a one-shot job when a model reads the report once, and an agent job when Claude Code explores the repo with our CLAUDE.md first.",
+   "title": "Model-only workflows and agent-directed jobs",
+   "body": "Evals sorts work by who directs the steps. A model-only workflow is one prompt to a model from our code, which gathers the inputs and handles the answer; the model gets no tools: sum this up, pick files from a list. It is tested as the model alone, so public benchmarks say something about it. An agent-directed job is Claude Code or Codex choosing its own steps and tools on our code with our setup. It is tested on tasks from our own repos. Public benchmarks never test that: nobody else has our code or setup. So agent tests run with rules on by default; rules off (clean) is the agent out of the box, kept to compare.",
+   "example": "Naming the files a bug touches is model-only when our code hands the model the bug report and the file list in one call, and agent-directed when Claude Code explores the repo with our CLAUDE.md first.",
    "glossary": [],
    "widget": "jobKinds",
-   "teaser": "One prompt to a model, or an agent on our code: tested differently.",
+   "teaser": "Our code calls the model once, or the agent picks its own steps: tested differently.",
    "links": [
     {
      "label": "Evals: one bar per kind of job",
      "route": "launch"
     },
     {
-     "label": "Agent jobs › Our tests: with our rules or clean",
+     "label": "Agent-directed jobs › Our tests: with our rules or clean",
      "route": "agent-ours"
     },
     {
-     "label": "Agent jobs › Public agent benchmarks: out of the box, context only",
+     "label": "Agent-directed jobs › Public agent benchmarks: out of the box, context only",
      "route": "agent-public"
     }
    ],
-   "more": "A loop goes where its definition puts it, never its name: a loop that asks a model once from the findings it collected is one-shot; a loop that starts an agent session in a worktree is an agent job; a loop with no prompt is a code check, with no model at all."
+   "more": "A loop goes where its real runs put it, never its name or its outer shape. A run that started an agent CLI with tools (the kit's headless claude -p, or a One Roof agent round in a worktree) makes it agent-directed; a run where our code made one model call with no tools makes it model-only. A loop with no prompt is a code check, with no model at all. A loop with a prompt but no live run that reached the model stays unverified and counts on neither bar."
   },
   {
    "id": "golden-sets",
@@ -387,11 +387,11 @@
    "teaser": "Every run of a loop is a test, once someone says whether it was good.",
    "links": [
     {
-     "label": "One-shot jobs › Loop runs: runs, failed, dry",
+     "label": "Model-only workflows › Loop runs: runs, failed, dry",
      "route": "oneshot-loops"
     },
     {
-     "label": "Agent jobs › Our loop runs",
+     "label": "Agent-directed jobs › Our loop runs",
      "route": "agent-loops"
     },
     {

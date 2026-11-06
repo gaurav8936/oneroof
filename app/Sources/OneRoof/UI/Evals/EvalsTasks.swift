@@ -133,9 +133,9 @@ struct EvalsTasksView: View {
                     .background(Capsule().fill(t.jobTag(k).fill.color))
             }
         }
-        .help("Testable both ways: one-shot (a model answers once from the report) or agent (an agent and its model work in the repo)")
+        .help("Testable both ways: model-only (our code hands the model the report and file list in one call) or agent-directed (an agent and its model work in the repo)")
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Kind: one-shot or agent")
+        .accessibilityLabel("Kind: model-only or agent-directed")
     }
 
     private func chip(_ c: EvalTaskCoverage.Chip) -> some View {

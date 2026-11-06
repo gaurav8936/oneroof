@@ -150,8 +150,8 @@ struct EvalsAllResultsView: View {
                 .padding(.horizontal, 7).padding(.vertical, 2)
                 .background(Capsule().fill(k.isPublic ? t.control.color : t.jobTag(k.jobKind).fill.color))
                 .overlay(Capsule().strokeBorder(k.isPublic ? t.jobTag(k.jobKind).ink.color.opacity(0.5) : .clear))
-                .help(k.isPublic ? "A public benchmark, \(k.jobKind == .agent ? "an agent using a model" : "the model answering once")"
-                      : k.jobKind == .agent ? "Our task, an agent using a model" : "Our task, the model answering once")
+                .help(k.isPublic ? "A public benchmark, \(k.jobKind == .agent ? "an agent choosing its steps" : "the model called once")"
+                      : k.jobKind == .agent ? "Our task, an agent choosing its steps" : "Our task, the model called once")
                 .accessibilityLabel("Kind: \(k.title)")
         } else {
             Text("·").ui(TypeScale.small).foregroundStyle(t.text3.color)

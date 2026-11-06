@@ -5,33 +5,78 @@ import XCTest
 final class EvalsV3Tests: XCTestCase {
     private func plain<T: Decodable>(_ t: T.Type, _ json: String) throws -> T { try JSONDecoder().decode(T.self, from: Data(json.utf8)) }
 
-    // D1: by definition, never by name.
-    func test_LAB2258_loop_place_by_definition() {
-        XCTAssertEqual(EvalLoopPlace.classify(isKitLoop: true, hasPrompt: true, act: "none"), .oneShot)    // morning-brief
-        XCTAssertEqual(EvalLoopPlace.classify(isKitLoop: true, hasPrompt: true, act: "pr"), .oneShot)      // week-in-review: the kit acts
-        XCTAssertEqual(EvalLoopPlace.classify(isKitLoop: true, hasPrompt: false, act: "pr"), .noModel)     // security-audit, docs-drift
-        XCTAssertEqual(EvalLoopPlace.classify(isKitLoop: false, hasPrompt: false, act: nil), .agent)       // oneroof-nightly-bugs
-        XCTAssertEqual(EvalLoopPlace.classify(isKitLoop: false, hasPrompt: false, act: "none"), .oneShot)  // my-morning-brief
+    // LAB-2299: a loop is placed by what its runs show, never by its name or its outer shape.
+    func test_LAB2299_loop_place_needs_run_evidence() {
+        XCTAssertFalse(EvalLoopPlace.usesModel(isKitLoop: true, hasPrompt: false))                    // security-audit, docs-drift
+        XCTAssertTrue(EvalLoopPlace.usesModel(isKitLoop: true, hasPrompt: true))                      // morning-brief, week-in-review
+        XCTAssertTrue(EvalLoopPlace.usesModel(isKitLoop: false, hasPrompt: false))                    // a One Roof loop starts agent rounds
+        XCTAssertEqual(EvalLoopPlace.classify(usesModel: false, evidence: EvalLoopEvidence(agentRuns: 3)), .noModel)
+        XCTAssertEqual(EvalLoopPlace.classify(usesModel: true, evidence: nil), .unverified)            // weekly-review: dry runs only
+        XCTAssertEqual(EvalLoopPlace.classify(usesModel: true, evidence: EvalLoopEvidence(liveRuns: 7)), .unverified)   // morning-brief: never reached the model
+        XCTAssertEqual(EvalLoopPlace.classify(usesModel: true, evidence: EvalLoopEvidence(liveRuns: 4, agentRuns: 4)), .agent)        // nightly-reflection
+        XCTAssertEqual(EvalLoopPlace.classify(usesModel: true, evidence: EvalLoopEvidence(liveRuns: 2, modelOnlyRuns: 2)), .oneShot)
+        XCTAssertNil(EvalLoopPlace.unverified.jobKind)
     }
 
-    func test_LAB2258_loop_place_from_a_Loop() {
+    func test_LAB2299_loop_place_from_a_Loop() {
         var kit = Loop(id: "docs-drift", name: "docs-drift", check: "python3 -m ae.loops run docs-drift --no-agent", repoPath: "/r")
         kit.act = "pr"; kit.kind = "auditor"
         XCTAssertEqual(EvalLoopPlace.classify(kit), .noModel)
         kit.roundPrompt = "Write the brief."
-        XCTAssertEqual(EvalLoopPlace.classify(kit), .oneShot)
+        XCTAssertEqual(EvalLoopPlace.classify(kit), .unverified, "a prompt alone proves nothing")
+        XCTAssertEqual(EvalLoopPlace.classify(kit, evidence: EvalLoopEvidence(liveRuns: 1, agentRuns: 1)), .agent)
         let bugs = Loop(id: "oneroof-nightly-bugs", name: "oneroof-nightly-bugs", check: "bash tools/loop-checks/x.sh", repoPath: "/r",
                         roundPrompt: "Fix the oldest bug.")
-        XCTAssertEqual(EvalLoopPlace.classify(bugs), .agent)
+        XCTAssertEqual(EvalLoopPlace.classify(bugs), .unverified)
     }
 
-    func test_LAB2258_kit_prompt_read_from_spec_file() throws {
+    func test_LAB2299_kit_prompt_read_from_spec_file() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("evalsv3-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = dir.appendingPathComponent("x.loop.yaml").path
         try "name: x\nkind: judge\nprompt: x.prompt.md\nact:\n  by: issue\n".write(toFile: f, atomically: true, encoding: .utf8)
         var l = Loop(id: "x", name: "x", check: "python3 -m ae.loops run x --no-agent", repoPath: "/r"); l.specFile = f
-        XCTAssertEqual(EvalLoopPlace.classify(l), .oneShot)
+        XCTAssertTrue(EvalLoopPlace.usesModel(l))
+    }
+
+    /// The kit's real timeline shapes (2026-11-06 nightly-reflection and morning-brief).
+    func test_LAB2299_kit_timeline_evidence() {
+        let agent = #"{"loop":"nightly-reflection","dry":false,"steps":[{"step":"inputs read","text":"3 source(s)"},{"step":"agent","text":"claude: exit None in 240.1s · timeout after 240s","code":"claude -p '<prompt 995 chars>' --output-format json --no-session-persistence --max-budget-usd 0.50 --permission-mode default"}]}"#
+        let none = #"{"loop":"morning-brief","dry":false,"steps":[{"step":"inputs read","text":"5 source(s)"},{"step":"findings","text":"4 finding(s)"}]}"#
+        let dry = #"{"loop":"weekly-review","dry":true,"steps":[{"step":"agent","text":"would call claude headless (profile strict, cap $0.50)","code":"claude -p"}]}"#
+        let model = #"{"loop":"x","dry":false,"steps":[{"step":"model","text":"one call","code":"anthropic/claude-haiku-4-5"}]}"#
+        XCTAssertEqual(EvalLoopEvidence.kitRunUse(timeline: Data(agent.utf8))?.use, "agent")
+        XCTAssertNil(EvalLoopEvidence.kitRunUse(timeline: Data(none.utf8)))
+        XCTAssertNil(EvalLoopEvidence.kitRunUse(timeline: Data(dry.utf8)), "a dry run proves nothing")
+        XCTAssertEqual(EvalLoopEvidence.kitRunUse(timeline: Data(model.utf8))?.use, "model")
+        XCTAssertEqual(EvalLoopEvidence.timelineRef("runs/2026/11/2026-11-06_x_r-1.md"), "runs/2026/11/2026-11-06_x_r-1.timeline.json")
+        XCTAssertNil(EvalLoopEvidence.timelineRef("morning-health/rounds.jsonl"))
+        func run(_ id: String, _ mode: String = "live") -> LoopLedger.Run {
+            var r = LoopLedger.Run(id: id, loop: "x", engine: "ae", mode: mode, started: "", ended: "", result: "pass", cost: nil, summary: "")
+            r.journalRef = "runs/2026/11/\(id).md"; return r
+        }
+        let files = ["runs/2026/11/a.timeline.json": agent, "runs/2026/11/b.timeline.json": none, "runs/2026/11/c.timeline.json": dry]
+        let e = EvalLoopEvidence.fromKitRuns([run("a"), run("b"), run("c", "dry")]) { files[$0].map { Data($0.utf8) } }
+        XCTAssertEqual(e.liveRuns, 2); XCTAssertEqual(e.agentRuns, 1); XCTAssertEqual(e.modelOnlyRuns, 0)
+        XCTAssertEqual(e.proof, "claude -p (permission mode default)")
+        XCTAssertEqual(EvalLoopEvidence.shortCommand("codex exec --ephemeral --sandbox read-only x"), "codex (sandbox read-only)")
+        XCTAssertTrue(EvalLoopEvidence.note(.agent, e).contains("with tools"))
+        XCTAssertEqual(EvalLoopEvidence.note(.unverified, EvalLoopEvidence(liveRuns: 7)), "Unverified: 7 live runs, none reached the model.")
+        XCTAssertEqual(EvalLoopEvidence.note(.unverified, nil), "Unverified: no live run yet, so nothing shows how it uses the model.")
+    }
+
+    /// One Roof loops: a run counts as agent-directed only when an agent round ran (my-morning-brief's check always passed first).
+    func test_LAB2299_rounds_evidence() {
+        let t = Date()
+        func line(_ k: LoopRound.Kind, _ run: String) -> LoopRound {
+            LoopRound(kind: k, runId: run, n: k == .round ? 1 : 0, started: t, ended: t, sessionId: nil, agent: k == .round ? .claude : nil,
+                      checkPassed: k == .check ? true : nil, exitCode: nil, checkOutput: "")
+        }
+        let brief = EvalLoopEvidence.fromRounds([line(.check, "1"), line(.stop, "1"), line(.check, "2"), line(.stop, "2")])
+        XCTAssertEqual(brief, EvalLoopEvidence(liveRuns: 2))
+        let bugs = EvalLoopEvidence.fromRounds([line(.check, "1"), line(.round, "1"), line(.stop, "1"), line(.check, "2"), line(.stop, "2")])
+        XCTAssertEqual(bugs.liveRuns, 2); XCTAssertEqual(bugs.agentRuns, 1)
+        XCTAssertEqual((brief + bugs).liveRuns, 4)
     }
 
     func test_LAB2258_good_run_rule_by_kind() {
@@ -48,7 +93,9 @@ final class EvalsV3Tests: XCTestCase {
             LoopLedger.Run(id: UUID().uuidString, loop: "morning-brief", engine: "ae", mode: m, started: "2026-11-0\(Int.random(in: 1...5))T04:30:00-08:00",
                            ended: "", result: r, cost: nil, summary: "")
         }
-        let rows = EvalLoopRuns.summarize(loops: [l, idle], runs: [run("pass"), run("pass"), run("fail"), run("dry", "dry")])
+        let rows = EvalLoopRuns.summarize(loops: [l, idle], runs: [run("pass"), run("pass"), run("fail"), run("dry", "dry")],
+                                          evidence: ["morning-brief": EvalLoopEvidence(liveRuns: 3, modelOnlyRuns: 3)])
+        XCTAssertEqual(rows[0].place, .oneShot); XCTAssertEqual(rows[1].place, .unverified)
         XCTAssertEqual(rows.count, 2)
         XCTAssertEqual(rows[0].runs, 3); XCTAssertEqual(rows[0].finished, 2); XCTAssertEqual(rows[0].failed, 1); XCTAssertEqual(rows[0].dry, 1)
         XCTAssertNil(rows[0].good)
@@ -56,7 +103,7 @@ final class EvalsV3Tests: XCTestCase {
         XCTAssertEqual(rows[1].runs, 0); XCTAssertEqual(rows[1].countLine, "no live runs")
         let a = EvalLoopRuns.answer(rows, kind: .oneShot)
         XCTAssertTrue(a.contains("not recorded yet")); XCTAssertTrue(a.contains("Morning brief is the one to look at: 1 of its 3 runs failed"))
-        XCTAssertTrue(EvalLoopRuns.answer([], kind: .agent).hasPrefix("None of our agent loops"))
+        XCTAssertTrue(EvalLoopRuns.answer([], kind: .agent).hasPrefix("None of our agent-directed loops"))
     }
 
     func test_LAB2258_evidence_counts_by_kind() throws {
@@ -207,10 +254,10 @@ final class EvalsV3AnswerTests: XCTestCase {
 
     func test_LAB2258_crumbs() {
         let s = EvalsCrumbs.steps(page: .changes, trail: [.agentOurs], drill: nil)
-        XCTAssertEqual(s.map(\.title), ["Evals", "Agent jobs", "Our tests", "Changes"])
+        XCTAssertEqual(s.map(\.title), ["Evals", "Agent-directed jobs", "Our tests", "Changes"])
         XCTAssertEqual(s.last?.target, nil); XCTAssertEqual(s[2].target, .agentOurs)
         let d = EvalsCrumbs.steps(page: .oneShotOurs, trail: [], drill: "One test")
-        XCTAssertEqual(d.map(\.title), ["Evals", "One-shot jobs", "Our tests", "One test"])
+        XCTAssertEqual(d.map(\.title), ["Evals", "Model-only workflows", "Our tests", "One test"])
         XCTAssertEqual(d[2].target, .oneShotOurs)
     }
 }

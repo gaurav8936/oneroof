@@ -31,7 +31,7 @@ final class EvalsLearnTests: XCTestCase {
         XCTAssertEqual(b.lessons.map(\.title), [
             "Your first test, free", "Accuracy and chance", "The 95 % range", "Standard error", "Is the difference real?",
             "pass@1 and pass@k", "Attempts per question", "Exact match and parsing", "Model judges and their limits",
-            "Your labels as ground truth", "What the harness adds", "Cost per solved task", "One-shot jobs and agent jobs",
+            "Your labels as ground truth", "What the harness adds", "Cost per solved task", "Model-only workflows and agent-directed jobs",
             "Golden sets from repo history", "Why versions are frozen", "Loop runs as evidence", "Saturation and headroom",
             "Contamination"])
         XCTAssertEqual(Set(b.lessons.map(\.id)).count, 18)

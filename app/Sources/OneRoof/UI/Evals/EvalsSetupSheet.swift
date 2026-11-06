@@ -109,12 +109,12 @@ struct EvalsSetupSheet: View {
         let own = !plan.tasks.isEmpty && plan.tasks.allSatisfy(EvalRunPlan.isOwnSet)
         let steps: [(String, String)] = own ? [
             ("1 · The task", "A real bug report and the code as it was before the fix"),
-            ("2 · The setup", "Agent: an agent and its model, with our rules or clean. One-shot: a model on its own"),
+            ("2 · The setup", "Agent-directed: an agent and its model, with our rules or clean. Model-only: one call to a model, no tools"),
             ("3 · The check", "Code checks whether the answer names a file the fix changed"),
             ("4 · The score", "Right on N bugs, with the range you can expect on new ones"),
         ] : [
             ("1 · The task", "The benchmark's questions, the same for every setup"),
-            ("2 · The setup", "One-shot: a model on its own. Agent: an agent using a model"),
+            ("2 · The setup", "Model-only: one call to a model, no tools. Agent-directed: an agent choosing its steps"),
             ("3 · The check", "The benchmark's own marking: exact match, tests or a judge"),
             ("4 · The score", "Right on N questions, with its 95 % range"),
         ]
@@ -144,7 +144,7 @@ struct EvalsSetupSheet: View {
         Card(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 EvalsLabel("2 · Which setups")
-                Text("One-shot: a model answers once, no tools. Agent: an agent and its model, picked together.")
+                Text("Model-only: our code calls the model once, no tools. Agent-directed: an agent and its model, picked together.")
                     .ui(TypeScale.small).foregroundStyle(t.text2.color)
                 Segmented(options: EvalJobKind.allCases.map { ($0, $0.short + count($0)) }, selection: $pick.kind)
                     .accessibilityLabel("Kind of job")

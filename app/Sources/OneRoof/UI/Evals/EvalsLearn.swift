@@ -352,12 +352,12 @@ struct EvalsTryIt: View {
                                             ("Build v2", "v1's cases plus the fixes since, previewed first"),
                                             ("v2 · frozen", "A new version with its own results"),
                                             ("Compare", "Only runs on the same version, side by side")])
-        case "jobKinds": StepsPicture(steps: [("One-shot job", "One prompt to a model, one answer. Tested as the model alone"),
-                                              ("Public tests", "Others' questions on the same model: context for one-shot jobs"),
-                                              ("Agent job", "Claude Code or Codex on our code, with our rules, skills and tools"),
-                                              ("Our tests", "The only fair test of an agent job: our tasks, rules on (or clean to compare)")])
+        case "jobKinds": StepsPicture(steps: [("Model-only workflow", "Our code sends one call, no tools. Tested as the model alone"),
+                                              ("Public tests", "Others' questions on the same model: context for model-only workflows"),
+                                              ("Agent-directed job", "Claude Code or Codex picks its own steps on our code, rules and tools"),
+                                              ("Our tests", "The only fair test of an agent-directed job: our tasks, rules on (or clean to compare)")])
         case "loopRuns": StepsPicture(steps: [("A run", "Every round of a loop, from its outcome ledger"),
-                                              ("Ran · failed · dry", "Counted today, for every loop that uses a model"),
+                                              ("Ran · failed · dry", "Counted for every loop a real run placed; unverified loops count nowhere"),
                                               ("A good run", "By kind: right and read · verdicts match · gaps real · spoke up · change stayed in"),
                                               ("Not recorded", "Until each run is judged; loops with no model are not judged here")])
         default: EmptyView()

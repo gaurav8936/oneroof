@@ -6,9 +6,9 @@ Status: **Kept** (same feature, maybe new words or a new way in) · **Merged** (
 
 ## 2.0.5 screens
 
-No tabs. Evals opens on the **launch view**: two bars, one per kind of job, each split by where its evidence comes from. **One-shot jobs** (one prompt to a model, tested as the model alone): Public tests · Ours · Loops. **Agent jobs** (Claude Code or Codex on our code with our setup, tested as we use it): Our tests · Our loop runs; Public agent benchmarks sit outside the agent bar, under it, as context. Each segment opens its page: One-shot jobs › Public tests, One-shot jobs › Our tests, One-shot jobs › Loop runs, Agent jobs › Our tests (with the Agent × model grid), Agent jobs › Our loop runs. Changes and Real history are Agent jobs pages, also reached from the launch view's answer buttons. Our tasks and Public benchmarks (the library) are unchanged. Drill-downs as in 2.0.4: One test, All results, One task, Check the grader, A public benchmark. Two sheets over any page: Set up a test and Lessons. A breadcrumb replaces the tab bar; ⌘[ goes back.
+No tabs. Evals opens on the **launch view**: two bars, one per kind of job, each split by where its evidence comes from. **Model-only workflows** (one prompt to a model, tested as the model alone): Public tests · Ours · Loops. **Agent-directed jobs** (Claude Code or Codex on our code with our setup, tested as we use it): Our tests · Our loop runs; Public agent benchmarks sit outside the agent bar, under it, as context. Each segment opens its page: Model-only workflows › Public tests, Model-only workflows › Our tests, Model-only workflows › Loop runs, Agent-directed jobs › Our tests (with the Agent × model grid), Agent-directed jobs › Our loop runs. Changes and Real history are Agent-directed jobs pages, also reached from the launch view's answer buttons. Our tasks and Public benchmarks (the library) are unchanged. Drill-downs as in 2.0.4: One test, All results, One task, Check the grader, A public benchmark. Two sheets over any page: Set up a test and Lessons. A breadcrumb replaces the tab bar; ⌘[ goes back.
 
-How the 2.0.4 tabs map: **Overview** → the launch view · **Compare** → One-shot jobs › Our tests and Agent jobs › Our tests (the grid is on Agent jobs) · **Changes** and **Real history** → Agent jobs pages, also answer buttons on the launch view · **Our tasks** → unchanged · **Public benchmarks** → One-shot jobs › Public tests and Agent jobs › Public agent benchmarks, plus the library.
+How the 2.0.4 tabs map: **Overview** → the launch view · **Compare** → Model-only workflows › Our tests and Agent-directed jobs › Our tests (the grid is on Agent-directed jobs) · **Changes** and **Real history** → Agent-directed jobs pages, also answer buttons on the launch view · **Our tasks** → unchanged · **Public benchmarks** → Model-only workflows › Public tests and Agent-directed jobs › Public agent benchmarks, plus the library.
 
 Keys: ⌃⌥0 the launch view · ⌃⌥1–5 the five segment pages · ⌃⌥6 Public agent benchmarks · ⌃⌥7 Changes · ⌃⌥8 Real history. ⌘[ back, Esc closes a sheet.
 
@@ -38,67 +38,67 @@ Keys: ⌃⌥0 the launch view · ⌃⌥1–5 the five segment pages · ⌃⌥6 P
 | Self-test: other 2.0.4 spellings | self-test | Still accepted, mapped below | Kept | no screen |
 | Self-test: the 25 names from 2.0.3 and 1.9.37 | self-test | Still accepted, mapped below | Kept | no screen |
 | Self-test: the other variables (run, set, judge …) | self-test | Every ONEROOF_SELFTEST_EVALS_* variable keeps working | Kept | no screen |
-| Self-test: COMPARE_VIEW=grid | self-test | Opens the Agent × model grid on Agent jobs › Our tests | Moved | Agent jobs › Our tests |
+| Self-test: COMPARE_VIEW=grid | self-test | Opens the Agent × model grid on Agent-directed jobs › Our tests | Moved | Agent-directed jobs › Our tests |
 | Self-test: HOVER and QUESTION | self-test | Unchanged | Kept | no screen |
 | Overview: inside / outside layer picture | Overview | Launch view: one bar per kind of job, split by where its evidence comes from | Merged | Evals (launch view) |
-| Overview: top band, the model | Overview | Launch view: the One-shot jobs bar (Public tests · Ours · Loops) | Merged | Evals (launch view) |
-| Overview: middle band, the agent out of the box | Overview | Agent jobs › Our tests with Rules: clean, and Agent jobs › Public agent benchmarks | Moved | Agent jobs › Our tests |
+| Overview: top band, the model | Overview | Launch view: the Model-only workflows bar (Public tests · Ours · Loops) | Merged | Evals (launch view) |
+| Overview: middle band, the agent out of the box | Overview | Agent-directed jobs › Our tests with Rules: clean, and Agent-directed jobs › Public agent benchmarks | Moved | Agent-directed jobs › Our tests |
 | Overview: stand-in count | Overview | Launch view subtitle hover; the stand-in line on Our tests | Moved | Evals (launch view) |
 | Overview: waiting count | Overview | Launch view bar hover; waiting rows on Our tests | Moved | Evals (launch view) |
-| Overview: N agent tasks outside | Overview | The Public agent benchmarks button under the agent bar | Moved | Agent jobs › Public agent benchmarks |
+| Overview: N agent tasks outside | Overview | The Public agent benchmarks button under the agent bar | Moved | Agent-directed jobs › Public agent benchmarks |
 | Overview: grader runs counted apart | Overview | Launch view: grader runs counted apart from setups | Moved | Evals (launch view) |
 | Overview: counted from the run store note | Overview | Launch view: the line under the legend, counted from this Mac's run store and the loops' ledger (30 days) | Moved | Evals (launch view) |
-| Overview: base band, the full setup | Overview | Launch view: the Agent jobs bar (Our tests · Our loop runs) | Merged | Evals (launch view) |
+| Overview: base band, the full setup | Overview | Launch view: the Agent-directed jobs bar (Our tests · Our loop runs) | Merged | Evals (launch view) |
 | Overview: band clicks | Overview | Each bar segment opens its page | Kept | Evals (launch view) |
 | Overview: How to read Evals and the first-test link | Overview | Lessons (header button) › Your first test, free | Moved | Lessons |
-| Overview: question 1, which setup does best | Overview | One-shot jobs › Our tests and Agent jobs › Our tests: the question and a one-sentence answer | Moved | One-shot jobs › Our tests |
-| Overview: question 1 rules and the Open the queue fix | Overview | Agent jobs › Our tests: the answer and Open the queue | Moved | Agent jobs › Our tests |
-| Overview: question 1 mini-chart with the blind-guess tick | Overview | Our tests rows: squares with the blind-guess tick | Merged | One-shot jobs › Our tests |
-| Overview: question 1, to answer it properly | Overview | Our tests pages, under the answer | Moved | One-shot jobs › Our tests |
-| Overview: question 2, did my last change help | Overview | Agent jobs › Changes; the launch view's Did my last change help? button | Moved | Changes |
+| Overview: question 1, which setup does best | Overview | Model-only workflows › Our tests and Agent-directed jobs › Our tests: the question and a one-sentence answer | Moved | Model-only workflows › Our tests |
+| Overview: question 1 rules and the Open the queue fix | Overview | Agent-directed jobs › Our tests: the answer and Open the queue | Moved | Agent-directed jobs › Our tests |
+| Overview: question 1 mini-chart with the blind-guess tick | Overview | Our tests rows: squares with the blind-guess tick | Merged | Model-only workflows › Our tests |
+| Overview: question 1, to answer it properly | Overview | Our tests pages, under the answer | Moved | Model-only workflows › Our tests |
+| Overview: question 2, did my last change help | Overview | Agent-directed jobs › Changes; the launch view's Did my last change help? button | Moved | Changes |
 | Overview: what a test records today | Overview | Launch view › Question 2 card: What a test records today; Lessons | Moved | Evals (launch view) |
 | Overview: question 2 fix (model per commit) | Overview | Launch view › Question 2 card: the fix under What a test records today | Moved | Evals (launch view) |
-| Overview: question 3, what git says | Overview | Agent jobs › Real history; the launch view's What does git say about our real work? button | Moved | Real history |
+| Overview: question 3, what git says | Overview | Agent-directed jobs › Real history; the launch view's What does git say about our real work? button | Moved | Real history |
 | Overview: question 3 bars per agent | Overview | Real history: one card and bar per agent | Merged | Real history |
 | Overview: question 3 fix (sign every commit) | Overview | Real history: the No agent name card | Merged | Real history |
 | Overview: also suggested | Overview | Launch view (it still reads the overview answer) | Moved | Evals (launch view) |
 | Overview: error line | Overview | Under the header on the launch view | Moved | Evals (launch view) |
 | Overview: the overview engine call | Overview | Still read by the launch view: suggestions, the re-run ×3 card on Changes, the error line | Kept | Evals (launch view) |
-| Verdicts: two-setup sentences | every page | Same rules, every page that compares | Kept | One-shot jobs › Our tests |
-| Verdicts: against the blind guess | every page | Same rules: Our tests, One task, One test | Kept | One-shot jobs › Our tests |
-| Verdicts: on new bugs, expect L to H | every page | Same rules: Our tests, One test | Kept | One-shot jobs › Our tests |
-| Verdicts: a blind guess gets N | every page | Same rules: Our tests, One task | Kept | One-shot jobs › Our tests |
-| Verdicts: Changes lead and the unknown-floor caveat | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
+| Verdicts: two-setup sentences | every page | Same rules, every page that compares | Kept | Model-only workflows › Our tests |
+| Verdicts: against the blind guess | every page | Same rules: Our tests, One task, One test | Kept | Model-only workflows › Our tests |
+| Verdicts: on new bugs, expect L to H | every page | Same rules: Our tests, One test | Kept | Model-only workflows › Our tests |
+| Verdicts: a blind guess gets N | every page | Same rules: Our tests, One task | Kept | Model-only workflows › Our tests |
+| Verdicts: Changes lead and the unknown-floor caveat | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
 | Verdicts: how far to trust the grader | Check the grader | Check the grader, unchanged | Kept | Check the grader |
-| Compare: task cards | Compare | One-shot jobs › Our tests and Agent jobs › Our tests: task cards, with a kind chip | Kept | One-shot jobs › Our tests |
+| Compare: task cards | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests: task cards, with a kind chip | Kept | Model-only workflows › Our tests |
 | Compare: All results button | Compare | Our tests pages: All results ›; the launch view's Every result, one grid | Kept | All results |
-| Compare: empty, error and reading states | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: headline sentence | Compare | One-shot jobs › Our tests and Agent jobs › Our tests: the one-sentence answer | Kept | One-shot jobs › Our tests |
-| Compare: By setup · Agent × model switch | Compare | Agent jobs › Our tests | Kept | Agent jobs › Our tests |
-| Compare: vN · frozen bugs note | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: ranked setup rows, ↑ ↓ and Return | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: row score and verdict against the blind guess | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: tick two for the paired verdict | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: row caption by layer | Compare | One-shot jobs › Our tests and Agent jobs › Our tests: tested as model · agent clean · agent with our rules | Kept | One-shot jobs › Our tests |
-| Compare: stamp line on rows | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: waiting, queued, expired and failed rows | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | Agent jobs › Our tests |
-| Compare: Open the queue and Resume or start again | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | Agent jobs › Our tests |
-| Compare: bug squares and the blind-guess tick | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: missed-bugs sentence | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: cost, $ per right answer, date | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: legend and stand-in line | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: paired card and its empty texts | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: paired verdict, axis, only-line, See the N bugs | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: Agent × model grid | Compare | Agent jobs › Our tests › Agent × model grid | Moved | Agent jobs › Our tests |
-| Compare: grid rules off / on picker | Compare | Agent × model grid: Rules: with our rules (default) · clean | Kept | Agent jobs › Our tests |
-| Compare: grid done cell | Compare | Agent × model grid, unchanged | Kept | Agent jobs › Our tests |
-| Compare: grid live cell | Compare | Agent × model grid, unchanged | Kept | Agent jobs › Our tests |
-| Compare: grid not run · Test cell | Compare | Agent × model grid, unchanged | Kept | Agent jobs › Our tests |
-| Compare: grid not available cell | Compare | Agent × model grid, unchanged | Kept | Agent jobs › Our tests |
-| Compare: grid No model floor row | Compare | Agent × model grid, unchanged | Kept | Agent jobs › Our tests |
-| Compare: grid CLI-default note | Compare | Agent × model grid, unchanged | Kept | Agent jobs › Our tests |
-| Compare: not tested on this task yet (N) and Test them | Compare | One-shot jobs › Our tests and Agent jobs › Our tests, unchanged | Kept | One-shot jobs › Our tests |
-| Compare: engine leaderboard by setup, compare | Compare | Unchanged | Kept | One-shot jobs › Our tests |
+| Compare: empty, error and reading states | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: headline sentence | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests: the one-sentence answer | Kept | Model-only workflows › Our tests |
+| Compare: By setup · Agent × model switch | Compare | Agent-directed jobs › Our tests | Kept | Agent-directed jobs › Our tests |
+| Compare: vN · frozen bugs note | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: ranked setup rows, ↑ ↓ and Return | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: row score and verdict against the blind guess | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: tick two for the paired verdict | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: row caption by layer | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests: tested as model · agent clean · agent with our rules | Kept | Model-only workflows › Our tests |
+| Compare: stamp line on rows | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: waiting, queued, expired and failed rows | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Agent-directed jobs › Our tests |
+| Compare: Open the queue and Resume or start again | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Agent-directed jobs › Our tests |
+| Compare: bug squares and the blind-guess tick | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: missed-bugs sentence | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: cost, $ per right answer, date | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: legend and stand-in line | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: paired card and its empty texts | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: paired verdict, axis, only-line, See the N bugs | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: Agent × model grid | Compare | Agent-directed jobs › Our tests › Agent × model grid | Moved | Agent-directed jobs › Our tests |
+| Compare: grid rules off / on picker | Compare | Agent × model grid: Rules: with our rules (default) · clean | Kept | Agent-directed jobs › Our tests |
+| Compare: grid done cell | Compare | Agent × model grid, unchanged | Kept | Agent-directed jobs › Our tests |
+| Compare: grid live cell | Compare | Agent × model grid, unchanged | Kept | Agent-directed jobs › Our tests |
+| Compare: grid not run · Test cell | Compare | Agent × model grid, unchanged | Kept | Agent-directed jobs › Our tests |
+| Compare: grid not available cell | Compare | Agent × model grid, unchanged | Kept | Agent-directed jobs › Our tests |
+| Compare: grid No model floor row | Compare | Agent × model grid, unchanged | Kept | Agent-directed jobs › Our tests |
+| Compare: grid CLI-default note | Compare | Agent × model grid, unchanged | Kept | Agent-directed jobs › Our tests |
+| Compare: not tested on this task yet (N) and Test them | Compare | Model-only workflows › Our tests and Agent-directed jobs › Our tests, unchanged | Kept | Model-only workflows › Our tests |
+| Compare: engine leaderboard by setup, compare | Compare | Unchanged | Kept | Model-only workflows › Our tests |
 | One test: opens on the newest test | One test | One test, bug by bug, unchanged | Kept | One test |
 | One test: title and subtitle | One test | One test, bug by bug, unchanged | Kept | One test |
 | One test: score strip and verdict | One test | One test, bug by bug, unchanged | Kept | One test |
@@ -132,41 +132,41 @@ Keys: ⌃⌥0 the launch view · ⌃⌥1–5 the five segment pages · ⌃⌥6 P
 | All results: scroll note and legend | All results | All results, unchanged | Kept | All results |
 | All results: empty state and Set up a test | All results | All results, unchanged | Kept | All results |
 | All results: every test list, Show all | All results | All results, unchanged | Kept | All results |
-| Changes: intro line | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: we can't tell yet, Test the baseline now | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: recent changes card | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: Read again | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: change rows and Test before & after | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: row status rule | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: empty, error and reading states | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: before / after squares and ring | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: verdict line | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: floor of the pair's own version | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: never draws a pair that spans several changes | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: same setup, tested again | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: Re-run ×3 | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
-| Changes: re-test after every change switch | Changes | Agent jobs › Changes, unchanged | Kept | Changes |
+| Changes: intro line | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: we can't tell yet, Test the baseline now | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: recent changes card | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: Read again | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: change rows and Test before & after | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: row status rule | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: empty, error and reading states | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: before / after squares and ring | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: verdict line | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: floor of the pair's own version | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: never draws a pair that spans several changes | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: same setup, tested again | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: Re-run ×3 | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
+| Changes: re-test after every change switch | Changes | Agent-directed jobs › Changes, unchanged | Kept | Changes |
 | Changes: engine changes, compare, leaderboard | Changes | Unchanged | Kept | Changes |
-| Real history: not a test line | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: repo picker (several repos, Add a repo, Back to our tasks' repos) | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: 30 / 60 / 90 days | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: Read again | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: empty, error and reading states | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: headline sentence | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: meta line with the computed date | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: agent card, commits and lines | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: split bar | Real history | Agent jobs › Real history, unchanged; its followed-by-a-fix part opens those commits | Kept | Real history |
-| Real history: followed by a fix | Real history | Agent jobs › Real history, unchanged; See the N commits opens them | Kept | Real history |
-| Real history: rewritten in N days | Real history | Agent jobs › Real history, unchanged; See the N commits opens them | Kept | Real history |
-| Real history: fixes its own work | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: reverted | Real history | Agent jobs › Real history, unchanged; See the N commits opens them | Kept | Real history |
-| Real history: model per commit, not recorded | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: No agent name card, hatched | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: how this fits with the tests | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: test-vs-history table | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: Open Compare | Real history | Agent jobs › Real history, unchanged, now a button | Kept | Real history |
-| Real history: foot note (from git alone) | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
-| Real history: lesson hints on git numbers | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
+| Real history: not a test line | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: repo picker (several repos, Add a repo, Back to our tasks' repos) | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: 30 / 60 / 90 days | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: Read again | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: empty, error and reading states | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: headline sentence | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: meta line with the computed date | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: agent card, commits and lines | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: split bar | Real history | Agent-directed jobs › Real history, unchanged; its followed-by-a-fix part opens those commits | Kept | Real history |
+| Real history: followed by a fix | Real history | Agent-directed jobs › Real history, unchanged; See the N commits opens them | Kept | Real history |
+| Real history: rewritten in N days | Real history | Agent-directed jobs › Real history, unchanged; See the N commits opens them | Kept | Real history |
+| Real history: fixes its own work | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: reverted | Real history | Agent-directed jobs › Real history, unchanged; See the N commits opens them | Kept | Real history |
+| Real history: model per commit, not recorded | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: No agent name card, hatched | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: how this fits with the tests | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: test-vs-history table | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: Open Compare | Real history | Agent-directed jobs › Real history, unchanged, now a button | Kept | Real history |
+| Real history: foot note (from git alone) | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
+| Real history: lesson hints on git numbers | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
 | Real history: engine xray | Real history | Unchanged, plus the commit lists | Kept | Real history |
 | Our tasks: intro line | Our tasks | Our tasks, unchanged | Kept | Our tasks |
 | Our tasks: empty state | Our tasks | Our tasks, unchanged | Kept | Our tasks |
@@ -217,14 +217,14 @@ Keys: ⌃⌥0 the launch view · ⌃⌥1–5 the five segment pages · ⌃⌥6 P
 | Check the grader: a grid cell opens those notes | Check the grader | Check the grader, unchanged | Kept | Check the grader |
 | Check the grader: Versions part | Check the grader | Check the grader, unchanged | Kept | Check the grader |
 | Check the grader: engine calls | Check the grader | Unchanged | Kept | Check the grader |
-| Public benchmarks: headline | Public benchmarks | One-shot jobs › Public tests (model benchmarks) and Agent jobs › Public agent benchmarks | Moved | One-shot jobs › Public tests |
-| Public benchmarks: context, never the answer | Public benchmarks | One-shot jobs › Public tests, unchanged | Kept | One-shot jobs › Public tests |
-| Public benchmarks: table with a Layer column | Public benchmarks | Public tests and Public agent benchmarks; the column reads Model or Agent, out of the box | Kept | One-shot jobs › Public tests |
-| Public benchmarks: small-sample warning | Public benchmarks | One-shot jobs › Public tests, unchanged | Kept | One-shot jobs › Public tests |
-| Public benchmarks: empty and reading states | Public benchmarks | Public tests and Public agent benchmarks, unchanged | Kept | One-shot jobs › Public tests |
-| Public benchmarks: model rows before agent rows | Public benchmarks | Split: model rows on One-shot jobs › Public tests, agent rows on Public agent benchmarks | Moved | Agent jobs › Public agent benchmarks |
-| Public benchmarks: three purpose cards | Public benchmarks | One-shot jobs › Public tests, unchanged | Kept | One-shot jobs › Public tests |
-| Public benchmarks: engine calls | Public benchmarks | Unchanged | Kept | One-shot jobs › Public tests |
+| Public benchmarks: headline | Public benchmarks | Model-only workflows › Public tests (model benchmarks) and Agent-directed jobs › Public agent benchmarks | Moved | Model-only workflows › Public tests |
+| Public benchmarks: context, never the answer | Public benchmarks | Model-only workflows › Public tests, unchanged | Kept | Model-only workflows › Public tests |
+| Public benchmarks: table with a Layer column | Public benchmarks | Public tests and Public agent benchmarks; the column reads Model or Agent, out of the box | Kept | Model-only workflows › Public tests |
+| Public benchmarks: small-sample warning | Public benchmarks | Model-only workflows › Public tests, unchanged | Kept | Model-only workflows › Public tests |
+| Public benchmarks: empty and reading states | Public benchmarks | Public tests and Public agent benchmarks, unchanged | Kept | Model-only workflows › Public tests |
+| Public benchmarks: model rows before agent rows | Public benchmarks | Split: model rows on Model-only workflows › Public tests, agent rows on Public agent benchmarks | Moved | Agent-directed jobs › Public agent benchmarks |
+| Public benchmarks: three purpose cards | Public benchmarks | Model-only workflows › Public tests, unchanged | Kept | Model-only workflows › Public tests |
+| Public benchmarks: engine calls | Public benchmarks | Unchanged | Kept | Model-only workflows › Public tests |
 | Library: one of N line | A public benchmark | Public benchmarks › the library, unchanged | Kept | Public benchmarks |
 | Library: search ⌘F | A public benchmark | Public benchmarks › the library, unchanged | Kept | Public benchmarks |
 | Library: Start here shelf | A public benchmark | Public benchmarks › the library, unchanged | Kept | Public benchmarks |
@@ -270,7 +270,7 @@ Keys: ⌃⌥0 the launch view · ⌃⌥1–5 the five segment pages · ⌃⌥6 P
 | Set up a test: our sets | Set up a test | Set up a test, unchanged | Kept | Set up a test |
 | Set up a test: graders as tasks | Set up a test | Set up a test, unchanged | Kept | Set up a test |
 | Set up a test: public benchmarks and + a public benchmark | Set up a test | Set up a test, unchanged | Kept | Set up a test |
-| Set up a test: layer switch (three layers) | Set up a test | Set up a test › 2: One-shot · Agent (an agent is picked with its model) | Moved | Set up a test |
+| Set up a test: layer switch (three layers) | Set up a test | Set up a test › 2: Model-only · Agent-directed (an agent is picked with its model) | Moved | Set up a test |
 | Set up a test: model rows and no-key hints | Set up a test | Set up a test, unchanged | Kept | Set up a test |
 | Set up a test: + any model id | Set up a test | Set up a test, unchanged | Kept | Set up a test |
 | Set up a test: seat agent rows, model menu, seat % | Set up a test | Set up a test, unchanged | Kept | Set up a test |
@@ -326,7 +326,7 @@ Keys: ⌃⌥0 the launch view · ⌃⌥1–5 the five segment pages · ⌃⌥6 P
 | Hover card and Lesson › | every page | Every number, every page, unchanged | Kept | every page |
 | Right-click Explain and Open the lesson | every page | Unchanged | Kept | every page |
 | Hover kinds and their lessons | every page | Unchanged | Kept | Lessons |
-| Lesson hints on git numbers | Real history | Agent jobs › Real history, unchanged | Kept | Real history |
+| Lesson hints on git numbers | Real history | Agent-directed jobs › Real history, unchanged | Kept | Real history |
 | Hover inside sheets | every page | Unchanged | Kept | every page |
 | Engine: setup, doctor | engine | Unchanged | Kept | no screen |
 | Engine: catalog | engine | Unchanged | Kept | no screen |
@@ -348,18 +348,18 @@ Keys: ⌃⌥0 the launch view · ⌃⌥1–5 the five segment pages · ⌃⌥6 P
 | Engine: providers, prices, index, lmeval | engine | Unchanged | Kept | no screen |
 | Two kinds of job: one-shot and agent | new in 2.0.5 | Evals (launch view): one bar per kind; every task and loop is sorted by kind | New | Evals (launch view) |
 | Evidence bars: public tests · ours · loop runs (amber · blue · light blue) | new in 2.0.5 | Evals (launch view); widths from real counts, the hover gives them | New | Evals (launch view) |
-| Segment pages: One-shot jobs › Public tests · Our tests · Loop runs; Agent jobs › Our tests · Our loop runs | new in 2.0.5 | One page per bar segment, each with its question and answer | New | One-shot jobs › Public tests |
-| Loop runs: runs, failed and dry per loop, good run: not recorded | new in 2.0.5 | One-shot jobs › Loop runs and Agent jobs › Our loop runs; each row opens the loop in Loops | New | One-shot jobs › Loop runs |
-| What a good run is, by loop kind | new in 2.0.5 | Each loop's row on the Loop runs pages | New | Agent jobs › Our loop runs |
+| Segment pages: Model-only workflows › Public tests · Our tests · Loop runs; Agent-directed jobs › Our tests · Our loop runs | new in 2.0.5 | One page per bar segment, each with its question and answer | New | Model-only workflows › Public tests |
+| Loop runs: runs, failed and dry per loop, good run: not recorded | new in 2.0.5 | Model-only workflows › Loop runs and Agent-directed jobs › Our loop runs; each row opens the loop in Loops | New | Model-only workflows › Loop runs |
+| What a good run is, by loop kind | new in 2.0.5 | Each loop's row on the Loop runs pages | New | Agent-directed jobs › Our loop runs |
 | Loops with no model, on a line of their own | new in 2.0.5 | Evals (launch view): N loops use no model, so Evals doesn't judge them (opens Loops) | New | Evals (launch view) |
-| Public agent benchmarks, outside the agent bar | new in 2.0.5 | The button under the agent bar: out of the box, never our setup | New | Agent jobs › Public agent benchmarks |
+| Public agent benchmarks, outside the agent bar | new in 2.0.5 | The button under the agent bar: out of the box, never our setup | New | Agent-directed jobs › Public agent benchmarks |
 | Three answer buttons on the launch view | new in 2.0.5 | Did my last change help? · What does git say about our real work? · Every result, one grid | New | Evals (launch view) |
 | Breadcrumb | new in 2.0.5 | The header on every page: ‹ Evals › job › source (› item) | New | every page |
 | Keys ⌃⌥0–8 | new in 2.0.5 | ⌃⌥0 the launch view · ⌃⌥1–5 the five segment pages · ⌃⌥6 Public agent benchmarks · ⌃⌥7 Changes · ⌃⌥8 Real history | New | Evals (launch view) |
 | Tested as chips: model · agent clean · agent with our rules | new in 2.0.5 | Our tasks, Our tests rows, the stamp | New | Our tasks |
 | Real history: the commits behind a count | new in 2.0.5 | Real history: See the N commits under followed by a fix, rewritten and reverted (and the bar's fix part): each commit with the later commit that fixed, rewrote or reverted it | New | Real history |
 | All results: Kind column (one-shot · agent · public model · public agent) | new in 2.0.5 | All results | New | All results |
-| Lesson: One-shot jobs and agent jobs | new in 2.0.5 | Lessons › Agents vs models | New | Lessons |
+| Lesson: Model-only workflows and agent-directed jobs | new in 2.0.5 | Lessons › Agents vs models | New | Lessons |
 | Lesson: Loop runs as evidence | new in 2.0.5 | Lessons › Our own tasks | New | Lessons |
 
 ## 2.0.3 → 2.0.4
@@ -369,7 +369,7 @@ The rows of the 2.0.4 map, unchanged; the last column is where each one opens in
 | 2.0.3 feature | Was in | Now in 2.0.4 | Status | Opens in 2.0.5 |
 |---|---|---|---|---|
 | How to: 8 scenes, narration, read marks | How to tab | Lessons › How to; Overview's layer picture | Merged | Lessons |
-| Overview scorecards per eval | Overview | Compare per task + All results | Merged | One-shot jobs › Our tests |
+| Overview scorecards per eval | Overview | Compare per task + All results | Merged | Model-only workflows › Our tests |
 | Hover card on every number + Lesson › | every tab | Every number, every screen | Kept | every page |
 | Overview: what changed since last time | Overview | Changes | Kept | Changes |
 | Overview: running now | Overview | Set up a test › Running and recent (Running · N in the header) | Moved | Set up a test |
@@ -396,8 +396,8 @@ The rows of the 2.0.4 map, unchanged; the last column is where each one opens in
 | Run: What this run can tell you | Run tab | Set up a test › What this test can tell you (before the cost) | Kept | Set up a test |
 | Run: Cost before you start, seat share, cap ×1.5, Start N | Run tab | Set up a test › Before you start | Kept | Set up a test |
 | Run: Queue (two at a time, Run anyway, Cancel, Resume, Results, show all) | Run tab | Set up a test › Running and recent | Kept | Set up a test |
-| Results: By eval leaderboard, version switch | Results | Compare (per task); versions in One task | Merged | One-shot jobs › Our tests |
-| Results: Compare A vs B, paired verdict, see the N cases | Results | Compare headline + Compare with… | Kept | One-shot jobs › Our tests |
+| Results: By eval leaderboard, version switch | Results | Compare (per task); versions in One task | Merged | Model-only workflows › Our tests |
+| Results: Compare A vs B, paired verdict, see the N cases | Results | Compare headline + Compare with… | Kept | Model-only workflows › Our tests |
 | Results: Over time, possible drop, re-run ×3 | Results | Changes | Kept | Changes |
 | Results: All × all + every run | Results | All results | Kept | All results |
 | Results: X-ray | Results | Real history | Moved | Real history |
@@ -418,7 +418,7 @@ The rows of the 2.0.4 map, unchanged; the last column is where each one opens in
 | The stamp: layer · model · agent + CLI version · rules on/off @ hash · task version | new in 2.0.4 | Every score; Set up a test previews it | New | Set up a test |
 | Our rules off (clean) or on @ hash | new in 2.0.4 | Set up a test › 2 Which setups › Our rules | New | Set up a test |
 | Agent and model picked together (agent × model grid) | new in 2.0.4 | Set up a test › 2 Which setups; Compare's grid | New | Set up a test |
-| Verdicts by rule (paired 95 % range, no winner under 10 shared bugs, blind guess) | new in 2.0.4 | Compare, One task, Overview | New | One-shot jobs › Our tests |
+| Verdicts by rule (paired 95 % range, no winner under 10 shared bugs, blind guess) | new in 2.0.4 | Compare, One task, Overview | New | Model-only workflows › Our tests |
 | What a test can tell you before what it costs (power) | new in 2.0.4 | Set up a test › 3 How many; One task › Next version | New | Set up a test |
 | Plain task names and the blind guess | new in 2.0.4 | Our tasks, One task, Compare | New | Our tasks |
 | Public benchmarks framed by purpose | new in 2.0.4 | Public benchmarks › three purpose cards | New | Public benchmarks |
@@ -426,7 +426,7 @@ The rows of the 2.0.4 map, unchanged; the last column is where each one opens in
 
 ## Self-test names
 
-`ONEROOF_SELFTEST_EVALS_TAB` takes one name per 2.0.5 screen: `launch`, `oneshot-public`, `oneshot-ours`, `oneshot-loops`, `agent-ours`, `agent-loops`, `agent-public`, `changes`, `real-history`, `one-test`, `all-results`, `our-tasks`, `one-task`, `grader`, `benchmarks`, `one-benchmark`, `setup`, `lessons`. Every other `ONEROOF_SELFTEST_EVALS_*` variable keeps working; `ONEROOF_SELFTEST_EVALS_COMPARE_VIEW=grid` opens the Agent × model grid on Agent jobs › Our tests.
+`ONEROOF_SELFTEST_EVALS_TAB` takes one name per 2.0.5 screen: `launch`, `oneshot-public`, `oneshot-ours`, `oneshot-loops`, `agent-ours`, `agent-loops`, `agent-public`, `changes`, `real-history`, `one-test`, `all-results`, `our-tasks`, `one-task`, `grader`, `benchmarks`, `one-benchmark`, `setup`, `lessons`. Every other `ONEROOF_SELFTEST_EVALS_*` variable keeps working; `ONEROOF_SELFTEST_EVALS_COMPARE_VIEW=grid` opens the Agent × model grid on Agent-directed jobs › Our tests.
 
 Every older name still opens a screen:
 

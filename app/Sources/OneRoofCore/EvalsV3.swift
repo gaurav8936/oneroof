@@ -4,24 +4,27 @@ import Foundation
 // (one-shot · agent), three sources of evidence (public tests · our tests · our loop runs). Pure names, rules and counts; the
 // views live in Sources/OneRoof/UI/Evals/. Decisions D1–D13: scratchpad brief; summary in docs/evals-v3-coverage.md.
 
-/// The two kinds of job. One-shot: one prompt to a model, one answer back (no tools, no repo). Agent: an agent CLI (Claude
-/// Code, Codex …) on a model, reading our code, following our setup, changing files.
+/// The two kinds of job, named by who directs the steps (2.0.7, LAB-2299). Model-only workflow: our code gathers the inputs,
+/// sends one call and handles the answer; the model gets no tools and no say over the steps. Agent-directed job: an agent
+/// CLI (Claude Code, Codex …) on a model chooses its own actions and tools (read our code, follow our setup, change files).
+/// Raw values stay `oneShot` / `agent` so saved state and links keep working.
 public enum EvalJobKind: String, CaseIterable, Identifiable, Codable, Sendable {
     case oneShot, agent
     public var id: String { rawValue }
-    /// "One-shot jobs" / "Agent jobs" (breadcrumb, Set up a test switch).
-    public var title: String { self == .oneShot ? "One-shot jobs" : "Agent jobs" }
+    /// "Model-only workflows" / "Agent-directed jobs" (breadcrumb, Set up a test switch).
+    public var title: String { self == .oneShot ? "Model-only workflows" : "Agent-directed jobs" }
     /// The sheet's tag (upper-cased by the view).
-    public var tag: String { self == .oneShot ? "One-shot jobs" : "Agent jobs" }
+    public var tag: String { title }
     /// The sheet's title.
-    public var sheetTitle: String { self == .oneShot ? "The model, answering once" : "The agent, as we use it" }
+    public var sheetTitle: String { self == .oneShot ? "Our code calls the model once" : "The agent chooses its own steps" }
     /// The short switch label in Set up a test.
-    public var short: String { self == .oneShot ? "One-shot" : "Agent" }
+    public var short: String { self == .oneShot ? "Model-only" : "Agent-directed" }
     /// What each sheet is made of, top to bottom (v3 LayerStack). The last band (the loop) is drawn dashed.
     public var stack: [(name: String, detail: String)] {
         switch self {
         case .oneShot:
-            return [("the model", "Opus, Sonnet, gpt-5…"), ("+ the loop", "schedule · instructions · stop rule")]
+            return [("the model", "Opus, Sonnet, gpt-5…"), ("+ one call", "our code sends the inputs, handles the answer · no tools"),
+                    ("+ the loop", "schedule · instructions · stop rule")]
         case .agent:
             return [("the model", "Opus, Sonnet, gpt-5…"), ("+ the agent", "Claude Code or Codex"), ("+ our code", "the repos our tasks come from"),
                     ("+ our setup", "CLAUDE.md · skills · settings"), ("+ the loop", "schedule · instructions · stop rule")]
@@ -58,28 +61,43 @@ public enum EvalEvidenceSource: String, CaseIterable, Identifiable, Codable, Sen
     public static func sources(_ kind: EvalJobKind) -> [EvalEvidenceSource] { kind == .oneShot ? [.publicTests, .ours, .loopRuns] : [.ours, .loopRuns] }
 }
 
-// MARK: - Loops by kind of job (D1)
+// MARK: - Loops by kind of job (D1, re-done in 2.0.7 · LAB-2299)
 
-/// Where a loop sits. By its definition, never by its name: no prompt = a code check (no model); a kit loop with a prompt
-/// = one-shot (the model answers once from the collected findings; the kit acts); a One Roof loop starts an agent session
-/// in a worktree = agent, unless it only reads (act none).
+/// Where a loop sits: by how its runs really used the model, never by its name or its outer shape. A loop whose definition
+/// calls no model (a kit loop with no prompt, `agent.use: none`) is a code check. Any other loop is placed only when a real
+/// run proves it: an agent CLI that ran with tools (the kit's `agent` step, `claude -p … --permission-mode default` in the
+/// workspace; a One Roof agent round in a worktree) = agent-directed; a single model call our code made with no tools (a
+/// kit `model` step) = model-only. No such run yet, or runs that never reached the model = unverified.
 public enum EvalLoopPlace: String, CaseIterable, Codable, Sendable {
-    case oneShot, agent, noModel
-    public var jobKind: EvalJobKind? { switch self { case .oneShot: return .oneShot; case .agent: return .agent; case .noModel: return nil } }
+    case oneShot, agent, unverified, noModel
+    public var jobKind: EvalJobKind? { switch self { case .oneShot: return .oneShot; case .agent: return .agent; case .unverified, .noModel: return nil } }
 
-    /// `hasPrompt`: the kit loop names a prompt (catalog roundPrompt or `prompt:` in its .loop.yaml). nil for One Roof loops.
-    public static func classify(isKitLoop: Bool, hasPrompt: Bool, act: String?) -> EvalLoopPlace {
-        if isKitLoop { return hasPrompt ? .oneShot : .noModel }
-        return (act ?? "").lowercased() == "none" ? .oneShot : .agent
-    }
+    /// Whether the loop's definition calls a model at all. `hasPrompt`: the kit loop names a prompt (catalog roundPrompt or
+    /// `prompt:` in its .loop.yaml). A One Roof loop always can: when its check fails it starts an agent round.
+    public static func usesModel(isKitLoop: Bool, hasPrompt: Bool) -> Bool { !isKitLoop || hasPrompt }
 
-    public static func classify(_ l: Loop) -> EvalLoopPlace {
-        let kit = l.check.contains("ae.loops run") || l.specFile != nil || l.origin == .builtIn
+    public static func isKitLoop(_ l: Loop) -> Bool { l.check.contains("ae.loops run") || l.specFile != nil || l.origin == .builtIn }
+
+    public static func usesModel(_ l: Loop) -> Bool {
+        let kit = isKitLoop(l)
         var prompt = !l.roundPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if !prompt, let f = l.specFile, let text = try? String(contentsOfFile: f, encoding: .utf8) {
+        if kit, !prompt, let f = l.specFile, let text = try? String(contentsOfFile: f, encoding: .utf8) {
             prompt = MiniYAML.parse(text).string("prompt") != nil
         }
-        return classify(isKitLoop: kit, hasPrompt: prompt, act: l.act)
+        return usesModel(isKitLoop: kit, hasPrompt: prompt)
+    }
+
+    /// The place from the definition and the runs' evidence (nil = none read: unverified).
+    public static func classify(usesModel: Bool, evidence: EvalLoopEvidence?) -> EvalLoopPlace {
+        guard usesModel else { return .noModel }
+        guard let e = evidence else { return .unverified }
+        if e.agentRuns > 0 { return .agent }
+        if e.modelOnlyRuns > 0 { return .oneShot }
+        return .unverified
+    }
+
+    public static func classify(_ l: Loop, evidence: EvalLoopEvidence? = nil) -> EvalLoopPlace {
+        classify(usesModel: usesModel(l), evidence: evidence)
     }
 
     /// "Good run: …" by the loop's kind (v3 OVERVIEW § What a good run is). Agent loops with no kind fix code.
@@ -96,6 +114,102 @@ public enum EvalLoopPlace: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// What a loop's real runs show about how the model was used (LAB-2299). Read from the kit's run timelines (the ledger's
+/// `journal_ref`, `<run>.timeline.json`: an `agent` step = an agent CLI ran headless with tools; a `model` step = one call
+/// with no tools) and from a One Roof loop's rounds.jsonl (a `round` line = an agent session ran in the worktree). Dry runs
+/// never count: they only say what would happen.
+public struct EvalLoopEvidence: Equatable, Sendable {
+    public var liveRuns: Int
+    public var agentRuns: Int
+    public var modelOnlyRuns: Int
+    /// The command the newest agent or model run used ("claude -p '<prompt 995 chars>' … --permission-mode default").
+    public var proof: String?
+    public init(liveRuns: Int = 0, agentRuns: Int = 0, modelOnlyRuns: Int = 0, proof: String? = nil) {
+        self.liveRuns = liveRuns; self.agentRuns = agentRuns; self.modelOnlyRuns = modelOnlyRuns; self.proof = proof
+    }
+
+    /// How one kit run used the model, from its timeline JSON: "agent", "model" or nil (no model step, or a dry run).
+    public static func kitRunUse(timeline data: Data) -> (use: String, code: String?)? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], (o["dry"] as? Bool) != true,
+              let steps = o["steps"] as? [[String: Any]] else { return nil }
+        for st in steps.reversed() {
+            let name = (st["step"] as? String) ?? "", text = (st["text"] as? String) ?? ""
+            guard name == "agent" || name == "model", !text.hasPrefix("would ") else { continue }
+            return (name, st["code"] as? String)
+        }
+        return nil
+    }
+
+    /// "claude -p '<prompt 995 chars>' … --permission-mode default" → "claude -p (permission mode default)".
+    public static func shortCommand(_ code: String) -> String {
+        let w = code.split(separator: " ").map(String.init)
+        guard let bin = w.first else { return code }
+        let head = w.count > 1 && w[1] == "-p" ? "\(bin) -p" : bin
+        for flag in ["--permission-mode", "--sandbox", "--approval-mode", "--mode"] {
+            if let i = w.firstIndex(of: flag), i + 1 < w.count { return "\(head) (\(flag.dropFirst(2).replacingOccurrences(of: "-", with: " ")) \(w[i + 1]))" }
+        }
+        return head
+    }
+
+    /// A kit run's timeline next to its report: `runs/…/<run>.md` → `runs/…/<run>.timeline.json`.
+    public static func timelineRef(_ journalRef: String) -> String? {
+        guard journalRef.hasPrefix("runs/"), journalRef.hasSuffix(".md") else { return nil }
+        return String(journalRef.dropLast(3)) + ".timeline.json"
+    }
+
+    /// From a kit loop's ledger runs (newest first) and a way to read a journal file.
+    public static func fromKitRuns(_ runs: [LoopLedger.Run], read: (String) -> Data?) -> EvalLoopEvidence {
+        var e = EvalLoopEvidence()
+        for r in runs where r.mode == "live" && r.engine == "ae" {
+            e.liveRuns += 1
+            guard let ref = timelineRef(r.journalRef), let d = read(ref), let u = kitRunUse(timeline: d) else { continue }
+            if u.use == "agent" { e.agentRuns += 1 } else { e.modelOnlyRuns += 1 }
+            if e.proof == nil { e.proof = u.code.map(shortCommand) }
+        }
+        return e
+    }
+
+    /// From a One Roof loop's rounds: each run with at least one agent round.
+    public static func fromRounds(_ rounds: [LoopRound]) -> EvalLoopEvidence {
+        let byRun = Dictionary(grouping: rounds, by: \.runId)
+        let agent = byRun.values.filter { $0.contains { $0.kind == .round } }
+        let who = rounds.last(where: { $0.kind == .round })?.agent?.rawValue
+        return EvalLoopEvidence(liveRuns: byRun.count, agentRuns: agent.count,
+                                proof: agent.isEmpty ? nil : "an agent session\(who.map { " (\($0))" } ?? "") in the loop's worktree")
+    }
+
+    public static func + (a: EvalLoopEvidence, b: EvalLoopEvidence) -> EvalLoopEvidence {
+        EvalLoopEvidence(liveRuns: a.liveRuns + b.liveRuns, agentRuns: a.agentRuns + b.agentRuns,
+                         modelOnlyRuns: a.modelOnlyRuns + b.modelOnlyRuns, proof: a.proof ?? b.proof)
+    }
+
+    /// Every loop whose definition calls a model, checked against its runs: the kit's (ledger + journal timelines, the
+    /// newest `limit`) and One Roof's (rounds.jsonl). A One Roof loop whose check runs a kit loop has both; they add up.
+    public static func read(loops: [Loop], ledger: LoopLedger?, store: LoopStore, journalRoots: [String], limit: Int = 60) -> [String: EvalLoopEvidence] {
+        var out: [String: EvalLoopEvidence] = [:]
+        for l in loops where EvalLoopPlace.usesModel(l) {
+            let kit = fromKitRuns(ledger?.runs(loop: l.id, limit: limit) ?? []) { ref in
+                AEConfig.resolveJournal(ref, roots: journalRoots).flatMap { FileManager.default.contents(atPath: $0) }
+            }
+            out[l.id] = kit + fromRounds(store.rounds(l.id))
+        }
+        return out
+    }
+
+    /// One sentence for the chip's hover and the Unverified tile.
+    public static func note(_ place: EvalLoopPlace, _ e: EvalLoopEvidence?) -> String {
+        let e = e ?? EvalLoopEvidence()
+        switch place {
+        case .noModel: return "No model: a check written in code."
+        case .agent: return "Verified: \(EvalsAWords.count(e.agentRuns, "run")) ran \(e.proof ?? "an agent CLI") with tools, so the model chose its steps."
+        case .oneShot: return "Verified: \(EvalsAWords.count(e.modelOnlyRuns, "run")) made one model call with no tools."
+        case .unverified:
+            return e.liveRuns == 0 ? "Unverified: no live run yet, so nothing shows how it uses the model."
+                                   : "Unverified: \(EvalsAWords.count(e.liveRuns, "live run")), none reached the model."
+        }
+    }
+}
+
 /// One loop's runs over the window, from the outcome ledger. "Good" is not recorded yet (EV-12), so the page shows runs,
 /// finished, failed and dry, and says "good run: not recorded" — never an invented good / runs.
 public struct EvalLoopRuns: Identifiable, Equatable, Sendable {
@@ -103,6 +217,8 @@ public struct EvalLoopRuns: Identifiable, Equatable, Sendable {
     public var title: String
     public var kind: String?
     public var place: EvalLoopPlace
+    /// Why it sits there (LAB-2299): the run evidence in one sentence.
+    public var placeNote: String = ""
     /// Live runs (not dry): finished + failed + other.
     public var runs: Int
     public var finished: Int
@@ -113,8 +229,9 @@ public struct EvalLoopRuns: Identifiable, Equatable, Sendable {
     public var good: Int?
     public var id: String { loop }
     public init(loop: String, title: String, kind: String?, place: EvalLoopPlace, runs: Int, finished: Int, failed: Int, dry: Int,
-                lastStarted: String? = nil, good: Int? = nil) {
-        self.loop = loop; self.title = title; self.kind = kind; self.place = place; self.runs = runs; self.finished = finished
+                lastStarted: String? = nil, good: Int? = nil, placeNote: String? = nil) {
+        self.loop = loop; self.title = title; self.kind = kind; self.place = place; self.placeNote = placeNote ?? EvalLoopEvidence.note(place, nil)
+        self.runs = runs; self.finished = finished
         self.failed = failed; self.dry = dry; self.lastStarted = lastStarted; self.good = good
     }
     public var goodRun: String { EvalLoopPlace.goodRun(kind: kind, place: place) }
@@ -137,7 +254,8 @@ public struct EvalLoopRuns: Identifiable, Equatable, Sendable {
     }
 
     /// From the ledger's window counts (LoopLedger.counts(since:)): the whole window, never capped.
-    public static func summarize(loops: [Loop], counts: [LoopLedger.WindowCount]) -> [EvalLoopRuns] {
+    /// `evidence`: per loop id, what its runs showed (EvalLoopEvidence); a loop with none is unverified.
+    public static func summarize(loops: [Loop], counts: [LoopLedger.WindowCount], evidence: [String: EvalLoopEvidence] = [:]) -> [EvalLoopRuns] {
         var by: [String: [LoopLedger.WindowCount]] = [:]
         for c in counts { by[c.loop, default: []].append(c) }
         return loops.map { l in
@@ -147,13 +265,15 @@ public struct EvalLoopRuns: Identifiable, Equatable, Sendable {
                 case "finished": fin += c.n; case "failed": fail += c.n; case "dry": dry += c.n; default: other += c.n
                 }
             }
-            return EvalLoopRuns(loop: l.id, title: l.displayTitle, kind: l.kind, place: EvalLoopPlace.classify(l),
-                                runs: fin + fail + other, finished: fin, failed: fail, dry: dry, lastStarted: (by[l.id] ?? []).map(\.last).max())
+            let place = EvalLoopPlace.classify(l, evidence: evidence[l.id])
+            return EvalLoopRuns(loop: l.id, title: l.displayTitle, kind: l.kind, place: place,
+                                runs: fin + fail + other, finished: fin, failed: fail, dry: dry, lastStarted: (by[l.id] ?? []).map(\.last).max(),
+                                placeNote: EvalLoopEvidence.note(place, evidence[l.id]))
         }
     }
 
     /// Group ledger runs by loop; loops with no run in the window still get a row (runs 0) so nothing is hidden.
-    public static func summarize(loops: [Loop], runs: [LoopLedger.Run]) -> [EvalLoopRuns] {
+    public static func summarize(loops: [Loop], runs: [LoopLedger.Run], evidence: [String: EvalLoopEvidence] = [:]) -> [EvalLoopRuns] {
         var byLoop: [String: [LoopLedger.Run]] = [:]
         for r in runs { byLoop[r.loop, default: []].append(r) }
         return loops.map { l in
@@ -164,8 +284,10 @@ public struct EvalLoopRuns: Identifiable, Equatable, Sendable {
                 case "finished": fin += 1; case "failed": fail += 1; case "dry": dry += 1; default: other += 1
                 }
             }
-            return EvalLoopRuns(loop: l.id, title: l.displayTitle, kind: l.kind, place: EvalLoopPlace.classify(l),
-                                runs: fin + fail + other, finished: fin, failed: fail, dry: dry, lastStarted: rs.map(\.started).max())
+            let place = EvalLoopPlace.classify(l, evidence: evidence[l.id])
+            return EvalLoopRuns(loop: l.id, title: l.displayTitle, kind: l.kind, place: place,
+                                runs: fin + fail + other, finished: fin, failed: fail, dry: dry, lastStarted: rs.map(\.started).max(),
+                                placeNote: EvalLoopEvidence.note(place, evidence[l.id]))
         }
     }
 
@@ -173,8 +295,8 @@ public struct EvalLoopRuns: Identifiable, Equatable, Sendable {
     public static func answer(_ rows: [EvalLoopRuns], kind: EvalJobKind) -> String {
         let live = rows.filter { $0.runs > 0 }
         guard !live.isEmpty else {
-            return kind == .oneShot ? "None of our one-shot loops has run for real in the last 30 days, so there is nothing to judge yet."
-                                    : "None of our agent loops has run for real in the last 30 days, so there is nothing to judge yet."
+            return kind == .oneShot ? "None of our loops is verified as model-only with a real run in the last 30 days, so there is nothing to judge yet."
+                                    : "None of our agent-directed loops has run for real in the last 30 days, so there is nothing to judge yet."
         }
         let total = live.reduce(0) { $0 + $1.runs }
         var s = "\(EvalsAWords.count(total, "live run")) in 30 days across \(EvalsAWords.count(live.count, "loop")). Whether each run was good is not recorded yet."
@@ -344,7 +466,7 @@ public enum EvalsV3Screen: String, CaseIterable, Sendable {
     }
 }
 
-/// The breadcrumb: "Evals › One-shot jobs › Our tests (› One test)". Every step but the last opens its page.
+/// The breadcrumb: "Evals › Model-only workflows › Our tests (› One test)". Every step but the last opens its page.
 public enum EvalsCrumbs {
     public struct Step: Equatable, Sendable {
         public var title: String

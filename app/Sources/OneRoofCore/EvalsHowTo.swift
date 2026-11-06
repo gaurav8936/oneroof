@@ -53,7 +53,7 @@ public enum EvalsHowTo {
                 + "or models through an API key (billed per token, capped per test). Either way the cost shows before you start.",
               tab: .run, openLabel: "Open Set up a test"),
         Scene(id: "next", title: "What to do next, and where things live",
-              body: "The launch view: one-shot jobs and agent jobs, where their evidence comes from, and three questions. Our tests: setups on one task, and All results. Changes: did my last change help. "
+              body: "The launch view: model-only workflows and agent-directed jobs, where their evidence comes from, and three questions. Our tests: setups on one task, and All results. Changes: did my last change help. "
                 + "Real history: what the agents' commits did. Our tasks: your sets and graders. Public benchmarks: every benchmark, its questions and published scores. "
                 + "Set up a test: what to test, on whom, at what cost. Lessons: what the numbers mean.",
               tab: .learn, openLabel: "Open Lessons"),

@@ -14,7 +14,7 @@ final class EvalsSetupKindTests: XCTestCase {
         for l in EvalStamp.Layer.allCases { XCTAssertEqual(EvalSetupKindChoice(layer: l).layer, l) }
         XCTAssertEqual(EvalSetupKindChoice(kind: .oneShot, rules: .clean).layer, .model)   // rules never matter for one-shot
         XCTAssertEqual(EvalSetupKindChoice.default, .init(kind: .agent, rules: .withRules))  // D4: default on
-        XCTAssertEqual(EvalJobKind.allCases.map(\.short), ["One-shot", "Agent"])
+        XCTAssertEqual(EvalJobKind.allCases.map(\.short), ["Model-only", "Agent-directed"])
         XCTAssertEqual(EvalSetupRules.allCases.map(\.title), ["With our rules", "Clean (no rules)"])
     }
 

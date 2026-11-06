@@ -116,7 +116,7 @@ struct EvalsBenchmarksView: View {
                 "Browse the \(agents.count) agent benchmarks ›") {
                 nav.openBenchmark(agents.first { $0.isStarter }?.id ?? agents.first?.id ?? "swe_bench")
             }
-            use("Test the agent as we use it", "Only our own tasks run the agent on our code with our setup.", "Agent jobs › Our tests ›") {
+            use("Test the agent as we use it", "Only our own tasks run the agent on our code with our setup.", "Agent-directed jobs › Our tests ›") {
                 nav.open(.agentOurs)
             }
         }
