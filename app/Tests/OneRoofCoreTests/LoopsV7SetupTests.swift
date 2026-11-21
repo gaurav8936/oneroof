@@ -216,6 +216,9 @@ final class LoopsV7SetupTests: XCTestCase {
         XCTAssertEqual(LoopsV7Setup.category(id: "cost-watch", tags: nil, mine: false), "Kit")
         XCTAssertEqual(LoopsV7Setup.category(id: "my-weekly-review", tags: [], mine: true), "Mine")
         XCTAssertEqual(LoopsV7Setup.category(id: "x", tags: ["garden"], mine: true), "Garden")
+        // LAB-2345 · a product's name comes from the loop file's tag, as written; the code names no product.
+        XCTAssertEqual(LoopsV7Setup.category(id: "x", tags: ["Placeholder", "ShopFront"], mine: true), "ShopFront")
+        XCTAssertEqual(LoopsV7Setup.category(id: "x", tags: ["shopfront"], mine: true), "Shopfront")
         var a = LoopsV7Setup.libraryRow(row("rentals-a", family: "watch", kind: "sentinel", on: false, mine: true), loop: nil, act: nil, needsSetup: false, kitKnown: true, file: nil)
         a.category = "Rentals"
         let b = LoopsV7Setup.libraryRow(row("cost-watch", family: "watch", kind: "sentinel", on: true, mode: .live), loop: nil, act: "issue", needsSetup: false, kitKnown: true, file: nil)

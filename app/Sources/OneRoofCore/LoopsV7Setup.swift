@@ -127,12 +127,13 @@ public enum LoopsV7Setup {
 
     /// LAB-2336 · a loop's category: its first meaningful tag ("rentals" → Rentals), else its name's prefix (rentals-…,
     /// oneroof-…, my-mac-…), else Kit for the kit's built-ins and Mine for the rest of yours.
+    /// LAB-2345 · a product's name is the loop file's tag as written ("ShopFront"); the code names no product.
     public static func category(id: String, tags: [String]?, mine: Bool) -> String {
         let named: [String: String] = ["rentals": "Rentals", "mac": "Mac", "oneroof": "One Roof", "one-roof": "One Roof", "agentair": "AgentAir",
-                                       "zibajoon": "Zibajoon", "hypothesys": "Hypothesys", "gabblegrid": "GabbleGrid", "evals": "Evals", "docs": "Docs"]
+                                       "evals": "Evals", "docs": "Docs"]
         let skip: Set<String> = ["placeholder", "draft", "experimental", "resources"]
-        if let t = (tags ?? []).map({ $0.lowercased() }).first(where: { !skip.contains($0) }) {
-            return named[t] ?? t.prefix(1).uppercased() + t.dropFirst()
+        if let t = (tags ?? []).first(where: { !skip.contains($0.lowercased()) }) {
+            return named[t.lowercased()] ?? t.prefix(1).uppercased() + t.dropFirst()
         }
         for (prefix, name) in [("rentals-", "Rentals"), ("oneroof-", "One Roof"), ("my-mac", "Mac"), ("agentair-", "AgentAir")] where id.hasPrefix(prefix) { return name }
         return mine ? "Mine" : "Kit"
