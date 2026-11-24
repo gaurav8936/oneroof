@@ -312,15 +312,19 @@ final class ResourceTests: XCTestCase {
     // MARK: Real process
 
     /// Samples this test process (read-only rusage) and times the tick.
+    /// LAB-2354: the bound is on the tick's own CPU time (this thread, user + system), not wall time,
+    /// which a loaded CI Mac stretched to 147 ms while the work itself stayed cheap.
     func testLiveSampleOfThisProcess() {
         let s = ResourceSampler()
         let me = getpid()
         _ = s.sample(ResourceTargets(appPid: me))
-        var worst: UInt64 = 0
+        var worst: UInt64 = 0, worstWall: UInt64 = 0
         var snap = ResourceSnapshot()
         for _ in 0..<5 {
+            let cpu0 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             snap = s.sample(ResourceTargets(appPid: me))
-            worst = max(worst, snap.costNanos)
+            worst = max(worst, clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) &- cpu0)
+            worstWall = max(worstWall, snap.costNanos)
         }
         XCTAssertEqual(snap.app.first?.pid, me)
         XCTAssertGreaterThan(snap.app.first?.footprint ?? 0, 0)
@@ -329,7 +333,8 @@ final class ResourceTests: XCTestCase {
         let mac = try! XCTUnwrap(snap.mac)
         XCTAssertGreaterThan(mac.total, 0)
         XCTAssertGreaterThan(mac.used, 0)
-        print("ResourceSampler tick: \(Double(worst) / 1e6) ms (worst of 5), \(snap.processCount) processes")
+        print("ResourceSampler tick: \(Double(worst) / 1e6) ms CPU, \(Double(worstWall) / 1e6) ms wall (worst of 5), \(snap.processCount) processes")
         XCTAssertLessThan(worst, 50_000_000, "a tick must stay cheap")
+        XCTAssertGreaterThan(worstWall, 0)
     }
 }
