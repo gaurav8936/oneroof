@@ -101,15 +101,21 @@ final class RoofProtocolTests: XCTestCase {
         usleep(500_000)   // part of the output happens before the attach
         guard let fd = Sock.connect(Paths.session("order")) else { return XCTFail("no session socket") }
         defer { close(fd) }
+        var tv = timeval(tv_sec: 1, tv_usec: 0)   // a read wakes each second so the stall clock below can run out
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         Sock.writeAll(fd, Wire.encode(.hello, json: ["cols": 80, "rows": 24, "redraw": true]))
         var types: [Frame] = [], redraw: [UInt8] = [], live: [UInt8] = [], buf: [UInt8] = []
         var chunk = [UInt8](repeating: 0, count: 65536)
-        // The loop forks a `sleep` per line: on a busy CI Mac 400 lines took over 6 s (LAB-283), so wait up to 30 s;
-        // reading stops as soon as L400 arrives.
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline, !String(decoding: live, as: UTF8.self).contains("L400") {
+        // The loop forks a `sleep` per line: on a busy CI Mac 400 lines took over 6 s (LAB-283), and on a loaded Mac
+        // over 30 s (only L341 arrived by a fixed 30 s deadline and that read as "lost"). So wait while output keeps
+        // coming: give up only after 15 s with no new bytes (or 180 s in all); reading stops as soon as L400 arrives.
+        let cap = Date().addingTimeInterval(180)
+        var stall = Date().addingTimeInterval(15)
+        while Date() < cap, Date() < stall, !String(decoding: live, as: UTF8.self).contains("L400") {
             let n = read(fd, &chunk, chunk.count)
-            if n <= 0 { break }
+            if n == 0 { break }
+            if n < 0 { if errno == EAGAIN || errno == EINTR { continue }; break }
+            stall = Date().addingTimeInterval(15)
             buf += chunk[0..<n]
             for (t, p) in Wire.decode(&buf) {
                 guard let t else { continue }
@@ -117,6 +123,7 @@ final class RoofProtocolTests: XCTestCase {
                 if t == .redraw { redraw += p } else if t == .output { live += p }
             }
         }
+        XCTAssertTrue(String(decoding: live, as: UTF8.self).contains("L400"), "the program reached L400 before output stalled")
         XCTAssertEqual(Array(types.prefix(3)), [.welcome, .redraw, .redrawn])
         XCTAssertFalse(types.dropFirst(3).contains(.redraw), "no snapshot after live output started")
         // Rebuild what the terminal shows from the plain lines: every L1…L400 exactly once.
