@@ -228,3 +228,11 @@ The path is chosen and recorded as a decision (ADR in `docs/decisions/`), the Ap
 - Slack bot design: `_common/docs/projects/20261007_ws-dmbot-01-phone-to-local-claude/README.md`
 - Agent Air iOS (same Apple team, release script, review checklist): `agentair/agentair-docs/projects/zib-agentair-ios/`
 - One Roof install and release runbook: `_common/docs/runbooks/20261022_01_one-roof-install-and-run-the-right-version.md`
+
+## Owner decisions (2026-12-02)
+
+- **Two apps, built in parallel:**
+  1. **The One Roof Mac app itself on the App Store** (F3, LAB-2358). This is the goal, not just a spike: kicked off 2026-12-02, Urgent. The sandbox audit is step 1 and decides how (sandboxed build, helper, entitlements), not whether.
+  2. **A second, separate iPhone and iPad app** (F1, LAB-2356): much smaller than the Mac app; it only lets the owner **see what is happening in a session and keep interacting with it**.
+- **Don't reinvent the wheel:** use existing tools where they fit, e.g. **Tailscale** for the phone → Mac link.
+- **Still open:** where the owner types to the Slack bot (F2, LAB-2357).
