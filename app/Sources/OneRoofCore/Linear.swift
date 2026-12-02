@@ -9,7 +9,9 @@ public struct LinearWorkstream: Identifiable, Equatable, Sendable {
     public var name: String         // "WS-WEB-12 · New checkout"
     public var state: String        // the status type: backlog / planned / started / paused / completed / canceled
     public var url: String
-    public var team: String         // CMN, GBL, HYP, AGM
+    public var team: String         // CMN, GBL, HYP, AGM — the home team (the code's prefix when it is one of `teams`)
+    /// LAB-2364: every team the project is attached to (a cross-team project like CMN-FOCUS-20261207 has several).
+    public var teams: [String] = []
     public var milestones: [LinearMilestone]
     /// LAB-2050: the project status's name in Linear ("In Progress").
     public var statusName: String = ""
@@ -17,9 +19,18 @@ public struct LinearWorkstream: Identifiable, Equatable, Sendable {
     public var toCheck: Int = 0
 
     public init(id: String, name: String, state: String, url: String, team: String, milestones: [LinearMilestone],
-                statusName: String = "", toCheck: Int = 0) {
+                statusName: String = "", toCheck: Int = 0, teams: [String] = []) {
         self.id = id; self.name = name; self.state = state; self.url = url; self.team = team; self.milestones = milestones
-        self.statusName = statusName; self.toCheck = toCheck
+        self.statusName = statusName; self.toCheck = toCheck; self.teams = teams.isEmpty ? (team.isEmpty ? [] : [team]) : teams
+    }
+
+    /// LAB-2364: true when the project is attached to `key` (home team or any other), so New session lists it there.
+    public func inTeam(_ key: String) -> Bool { team == key || teams.contains(key) }
+
+    /// LAB-2364: the home team: the code's prefix (`CMN-FOCUS-…` → CMN) when the project is attached to it, else the first.
+    public static func homeTeam(name: String, teams: [String]) -> String {
+        if let prefix = name.split(separator: "-").first.map(String.init), teams.contains(prefix) { return prefix }
+        return teams.first ?? ""
     }
 
     /// The Projects page status (chip and pill): Linear's project status, as Linear has it (LAB-2307).
@@ -230,7 +241,7 @@ public final class LinearClient: @unchecked Sendable {
             let d = try gql("""
             query($after: String, $review: [String!]!) { projects(first: 50, after: $after) {
               pageInfo { hasNextPage endCursor }
-              nodes { id name state status { name type } url teams(first: 1) { nodes { key } } projectMilestones(first: 20) { nodes { id name sortOrder } }
+              nodes { id name state status { name type } url teams(first: 10) { nodes { key } } projectMilestones(first: 20) { nodes { id name sortOrder } }
                 toCheck: issues(first: 50, filter: { state: { name: { in: $review } } }) { nodes { id } } } } }
             """, after.map { ["after": $0, "review": mapping.reviewStates] } ?? ["review": mapping.reviewStates])
             let p = d["projects"] as? [String: Any] ?? [:]
@@ -238,7 +249,9 @@ public final class LinearClient: @unchecked Sendable {
                 let ms = ((n["projectMilestones"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).map {
                     LinearMilestone(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", sortOrder: $0["sortOrder"] as? Double ?? 0)
                 }.sorted { $0.sortOrder < $1.sortOrder }
-                let team = (((n["teams"] as? [String: Any])?["nodes"] as? [[String: Any]])?.first?["key"] as? String) ?? ""
+                // LAB-2364: all teams, not only the first (a cross-team project showed under one team only).
+                let teamKeys = ((n["teams"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).compactMap { $0["key"] as? String }
+                let team = LinearWorkstream.homeTeam(name: n["name"] as? String ?? "", teams: teamKeys)
                 // LAB-2050: `status { name type }` (the deprecated `state` is the fallback); LAB-2307: how many tickets
                 // are In Review (the row's "to check" count).
                 let status = n["status"] as? [String: Any]
@@ -246,7 +259,7 @@ public final class LinearClient: @unchecked Sendable {
                 out.append(LinearWorkstream(id: n["id"] as? String ?? "", name: n["name"] as? String ?? "",
                                             state: status?["type"] as? String ?? n["state"] as? String ?? "",
                                             url: n["url"] as? String ?? "", team: team, milestones: ms,
-                                            statusName: status?["name"] as? String ?? "", toCheck: toCheck))
+                                            statusName: status?["name"] as? String ?? "", toCheck: toCheck, teams: teamKeys))
             }
             let info = p["pageInfo"] as? [String: Any] ?? [:]
             after = (info["hasNextPage"] as? Bool ?? false) ? info["endCursor"] as? String : nil

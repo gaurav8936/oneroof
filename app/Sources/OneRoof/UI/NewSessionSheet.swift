@@ -279,7 +279,7 @@ struct NewSessionSheet: View {
     /// Open projects, in the picked team (LAB-237), best match for the text first.
     private var openWorkstreams: [LinearWorkstream] {
         Intake.rankWorkstreams(text, model.workstreams.filter {
-            !["completed", "canceled"].contains($0.state) && (teamKey.isEmpty || $0.team == teamKey)
+            !["completed", "canceled"].contains($0.state) && (teamKey.isEmpty || $0.inTeam(teamKey))  // LAB-2364
                 && (!projectsActiveOnly || ActiveFilter.project($0.state) || $0.id == wsId)
         })
     }
