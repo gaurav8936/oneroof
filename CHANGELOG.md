@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0.13 — The studio: drive a connected agent system from every Build place, with the blueprint's 85 capabilities and their evidence (3 Dec 2026)
+
+- **Connect a system.** Intake, Factory, Agents, Train and Ship (and Evals › System exams) connect to an agent system's
+  runtime: Acme Lab on this Mac first, or any system by address and token. **Refresh** reads every endpoint; hover it
+  for each call's time.
+- **The blueprint's capabilities, with evidence.** Each place lists its stage's capabilities from *The Agent System
+  Blueprint*, each tagged LIVE (proved on the system: an endpoint answered or a real answer has the field), ONE ROOF
+  (One Roof provides it), UNPROVEN or MISSING (with the ticket that adds it). On Acme Lab: 77 of 85 provided. (LAB-2477–2482)
+- **Intake:** try a request on any channel (the shape is checked first) and see the safety gate, intents and scores,
+  the decision and its reason, the restrictions hit and the controls applied; switch use cases on or off; the
+  customer's controls (stop switch, refinement); the audit log. (LAB-2477)
+- **Factory:** the system's review queue (Approve, Correct, Reject, Escalate), its cases with every step and citation,
+  its recipes; **Discard** rolls back a finished Factory run (its worktree and branch go; nothing was landed). (LAB-2478)
+- **Agents:** agent definitions (One Roof's own and the system's), the model catalogue (closed, open-weight, classic,
+  code) with the data each model may see, and the system's record per step. (LAB-2479)
+- **Evals › System exams:** run a system's golden sets; every rate with its 95% interval and n; a gate passes only when
+  every bar is met (a bar with no data fails); open a run for precision, recall, F1, calibration when there is a
+  confidence, and the failures; synthetic and real runs are never pooled. (LAB-2480)
+- **Train:** jobs from five templates with a budget and the data boundary (restricted data trains only where it
+  lives), datasets versioned by content hash, a model registry with lineage, two runs side by side, what to label
+  next, and the record exported with personal data scrubbed. (LAB-2481)
+- **Ship:** the package manifest and its checks (pinned images, no secrets, configuration from env, exams, install),
+  the promotion gate, deploys, and bundles kept by version so the previous one is one install away. (LAB-2482)
+
 ## 2.0.12 — The Factory runs a team of agents on a ticket, Agents keeps the record, and the rail in Work · Build · Run (3 Dec 2026)
 
 - **Run a recipe on a task.** Factory › open a recipe › **Run on a task**: give a ticket or type an ask, what "done"
