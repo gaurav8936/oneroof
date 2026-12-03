@@ -333,6 +333,10 @@ struct FactoryRunList: View {
                         Spacer()
                         if let o = r.outcome { Text(o).ui(11).foregroundStyle(t.text2.color).lineLimit(1).help(o) }
                         if !r.status.finished { RoofButton("Stop", .secondary) { model.stopFactoryRun(r) }.fixedSize() }
+                        if r.status.finished && !(r.delivered ?? "").hasPrefix("discarded") {
+                            RoofButton("Discard", .secondary) { model.discardFactoryRun(r) }.fixedSize()
+                                .help("Roll back: remove the run's worktree and branch (nothing was landed); the record stays")
+                        }
                     }
                 }
             }

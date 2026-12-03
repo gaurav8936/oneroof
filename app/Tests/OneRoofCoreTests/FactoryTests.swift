@@ -176,6 +176,11 @@ final class FactoryTests: XCTestCase {
         let w = try FactoryShell.makeWorktree(repo: repo, runId: "ABCDEF123456")
         XCTAssertEqual(w.branch, "wt/factory/abcdef12")
         XCTAssertTrue(FileManager.default.fileExists(atPath: w.path + "/.git"))
+        // Rollback: the worktree and branch go; the repo is as before the run.
+        try FactoryShell.discard(repo: repo, worktree: w.path, branch: w.branch)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: w.path))
+        XCTAssertFalse(FactoryShell.run("/usr/bin/git", ["-C", repo, "branch", "--list", w.branch], in: repo, timeout: 30).outputTail.contains("factory"))
+        XCTAssertThrowsError(try FactoryShell.discard(repo: repo, worktree: repo, branch: "main"), "only a Factory run's branch")
     }
 
     func testRunRecordsAndStats() {
