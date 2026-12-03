@@ -10,7 +10,7 @@ In the release after 2.0.11 (LAB-2452) the rail is laid out for a development en
 | | Sessions | ⌃⌘3 | Every agent session, by window |
 | | Projects | ⌃⌘4 | Linear projects and tickets |
 | **Build** · design and prove a system | Intake · Planned | ⌃⌘I | The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety |
-| | Factory · Planned | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
+| | Factory | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
 | | Agents · Planned | ⌃⌘A | The record: every agent and account, signed in, limits, cost, how each does on our work |
 | | Evals | ⌃⌘8 | The exam: test models and agents on benchmarks |
 | | Train · Planned | ⌃⌘R | Fine-tune and RL jobs on GPUs, fed by Evals |
@@ -57,9 +57,28 @@ pattern:
 | Build it, another agent checks it | Maker → checker | Claude builds, Codex reviews |
 | Ticket from plan to write-up | Pipeline | Claude plans, builds and writes up; Codex tests |
 | Sweep a list of small bugs | Fan-out → merge | Claude splits and merges; Kimi fixes, 3 at a time |
-| Two answers and a judge | Two answers → judge | Claude and Codex answer; Gemini judges |
+| Two answers and a judge | Two answers → judge | Claude (Opus) and Codex answer; Claude (Sonnet) judges |
 | Fix until the tests pass | Loop until the check passes | Claude fixes, Codex confirms; 5 rounds |
 
 Your own recipes are JSON files in `~/Library/Application Support/OneRoof/recipes/` (Factory › Recipes folder). Copy a
 built-in with **Copy as JSON**, change it, save it there and press **Reload**. A recipe that cannot run says why (for
-example, a checker on the same agent and model as the maker). **Run on a task** comes with the orchestrator (LAB-198).
+example, a checker on the same agent and model as the maker). 
+
+### Run a recipe on a task
+
+Open a recipe and press **Run on a task**. Give a Linear ticket (its id and title) or type an ask, what "done" means,
+and the repo. One Roof makes a worktree for the run (`<repo>/.worktrees/factory-<id>`, branch `wt/factory/<id>`),
+turns the recipe into a plan with one step per role, and opens it on the plan screen. Nothing starts until you press
+**Approve**; you can edit any step first. A recipe that uses an agent with no signed-in account on this Mac says so
+and does not run.
+
+The steps run as sessions, like any objective. Each role leaves a short handoff for the next one. The checker, tester
+and judge answer with a verdict file (`VERDICT: PASS` or `VERDICT: FAIL` and the reasons); a role that leaves no verdict
+counts as a fail, never a pass. In **maker → checker** and **loop until the check passes**, a FAIL sends the work back
+to the maker with the reasons, as a new round, up to the recipe's rounds. When the team is done, One Roof runs the
+**finish line** in the worktree. If it passes and the result is QA, the ticket moves to QA with the evidence (team,
+verdicts, the check's output); every run also writes `factory-report.md` in its run folder. One Roof never pushes or
+merges the branch: you land it.
+
+Each recipe lists its runs (status, rounds, time, why it ended) with its pass rate, and **Stop** ends a run. A run that
+uses up its minutes stops with a report. Fan-out → merge runs from LAB-2427.
