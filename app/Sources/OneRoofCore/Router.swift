@@ -63,6 +63,57 @@ public enum Usage {
         return nil
     }
 
+    public static func antigravity() -> SeatUsage? {
+        let (status, output) = Foundations.run("/bin/zsh", ["-lc", "exec agy usage --json"],
+                                               cwd: Workspace.projectsRoot, timeout: 12)
+        guard status == 0 else { return nil }
+        return parseAntigravity(output)
+    }
+
+    static func parseAntigravity(_ output: String, now: Date = Date()) -> SeatUsage? {
+        struct Quota: Decodable {
+            struct Command: Decodable {
+                struct Payload: Decodable {
+                    struct Group: Decodable {
+                        struct Bucket: Decodable {
+                            let window: String
+                            let remaining_fraction: Double?
+                            let reset_time: String?
+                        }
+                        let buckets: [Bucket]
+                    }
+                    let groups: [Group]
+                }
+                let data: Payload
+            }
+            let status: String
+            let command: Command
+        }
+
+        // The command may write diagnostics before its JSON response.
+        guard let quota = output.split(separator: "\n").reversed().lazy.compactMap({
+            try? JSONDecoder().decode(Quota.self, from: Data($0.utf8))
+        }).first, quota.status == "SUCCESS" else { return nil }
+
+        let buckets = quota.command.data.groups.flatMap(\.buckets)
+        let iso = ISO8601DateFormatter()
+        func window(_ name: String) -> (Double?, Date?) {
+            let candidates = buckets.filter {
+                $0.window == name && $0.remaining_fraction.map { (0...1).contains($0) } == true
+            }
+            guard let bucket = candidates.min(by: { ($0.remaining_fraction ?? 1) < ($1.remaining_fraction ?? 1) }),
+                  let remaining = bucket.remaining_fraction else { return (nil, nil) }
+            let reset = bucket.reset_time.flatMap { iso.date(from: $0) }.flatMap { $0 > now ? $0 : nil }
+            return ((1 - remaining) * 100, reset)
+        }
+
+        let (fiveHour, fiveHourResets) = window("5h")
+        let (sevenDay, sevenDayResets) = window("weekly")
+        guard fiveHour != nil || sevenDay != nil else { return nil }
+        return SeatUsage(seat: AgentKind.agy.displayName, fiveHour: fiveHour, fiveHourResets: fiveHourResets,
+                         sevenDay: sevenDay, sevenDayResets: sevenDayResets, updated: now)
+    }
+
     static func findKey(_ key: String, in obj: Any) -> Any? {
         if let d = obj as? [String: Any] {
             if let v = d[key], !(v is NSNull) { return v }

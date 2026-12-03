@@ -739,7 +739,7 @@ final class CentreController: NSViewController {
         case .catalog: v = AnyView(CentreThemed(model: m, win: w) { CatalogView(model: m, win: w) })   // LAB-1509
         case .evals: v = AnyView(CentreThemed(model: m, win: w) { EvalsPlace(model: m, win: w) })   // LAB-EVALS; LAB-2061 redesign behind its flag
         case .history: v = AnyView(CentreThemed(model: m, win: w) { V2TracePage(model: m, win: w) })   // LAB-2044; LAB-2332: Trace › History
-        case .agents, .factory, .train, .ship:   // LAB-2332: the planned places
+        case .intake, .agents, .factory, .train, .ship:   // LAB-2332: the planned places; LAB-2452: Intake
             let place = c.place ?? .agents, o = owner
             v = AnyView(CentreThemed(model: m, win: w) { PlannedPlacePage(place: place, model: m, win: w, controller: o) })
         }

@@ -86,6 +86,8 @@ final class AppModel: ObservableObject {
     @Published var seats: [SeatUsage] = []
     /// LAB-1998: which agents are set up on this Mac (for the bottom bar); refreshed with the seats, at most every 10 min.
     @Published var dockFacts: DockSeats.Facts?
+    private var antigravityQuotaAt = Date.distantPast
+    private var antigravityQuota: SeatUsage?
     private var dockFactsAt = Date.distantPast
     /// v2 (CAP-26): the rule just learned from Always allow on a terminal's approval card, offered for Undo for 5 s.
     @Published var v2UndoRule: (decision: Decision, window: String)? = nil
@@ -280,7 +282,7 @@ final class AppModel: ObservableObject {
             ticks += 1
             // LAB-1323: with no window on screen (hidden, minimised or covered), poll every 3 s instead of every second.
             if ticks % 3 == 0 || Self.anyWindowOnScreen { self?.queue.async { self?.poll() } }
-            if ticks % 3 == 0 { self?.tickObjectives(); self?.deliverPendingMessages(); self?.applyIssueRequests() }
+            if ticks % 3 == 0 { self?.tickObjectives(); self?.tickFactory(); self?.deliverPendingMessages(); self?.applyIssueRequests() }
             if ticks % 30 == 1 { self?.refreshSeats() }
             if ticks % 10 == 2 { self?.refreshRepoStats() }
             if ticks % 30 == 5 { self?.tickSchedules() }
@@ -828,12 +830,26 @@ final class AppModel: ObservableObject {
         let settings = self.settings
         let wantFacts = facts || Date().timeIntervalSince(dockFactsAt) > 600
         if wantFacts { dockFactsAt = Date() }
+        let shouldReadQuota = !SelfTest.isActive && Date().timeIntervalSince(antigravityQuotaAt) > 300
+            && ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_DEMO"] != "1"
+        if shouldReadQuota { antigravityQuotaAt = Date() }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let u = Usage.all()
             let f = wantFacts ? DockSeats.facts(settings: settings) : nil
             DispatchQueue.main.async {
-                if self?.seats != u { self?.seats = u }   // LAB-1314: only on change
-                if let f, self?.dockFacts != f { self?.dockFacts = f }
+                guard let self else { return }
+                let seats = u + [self.antigravityQuota].compactMap { $0 }
+                if self.seats != seats { self.seats = seats }
+                if let f, self.dockFacts != f { self.dockFacts = f }
+            }
+            if shouldReadQuota, (f?.installed.contains(.agy) ?? AccountResolver.installed("agy")) {
+                let quota = Usage.antigravity()
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.antigravityQuota = quota
+                    let seats = self.seats.filter { $0.seat != AgentKind.agy.displayName } + [quota].compactMap { $0 }
+                    if self.seats != seats { self.seats = seats }
+                }
             }
         }
     }

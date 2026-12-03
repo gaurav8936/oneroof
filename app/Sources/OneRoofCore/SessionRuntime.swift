@@ -63,6 +63,8 @@ public struct RuntimeSessionState: Sendable, Equatable {
     public var question: String?
     /// LAB-2311: a terminal is attached to it right now (roofd); the orphan sweep never closes one that is.
     public var attached: Bool = false
+    /// The name it was started with (roofd `label`); a session the iPhone started (LAB-2443) shows it on the Mac.
+    public var label: String?
 
     public init(id: RuntimeID, isAgent: Bool, agentName: String? = nil, status: RuntimeStatus = .unknown, ready: Bool = false,
                 title: String? = nil, cwd: String? = nil, pane: String, groupId: String? = nil, seq: Int? = nil,

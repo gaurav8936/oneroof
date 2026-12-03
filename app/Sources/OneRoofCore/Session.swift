@@ -254,6 +254,14 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     public static let terminalPrefix = "term:"
     /// Id prefix of rows adopted from live sessions the store did not know. The herdr-era spelling is kept: saved rows use it.
     public static let adoptedPrefix = "herdr:"
+    /// LAB-2443: roofd ids of sessions the iPhone started through roof-bridge (`bridge/roof_bridge.py`).
+    public static let phonePrefix = "phone-"
+    /// The Mac's name for a session the iPhone started: its label without the bridge's " (phone)", then " · iPhone".
+    public static func phoneDisplayName(label: String?, agent: AgentKind) -> String {
+        var name = (label ?? "").trimmingCharacters(in: .whitespaces)
+        if name.hasSuffix(" (phone)") { name = String(name.dropLast(" (phone)".count)) }
+        return (name.isEmpty ? agent.displayName : name) + " · iPhone"
+    }
 
     public init(
         id: String = UUID().uuidString,

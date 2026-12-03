@@ -35,7 +35,10 @@ final class V2LayoutTests: XCTestCase {
         XCTAssertEqual(V2Layout.columnWidth(step: .full, saved: nil), 250)
         XCTAssertEqual(V2Layout.columnWidth(step: .wide, saved: nil), 250)
         XCTAssertEqual(V2Layout.columnWidth(step: .full, saved: 320), 320)
-        XCTAssertEqual(V2Layout.columnWidth(step: .sessions, saved: 900), 440)
+        XCTAssertEqual(V2Layout.columnWidth(step: .sessions, saved: 900), V2Layout.columnMax)
+        XCTAssertEqual(V2Layout.columnWidth(step: .sessions, saved: 520), 520, "LAB-2440: wider than the old 440 cap")
+        // LAB-2440: the column must keep a real drag range above the icon row's minimum (it had 31 pt: 409…440).
+        XCTAssertGreaterThanOrEqual(V2Layout.columnMax - V2Layout.sessionsColumnMin(), 150)
         XCTAssertEqual(V2Layout.columnWidth(step: .sessions, saved: 120), V2Layout.sessionsColumnMin())   // LAB-1783
         XCTAssertEqual(V2Layout.columnWidth(step: .focus, saved: 320), V2Layout.focusLane)
     }

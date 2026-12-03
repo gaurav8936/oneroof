@@ -1,35 +1,49 @@
-# The rail: 13 places and the planned ones
+# The rail: Work · Build · Run, 14 places and the planned ones
 
-Since 2.0.8 (LAB-2332) the rail has 13 places in six groups, a thin line between groups:
+In the release after 2.0.11 (LAB-2452) the rail is laid out for a development environment: three groups, each under a small label
+(— WORK —, — BUILD —, — RUN —) with a wider gap between groups, and Learn at the foot next to Settings.
 
 | Group | Place | Key | What it holds |
 |---|---|---|---|
-| Work | Home | ⌃⌘1 | The front page: what needs you, what runs, tonight |
+| **Work** · your desk, today | Home | ⌃⌘1 | The front page: what needs you, what runs, tonight |
 | | Inbox | ⌃⌘2 | Questions and asks from agents (badge: waiting) |
 | | Sessions | ⌃⌘3 | Every agent session, by window |
 | | Projects | ⌃⌘4 | Linear projects and tickets |
-| Agents | Agents · Planned | ⌃⌘A | The roster: every agent and account, signed in, limits, cost |
-| | Factory · Planned | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
-| Run | Loops | ⌃⌘6 | Work that runs by itself |
+| **Build** · design and prove a system | Intake · Planned | ⌃⌘I | The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety |
+| | Factory | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
+| | Agents · Planned | ⌃⌘A | The record: every agent and account, signed in, limits, cost, how each does on our work |
+| | Evals | ⌃⌘8 | The exam: test models and agents on benchmarks |
+| | Train · Planned | ⌃⌘R | Fine-tune and RL jobs on GPUs, fed by Evals |
+| **Run** · operate it and deliver it | Loops | ⌃⌘6 | Work that runs by itself |
 | | Trace | ⌃⌘9 | Every agent action: History (its first tab), X-ray and Cost (planned) |
 | | Resources | ⌃⌘5 | Memory, CPU, sessions and processes on this Mac |
-| Models | Evals | ⌃⌘8 | Test models and agents on benchmarks |
-| | Train · Planned | ⌃⌘R | Fine-tune and RL jobs on GPUs, fed by Evals |
-| Ship | Ship · Planned | ⌃⌘S | live → lift → develop → main, releases, deploy status |
-| Learn | Learn | ⌃⌘7 | The Agentic Engineering course, papers, influences |
+| | Ship · Planned | ⌃⌘S | live → lift → develop → main, releases, deploy status |
+| **Foot** | Learn | ⌃⌘7 | The Agentic Engineering course, papers, influences |
+| | Settings | ⌘, | Agents, seats, appearance, notifications, shortcuts |
 
-Settings stays at the foot of the rail (⌘,). The old places keep their keys; History's ⌃⌘9 opens Trace on History, and
-a window saved on History opens on Trace. Factory is ⌃⌘P (for playbook) because macOS keeps ⌃⌘F for full screen.
+Agents sits next to Evals because both measure: Agents is the running record of how each agent and model does on your
+own work, Evals the exam you set it. No shortcut moved: every place keeps its key. Intake's ⌃⌘I was free (no menu item
+or macOS default uses it). History's ⌃⌘9 opens Trace on History, and a window saved on History opens on Trace. Factory
+is ⌃⌘P (for playbook) because macOS keeps ⌃⌘F for full screen. Hover a group's label for what the group is for.
 
 **Spacing.** The places spread out to fill a tall window and tighten in a short one: first the space between places,
-then the gaps between groups, then the buttons. Only below that does the list scroll; Settings always shows.
+then the gaps between groups, then the buttons. The group labels never shrink, so the groups stay apart at every
+height. Only below that does the list scroll; the foot (Learn and Settings) always shows.
 
 **Planned places** carry a grey PLANNED tag on the rail. Their page says what the place is for, what is coming, where
 the nearest thing lives today (buttons), and the Linear tickets that build it.
 
-**The step-1 icon row** in the toolbar shows all 13 places as small icons, in the rail's order and groups, with a thin
-line between the groups. Planned places are drawn faded. Hover an icon for its name and shortcut. The Sessions column
-is about 410 pt wide at step 1, so the whole row fits above it.
+## Intake: the contract with the customer
+
+Intake is where a system's promise to its customer will be written down before anything is built: the use cases (with
+examples it must handle and ones it must refuse), how requests are classified into intents and routed, the channels
+and APIs requests arrive on, what the system may never do, what the customer can switch on or off, and the input-safety
+checks (prompt injection, personal data, abuse) that run before anything reaches an agent. Until it lands, write the
+contract as a work item (**Projects › + New work item**, ⌃⌘N) and prove it in **Evals**. Ticket: LAB-2453.
+
+**The step-1 icon row** in the toolbar shows all 14 places as small icons, in the rail's order and groups (Work · Build
+· Run · Learn), with a thin line between the groups. Planned places are drawn faded. Hover an icon for its name and
+shortcut. The Sessions column is about 425 pt wide at step 1, so the whole row fits above it.
 
 ## Factory: recipes
 
@@ -43,9 +57,28 @@ pattern:
 | Build it, another agent checks it | Maker → checker | Claude builds, Codex reviews |
 | Ticket from plan to write-up | Pipeline | Claude plans, builds and writes up; Codex tests |
 | Sweep a list of small bugs | Fan-out → merge | Claude splits and merges; Kimi fixes, 3 at a time |
-| Two answers and a judge | Two answers → judge | Claude and Codex answer; Gemini judges |
+| Two answers and a judge | Two answers → judge | Claude (Opus) and Codex answer; Claude (Sonnet) judges |
 | Fix until the tests pass | Loop until the check passes | Claude fixes, Codex confirms; 5 rounds |
 
 Your own recipes are JSON files in `~/Library/Application Support/OneRoof/recipes/` (Factory › Recipes folder). Copy a
 built-in with **Copy as JSON**, change it, save it there and press **Reload**. A recipe that cannot run says why (for
-example, a checker on the same agent and model as the maker). **Run on a task** comes with the orchestrator (LAB-198).
+example, a checker on the same agent and model as the maker). 
+
+### Run a recipe on a task
+
+Open a recipe and press **Run on a task**. Give a Linear ticket (its id and title) or type an ask, what "done" means,
+and the repo. One Roof makes a worktree for the run (`<repo>/.worktrees/factory-<id>`, branch `wt/factory/<id>`),
+turns the recipe into a plan with one step per role, and opens it on the plan screen. Nothing starts until you press
+**Approve**; you can edit any step first. A recipe that uses an agent with no signed-in account on this Mac says so
+and does not run.
+
+The steps run as sessions, like any objective. Each role leaves a short handoff for the next one. The checker, tester
+and judge answer with a verdict file (`VERDICT: PASS` or `VERDICT: FAIL` and the reasons); a role that leaves no verdict
+counts as a fail, never a pass. In **maker → checker** and **loop until the check passes**, a FAIL sends the work back
+to the maker with the reasons, as a new round, up to the recipe's rounds. When the team is done, One Roof runs the
+**finish line** in the worktree. If it passes and the result is QA, the ticket moves to QA with the evidence (team,
+verdicts, the check's output); every run also writes `factory-report.md` in its run folder. One Roof never pushes or
+merges the branch: you land it.
+
+Each recipe lists its runs (status, rounds, time, why it ended) with its pass rate, and **Stop** ends a run. A run that
+uses up its minutes stops with a report. Fan-out → merge runs from LAB-2427.

@@ -16,6 +16,7 @@ extension Place {
         case .needsYou: return .decisions
         case .sessions: return .workspace
         case .work: return .work
+        case .intake: return .intake   // LAB-2452: planned
         case .agents: return .agents   // LAB-2332: planned
         case .factory: return .factory
         case .loops: return .loops
@@ -43,6 +44,7 @@ extension CentreView {
         case .learn: return .learn
         case .evals: return .evals
         case .history: return .trace   // LAB-2044; LAB-2332: inside Trace
+        case .intake: return .intake
         case .agents: return .agents
         case .factory: return .factory
         case .train: return .train
@@ -69,10 +71,11 @@ enum V2Counts {
     }
 }
 
-/// The 66 pt place rail (steps 0 and 2): icon + label per place in six groups, the Inbox badged, Settings at the
-/// foot; at step 2 the seat bars sit above Settings instead of a dock. LAB-2331/2332: the places spread out to fill
-/// the rail (`V2Layout.Rail.fit`), a hairline between groups; a short window tightens them and, last, scrolls them,
-/// so Settings always shows.
+/// The 66 pt place rail (steps 0 and 2): icon + label per place, the Inbox badged. LAB-2452 (owner 2026-12-03): the
+/// places sit in three labelled groups, WORK · BUILD · RUN, each under a small "— WORK —" micro-label with a wider gap
+/// between groups; Learn and Settings share the foot. At step 2 the seat bars sit above the foot instead of a dock.
+/// LAB-2331/2332: the places spread out to fill the rail (`V2Layout.Rail.fit`); a short window tightens them and,
+/// last, scrolls them, so the foot always shows.
 struct V2Rail: View {
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
@@ -94,41 +97,78 @@ struct V2Rail: View {
             StepReader(step: win.step) { s in   // LAB-1736: only this part follows the step
                 if s.focusStep == .wide { V2RailSeats(model: model) { controller.v2OpenSettings(tab: 2) }.padding(.bottom, 6) }
             }
-            Button { controller.v2OpenSettings(tab: 0) } label: {   // LAB-2040: Settings, not only the look
-                VStack(spacing: 3) {
-                    Image(systemName: "gearshape").font(.system(size: V2Layout.Rail.icon, weight: .medium))
-                        .foregroundStyle(t.accentText.color).frame(height: V2Layout.Rail.iconFrame)   // LAB-2002: as the places above
-                    Text("Settings").ui(10.5)
-                }
-                .foregroundStyle(t.text2.color)
-                .frame(minWidth: 54, maxWidth: .infinity, minHeight: V2Layout.Rail.button, maxHeight: V2Layout.Rail.button)
-                .padding(.horizontal, 5).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Settings: agents, seats, appearance and looks, notifications, shortcuts (⌘,)")
-            .accessibilityLabel("Settings")
+            foot
         }
         .padding(.bottom, V2Layout.Rail.bottom)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(t.control.color)
     }
 
+    /// LAB-2452: the foot: Learn (a place) over Settings, under a hairline, so the course and the app's settings sit
+    /// together, apart from the work.
+    private var foot: some View {
+        VStack(spacing: V2Layout.Rail.footGap) {
+            Rectangle().fill(t.text3.color.opacity(0.4)).frame(height: 1).padding(.horizontal, 14).padding(.bottom, 4).accessibilityHidden(true)
+            ForEach(PlaceGroup.foot.places) { p in
+                V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: V2Counts.badge(p, model), labelled: true,
+                              height: V2Layout.Rail.foot) { controller.v2Open(p) }
+            }
+            Button { controller.v2OpenSettings(tab: 0) } label: {   // LAB-2040: Settings, not only the look
+                VStack(spacing: 2) {
+                    Image(systemName: "gearshape").font(.system(size: min(V2Layout.Rail.icon, V2Layout.Rail.iconFrame(button: V2Layout.Rail.foot) - 3), weight: .medium))
+                        .foregroundStyle(t.accentText.color).frame(height: V2Layout.Rail.iconFrame(button: V2Layout.Rail.foot))   // LAB-2002: as the places above
+                    Text("Settings").ui(10.5)
+                }
+                .foregroundStyle(t.text2.color)
+                .frame(minWidth: 54, maxWidth: .infinity, minHeight: V2Layout.Rail.foot, maxHeight: V2Layout.Rail.foot)
+                .padding(.horizontal, 5).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Settings: agents, seats, appearance and looks, notifications, shortcuts (⌘,)")
+            .accessibilityLabel("Settings")
+        }
+    }
+
     private func places(_ fit: V2Layout.Rail.Fit) -> some View {
         VStack(spacing: 0) {
-            ForEach(Array(PlaceGroup.allCases.enumerated()), id: \.element) { i, g in
-                if i > 0 {
-                    Rectangle().fill(t.separator.color).frame(height: 1).padding(.horizontal, 16)
-                        .padding(.vertical, max(0, (fit.groupGap - 1) / 2)).accessibilityHidden(true)
-                }
-                VStack(spacing: fit.gap) {
-                    ForEach(g.places) { p in
-                        V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: V2Counts.badge(p, model), critical: p == .needsYou && V2Counts.critical(model),
-                                      labelled: true, height: fit.button) { controller.v2Open(p) }
+            ForEach(Array(PlaceGroup.labelled.enumerated()), id: \.element) { i, g in
+                VStack(spacing: 0) {
+                    V2RailGroupLabel(group: g).padding(.bottom, V2Layout.Rail.labelGap)
+                    VStack(spacing: fit.gap) {
+                        ForEach(g.places) { p in
+                            V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: V2Counts.badge(p, model), critical: p == .needsYou && V2Counts.critical(model),
+                                          labelled: true, height: fit.button) { controller.v2Open(p) }
+                        }
                     }
                 }
+                .padding(.top, i > 0 ? fit.groupGap : 0)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("\(g.label?.capitalized ?? ""): \(g.purpose)")
             }
         }
     }
+}
+
+/// LAB-2452 · a rail group's micro-label: "— BUILD —", the label in the panel's quiet text with a hairline either side,
+/// so each group starts with a visible break. Hover says what the group is for.
+struct V2RailGroupLabel: View {
+    @Environment(\.theme) private var t
+    let group: PlaceGroup
+
+    var body: some View {
+        HStack(spacing: 4) {
+            rule
+            Text(group.label ?? "").ui(8.5, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
+            rule
+        }
+        .padding(.horizontal, 7)
+        .frame(height: V2Layout.Rail.label)
+        .help("\(group.label?.capitalized ?? "") · \(group.purpose.lowercased())")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The label's own quiet text at 40 %: the theme's separator alone all but vanished on Midnight's rail.
+    private var rule: some View { Rectangle().fill(t.text3.color.opacity(0.4)).frame(height: 1) }
 }
 
 extension V2Counts {
@@ -139,7 +179,8 @@ extension V2Counts {
 }
 
 /// The icon row (step 1): every place as a small icon in the toolbar band of the session column, in the rail's
-/// groups with a hairline between them (LAB-2332 option C, owner 2026-11-19: all 13, no "more" menu).
+/// groups with a hairline between them (LAB-2332 option C, owner 2026-11-19: all of them, no "more" menu). LAB-2452:
+/// the same order and groups as the rail (Work · Build · Run, then Learn), each group's hover naming it.
 struct V2PlacesIconRow: View {
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
@@ -267,7 +308,7 @@ private struct PlaceHelp: ViewModifier {
 
 // MARK: Dock
 
-/// One seat in the dock: badge, then usage ("9% · 5h"), dimmed when the seat is off.
+/// One seat in the dock: badge, then usage ("9% · 5h"), dimmed when quota is unavailable.
 struct V2SeatChip: View {
     @Environment(\.theme) private var t
     let mark: SeatMark
@@ -281,19 +322,22 @@ struct V2SeatChip: View {
         }
         .opacity(usage == nil ? 0.55 : 1)
         .help(Self.help(mark, usage))
+        .accessibilityLabel(Self.help(mark, usage))
     }
 
-    static func label(_ u: SeatUsage?, mark: SeatMark? = nil) -> String {
-        guard let u else { return mark.map { DockSeats.usageName($0) == nil } == true ? "ready" : "off" }
-        if let f = u.fiveHour { return "\(Int(f))% · 5h" }
-        if let w = u.sevenDay { return "\(Int(w))% · week" }
+    static func label(_ u: SeatUsage?, mark: SeatMark) -> String {
+        if mark == .antigravity, let worst = u?.worst {
+            return "\(Int(worst.rounded()))% · \(worst == u?.sevenDay ? "week" : "5h")"
+        }
+        if let f = u?.fiveHour { return "\(Int(f))% · 5h" }
+        if let w = u?.sevenDay { return "\(Int(w))% · week" }
         return "–"
     }
 
     static func help(_ m: SeatMark, _ u: SeatUsage?) -> String {
         let who = m.accountID.map { "\(m.mono) · " + AgentAccounts.label(of: $0, agent: m.agent) } ?? m.mono
-        guard let u else {
-            return DockSeats.usageName(m) == nil ? "\(who): set up; this agent has no usage feed" : "\(who): not signed in or no usage feed"
+        guard let u, u.worst != nil else {
+            return "\(who): quota unavailable in One Roof"
         }
         var parts: [String] = []
         if let f = u.fiveHour { parts.append("5 h \(Int(f))%") }
@@ -508,9 +552,12 @@ struct V2RailSeats: View {
 
     static let help = "Seats: usage this window — open Seats & accounts"
 
-    /// "C1 12%, C2 off, …" for VoiceOver (the bars carry no text of their own).
+    /// VoiceOver spells out when a seat has no quota reading.
     static func spoken(_ marks: [SeatMark], _ usage: [SeatMark: SeatUsage]) -> String {
-        marks.map { m in usage[m].map { "\(m.mono) \(Int($0.worst ?? 0))%" } ?? "\(m.mono) off" }.joined(separator: ", ")
+        marks.map { m in
+            guard let percent = usage[m]?.worst else { return "\(m.mono) quota unavailable" }
+            return "\(m.mono) \(Int(percent))%"
+        }.joined(separator: ", ")
     }
 
     var body: some View {
@@ -524,7 +571,7 @@ struct V2RailSeats: View {
                     HStack(spacing: 5) {
                         AgentBadge(m, size: 22)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(usage[m]?.worst.map { "\(Int($0))%" } ?? "off").ui(10.5, .semibold)
+                            Text(usage[m]?.worst.map { "\(Int($0))%" } ?? "–").ui(10.5, .semibold)
                                 .foregroundStyle(usage[m] == nil ? t.text3.color : t.text.color).lineLimit(1).fixedSize()
                             // 2.0.0 gate: a fixed 30 pt bar (no GeometryReader per seat), so stepping to Wide stays smooth.
                             ZStack(alignment: .leading) {
@@ -535,6 +582,7 @@ struct V2RailSeats: View {
                         }
                         .frame(width: 30)
                     }
+                    .help(V2SeatChip.help(m, usage[m]))
                     .opacity(usage[m] == nil ? 0.7 : 1)
                     .frame(height: 24)
                 }
