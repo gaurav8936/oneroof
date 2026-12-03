@@ -245,3 +245,36 @@ public enum AgentRecipes {
         return (try? e.encode(r)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 }
+
+// LAB-2417 · FA0.2 · New and Edit: save a recipe as your own file.
+extension AgentRecipes {
+    /// Save as one of your own recipes: overwrites the file that already holds this id, else writes `<id>.json`.
+    /// Refuses a built-in's id (copy it under a new id) and a recipe with problems, in plain words.
+    @discardableResult
+    public static func save(_ r: AgentRecipe, in dir: URL = folder) throws -> URL {
+        var problems = r.problems
+        if builtIn.contains(where: { $0.id == r.id }) { problems.insert("the id \(r.id) belongs to a built-in recipe; give yours its own id", at: 0) }
+        guard problems.isEmpty else {
+            throw NSError(domain: "Recipe", code: 1, userInfo: [NSLocalizedDescriptionKey: problems.joined(separator: "; ")])
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
+        let existing = files.first { f in
+            (try? Data(contentsOf: f)).flatMap { try? JSONDecoder().decode(AgentRecipe.self, from: $0) }?.id == r.id
+        }
+        let url = existing ?? dir.appendingPathComponent("\(r.id).json")
+        try Data(json(r).utf8).write(to: url, options: .atomic)
+        return url
+    }
+
+    /// A new recipe to edit, starting from `base` (a built-in or one of yours) under a free id.
+    public static func draft(from base: AgentRecipe, taken: [String]) -> AgentRecipe {
+        var r = base
+        r.builtIn = false
+        var id = base.builtIn ? "my-\(base.id)" : base.id + "-copy", n = 2
+        while taken.contains(id) { id = (base.builtIn ? "my-\(base.id)" : base.id + "-copy") + "-\(n)"; n += 1 }
+        r.id = id
+        r.name = "My " + base.name.prefix(1).lowercased() + base.name.dropFirst()
+        return r
+    }
+}
