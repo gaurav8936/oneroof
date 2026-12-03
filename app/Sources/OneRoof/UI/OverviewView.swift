@@ -343,7 +343,7 @@ struct OverviewWindowsView: View {
                     Text("No usage data yet. Claude seats report after their next status-line refresh; Codex from its session logs.").ui(12).foregroundStyle(t.text2.color)
                 }
                 ForEach(model.seats, id: \.seat) { s in
-                    let mark: AgentMark = s.seat == "Claude2" ? .claude2 : s.seat == "Codex" ? .codex : .claude1
+                    let mark: AgentMark = s.seat == "Antigravity" ? .antigravity : s.seat == "Claude2" ? .claude2 : s.seat == "Codex" ? .codex : .claude1
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(s.seat).ui(12.5, .semibold).foregroundStyle(t.text.color)
@@ -354,7 +354,7 @@ struct OverviewWindowsView: View {
                         SeatGauge(mark: mark, used: s.worst, note: s.fiveHourResets.map { "resets " + $0.formatted(date: .omitted, time: .shortened) }, style: .card)
                     }
                 }
-                Text("Kimi and Antigravity publish no usage figures; One Roof counts their sessions.").ui(11.5).foregroundStyle(t.text3.color)
+                Text("One Roof tracks Kimi sessions separately from quota.").ui(11.5).foregroundStyle(t.text3.color)
                 MicroLabel("Just finished").padding(.top, 6)
                 if finished.isEmpty { Text("No unread results.").ui(12.5).foregroundStyle(t.text2.color) }
                 ForEach(finished) { i in

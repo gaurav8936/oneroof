@@ -308,7 +308,7 @@ private struct PlaceHelp: ViewModifier {
 
 // MARK: Dock
 
-/// One seat in the dock: badge, then usage ("9% · 5h"), dimmed when the seat is off.
+/// One seat in the dock: badge, then usage ("9% · 5h"), dimmed when quota is unavailable.
 struct V2SeatChip: View {
     @Environment(\.theme) private var t
     let mark: SeatMark
@@ -322,19 +322,22 @@ struct V2SeatChip: View {
         }
         .opacity(usage == nil ? 0.55 : 1)
         .help(Self.help(mark, usage))
+        .accessibilityLabel(Self.help(mark, usage))
     }
 
-    static func label(_ u: SeatUsage?, mark: SeatMark? = nil) -> String {
-        guard let u else { return mark.map { DockSeats.usageName($0) == nil } == true ? "ready" : "off" }
-        if let f = u.fiveHour { return "\(Int(f))% · 5h" }
-        if let w = u.sevenDay { return "\(Int(w))% · week" }
+    static func label(_ u: SeatUsage?, mark: SeatMark) -> String {
+        if mark == .antigravity, let worst = u?.worst {
+            return "\(Int(worst.rounded()))% · \(worst == u?.sevenDay ? "week" : "5h")"
+        }
+        if let f = u?.fiveHour { return "\(Int(f))% · 5h" }
+        if let w = u?.sevenDay { return "\(Int(w))% · week" }
         return "–"
     }
 
     static func help(_ m: SeatMark, _ u: SeatUsage?) -> String {
         let who = m.accountID.map { "\(m.mono) · " + AgentAccounts.label(of: $0, agent: m.agent) } ?? m.mono
-        guard let u else {
-            return DockSeats.usageName(m) == nil ? "\(who): set up; this agent has no usage feed" : "\(who): not signed in or no usage feed"
+        guard let u, u.worst != nil else {
+            return "\(who): quota unavailable in One Roof"
         }
         var parts: [String] = []
         if let f = u.fiveHour { parts.append("5 h \(Int(f))%") }
@@ -549,9 +552,12 @@ struct V2RailSeats: View {
 
     static let help = "Seats: usage this window — open Seats & accounts"
 
-    /// "C1 12%, C2 off, …" for VoiceOver (the bars carry no text of their own).
+    /// VoiceOver spells out when a seat has no quota reading.
     static func spoken(_ marks: [SeatMark], _ usage: [SeatMark: SeatUsage]) -> String {
-        marks.map { m in usage[m].map { "\(m.mono) \(Int($0.worst ?? 0))%" } ?? "\(m.mono) off" }.joined(separator: ", ")
+        marks.map { m in
+            guard let percent = usage[m]?.worst else { return "\(m.mono) quota unavailable" }
+            return "\(m.mono) \(Int(percent))%"
+        }.joined(separator: ", ")
     }
 
     var body: some View {
@@ -565,7 +571,7 @@ struct V2RailSeats: View {
                     HStack(spacing: 5) {
                         AgentBadge(m, size: 22)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(usage[m]?.worst.map { "\(Int($0))%" } ?? "off").ui(10.5, .semibold)
+                            Text(usage[m]?.worst.map { "\(Int($0))%" } ?? "–").ui(10.5, .semibold)
                                 .foregroundStyle(usage[m] == nil ? t.text3.color : t.text.color).lineLimit(1).fixedSize()
                             // 2.0.0 gate: a fixed 30 pt bar (no GeometryReader per seat), so stepping to Wide stays smooth.
                             ZStack(alignment: .leading) {
@@ -576,6 +582,7 @@ struct V2RailSeats: View {
                         }
                         .frame(width: 30)
                     }
+                    .help(V2SeatChip.help(m, usage[m]))
                     .opacity(usage[m] == nil ? 0.7 : 1)
                     .frame(height: 24)
                 }
