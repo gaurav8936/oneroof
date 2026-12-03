@@ -4,4 +4,4 @@
 
 - What goes here: strategy documents and their revisions, one file per strategy, dated `YYYYMMDD_<topic>` (owner's .docx or Markdown).
 - Not here: an initiative's working plan (`projects/`), a single decision (`decisions/`), a rule that always applies (`standards/`).
-- Added 2026-11-28 (owner; CMN-1782). The first one: `agentair-docs/strategy/` (Agent Air · product strategy: one place for every home).
+- Added 2026-11-28 (owner). The first one: `agentair-docs/strategy/` (Agent Air · product strategy: one place for every home).

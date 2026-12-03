@@ -81,7 +81,7 @@ A team of different agents with a fixed way of working, a finish line and a budg
 
 **Role prompts** are built from the recipe (the role's one-line job), the task (ticket title, description, done-when), the pattern's handoff from the previous role (a short handoff file), and the finish line. The checker and judge get a fixed instruction set (what to check, how to answer pass or fail with reasons) so their verdict can be read by One Roof.
 
-**Safety:** every run is approved by the owner first (until a decision says otherwise); runs happen in a worktree, never on `ganarasi/live` directly; lanes respect the fleet guard; the budget stops the run with a report instead of overspending.
+**Safety:** every run is approved by the owner first (until a decision says otherwise); runs happen in a worktree, never on the main working branch directly; lanes respect the fleet guard; the budget stops the run with a report instead of overspending.
 
 ## 6. What the Factory place shows
 
