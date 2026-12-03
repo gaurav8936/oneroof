@@ -65,3 +65,26 @@ final class AgentRecipeTests: XCTestCase {
         XCTAssertEqual(AgentRecipes.builtIn[0].line, "Maker → checker · Claude + Codex · up to 90 min, $15")
     }
 }
+
+/// LAB-2417 · New and Edit saves your own recipe file.
+final class AgentRecipeSaveTests: XCTestCase {
+    func testDraftSaveAndReload() throws {
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory() + "recipes-" + UUID().uuidString.prefix(6))
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let base = AgentRecipes.builtIn[0]
+        var d = AgentRecipes.draft(from: base, taken: AgentRecipes.builtIn.map(\.id))
+        XCTAssertEqual(d.id, "my-maker-checker"); XCTAssertFalse(d.builtIn); XCTAssertTrue(d.name.hasPrefix("My build"))
+        let url = try AgentRecipes.save(d, in: dir)
+        XCTAssertEqual(url.lastPathComponent, "my-maker-checker.json")
+        d.budget.minutes = 30
+        try FileManager.default.moveItem(at: url, to: dir.appendingPathComponent("renamed.json"))
+        XCTAssertEqual(try AgentRecipes.save(d, in: dir).lastPathComponent, "renamed.json", "edit overwrites the file holding the id")
+        let loaded = AgentRecipes.load(from: dir)
+        XCTAssertEqual(loaded.recipes.last?.budget.minutes, 30)
+        XCTAssertEqual(loaded.skipped, [])
+        XCTAssertEqual(AgentRecipes.draft(from: base, taken: ["my-maker-checker"]).id, "my-maker-checker-2")
+        XCTAssertThrowsError(try AgentRecipes.save(base, in: dir), "a built-in's id is refused")
+        var bad = d; bad.roles[1].agent = bad.roles[0].agent; bad.roles[1].model = bad.roles[0].model
+        XCTAssertThrowsError(try AgentRecipes.save(bad, in: dir)) { XCTAssertTrue("\($0.localizedDescription)".contains("same agent and model")) }
+    }
+}

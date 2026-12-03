@@ -20,7 +20,7 @@ struct PlannedPlacePage: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(place.title).ui(TypeScale.title, .semibold).foregroundStyle(t.text.color).accessibilityAddTraits(.isHeader)
-                    if place != .factory { PlannedTag() }   // LAB-2362: Factory runs recipes (v0)
+                    if place != .factory && place != .agents { PlannedTag() }   // LAB-2362 Factory runs recipes; LAB-2361 Agents keeps the record (v0)
                     Spacer()
                 }
                 if let copy {
@@ -47,6 +47,7 @@ struct PlannedPlacePage: View {
                     }
                 }
                 if place == .factory { FactoryLibrary(model: model) }
+                if place == .agents { AgentsRecordView(model: model) }
             }
             .frame(maxWidth: 860, alignment: .leading)
             .padding(.horizontal, 24).padding(.vertical, 18)
@@ -54,7 +55,7 @@ struct PlannedPlacePage: View {
         }
         .background(t.window.color)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(place == .factory ? place.title : "\(place.title), planned")
+        .accessibilityLabel([.factory, .agents].contains(place) ? place.title : "\(place.title), planned")
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -112,6 +113,8 @@ struct FactoryLibrary: View {
     @State private var loaded = AgentRecipes.load()
     @State private var open: String?
     @State private var asking: String?
+    /// LAB-2417: the recipe being edited (a draft from a built-in, or one of yours).
+    @State private var editing: AgentRecipe?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -123,6 +126,12 @@ struct FactoryLibrary: View {
                     NSWorkspace.shared.open(AgentRecipes.folder)
                 }.fixedSize().help("Your own recipes: one JSON file each, in the shape of a built-in (Copy as JSON)")
                 RoofButton("Reload", .secondary) { loaded = AgentRecipes.load() }.fixedSize()
+            }
+            if let e = editing {
+                RecipeEditor(draft: e, isNew: !loaded.recipes.contains { $0.id == e.id }) { saved in
+                    editing = nil
+                    if saved { loaded = AgentRecipes.load() }
+                }
             }
             ForEach(loaded.recipes) { r in recipe(r) }
             ForEach(loaded.skipped, id: \.self) { s in
@@ -171,6 +180,10 @@ struct FactoryLibrary: View {
                         .disabled(!RecipeCompiler.runnable.contains(r.pattern) || !problems.isEmpty)
                         .help(RecipeCompiler.runnable.contains(r.pattern) ? "Pick a ticket or type an ask; you approve the plan before anything starts"
                                                                            : "\(r.pattern.title) runs from LAB-2427")
+                    RoofButton("New from this", .secondary) {
+                        editing = AgentRecipes.draft(from: r, taken: loaded.recipes.map(\.id))
+                    }.fixedSize().help("A recipe of your own, starting from this one")
+                    if !r.builtIn { RoofButton("Edit", .secondary) { editing = r }.fixedSize() }
                     RoofButton("Copy as JSON", .secondary) {
                         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(AgentRecipes.json(r), forType: .string)
                     }.fixedSize()
@@ -327,5 +340,79 @@ struct FactoryRunList: View {
 
     private func color(_ s: FactoryRun.Status) -> Color {
         switch s { case .passed: return t.accentText.color; case .failed, .stopped: return t.needsText.color; default: return t.text2.color }
+    }
+}
+
+/// LAB-2417 · New and Edit: a form over the recipe format. Problems show as you type; Save writes your JSON file.
+struct RecipeEditor: View {
+    @Environment(\.theme) private var t
+    @State var draft: AgentRecipe
+    let isNew: Bool
+    let close: (Bool) -> Void
+    @State private var error: String?
+
+    static let agents: [AgentKind] = [.claude, .codex, .gemini, .agy, .kimi, .opencode, .goose]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            MicroLabel(isNew ? "New recipe" : "Edit \(draft.name)")
+            HStack(spacing: 6) {
+                TextField("Name", text: $draft.name).textFieldStyle(.roundedBorder)
+                TextField("id", text: $draft.id).textFieldStyle(.roundedBorder).frame(width: 180).disabled(!isNew)
+            }
+            TextField("What kind of task it is for, in one line", text: $draft.summary).textFieldStyle(.roundedBorder)
+            Picker("Pattern", selection: Binding(get: { draft.pattern }, set: { setPattern($0) })) {
+                ForEach(RecipePattern.allCases, id: \.self) { p in Text(p.title).tag(p) }
+            }.frame(maxWidth: 360)
+            Text(draft.pattern.steps).ui(11.5).foregroundStyle(t.text3.color)
+            ForEach(draft.roles.indices, id: \.self) { i in
+                HStack(spacing: 6) {
+                    Text(draft.roles[i].name).ui(12, .semibold).foregroundStyle(t.text.color).frame(width: 64, alignment: .leading)
+                    Picker("", selection: $draft.roles[i].agent) {
+                        ForEach(Self.agents, id: \.self) { a in Text(a.displayName).tag(a) }
+                    }.labelsHidden().frame(width: 120)
+                    TextField("model (default)", text: Binding(get: { draft.roles[i].model ?? "" },
+                                                               set: { draft.roles[i].model = $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }))
+                        .textFieldStyle(.roundedBorder).frame(width: 110)
+                    TextField("What this role does", text: $draft.roles[i].does).textFieldStyle(.roundedBorder)
+                    Toggle("writes", isOn: Binding(get: { !draft.roles[i].writes.isEmpty }, set: { draft.roles[i].writes = $0 ? ["worktree"] : [] }))
+                        .toggleStyle(.checkbox).help("Off: the role is read only")
+                }
+            }
+            HStack(spacing: 6) {
+                TextField("Finish line: a command that exits 0 when done", text: $draft.finishLine.check).textFieldStyle(.roundedBorder)
+                Picker("", selection: $draft.finishLine.result) {
+                    Text("to QA").tag("qa"); Text("pull request").tag("pr"); Text("report").tag("report")
+                }.labelsHidden().frame(width: 130)
+            }
+            HStack(spacing: 10) {
+                Stepper("\(draft.budget.minutes) min", value: $draft.budget.minutes, in: 5...600, step: 5).fixedSize()
+                Stepper(String(format: "$%.0f", draft.budget.dollars), value: $draft.budget.dollars, in: 1...200, step: 1).fixedSize()
+                Stepper("\(draft.budget.rounds) round\(draft.budget.rounds == 1 ? "" : "s")", value: $draft.budget.rounds, in: 1...10).fixedSize()
+                Stepper("\(draft.budget.maxParallel) parallel", value: $draft.budget.maxParallel, in: 1...AgentRecipe.maxParallelLanes).fixedSize()
+            }.ui(12)
+            let problems = draft.problems
+            if !problems.isEmpty {
+                Text("Cannot run yet: " + problems.joined(separator: "; ")).ui(12).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+            }
+            if let error { Text(error).ui(12).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true) }
+            HStack(spacing: 8) {
+                RoofButton("Save", .primary) {
+                    do { try AgentRecipes.save(draft); close(true) } catch { self.error = error.localizedDescription }
+                }.fixedSize().disabled(!problems.isEmpty)
+                RoofButton("Cancel", .secondary) { close(false) }.fixedSize()
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.surface.color))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(t.accent.color, lineWidth: 1))
+    }
+
+    /// A new pattern names other roles: keep a role whose name it still uses, add the rest from Claude.
+    private func setPattern(_ p: RecipePattern) {
+        draft.pattern = p
+        draft.roles = p.roleNames.map { n in draft.role(n) ?? RecipeRole(name: n, agent: .claude, does: "") }
+        if [.makerChecker, .loopUntilCheck].contains(p) && draft.budget.rounds < 2 { draft.budget.rounds = 3 }
+        if p == .fanOutMerge && draft.budget.maxParallel < 2 { draft.budget.maxParallel = 3 }
     }
 }
