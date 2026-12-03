@@ -140,6 +140,17 @@ final class BoardMergeTests: XCTestCase {
         XCTAssertEqual(items.first?.adopted, true)
     }
 
+    /// LAB-2443: a session the iPhone started shows the name it was given there, not its roofd id.
+    func testPhoneSessionShowsItsLabel() {
+        var named = agent("phone-8b8abab6", "claude", .blocked, pane: "phone-8b8abab6"); named.label = "Test only"
+        var unnamed = agent("phone-1d0710d2", "codex", .idle, pane: "phone-1d0710d2"); unnamed.label = "Codex · Projects (phone)"
+        let bare = agent("phone-00000000", "claude", .idle, pane: "phone-00000000")
+        let items = Board.merge(stored: [], snapshot: RuntimeSnapshot(sessions: [named, unnamed, bare]))
+        XCTAssertEqual(items.map(\.session.name), ["Test only · iPhone", "Codex · Projects · iPhone", "Claude · iPhone"])
+        XCTAssertEqual(items.first?.id, "herdr:phone-8b8abab6")
+        XCTAssertEqual(items.first?.adopted, true)
+    }
+
     func testUnnamedAgentShowsItsTitle() {
         let items = Board.merge(stored: [], snapshot: RuntimeSnapshot(sessions: [
             agent("term:term_9", "claude", .done, pane: "w2:p1", title: "fix the build"),

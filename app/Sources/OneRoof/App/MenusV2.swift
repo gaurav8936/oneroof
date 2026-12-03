@@ -59,14 +59,16 @@ struct MenuSpecV2 {
         v += place("Sessions", "place.sessions", K.focusTerminal, .sessions)
         v += place("Projects", "place.work", K.work, .work)
         v += [i("Board", "work.board", K.board)]
-        v += place("Agents (Planned)", "place.agents", nil, .agents)                                                                 // ★ LAB-2332
+        // LAB-2452: BUILD (Intake, Factory, Agents, Evals, Train), then RUN (Loops, Trace, Resources, Ship), then Learn.
+        v += place("Intake (Planned)", "place.intake", nil, .intake)                                                                 // ★ LAB-2452
         v += place("Factory (Planned)", "place.factory", nil, .factory)
+        v += place("Agents (Planned)", "place.agents", nil, .agents)                                                                 // ★ LAB-2332
+        v += place(EvalsDraft.isDraft ? EvalsDraft.menuTitle : "Evals", "place.evals", nil, .evals)   // LAB-EVALS; LAB-2072 draft
+        v += place("Train (Planned)", "place.train", nil, .train)
         v += place("Loops", "place.loops", nil, .loops)
         v += place("Trace", "place.trace", nil, .trace)                                                                              // ★ LAB-2332: History moved in (⌃⌘9)
         v += [i("History", "place.trace")]
         v += place("Resources", "place.machine", K.machine, .machine)
-        v += place(EvalsDraft.isDraft ? EvalsDraft.menuTitle : "Evals", "place.evals", nil, .evals)   // LAB-EVALS; LAB-2072 draft
-        v += place("Train (Planned)", "place.train", nil, .train)
         v += place("Ship (Planned)", "place.ship", nil, .ship)
         v += place("Learn", "place.learn", K.learn, .learn)
         v += [i("Subagents", "home.subagents", K.subagents), sep]

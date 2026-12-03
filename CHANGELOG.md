@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.0.12 — The Factory runs: a team of agents on a ticket, and the rail in Work · Build · Run (3 Dec 2026)
+
+- **Run a recipe on a task.** Factory › open a recipe › **Run on a task**: give a ticket or type an ask, what "done"
+  means and the repo. One Roof makes a worktree for the run, turns the recipe into a plan with one step per role and
+  opens it for you to approve; nothing starts before you do. The roles run as sessions and hand off to each other. The
+  checker, tester and judge answer with a verdict (PASS or FAIL with reasons); no verdict counts as a fail. In maker →
+  checker and loop until the check passes, a FAIL sends the work back with the reasons, up to the recipe's rounds. Then
+  One Roof runs the finish line in the worktree; if it passes, the ticket moves to QA with the evidence. The branch is
+  never pushed or merged for you. Four patterns run (pipeline, maker → checker, two answers → judge, loop until the
+  check passes); fan-out → merge comes next. (LAB-2362)
+- **Each recipe shows its runs:** status, rounds, time and why it ended, with its pass rate; **Stop** ends a run, and a
+  run that uses up its minutes stops with a report. The built-in judge is now Claude (Sonnet). Factory is no longer
+  marked Planned. (LAB-2362)
+- **The rail in three groups.** WORK (Home, Inbox, Sessions, Projects) · BUILD (Intake, Factory, Agents, Evals, Train)
+  · RUN (Loops, Trace, Resources, Ship), each with its label; Learn moves to the foot next to Settings. **Intake** is a
+  new planned place (⌃⌘I): the contract with the customer. No shortcut moved. (LAB-2452)
+- **Antigravity quota** shows in the seat bar from its CLI. A seat whose quota is unavailable shows a dash, with details
+  on hover.
+- A session started on the iPhone shows its name on the Mac, not its roofd id. (LAB-2443)
+- The Sessions column's edge drags again. (LAB-2440)
+
 ## 2.0.11 — Your sessions on your iPhone: a second screen for every session, and New session finds shared projects (2 Dec 2026)
 
 - **A second screen for a session.** roofd now lets a second screen watch a session next to the Mac's terminal: it gets

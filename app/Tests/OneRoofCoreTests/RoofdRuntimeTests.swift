@@ -100,6 +100,9 @@ final class RoofdRuntimeTests: XCTestCase {
         XCTAssertEqual(agent?.activeAt, at)
         XCTAssertEqual(RoofdRuntime.sessionState(["id": "s", "active": at.timeIntervalSince1970])?.activeAt, at)
         XCTAssertNil(RoofdRuntime.sessionState(["id": "old"])?.activeAt, "an older holder does not say")
+        // LAB-2443: the label a session was started with (the iPhone's name for it) comes through; empty = none.
+        XCTAssertEqual(RoofdRuntime.sessionState(["id": "phone-1", "agent": "claude", "label": "Test only"])?.label, "Test only")
+        XCTAssertNil(RoofdRuntime.sessionState(["id": "s", "label": ""])?.label)
         XCTAssertNil(RoofdRuntime.sessionState(["id": "x", "exited": 1.0]))
     }
 

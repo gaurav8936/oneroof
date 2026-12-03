@@ -214,7 +214,7 @@ extension MainWindowController {
                 // the rail's width, and at Sessions a drag stops where the toolbar's icon row ends.
                 side.minimumThickness = step == .focus ? CGFloat(V2Layout.focusLane)
                     : placesRow ? CGFloat(V2Layout.sessionsColumnMin(windowWidth: windowWidth)) : CGFloat(V2Layout.columnMin)
-                side.maximumThickness = 440
+                side.maximumThickness = step == .focus ? 440 : CGFloat(V2Layout.columnMax)   // LAB-2440
             }
             plan.isCollapsed = planMode.collapsed
             if !planMode.collapsed {

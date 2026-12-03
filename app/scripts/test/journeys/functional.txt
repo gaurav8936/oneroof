@@ -197,6 +197,15 @@ place sessions
 layout single
 expect place = sessions
 
+## J10e · the rail's groups (LAB-2452): Intake is a planned place in Build (⌃⌘I); Learn opens from the foot
+place intake
+expect place = intake
+snap j10e-intake-planned
+place learn
+expect place = learn
+place sessions
+expect place = sessions
+
 ## J11 · session catalog: open, search, resume a row
 centre catalog
 expect centre = catalog

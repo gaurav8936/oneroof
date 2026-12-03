@@ -37,7 +37,25 @@ final class DockSeatsTests: XCTestCase {
 
     func test_usageNames_matchTheUsageFeed() {
         XCTAssertEqual(DockSeats.usageName(.claude2), "Claude2")
-        XCTAssertNil(DockSeats.usageName(.antigravity))
+        XCTAssertEqual(DockSeats.usageName(.antigravity), "Antigravity")
+    }
+
+    func test_antigravityUsesTightestBucketInEachWindow() {
+        let output = """
+        CLI diagnostic
+        {"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[
+        {"window":"weekly","remaining_fraction":0.25,"reset_time":"2030-01-01T00:00:00Z"},
+        {"window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}
+        ]},{"buckets":[{"window":"weekly","remaining_fraction":0.75},{"window":"5h","remaining_fraction":2}]}]}}}
+        """
+        let json = output.components(separatedBy: "\n")
+        let quota = Usage.parseAntigravity(json[0] + "\n" + json.dropFirst().joined())
+        XCTAssertEqual(quota?.seat, "Antigravity")
+        XCTAssertEqual(quota?.sevenDay, 75)
+        XCTAssertEqual(quota?.fiveHour, 0)
+        XCTAssertNotNil(quota?.sevenDayResets)
+        XCTAssertNil(quota?.fiveHourResets)
+        XCTAssertNil(Usage.parseAntigravity(#"{"status":"ERROR"}"#))
     }
 
     func test_settingsDecode_withoutDockHidden_isEmpty() throws {

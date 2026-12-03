@@ -210,6 +210,7 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
                 issueRequests: requests)
             st.question = (s["question"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-1606
             st.attached = s["attached"] as? Bool ?? false   // LAB-2311
+            st.label = (s["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-2443
             return st
         } else {
             var st = RuntimeSessionState(
@@ -217,6 +218,7 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
                 seq: s["seq"] as? Int, workPath: cwd, activeAt: active, pid: pid, memoryWarning: warning,
                 issueRequests: requests)
             st.attached = s["attached"] as? Bool ?? false   // LAB-2311
+            st.label = (s["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-2443
             return st
         }
     }

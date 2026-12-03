@@ -27,7 +27,7 @@ public enum DockSeats {
     public static func usageName(_ m: SeatMark) -> String? {
         switch m.mark {
         case .claude1, .claude2: return "Claude\(m.number)"
-        case .codex, .kimi, .gemini: return m.number == 1 ? m.agent.displayName : AgentAccounts.id(m.agent, m.number)
+        case .codex, .kimi, .gemini, .antigravity: return m.number == 1 ? m.agent.displayName : AgentAccounts.id(m.agent, m.number)
         default: return nil
         }
     }
