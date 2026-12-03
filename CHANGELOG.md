@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.11 — Your sessions on your iPhone: a second screen for every session, and New session finds shared projects (2 Dec 2026)
+
+- **A second screen for a session.** roofd now lets a second screen watch a session next to the Mac's terminal: it gets
+  the same live output, can type, and while it watches the session takes its size; the Mac's size comes back when it
+  leaves. The Mac's own terminal is unchanged and still the only one that answers the program. This is what the One Roof
+  iPhone app (in TestFlight) uses to show a session as a live terminal. Sessions started before this version show as
+  text on the phone until they are restarted. (LAB-2405)
+- **roof-bridge and the iPhone app** are in the repo (`bridge/`, `ios/`): a small bridge on your Mac, reachable from your
+  own devices on your home Wi-Fi or Tailscale, and a Sessions-only iPhone app that pairs with it by QR code. Nothing
+  goes through a server. (LAB-2356)
+- **New session finds projects shared by several teams.** A project attached to more than one team now shows under every
+  one of them in New session, not only under its first. (LAB-2364)
+
 ## 2.0.10 — The Inbox stops jumping: handled rows settle in place, and Done today keeps what you did (21 Nov 2026)
 
 - **Handled rows stay where they were.** When you answer, approve or dismiss something, its row greys out in place and
