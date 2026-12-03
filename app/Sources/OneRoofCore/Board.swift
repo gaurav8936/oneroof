@@ -151,7 +151,10 @@ public enum Board {
             let cwd = a.cwd ?? Workspace.projectsRoot
             let title = a.title
             // Agents started without a name show their terminal title instead of "term:<id>".
-            let display = a.id.hasPrefix(Session.terminalPrefix) || a.id.hasPrefix("pane:")
+            // LAB-2443: one the iPhone started shows the name it was given there, marked as the phone's.
+            let display = a.id.hasPrefix(Session.phonePrefix)
+                ? Session.phoneDisplayName(label: a.label, agent: kind)
+                : a.id.hasPrefix(Session.terminalPrefix) || a.id.hasPrefix("pane:")
                 ? ((title?.isEmpty == false ? title! : kind.displayName) + " (unnamed)") : a.id
             let s = Session(
                 id: Session.adoptedPrefix + a.id, name: display, agent: kind, repoPath: cwd,
