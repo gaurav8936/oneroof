@@ -203,7 +203,7 @@ public enum AgentRecipes {
                     pattern: .twoAnswersJudge,
                     roles: [RecipeRole(name: "first", agent: .claude, model: "opus", does: "Answer the question with evidence from the code.", writes: []),
                             RecipeRole(name: "second", agent: .codex, does: "Answer the same question alone, with evidence from the code.", writes: []),
-                            RecipeRole(name: "judge", agent: .gemini, does: "Compare the two answers point by point; pick one or combine them, and say why.", writes: [])],
+                            RecipeRole(name: "judge", agent: .claude, model: "sonnet", does: "Compare the two answers point by point; pick one or combine them, and say why.", writes: [])],
                     finishLine: RecipeFinishLine(check: "test -s answer.md", result: "report"),
                     budget: RecipeBudget(minutes: 45, dollars: 8), builtIn: true),
         AgentRecipe(id: "fix-until-green", name: "Fix until the tests pass",
