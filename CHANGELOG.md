@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.12 — The Factory runs: a team of agents on a ticket, and the rail in Work · Build · Run (3 Dec 2026)
+## 2.0.12 — The Factory runs a team of agents on a ticket, Agents keeps the record, and the rail in Work · Build · Run (3 Dec 2026)
 
 - **Run a recipe on a task.** Factory › open a recipe › **Run on a task**: give a ticket or type an ask, what "done"
   means and the repo. One Roof makes a worktree for the run, turns the recipe into a plan with one step per role and
@@ -13,6 +13,15 @@
 - **Each recipe shows its runs:** status, rounds, time and why it ended, with its pass rate; **Stop** ends a run, and a
   run that uses up its minutes stops with a report. The built-in judge is now Claude (Sonnet). Factory is no longer
   marked Planned. (LAB-2362)
+- **New and Edit a recipe.** Every recipe has **New from this**, and your own have **Edit**: a form over the recipe
+  (name, pattern, each role's agent, model, job and whether it writes, the finish line, the budget). What stops it
+  running shows as you type; **Save** writes your recipe file. (LAB-2417)
+- **Agents keeps the record.** The Agents page reads the last 30 days of Claude Code and Codex sessions on this Mac,
+  from every account, and makes one work record per session: agent, account, model, the kind of task (one of 11), the
+  tickets it names, tokens per model, active time, your turns, and whether it ended on the agent's answer. The matrix
+  shows kind of task × agent and model: the share finished, the share whose ticket reached QA, typical tokens and
+  minutes, and **n** on every cell; under 5 records a cell says "not enough yet" and is never ranked. Only changed
+  files are read again, and the records keep numbers and ids, never the transcript. (LAB-2361)
 - **The rail in three groups.** WORK (Home, Inbox, Sessions, Projects) · BUILD (Intake, Factory, Agents, Evals, Train)
   · RUN (Loops, Trace, Resources, Ship), each with its label; Learn moves to the foot next to Settings. **Intake** is a
   new planned place (⌃⌘I): the contract with the customer. No shortcut moved. (LAB-2452)
