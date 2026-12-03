@@ -1,6 +1,6 @@
 # Agents: the performance record of every agent and model on our own work
 
-**Status:** STRATEGY DRAFT · **Date:** 2026-12-02 · **Workstream:** CMN-FOCUS-20261207 (group 6, Agents and Factory) · **Owner:** gaurav · **Linear:** LAB-2360 (plan), LAB-2361 (Agents v1), LAB-2325 (Agents spike)
+**Status:** STRATEGY DRAFT · **Date:** 2026-12-02 · **Workstream:** CMN-FOCUS-20261207 (group 6, Agents and Factory) · **Owner:** gaurav · **Linear:** LAB-2360 (plan; decisions LAB-2366–2371), LAB-2361 (v0 MVP; LAB-2372–2382), project LAB-ONEROOF-AGENTS (v1–v3; LAB-2383–2401), LAB-2325 (Agents spike)
 
 > **One line:** the Agents place in One Roof is a **performance record**, not a list: a local database of every piece of work an agent and model did for us, on our projects and data, with what it cost, whether it worked and how much of the owner it needed, so we can say with evidence **which agent and model is good for which kind of task**. Evals are the exams; Agents is the job record; Factory is the playbook that staffs teams from that record.
 
@@ -146,6 +146,16 @@ A local database on this Mac, **separate from roofd's session store**, so collec
 | **v3 · Close the loops** | Factory reads it to staff recipes and writes its runs back; failed real tasks become candidate project evals | A Factory run's records appear in the matrix |
 
 **What v0 deliberately leaves out:** live collection, the kind classifier, quality judged by a model, Kimi and Gemini transcripts (added in v1 when their file formats are read), and recommendations.
+
+**In Linear (2026-12-02):**
+
+| Stage | Where | Issues |
+|---|---|---|
+| Decisions (§ 10) | CMN-FOCUS-20261207, under LAB-2360, Day 2 | AD1 kinds LAB-2366 · AD2 success LAB-2367 · AD3 cost LAB-2368 · AD4 backfill LAB-2369 · AD5 model-judged quality LAB-2370 · AD6 where it lives LAB-2371 |
+| v0 MVP | CMN-FOCUS-20261207, under LAB-2361 | store LAB-2372 · collectors: sessions LAB-2373, Claude LAB-2374, Codex LAB-2375, Linear LAB-2376, git LAB-2377 · join LAB-2378 · metrics LAB-2379 · prices LAB-2380 · backfill LAB-2381 · Agents page LAB-2382 (Monday) |
+| v1 · Live | LAB-ONEROOF-AGENTS | LAB-2383–2392 |
+| v2 · Recommend | LAB-ONEROOF-AGENTS | LAB-2393–2397 |
+| v3 · Close the loops | LAB-ONEROOF-AGENTS | LAB-2398–2401 |
 
 ## 9. Risks and how we handle them
 
