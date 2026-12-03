@@ -1,0 +1,140 @@
+import AppKit
+import OneRoofCore
+
+/// LAB-2362 · Factory v0 in the app: Run on a task makes a worktree, compiles the recipe into an objective's plan and
+/// opens it for the owner to approve (FD2: every run is approved). The objectives engine runs the steps; every tick
+/// `tickFactory` reads verdicts, starts the next round, runs the finish line and delivers the result (FD1).
+final class FactoryCenter: ObservableObject {
+    static let shared = FactoryCenter()
+    let store = FactoryRunStore()
+    @Published private(set) var runs: [FactoryRun] = []
+    /// Runs whose finish line is running now (it runs off the main thread).
+    var checking: Set<String> = []
+
+    init() { runs = store.all() }
+
+    func save(_ r: FactoryRun) {
+        store.save(r)
+        if let i = runs.firstIndex(where: { $0.id == r.id }) { runs[i] = r } else { runs.insert(r, at: 0) }
+    }
+
+    func runs(of recipeId: String) -> [FactoryRun] { runs.filter { $0.recipeId == recipeId } }
+}
+
+extension AppModel {
+    /// Make the worktree, compile the plan and open it for approval. Returns the problems when it cannot run.
+    func startFactoryRun(_ recipe: AgentRecipe, task: FactoryTask, done: @escaping ([String]) -> Void) {
+        let pre = RecipeCompiler.compile(recipe, task: task, worktree: task.repoPath, runDir: NSTemporaryDirectory(),
+                                         unavailable: RecipeCompiler.unavailable())
+        guard pre.problems.isEmpty else { return done(pre.problems) }
+        guard Workspace.isInsideProjects(task.repoPath), Workspace.repoRoot(for: task.repoPath) != nil else {
+            return done(["pick a repo inside \(Workspace.projectsLabel)"])
+        }
+        let runId = UUID().uuidString
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let made = Result { try FactoryShell.makeWorktree(repo: task.repoPath, runId: runId) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard case .success(let w) = made else {
+                    if case .failure(let e) = made { done([e.localizedDescription]) }
+                    return
+                }
+                var o = Objective(title: "Factory · \(recipe.name) · \(task.label)", doneWhen: task.doneWhen, repoPath: w.path,
+                                  notes: "Factory run \(runId.prefix(8)) · recipe \(recipe.id)")
+                let runDir = o.runDir(common: self.settings.sharedFolder)
+                try? FileManager.default.createDirectory(atPath: runDir, withIntermediateDirectories: true)
+                let c = RecipeCompiler.compile(recipe, task: task, worktree: w.path, runDir: runDir, unavailable: RecipeCompiler.unavailable())
+                guard let plan = c.plan else { return done(c.problems) }
+                o.plan = plan
+                o.plan?.risks = c.notes
+                o.status = .review
+                self.saveObjective(o)
+                FactoryCenter.shared.save(FactoryRun(id: runId, recipe: recipe, task: task, objectiveId: o.id, worktree: w.path, branch: w.branch))
+                self.objectiveId = o.id   // the plan screen: edit any step, then Approve
+                done([])
+            }
+        }
+    }
+
+    func stopFactoryRun(_ run: FactoryRun) {
+        var r = run
+        if let o = objectives.first(where: { $0.id == r.objectiveId }) { pause(o) }
+        end(&r, .stopped, "Stopped by you.")
+    }
+
+    /// Called with the objectives tick.
+    func tickFactory() {
+        let center = FactoryCenter.shared
+        for var run in center.runs where !run.status.finished && !center.checking.contains(run.id) {
+            guard let recipe = AgentRecipes.load().recipes.first(where: { $0.id == run.recipeId }) else {
+                end(&run, .failed, "The recipe \(run.recipeId) is gone."); continue
+            }
+            guard var o = objectives.first(where: { $0.id == run.objectiveId }) else {
+                end(&run, .stopped, "Its objective was deleted."); continue
+            }
+            if run.status == .review && o.status == .running { run.status = .running; run.startedAt = Date(); center.save(run) }
+            let runDir = o.runDir(common: settings.sharedFolder)
+            let before = run
+            switch FactoryRunner.decide(&run, recipe: recipe, objective: o, runDir: runDir) {
+            case .wait:
+                if run != before { center.save(run) }
+            case .addRound(let steps, _):
+                o.plan?.steps += steps
+                o.status = .running
+                saveObjective(o)
+                center.save(run)
+                lastError = "Factory: \(run.recipeName) went back for round \(run.round) on \(run.task.label)."
+            case .end(let status, let why):
+                end(&run, status, why)
+            case .runFinishLine:
+                center.checking.insert(run.id)
+                center.save(run)
+                let check = recipe.finishLine.check, dir = run.worktree
+                DispatchQueue.global(qos: .utility).async { [weak self] in
+                    let result = FactoryShell.finishLine(check, in: dir)
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        center.checking.remove(run.id)
+                        guard var r = center.runs.first(where: { $0.id == run.id }) else { return }
+                        switch FactoryRunner.afterFinishLine(&r, recipe: recipe, result: result, runDir: runDir) {
+                        case .addRound(let steps, _):
+                            if var o2 = self.objectives.first(where: { $0.id == r.objectiveId }) {
+                                o2.plan?.steps += steps; o2.status = .running; self.saveObjective(o2)
+                            }
+                            center.save(r)
+                        case .end(let status, let why): self.end(&r, status, why)
+                        default: center.save(r)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Record the end and deliver the result: always a report in the run folder; on QA, the ticket moves with the
+    /// evidence. A branch is never pushed or merged here: the owner lands it (wt-land.sh) or opens the PR.
+    private func end(_ run: inout FactoryRun, _ status: FactoryRun.Status, _ why: String) {
+        run.status = status; run.outcome = why; run.finishedAt = Date()
+        let recipe = AgentRecipes.load().recipes.first { $0.id == run.recipeId }
+        let o = objectives.first { $0.id == run.objectiveId }
+        let report = (o?.runDir(common: settings.sharedFolder) ?? Workspace.appSupport + "/runs") + "/factory-report.md"
+        try? FactoryRunner.evidence(run).write(toFile: report, atomically: true, encoding: .utf8)
+        var delivered = "report \(report)"
+        if status == .passed, recipe?.finishLine.result == "qa", let ticket = run.task.ticket,
+           let team = ticket.split(separator: "-").first.map(String.init) {
+            moveTicket(id: ticket, team: team, to: "QA", comment: FactoryRunner.evidence(run))
+            delivered = "\(ticket) moved to QA with the evidence"
+        } else if status == .passed, recipe?.finishLine.result == "pr" {
+            delivered = "branch \(run.branch) ready: land it with wt-land.sh or open a PR"
+        }
+        run.delivered = delivered
+        FactoryCenter.shared.save(run)
+        lastError = "Factory: \(run.recipeName) on \(run.task.label) \(status.rawValue). \(delivered)."
+    }
+
+    func moveTicket(id: String, team key: String, to state: String, comment: String) {
+        var s = Session(name: "", repoPath: Workspace.projectsRoot)
+        s.ticketId = id; s.ticketTeam = key
+        moveTicket(of: s, to: state, comment: comment)
+    }
+}

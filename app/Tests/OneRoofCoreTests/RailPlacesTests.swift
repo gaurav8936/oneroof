@@ -70,7 +70,7 @@ final class RailPlacesTests: XCTestCase {
             for t in c.tickets { XCTAssertNotNil(PlannedPlaceCopy.ticketURL(t, workspace: "example")); XCTAssertTrue(t.hasPrefix("LAB-")) }
             for (_, link) in c.today { if case .place(let p) = link { XCTAssertFalse(p.isPlanned, "\(c.place) points at a real place") } }
         }
-        XCTAssertEqual(PlannedPlaceCopy.of(.factory)?.tickets, ["LAB-1246", "LAB-2329", "LAB-1245", "LAB-198", "LAB-2330"])
+        XCTAssertEqual(PlannedPlaceCopy.of(.factory)?.tickets, ["LAB-2362", "LAB-2427", "LAB-2430", "LAB-2431", "LAB-2478"], "LAB-2362: Factory runs; the copy says what is next")
         XCTAssertNil(PlannedPlaceCopy.of(.trace), "Trace is real: it opens on History")
         XCTAssertNil(PlannedPlaceCopy.ticketURL("LAB-1", workspace: nil), "no Linear connected: the id shows as text")
         XCTAssertEqual(PlannedPlaceCopy.workspace(fromLinearURLs: ["", "https://example.com/a/b", "https://linear.app/acme/project/x-1"]), "acme")

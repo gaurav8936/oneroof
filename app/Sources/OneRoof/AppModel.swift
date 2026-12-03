@@ -282,7 +282,7 @@ final class AppModel: ObservableObject {
             ticks += 1
             // LAB-1323: with no window on screen (hidden, minimised or covered), poll every 3 s instead of every second.
             if ticks % 3 == 0 || Self.anyWindowOnScreen { self?.queue.async { self?.poll() } }
-            if ticks % 3 == 0 { self?.tickObjectives(); self?.deliverPendingMessages(); self?.applyIssueRequests() }
+            if ticks % 3 == 0 { self?.tickObjectives(); self?.tickFactory(); self?.deliverPendingMessages(); self?.applyIssueRequests() }
             if ticks % 30 == 1 { self?.refreshSeats() }
             if ticks % 10 == 2 { self?.refreshRepoStats() }
             if ticks % 30 == 5 { self?.tickSchedules() }
