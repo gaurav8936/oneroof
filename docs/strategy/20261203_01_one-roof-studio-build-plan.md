@@ -32,7 +32,7 @@ Within a stage: the capabilities that Acme Lab already shows working go first �
 
 ## 4. Rules
 
-- Work on `ganarasi/live` (or a worktree per unit when running parallel lanes); commits `LAB-<n> · [lab-oneroof-studio] subject`.
+- One worktree per unit when lanes run in parallel; every commit names its ticket.
 - One Roof ships only through the install runbook (`_common/scripts/release/oneroof-install.sh`, `_common/docs/runbooks/20261022_01_one-roof-install-and-run-the-right-version.md`); never move the installed app aside.
 - Redesigns never lose data or features (memory: redesign rules). Real data, no placeholder text.
 - Every step: a Linear comment, a Slack milestone (`~/.claude/slack-bot/notify-self.sh "LAB-ONEROOF-STUDIO · …"`), and this page updated.
