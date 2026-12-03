@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# LAB-2356 · install roof-bridge as a login item (launchd user agent) so the One Roof iPhone app can reach this Mac.
+# Copies roof_bridge.py to ~/Library/Application Support/One Roof/bridge/ (never runs from a git checkout), writes the
+# agent, (re)starts it and checks /health. Idempotent: run it again after changing roof_bridge.py.
+#   bash bridge/install.sh            install or update
+#   bash bridge/install.sh --remove   stop and remove
+set -euo pipefail
+LABEL=io.github.gaurav8936.oneroof.bridge
+DEST="$HOME/Library/Application Support/One Roof/bridge"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+PORT="${ROOF_BRIDGE_PORT:-3972}"
+DOMAIN="gui/$(id -u)"
+
+if [ "${1:-}" = --remove ]; then
+  launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+  rm -f "$PLIST"
+  echo "roof-bridge removed (token kept in ~/.config/oneroof/bridge-token)"
+  exit 0
+fi
+
+mkdir -p "$DEST" "$HOME/Library/LaunchAgents"
+cp "$(dirname "$0")/roof_bridge.py" "$DEST/roof_bridge.py"
+/usr/bin/python3 "$DEST/roof_bridge.py" --print-token >/dev/null   # makes the token on first install
+
+cat > "$PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$LABEL</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/bin/python3</string><string>$DEST/roof_bridge.py</string><string>--port</string><string>$PORT</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardErrorPath</key><string>$DEST/bridge.log</string>
+  <key>StandardOutPath</key><string>$DEST/bridge.log</string>
+</dict></plist>
+PLIST
+
+launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+sleep 1
+launchctl bootstrap "$DOMAIN" "$PLIST"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && { echo "roof-bridge running on :$PORT ($LABEL)"; exit 0; }
+  sleep 1
+done
+echo "roof-bridge did not answer on :$PORT — see $DEST/bridge.log" >&2
+exit 1

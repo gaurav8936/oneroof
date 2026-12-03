@@ -41,6 +41,11 @@ final class Holder {
         /// Bytes of the attach redraw still queued: they don't count against `clientQueueLimit` (LAB-1365).
         var redrawLeft = 0
         var attached = false
+        /// LAB-2356: a second screen (the iPhone app, through roof-bridge) next to the primary terminal: it gets the
+        /// same redraw and output and may type, but never counts as attached (the primary still answers queries and
+        /// the app's attached state is unchanged). While one watches, the session takes its size; the primary's size
+        /// comes back when the last viewer leaves.
+        var viewer = false
         var closeAfterFlush = false
         init(_ fd: Int32) { self.fd = fd }
     }
@@ -289,7 +294,7 @@ final class Holder {
     /// Forward program output to attached terminals, then queue it for the parse.
     private func output(_ bytes: ArraySlice<UInt8>) {
         // Hot path: forward first (written at once when the client keeps up); the parse runs on vtQ.
-        for c in clients.values where c.attached {
+        for c in clients.values where c.attached || c.viewer {
             c.out.appendFrame(.output, bytes)
             flush(c)
         }
@@ -384,7 +389,7 @@ final class Holder {
         }
         let bye = Wire.encode(.exit, json: ["code": exitCode as Any, "signal": exitSignal as Any, "reason": "memory",
                                             "footprint": Int(f)])
-        for c in clients.values where c.attached { enqueue(c, bye); _ = c.out.write(to: c.fd) }
+        for c in clients.values where c.attached || c.viewer { enqueue(c, bye); _ = c.out.write(to: c.fd) }
         return false
     }
 
@@ -426,7 +431,7 @@ final class Holder {
         if status & 0x7f == 0 { exitCode = (status >> 8) & 0xff } else { exitSignal = status & 0x7f }
         exitedAt = Date()
         let exit = Wire.encode(.exit, json: ["code": exitCode as Any, "signal": exitSignal as Any, "reason": "exited"])
-        for c in clients.values where c.attached { enqueue(c, exit); c.closeAfterFlush = true; flush(c) }
+        for c in clients.values where c.attached || c.viewer { enqueue(c, exit); c.closeAfterFlush = true; flush(c) }
     }
 
     private func acceptClients() {
@@ -460,14 +465,18 @@ final class Holder {
         switch type {
         case .hello:
             let j = Wire.json(payload)
-            if clients.values.contains(where: { $0.attached && $0 !== c }) {
+            let asViewer = (j["role"] as? String) == "viewer"
+            if !asViewer, clients.values.contains(where: { $0.attached && $0 !== c }) {
                 enqueue(c, Wire.encode(.error, json: ["code": "not_primary", "message": "another terminal is showing this session"]))
                 c.closeAfterFlush = true
                 flush(c)
                 return
             }
-            if let cols = j["cols"] as? Int, let rows = j["rows"] as? Int, cols > 0, rows > 0 { resize(UInt16(cols), UInt16(rows)) }
-            enqueue(c, Wire.encode(.welcome, json: ["proto": 1, "id": spec.id, "pid": Int(pid), "primary": true]))
+            if let cols = j["cols"] as? Int, let rows = j["rows"] as? Int, cols > 0, rows > 0 {
+                if !asViewer { primarySize = (UInt16(cols), UInt16(rows)) }
+                resize(UInt16(cols), UInt16(rows))
+            }
+            enqueue(c, Wire.encode(.welcome, json: ["proto": 1, "id": spec.id, "pid": Int(pid), "primary": !asViewer]))
             if (j["redraw"] as? Bool) ?? true {
                 // Barrier: every byte read so far is parsed before the snapshot; the client is registered in this
                 // same turn, so the next read goes to it as OUTPUT (nothing lost, nothing doubled).
@@ -485,24 +494,26 @@ final class Holder {
                 }
             }
             enqueue(c, Wire.encode(.redrawn, []))
-            c.attached = true
-            setAttached()
+            if asViewer { c.viewer = true } else { c.attached = true; setAttached() }
             if exitedAt != nil {
                 enqueue(c, Wire.encode(.exit, json: ["code": exitCode as Any, "signal": exitSignal as Any, "reason": "exited"]))
                 c.closeAfterFlush = true
             }
             flush(c)
         case .input:
-            guard c.attached else { return }
+            guard c.attached || c.viewer else { return }
             engine.input(at: Date())
             queueInput(payload)
             Holder.trace("attach", payload)
             flushInput()
         case .resize:
-            guard c.attached, payload.count >= 4 else { return }
-            resize(UInt16(payload[0]) << 8 | UInt16(payload[1]), UInt16(payload[2]) << 8 | UInt16(payload[3]))
+            guard c.attached || c.viewer, payload.count >= 4 else { return }
+            let size = (UInt16(payload[0]) << 8 | UInt16(payload[1]), UInt16(payload[2]) << 8 | UInt16(payload[3]))
+            if c.attached { primarySize = size }
+            // While a viewer watches, the session keeps the viewer's size; the primary's comes back when it leaves.
+            if c.viewer || !clients.values.contains(where: \.viewer) { resize(size.0, size.1) }
         case .signal:
-            guard c.attached, let s = payload.first, master >= 0 else { return }
+            guard c.attached || c.viewer, let s = payload.first, master >= 0 else { return }
             let pg = roof_foreground_pgrp(master)
             if pg > 0 { kill(-pg, Int32(s)) }
         case .detach:
@@ -515,6 +526,9 @@ final class Holder {
             break
         }
     }
+
+    /// The primary terminal's last size (its hello or resize), restored when the last viewer leaves (LAB-2356).
+    private var primarySize: (UInt16, UInt16)?
 
     private func resize(_ cols: UInt16, _ rows: UInt16) {
         guard cols > 0, rows > 0 else { return }
@@ -748,6 +762,7 @@ final class Holder {
         guard clients.removeValue(forKey: c.fd) != nil else { return }
         close(c.fd)
         if c.attached { setAttached() }
+        if c.viewer, !clients.values.contains(where: \.viewer), let size = primarySize { resize(size.0, size.1) }
     }
 }
 
