@@ -11,7 +11,7 @@ In the release after 2.0.11 (LAB-2452) the rail is laid out for a development en
 | | Projects | ⌃⌘4 | Linear projects and tickets |
 | **Build** · design and prove a system | Intake · Planned | ⌃⌘I | The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety |
 | | Factory | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
-| | Agents · Planned | ⌃⌘A | The record: every agent and account, signed in, limits, cost, how each does on our work |
+| | Agents | ⌃⌘A | The record: every agent and account, signed in, limits, cost, how each does on our work |
 | | Evals | ⌃⌘8 | The exam: test models and agents on benchmarks |
 | | Train · Planned | ⌃⌘R | Fine-tune and RL jobs on GPUs, fed by Evals |
 | **Run** · operate it and deliver it | Loops | ⌃⌘6 | Work that runs by itself |
@@ -44,6 +44,23 @@ contract as a work item (**Projects › + New work item**, ⌃⌘N) and prove it
 **The step-1 icon row** in the toolbar shows all 14 places as small icons, in the rail's order and groups (Work · Build
 · Run · Learn), with a thin line between the groups. Planned places are drawn faded. Hover an icon for its name and
 shortcut. The Sessions column is about 425 pt wide at step 1, so the whole row fits above it.
+
+## Agents: the record
+
+The Agents page keeps the performance record of every agent and model on your own work. It reads the last 30 days of
+Claude Code and Codex transcripts on this Mac, from every account folder (`~/.claude*`, `~/.codex*`), and turns each
+session into one **work record**: the agent, account and model, the kind of task (one of 11: Build, Fix, Change, Test,
+Review, Research, Write, Design, Data and ML, Ops, Plan), the tickets it names, tokens per model, active time (gaps
+over 5 minutes do not count), your turns, and whether it ended on the agent's answer. Only files that changed since
+the last read are read again; the records stay on this Mac (`agents-records.json` in One Roof's data folder) and hold
+numbers, ids and the first line of your ask, never the transcript.
+
+**The matrix** puts the kinds of task in rows and agent · model in columns. Each cell shows the share that finished,
+the share whose ticket reached QA or Shipped (with how many tickets that rests on), the typical tokens and minutes,
+your turns per record, and **n**, the number of records. Under 5 records a cell says "not enough yet" and is never
+ranked; ✓ marks the best cell in a row among those with enough. Compare within a row only. Click a kind to see its
+recent work records. The kind is a guess from the ticket's type and your first ask for now; a classifier you can
+correct comes next (LAB-2386), with Kimi and Antigravity transcripts and live collection (LAB-2383).
 
 ## Factory: recipes
 
