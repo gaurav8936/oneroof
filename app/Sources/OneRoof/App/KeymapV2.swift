@@ -73,7 +73,8 @@ enum KeymapV2 {
         .trace: Key("9", [.control, .command]),   // LAB-2044: was History's; LAB-2332: Trace holds History
         // LAB-2332: the new places take letters (Place.controlKey); ⌃⌘F stays macOS's full screen, so Factory is ⌃⌘P.
         .agents: Key("a", [.control, .command]), .factory: Key("p", [.control, .command]),
-        .train: Key("r", [.control, .command]), .ship: Key("s", [.control, .command])]
+        .train: Key("r", [.control, .command]), .ship: Key("s", [.control, .command]),
+        .intake: Key("i", [.control, .command])]   // LAB-2452: ⌃⌘I was free (no menu item, place or macOS default)
     static let layouts: [Key] = (1...3).map { Key("\($0)", [.control, .option, .command]) }  // Single, Grid, Wall (LAB-2044: Scroll → History)
     static let focusBack = Key("f", [.shift, .option, .command])
     static let dockToggle = Key("j", [.control, .command])

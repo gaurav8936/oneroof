@@ -69,8 +69,9 @@ Each one is easy with one session. Each one adds up with five.
 
 ## The tour
 
-The window has a rail of 13 places in six groups, each with one job: **Work** (Home, Inbox, Sessions, Projects),
-**Agents** (Agents, Factory), **Run** (Loops, Trace, Resources), **Models** (Evals, Train), **Ship** and **Learn**.
+The window has a rail of 14 places in three groups, each with one job: **Work**, your desk today (Home, Inbox,
+Sessions, Projects); **Build**, design and prove a system (Intake, Factory, Agents, Evals, Train); and **Run**, operate
+it and deliver it (Loops, Trace, Resources, Ship). **Learn** sits at the foot, next to Settings.
 Places marked **Planned** are coming: their page says what will live there and where to go today.
 
 ### Home: a front page for the morning

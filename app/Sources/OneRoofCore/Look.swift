@@ -80,14 +80,14 @@ public enum FocusStep: Int, CaseIterable, Codable, Sendable, Comparable {
 
 /// Places (shared/NAVIGATION.md).
 public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
-    // LAB-2332: 13 places in six groups (Work · Agents · Run · Models · Ship · Learn). Agents, Factory, Train and Ship
-    // start as PLANNED placeholders; History folds into Trace (its first tab). The case order is the rail order.
-    case home, needsYou, sessions, work   // Work
-    case agents, factory                  // Agents: the roster, the playbook
-    case loops, trace, machine            // Run
-    case evals, train                     // Models (evals: LAB-EVALS)
-    case ship                             // Ship
-    case learn                            // Learn
+    // LAB-2452 (owner 2026-12-03): 14 places in three groups for a development environment, plus Learn at the foot.
+    // WORK is your desk today; BUILD designs and proves a system (Agents next to Evals: both measure, a record and an
+    // exam); RUN operates and delivers it. Intake, Factory, Agents, Train and Ship are PLANNED placeholders; History
+    // folds into Trace (its first tab). The case order is the rail order (LAB-2332 had six groups).
+    case home, needsYou, sessions, work               // WORK · your desk, today
+    case intake, factory, agents, evals, train        // BUILD · design and prove a system
+    case loops, trace, machine, ship                  // RUN · operate it and deliver it
+    case learn                                        // the rail's foot, next to Settings
     public var id: String { rawValue }
 
     /// LAB-2332: a stored "history" (window state, menus, self-test fixtures, deep links) opens Trace, which holds
@@ -100,12 +100,12 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
 
     public var title: String {
         switch self { case .home: return "Home"; case .needsYou: return "Inbox"; case .sessions: return "Sessions"; case .work: return "Projects"   // LAB-2049 (was Work); Resources: LAB-2039 (was Machine)
-        case .agents: return "Agents"; case .factory: return "Factory"; case .loops: return "Loops"; case .trace: return "Trace"
+        case .intake: return "Intake"; case .agents: return "Agents"; case .factory: return "Factory"; case .loops: return "Loops"; case .trace: return "Trace"
         case .machine: return "Resources"; case .evals: return "Evals"; case .train: return "Train"; case .ship: return "Ship"; case .learn: return "Learn" }
     }
     public var symbol: String {
         switch self { case .home: return "house"; case .needsYou: return "tray"; case .sessions: return "rectangle.stack"; case .work: return "square.grid.2x2"
-        case .agents: return "person.2"; case .factory: return "rectangle.3.group"; case .loops: return "arrow.triangle.2.circlepath"
+        case .intake: return "list.bullet.clipboard"; case .agents: return "person.2"; case .factory: return "rectangle.3.group"; case .loops: return "arrow.triangle.2.circlepath"
         case .trace: return "waveform.path.ecg"; case .machine: return "gauge"; case .evals: return "chart.bar.xaxis"; case .train: return "brain"
         case .ship: return "shippingbox"; case .learn: return "graduationcap" }
     }
@@ -114,37 +114,56 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     /// Key for the ⌃⌘ place keys (KeymapV2.places). ⌘1–⌘6 stay Group by; ⌥⌘1–9 stay Workspaces.
     /// LAB-2044: an explicit table, not the rail order, so no place's key moves when the rail changes. LAB-2332: Trace
     /// takes History's ⌃⌘9; the new places take letters (Factory is ⌃⌘P, playbook: macOS keeps ⌃⌘F for full screen).
+    /// LAB-2452: Intake is ⌃⌘I (free: no menu item, place or macOS default uses it).
     public var controlKey: Character {
         switch self {
         case .home: return "1"; case .needsYou: return "2"; case .sessions: return "3"; case .work: return "4"; case .machine: return "5"
         case .loops: return "6"; case .learn: return "7"; case .evals: return "8"; case .trace: return "9"
-        case .agents: return "A"; case .factory: return "P"; case .train: return "R"; case .ship: return "S"
+        case .intake: return "I"; case .agents: return "A"; case .factory: return "P"; case .train: return "R"; case .ship: return "S"
         }
     }
-    /// LAB-2332: the rail's six groups, in order; the rail leaves a gap and a hairline between them.
+    /// LAB-2452: the rail's groups, in order: WORK · BUILD · RUN in the place list, each under its small label with a
+    /// gap and a hairline between them; Learn sits in the rail's foot, next to Settings.
     public var group: PlaceGroup {
         switch self {
         case .home, .needsYou, .sessions, .work: return .work
-        case .agents, .factory: return .agents
-        case .loops, .trace, .machine: return .run
-        case .evals, .train: return .models
-        case .ship: return .ship
-        case .learn: return .learn
+        case .intake, .factory, .agents, .evals, .train: return .build
+        case .loops, .trace, .machine, .ship: return .run
+        case .learn: return .foot
         }
     }
     /// LAB-2332: places that are coming: their page is a placeholder (`PlannedPlaceCopy`) and the rail tags them.
     public var isPlanned: Bool { PlannedPlaceCopy.of(self) != nil }
     /// LAB-2332: the step-1 icon row in the toolbar shows every place, in the rail's groups, with no "more" menu
-    /// (owner 2026-11-19, option C: small icons so all 13 fit over the Sessions column).
+    /// (owner 2026-11-19, option C). LAB-2452: the same order and groups as the rail (Work · Build · Run · Learn).
     public static var iconRowGroups: [[Place]] { PlaceGroup.allCases.map(\.places).filter { !$0.isEmpty } }
+    /// LAB-2452: the places in the rail's list (Learn is in the foot).
+    public static var railList: [Place] { allCases.filter { $0.group.isLabelled } }
     /// Step a place opens at.
     public var defaultStep: FocusStep { self == .sessions ? .sessions : .full }
 }
 
-/// LAB-2332: the rail's groups (Work · Agents · Run · Models · Ship · Learn).
+/// LAB-2452: the rail's groups (WORK · BUILD · RUN, then the foot with Learn). Each labelled group shows its micro-label
+/// over its places; the foot has no label and sits next to Settings.
 public enum PlaceGroup: String, CaseIterable, Sendable {
-    case work, agents, run, models, ship, learn
+    case work, build, run, foot
     public var places: [Place] { Place.allCases.filter { $0.group == self } }
+    /// The rail's micro-label (nil: the foot).
+    public var label: String? {
+        switch self { case .work: return "WORK"; case .build: return "BUILD"; case .run: return "RUN"; case .foot: return nil }
+    }
+    /// What the group is for (the label's help and VoiceOver hint).
+    public var purpose: String {
+        switch self {
+        case .work: return "Your desk, today"
+        case .build: return "Design and prove a system"
+        case .run: return "Operate it and deliver it"
+        case .foot: return "Learn and Settings"
+        }
+    }
+    public var isLabelled: Bool { label != nil }
+    /// The groups drawn in the rail's place list, in order.
+    public static var labelled: [PlaceGroup] { allCases.filter(\.isLabelled) }
 }
 
 /// LAB-2332: the words on a planned place's page, in one table so the page and the tests read the same text.
@@ -186,6 +205,15 @@ public struct PlannedPlaceCopy: Equatable, Sendable {
 
     /// Settings pane numbers (SettingsView.v2Panes): 2 = Seats & accounts, 11 = Evals.
     public static let all: [PlannedPlaceCopy] = [
+        .init(place: .intake,
+              oneLine: "The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety.",
+              coming: ["Use cases: what the system is for, each with the examples that prove it and the ones it must refuse",
+                       "Intent classification: the intents, how each is recognised, and where each one is routed",
+                       "Channels and APIs: where requests come in (chat, email, API, voice) and the contract for each",
+                       "Restrictions and customer controls: what the system may never do, and what the customer can switch on or off",
+                       "Input safety: prompt-injection, personal data and abuse checks before anything reaches an agent"],
+              today: [("Projects (+ New work item)", .place(.work)), ("Evals", .place(.evals))],
+              tickets: ["LAB-2453"]),
         .init(place: .agents,
               oneLine: "The roster: every agent and account that can work for you, whether it is signed in, the limits left, cost, models and health.",
               coming: ["One row per agent and account: Claude (each account), Codex, Kimi, Gemini / Antigravity, open agents (OpenCode, Goose), hosted agents",

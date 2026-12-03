@@ -1,35 +1,49 @@
-# The rail: 13 places and the planned ones
+# The rail: Work · Build · Run, 14 places and the planned ones
 
-Since 2.0.8 (LAB-2332) the rail has 13 places in six groups, a thin line between groups:
+In the release after 2.0.11 (LAB-2452) the rail is laid out for a development environment: three groups, each under a small label
+(— WORK —, — BUILD —, — RUN —) with a wider gap between groups, and Learn at the foot next to Settings.
 
 | Group | Place | Key | What it holds |
 |---|---|---|---|
-| Work | Home | ⌃⌘1 | The front page: what needs you, what runs, tonight |
+| **Work** · your desk, today | Home | ⌃⌘1 | The front page: what needs you, what runs, tonight |
 | | Inbox | ⌃⌘2 | Questions and asks from agents (badge: waiting) |
 | | Sessions | ⌃⌘3 | Every agent session, by window |
 | | Projects | ⌃⌘4 | Linear projects and tickets |
-| Agents | Agents · Planned | ⌃⌘A | The roster: every agent and account, signed in, limits, cost |
+| **Build** · design and prove a system | Intake · Planned | ⌃⌘I | The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety |
 | | Factory · Planned | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
-| Run | Loops | ⌃⌘6 | Work that runs by itself |
+| | Agents · Planned | ⌃⌘A | The record: every agent and account, signed in, limits, cost, how each does on our work |
+| | Evals | ⌃⌘8 | The exam: test models and agents on benchmarks |
+| | Train · Planned | ⌃⌘R | Fine-tune and RL jobs on GPUs, fed by Evals |
+| **Run** · operate it and deliver it | Loops | ⌃⌘6 | Work that runs by itself |
 | | Trace | ⌃⌘9 | Every agent action: History (its first tab), X-ray and Cost (planned) |
 | | Resources | ⌃⌘5 | Memory, CPU, sessions and processes on this Mac |
-| Models | Evals | ⌃⌘8 | Test models and agents on benchmarks |
-| | Train · Planned | ⌃⌘R | Fine-tune and RL jobs on GPUs, fed by Evals |
-| Ship | Ship · Planned | ⌃⌘S | live → lift → develop → main, releases, deploy status |
-| Learn | Learn | ⌃⌘7 | The Agentic Engineering course, papers, influences |
+| | Ship · Planned | ⌃⌘S | live → lift → develop → main, releases, deploy status |
+| **Foot** | Learn | ⌃⌘7 | The Agentic Engineering course, papers, influences |
+| | Settings | ⌘, | Agents, seats, appearance, notifications, shortcuts |
 
-Settings stays at the foot of the rail (⌘,). The old places keep their keys; History's ⌃⌘9 opens Trace on History, and
-a window saved on History opens on Trace. Factory is ⌃⌘P (for playbook) because macOS keeps ⌃⌘F for full screen.
+Agents sits next to Evals because both measure: Agents is the running record of how each agent and model does on your
+own work, Evals the exam you set it. No shortcut moved: every place keeps its key. Intake's ⌃⌘I was free (no menu item
+or macOS default uses it). History's ⌃⌘9 opens Trace on History, and a window saved on History opens on Trace. Factory
+is ⌃⌘P (for playbook) because macOS keeps ⌃⌘F for full screen. Hover a group's label for what the group is for.
 
 **Spacing.** The places spread out to fill a tall window and tighten in a short one: first the space between places,
-then the gaps between groups, then the buttons. Only below that does the list scroll; Settings always shows.
+then the gaps between groups, then the buttons. The group labels never shrink, so the groups stay apart at every
+height. Only below that does the list scroll; the foot (Learn and Settings) always shows.
 
 **Planned places** carry a grey PLANNED tag on the rail. Their page says what the place is for, what is coming, where
 the nearest thing lives today (buttons), and the Linear tickets that build it.
 
-**The step-1 icon row** in the toolbar shows all 13 places as small icons, in the rail's order and groups, with a thin
-line between the groups. Planned places are drawn faded. Hover an icon for its name and shortcut. The Sessions column
-is about 410 pt wide at step 1, so the whole row fits above it.
+## Intake: the contract with the customer
+
+Intake is where a system's promise to its customer will be written down before anything is built: the use cases (with
+examples it must handle and ones it must refuse), how requests are classified into intents and routed, the channels
+and APIs requests arrive on, what the system may never do, what the customer can switch on or off, and the input-safety
+checks (prompt injection, personal data, abuse) that run before anything reaches an agent. Until it lands, write the
+contract as a work item (**Projects › + New work item**, ⌃⌘N) and prove it in **Evals**. Ticket: LAB-2453.
+
+**The step-1 icon row** in the toolbar shows all 14 places as small icons, in the rail's order and groups (Work · Build
+· Run · Learn), with a thin line between the groups. Planned places are drawn faded. Hover an icon for its name and
+shortcut. The Sessions column is about 425 pt wide at step 1, so the whole row fits above it.
 
 ## Factory: recipes
 

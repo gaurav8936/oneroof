@@ -180,9 +180,11 @@ public enum V2Layout {
         /// The places icon row (step 1): every place, 20 pt icons with 1 pt gaps, a hairline between the rail's groups
         /// (`iconGroupGap` wide) and 4 pt of padding. LAB-2332 option C (owner 2026-11-19): all 13 with no "more" menu;
         /// the icons are smaller than the 26 pt of 1.9.28 so the Sessions column grows by about 110 pt, not 200.
+        /// LAB-2452: 14 places in the rail's four groups (Work · Build · Run · Learn); the group gap widened from 7 to
+        /// 9 pt so the groups read apart.
         public static let iconButton: Double = 20
         public static let iconGap: Double = 1
-        public static let iconGroupGap: Double = 7
+        public static let iconGroupGap: Double = 9
         public static var placesRow: Double {
             let groups = Place.iconRowGroups
             let n = Double(groups.reduce(0) { $0 + $1.count })
@@ -193,13 +195,20 @@ public enum V2Layout {
 
     /// LAB-2331 / LAB-2332 · the place rail's sizes. The places spread out (more space between them, a gap and a
     /// hairline between groups, a slightly larger icon); a short window takes the room back in order: the space
-    /// between places first (to 4 pt), then the group gaps (to 8 pt), then the buttons (to 34 pt, the icon shrinking with them); below that the
-    /// place list scrolls and Settings stays pinned at the foot.
+    /// between places first (to 4 pt), then the group gaps (to 8 pt), then the buttons (to 30 pt, the icon shrinking with them); below that the
+    /// place list scrolls and the foot (Learn, Settings) stays pinned.
+    /// LAB-2452: three labelled groups (WORK · BUILD · RUN); each group's micro-label row (`label` + `labelGap`) is part
+    /// of the list's height and never shrinks, so the groups stay clearly apart at every window height. Learn moved to the
+    /// foot next to Settings; both foot buttons are `foot` tall.
     public enum Rail {
-        public static let button: Double = 48, buttonMin: Double = 34
+        public static let button: Double = 48, buttonMin: Double = 30
         public static let icon: Double = 21, iconFrame: Double = 24
         public static let gapMin: Double = 4, gapMax: Double = 12
-        public static let groupGap: Double = 14, groupGapMin: Double = 8
+        public static let groupGap: Double = 18, groupGapMin: Double = 8
+        /// LAB-2452: the group's micro-label row ("— BUILD —") and the space under it.
+        public static let label: Double = 11, labelGap: Double = 3
+        /// LAB-2452: the foot's two buttons (Learn, Settings) and the space between them.
+        public static let foot: Double = 38, footGap: Double = 2
         public static let top: Double = 8, bottom: Double = 10
 
         public struct Fit: Equatable, Sendable {
@@ -210,33 +219,35 @@ public enum V2Layout {
             public init(button: Double, gap: Double, groupGap: Double, scrolls: Bool) {
                 self.button = button; self.gap = gap; self.groupGap = groupGap; self.scrolls = scrolls
             }
-            /// The height the place list takes at this fit.
+            /// The height the place list takes at this fit (each group under its label row).
             public func height(places: Int, groups: Int) -> Double {
                 Double(places) * button + Double(places - groups) * gap + Double(max(0, groups - 1)) * groupGap
+                    + Double(groups) * (Rail.label + Rail.labelGap)
             }
         }
 
-        /// How the places fit in `available` points (the room between the rail's top and its footer).
-        public static func fit(available: Double, places: Int = Place.allCases.count, groups: Int = PlaceGroup.allCases.count) -> Fit {
+        /// How the places fit in `available` points (the room between the rail's top and its foot).
+        public static func fit(available: Double, places: Int = Place.railList.count, groups: Int = PlaceGroup.labelled.count) -> Fit {
             let p = Double(places), inGroup = Double(max(0, places - groups)), between = Double(max(0, groups - 1))
+            let room = available - Double(groups) * (label + labelGap)   // the label rows never shrink
             // 1. Full buttons and group gaps; the space between places takes what is left (4…12).
-            let gap = inGroup > 0 ? (available - p * button - between * groupGap) / inGroup : gapMax
+            let gap = inGroup > 0 ? (room - p * button - between * groupGap) / inGroup : gapMax
             if gap >= gapMin { return Fit(button: button, gap: min(gapMax, gap.rounded(.down)), groupGap: groupGap, scrolls: false) }
-            // 2. Places 4 pt apart; the group gaps shrink (14 → 8).
-            let gg = between > 0 ? (available - p * button - inGroup * gapMin) / between : groupGap
+            // 2. Places 4 pt apart; the group gaps shrink (18 → 8).
+            let gg = between > 0 ? (room - p * button - inGroup * gapMin) / between : groupGap
             if gg >= groupGapMin { return Fit(button: button, gap: gapMin, groupGap: min(groupGap, gg.rounded(.down)), scrolls: false) }
-            // 3. The buttons shrink (48 → 34; `iconFrame(button:)` shrinks the icon so the label still fits).
-            let b = (available - inGroup * gapMin - between * groupGapMin) / p
+            // 3. The buttons shrink (48 → 30; `iconFrame(button:)` shrinks the icon so the label still fits).
+            let b = (room - inGroup * gapMin - between * groupGapMin) / p
             if b >= buttonMin { return Fit(button: min(button, b.rounded(.down)), gap: gapMin, groupGap: groupGapMin, scrolls: false) }
-            // 4. The list scrolls; Settings stays at the foot.
+            // 4. The list scrolls; the foot stays.
             return Fit(button: buttonMin, gap: gapMin, groupGap: groupGapMin, scrolls: true)
         }
 
         /// The icon's frame at a button height: 24 pt, less on a short button (the label keeps 14 pt under it).
-        public static func iconFrame(button b: Double) -> Double { min(iconFrame, max(18, b - 14)) }
+        public static func iconFrame(button b: Double) -> Double { min(iconFrame, max(16, b - 14)) }
 
-        /// The rail's footer: Settings (one button), with the seat bars above it at step 2.
-        public static func footer(seats: Double = 0) -> Double { button + seats + 8 }
+        /// The rail's foot: Learn and Settings, with the seat bars above them at step 2.
+        public static func footer(seats: Double = 0) -> Double { 2 * foot + footGap + seats + 8 }
 
         /// The room the place list gets in a window `height` points tall: the toolbar band and, at step 0, the dock
         /// (about 50 pt, measured in the 2.0.8 captures) take theirs.
