@@ -521,6 +521,7 @@ struct StudioEvalsSheet: View {
     @ObservedObject var center = StudioCenter.shared
     @State private var running: String?
     @State private var note: String?
+    @State private var detail: ExamDetail?
 
     var body: some View {
         ScrollView {
@@ -532,7 +533,10 @@ struct StudioEvalsSheet: View {
                 ForEach(exams, id: \.set) { e in
                     let meta = sets.first { $0["id"]?.string == e.set }
                     StudioCard(title: "\(e.set) · \(meta?["n"]?.string ?? "?") items · \(e.gateLine)",
-                               trailing: AnyView(RoofButton(running == e.set ? "Running…" : "Run", .primary) { run(e.set) }.fixedSize().disabled(running != nil))) {
+                               trailing: AnyView(HStack(spacing: 6) {
+                                if let id = e.id { RoofButton("Open run", .secondary) { open(id) }.fixedSize() }
+                                RoofButton(running == e.set ? "Running…" : "Run", .primary) { run(e.set) }.fixedSize().disabled(running != nil)
+                            })) {
                         if let src = meta?["source"]?.string { Text("golden set \(src)\(e.at.map { " · last run \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")").ui(11).foregroundStyle(t.text3.color) }
                         ForEach(e.metrics, id: \.name) { m in
                             HStack(spacing: 8) {
@@ -543,6 +547,7 @@ struct StudioEvalsSheet: View {
                         }
                     }
                 }
+                if let d = detail { ExamDetailCard(d: d) }
                 if let note { Text(note).ui(12).foregroundStyle(t.needsText.color) }
                 Text("Every rate carries its 95% Wilson interval and n, recomputed here from the counts; a gate passes only when every bar is met, and a bar with no data fails.")
                     .ui(11.5).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
@@ -551,6 +556,12 @@ struct StudioEvalsSheet: View {
         }
         .frame(minWidth: 860, minHeight: 640)
         .background(t.window.color)
+    }
+
+    private func open(_ id: String) {
+        center.call({ try $0.get("/evals/runs/\(id)") }, refreshAfter: false) { r in
+            switch r { case .success(let v): detail = ExamDetail.from(run: v); case .failure(let e): note = e.message }
+        }
     }
 
     private func run(_ set: String) {
@@ -763,6 +774,24 @@ struct StudioShip: View {
                 }
                 StudioPerf.note(c.calls)
             }
+        }
+    }
+}
+
+/// One run scored by One Roof: precision, recall, F1, ECE (when there is a confidence), its mode and the failures.
+struct ExamDetailCard: View {
+    @Environment(\.theme) private var t
+    let d: ExamDetail
+    var body: some View {
+        StudioCard(title: "Run \(d.id) · \(d.set) · \(d.synthetic ? "synthetic" : "real") (\(d.mode)) · never pooled with the other kind") {
+            KV(k: "Correct", v: d.ok.line)
+            if let c = d.confusion {
+                KV(k: "Precision", v: c.precision.line)
+                KV(k: "Recall", v: c.recall.line)
+                KV(k: "F1", v: c.f1.map { String(format: "%.3f", $0) } ?? "—")
+            }
+            KV(k: "Calibration (ECE)", v: d.ece.map { String(format: "%.3f", $0) } ?? "the results carry no confidence, so no ECE")
+            ForEach(d.failures.prefix(12), id: \.self) { Text("✕ " + $0).ui(11).foregroundStyle(t.needsText.color) }
         }
     }
 }
