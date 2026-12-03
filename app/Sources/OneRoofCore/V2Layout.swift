@@ -34,7 +34,7 @@ public enum V2Layout {
                                    placesRow: Bool? = nil) -> Double {
         if step == .focus { return focusWide.map { min(440, max(focusLaneSnapPoint, $0)) } ?? focusLane }
         let w: Double
-        if let saved, saved > 0 { w = min(440, max(columnMin, saved)) } else { w = step == .sessions ? 280 : 250 }
+        if let saved, saved > 0 { w = min(columnMax, max(columnMin, saved)) } else { w = step == .sessions ? 280 : 250 }
         return placesRow ?? (step == .sessions) ? max(w, sessionsColumnMin(windowWidth: windowWidth)) : w
     }
 
@@ -62,6 +62,11 @@ public enum V2Layout {
         guard let windowWidth else { return want }
         return max(columnMin, min(want, windowWidth - planEdge - centreMin - 4))
     }
+
+    /// LAB-2440 · the widest the Sessions column can be dragged (Sessions, Full and Wide; Focus keeps 440). It was 440,
+    /// but since the icon row grew to 13 places (LAB-2332) the column's minimum at step 1 is ~409, which left a 31 pt
+    /// range: the edge showed its cursor and would hardly move. Keep it well above `sessionsColumnMin`.
+    public static let columnMax: Double = 600
 
     /// LAB-1366 / LAB-1382: the Focus lane's width after a drag: back to the avatars (nil) below the snap point, else
     /// where you let go (up to the column's maximum).
