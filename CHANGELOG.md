@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The seat bar shows Antigravity quota from its CLI. Seats with unavailable quota show a dash with details on hover.
+
 ## 2.0.11 — Your sessions on your iPhone: a second screen for every session, and New session finds shared projects (2 Dec 2026)
 
 - **A second screen for a session.** roofd now lets a second screen watch a session next to the Mac's terminal: it gets

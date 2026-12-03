@@ -42,7 +42,8 @@ Every added account is a seat of its own: a card in New session, a choice in Set
 |---|---|---|
 | Claude1, Claude2 | Optional: a Claude Code status line that writes usage files (see below). Otherwise the gauges stay empty. | seat bars in the sidebar, agent cards in New session, and Seats on the Overview, with reset times |
 | Codex, Codex2 … | each account's own session logs (`~/.codex/sessions/`, `~/.codex-2/sessions/` …) | the same places |
-| Kimi, Gemini, Antigravity | they publish no usage | the Overview counts their sessions instead |
+| Antigravity | CLI account quota | the highest usage across model groups for each window |
+| Kimi, Gemini | quota unavailable in One Roof | the Overview counts their sessions |
 
 **Claude usage files.** Claude Code passes its rate-limit figures to your status line command. If your status line also writes them to `~/Library/Application Support/One Roof/usage/Claude1.json` (and `Claude2.json`, `Claude3.json` … for the other accounts), One Roof shows them. Each file holds the status line's `rate_limits` object (`five_hour` and `seven_day`, each with `used_percentage` and `resets_at`) and an `updated` time in seconds. Numbers older than 6 hours are ignored by the router.
 
@@ -91,7 +92,7 @@ The model can also write the one-line captions on session rows (Settings › Cap
 
 ## Rotation: when a seat runs out mid-step
 
-During an objective run, a step on a Claude or Codex seat that passes the limit is asked, only when it is between turns, to stop at a safe point and write a handoff file. One Roof then closes that agent, routes the step again (avoiding the same agent), and starts it on the new agent with "read the handoff first". At most two rotations per step. Kimi, Gemini and Antigravity steps never rotate, because they publish no usage.
+During an objective run, a step on a Claude or Codex seat that passes the limit is asked, only when it is between turns, to stop at a safe point and write a handoff file. One Roof then closes that agent, routes the step again (avoiding the same agent), and starts it on the new agent with "read the handoff first". At most two rotations per step. Quota-based rotation applies to Claude and Codex.
 
 ## Change the rules
 
