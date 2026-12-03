@@ -236,3 +236,23 @@ final class StudioTests: XCTestCase {
         XCTAssertEqual(q.first?.why, "a person said reject", "corrections first")
     }
 }
+
+extension StudioTests {
+    func testExamDetailScoresTheItems() throws {
+        let run = try JSONValue(data: Data(#"""
+        {"id":"evr-1","eval_set":"intents","mode":"stub","source":"evals/golden/intents.jsonl","results":[
+          {"id":"a","expected":["x"],"got":["x"],"ok":true},
+          {"id":"b","expected":["x","y"],"got":["x"],"ok":false},
+          {"id":"c","expected":[],"got":["z"],"ok":false}]}
+        """#.utf8))
+        let d = ExamDetail.from(run: run)
+        XCTAssertEqual(d.items, 3)
+        XCTAssertEqual(d.ok.k, 1)
+        XCTAssertEqual(d.confusion, StudioMetrics.Confusion(tp: 2, fp: 1, fn: 1, tn: 0))
+        XCTAssertNil(d.ece, "no confidence in the items: no ECE, never a made-up one")
+        XCTAssertTrue(d.synthetic)
+        XCTAssertEqual(d.failures, ["b: expected x,y got x", "c: expected  got z"])
+        let withConf = try JSONValue(data: Data(#"{"results":[{"ok":true,"confidence":0.9},{"ok":false,"confidence":0.9}]}"#.utf8))
+        XCTAssertEqual(ExamDetail.from(run: withConf).ece!, 0.4, accuracy: 1e-9)
+    }
+}

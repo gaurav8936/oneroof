@@ -303,3 +303,40 @@ public enum ModelCatalogue {
             .sorted { ($0.kind.rawValue, $0.model) < ($1.kind.rawValue, $1.model) }
     }
 }
+
+/// One exam run's items, scored by One Roof's metrics library (LAB-2480): precision, recall and F1 from what was
+/// expected and what came back, ECE when the items carry a confidence, and the failures. A run is labelled by its
+/// mode and source so synthetic and real results are never pooled.
+public struct ExamDetail: Equatable, Sendable {
+    public var id: String
+    public var set: String
+    /// "stub" / "real" (how the system ran) and the golden file.
+    public var mode: String
+    public var source: String
+    public var items: Int
+    public var ok: Rate
+    public var confusion: StudioMetrics.Confusion?
+    /// nil when the items carry no confidence.
+    public var ece: Double?
+    public var failures: [String]
+
+    public var synthetic: Bool { mode == "stub" || source.contains("golden") || source.contains("synthetic") }
+
+    public static func from(run r: JSONValue) -> ExamDetail {
+        let items = r["results"]?.array ?? []
+        func set(_ v: JSONValue?) -> Set<String> { Set(v?.array.compactMap(\.string) ?? (v?.string.map { [$0] } ?? [])) }
+        let labelled = items.filter { $0["expected"] != nil && $0["got"] != nil }
+        let conf = labelled.isEmpty ? nil : StudioMetrics.confusion(expected: labelled.map { set($0["expected"]) }, predicted: labelled.map { set($0["got"]) })
+        let scored = items.compactMap { i -> (Double, Bool)? in
+            guard let c = i["confidence"]?.double ?? i["score"]?.double, let ok = i["ok"]?.bool else { return nil }
+            return (c, ok)
+        }
+        return ExamDetail(id: r["id"]?.string ?? "", set: r["eval_set"]?.string ?? "", mode: r["mode"]?.string ?? "?",
+                          source: r["source"]?.string ?? "", items: items.count,
+                          ok: Rate(items.filter { $0["ok"]?.bool == true }.count, items.count), confusion: conf,
+                          ece: scored.count == items.count && !items.isEmpty ? StudioMetrics.ece(scored.map { (confidence: $0.0, correct: $0.1) }) : nil,
+                          failures: items.filter { $0["ok"]?.bool == false }.map { i in
+                              "\(i["id"]?.string ?? "?"): expected \(set(i["expected"]).sorted().joined(separator: ",")) got \(set(i["got"]).sorted().joined(separator: ","))"
+                          })
+    }
+}
