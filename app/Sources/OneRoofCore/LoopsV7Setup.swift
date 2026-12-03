@@ -129,7 +129,7 @@ public enum LoopsV7Setup {
     /// oneroof-…, my-mac-…), else Kit for the kit's built-ins and Mine for the rest of yours.
     public static func category(id: String, tags: [String]?, mine: Bool) -> String {
         let named: [String: String] = ["rentals": "Rentals", "mac": "Mac", "oneroof": "One Roof", "one-roof": "One Roof", "agentair": "AgentAir",
-                                       "zibajoon": "Zibajoon", "hypothesys": "Hypothesys", "gabblegrid": "GabbleGrid", "evals": "Evals", "docs": "Docs"]
+                                       "evals": "Evals", "docs": "Docs"]   // other tags read as written, capitalised
         let skip: Set<String> = ["placeholder", "draft", "experimental", "resources"]
         if let t = (tags ?? []).map({ $0.lowercased() }).first(where: { !skip.contains($0) }) {
             return named[t] ?? t.prefix(1).uppercased() + t.dropFirst()
