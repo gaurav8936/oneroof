@@ -384,6 +384,23 @@ public enum FactoryShell {
         return (path, branch)
     }
 
+    /// Roll a run back: remove its worktree and delete its branch. Nothing of it was landed (One Roof never pushes or
+    /// merges a run), so the repo is as it was before the run. Refuses a branch that is not a Factory run's.
+    public static func discard(repo: String, worktree: String, branch: String) throws {
+        guard branch.hasPrefix("wt/factory/"), worktree.contains("/.worktrees/factory-") else {
+            throw NSError(domain: "Factory", code: 2, userInfo: [NSLocalizedDescriptionKey: "\(branch) is not a Factory run's branch"])
+        }
+        if FileManager.default.fileExists(atPath: worktree) {
+            let r = run("/usr/bin/git", ["-C", repo, "worktree", "remove", "--force", worktree], in: repo, timeout: 60)
+            guard r.exitCode == 0 else { throw NSError(domain: "Factory", code: Int(r.exitCode), userInfo: [NSLocalizedDescriptionKey: "Could not remove the worktree: \(r.outputTail)"]) }
+        }
+        _ = run("/usr/bin/git", ["-C", repo, "worktree", "prune"], in: repo, timeout: 30)
+        let b = run("/usr/bin/git", ["-C", repo, "branch", "-D", branch], in: repo, timeout: 30)
+        guard b.exitCode == 0 || b.outputTail.contains("not found") else {
+            throw NSError(domain: "Factory", code: Int(b.exitCode), userInfo: [NSLocalizedDescriptionKey: "Could not delete \(branch): \(b.outputTail)"])
+        }
+    }
+
     /// Run the finish line check in the worktree with a login shell, so it sees the owner's PATH.
     public static func finishLine(_ command: String, in dir: String, timeout: TimeInterval = 900) -> FinishResult {
         run("/bin/zsh", ["-lc", command], in: dir, timeout: timeout, label: command)
