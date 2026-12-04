@@ -27,6 +27,19 @@ let package = Package(
             dependencies: ["OneRoofCore"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+
+        // LAB-ONEROOF-STUDIO V2 F1: the block-and-wire workbench (SwiftUI, no Ghostty), so its views build and are
+        // snapshot-tested in CI too. The app links it.
+        .target(
+            name: "OneRoofWorkbench",
+            dependencies: ["OneRoofCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "OneRoofWorkbenchTests",
+            dependencies: ["OneRoofWorkbench", "OneRoofCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
 
@@ -38,7 +51,7 @@ var appTargets: [Target] {
         // The app: window, three panels, libghostty terminal surfaces.
         .executableTarget(
             name: "OneRoof",
-            dependencies: ["OneRoofCore", "GhosttyKit"],
+            dependencies: ["OneRoofCore", "OneRoofWorkbench", "GhosttyKit"],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
                 .linkedFramework("AppKit"),
