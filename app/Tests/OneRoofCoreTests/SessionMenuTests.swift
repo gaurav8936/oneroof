@@ -25,7 +25,7 @@ final class SessionMenuTests: XCTestCase {
 
     func test_LAB300_pickableStickersSkipStatusOnesAndKeepCustoms() {
         let ids = Sticker.pickable(for: ["wip", "Deploy", "deploy", " "]).map(\.id)
-        XCTAssertEqual(Array(ids.prefix(4)), ["wip", "important", "blocked", "review"])
+        XCTAssertEqual(Array(ids.prefix(4)), ["wip", "parked", "important", "blocked"])   // LAB-2490: Parked right after WIP
         XCTAssertFalse(ids.contains("next"))
         XCTAssertFalse(ids.contains("dnu"))
         XCTAssertEqual(ids.filter { $0 == "deploy" }.count, 1)

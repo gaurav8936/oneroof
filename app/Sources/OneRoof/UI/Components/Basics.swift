@@ -189,19 +189,33 @@ struct StickerTag: View {
     let sticker: Sticker
     var filled = true
     var size: CGFloat = 10.5
+    /// LAB-2491: a session row's sticker: twice the size, its icon, a bold saturated colour (pastels read too faint).
+    var bold = false
 
     var body: some View {
-        let c = t.sticker(sticker.pastel)
-        // Not applied = its colour as an outline, at full strength, so it reads as something to click (LAB-246: the
-        // faint dashed grey looked disabled); applied = filled.
-        Text(sticker.label)
-            .ui(size, .semibold)
-            .foregroundStyle(c.ink.color)
-            .padding(.vertical, 1).padding(.horizontal, 6)
-            .background(Capsule().fill(filled ? c.fill.color : .clear))
-            .overlay { if !filled { Capsule().strokeBorder(c.ink.color.opacity(0.55), lineWidth: 1) } }
+        if bold {
+            HStack(spacing: 4) {
+                Image(systemName: sticker.symbol).font(.system(size: size - 1, weight: .bold))
+                Text(sticker.label).ui(size, .bold)
+            }
+            .foregroundStyle(sticker.pastel.boldInk.color)
+            .padding(.vertical, 3).padding(.horizontal, 9)
+            .background(Capsule().fill(sticker.pastel.bold.color))
             .lineLimit(1).fixedSize()
             .accessibilityLabel("Sticker " + sticker.label)
+        } else {
+            let c = t.sticker(sticker.pastel)
+            // Not applied = its colour as an outline, at full strength, so it reads as something to click (LAB-246: the
+            // faint dashed grey looked disabled); applied = filled.
+            Text(sticker.label)
+                .ui(size, .semibold)
+                .foregroundStyle(c.ink.color)
+                .padding(.vertical, 1).padding(.horizontal, 6)
+                .background(Capsule().fill(filled ? c.fill.color : .clear))
+                .overlay { if !filled { Capsule().strokeBorder(c.ink.color.opacity(0.55), lineWidth: 1) } }
+                .lineLimit(1).fixedSize()
+                .accessibilityLabel("Sticker " + sticker.label)
+        }
     }
 }
 

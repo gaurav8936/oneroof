@@ -126,9 +126,15 @@ private struct V2SessionList: View {
                         let rows = exited && !showAllExited
                             ? V2Layout.cappedRows(g.items, cap: exitedShown, id: \.id, keep: Set([win.selectedId].compactMap { $0 }))
                             : g.items
+                        // LAB-2490: inside Active, a small heading where Parked and Shipped begin (only when there are
+                        // two tiers or more); parked rows are dimmed a little.
+                        let tiers = g.title == "Active" ? Board.activeTiers(rows) : [:]
+                        let tiered = Set(tiers.values).count > 1
                         Section {
-                            ForEach(rows) { item in
-                                row(item, now: now).opacity(item.status == .exited ? 0.6 : 1)
+                            ForEach(Array(rows.enumerated()), id: \.element.id) { n, item in
+                                let tier = tiers[item.id] ?? .now
+                                if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
+                                row(item, now: now).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
                             }
                             if exited && !showAllExited && g.items.count > rows.count {
                                 Button { showAllExited = true } label: {
@@ -292,6 +298,13 @@ private struct V2SessionList: View {
             }
             .onDrag { NSItemProvider(object: ("oneroof-session:" + item.id) as NSString) }
             .id(item.id)
+    }
+
+    private func tierHeader(_ tier: ActiveTier, count: Int) -> some View {
+        Text(tier.title + " · \(count)").ui(10.5, .semibold).foregroundStyle(t.text3.color)
+            .padding(.horizontal, 10).padding(.top, tier == .now ? 2 : 10).padding(.bottom, 2)
+            .help(tier == .parked ? "Alive, not now: sessions with the Parked sticker. Remove the sticker to bring one back up."
+                  : tier == .shipped ? "Done: sessions with the Shipped sticker, kept open for follow-ups." : "The work in hand.")
     }
 
     private func groupHeader(_ g: BoardGroup) -> some View {

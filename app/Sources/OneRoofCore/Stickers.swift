@@ -29,6 +29,28 @@ public struct Pastel: Equatable, Sendable {
         Pastel(name: "stone", lightFill: RGB(0xE3E3DF), lightInk: RGB(0x45474D), darkFill: RGB(0xB9BBC0), darkInk: darkText),
     ]
 
+    /// LAB-2491: the sticker chip on a session row in a bold, saturated colour (the pastels read as too faint at a
+    /// glance). The same in every theme; the ink is white or near-black, whichever has more contrast on it.
+    public var bold: RGB {
+        switch name {
+        case "coral": return RGB(0xDC3B3B)
+        case "peach": return RGB(0xE8590C)
+        case "butter": return RGB(0xF5B800)
+        case "mint": return RGB(0x1F9D55)
+        case "aqua": return RGB(0x0E8F87)
+        case "sky": return RGB(0x1A6FE0)
+        case "periwinkle": return RGB(0x4652D9)
+        case "lavender": return RGB(0x8341C9)
+        case "rose": return RGB(0xD12E7A)
+        default: return RGB(0x5E6068)   // stone
+        }
+    }
+
+    public var boldInk: RGB {
+        let white = RGB(0xFFFFFF)
+        return RGB.contrast(white, bold) >= RGB.contrast(Self.darkText, bold) ? white : Self.darkText
+    }
+
     public static func named(_ name: String?) -> Pastel? {
         guard let name else { return nil }
         // Older rows stored Apple colour names.
@@ -58,6 +80,8 @@ public struct Sticker: Identifiable, Equatable, Sendable {
     public static let catalog: [Sticker] = [
         Sticker(id: "next", label: "Next", symbol: "arrow.forward.circle.fill", pastel: p("peach"), builtIn: true),
         Sticker(id: "wip", label: "WIP", symbol: "hammer.fill", pastel: p("sky"), builtIn: true),
+        // LAB-2490: alive but not now; the row sinks below the work in hand inside Active (Board.activeTier).
+        Sticker(id: "parked", label: "Parked", symbol: "pause.circle.fill", pastel: p("stone"), builtIn: true),
         Sticker(id: "important", label: "Important", symbol: "exclamationmark.triangle.fill", pastel: p("coral"), builtIn: true),
         Sticker(id: "blocked", label: "Blocked", symbol: "hand.raised.fill", pastel: p("lavender"), builtIn: true),
         Sticker(id: "review", label: "Review", symbol: "eye.fill", pastel: p("aqua"), builtIn: true),
@@ -73,6 +97,7 @@ public struct Sticker: Identifiable, Equatable, Sendable {
         switch id {
         case "next": return "up next in your plan"
         case "wip": return "work in progress"
+        case "parked": return "alive, not now: kept open but pushed down the list"
         case "important": return "do this before the rest"
         case "blocked": return "waiting on something else"
         case "review": return "ready for a look"
