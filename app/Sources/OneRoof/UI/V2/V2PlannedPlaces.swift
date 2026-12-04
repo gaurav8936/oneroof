@@ -20,7 +20,7 @@ struct PlannedPlacePage: View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(place.title).ui(TypeScale.title, .semibold).foregroundStyle(t.text.color).accessibilityAddTraits(.isHeader)
-                    if place != .factory && place != .agents { PlannedTag() }   // LAB-2362 Factory runs recipes; LAB-2361 Agents keeps the record (v0)
+                    if !Blueprint.stages.contains(place) { PlannedTag() }   // LAB-ONEROOF-STUDIO: the Build places and Ship are studio places now
                     Spacer()
                 }
                 if let copy {
@@ -48,14 +48,15 @@ struct PlannedPlacePage: View {
                 }
                 if place == .factory { FactoryLibrary(model: model) }
                 if place == .agents { AgentsRecordView(model: model) }
+                if Blueprint.stages.contains(place) && place != .evals { StudioPlaceSection(place: place, model: model) }
             }
-            .frame(maxWidth: 860, alignment: .leading)
+            .frame(maxWidth: Blueprint.stages.contains(place) ? 1180 : 860, alignment: .leading)
             .padding(.horizontal, 24).padding(.vertical, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(t.window.color)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel([.factory, .agents].contains(place) ? place.title : "\(place.title), planned")
+        .accessibilityLabel(Blueprint.stages.contains(place) ? place.title : "\(place.title), planned")
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
@@ -332,6 +333,10 @@ struct FactoryRunList: View {
                         Spacer()
                         if let o = r.outcome { Text(o).ui(11).foregroundStyle(t.text2.color).lineLimit(1).help(o) }
                         if !r.status.finished { RoofButton("Stop", .secondary) { model.stopFactoryRun(r) }.fixedSize() }
+                        if r.status.finished && !(r.delivered ?? "").hasPrefix("discarded") {
+                            RoofButton("Discard", .secondary) { model.discardFactoryRun(r) }.fixedSize()
+                                .help("Roll back: remove the run's worktree and branch (nothing was landed); the record stays")
+                        }
                     }
                 }
             }

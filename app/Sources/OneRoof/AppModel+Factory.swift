@@ -56,6 +56,24 @@ extension AppModel {
         }
     }
 
+    /// Rollback (blueprint Factory › Rollback): a finished run's worktree and branch are removed; the record stays.
+    func discardFactoryRun(_ run: FactoryRun) {
+        var r = run
+        guard r.status.finished else { lastError = "Stop the run before discarding it."; return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try FactoryShell.discard(repo: r.task.repoPath, worktree: r.worktree, branch: r.branch) }
+            DispatchQueue.main.async {
+                switch result {
+                case .success:
+                    r.delivered = "discarded: worktree and branch \(r.branch) removed, nothing landed"
+                    FactoryCenter.shared.save(r)
+                    self?.lastError = "Factory: \(r.task.label) rolled back (\(r.branch) removed)."
+                case .failure(let e): self?.lastError = e.localizedDescription
+                }
+            }
+        }
+    }
+
     func stopFactoryRun(_ run: FactoryRun) {
         var r = run
         if let o = objectives.first(where: { $0.id == r.objectiveId }) { pause(o) }

@@ -232,6 +232,7 @@ struct EvalsViewV2: View {
     @Environment(\.theme) private var t
     @Environment(\.v2Window) private var v2
     @AppStorage(EvalsLearnStore.doneKey, store: Prefs.viewState) private var lessonsDone = ""
+    @State private var systemExams = false   // LAB-2480
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -246,6 +247,7 @@ struct EvalsViewV2: View {
         .overlay { EvalHoverLayer(center: hover) }
         .background(shortcuts)
         .sheet(item: $nav.sheet) { s in sheet(s) }
+        .sheet(isPresented: $systemExams) { StudioEvalsSheet() }
         .onAppear {
             hover.openLesson = { [weak nav] in nav?.openLesson($0) }
             nav.loopsHandler = { [weak model, weak win] id in
@@ -300,6 +302,8 @@ struct EvalsViewV2: View {
                     RoofButton("Lessons") { nav.lessonsPart = .lessons; nav.sheet = .lessons }.fixedSize()
                         .help("What the numbers mean, one lesson at a time")
                 }
+                RoofButton("System exams") { systemExams = true }.fixedSize()   // LAB-2480: always there, the engine is not needed
+                    .help("Run a connected system's golden sets, with intervals and must-pass gates")
             }
         }
         .padding(.horizontal, v2 ? CGFloat(V2Layout.Bar.contentLead) : 28).padding(.top, 22).padding(.bottom, 12)
