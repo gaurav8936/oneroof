@@ -83,9 +83,10 @@ final class RailPlacesTests: XCTestCase {
         for word in ["use cases", "intent classification", "channels and APIs", "restrictions", "customer controls", "input safety"] {
             XCTAssertTrue(c.oneLine.contains(word), word)
         }
-        XCTAssertEqual(c.coming.count, 5)
+        XCTAssertEqual(c.coming.count, 4)
+        XCTAssertTrue(c.coming[0].hasPrefix("Now: try a request"), "LAB-2477: Intake drives a connected system")
         XCTAssertEqual(c.today.map(\.link), [.place(.work), .place(.evals)], "Projects (+ New work item) and Evals today")
-        XCTAssertEqual(c.tickets, ["LAB-2453"])
+        XCTAssertEqual(c.tickets, ["LAB-2477", "LAB-2453"])
     }
 
     func testIconRowFollowsTheRailOrderAndGroups() {
