@@ -61,7 +61,7 @@ final class RailPlacesTests: XCTestCase {
     }
 
     func testPlannedPlacesHaveTheirCopy() {
-        XCTAssertEqual(Place.allCases.filter(\.isPlanned), [.intake, .factory, .agents, .train, .ship])
+        XCTAssertEqual(Place.allCases.filter(\.isPlanned), [], "LAB-ONEROOF-STUDIO: Intake, Factory, Agents, Train and Ship are studio places now")
         for c in PlannedPlaceCopy.all {
             XCTAssertFalse(c.oneLine.isEmpty, "\(c.place)")
             XCTAssertTrue((3...5).contains(c.coming.count), "\(c.place): 3 to 5 coming lines")
