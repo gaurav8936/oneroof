@@ -12,6 +12,8 @@
 - **Agents: the record stays current.** One Roof reads new sessions every 30 minutes while it runs, so the Agents page
   is up to date without opening it, and **Kimi Code** sessions are in the record too (tokens, tool calls, how each
   turn ended). (LAB-2383, LAB-2388)
+- **Learn sits under Ship.** Learn is the rail's last place, right under Ship, instead of pinned to the bottom; Settings
+  stays alone at the foot. (LAB-2452)
 
 ## 2.0.14 — Every blueprint pattern runs: fan-out → merge, a run's own page, and Loops by category (3 Dec 2026)
 
