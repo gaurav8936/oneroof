@@ -215,8 +215,11 @@ public enum PackageChecks {
 
 /// A version may move to the next place only when every exam with a bar passes and the package checks are clean.
 public enum PromotionGate {
-    public static func decide(exams: [ExamRun], package: [PackageChecks.Finding]) -> (ok: Bool, reasons: [String]) {
-        var why: [String] = []
+    /// D18 (2.0.16): on the emulator, exams run with mocked models: they rehearse the gate but never open it.
+    public static let emulatorReason = "these exams ran on the emulator with mocked models: they rehearse the gate but never open it; only real-mode results count"
+
+    public static func decide(exams: [ExamRun], package: [PackageChecks.Finding], emulator: Bool = false) -> (ok: Bool, reasons: [String]) {
+        var why: [String] = emulator ? [emulatorReason] : []
         let gated = exams.filter { $0.metrics.contains { $0.mustPass != nil } }
         if gated.isEmpty { why.append("no exam with a must-pass bar has run") }
         for e in gated where !e.gatePasses { why.append("\(e.set): \(e.gateLine)") }

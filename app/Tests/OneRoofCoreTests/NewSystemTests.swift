@@ -41,3 +41,17 @@ final class NewSystemTests: XCTestCase {
         XCTAssertThrowsError(try NewSystem.draft(NewSystemAnswers(name: "a", customer: "b"), reference: reference, to: dst))
     }
 }
+
+/// D18: exams on the emulator rehearse the promotion gate but never open it.
+final class PromotionEmulatorTests: XCTestCase {
+    func testEmulatorResultsNeverOpenTheGate() {
+        let set: JSONValue = .object(["id": .string("intents"), "must_pass": .object(["recall": .number(0.5)]),
+                                      "last_run": .object(["id": .string("r1"), "metrics": .object(["recall": .object(["k": .number(9), "n": .number(10)])]), "passed": .bool(true)])])
+        let exams = [ExamRun.from(set: set)!]
+        let clean = [PackageChecks.Finding(ok: true, check: "Pinned images", detail: "")]
+        XCTAssertTrue(PromotionGate.decide(exams: exams, package: clean).ok)
+        let e = PromotionGate.decide(exams: exams, package: clean, emulator: true)
+        XCTAssertFalse(e.ok)
+        XCTAssertEqual(e.reasons.first, PromotionGate.emulatorReason)
+    }
+}

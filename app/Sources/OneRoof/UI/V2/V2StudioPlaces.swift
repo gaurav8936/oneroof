@@ -780,7 +780,7 @@ struct ShipPlace: View {
             let manifest = s.body("/package")?["manifest"] ?? .null
             let checks = PackageChecks.run(manifest)
             let exams = (s.body("/evals")?["sets"]?.array ?? []).compactMap(ExamRun.from)
-            let gate = PromotionGate.decide(exams: exams, package: checks)
+            let gate = PromotionGate.decide(exams: exams, package: checks, emulator: center.isEmulator)
             let deploys = s.body("/deploys")?["deploys"]?.array ?? []
             let bundles = BundleStore().list(system: center.system.id)
             VStack(alignment: .leading, spacing: 22) {

@@ -543,7 +543,11 @@ struct StudioEvalsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack { Text("System exams").ui(TypeScale.title, .semibold).foregroundStyle(t.text.color); Spacer(); RoofButton("Done", .secondary) { dismiss() }.fixedSize() }
-                StudioSystemBar()
+                HStack { DesigningPicker(); RunningOnPicker() }   // D19
+                if center.isEmulator {
+                    Text("mode: emulator (mock) · these runs replay recorded model answers; they are never mixed with real-mode results and they never open the promotion gate (D15, D18). Small reference sets give wide intervals.")
+                        .ui(12).foregroundStyle(t.sticker(Pastel.named("peach") ?? Pastel.all[1]).ink.color).fixedSize(horizontal: false, vertical: true)
+                }
                 let exams = (center.snapshot.body("/evals")?["sets"]?.array ?? []).compactMap(ExamRun.from)
                 let sets = center.snapshot.body("/evals")?["sets"]?.array ?? []
                 ForEach(exams, id: \.set) { e in
@@ -567,7 +571,7 @@ struct StudioEvalsSheet: View {
                 if let note { Text(note).ui(12).foregroundStyle(t.needsText.color) }
                 Text("Every rate carries its 95% Wilson interval and n, recomputed here from the counts; a gate passes only when every bar is met, and a bar with no data fails.")
                     .ui(11.5).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
-                CapabilityList(stage: .evals)
+                CapMap(stage: .evals, question: "Is every part of the exam really there?")
             }.padding(20)
         }
         .frame(minWidth: 860, minHeight: 640)
@@ -734,7 +738,7 @@ struct StudioShip: View {
         let manifest = s.body("/package")?["manifest"] ?? .null
         let checks = PackageChecks.run(manifest)
         let exams = (s.body("/evals")?["sets"]?.array ?? []).compactMap(ExamRun.from)
-        let gate = PromotionGate.decide(exams: exams, package: checks)
+        let gate = PromotionGate.decide(exams: exams, package: checks, emulator: center.isEmulator)
         VStack(alignment: .leading, spacing: 12) {
             StudioCard(title: "Package · \(manifest["name"]?.string ?? "—") \(manifest["version"]?.string ?? "")") {
                 KV(k: "Customer", v: manifest["customer"]?.string ?? "—")
