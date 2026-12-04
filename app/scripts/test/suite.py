@@ -222,12 +222,12 @@ detail = ''.join(
     f"<details><summary>{E(c['id'])} · {E(c['name'])} · {c['passed']} passed, {c['failed']} failed</summary><table>"
     + ''.join(f"<tr><td>{E(t['cls'])}</td><td>{E(t['test'])}</td><td class={'ok' if t['status'] == 'passed' else ('bad' if t['status'] == 'failed' else 'm')}>{E(t['status'])}</td></tr>" for t in c['tests'])
     + '</table></details>' for c in cats if c['tests'])
-page = f"""<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>One Roof Test Suite</title><style>
+page = f"""<title>One Roof Test Suite</title><style>
 :root{{--bg:#fff;--fg:#1b1c20;--m:#6b6e76;--line:#e4e5e8;--ok:#1f7a4d;--okf:#e3f4ea;--bad:#b42318;--badf:#fde8e6;--card:#f6f7f9}}
 @media (prefers-color-scheme:dark){{:root:not([data-theme=light]){{--bg:#16171a;--fg:#eceef2;--m:#9a9ea8;--line:#2c2e33;--ok:#5fd394;--okf:#173326;--bad:#ff8a80;--badf:#3a1b19;--card:#1f2125}}}}
 :root[data-theme=dark]{{--bg:#16171a;--fg:#eceef2;--m:#9a9ea8;--line:#2c2e33;--ok:#5fd394;--okf:#173326;--bad:#ff8a80;--badf:#3a1b19;--card:#1f2125}}
-body{{background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:24px 16px}}
+body{{background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding-block:24px;padding-inline:16px}}
+main *{{min-width:0}} code{{overflow-wrap:anywhere}}
 main{{max-width:1100px;margin:auto}} h1{{font-size:28px;margin:.2em 0}} .m{{color:var(--m);font-size:12.5px}}
 .v{{display:inline-block;padding:4px 12px;border-radius:999px;font-weight:700}} .v.ok{{background:var(--okf);color:var(--ok)}} .v.bad{{background:var(--badf);color:var(--bad)}}
 table{{border-collapse:collapse;width:100%;margin:12px 0}} td,th{{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}}
@@ -235,7 +235,7 @@ td.ok{{color:var(--ok);font-weight:700}} td.bad{{color:var(--bad);font-weight:70
 .wrap{{overflow-x:auto}} .card{{background:var(--card);border-radius:12px;padding:12px 16px;margin:14px 0}}
 .grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}} figure{{margin:0}} img{{width:100%;border-radius:8px;border:1px solid var(--line)}}
 figcaption{{font-size:12px}} figcaption.ok{{color:var(--ok)}} figcaption.bad{{color:var(--bad)}} details{{margin:8px 0}} summary{{cursor:pointer;font-weight:600}}
-</style></head><body><main>
+</style><main>
 <div class=m>One Roof {E(version)} · commit {E(commit)} · {E(summary['started'])} · {summary['seconds']} s</div>
 <h1>One Roof test suite</h1>
 <p><span class="v {'ok' if ok else 'bad'}">{'PASS' if ok else 'FAIL'}</span> &nbsp; {summary['passed']} passed · {summary['failed']} failed · {summary['skipped']} skipped, across eight functional categories (performance is measured separately, in the release gate).</p>
@@ -244,7 +244,7 @@ figcaption{{font-size:12px}} figcaption.ok{{color:var(--ok)}} figcaption.bad{{co
 <h2>Places, as captured</h2><div class=grid>{shots or '<p class=m>Not captured in this run.</p>'}</div>
 <h2>Every test</h2>{detail}
 <p class=m>Run it again: <code>app/scripts/test/suite.py --out &lt;dir&gt; --app &lt;One Roof.app&gt;</code>, or <code>app/scripts/oneroof-test --suite functional,suite</code>. Spec: docs/projects/lab-oneroof-tests/20261204_01_functional-test-suite.md</p>
-</main></body></html>"""
+</main>"""
 (out / 'suite.html').write_text(page)
 print(f"suite: {'PASS' if ok else 'FAIL'} · {summary['passed']} passed, {summary['failed']} failed · " +
       ' · '.join(f"{c['id']} {'ok' if c['ok'] else 'FAIL'}" for c in cats) + f" → {out / 'suite.html'}")
