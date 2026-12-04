@@ -56,7 +56,8 @@ final class FactoryTests: XCTestCase {
     }
 
     func testFanOutAndSignedOutAgentsAndEmptyTaskAreProblems() {
-        XCTAssertTrue(RecipeCompiler.compile(recipe("bug-sweep"), task: task, worktree: "/w", runDir: tmp).problems.contains { $0.contains("LAB-2427") })
+        XCTAssertEqual(RecipeCompiler.compile(recipe("bug-sweep"), task: task, worktree: "/w", runDir: tmp).plan?.steps.map(\.id), ["splitter"],
+                       "fan-out: only the splitter is known before it runs")
         let off = RecipeCompiler.compile(recipe("maker-checker"), task: task, worktree: "/w", runDir: tmp, unavailable: [.codex])
         XCTAssertNil(off.plan)
         XCTAssertTrue(off.problems.contains { $0.contains("checker uses Codex, which is not signed in") })
@@ -212,5 +213,47 @@ extension FactoryTests {
         XCTAssertTrue(off.contains(.codex))
         XCTAssertFalse(off.contains(.claude))
         XCTAssertFalse(off.contains(.gemini), "not knowable from a file is not 'signed out'")
+    }
+}
+
+
+/// LAB-2427 · fan-out → merge.
+extension FactoryTests {
+    func testFanOutSplitsIntoWorkersAndAMerger() throws {
+        let r = recipe("bug-sweep")
+        let plan = compiled("bug-sweep")
+        XCTAssertTrue(plan.steps[0].prompt.contains("\(tmp!)/parts.json"), "the splitter is told where to write the parts")
+        var run = FactoryRun(recipe: r, task: task, objectiveId: "o", worktree: "/w", branch: "wt/factory/abc"); run.status = .running
+        guard case .end(.failed, let why) = FactoryRunner.decide(&run, recipe: r, objective: objective(plan, done: ["splitter": true]), runDir: tmp) else { return XCTFail() }
+        XCTAssertTrue(why.contains("no usable parts"))
+        write("parts.json", #"[{"id":"P-1","title":"Fix A","ask":"fix a","files":["a.swift"]},{"id":"p2","ask":"fix b"},{"id":"p2","ask":"dup"},{"id":"p3","ask":" "}]"#)
+        guard case .split(let parts) = FactoryRunner.decide(&run, recipe: r, objective: objective(plan, done: ["splitter": true]), runDir: tmp) else { return XCTFail() }
+        XCTAssertEqual(parts.map(\.id), ["p1", "p2"], "ids cleaned, duplicates and empty asks dropped")
+        let steps = FanOut.steps(r, task: task, runWorktree: "/w", runDir: tmp, parts: parts,
+                                 worktrees: ["p1": ("/w-p1", "wt/factory/abc-p1"), "p2": ("/w-p2", "wt/factory/abc-p2")])
+        XCTAssertEqual(steps.map(\.id), ["worker-p1", "worker-p2", "merger"])
+        XCTAssertEqual(steps[0].repo, "/w-p1", "each worker in its own worktree")
+        XCTAssertEqual(steps[0].agent, "kimi")
+        XCTAssertTrue(steps[0].prompt.contains("Your part (p1): fix a") && steps[0].prompt.contains("a.swift"))
+        XCTAssertEqual(steps[2].deps, ["worker-p1", "worker-p2"])
+        XCTAssertEqual(steps[2].repo, "/w")
+        XCTAssertTrue(steps[2].prompt.contains("wt/factory/abc-p1, wt/factory/abc-p2"), "the merger knows the branches")
+        var full = plan; full.steps += steps
+        XCTAssertEqual(FactoryRunner.decide(&run, recipe: r, objective: objective(full, done: Dictionary(uniqueKeysWithValues: full.steps.map { ($0.id, true) })), runDir: tmp), .runFinishLine)
+    }
+
+    func testPartWorktreesAreFoundAndDiscarded() throws {
+        let repo = tmp + "/repo2"
+        for args in [["init", "-q", repo], ["-C", repo, "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "start"]] {
+            XCTAssertEqual(FactoryShell.run("/usr/bin/git", args, in: tmp, timeout: 30).exitCode, 0)
+        }
+        let main = try FactoryShell.makeWorktree(repo: repo, runId: "FEEDBEEF99")
+        let p1 = try FactoryShell.makeWorktree(repo: repo, runId: "FEEDBEEF99", part: "p1", from: main.branch)
+        XCTAssertEqual(p1.branch, "wt/factory/feedbeef-p1")
+        let found = FactoryShell.partWorktrees(repo: repo, runId: "FEEDBEEF99")
+        XCTAssertEqual(found.map(\.branch), ["wt/factory/feedbeef-p1"])
+        XCTAssertTrue(found[0].path.hasSuffix("/.worktrees/factory-feedbeef-p1"))
+        for p in found { try FactoryShell.discard(repo: repo, worktree: p.path, branch: p.branch) }
+        XCTAssertTrue(FactoryShell.partWorktrees(repo: repo, runId: "FEEDBEEF99").isEmpty)
     }
 }
