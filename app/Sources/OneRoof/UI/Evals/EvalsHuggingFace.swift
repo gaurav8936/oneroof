@@ -283,8 +283,10 @@ struct EvalsSettingsPane: View {
 
     var body: some View {
         Form {
-            Section("Evals") {
-                Text("\(EvalsDraft.banner). \(EvalsDraft.detail)").font(.caption).foregroundStyle(.secondary)
+            if EvalsDraft.isDraft {
+                Section("Evals") {
+                    Text("\(EvalsDraft.banner). \(EvalsDraft.detail)").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("Hugging Face account") {
                 LabeledContent("Status") {

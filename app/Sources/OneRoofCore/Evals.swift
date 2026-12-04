@@ -684,10 +684,12 @@ public enum EvalGlossary {
 
 /// LAB-2072: Evals is announced as a draft. One place for the words, so the rail tag, the menu and the banner on every
 /// Evals tab agree; flip `isDraft` when the Evals redesign (LAB-2061) ships.
+/// LAB-2493 (owner 2026-12-04): no DRAFT anywhere; One Roof moves to the full version. The switch stays so the
+/// wording is in one place.
 public enum EvalsDraft {
-    public static let isDraft = true
+    public static let isDraft = false
     public static let tag = "Draft"
-    public static let menuTitle = "Evals · Draft"
+    public static var menuTitle: String { isDraft ? "Evals · Draft" : "Evals" }
     public static let banner = "Draft"   // LAB-2170: was "Draft · coming soon", for a page that is already here
     public static let detail = "Evals is new and still changing. Use its scores to try things out, not to decide."
 }
