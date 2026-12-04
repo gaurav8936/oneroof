@@ -111,6 +111,8 @@ public struct FactoryRun: Codable, Identifiable, Equatable, Sendable {
     public var delivered: String?
     /// Measured by Agents when known; nil = not measured yet.
     public var dollars: Double?
+    /// LAB-2429: step id → handoff headings it left out (nil = none checked yet).
+    public var handoffGaps: [String: [String]]?
 
     public init(id: String = UUID().uuidString, recipe: AgentRecipe, task: FactoryTask, objectiveId: String,
                 worktree: String, branch: String, startedAt: Date = Date()) {
@@ -227,7 +229,7 @@ public enum RecipeCompiler {
         if role.name == "splitter" {
             out.append("Split the task into parts that touch different files, so they can be done in parallel and merged without conflicts. Write them to \(runDir)/parts.json as a JSON list: [{\"id\": \"p1\", \"title\": \"…\", \"ask\": \"what to do\", \"files\": [\"path\", …]}, …]. At most \(FanOut.maxParts) parts; ids are short letters and digits.")
         }
-        out.append("When you finish, write a short handoff for the next role to \(runDir)/\(stepId).handoff.md: what you did, files touched, how to check it, what is left.")
+        out.append("When you finish, write the handoff for the next role to \(runDir)/\(stepId).handoff.md with exactly these four headings: " + Handoff.sections.map { "`## \($0)`" }.joined(separator: ", ") + ". Under each, short lines; write `none` where there is nothing.")
         if verdictRoles.contains(role.name) {
             var v = "Then write your verdict to \(runDir)/\(stepId).verdict in exactly this form: a line `VERDICT: PASS` or `VERDICT: FAIL`, then one `- reason` line per point, each citing evidence (file and line, test output, command run)."
             if role.name == "judge" { v += " Add a line `PICK: first`, `PICK: second` or `PICK: combined`, and write the final answer to answer.md in the worktree." }
@@ -254,6 +256,17 @@ public enum FactoryRunner {
         case end(FactoryRun.Status, String)
     }
 
+    /// LAB-2429: check each finished step's handoff for the four headings; gaps go on the run's page.
+    public static func readHandoffs(_ run: inout FactoryRun, objective: Objective, runDir: String) {
+        guard let plan = objective.plan else { return }
+        var gaps = run.handoffGaps ?? [:]
+        for s in plan.steps where objective.stepResults[s.id]?.ok == true && gaps[s.id] == nil {
+            let text = (try? String(contentsOfFile: "\(runDir)/\(s.id).handoff.md", encoding: .utf8)) ?? ""
+            gaps[s.id] = text.isEmpty ? ["the handoff file"] : Handoff.parse(text).missing
+        }
+        run.handoffGaps = gaps
+    }
+
     public static func readVerdicts(_ run: inout FactoryRun, plan: Plan, runDir: String) {
         for s in plan.steps where run.verdicts[s.id] == nil {
             let role = s.id.split(separator: "-").first.map(String.init) ?? s.id
@@ -272,6 +285,7 @@ public enum FactoryRunner {
             return .end(.stopped, "Out of budget: \(recipe.budget.minutes) minutes spent; the run stopped. Work so far is in \(run.branch).")
         }
         readVerdicts(&run, plan: plan, runDir: runDir)
+        readHandoffs(&run, objective: objective, runDir: runDir)
         if objective.status == .failed {
             let failed = plan.steps.first { objective.stepResults[$0.id]?.ok == false }
             return .end(.failed, "Step \(failed?.id ?? "?") could not be done: \(failed.flatMap { objective.stepResults[$0.id]?.text } ?? "no reason given")")
@@ -340,6 +354,8 @@ public enum FactoryRunner {
             out.append("Finish line `\(f.command)`: exit \(f.exitCode) in \(Int(f.seconds)) s")
             if !f.outputTail.isEmpty { out.append("```\n\(f.outputTail)\n```") }
         }
+        let gaps = (run.handoffGaps ?? [:]).filter { !$0.value.isEmpty }.sorted { $0.key < $1.key }
+        if !gaps.isEmpty { out.append("Handoffs missing: " + gaps.map { "\($0.key) (\($0.value.joined(separator: ", ")))" }.joined(separator: "; ")) }
         if let o = run.outcome { out.append(o) }
         out.append("Branch: `\(run.branch)` · worktree: `\(run.worktree)`")
         return out.joined(separator: "\n")
@@ -522,5 +538,27 @@ public enum FanOut {
                             prompt: RecipeCompiler.prompt(r, role: merger, stepId: "merger", task: mt, worktree: runWorktree, runDir: runDir,
                                                           reads: out.map { "\(runDir)/\($0.id).handoff.md" }, round: 1, sendBack: nil)))
         return out
+    }
+}
+
+
+/// LAB-2429 · the handoff between roles, with four required headings so the next role (and the run's page) can read it.
+public enum Handoff {
+    public static let sections = ["Did", "Files", "How to check", "Left"]
+
+    /// The text under each required heading, and the headings that are missing or empty.
+    public static func parse(_ text: String) -> (sections: [String: String], missing: [String]) {
+        var cur: String?, out: [String: [String]] = [:]
+        for line in text.components(separatedBy: .newlines) {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("#") {
+                let h = t.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces).lowercased()
+                cur = sections.first { $0.lowercased() == h }
+                continue
+            }
+            if let cur, !t.isEmpty { out[cur, default: []].append(t) }
+        }
+        let joined = out.mapValues { $0.joined(separator: "\n") }
+        return (joined, sections.filter { (joined[$0] ?? "").isEmpty })
     }
 }
