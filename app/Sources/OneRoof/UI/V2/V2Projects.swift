@@ -24,11 +24,7 @@ final class ProjectCenter: ObservableObject {
     @Published private(set) var currentPath: String = ""
 
     /// The reference inside the app bundle (copied there by bundle.sh); nil when this build has none.
-    static var referencePath: String? {
-        guard let r = Bundle.main.resourcePath else { return nil }
-        let p = r + "/references/acme-2015"
-        return FileManager.default.fileExists(atPath: p) ? p : nil
-    }
+    static var referencePath: String? { SystemProjectChecks.bundledReference() }
 
     static let reference = "Acme 2015"
 
@@ -52,6 +48,9 @@ final class ProjectCenter: ObservableObject {
         UserDefaults.standard.set(path, forKey: Self.currentKey)
         EmulatorCenter.shared.load(project: current)
     }
+
+    /// A project made elsewhere (New system): remember it and open it.
+    func adopt(_ p: ProjectRef) { remember(p) }
 
     private func remember(_ p: ProjectRef) {
         projects.removeAll { $0.path == p.path }
@@ -80,7 +79,7 @@ final class ProjectCenter: ObservableObject {
         panel.message = "Where should the new project go? The copy is yours to edit; the emulator runs it the same way."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try ProjectFiles.copy(from: current.path, to: url.path, reference: "acme-2015")
+            _ = try SystemProjectChecks.copyProject(from: current.path, to: url.path, name: url.lastPathComponent)
             remember(ProjectRef(name: url.lastPathComponent, path: url.path, readOnly: false))
         } catch {
             NSSound.beep()

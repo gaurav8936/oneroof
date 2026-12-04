@@ -281,6 +281,9 @@ public enum SystemProjectChecks {
         return to
     }
 
+    /// A folder name from a system's name.
+    public static func slugName(_ s: String) -> String { slug(s) }
+
     static func slug(_ s: String) -> String {
         let parts = s.lowercased().split { !($0.isLetter || $0.isNumber) }
         return parts.isEmpty ? "system" : parts.joined(separator: "-")

@@ -1,0 +1,43 @@
+import XCTest
+@testable import OneRoofCore
+
+/// 2.0.16 · E8 · New system drafts a project from the reference's archetypes and the owner's answers.
+final class NewSystemTests: XCTestCase {
+    private var reference: String {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("references/acme-2015").path
+    }
+
+    func testAnswersNeedANameACustomerAndAChannel() {
+        XCTAssertFalse(NewSystemAnswers(name: "", customer: "").problems.isEmpty)
+        XCTAssertTrue(NewSystemAnswers(name: "Covenant desk", customer: "A bank").problems.isEmpty)
+        XCTAssertFalse(NewSystemAnswers(name: "x", customer: "y", channels: ["fax"]).problems.isEmpty)
+    }
+
+    func testDocumentsDraftKeepsOnlyItsRecipeAndWritesTheAnswers() throws {
+        let dst = NSTemporaryDirectory() + "newsys-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: dst) }
+        let a = NewSystemAnswers(name: "Vendor security desk", customer: "Northwind Bank", regulators: ["OCC"], arrives: "SOC 2 reports and questionnaires",
+                                 channels: ["upload", "mailbox"], archetypes: [.documents], never: ["approve a vendor"], dataClass: "confidential", reviewers: ["security lead"])
+        try NewSystem.draft(a, reference: reference, to: dst)
+        let recipes = try FileManager.default.contentsOfDirectory(atPath: dst + "/recipes")
+        XCTAssertEqual(recipes, ["document-to-record.yaml"])
+        let sys = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: dst + "/system.yaml"))) as! [String: Any]
+        XCTAssertEqual(sys["customer"] as? String, "Northwind Bank")
+        XCTAssertEqual(sys["read_only"] as? Bool, false)
+        XCTAssertEqual(sys["reference"] as? String, "acme-2015")
+        let res = try String(contentsOfFile: dst + "/intake/restrictions.yaml", encoding: .utf8)
+        XCTAssertTrue(res.contains("approve a vendor"))
+        XCTAssertTrue(res.contains("every-case-ends-with-a-person"), "the floor stays")
+        let items = try String(contentsOfFile: dst + "/evals/items/intents.jsonl", encoding: .utf8)
+        XCTAssertTrue(items.isEmpty, "golden sets start empty")
+        let ints = try String(contentsOfFile: dst + "/intake/intents.json", encoding: .utf8)
+        XCTAssertTrue(ints.contains("out_of_scope"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dst + "/conformance"))
+    }
+
+    func testRefusesAnExistingFolder() {
+        let dst = NSTemporaryDirectory()
+        XCTAssertThrowsError(try NewSystem.draft(NewSystemAnswers(name: "a", customer: "b"), reference: reference, to: dst))
+    }
+}
