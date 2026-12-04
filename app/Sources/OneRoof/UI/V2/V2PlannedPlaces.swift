@@ -179,8 +179,7 @@ struct FactoryLibrary: View {
                 HStack(spacing: 8) {
                     RoofButton("Run on a task", .primary) { asking = asking == r.id ? nil : r.id }.fixedSize()
                         .disabled(!RecipeCompiler.runnable.contains(r.pattern) || !problems.isEmpty)
-                        .help(RecipeCompiler.runnable.contains(r.pattern) ? "Pick a ticket or type an ask; you approve the plan before anything starts"
-                                                                           : "\(r.pattern.title) runs from LAB-2427")
+                        .help("Pick a ticket or type an ask; you approve the plan before anything starts")
                     RoofButton("New from this", .secondary) {
                         editing = AgentRecipes.draft(from: r, taken: loaded.recipes.map(\.id))
                     }.fixedSize().help("A recipe of your own, starting from this one")
@@ -316,6 +315,8 @@ struct FactoryRunList: View {
     @Environment(\.theme) private var t
     let runs: [FactoryRun]
     @ObservedObject var model: AppModel
+    /// LAB-2430: the run whose page is open.
+    @State private var open: String?
 
     var body: some View {
         if !runs.isEmpty {
@@ -325,6 +326,9 @@ struct FactoryRunList: View {
                            + (s.dollarsPerPass.map { String(format: " · $%.2f per pass", $0) } ?? ""))
                 ForEach(runs.prefix(8)) { r in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Button { open = open == r.id ? nil : r.id } label: {
+                            Image(systemName: open == r.id ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(t.text3.color)
+                        }.buttonStyle(.plain).accessibilityLabel(open == r.id ? "Close the run's page" : "Open the run's page")
                         Text(r.status.rawValue).ui(11, .semibold).foregroundStyle(color(r.status)).frame(width: 56, alignment: .leading)
                         Button { model.objectiveId = r.objectiveId } label: {
                             Text(r.task.label).ui(12).foregroundStyle(t.text.color).lineLimit(1)
@@ -337,6 +341,13 @@ struct FactoryRunList: View {
                             RoofButton("Discard", .secondary) { model.discardFactoryRun(r) }.fixedSize()
                                 .help("Roll back: remove the run's worktree and branch (nothing was landed); the record stays")
                         }
+                    }
+                    if open == r.id {
+                        // LAB-2430 · a run's page: team, rounds, verdicts, finish line output, outcome, where the result went.
+                        Text(FactoryRunner.evidence(r) + (r.delivered.map { "\nDelivered: \($0)" } ?? ""))
+                            .font(.system(size: 11, design: .monospaced)).foregroundStyle(t.text2.color)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                            .padding(8).background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.window.color))
                     }
                 }
             }

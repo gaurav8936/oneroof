@@ -126,7 +126,7 @@ public struct FactoryRun: Codable, Identifiable, Equatable, Sendable {
 
 public enum RecipeCompiler {
     /// Patterns a run can use today. Fan-out → merge comes with LAB-2427.
-    public static let runnable: Set<RecipePattern> = [.pipeline, .makerChecker, .twoAnswersJudge, .loopUntilCheck]
+    public static let runnable: Set<RecipePattern> = Set(RecipePattern.allCases)   // LAB-2427: fan-out → merge runs too
     /// Roles whose answer is a verdict One Roof reads.
     public static let verdictRoles: Set<String> = ["checker", "tester", "judge"]
 
@@ -166,7 +166,10 @@ public enum RecipeCompiler {
                                unavailable: Set<AgentKind> = []) -> Compiled {
         var problems = r.problems, notes: [String] = []
         if !runnable.contains(r.pattern) {
-            problems.append("\(r.pattern.title) does not run yet (it comes with LAB-2427); pick another recipe")
+            problems.append("\(r.pattern.title) does not run yet; pick another recipe")
+        }
+        if r.pattern == .fanOutMerge {
+            notes.append("The splitter writes the parts; each part gets its own worktree and worker, at most \(min(r.budget.maxParallel, AgentRecipe.maxParallelLanes)) at once; the merger lands them in the run's worktree.")
         }
         if task.title.trimmingCharacters(in: .whitespaces).isEmpty { problems.append("the task has no title") }
         for role in r.roles where unavailable.contains(role.agent) {
@@ -180,7 +183,10 @@ public enum RecipeCompiler {
         }
         notes.append("Budget: \(r.budget.minutes) minutes, $\(Int(r.budget.dollars)). The run stops when the minutes run out.")
         guard problems.isEmpty else { return Compiled(plan: nil, problems: problems, notes: notes) }
-        let steps = round(r, task: task, worktree: worktree, runDir: runDir, n: 1, sendBack: nil, after: [])
+        // Fan-out: only the splitter is known before it runs; the workers and the merger come from its parts.
+        let steps = r.pattern == .fanOutMerge
+            ? Array(round(r, task: task, worktree: worktree, runDir: runDir, n: 1, sendBack: nil, after: []).prefix(1))
+            : round(r, task: task, worktree: worktree, runDir: runDir, n: 1, sendBack: nil, after: [])
         let plan = Plan(objective: "Factory · \(r.name) · \(task.label)",
                         done_when: task.doneWhen.isEmpty ? "finish line passes: \(r.finishLine.check)" : task.doneWhen,
                         steps: steps, risks: nil, questions: nil)
@@ -218,6 +224,9 @@ public enum RecipeCompiler {
             out.append("This is round \(round). The last round's check did not pass. Fix these, and nothing else:\n"
                        + sendBack.map { "- \($0)" }.joined(separator: "\n"))
         }
+        if role.name == "splitter" {
+            out.append("Split the task into parts that touch different files, so they can be done in parallel and merged without conflicts. Write them to \(runDir)/parts.json as a JSON list: [{\"id\": \"p1\", \"title\": \"…\", \"ask\": \"what to do\", \"files\": [\"path\", …]}, …]. At most \(FanOut.maxParts) parts; ids are short letters and digits.")
+        }
         out.append("When you finish, write a short handoff for the next role to \(runDir)/\(stepId).handoff.md: what you did, files touched, how to check it, what is left.")
         if verdictRoles.contains(role.name) {
             var v = "Then write your verdict to \(runDir)/\(stepId).verdict in exactly this form: a line `VERDICT: PASS` or `VERDICT: FAIL`, then one `- reason` line per point, each citing evidence (file and line, test output, command run)."
@@ -237,6 +246,8 @@ public enum FactoryRunner {
         case wait
         /// Add these steps (the next round) to the objective and keep running.
         case addRound([PlanStep], reasons: [String])
+        /// Fan-out: the splitter wrote these parts; make a worktree for each and add the workers and the merger.
+        case split([FanOutPart])
         /// The team is done; run the finish line.
         case runFinishLine
         /// The run ended without the finish line (a failed step, a FAIL with no rounds left, the budget).
@@ -290,7 +301,12 @@ public enum FactoryRunner {
             }
             return .runFinishLine
         case .fanOutMerge:
-            return .end(.failed, "Fan-out → merge does not run yet (LAB-2427).")
+            if !plan.steps.contains(where: { $0.id.hasPrefix("worker-") }) {
+                let parts = FanOut.parts(runDir: runDir)
+                guard !parts.isEmpty else { return .end(.failed, "The splitter wrote no usable parts (\(runDir)/parts.json).") }
+                return .split(parts)
+            }
+            return .runFinishLine
         }
     }
 
@@ -373,11 +389,12 @@ public struct FactoryRunStore: Sendable {
 /// The side-effecting helpers a run needs: its worktree and the finish line. Kept small so tests can run them on a
 /// temporary git repo.
 public enum FactoryShell {
-    /// A worktree for the run at `<repo>/.worktrees/factory-<id8>` on branch `wt/factory/<id8>`, from the repo's HEAD.
-    public static func makeWorktree(repo: String, runId: String) throws -> (path: String, branch: String) {
-        let short = String(runId.prefix(8)).lowercased()
+    /// A worktree for the run at `<repo>/.worktrees/factory-<id8>` on branch `wt/factory/<id8>`, from the repo's HEAD;
+    /// a fan-out part gets `…-<part>` from the run's branch.
+    public static func makeWorktree(repo: String, runId: String, part: String? = nil, from: String = "HEAD") throws -> (path: String, branch: String) {
+        let short = String(runId.prefix(8)).lowercased() + (part.map { "-" + $0.lowercased() } ?? "")
         let path = "\(repo)/.worktrees/factory-\(short)", branch = "wt/factory/\(short)"
-        let r = run("/usr/bin/git", ["-C", repo, "worktree", "add", "-b", branch, path, "HEAD"], in: repo, timeout: 60)
+        let r = run("/usr/bin/git", ["-C", repo, "worktree", "add", "-b", branch, path, from], in: repo, timeout: 60)
         guard r.exitCode == 0 else {
             throw NSError(domain: "Factory", code: Int(r.exitCode), userInfo: [NSLocalizedDescriptionKey: "Could not make the worktree: \(r.outputTail)"])
         }
@@ -401,12 +418,22 @@ public enum FactoryShell {
         }
     }
 
+    /// A fan-out run's part worktrees (`…/factory-<id8>-<part>`), with their branches.
+    public static func partWorktrees(repo: String, runId: String) -> [(path: String, branch: String)] {
+        let prefix = "/.worktrees/factory-\(runId.prefix(8).lowercased())-"
+        let list = run("/usr/bin/git", ["-C", repo, "worktree", "list", "--porcelain"], in: repo, timeout: 30, tailLines: .max).outputTail
+        return list.components(separatedBy: .newlines).filter { $0.hasPrefix("worktree ") && $0.contains(prefix) }.map {
+            let path = String($0.dropFirst("worktree ".count))
+            return (path, "wt/factory/" + String((path as NSString).lastPathComponent.dropFirst("factory-".count)))
+        }
+    }
+
     /// Run the finish line check in the worktree with a login shell, so it sees the owner's PATH.
     public static func finishLine(_ command: String, in dir: String, timeout: TimeInterval = 900) -> FinishResult {
         run("/bin/zsh", ["-lc", command], in: dir, timeout: timeout, label: command)
     }
 
-    static func run(_ exe: String, _ args: [String], in dir: String, timeout: TimeInterval, label: String? = nil) -> FinishResult {
+    static func run(_ exe: String, _ args: [String], in dir: String, timeout: TimeInterval, label: String? = nil, tailLines: Int = 40) -> FinishResult {
         let p = Process(), pipe = Pipe(), start = Date()
         p.executableURL = URL(fileURLWithPath: exe); p.arguments = args
         p.currentDirectoryURL = URL(fileURLWithPath: dir)
@@ -423,7 +450,7 @@ public enum FactoryShell {
         if p.isRunning { p.terminate(); timedOut = true; p.waitUntilExit() }
         pipe.fileHandleForReading.readabilityHandler = nil
         lock.lock(); data.append(pipe.fileHandleForReading.readDataToEndOfFile()); let out = String(decoding: data, as: UTF8.self); lock.unlock()
-        let tail = out.components(separatedBy: .newlines).suffix(40).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tail = out.components(separatedBy: .newlines).suffix(tailLines).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         return FinishResult(command: label ?? args.joined(separator: " "), exitCode: timedOut ? 124 : p.terminationStatus,
                             outputTail: timedOut ? tail + "\n(stopped after \(Int(timeout)) s)" : tail,
                             seconds: Date().timeIntervalSince(start))
@@ -438,5 +465,62 @@ extension RecipeCompiler {
         Set(Dictionary(grouping: accounts, by: \.agent).compactMap { agent, list in
             list.allSatisfy({ signedIn($0) == false }) ? agent : nil
         })
+    }
+}
+
+
+// LAB-2427 · FA1.3 · Fan-out → merge: the splitter's parts, a worker per part in its own worktree, one merger.
+
+public struct FanOutPart: Codable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var ask: String
+    public var files: [String]
+    public init(id: String, title: String, ask: String, files: [String] = []) { self.id = id; self.title = title; self.ask = ask; self.files = files }
+}
+
+public enum FanOut {
+    public static let maxParts = 12
+
+    /// The parts in `<runDir>/parts.json`: ids cleaned to letters and digits, duplicates and empty asks dropped, capped.
+    public static func parts(runDir: String) -> [FanOutPart] {
+        guard let d = FileManager.default.contents(atPath: runDir + "/parts.json"),
+              let raw = try? JSONDecoder().decode([PartIn].self, from: d) else { return [] }
+        var seen = Set<String>(), out: [FanOutPart] = []
+        for (i, p) in raw.enumerated() {
+            let id = String((p.id ?? "p\(i + 1)").lowercased().filter { $0.isLetter || $0.isNumber }.prefix(12))
+            let ask = (p.ask ?? p.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, !ask.isEmpty, seen.insert(id).inserted else { continue }
+            out.append(FanOutPart(id: id, title: p.title ?? ask, ask: ask, files: p.files ?? []))
+            if out.count == maxParts { break }
+        }
+        return out
+    }
+
+    struct PartIn: Decodable { var id: String?; var title: String?; var ask: String?; var files: [String]? }
+
+    /// A worker per part (each in its own worktree, after the splitter) and the merger (in the run's worktree, after
+    /// every worker), with the branches it must merge.
+    public static func steps(_ r: AgentRecipe, task: FactoryTask, runWorktree: String, runDir: String, parts: [FanOutPart],
+                             worktrees: [String: (path: String, branch: String)]) -> [PlanStep] {
+        guard let worker = r.role("worker"), let merger = r.role("merger") else { return [] }
+        var out: [PlanStep] = []
+        for p in parts {
+            guard let w = worktrees[p.id] else { continue }
+            var t = task; t.details = "Your part (\(p.id)): \(p.ask)" + (p.files.isEmpty ? "" : "\nFiles: " + p.files.joined(separator: ", ")) + (task.details.isEmpty ? "" : "\n\nThe whole task: \(task.details)")
+            let id = "worker-\(p.id)"
+            out.append(PlanStep(id: id, title: "Worker \(p.id): \(p.title)", kind: "code", agent: worker.agent.rawValue, account: nil, model: worker.model,
+                                depends: ["splitter"], done_when: p.ask, cost: nil, skill: nil, repo: w.path,
+                                prompt: RecipeCompiler.prompt(r, role: worker, stepId: id, task: t, worktree: w.path, runDir: runDir,
+                                                              reads: ["\(runDir)/splitter.handoff.md"], round: 1, sendBack: nil)))
+        }
+        var mt = task
+        let branches = parts.compactMap { worktrees[$0.id]?.branch }
+        mt.details = "Merge these branches into this worktree, resolve conflicts, and run the whole check: " + branches.joined(separator: ", ") + (task.details.isEmpty ? "" : "\n\nThe whole task: \(task.details)")
+        out.append(PlanStep(id: "merger", title: "Merger", kind: "code", agent: merger.agent.rawValue, account: nil, model: merger.model,
+                            depends: out.map(\.id), done_when: merger.does, cost: nil, skill: nil, repo: runWorktree,
+                            prompt: RecipeCompiler.prompt(r, role: merger, stepId: "merger", task: mt, worktree: runWorktree, runDir: runDir,
+                                                          reads: out.map { "\(runDir)/\($0.id).handoff.md" }, round: 1, sendBack: nil)))
+        return out
     }
 }

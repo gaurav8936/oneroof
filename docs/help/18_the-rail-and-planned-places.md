@@ -98,4 +98,11 @@ verdicts, the check's output); every run also writes `factory-report.md` in its 
 merges the branch: you land it.
 
 Each recipe lists its runs (status, rounds, time, why it ended) with its pass rate, and **Stop** ends a run. A run that
-uses up its minutes stops with a report. Fan-out → merge runs from LAB-2427.
+uses up its minutes stops with a report. The arrow by a run opens its page: the team, rounds, every verdict, the
+finish line's output, how it ended and where the result went. **Discard** rolls a finished run back: its worktree and
+branch are removed (nothing was landed); the record stays.
+
+**Fan-out → merge** runs too: the splitter writes the parts (`parts.json` in the run folder: an id, what to do and
+the files for each, at most 12); each part gets its own worktree (`…/factory-<id>-<part>`, branched from the run) and
+a worker, at most 3 at once; the merger merges the parts' branches into the run's worktree and the finish line checks
+the whole.
