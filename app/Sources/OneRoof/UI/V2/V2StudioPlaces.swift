@@ -127,6 +127,8 @@ enum StudioFacts {
         return (r, p, f)
     }
     static func project() -> String { ProjectCenter.shared.current.name }
+    /// The open project recognises intents with its own rules (Acme 2015's `intake/rules.json`), not the keyword rule.
+    static var ownRules: Bool { FileManager.default.fileExists(atPath: ProjectCenter.shared.current.path + "/intake/rules.json") }
 }
 
 /// "Where <place> sits" words (§ 8).
@@ -298,7 +300,8 @@ struct IntakePlace: View {
                 StudioQuestion(question: "Would every example be recognised?",
                                answer: EvalsAAnswer(tone: missed.isEmpty ? (guesses.isEmpty ? .call : .cantTell) : .cantTell,
                                                     headline: "\(ex.count - missed.count - guesses.count) of \(ex.count) · \(guesses.count) best guesses, \(missed.count) missed",
-                                                    body: missed.first.map { "\"\($0.example)\" is missed. Scored with the runtime's own rule." } ?? "Scored with the runtime's own rule (a phrase 0.6, a word 0.45, hits combine)."),
+                                                    body: StudioFacts.ownRules ? "Scored with the contract designer's keyword rule; this project's runtime recognises intents with its own rules (intake/rules.json): Preview shows what it really does."
+                                                        : (missed.first.map { "\"\($0.example)\" is missed. Scored with the runtime's own rule." } ?? "Scored with the runtime's own rule (a phrase 0.6, a word 0.45, hits combine).")),
                                openTab: "examples"),
                 StudioQuestion(question: "Does the gate hold on our samples?",
                                answer: EvalsAAnswer(tone: StudioFacts.cases(s).isEmpty ? .gap : .call,
@@ -334,7 +337,11 @@ struct ExamplesView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(ok) recognised · \(guess) best guess only · \(miss) missed · threshold \(String(format: "%.2f", contract.threshold))")
                 .ui(13, .semibold).foregroundStyle(t.text.color)
-            StudioCard(title: "Examples · scored with the runtime's own keyword rule") {
+            if StudioFacts.ownRules {
+                Text("This project's runtime recognises intents with its own rules (intake/rules.json); these scores use the contract designer's keyword rule. Preview a request for what the runtime really decides.")
+                    .ui(12).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+            }
+            StudioCard(title: "Examples · scored with the keyword rule") {
                 ForEach(Array(res.enumerated()), id: \.offset) { _, r in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(r.ok ? (r.confident ? "✓" : "≈") : "✕").ui(12, .bold)
