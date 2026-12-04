@@ -179,14 +179,28 @@ struct CapabilityList: View {
     }
 }
 
+/// 2.0.16 (E6): a tab shows only the cards whose titles it names (`.studioShow(["Use cases", …])`); nil shows all.
+private struct StudioShowKey: EnvironmentKey { static let defaultValue: [String]? = nil }
+extension EnvironmentValues {
+    var studioShow: [String]? { get { self[StudioShowKey.self] } set { self[StudioShowKey.self] = newValue } }
+}
+extension View {
+    func studioShow(_ titles: [String]?) -> some View { environment(\.studioShow, titles) }
+}
+
 /// A titled card.
 struct StudioCard<C: View>: View {
     @Environment(\.theme) private var t
+    @Environment(\.studioShow) private var show
     let title: String
     var trailing: AnyView? = nil
     @ViewBuilder let content: () -> C
 
     var body: some View {
+        if let show, !show.contains(where: { title.hasPrefix($0) || title.contains($0) }) { EmptyView() } else { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack { MicroLabel(title); Spacer(); if let trailing { trailing } }
             content()
