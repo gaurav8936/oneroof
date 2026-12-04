@@ -723,7 +723,13 @@ struct StudioShip: View {
             StudioCard(title: "Package · \(manifest["name"]?.string ?? "—") \(manifest["version"]?.string ?? "")") {
                 KV(k: "Customer", v: manifest["customer"]?.string ?? "—")
                 KV(k: "Images", v: manifest["images"]?.object.sorted { $0.key < $1.key }.map { "\($0.key) \(($0.value.string ?? "").split(separator: ":").last ?? "")" }.joined(separator: " · ") ?? "—")
-                KV(k: "Install", v: manifest["install"]?.string ?? manifest["install"]?.text ?? "—")
+                let install = manifest["install"] ?? .null
+                if let s = install.string { KV(k: "Install", v: s) }
+                else if !install.object.isEmpty {
+                    if let c = install["command"]?.string { KV(k: "Install", v: c) }
+                    if let t = install["target"]?.string { KV(k: "Target", v: t) }
+                    if let sm = install["smoke"]?.array, !sm.isEmpty { KV(k: "Smoke test", v: sm.compactMap(\.string).joined(separator: " · ")) }
+                } else { KV(k: "Install", v: "—") }
                 ForEach(checks, id: \.check) { f in
                     HStack(spacing: 8) {
                         Text(f.ok ? "✓" : "✕").ui(12, .bold).foregroundStyle(f.ok ? t.diffAddText.color : t.needsText.color)

@@ -61,7 +61,13 @@ extension AppModel {
         var r = run
         guard r.status.finished else { lastError = "Stop the run before discarding it."; return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let result = Result { try FactoryShell.discard(repo: r.task.repoPath, worktree: r.worktree, branch: r.branch) }
+            let result = Result {
+                // Fan-out parts first (…-<part>), then the run's own worktree and branch.
+                for p in FactoryShell.partWorktrees(repo: r.task.repoPath, runId: r.id) {
+                    try FactoryShell.discard(repo: r.task.repoPath, worktree: p.path, branch: p.branch)
+                }
+                try FactoryShell.discard(repo: r.task.repoPath, worktree: r.worktree, branch: r.branch)
+            }
             DispatchQueue.main.async {
                 switch result {
                 case .success:
@@ -104,6 +110,28 @@ extension AppModel {
                 lastError = "Factory: \(run.recipeName) went back for round \(run.round) on \(run.task.label)."
             case .end(let status, let why):
                 end(&run, status, why)
+            case .split(let parts):
+                // LAB-2427: a worktree per part from the run's branch, then the workers and the merger.
+                center.checking.insert(run.id)
+                let r0 = run, rd = runDir
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    var made: [String: (path: String, branch: String)] = [:], failure: String?
+                    for p in parts {
+                        do { made[p.id] = try FactoryShell.makeWorktree(repo: r0.task.repoPath, runId: r0.id, part: p.id, from: r0.branch) }
+                        catch { failure = error.localizedDescription; break }
+                    }
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        center.checking.remove(r0.id)
+                        guard var r = center.runs.first(where: { $0.id == r0.id }), var o2 = self.objectives.first(where: { $0.id == r0.objectiveId }) else { return }
+                        if let failure { self.end(&r, .failed, "Could not make the parts' worktrees: \(failure)"); return }
+                        o2.plan?.steps += FanOut.steps(recipe, task: r.task, runWorktree: r.worktree, runDir: rd, parts: parts, worktrees: made)
+                        o2.status = .running
+                        self.saveObjective(o2)
+                        r.outcome = "Split into \(parts.count) part\(parts.count == 1 ? "" : "s"): " + parts.map(\.id).joined(separator: ", ")
+                        center.save(r)
+                    }
+                }
             case .runFinishLine:
                 center.checking.insert(run.id)
                 center.save(run)

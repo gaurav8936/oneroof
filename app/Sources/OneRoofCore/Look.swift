@@ -133,7 +133,8 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
     /// LAB-2332: places that are coming: their page is a placeholder (`PlannedPlaceCopy`) and the rail tags them.
-    public var isPlanned: Bool { PlannedPlaceCopy.of(self) != nil }
+    /// LAB-ONEROOF-STUDIO: the six studio places work now (they keep their copy as the page's head), so none is Planned.
+    public var isPlanned: Bool { PlannedPlaceCopy.of(self) != nil && !Blueprint.stages.contains(self) }
     /// LAB-2332: the step-1 icon row in the toolbar shows every place, in the rail's groups, with no "more" menu
     /// (owner 2026-11-19, option C). LAB-2452: the same order and groups as the rail (Work · Build · Run · Learn).
     public static var iconRowGroups: [[Place]] { PlaceGroup.allCases.map(\.places).filter { !$0.isEmpty } }
@@ -223,8 +224,9 @@ public struct PlannedPlaceCopy: Equatable, Sendable {
         .init(place: .factory,
               oneLine: "The playbook: teams of agents for a kind of task, with the roles, the pattern they work in, the finish line and the budget, and running one on a task.",
               coming: ["Now: run a recipe on a ticket or an ask: a worktree, a plan you approve, rounds sent back on a FAIL, the finish line, the result to QA",
-                       "Now: four patterns run (pipeline, maker → checker, two answers → judge, loop until the check passes); fan-out → merge next",
-                       "Next: a run's own page, structured handoffs, budget in dollars, roles filled from Agents' evidence"],
+                       "Now: all five patterns run (pipeline, maker → checker, two answers → judge, loop until the check passes, fan-out → merge); each run has its page and Discard",
+                       "Now: a connected system's review queue, cases and recipes, and the stage's blueprint capabilities with evidence",
+                       "Next: structured handoffs, budget in dollars, roles filled from Agents' evidence"],
               today: [("Sessions", .place(.sessions)), ("Loops", .place(.loops))],
               tickets: ["LAB-2362", "LAB-2427", "LAB-2430", "LAB-2431", "LAB-2478"]),
         .init(place: .train,
