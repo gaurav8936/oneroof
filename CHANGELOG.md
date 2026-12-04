@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.15 — Design a system's intake contract, structured handoffs, and a live record with Kimi (3 Dec 2026)
+
+- **Intake › Design a contract.** Write a system's intake contract (use cases with their recipe and channels; intents
+  with their risk, decision, keywords and examples), starting from the connected system, a starter or a file. It is
+  checked as you type (restricted and high-risk intents never route to agents; every system has a real
+  `out_of_scope`), every example is tried against the runtime's own keyword rules, and **Export** writes the
+  `use_cases.json` and `intents.json` the system reads. (LAB-2453)
+- **Structured handoffs.** Each Factory role hands over with four headings (Did, Files, How to check, Left); a run's
+  page names any role that left one out. (LAB-2429)
+- **Agents: the record stays current.** One Roof reads new sessions every 30 minutes while it runs, so the Agents page
+  is up to date without opening it, and **Kimi Code** sessions are in the record too (tokens, tool calls, how each
+  turn ended). (LAB-2383, LAB-2388)
+
 ## 2.0.14 — Every blueprint pattern runs: fan-out → merge, a run's own page, and Loops by category (3 Dec 2026)
 
 - **Fan-out → merge runs.** The splitter writes the parts (what to do and which files, at most 12); each part gets its
