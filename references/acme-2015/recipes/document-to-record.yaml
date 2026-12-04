@@ -1,5 +1,6 @@
 {
   "recipe": "document-to-record",
+  "format": 3,
   "version": 1,
   "kind": "system",
   "pattern": "maker-checker",
@@ -38,74 +39,166 @@
       "id": "fast_reader",
       "role": "fast_reader",
       "inputs": [
-        "document"
+        {
+          "name": "document",
+          "type": "document"
+        }
       ],
       "outputs": [
-        "fields"
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
       ]
     },
     {
       "id": "prover",
       "role": "prover",
       "inputs": [
-        "fields",
-        "document"
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "document",
+          "type": "document"
+        }
       ],
       "outputs": [
-        "proved"
+        {
+          "name": "proved",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     },
     {
       "id": "rules",
       "role": "rules",
       "inputs": [
-        "proved",
-        "controls"
+        {
+          "name": "proved",
+          "type": "fields"
+        },
+        {
+          "name": "controls",
+          "type": "controls"
+        }
       ],
       "outputs": [
-        "failing"
+        {
+          "name": "failing",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     },
     {
       "id": "strong_reader",
       "role": "strong_reader",
       "inputs": [
-        "failing"
+        {
+          "name": "failing",
+          "type": "fields"
+        }
       ],
       "outputs": [
-        "fields"
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "skipped",
+            "escalate"
+          ]
+        }
       ]
     },
     {
       "id": "router",
       "role": "router",
       "inputs": [
-        "fields",
-        "failing"
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "failing",
+          "type": "fields"
+        }
       ],
       "outputs": [
-        "queues"
+        {
+          "name": "queues",
+          "type": "queue"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     }
   ],
   "transitions": [
     {
+      "id": "fast_reader>prover",
       "from": "fast_reader",
       "to": "prover",
       "when": {
-        "step": "done"
+        "output": "result",
+        "equals": "ok"
       },
       "says": "fast_reader finished"
     },
     {
+      "id": "fast_reader>review",
+      "from": "fast_reader",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: on_missing sends the case to a person."
+    },
+    {
+      "id": "prover>rules",
       "from": "prover",
       "to": "rules",
       "when": {
-        "step": "done"
+        "output": "result",
+        "equals": "ok"
       },
       "says": "prover finished"
     },
     {
+      "id": "rules>strong_reader",
       "from": "rules",
       "to": "strong_reader",
       "when": {
@@ -115,6 +208,7 @@
       "says": "Only the fields below their floor go to the stronger reader."
     },
     {
+      "id": "rules>router",
       "from": "rules",
       "to": "router",
       "when": {
@@ -124,12 +218,37 @@
       "says": "Every field proved."
     },
     {
+      "id": "strong_reader>router",
       "from": "strong_reader",
       "to": "router",
       "when": {
-        "step": "done"
+        "output": "result",
+        "in": [
+          "ok",
+          "skipped"
+        ]
       },
       "says": "strong reader finished"
+    },
+    {
+      "id": "strong_reader>review",
+      "from": "strong_reader",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: on_missing sends the case to a person."
+    },
+    {
+      "id": "router>review",
+      "from": "router",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "Every failing field is in a review queue: a person decides."
     }
   ],
   "gates": [
@@ -147,7 +266,10 @@
         "reject",
         "escalate"
       ],
+      "on_approve": "finish",
+      "on_correct": "finish",
       "on_reject": "end",
+      "on_escalate": "review",
       "timeout": {
         "after": "72h",
         "then": "remind"

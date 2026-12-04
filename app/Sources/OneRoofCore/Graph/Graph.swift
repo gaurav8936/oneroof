@@ -44,83 +44,71 @@ public struct TypeRef: Codable, Equatable, Sendable {
     public var inputs: [String]
     /// Declared outputs: a stage's `outputs`, a gate's `answers`.
     public var outputs: [String]
+    /// The engine part (agent id) that plays the stage, e.g. `numbers-guard`: its declarations type the ports the file
+    /// does not (format v3, `EngineParts`).
+    public var agent: String?
+    /// Port types and output values declared in the file (format v3), by port name.
+    public var inputDecls: [String: PortDecl]
+    public var outputDecls: [String: PortDecl]
 
-    public init(_ part: Part, _ name: String, inputs: [String] = [], outputs: [String] = []) {
-        self.part = part; self.name = name; self.inputs = inputs; self.outputs = outputs
-    }
-}
-
-/// What a port carries (§ 5.3). Recipe files do not declare port types yet (planned for the v3 format, F0a): a type
-/// is inferred from the port's name through `synonyms`, and a name the table does not know gets the placeholder
-/// `untyped`, which joins anything (the canvas cannot refuse what the file does not declare).
-public struct PortType: RawRepresentable, Codable, Hashable, Sendable, CustomStringConvertible {
-    public var rawValue: String
-    public init(rawValue: String) { self.rawValue = rawValue }
-    public init(_ s: String) { rawValue = s }
-    public var description: String { rawValue }
-
-    public static let request = PortType("request"), document = PortType("document"), pairs = PortType("pairs")
-    public static let changes = PortType("changes"), fields = PortType("fields"), citations = PortType("citations")
-    public static let verified = PortType("verified"), warrant = PortType("warrant"), verdict = PortType("verdict")
-    public static let handoff = PortType("handoff"), scope = PortType("scope"), record = PortType("record")
-    public static let label = PortType("label")
-    /// A gate's or finish line's input: takes whatever arrives.
-    public static let any = PortType("any")
-    /// A gate's answer.
-    public static let answer = PortType("answer")
-    /// Placeholder for a port whose type nothing declares or implies.
-    public static let untyped = PortType("untyped")
-
-    public init(from decoder: Decoder) throws { rawValue = try decoder.singleValueContainer().decode(String.self) }
-    public func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(rawValue) }
-
-    /// Declared widenings: an output of the key type may feed an input of each listed type.
-    public static let widenings: [PortType: Set<PortType>] = [.verified: [.citations]]
-
-    /// May an output of this type feed an input of `input`'s type?
-    public func feeds(_ input: PortType) -> Bool {
-        self == input || [self, input].contains(where: { $0 == .any || $0 == .untyped }) || (Self.widenings[self]?.contains(input) ?? false)
+    public init(_ part: Part, _ name: String, inputs: [String] = [], outputs: [String] = [], agent: String? = nil,
+                inputDecls: [String: PortDecl] = [:], outputDecls: [String: PortDecl] = [:]) {
+        self.part = part; self.name = name; self.inputs = inputs; self.outputs = outputs; self.agent = agent
+        self.inputDecls = inputDecls; self.outputDecls = outputDecls
     }
 
-    /// Names recipes use for what a port carries, by the last part of the name (`docket.old` → `old`, then `docket`).
-    static let synonyms: [String: PortType] = [
-        "request": .request, "ticket": .request, "question": .request, "ask": .request, "task": .request, "case": .request,
-        "document": .document, "docket": .document, "old": .document, "new": .document, "pages": .document,
-        "provisions": .document, "part": .document, "parts": .document,
-        "pairs": .pairs, "candidates": .pairs,
-        "changes": .changes, "pair_scores": .changes, "labels": .changes, "escalations": .changes,
-        "fields": .fields, "proved": .fields, "failing": .fields,
-        "citations": .citations, "affected": .citations, "hits": .citations,
-        "verified": .verified,
-        "warrant": .warrant,
-        "verdict": .verdict, "reasons": .verdict,
-        "handoff": .handoff,
-        "scope": .scope, "done_when": .scope, "plan": .scope,
-        "record": .record, "queue": .record, "queues": .record, "routed": .record, "obligations": .record,
-        "label": .label, "correction": .label,
-    ]
+    enum CodingKeys: String, CodingKey { case part, name, inputs, outputs, agent, inputDecls, outputDecls }
 
-    /// The type a port name implies: a known name or synonym (the whole name first, then its last part, then its
-    /// first part), else `untyped`.
-    public static func of(_ name: String) -> PortType {
-        let n = name.lowercased()
-        let parts = n.split(separator: ".").map(String.init)
-        for key in [n, parts.last ?? n, parts.first ?? n] { if let t = synonyms[key] { return t } }
-        return .untyped
+    /// F0's keys are enough (a ghost in an older sidecar still opens).
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        part = try c.decode(Part.self, forKey: .part)
+        name = try c.decode(String.self, forKey: .name)
+        inputs = try c.decodeIfPresent([String].self, forKey: .inputs) ?? []
+        outputs = try c.decodeIfPresent([String].self, forKey: .outputs) ?? []
+        agent = try c.decodeIfPresent(String.self, forKey: .agent)
+        inputDecls = try c.decodeIfPresent([String: PortDecl].self, forKey: .inputDecls) ?? [:]
+        outputDecls = try c.decodeIfPresent([String: PortDecl].self, forKey: .outputDecls) ?? [:]
     }
+
+    public func encode(to e: Encoder) throws {
+        var c = e.container(keyedBy: CodingKeys.self)
+        try c.encode(part, forKey: .part); try c.encode(name, forKey: .name)
+        try c.encode(inputs, forKey: .inputs); try c.encode(outputs, forKey: .outputs)
+        try c.encodeIfPresent(agent, forKey: .agent)
+        if !inputDecls.isEmpty { try c.encode(inputDecls, forKey: .inputDecls) }
+        if !outputDecls.isEmpty { try c.encode(outputDecls, forKey: .outputDecls) }
+    }
+
+    /// Does the file declare any port's type (format v3)?
+    public var isDeclared: Bool { !inputDecls.isEmpty || !outputDecls.isEmpty }
 }
 
 /// A typed input or output on a block.
 public struct Port: Codable, Equatable, Sendable {
     public enum Direction: String, Codable, Sendable { case input, output }
+    /// Where the port's type came from (see `PortTypes.swift`): the file, the engine part, or a guess from its name
+    /// (files written before format v3 only).
+    public enum Origin: String, Codable, Sendable { case declared, part, guessed, canvas }
     public let name: String
     public let type: PortType
     public let direction: Direction
-    /// The output's declared values (a verdict: PASS, FAIL), which a condition picks from.
+    /// The output's declared values (a verdict: PASS, FAIL; the guard's change labels), which a condition picks from.
     public let values: [String]?
+    public let origin: Origin
 
-    public init(name: String, type: PortType, direction: Direction, values: [String]? = nil) {
-        self.name = name; self.type = type; self.direction = direction; self.values = values
+    public init(name: String, type: PortType, direction: Direction, values: [String]? = nil, origin: Origin = .canvas) {
+        self.name = name; self.type = type; self.direction = direction; self.values = values; self.origin = origin
+    }
+
+    enum CodingKeys: String, CodingKey { case name, type, direction, values, origin }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        type = try c.decode(PortType.self, forKey: .type)
+        direction = try c.decode(Direction.self, forKey: .direction)
+        values = try c.decodeIfPresent([String].self, forKey: .values)
+        origin = try c.decodeIfPresent(Origin.self, forKey: .origin) ?? .guessed
     }
 }
 
@@ -132,13 +120,24 @@ public struct Ports: Codable, Equatable, Sendable {
     public func input(_ name: String) -> Port? { inputs.first { $0.name == name } }
     public func output(_ name: String) -> Port? { outputs.first { $0.name == name } }
 
-    /// The ports a type declares (§ 5.3). A stage: its inputs and outputs, typed by name. A gate: one input that
-    /// takes the case, one output per answer (approve when none is declared). The finish line and the end: one input.
+    /// The ports a type declares (§ 5.3). A stage: its inputs and outputs, each typed by the file's declaration
+    /// (format v3), else by its engine part, else (a file written before v3) guessed from its name. A gate: one input
+    /// that takes the case, one output per answer (approve when none is declared). The finish line and the end: one
+    /// input.
     public static func derive(_ t: TypeRef?) -> Ports {
         guard let t else { return Ports() }
+        let part = EngineParts.named(t.agent)
         func port(_ n: String, _ d: Port.Direction) -> Port {
-            let type = PortType.of(n)
-            return Port(name: n, type: type, direction: d, values: d == .output && type == .verdict && n.lowercased().hasSuffix("verdict") ? Condition.Verdict.allCases.map(\.rawValue) : nil)
+            if let decl = (d == .input ? t.inputDecls : t.outputDecls)[n] {
+                return Port(name: n, type: decl.type, direction: d, values: decl.values, origin: .declared)
+            }
+            if let decl = d == .input ? part?.input(n) : part?.output(n) {
+                return Port(name: n, type: decl.type, direction: d, values: decl.values, origin: .part)
+            }
+            let type = PortType.guessed(fromName: n)
+            return Port(name: n, type: type, direction: d,
+                        values: d == .output && type == .verdict && n.lowercased().hasSuffix("verdict") ? Condition.Verdict.allCases.map(\.rawValue) : nil,
+                        origin: .guessed)
         }
         switch t.part {
         case .role, .data, .write:
@@ -209,7 +208,9 @@ public indirect enum Condition: Codable, Equatable, Sendable {
     /// Rounds are left in the budget / none are (not in § 15; recipes use `rounds_left: false`).
     case roundsLeft
     case noRoundsLeft
+    /// Within the budget's minutes and dollars / over it (`budget_left: false`, not in § 15).
     case budgetLeft
+    case noBudgetLeft
     case gateAnswer(String)
     case all([Condition])
     case any([Condition])

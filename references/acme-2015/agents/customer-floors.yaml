@@ -1,5 +1,6 @@
 {
   "id": "customer-floors",
+  "type": "field-check",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,31 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "proved",
+        "type": "fields"
+      },
+      {
+        "name": "controls",
+        "type": "controls"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "failing",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

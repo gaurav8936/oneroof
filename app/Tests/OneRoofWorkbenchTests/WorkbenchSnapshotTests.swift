@@ -147,8 +147,8 @@ final class WorkbenchSnapshotTests: XCTestCase {
         XCTAssertGreaterThan(pr.last!, 2, "after every block come the wires (2) and the frames (1)")
         XCTAssertEqual(Set(m.scene.blocks.map(\.block.id)), Set(m.graph.blocks.map(\.id)))
         XCTAssertEqual(m.scene.wireOrder, m.graph.wires.map(\.id))
-        XCTAssertEqual(m.speech.sentence(m.graph.block("matcher")!), "Step 3 of 11, matcher, small trained model. In: pairs from shortlist. Out: changes to guard.")
-        XCTAssertEqual(m.speech.wire(m.graph.wire("checker>router")!), "Wire from checker to router, when escalate = true")
+        XCTAssertEqual(m.speech.sentence(m.graph.block("matcher")!), "Step 3 of 11, matcher, small trained model. In: pairs from shortlist. Out: changes to guard, changes to review.")
+        XCTAssertEqual(m.speech.wire(m.graph.wire("matcher>review")!), "Wire from matcher to review, when result = escalate")
     }
 
     /// Model-level interactions the views call: a palette drop on empty canvas adds, on a wire inserts, and a

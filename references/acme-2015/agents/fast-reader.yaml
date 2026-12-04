@@ -1,5 +1,6 @@
 {
   "id": "fast-reader",
+  "type": "reader",
   "model": "claude-haiku-4-5",
   "serving": "gateway",
   "harness": "document-lab-extractor",
@@ -18,6 +19,28 @@
     "data_classes": [
       "public",
       "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "document",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
     ]
   },
   "emulator": {

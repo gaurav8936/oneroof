@@ -1,5 +1,6 @@
 {
   "id": "bm25-shortlist",
+  "type": "shortlist",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,27 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "provisions",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "candidates",
+        "type": "pairs"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

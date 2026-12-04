@@ -1,5 +1,6 @@
 {
   "recipe": "docket-change-to-action",
+  "format": 3,
   "version": 1,
   "kind": "system",
   "pattern": "pipeline",
@@ -50,154 +51,337 @@
       "id": "cutter",
       "role": "cutter",
       "inputs": [
-        "docket.old",
-        "docket.new"
+        {
+          "name": "docket.old",
+          "type": "document"
+        },
+        {
+          "name": "docket.new",
+          "type": "document"
+        }
       ],
       "outputs": [
-        "provisions"
+        {
+          "name": "provisions",
+          "type": "document"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     },
     {
       "id": "shortlist",
       "role": "shortlist",
       "inputs": [
-        "provisions"
+        {
+          "name": "provisions",
+          "type": "document"
+        }
       ],
       "outputs": [
-        "candidates"
+        {
+          "name": "candidates",
+          "type": "pairs"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     },
     {
       "id": "matcher",
       "role": "matcher",
       "inputs": [
-        "candidates"
+        {
+          "name": "candidates",
+          "type": "pairs"
+        }
       ],
       "outputs": [
-        "pair_scores"
+        {
+          "name": "pair_scores",
+          "type": "changes",
+          "values": [
+            "equivalent",
+            "material",
+            "unrelated"
+          ]
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
       ]
     },
     {
       "id": "guard",
       "role": "guard",
       "inputs": [
-        "pair_scores"
+        {
+          "name": "pair_scores",
+          "type": "changes"
+        }
       ],
       "outputs": [
-        "changes"
+        {
+          "name": "changes",
+          "type": "changes",
+          "values": [
+            "material",
+            "inserted",
+            "deleted",
+            "moved",
+            "reworded"
+          ]
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
       ]
     },
     {
       "id": "mapper",
       "role": "mapper",
       "inputs": [
-        "changes",
-        "register"
+        {
+          "name": "changes",
+          "type": "changes"
+        },
+        {
+          "name": "register",
+          "type": "register"
+        }
       ],
       "outputs": [
-        "affected",
-        "unmapped"
+        {
+          "name": "affected",
+          "type": "citations"
+        },
+        {
+          "name": "unmapped",
+          "type": "changes"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     },
     {
       "id": "checker",
       "role": "checker",
       "inputs": [
-        "affected"
+        {
+          "name": "affected",
+          "type": "citations"
+        }
       ],
       "outputs": [
-        "verified",
-        "escalate"
+        {
+          "name": "verified",
+          "type": "verified"
+        },
+        {
+          "name": "escalate",
+          "type": "flag",
+          "values": [
+            "true",
+            "false"
+          ]
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
       ]
     },
     {
       "id": "interpreter",
       "role": "interpreter",
       "inputs": [
-        "affected",
-        "verified"
+        {
+          "name": "affected",
+          "type": "citations"
+        },
+        {
+          "name": "verified",
+          "type": "verified"
+        }
       ],
       "outputs": [
-        "warrant"
+        {
+          "name": "warrant",
+          "type": "warrant"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
       ]
     },
     {
       "id": "router",
       "role": "router",
       "inputs": [
-        "warrant",
-        "affected"
+        {
+          "name": "warrant",
+          "type": "warrant"
+        },
+        {
+          "name": "affected",
+          "type": "citations"
+        }
       ],
       "outputs": [
-        "queue"
+        {
+          "name": "queue",
+          "type": "queue"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     }
   ],
   "transitions": [
     {
+      "id": "cutter>shortlist",
       "from": "cutter",
       "to": "shortlist",
       "when": {
-        "step": "done"
+        "output": "result",
+        "equals": "ok"
       },
       "says": "cutter finished"
     },
     {
+      "id": "shortlist>matcher",
       "from": "shortlist",
       "to": "matcher",
       "when": {
-        "step": "done"
+        "output": "result",
+        "equals": "ok"
       },
       "says": "shortlist finished"
     },
     {
+      "id": "matcher>guard",
       "from": "matcher",
       "to": "guard",
       "when": {
-        "step": "done"
+        "output": "result",
+        "equals": "ok"
       },
       "says": "matcher finished"
     },
     {
+      "id": "matcher>review",
+      "from": "matcher",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: on_missing sends the case to a person."
+    },
+    {
+      "id": "guard>mapper",
       "from": "guard",
       "to": "mapper",
       "when": {
-        "step": "done"
+        "output": "result",
+        "in": [
+          "ok",
+          "escalate"
+        ]
       },
-      "says": "guard finished"
+      "says": "The guard can only escalate: every change goes on, the ones it overruled as material."
     },
     {
+      "id": "mapper>checker",
       "from": "mapper",
       "to": "checker",
       "when": {
-        "step": "done"
+        "output": "result",
+        "equals": "ok"
       },
       "says": "mapper finished"
     },
     {
+      "id": "checker>interpreter",
       "from": "checker",
       "to": "interpreter",
       "when": {
-        "step": "done"
+        "output": "result",
+        "in": [
+          "ok",
+          "escalate"
+        ]
       },
-      "says": "checker finished"
+      "says": "The warrant is always written; an escalation travels with the case to the router."
     },
     {
+      "id": "interpreter>router",
       "from": "interpreter",
       "to": "router",
       "when": {
-        "step": "done"
+        "output": "result",
+        "equals": "ok"
       },
       "says": "interpreter finished"
     },
     {
-      "from": "checker",
-      "to": "router",
+      "id": "interpreter>review",
+      "from": "interpreter",
+      "to": "review",
       "when": {
-        "output": "escalate",
-        "equals": true
+        "output": "result",
+        "equals": "escalate"
       },
-      "says": "A citation drifted or a high-risk frame: GC-Regulatory reviews first."
+      "says": "No recording for this input: on_missing sends the case to a person."
+    },
+    {
+      "id": "router>review",
+      "from": "router",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "A citation drifted or a high-risk frame: GC-Regulatory reviews first; otherwise the owner's reviewer."
     }
   ],
   "gates": [
@@ -215,7 +399,10 @@
         "reject",
         "escalate"
       ],
+      "on_approve": "finish",
+      "on_correct": "finish",
       "on_reject": "end",
+      "on_escalate": "review",
       "timeout": {
         "after": "72h",
         "then": "remind"

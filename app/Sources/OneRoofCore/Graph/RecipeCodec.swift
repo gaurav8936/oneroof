@@ -25,7 +25,10 @@ extension Condition {
     ///     {output: score, at_least: 0.8}           → .compare(score, >=, 0.8)   (at_most: <=)
     ///     {output: failing, present: true|false}   → .present(failing) | .absent(failing)
     ///     {verdict: FAIL, rounds_left: true}       → .all([.verdict(.fail), .roundsLeft])
-    ///     {budget_left: true} · {gate_answer: approve} · {all: […]} · {any: […]}
+    ///     {budget_left: true|false} · {gate_answer: approve} · {all: […]} · {any: […]}
+    ///
+    /// The same grammar as the runtime's `TransitionCondition` (format v3), one to one: `TransitionCondition.condition`
+    /// and `TransitionCondition(_:)` convert between them.
     public static func decode(_ when: DocNode?) -> (condition: Condition?, rest: [DocEntry]) {
         guard let when, when.isMap else { return (nil, when.map { [DocEntry("", $0)] } ?? []) }
         let output = when["output"]?.scalarValue?.string
@@ -48,7 +51,7 @@ extension Condition {
             case "present": if let o = output, let b = RecipeV2.bool(e.value.scalarValue) { atom = b ? .present(o) : .absent(o) }
             case "verdict": if let v = text(e.value).flatMap({ Verdict(rawValue: $0.uppercased()) }) { atom = .verdict(v) }
             case "rounds_left": if let b = RecipeV2.bool(e.value.scalarValue) { atom = b ? .roundsLeft : .noRoundsLeft }
-            case "budget_left": if RecipeV2.bool(e.value.scalarValue) == true { atom = .budgetLeft }
+            case "budget_left": if let b = RecipeV2.bool(e.value.scalarValue) { atom = b ? .budgetLeft : .noBudgetLeft }
             case "gate_answer": if let a = text(e.value) { atom = .gateAnswer(a) }
             case "all", "any":
                 let subs = e.value.items.map { decode($0) }
@@ -92,6 +95,7 @@ extension Condition {
         case .roundsLeft: return [("rounds_left", .scalar(.bool(true)))]
         case .noRoundsLeft: return [("rounds_left", .scalar(.bool(false)))]
         case .budgetLeft: return [("budget_left", .scalar(.bool(true)))]
+        case .noBudgetLeft: return [("budget_left", .scalar(.bool(false)))]
         case .gateAnswer(let a): return [("gate_answer", .string(a))]
         case .any(let cs): return [("any", .list(cs.map(\.fileForm), flow: true))]
         case .all(let cs):
@@ -164,14 +168,15 @@ public struct RecipeCodec: GraphCodec {
 
     // MARK: Vocabulary (§ 9.2 and the keys the runtime reads)
 
-    static let topOrder = ["recipe", "id", "name", "summary", "version", "kind", "pattern", "use_case", "lead", "sources", "roles",
+    static let topOrder = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "use_case", "lead", "sources", "roles",
                            "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
-    static let knownTop: Set<String> = ["recipe", "id", "name", "summary", "version", "kind", "pattern", "lead", "sources", "roles",
+    static let knownTop: Set<String> = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "lead", "sources", "roles",
                                         "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
     static let canvasTop: Set<String> = ["pattern", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget"]
     static let roleOrder = ["id", "role", "by", "agent", "model", "does", "writes", "independent_of"]
     static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out"]
-    static let transitionOrder = ["from", "to", "when", "says"]
+    static let transitionOrder = ["id", "from", "to", "when", "says"]
+    static let portOrder = ["name", "type", "values"]
     static let gateOrder = ["id", "asks", "shows", "answers", "next"]
     static let gateKnown: Set<String> = ["id", "asks", "shows", "answers", "next", "timeout"]
     static let finishOrder = ["check", "timeout", "result", "on_fail"]
@@ -182,8 +187,32 @@ public struct RecipeCodec: GraphCodec {
     static func strings(_ n: DocNode?) -> [String] {
         guard let n else { return [] }
         if let s = n.scalarValue?.string, !n.isList { return [s] }
-        return n.items.compactMap { $0.scalarValue?.string }
+        return n.items.compactMap { $0.scalarValue?.string ?? $0["name"]?.scalarValue?.string }
     }
+
+    /// Format v3 port entries (`{name, type, values}`) of a stage's `inputs` / `outputs`, by name.
+    static func portDecls(_ n: DocNode?) -> [String: PortDecl] {
+        var out: [String: PortDecl] = [:]
+        for it in n?.items ?? [] where it.isMap {
+            guard let name = it["name"]?.scalarValue?.string, let t = it["type"]?.scalarValue?.string else { continue }
+            out[name] = PortDecl(PortType(t), values: it["values"].map(strings))
+        }
+        return out
+    }
+
+    /// A stage's port list: plain names, or `{name, type, values}` for a declared port.
+    static func portList(_ names: [String], _ decls: [String: PortDecl]) -> DocNode {
+        guard names.contains(where: { decls[$0] != nil }) else { return .strings(names) }
+        return .list(names.map { n in
+            guard let d = decls[n] else { return .string(n) }
+            var es = [DocEntry("name", .string(n)), DocEntry("type", .string(d.type.rawValue))]
+            if let vs = d.values { es.append(DocEntry("values", .strings(vs))) }
+            return .map(es, flow: true)
+        })
+    }
+
+    /// The file's format (no `format` key = 2, written before F0a).
+    static func format(_ g: Graph) -> Int { g.settings["format"]?.double.map { Int($0) } ?? 2 }
 
     static func json(_ es: [DocEntry], except: Set<String>) -> [String: JSONValue] {
         var o: [String: JSONValue] = [:]
@@ -198,6 +227,9 @@ public struct RecipeCodec: GraphCodec {
         guard (root["recipe"] ?? root["id"])?.scalarValue?.string != nil else { throw GraphCodecError.notARecipe("no `recipe:` id") }
         guard let stagesNode = root["stages"], stagesNode.isList else {
             throw GraphCodecError.notARecipe("no stages (a v1 recipe? load it with AgentRecipes)")
+        }
+        if let f = root["format"]?.scalarValue?.double, Int(f) > RecipeV2.formatVersion {
+            throw GraphCodecError.notARecipe("written in recipe format \(Int(f)) by a newer One Roof; update One Roof to open it")
         }
         let builder = (root["kind"]?.scalarValue?.string ?? "builder") == "builder"
         var unmodelled: [String] = []
@@ -249,8 +281,14 @@ public struct RecipeCodec: GraphCodec {
             var props = json(it.entries, except: ["id", "role", "inputs", "outputs"])
             for k in ["inputs", "outputs"] where it[k] != nil && strings(it[k]).isEmpty { props[k] = it[k]!.json }
             let sub = [player?.agent, player?.model].compactMap { $0 }.joined(separator: " · ")
+            for k in ["inputs", "outputs"] {
+                for (j, p) in (it[k]?.items ?? []).enumerated() where p.isMap {
+                    unknown(p.entries, Set(portOrder), "stages.\(id).\(k)[\(j)].")
+                }
+            }
             g.blocks.append(Block(id: id, kind: BlockKind.of(by: player?.by, builder: builder),
-                                  typeRef: TypeRef(.role, roleName ?? "", inputs: strings(it["inputs"]), outputs: strings(it["outputs"])),
+                                  typeRef: TypeRef(.role, roleName ?? "", inputs: strings(it["inputs"]), outputs: strings(it["outputs"]),
+                                                   agent: player?.agent, inputDecls: portDecls(it["inputs"]), outputDecls: portDecls(it["outputs"])),
                                   label: id.replacingOccurrences(of: "_", with: " "), sub: sub.isEmpty ? nil : sub, properties: props))
             stageIds.append(id)
             unknown(it.entries, Set(stageOrder), "stages.\(id).")
@@ -261,7 +299,12 @@ public struct RecipeCodec: GraphCodec {
         var pending: [Pending] = []
         var seen: [String: Int] = [:]
         func wireId(_ base: String) -> String { seen[base, default: 0] += 1; return seen[base]! == 1 ? base : "\(base)#\(seen[base]!)" }
-        for (i, it) in (root["transitions"]?.items ?? []).enumerated() {
+        // Stable ids (format v3): a transition's own `id`, else the deterministic `<from>><to>` (`#2` … for repeats).
+        let transitionItems = root["transitions"]?.items ?? []
+        let ids = RecipeTransitionV2.withIds(transitionItems.map { it in
+            RecipeTransitionV2(id: it["id"]?.scalarValue?.string ?? "", from: it["from"]?.scalarValue?.string ?? "", to: it["to"]?.scalarValue?.string ?? "")
+        }).map(\.id)
+        for (i, it) in transitionItems.enumerated() {
             guard let from = it["from"]?.scalarValue?.string, let to = it["to"]?.scalarValue?.string else {
                 throw GraphCodecError.notARecipe("transition \(i + 1) needs from and to")
             }
@@ -273,7 +316,7 @@ public struct RecipeCodec: GraphCodec {
                 unmodelled += rest.filter { !$0.key.isEmpty }.map { "transitions[\(i)].when.\($0.key)" }
             }
             unknown(it.entries, Set(transitionOrder), "transitions[\(i)].")
-            pending.append(Pending(id: wireId("\(from)>\(to)"), from: from, fromPort: nil, to: to, when: cond, says: it["says"]?.scalarValue?.string,
+            pending.append(Pending(id: ids[i], from: from, fromPort: nil, to: to, when: cond, says: it["says"]?.scalarValue?.string,
                                    source: .transition, props: props))
         }
 
@@ -351,7 +394,10 @@ public struct RecipeCodec: GraphCodec {
         func last(_ s: String) -> String { String(s.split(separator: ".").last ?? Substring(s)) }
         func takes(_ o: Port) -> Port? { ins.first { $0.name == o.name || last($0.name) == last(o.name) } }
         let out: String
-        if let p = preferred, a?.ports.output(p) != nil || a?.kind == .gate || a?.id == "finish" { out = p }
+        // A step's `result` is how it ended, not what it passes on: the wire leaves from the data the target takes.
+        if let p = preferred, let rp = a?.ports.output(p), rp.type == .result, let data = outs.first(where: { o in o.type != .result && (takes(o) != nil || ins.contains { $0.type == .any }) }) {
+            out = data.name
+        } else if let p = preferred, a?.ports.output(p) != nil || a?.kind == .gate || a?.id == "finish" { out = p }
         else { out = outs.first(where: { takes($0) != nil })?.name ?? outs.first?.name ?? "out" }
         let input = outs.first(where: { $0.name == out }).flatMap(takes)?.name
             ?? ins.first(where: { p in outs.first { $0.name == out }.map { $0.type.feeds(p.type) } ?? false })?.name
@@ -392,8 +438,8 @@ public struct RecipeCodec: GraphCodec {
             v["id"] = .string(b.id)
             if let t = b.typeRef {
                 if !t.name.isEmpty { v["role"] = .string(t.name) }
-                if !t.inputs.isEmpty { v["inputs"] = .strings(t.inputs) }
-                if !t.outputs.isEmpty { v["outputs"] = .strings(t.outputs) }
+                if !t.inputs.isEmpty { v["inputs"] = portList(t.inputs, t.inputDecls) }
+                if !t.outputs.isEmpty { v["outputs"] = portList(t.outputs, t.outputDecls) }
             }
             return .map(ordered(v, stageOrder))
         })
@@ -411,12 +457,14 @@ public struct RecipeCodec: GraphCodec {
             top["groups"] = asList ? .list(groups.map(body)) : .map(groups.map { DocEntry(String($0.id.dropFirst(6)), body($0)) })
         }
 
-        // Transitions.
+        // Transitions (format v3 writes each wire's stable id; older files keep theirs derived, so they save unchanged).
         let transitions = g.wires.filter { $0.source == .transition }
+        let writeIds = format(g) >= 3
         if !transitions.isEmpty || top["transitions"] != nil {
             top["transitions"] = .list(transitions.map { w in
                 var v = nodes(w.properties)
                 v["from"] = .string(w.from.block); v["to"] = .string(w.to.block)
+                if writeIds { v["id"] = .string(w.id) }
                 var when = w.when?.fileForm.entries ?? []
                 if let extra = w.properties["when"] {
                     if case .object(let o) = extra { when += o.keys.sorted().map { DocEntry($0, .from(o[$0]!, flow: true)) } }

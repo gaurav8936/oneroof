@@ -165,6 +165,9 @@ public enum SystemProjectChecks {
             var bad: [String] = []
             if (r["recipe"]?.string ?? "").isEmpty { bad.append("no recipe id") }
             if !["builder", "system"].contains(r["kind"]?.string ?? "") { bad.append("kind must be builder or system") }
+            if let f = r["format"]?.double, !RecipeV2.readableFormats.contains(Int(f)) {
+                bad.append("recipe format \(Int(f)) cannot be read (this One Roof reads \(RecipeV2.readableFormats.lowerBound)–\(RecipeV2.readableFormats.upperBound))")
+            }
             let roles = Set(r["roles"]?.object.keys.map { $0 } ?? [])
             let stages = r["stages"]?.array ?? []
             if stages.isEmpty { bad.append("no stages") }
@@ -205,6 +208,13 @@ public enum SystemProjectChecks {
             if a["tools_context"] == nil { bad.append("no tools_context") }
             if a["permissions"]?.object.isEmpty ?? true { bad.append("no permissions") }
             if let m = a["model"]?.string, !models.isEmpty, !models.contains(m) { bad.append("model \(m) is not in models.yaml") }
+            // Format v3: typed ports name known port types; the agent type is a known one.
+            if let t = a["type"]?.string, AgentType.named(t) == nil { bad.append("type \(t) is not an agent type") }
+            for side in ["inputs", "outputs"] {
+                for p in a["ports"]?[side]?.array ?? [] where !PortType(p["type"]?.string ?? "").isRegistered {
+                    bad.append("port \(p["name"]?.string ?? "?") is declared as \(p["type"]?.string ?? "nothing"), which is not a port type")
+                }
+            }
             if let mock = a["emulator"]?["mock"]?.string {
                 if !FileManager.default.fileExists(atPath: (project as NSString).appendingPathComponent("data/" + mock)) {
                     bad.append("its recordings (data/\(mock)) are missing")

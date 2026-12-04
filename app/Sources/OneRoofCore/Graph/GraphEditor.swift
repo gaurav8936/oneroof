@@ -317,6 +317,7 @@ public extension Condition {
         case .roundsLeft: return "rounds left"
         case .noRoundsLeft: return "no rounds left"
         case .budgetLeft: return "budget left"
+        case .noBudgetLeft: return "over budget"
         case .gateAnswer(let a): return a
         case .all(let cs): return cs.map(\.chip).joined(separator: " · ")
         case .any(let cs): return cs.map(\.chip).joined(separator: " or ")

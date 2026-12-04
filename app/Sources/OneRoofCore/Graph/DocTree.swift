@@ -203,7 +203,7 @@ public enum DocTree {
         }
     }
 
-    /// How a list item is recognised across edits: its `id` (stages, gates), `from`→`to` (transitions), else its
+    /// How a list item is recognised across edits: its `id` (stages, gates, transitions), `from`→`to`, a port's `name`, else its
     /// value; repeated identities are numbered in order.
     static func identity(of items: [DocNode], at i: Int) -> String {
         func base(_ n: DocNode) -> String {
@@ -211,6 +211,7 @@ public enum DocTree {
                 if let id = n["id"]?.scalarValue?.string { return "id:" + id }
                 if let f = n["from"]?.scalarValue?.string, let t = n["to"]?.scalarValue?.string { return "t:\(f)>\(t)" }
                 if let r = n["role"]?.scalarValue?.string { return "role:" + r }
+                if let p = n["name"]?.scalarValue?.string { return "name:" + p }
             }
             return "v:" + n.json.text
         }

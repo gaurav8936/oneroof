@@ -1,5 +1,6 @@
 {
   "id": "strong-reader",
+  "type": "escalation-reader",
   "model": "claude-sonnet-4-5",
   "serving": "gateway",
   "harness": "document-lab-extractor",
@@ -18,6 +19,29 @@
     "data_classes": [
       "public",
       "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "failing",
+        "type": "fields"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "skipped",
+          "escalate"
+        ]
+      }
     ]
   },
   "emulator": {

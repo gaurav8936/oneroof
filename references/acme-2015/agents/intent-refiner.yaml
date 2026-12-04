@@ -1,5 +1,6 @@
 {
   "id": "intent-refiner",
+  "type": "intent-recogniser",
   "model": "qwen3-1.7b-class",
   "serving": "inference-server",
   "harness": "labs-core-classifier",
@@ -17,6 +18,27 @@
     "data_classes": [
       "public",
       "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "request",
+        "type": "request"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "intents",
+        "type": "intents"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

@@ -54,12 +54,20 @@ public struct RecipeStageV2: Equatable, Sendable {
     public var waitsFor: [String]
     /// One step per part the splitter wrote (`parts`), each in its own worktree.
     public var fanOut: Bool
+    /// Format v3: the type of each input and the type and values of each output the file declares, by name.
+    public var inputDecls: [String: PortDecl]
+    public var outputDecls: [String: PortDecl]
 
     public init(id: String, role: String? = nil, group: String? = nil, inputs: [String] = [], outputs: [String] = [],
-                procedure: String? = nil, waitsFor: [String] = [], fanOut: Bool = false) {
+                procedure: String? = nil, waitsFor: [String] = [], fanOut: Bool = false,
+                inputDecls: [String: PortDecl] = [:], outputDecls: [String: PortDecl] = [:]) {
         self.id = id; self.role = role; self.group = group; self.inputs = inputs; self.outputs = outputs
         self.procedure = procedure; self.waitsFor = waitsFor; self.fanOut = fanOut
+        self.inputDecls = inputDecls; self.outputDecls = outputDecls
     }
+
+    /// The values an output can take, as the file declares them (nil = any value).
+    public func values(of output: String) -> [String]? { outputDecls[output]?.values }
 
     /// The stage answers with a verdict file (`VERDICT: PASS|FAIL`).
     public var givesVerdict: Bool { outputs.contains("verdict") }
@@ -73,33 +81,226 @@ public struct RecipeGroupV2: Equatable, Sendable {
     public init(id: String, stages: [String], role: String? = nil) { self.id = id; self.stages = stages; self.role = role }
 }
 
-/// A transition's condition, decided by code. Every part that is set must hold; an empty condition always holds.
+/// A transition's condition, decided by code (§ 6.2; the full grammar since format v3, LAB-2586). Every part that is
+/// set must hold; an empty condition always holds. In the file it is the transition's `when` map:
+///
+///     {output: kind, equals: material}          the output is this value (case-insensitive)
+///     {output: kind, in: [material, deleted]}   … one of these values
+///     {output: kind, not_in: [reworded]}        … none of these values
+///     {output: score, at_least: 0.8}            … a number at least / at most (`at_most`)
+///     {output: failing, present: true|false}    … was written (not empty) / was not
+///     {verdict: PASS|FAIL}                      the stage's verdict
+///     {rounds_left: true|false}                 rounds are left in the budget / none are
+///     {budget_left: true|false}                 within the budget's minutes and dollars / over them
+///     {gate_answer: approve}                    the gate the run came from (or the last one answered) said this
+///     {all: [{…}, {…}]} · {any: [{…}, {…}]}     every / at least one sub-condition holds
 public struct TransitionCondition: Equatable, Sendable {
-    /// An output of the `from` stage, with `equals` (case-insensitive) or `present`.
+    /// The keys a `when` map may hold.
+    public static let keys: Set<String> = ["output", "equals", "in", "not_in", "at_least", "at_most", "present", "verdict",
+                                           "rounds_left", "budget_left", "gate_answer", "all", "any"]
+
+    /// An output of the `from` stage, tested by `equals`, `in`, `notIn`, `atLeast`, `atMost` or `present`.
     public var output: String?
     public var equals: String?
+    public var `in`: [String]?
+    public var notIn: [String]?
+    public var atLeast: Double?
+    public var atMost: Double?
     public var present: Bool?
     /// The `from` stage's verdict: PASS or FAIL.
     public var verdict: String?
     /// Rounds left in the budget (true) or none left (false).
     public var roundsLeft: Bool?
+    /// Within the budget (true) or over it (false).
+    public var budgetLeft: Bool?
+    /// A gate's answer: the gate the transition leaves, else the gate answered last.
+    public var gateAnswer: String?
+    public var all: [TransitionCondition]?
+    public var any: [TransitionCondition]?
+    /// Keys in the file this grammar does not know (e.g. `step: done`, written before format v3): never evaluated; a
+    /// format v3 file with any is refused by the validator.
+    public var unknownKeys: [String]
 
-    public init(output: String? = nil, equals: String? = nil, present: Bool? = nil, verdict: String? = nil, roundsLeft: Bool? = nil) {
+    public init(output: String? = nil, equals: String? = nil, present: Bool? = nil, verdict: String? = nil, roundsLeft: Bool? = nil,
+                in: [String]? = nil, notIn: [String]? = nil, atLeast: Double? = nil, atMost: Double? = nil, budgetLeft: Bool? = nil,
+                gateAnswer: String? = nil, all: [TransitionCondition]? = nil, any: [TransitionCondition]? = nil, unknownKeys: [String] = []) {
         self.output = output; self.equals = equals; self.present = present; self.verdict = verdict; self.roundsLeft = roundsLeft
+        self.in = `in`; self.notIn = notIn; self.atLeast = atLeast; self.atMost = atMost; self.budgetLeft = budgetLeft
+        self.gateAnswer = gateAnswer; self.all = all; self.any = any; self.unknownKeys = unknownKeys
     }
 
-    public var isAlways: Bool { output == nil && verdict == nil && roundsLeft == nil }
+    /// Nothing to test: the transition is always taken.
+    public var isAlways: Bool {
+        output == nil && verdict == nil && roundsLeft == nil && budgetLeft == nil && gateAnswer == nil && all == nil && any == nil
+    }
+
+    /// Tests that read the output's value (they need `output`).
+    var testsOutput: Bool { equals != nil || self.in != nil || notIn != nil || atLeast != nil || atMost != nil || present != nil }
+
+    /// Every output this condition (and its sub-conditions) reads.
+    public var outputsRead: [String] {
+        (output.map { [$0] } ?? []) + (all ?? []).flatMap(\.outputsRead) + (any ?? []).flatMap(\.outputsRead)
+    }
+
+    /// Every unknown key, with its path (`all[1].step`).
+    public var allUnknownKeys: [String] {
+        var out = unknownKeys
+        for (k, subs) in [("all", all ?? []), ("any", any ?? [])] {
+            for (i, c) in subs.enumerated() { out += c.allUnknownKeys.map { "\(k)[\(i)].\($0)" } }
+        }
+        return out
+    }
+
+    // MARK: Reading and writing (`when`)
+
+    /// From the file's `when` (nil or not a map = always).
+    public static func from(_ v: JSONValue?) -> TransitionCondition {
+        guard let v, case .object(let o) = v else { return TransitionCondition() }
+        func text(_ x: JSONValue?) -> String? {
+            guard let x else { return nil }
+            if let s = x.string { return s }
+            if let b = x.bool { return b ? "true" : "false" }
+            if let d = x.double { return d == d.rounded() && abs(d) < 1e15 ? String(Int(d)) : String(d) }
+            return nil
+        }
+        func texts(_ x: JSONValue?) -> [String]? {
+            guard let x else { return nil }
+            if case .array(let a) = x { return a.compactMap(text) }
+            return text(x).map { [$0] }
+        }
+        func number(_ x: JSONValue?) -> Double? { x?.double ?? x?.string.flatMap(Double.init) }
+        func subs(_ x: JSONValue?) -> [TransitionCondition]? { x.map { $0.array.map(from) } }
+        return TransitionCondition(output: o["output"]?.string, equals: text(o["equals"]), present: RecipeV2.bool(o["present"]),
+                                   verdict: o["verdict"]?.string, roundsLeft: RecipeV2.bool(o["rounds_left"]),
+                                   in: texts(o["in"]), notIn: texts(o["not_in"]), atLeast: number(o["at_least"]), atMost: number(o["at_most"]),
+                                   budgetLeft: RecipeV2.bool(o["budget_left"]), gateAnswer: text(o["gate_answer"]),
+                                   all: subs(o["all"]), any: subs(o["any"]), unknownKeys: o.keys.filter { !keys.contains($0) }.sorted())
+    }
+
+    /// A value as the file writes it: `true` / `false` as booleans, plain numbers as numbers, else text.
+    public static func fileValue(_ s: String) -> JSONValue {
+        if s == "true" || s == "false" { return .bool(s == "true") }
+        if let d = Double(s), !s.hasPrefix("+"), !s.hasPrefix("."), !s.hasSuffix("."), s.allSatisfy({ "0123456789.-eE".contains($0) }) {
+            return .number(d)
+        }
+        return .string(s)
+    }
+
+    /// The `when` map (unknown keys are not written: they were never part of the condition).
+    public var json: JSONValue {
+        var o: [String: JSONValue] = [:]
+        if let output { o["output"] = .string(output) }
+        if let equals { o["equals"] = Self.fileValue(equals) }
+        if let v = self.in { o["in"] = .array(v.map(Self.fileValue)) }
+        if let notIn { o["not_in"] = .array(notIn.map(Self.fileValue)) }
+        if let atLeast { o["at_least"] = .number(atLeast) }
+        if let atMost { o["at_most"] = .number(atMost) }
+        if let present { o["present"] = .bool(present) }
+        if let verdict { o["verdict"] = .string(verdict) }
+        if let roundsLeft { o["rounds_left"] = .bool(roundsLeft) }
+        if let budgetLeft { o["budget_left"] = .bool(budgetLeft) }
+        if let gateAnswer { o["gate_answer"] = .string(gateAnswer) }
+        if let all { o["all"] = .array(all.map(\.json)) }
+        if let any { o["any"] = .array(any.map(\.json)) }
+        return .object(o)
+    }
+
+    // MARK: The canvas's condition (§ 15), one to one
+
+    /// The canvas's `Condition` for this one (nil = always). Unknown keys stay behind.
+    public var condition: Condition? {
+        var atoms: [Condition] = []
+        if let o = output {
+            if let e = equals { atoms.append(.outputIn(o, [e])) }
+            if let v = self.in { atoms.append(.outputIn(o, v)) }
+            if let v = notIn { atoms.append(.outputNot(o, v)) }
+            if let n = atLeast { atoms.append(.compare(o, .atLeast, n)) }
+            if let n = atMost { atoms.append(.compare(o, .atMost, n)) }
+            if let p = present { atoms.append(p ? .present(o) : .absent(o)) }
+        }
+        if let v = verdict.flatMap({ Condition.Verdict(rawValue: $0.uppercased()) }) { atoms.append(.verdict(v)) }
+        if let r = roundsLeft { atoms.append(r ? .roundsLeft : .noRoundsLeft) }
+        if let b = budgetLeft { atoms.append(b ? .budgetLeft : .noBudgetLeft) }
+        if let a = gateAnswer { atoms.append(.gateAnswer(a)) }
+        if let cs = all { atoms.append(.all(cs.map { $0.condition ?? .all([]) })) }
+        if let cs = any { atoms.append(.any(cs.map { $0.condition ?? .all([]) })) }
+        switch atoms.count {
+        case 0: return nil
+        case 1: return atoms[0]
+        default: return .all(atoms)
+        }
+    }
+
+    /// From the canvas's `Condition` (the inverse of `condition`).
+    public init(_ c: Condition?) {
+        self.init()
+        guard let c else { return }
+        if !merge(c) { self = TransitionCondition(all: (c.allParts).map(TransitionCondition.init)) }
+    }
+
+    /// Lays one atom onto this condition; false when it does not fit the flat form (another output, a repeated key).
+    private mutating func merge(_ c: Condition) -> Bool {
+        func sameOutput(_ o: String) -> Bool { if output == nil { output = o; return true }; return output == o }
+        switch c {
+        case .outputIn(let o, let vs):
+            guard sameOutput(o) else { return false }
+            if vs.count == 1 { guard equals == nil else { return false }; equals = vs[0] } else { guard self.in == nil else { return false }; self.in = vs }
+        case .outputNot(let o, let vs): guard sameOutput(o), notIn == nil else { return false }; notIn = vs
+        case .compare(let o, let op, let n):
+            guard sameOutput(o) else { return false }
+            if op == .atLeast { guard atLeast == nil else { return false }; atLeast = n } else { guard atMost == nil else { return false }; atMost = n }
+        case .present(let o), .absent(let o):
+            guard sameOutput(o), present == nil else { return false }
+            if case .present = c { present = true } else { present = false }
+        case .verdict(let v): guard verdict == nil else { return false }; verdict = v.rawValue
+        case .roundsLeft, .noRoundsLeft: guard roundsLeft == nil else { return false }; if case .roundsLeft = c { roundsLeft = true } else { roundsLeft = false }
+        case .budgetLeft, .noBudgetLeft: guard budgetLeft == nil else { return false }; if case .budgetLeft = c { budgetLeft = true } else { budgetLeft = false }
+        case .gateAnswer(let a): guard gateAnswer == nil else { return false }; gateAnswer = a
+        case .any(let cs): guard any == nil else { return false }; any = cs.map(TransitionCondition.init)
+        case .all(let cs):
+            let saved = self
+            for p in cs {
+                if case .all = p { self = saved; return false }
+                if !merge(p) { self = saved; return false }
+            }
+        }
+        return true
+    }
+}
+
+extension Condition {
+    /// The parts of an `all`, or the condition itself.
+    var allParts: [Condition] { if case .all(let cs) = self { return cs }; return [self] }
 }
 
 public struct RecipeTransitionV2: Equatable, Sendable {
+    /// Stable wire id (format v3). Files written before v3 get `<from>><to>` on load, `#2`, `#3` … for repeats of the
+    /// same pair in file order (F0's scheme, so layout sidecars stay valid); a re-targeted wire keeps its id.
+    public var id: String
     public var from: String
     /// A stage, a gate, `finish` or `end`.
     public var to: String
     public var when: TransitionCondition
     /// The prose shown to people and agents. Never decides anything.
     public var says: String?
-    public init(from: String, to: String, when: TransitionCondition = TransitionCondition(), says: String? = nil) {
-        self.from = from; self.to = to; self.when = when; self.says = says
+    public init(id: String = "", from: String, to: String, when: TransitionCondition = TransitionCondition(), says: String? = nil) {
+        self.id = id; self.from = from; self.to = to; self.when = when; self.says = says
+    }
+
+    /// Gives every transition without an id its deterministic one (`<from>><to>`, `#2` … for repeats), never one an
+    /// explicit id already uses.
+    public static func withIds(_ ts: [RecipeTransitionV2]) -> [RecipeTransitionV2] {
+        var used = Set(ts.map(\.id).filter { !$0.isEmpty }), seen: [String: Int] = [:]
+        return ts.map { t in
+            var t = t
+            let base = "\(t.from)>\(t.to)"
+            seen[base, default: 0] += 1
+            guard t.id.isEmpty else { return t }
+            var n = seen[base]!, id = n == 1 ? base : "\(base)#\(n)"
+            while used.contains(id) { n += 1; id = "\(base)#\(n)" }
+            used.insert(id); t.id = id
+            return t
+        }
     }
 }
 
@@ -134,7 +335,11 @@ public struct RecipeGateV2: Equatable, Sendable {
 public struct RecipeV2: Equatable, Sendable, Identifiable {
     public enum Kind: String, Sendable { case builder, system }
 
-    public static let formatVersion = 2
+    /// The recipe file format this One Roof writes (`"format": 3` in the file; LAB-2582 · F0a). A file with no
+    /// `format` key is format 2 (stages, written before F0a); v1 recipes (`AgentRecipe`, no stages) write `format: 1`.
+    public static let formatVersion = 3
+    /// The formats the reader accepts; a newer one is refused, never misread.
+    public static let readableFormats = 2...3
     public static let maxParallel = AgentRecipe.maxParallelLanes
     public static let knownSources = ["linear", "typed-ask", "slack", "inbox", "automation"]
 
@@ -143,6 +348,8 @@ public struct RecipeV2: Equatable, Sendable, Identifiable {
     public var summary: String
     /// The recipe's own version: a run keeps the version it started with.
     public var version: Int
+    /// The file format it was read in (2 or 3); written back as `formatVersion`.
+    public var format: Int
     public var kind: Kind
     /// The preset the stages came from, if any.
     public var pattern: RecipePattern?
@@ -171,10 +378,11 @@ public struct RecipeV2: Equatable, Sendable, Identifiable {
                 lead: String? = nil, sources: [String] = ["linear", "typed-ask"], roles: [RecipeRoleV2], stages: [RecipeStageV2],
                 groups: [RecipeGroupV2] = [], transitions: [RecipeTransitionV2], gates: [RecipeGateV2] = [],
                 finishCheck: String, finishTimeout: String = "15m", finishResult: String = "qa", finishOnFail: String? = nil,
-                budget: RecipeBudget, recordTo: String = "agents", handoff: String = "required", rehearse: String? = nil, builtIn: Bool = false) {
+                budget: RecipeBudget, recordTo: String = "agents", handoff: String = "required", rehearse: String? = nil, builtIn: Bool = false,
+                format: Int = RecipeV2.formatVersion) {
         self.id = id; self.name = name; self.summary = summary; self.version = version; self.kind = kind; self.pattern = pattern
-        self.lead = lead; self.sources = sources; self.roles = roles; self.stages = stages; self.groups = groups
-        self.transitions = transitions; self.gates = gates; self.finishCheck = finishCheck; self.finishTimeout = finishTimeout
+        self.lead = lead; self.sources = sources; self.roles = roles; self.stages = stages; self.groups = groups; self.format = format
+        self.transitions = RecipeTransitionV2.withIds(transitions); self.gates = gates; self.finishCheck = finishCheck; self.finishTimeout = finishTimeout
         self.finishResult = finishResult; self.finishOnFail = finishOnFail; self.budget = budget; self.recordTo = recordTo
         self.handoff = handoff; self.rehearse = rehearse; self.builtIn = builtIn
     }
@@ -245,6 +453,7 @@ extension RecipeV2 {
         if id.isEmpty || id.contains(where: { !($0.isLetter || $0.isNumber || $0 == "-") }) { out.append("id must be letters, digits and dashes") }
         if name.trimmingCharacters(in: .whitespaces).isEmpty { out.append("no name") }
         if version < 1 { out.append("version must be 1 or more") }
+        if !Self.readableFormats.contains(format) { out.append("recipe format \(format) cannot be read (this One Roof reads \(Self.readableFormats.lowerBound)–\(Self.readableFormats.upperBound))") }
         for s in sources where !Self.knownSources.contains(s) { out.append("work cannot come from \(s) (one of \(Self.knownSources.joined(separator: ", ")))") }
 
         // Roles
@@ -299,35 +508,44 @@ extension RecipeV2 {
 
         // Transitions
         func isTarget(_ t: String) -> Bool { t == "finish" || t == "end" || stage(t) != nil || gate(t) != nil }
+        let ids = transitions.map(\.id).filter { !$0.isEmpty }
+        for d in Set(ids) where ids.filter({ $0 == d }).count > 1 { out.append("two transitions share the id \(d)") }
+        let answers = Set(gates.flatMap(\.answers))
         for t in transitions {
-            guard let from = stage(t.from) else { out.append("a transition starts at \(t.from), which is not a stage"); continue }
+            let fromGate = gate(t.from)
+            guard let from = stage(t.from) ?? fromGate.map({ RecipeStageV2(id: $0.id, outputs: $0.answers) }) else {
+                out.append("a transition starts at \(t.from), which is not a stage"); continue
+            }
+            let at = "the transition from \(t.from) to \(t.to)"
             if !isTarget(t.to) { out.append("a transition from \(t.from) goes to \(t.to), which is not a stage, a gate, finish or end") }
-            if let o = t.when.output, !from.outputs.contains(o) {
-                out.append("the transition from \(t.from) to \(t.to) reads \(o), which \(t.from) does not output")
-            }
-            if t.when.output != nil && t.when.equals == nil && t.when.present == nil {
-                out.append("the transition from \(t.from) to \(t.to) names \(t.when.output!) but not what it must be (equals or present)")
-            }
-            if let v = t.when.verdict {
-                if !["PASS", "FAIL"].contains(v.uppercased()) { out.append("the transition from \(t.from) to \(t.to): verdict must be PASS or FAIL") }
-                if !from.givesVerdict { out.append("the transition from \(t.from) to \(t.to) reads a verdict, but \(t.from) does not output one") }
-            }
+            out += conditionProblems(t.when, at: at, from: from, answers: answers)
             if let toStage = stage(t.to), let fi = stageIds.firstIndex(of: t.from), let ti = stageIds.firstIndex(of: toStage.id), ti <= fi,
                t.when.roundsLeft != true {
                 out.append("the transition from \(t.from) back to \(t.to) needs `rounds_left: true`, so the rounds in the budget stop it")
+            }
+        }
+        // Declared port types (format v3) must be types One Roof knows.
+        for s in stages {
+            for (n, d) in s.inputDecls.sorted(by: { $0.key < $1.key }) + s.outputDecls.sorted(by: { $0.key < $1.key }) where !d.type.isRegistered {
+                out.append("stage \(s.id): port \(n) is declared as \(d.type), which is not a port type")
             }
         }
         // Gates
         for g in gates {
             if g.answers.isEmpty { out.append("gate \(g.id) has no answers") }
             for a in g.answers {
-                guard let t = g.target(of: a) else { out.append("gate \(g.id): the answer \(a) leads nowhere (add on_\(a)\(a == "approve" ? " or next" : ""))"); continue }
+                guard let t = g.target(of: a) else {
+                    if !transitions.contains(where: { $0.from == g.id }) { out.append("gate \(g.id): the answer \(a) leads nowhere (add on_\(a)\(a == "approve" ? " or next" : ""))") }
+                    continue
+                }
                 if !isTarget(t) { out.append("gate \(g.id): the answer \(a) goes to \(t), which is not a stage, finish or end") }
             }
             for k in g.on.keys where !g.answers.contains(k) { out.append("gate \(g.id) has on_\(k) but \(k) is not an answer") }
             if g.timeoutAfter != nil && Self.seconds(g.timeoutAfter) == nil { out.append("gate \(g.id): timeout after \(g.timeoutAfter!) cannot be read (e.g. 24h)") }
             if let then = g.timeoutThen, then != "remind", !isTarget(then) { out.append("gate \(g.id): on timeout, \(then) is not remind, end or a stage") }
-            if !transitions.contains(where: { $0.to == g.id }) { out.append("gate \(g.id) is never reached (no transition leads to it)") }
+            if !transitions.contains(where: { $0.to == g.id }) && !gates.contains(where: { o in o.id != g.id && o.answers.contains { o.target(of: $0) == g.id } }) {
+                out.append("gate \(g.id) is never reached (no transition leads to it)")
+            }
         }
 
         // Reachability: from the entry stages through transitions and gate answers.
@@ -360,6 +578,38 @@ extension RecipeV2 {
     }
 
     public var canRun: Bool { problems.isEmpty }
+
+    /// What is wrong with one condition (and its sub-conditions), read against the stage (or gate) it leaves.
+    func conditionProblems(_ c: TransitionCondition, at: String, from: RecipeStageV2, answers: Set<String>) -> [String] {
+        var out: [String] = []
+        if format >= 3 {
+            for k in c.allUnknownKeys { out.append("\(at): `\(k)` is not a condition (format 3 reads output, equals, in, not_in, at_least, at_most, present, verdict, rounds_left, budget_left, gate_answer, all, any)") }
+        }
+        if let o = c.output {
+            if !from.outputs.contains(o) { out.append("\(at) reads \(o), which \(from.id) does not output") }
+            if !c.testsOutput { out.append("\(at) names \(o) but not what it must be (equals, in, not_in, at_least, at_most or present)") }
+            if let declared = from.values(of: o) {
+                let used = [c.equals].compactMap { $0 } + (c.in ?? []) + (c.notIn ?? [])
+                for v in used where !declared.contains(where: { $0.lowercased() == v.lowercased() }) {
+                    out.append("\(at): \(o) is never \(v) (\(from.id) declares \(declared.joined(separator: ", ")))")
+                }
+            }
+        } else if c.testsOutput {
+            out.append("\(at) tests a value but names no output")
+        }
+        if c.in?.isEmpty == true || c.notIn?.isEmpty == true { out.append("\(at): an empty list of values") }
+        if let v = c.verdict {
+            if !["PASS", "FAIL"].contains(v.uppercased()) { out.append("\(at): verdict must be PASS or FAIL") }
+            if !from.givesVerdict { out.append("\(at) reads a verdict, but \(from.id) does not output one") }
+        }
+        if let a = c.gateAnswer, !answers.contains(a) { out.append("\(at): no gate has the answer \(a)") }
+        for (k, subs) in [("all", c.all), ("any", c.any)] {
+            guard let subs else { continue }
+            if subs.isEmpty { out.append("\(at): `\(k)` lists no condition") }
+            for sub in subs { out += conditionProblems(sub, at: at, from: from, answers: answers) }
+        }
+        return out
+    }
 }
 
 // MARK: - From a v1 recipe (the pattern as a preset)
@@ -432,6 +682,8 @@ public struct RecipeRunState: Codable, Equatable, Sendable {
     public var sendBacks: Int = 0
     /// Gate → the answer given.
     public var gateAnswers: [String: String] = [:]
+    /// The gate answered last (a `gate_answer` condition on a stage's transition reads it).
+    public var lastGate: String?
     /// Stages started and not finished yet.
     public var active: [String] = []
     /// Stages a transition asked for that still wait for others (`waits_for`).
@@ -474,16 +726,32 @@ public enum TransitionEngine {
         return nil
     }
 
-    /// Does a condition hold for the stage that just finished?
+    /// Does a condition hold for the stage (or gate) the run is leaving? Every part that is set must hold; values
+    /// compare case-insensitively; an output is present when it was written and is not empty.
     public static func holds(_ c: TransitionCondition, from stage: String, recipe r: RecipeV2, state s: RecipeRunState) -> Bool {
         if let o = c.output {
             let v = s.outputs["\(stage).\(o)"]?.trimmingCharacters(in: .whitespacesAndNewlines)
             let has = !(v ?? "").isEmpty
+            let low = (v ?? "").lowercased()
             if let p = c.present, p != has { return false }
-            if let e = c.equals, (v ?? "").lowercased() != e.lowercased() { return false }
+            if let e = c.equals, low != e.lowercased() { return false }
+            if let vs = c.in, !vs.contains(where: { $0.lowercased() == low }) { return false }
+            if let vs = c.notIn, vs.contains(where: { $0.lowercased() == low }) { return false }
+            if c.atLeast != nil || c.atMost != nil {
+                guard let n = v.flatMap(Double.init) else { return false }
+                if let m = c.atLeast, n < m { return false }
+                if let m = c.atMost, n > m { return false }
+            }
         }
         if let want = c.verdict, (s.verdicts[stage] ?? "").uppercased() != want.uppercased() { return false }
         if let left = c.roundsLeft, (s.round < r.budget.rounds) != left { return false }
+        if let left = c.budgetLeft, (overBudget(r, s) == nil) != left { return false }
+        if let a = c.gateAnswer {
+            let gate = r.gate(stage) != nil ? stage : s.lastGate
+            guard let g = gate, (s.gateAnswers[g] ?? "").lowercased() == a.lowercased() else { return false }
+        }
+        if let cs = c.all, !cs.allSatisfy({ holds($0, from: stage, recipe: r, state: s) }) { return false }
+        if let cs = c.any, !cs.contains(where: { holds($0, from: stage, recipe: r, state: s) }) { return false }
         return true
     }
 
@@ -508,8 +776,13 @@ public enum TransitionEngine {
         guard let g = r.gate(id) else { return .end("The gate \(id) is not in the recipe.") }
         guard g.answers.contains(answer) else { return .end("\(answer) is not an answer to \(id) (\(g.answers.joined(separator: ", ")))") }
         s.gateAnswers[id] = answer
-        guard let to = g.target(of: answer) else { return .end("The gate \(id) says nothing about \(answer).") }
-        return go(r, state: &s, to: to, from: id, says: "\(g.asks) answered \(answer)")
+        s.lastGate = id
+        if let to = g.target(of: answer) { return go(r, state: &s, to: to, from: id, says: "\(g.asks) answered \(answer)") }
+        // No `on_<answer>`: a transition from the gate whose condition holds (e.g. `gate_answer: approve`).
+        if let t = r.transitions.first(where: { $0.from == id && holds($0.when, from: id, recipe: r, state: s) }) {
+            return go(r, state: &s, to: t.to, from: id, says: t.says ?? "\(g.asks) answered \(answer)")
+        }
+        return .end("The gate \(id) says nothing about \(answer).")
     }
 
     /// A gate waited too long: remind (stay), end, or go on to a stage.
@@ -688,7 +961,28 @@ extension RecipeV2 {
     static func strings(_ v: JSONValue?) -> [String] {
         guard let v else { return [] }
         if case .string(let s) = v { return [s] }
-        return v.array.compactMap { $0.string ?? ($0.double.map { String($0) }) }
+        return v.array.compactMap { $0.string ?? $0["name"]?.string ?? ($0.double.map { String($0) }) }
+    }
+
+    /// Format v3 port entries: `{"name": …, "type": …, "values": […]}` items of a stage's `inputs` / `outputs`, by name
+    /// (plain names declare nothing).
+    static func portDecls(_ v: JSONValue?) -> [String: PortDecl] {
+        var out: [String: PortDecl] = [:]
+        for item in v?.array ?? [] {
+            guard let n = item["name"]?.string, let t = item["type"]?.string else { continue }
+            out[n] = PortDecl(PortType(t), values: item["values"].map(strings))
+        }
+        return out
+    }
+
+    /// A stage's port list as the file writes it: plain names, or `{name, type, values}` for a declared port.
+    static func portList(_ names: [String], _ decls: [String: PortDecl]) -> JSONValue {
+        .array(names.map { n in
+            guard let d = decls[n] else { return .string(n) }
+            var o: [String: JSONValue] = ["name": .string(n), "type": .string(d.type.rawValue)]
+            if let vs = d.values { o["values"] = .array(vs.map { .string($0) }) }
+            return .object(o)
+        })
     }
 
     static func bool(_ v: JSONValue?) -> Bool? {
@@ -702,6 +996,10 @@ extension RecipeV2 {
         guard case .object = t else { throw ParseError.notARecipe("a recipe is a map of keys") }
         guard let id = (t["recipe"] ?? t["id"])?.string else { throw ParseError.notARecipe("no `recipe:` id") }
         guard let stagesV = t["stages"] else { throw ParseError.notARecipe("no stages (a v1 recipe? load it with AgentRecipes)") }
+        let format = t["format"]?.double.map { Int($0) } ?? 2
+        guard format <= formatVersion else {
+            throw ParseError.notARecipe("written in recipe format \(format) by a newer One Roof (this one reads \(readableFormats.lowerBound)–\(readableFormats.upperBound)); update One Roof to use it")
+        }
 
         func role(_ id: String, _ v: JSONValue) -> RecipeRoleV2 {
             RecipeRoleV2(id: id, by: RecipeRoleV2.By(rawValue: v["by"]?.string ?? "model") ?? .model, agent: v["agent"]?.string,
@@ -725,7 +1023,8 @@ extension RecipeV2 {
             guard let sid = v["id"]?.string else { return nil }
             return RecipeStageV2(id: sid, role: v["role"]?.string, group: v["group"]?.string, inputs: strings(v["inputs"]),
                                  outputs: strings(v["outputs"]), procedure: v["procedure"]?.string,
-                                 waitsFor: strings(v["waits_for"]), fanOut: bool(v["fan_out"]) ?? false)
+                                 waitsFor: strings(v["waits_for"]), fanOut: bool(v["fan_out"]) ?? false,
+                                 inputDecls: portDecls(v["inputs"]), outputDecls: portDecls(v["outputs"]))
         }
         var groups: [RecipeGroupV2] = []
         if let gv = t["groups"] {
@@ -737,10 +1036,7 @@ extension RecipeV2 {
         }
         let transitions = (t["transitions"]?.array ?? []).compactMap { v -> RecipeTransitionV2? in
             guard let from = v["from"]?.string, let to = v["to"]?.string else { return nil }
-            let w = v["when"]
-            let c = TransitionCondition(output: w?["output"]?.string, equals: w?["equals"]?.string ?? w?["equals"]?.double.map { String($0) },
-                                        present: bool(w?["present"]), verdict: w?["verdict"]?.string, roundsLeft: bool(w?["rounds_left"]))
-            return RecipeTransitionV2(from: from, to: to, when: c, says: v["says"]?.string)
+            return RecipeTransitionV2(id: v["id"]?.string ?? "", from: from, to: to, when: TransitionCondition.from(v["when"]), says: v["says"]?.string)
         }
         let gates = (t["gates"]?.array ?? []).compactMap { v -> RecipeGateV2? in
             guard let gid = v["id"]?.string else { return nil }
@@ -761,7 +1057,7 @@ extension RecipeV2 {
                         finishCheck: f?["check"]?.string ?? "", finishTimeout: f?["timeout"]?.string ?? "15m",
                         finishResult: f?["result"]?.string ?? "qa", finishOnFail: f?["on_fail"]?.string,
                         budget: budget, recordTo: rec?["to"]?.string ?? "agents", handoff: rec?["handoff"]?.string ?? "required",
-                        rehearse: t["rehearse"]?.string)
+                        rehearse: t["rehearse"]?.string, format: format)
     }
 
     /// The recipe as a JSON tree in the file format (keys as in § 9.2).
@@ -779,15 +1075,12 @@ extension RecipeV2 {
                                  ("writes", r.writes.isEmpty ? nil : arr(r.writes)), ("independent_of", s(r.independentOf))])
         }
         let stagesT = JSONValue.array(stages.map { st in
-            obj([("id", .string(st.id)), ("role", s(st.role)), ("group", s(st.group)), ("inputs", st.inputs.isEmpty ? nil : arr(st.inputs)),
-                 ("outputs", st.outputs.isEmpty ? nil : arr(st.outputs)), ("procedure", s(st.procedure)),
+            obj([("id", .string(st.id)), ("role", s(st.role)), ("group", s(st.group)), ("inputs", st.inputs.isEmpty ? nil : Self.portList(st.inputs, st.inputDecls)),
+                 ("outputs", st.outputs.isEmpty ? nil : Self.portList(st.outputs, st.outputDecls)), ("procedure", s(st.procedure)),
                  ("waits_for", st.waitsFor.isEmpty ? nil : arr(st.waitsFor)), ("fan_out", st.fanOut ? .bool(true) : nil)])
         })
-        let transT = JSONValue.array(transitions.map { t in
-            let w = t.when
-            let when = obj([("output", s(w.output)), ("equals", s(w.equals)), ("present", w.present.map { .bool($0) }),
-                            ("verdict", s(w.verdict)), ("rounds_left", w.roundsLeft.map { .bool($0) })])
-            return obj([("from", .string(t.from)), ("to", .string(t.to)), ("when", w.isAlways ? nil : when), ("says", s(t.says))])
+        let transT = JSONValue.array(RecipeTransitionV2.withIds(transitions).map { t in
+            obj([("id", .string(t.id)), ("from", .string(t.from)), ("to", .string(t.to)), ("when", t.when.isAlways ? nil : t.when.json), ("says", s(t.says))])
         })
         let gatesT = JSONValue.array(gates.map { g in
             var pairs: [(String, JSONValue?)] = [("id", .string(g.id)), ("asks", .string(g.asks)), ("shows", g.shows.isEmpty ? nil : arr(g.shows)),
@@ -796,7 +1089,7 @@ extension RecipeV2 {
             if g.timeoutAfter != nil || g.timeoutThen != nil { pairs.append(("timeout", obj([("after", s(g.timeoutAfter)), ("then", s(g.timeoutThen))]))) }
             return obj(pairs)
         })
-        return obj([("recipe", .string(id)), ("name", .string(name)), ("summary", summary.isEmpty ? nil : .string(summary)),
+        return obj([("recipe", .string(id)), ("format", .number(Double(Self.formatVersion))), ("name", .string(name)), ("summary", summary.isEmpty ? nil : .string(summary)),
                     ("version", .number(Double(version))), ("kind", .string(kind.rawValue)), ("pattern", s(pattern?.fileName)),
                     ("lead", s(lead)), ("sources", arr(sources)), ("roles", .object(roleObj)), ("stages", stagesT),
                     ("groups", groups.isEmpty ? nil : .object(Dictionary(uniqueKeysWithValues: groups.map { ($0.id, obj([("stages", arr($0.stages)), ("role", s($0.role))])) }))),

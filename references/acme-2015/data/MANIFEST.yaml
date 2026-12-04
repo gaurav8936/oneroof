@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1812960,
+  "total_bytes": 1827456,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -16,128 +16,128 @@
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "d798aa777c17800de769051f133b65b6f8e36a33450eefefc29aa36c107c088c",
-      "bytes": 427
+      "sha256": "c9ede5018bd967ee3b0bd299d19eb6a0f6b383612180c6c38636fc5cdb58c3ac",
+      "bytes": 771
     },
     {
       "path": "agents/citation-checker.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "023045190aa4fcd24dea01b9be4adfcf87f00e708c6ac11ac27d9e7bdca84b67",
-      "bytes": 425
+      "sha256": "15b4807faaa3d562076ed852960b83a24d731810fda9f42d7052c2c701b114cd",
+      "bytes": 925
     },
     {
       "path": "agents/citation-prover.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "4d4742464ad9d324920ff4ff2a6014dcd147296295289f7007c3596dc4fee2e6",
-      "bytes": 435
+      "sha256": "9fdba977e25419ca9e17cbf95f9c1cc3fb6b9d15bfee597996f23c9454ca0e8d",
+      "bytes": 844
     },
     {
       "path": "agents/customer-floors.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "7a8b54dd23e6efc8f413fcbc38af0f8ae85642c64f0c3b7ff622f85451df5a37",
-      "bytes": 420
+      "sha256": "e05599ab8cfa52a91bc51cb5b177e0d9ae6ce3a93d7af17b1378d8ccfd899f5d",
+      "bytes": 830
     },
     {
       "path": "agents/fast-reader.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "a2ccfffc364790d759fd92e68dbcd10dc18f8a03c72aacd746289392adb4cb4b",
-      "bytes": 531
+      "sha256": "4bc1f51efc0ed53ce713ba9c20478ac66051d2fb4c3a8b7973768b2bc847c68c",
+      "bytes": 889
     },
     {
       "path": "agents/field-review-router.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "d2f9eff17a2a676f9ef90d37b5facad71274d9e6ce5ebe3e52f69ad0897c5df2",
-      "bytes": 419
+      "sha256": "77606f762a0b67660f9dee934a0043341cfc9814fb1eaaedc56bdbf48127a5b5",
+      "bytes": 819
     },
     {
       "path": "agents/intent-refiner.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "e69a611876008351f0f84c90764444aa17e30d625338a10b546dada4ea1a624a",
-      "bytes": 529
+      "sha256": "e0ac929a3578a643a49165aea70b17e38a0c7b79813728a07ae58db9b6acfa6f",
+      "bytes": 876
     },
     {
       "path": "agents/judge.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "af50cd7df8b10476ed4c6af3ae7affdeff21b7b8a13b923d46f2b46238ff41ce",
-      "bytes": 528
+      "sha256": "7652eb6ceb4507a4051ad4e833f0911dfd00125c9a6e5db8a963228a1b09566d",
+      "bytes": 1025
     },
     {
       "path": "agents/matcher.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "5fa75ebf458f078cfeda81c4e7a0dd3a44df1fdbf1a827d7837598f785b5fc6a",
-      "bytes": 481
+      "sha256": "6894b03f26a82d3741f4feab19675c5a0e27d3c65b9d731cbf8c03272784bd0a",
+      "bytes": 944
     },
     {
       "path": "agents/numbers-guard.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "212362bd95293433929a573f4901921e3f3cf2d8eadc4f4e0aabf4410fb17018",
-      "bytes": 446
+      "sha256": "809dac5ad3662a73d3bb1741506c486407176902c92f11759a3ed98ebb9e3501",
+      "bytes": 943
     },
     {
       "path": "agents/obligation-mapper.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "9800441222aba3f5a4b05142a896e1fa46b2f1980c47917c0ca6d1746e1f56a3",
-      "bytes": 435
+      "sha256": "17402309a1cdec48d822eb9ad6e72ae4df90cb8380dee5721a53ed78053d0194",
+      "bytes": 917
     },
     {
       "path": "agents/provision-cutter.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "2c0c59df63c00b9d06c3fc0f68f566f4acb8a12f03b7f824c602892b00e4f497",
-      "bytes": 429
+      "sha256": "f042c4c71a78e27d45dab8b2f55885b88e58fdec130701d2cef0a6dc8854f192",
+      "bytes": 847
     },
     {
       "path": "agents/register-lookup.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "e32b8f603b56c29e62cadacf1084c0d132b363598ee6976268acca1f8a22bc24",
-      "bytes": 431
+      "sha256": "3ceb44c367cd639a4293535463ac9f0793887ef55ff421997ce2b53e2ab07836",
+      "bytes": 845
     },
     {
       "path": "agents/reviewer-router.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "4c33f8eedfd78ebe6094bda6e64c3d57b973e2698acebd2cc12c2598af0bb3f4",
-      "bytes": 422
+      "sha256": "1314de2af762643ce2dccb0796f8ffcff9299e0af121b0685f9f7c927bf1d220",
+      "bytes": 902
     },
     {
       "path": "agents/strong-reader.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "b82fc59b8087b5d473b0e48e65144503cb6308578b0f527bb569198c30701ab7",
-      "bytes": 531
+      "sha256": "57dc41e126e3651ee5637228456f61124506f1a7d449a4714df6d9189ee0345e",
+      "bytes": 918
     },
     {
       "path": "agents/warrant-writer.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "070c6b7c3c0b6c8ee591fbba632ca5372985cd602e60b3b31321c0052ebee1e5",
-      "bytes": 581
+      "sha256": "f6ce6d8d3af58d1a533ca3c960056f097e13f9a010a9d0ab4ce15b96f83925b5",
+      "bytes": 1019
     },
     {
       "path": "conformance/cases.json",
@@ -1296,24 +1296,24 @@
       "class": "synthetic",
       "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
       "licence": "same as One Roof",
-      "sha256": "12e758e3739a10fe8b6072389e42eaeb10a6883c005e366f3516902e6a7a3788",
-      "bytes": 4217
+      "sha256": "ac968095b07c56eb3afadf33cc9ab0c1331de1b41d9221d0c46a0258f2f1bf55",
+      "bytes": 8292
     },
     {
       "path": "recipes/document-to-record.yaml",
       "class": "synthetic",
       "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
       "licence": "same as One Roof",
-      "sha256": "4fa08e15a50d0842797c6d4a667b8be0388f1ed4b8aa4ab36882189e20f82214",
-      "bytes": 3071
+      "sha256": "dabecbc2e19578194985e55570b1c3c1628dad89f95e65fbf8ad55c367e766a5",
+      "bytes": 5703
     },
     {
       "path": "recipes/obligation-lookup.yaml",
       "class": "synthetic",
       "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
       "licence": "same as One Roof",
-      "sha256": "bac26fd0a27fe48413cba409a78663cb1158d60fe030df3233d06e16b7481922",
-      "bytes": 1521
+      "sha256": "1fef282bb67c80edad75bce6dfcec699adf5da8d6f69943b627aca6dc6b4d121",
+      "bytes": 2466
     },
     {
       "path": "scenarios/r01-go166-rule-change.yaml",

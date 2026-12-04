@@ -84,19 +84,26 @@ final class GraphRoundTripTests: XCTestCase {
         XCTAssertEqual(g.settings["lead"], .string("router"))
         XCTAssertEqual(g.frame("budget")?.budget?.perCaseDollars, 0.05)
         XCTAssertEqual(g.frame("budget")?.budget?.minutes, 2)
-        // Today's conditions: `step: done` is a plain forward wire (kept as written); `escalate equals true` is a condition.
+        // Format v3 (F0a): real conditions on the step's result, typed ports, stable ids from the file.
+        XCTAssertEqual(g.settings["format"], .number(3))
         let fwd = try XCTUnwrap(g.wire("cutter>shortlist"))
-        XCTAssertNil(fwd.when)
-        XCTAssertEqual(fwd.properties["when"], .object(["step": .string("done")]))
+        XCTAssertEqual(fwd.when, .outputIn("result", ["ok"]))
+        XCTAssertNil(fwd.properties["when"], "no condition key is left unmodelled")
         XCTAssertEqual(fwd.says, "cutter finished")
-        XCTAssertEqual(g.wire("checker>router")?.when, .outputIn("escalate", ["true"]))
-        XCTAssertEqual(g.wire("checker>router")?.from, PortRef("checker", "escalate"))
+        XCTAssertEqual(fwd.from, PortRef("cutter", "provisions"), "the wire leaves from the data the next block takes, not from `result`")
+        XCTAssertEqual(g.wire("guard>mapper")?.when, .outputIn("result", ["ok", "escalate"]))
+        XCTAssertEqual(g.wire("matcher>review")?.when, .outputIn("result", ["escalate"]))
+        XCTAssertNil(g.wire("checker>router"), "the lab always writes the warrant: the escalation is the router's choice of reviewer")
         XCTAssertEqual(g.wire("review.on_reject")?.to.block, "end")
+        XCTAssertEqual(g.wire("review.on_approve")?.to.block, "finish")
+        XCTAssertEqual(g.wire("review.on_escalate")?.to.block, "review", "escalate asks again, of the root reviewer")
+        XCTAssertEqual(g.block("guard")?.ports.output("changes")?.values, EngineParts.changeLabels)
+        XCTAssertEqual(g.block("guard")?.ports.output("changes")?.origin, .declared)
         XCTAssertEqual(g.wire("review.on_reject")?.when, .gateAnswer("reject"))
         XCTAssertNotNil(g.block("end"), "a wire goes to end, so the end block is drawn")
         XCTAssertFalse(g.wires.contains { $0.isSendBack }, "the docket recipe runs straight through")
         // Keys the canvas does not model are listed for the YAML-view banner (§ 13.3 rule 4), never dropped.
-        for path in ["use_case", "roles.guard.can_only", "transitions[0].when.step", "budget.per_case_usd"] {
+        for path in ["use_case", "roles.guard.can_only", "budget.per_case_usd"] {
             XCTAssertTrue(g.unmodelled.contains(path), path)
         }
         XCTAssertTrue(try load("document-to-record.yaml").1.unmodelled.contains("roles.strong_reader.per"))
@@ -153,7 +160,7 @@ final class GraphRoundTripTests: XCTestCase {
 
     func testAnEditedSentenceChangesOneLine() throws {
         var (original, g) = try load("docket-change-to-action.yaml")
-        let i = try XCTUnwrap(g.wires.firstIndex { $0.id == "checker>router" })
+        let i = try XCTUnwrap(g.wires.firstIndex { $0.id == "router>review" })
         g.wires[i].says = "A drifted citation goes to GC-Regulatory first."
         let saved = try codec.file(from: g, preserving: original)
         XCTAssertEqual(changedLines(original, saved), ["      \"says\": \"A drifted citation goes to GC-Regulatory first.\""])
@@ -175,7 +182,7 @@ final class GraphRoundTripTests: XCTestCase {
         g.wires.removeAll { $0.id == "interpreter>router" }
         let saved = try codec.file(from: g, preserving: original)
         let after = lines(saved), before = lines(original)
-        XCTAssertEqual(after.count, before.count - 8)
+        XCTAssertEqual(after.count, before.count - 10, "the transition's 10 lines (id, from, to, the when map, says)")
         XCTAssertTrue(isSubsequence(after, of: before), "every line left is an original line, in order")
         XCTAssertNil(try codec.graph(from: saved).wire("interpreter>router"))
     }
@@ -190,7 +197,7 @@ final class GraphRoundTripTests: XCTestCase {
         for kept in ["\"use_case\": \"regulatory_dockets\"", "\"can_only\": \"escalate\"", "\"per_case_usd\": 0.05"] {
             XCTAssertTrue(text.contains(kept), kept)
         }
-        XCTAssertEqual(text.components(separatedBy: "\"step\": \"done\"").count - 1, 7, "every step-done condition kept")
+        XCTAssertEqual(text.components(separatedBy: "\"output\": \"result\"").count - 1, 10, "every condition kept")
         XCTAssertTrue(isSubsequence(lines(original), of: lines(saved)), "nothing written before is lost or reordered")
         let back = try codec.graph(from: saved)
         XCTAssertEqual(back.blocks.filter { $0.typeRef?.part == .role }.map(\.id),

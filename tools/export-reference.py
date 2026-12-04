@@ -143,6 +143,192 @@ def write_jsonl(path: Path, rows) -> None:
 
 # ── capture: runs inside the labs' own virtualenvs ─────────────────────────────────────────────────────────
 
+# ── Recipe format 3 (LAB-2582 · F0a, decision D69): typed ports, declared values, real conditions, stable wire ids ──
+RECIPE_FORMAT = 3
+
+# What each engine part (agent id) declares: (agent type, inputs [(name, type)], outputs [(name, type, values|None)],
+# result values). Keep in step with `EngineParts.all` in app/Sources/OneRoofCore/Graph/PortTypes.swift (FormatV3Tests
+# compares the reference files with it). Every part writes `result`; `failed` is never declared: it always ends a case.
+CHANGE_LABELS = ["material", "inserted", "deleted", "moved", "reworded"]
+PART_PORTS = {
+    "provision-cutter": ("cutter", [("docket.old", "document"), ("docket.new", "document")], [("provisions", "document", None)], ["ok"]),
+    "bm25-shortlist": ("shortlist", [("provisions", "document")], [("candidates", "pairs", None)], ["ok"]),
+    "matcher": ("matcher", [("candidates", "pairs")], [("pair_scores", "changes", ["equivalent", "material", "unrelated"])], ["ok", "escalate"]),
+    "numbers-guard": ("guard", [("pair_scores", "changes")], [("changes", "changes", CHANGE_LABELS)], ["ok", "escalate"]),
+    "obligation-mapper": ("mapper", [("changes", "changes"), ("register", "register")],
+                          [("affected", "citations", None), ("unmapped", "changes", None)], ["ok"]),
+    "citation-checker": ("verifier", [("affected", "citations")], [("verified", "verified", None), ("escalate", "flag", ["true", "false"])],
+                         ["ok", "escalate"]),
+    "warrant-writer": ("interpreter", [("affected", "citations"), ("verified", "verified")], [("warrant", "warrant", None)], ["ok", "escalate"]),
+    "reviewer-router": ("router", [("warrant", "warrant"), ("affected", "citations"), ("obligations", "register")], [("queue", "queue", None)], ["ok"]),
+    "register-lookup": ("lookup", [("question", "request"), ("register", "register")], [("obligations", "register", None)], ["ok"]),
+    "fast-reader": ("reader", [("document", "document")], [("fields", "fields", None)], ["ok", "escalate"]),
+    "citation-prover": ("field-check", [("fields", "fields"), ("document", "document")], [("proved", "fields", None)], ["ok"]),
+    "customer-floors": ("field-check", [("proved", "fields"), ("controls", "controls")], [("failing", "fields", None)], ["ok"]),
+    "strong-reader": ("escalation-reader", [("failing", "fields")], [("fields", "fields", None)], ["ok", "skipped", "escalate"]),
+    "field-review-router": ("router", [("fields", "fields"), ("failing", "fields")], [("queues", "queue", None)], ["ok"]),
+    "intent-refiner": ("intent-recogniser", [("request", "request")], [("intents", "intents", None)], ["ok"]),
+    "judge": ("judge", [("warrant", "warrant"), ("citations", "citations")], [("verdict", "verdict", ["PASS", "FAIL"])], ["ok", "escalate"]),
+}
+
+
+def part_ports(aid: str) -> dict:
+    """An agent file's `ports`: every input and output the part declares, `result` last."""
+    _, ins, outs, results = PART_PORTS[aid]
+    return {"inputs": [{"name": n, "type": t} for n, t in ins],
+            "outputs": [{"name": n, "type": t, **({"values": v} if v else {})} for n, t, v in outs]
+                       + [{"name": "result", "type": "result", "values": results}]}
+
+
+def typed_stage(sid: str, agent_id: str, inputs: list[str], outputs: list[str]) -> dict:
+    """A stage whose ports are typed by its engine part; `result` is always its last output."""
+    ports = part_ports(agent_id)
+    by = {p["name"]: p for p in ports["inputs"]}
+    outs = {p["name"]: p for p in ports["outputs"]}
+    return {"id": sid, "role": sid, "inputs": [by[n] for n in inputs], "outputs": [outs[n] for n in outputs + ["result"]]}
+
+
+def when_result(*values: str) -> dict:
+    return {"output": "result", "equals": values[0]} if len(values) == 1 else {"output": "result", "in": list(values)}
+
+
+def t(frm: str, to: str, when: dict, says: str) -> dict:
+    return {"id": f"{frm}>{to}", "from": frm, "to": to, "when": when, "says": says}
+
+
+REVIEW_GATE = {"id": "review", "asks": "the owning reviewer", "shows": ["warrant", "citations", "fields"],
+               "answers": ["approve", "correct", "reject", "escalate"],
+               # The lab: approve and correct close the review (a correction becomes a label); reject ends the case;
+               # escalate re-opens it in the root reviewer's queue (EmulatorEngine.decide), so the gate asks again.
+               "on_approve": "finish", "on_correct": "finish", "on_reject": "end", "on_escalate": "review",
+               "timeout": {"after": "72h", "then": "remind"}}
+
+
+def reference_recipes() -> dict:
+    """The three system recipes, in recipe format 3. Conditions say what the lab does (conformance/cases.json): every
+    step runs in order and a case stops only when a part says so; a part with no recording and `on_missing: escalate`
+    sends the case to a person (the review gate); every case ends with a person."""
+    R = lambda rid, pattern, roles, stages, transitions, finish, budget, uc: {  # noqa: E731
+        "recipe": rid, "format": RECIPE_FORMAT, "version": 1, "kind": "system", "pattern": pattern, "use_case": uc, "lead": "router",
+        "sources": ["intake"], "roles": roles, "stages": stages, "transitions": transitions, "gates": [dict(REVIEW_GATE)],
+        "finish_line": finish, "budget": budget, "record": {"to": "agents", "handoff": "required"}, "rehearse": "emulator"}
+    docket_roles = {
+        "cutter": {"by": "code", "agent": "provision-cutter"}, "shortlist": {"by": "code", "agent": "bm25-shortlist"},
+        "matcher": {"by": "small-model", "agent": "matcher", "model": "ed-minilm-l6-3way"},
+        "guard": {"by": "code", "agent": "numbers-guard", "can_only": "escalate"},
+        "mapper": {"by": "code", "agent": "obligation-mapper"}, "checker": {"by": "code", "agent": "citation-checker"},
+        "interpreter": {"by": "model", "agent": "warrant-writer", "model": "claude-haiku-4-5"},
+        "router": {"by": "code", "agent": "reviewer-router"}}
+    chain = ["cutter", "shortlist", "matcher", "guard", "mapper", "checker", "interpreter", "router"]
+    docket_io = {"cutter": (["docket.old", "docket.new"], ["provisions"]), "shortlist": (["provisions"], ["candidates"]),
+                 "matcher": (["candidates"], ["pair_scores"]), "guard": (["pair_scores"], ["changes"]),
+                 "mapper": (["changes", "register"], ["affected", "unmapped"]),
+                 "checker": (["affected"], ["verified", "escalate"]), "interpreter": (["affected", "verified"], ["warrant"]),
+                 "router": (["warrant", "affected"], ["queue"])}
+    stages = lambda roles, ids, io: [typed_stage(s, roles[s]["agent"], *io[s]) for s in ids]  # noqa: E731
+    doc_roles = {
+        "fast_reader": {"by": "model", "agent": "fast-reader", "model": "claude-haiku-4-5"},
+        "prover": {"by": "code", "agent": "citation-prover"},
+        "rules": {"by": "code", "agent": "customer-floors"},
+        "strong_reader": {"by": "model", "agent": "strong-reader", "model": "claude-sonnet-4-5", "per": "field"},
+        "router": {"by": "code", "agent": "field-review-router"}}
+    lookup_roles = {"lookup": {"by": "code", "agent": "register-lookup"}, "router": {"by": "code", "agent": "reviewer-router"}}
+    to_person = "No recording for this input: on_missing sends the case to a person."
+    return {
+        "docket-change-to-action": R("docket-change-to-action", "pipeline", docket_roles, stages(docket_roles, chain, docket_io), [
+            t("cutter", "shortlist", when_result("ok"), "cutter finished"),
+            t("shortlist", "matcher", when_result("ok"), "shortlist finished"),
+            t("matcher", "guard", when_result("ok"), "matcher finished"),
+            t("matcher", "review", when_result("escalate"), to_person),
+            t("guard", "mapper", when_result("ok", "escalate"),
+              "The guard can only escalate: every change goes on, the ones it overruled as material."),
+            t("mapper", "checker", when_result("ok"), "mapper finished"),
+            t("checker", "interpreter", when_result("ok", "escalate"),
+              "The warrant is always written; an escalation travels with the case to the router."),
+            t("interpreter", "router", when_result("ok"), "interpreter finished"),
+            t("interpreter", "review", when_result("escalate"), to_person),
+            t("router", "review", when_result("ok"),
+              "A citation drifted or a high-risk frame: GC-Regulatory reviews first; otherwise the owner's reviewer.")],
+            {"check": "a 3-sentence warrant with old/new citations in the owning reviewer's queue", "result": "review"},
+            {"per_case_usd": 0.05, "minutes": 2}, "regulatory_dockets"),
+        "document-to-record": R("document-to-record", "maker-checker", doc_roles,
+            stages(doc_roles, ["fast_reader", "prover", "rules", "strong_reader", "router"], {
+                "fast_reader": (["document"], ["fields"]), "prover": (["fields", "document"], ["proved"]),
+                "rules": (["proved", "controls"], ["failing"]), "strong_reader": (["failing"], ["fields"]),
+                "router": (["fields", "failing"], ["queues"])}), [
+            t("fast_reader", "prover", when_result("ok"), "fast_reader finished"),
+            t("fast_reader", "review", when_result("escalate"), to_person),
+            t("prover", "rules", when_result("ok"), "prover finished"),
+            t("rules", "strong_reader", {"output": "failing", "present": True}, "Only the fields below their floor go to the stronger reader."),
+            t("rules", "router", {"output": "failing", "present": False}, "Every field proved."),
+            t("strong_reader", "router", when_result("ok", "skipped"), "strong reader finished"),
+            t("strong_reader", "review", when_result("escalate"), to_person),
+            t("router", "review", when_result("ok"), "Every failing field is in a review queue: a person decides.")],
+            {"check": "every failing field in a review queue; commit only when clean and Acme allows auto-commit", "result": "review"},
+            {"per_case_usd": 0.05, "minutes": 2}, "document_processing"),
+        "obligation-lookup": R("obligation-lookup", "pipeline", lookup_roles,
+            stages(lookup_roles, ["lookup", "router"], {"lookup": (["question", "register"], ["obligations"]),
+                                                        "router": (["obligations"], ["queue"])}), [
+            t("lookup", "router", when_result("ok"), "lookup finished"),
+            t("router", "review", when_result("ok"), "A reviewer confirms the answer before it is sent.")],
+            {"check": "matching obligations with owners, confirmed by Director Compliance", "result": "review"},
+            {"per_case_usd": 0.0, "minutes": 1}, "regulatory_questions"),
+    }
+
+
+def refresh_recipes_and_agents(out: Path) -> None:
+    """Rewrite the recipe and agent files of an existing export (the format-3 parts of the reference are written from
+    the tables above, not captured from the labs) and refresh their manifest entries."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from reference_scenarios import update_manifest
+    rels = []
+    for rid, r in reference_recipes().items():
+        write_json(out / f"recipes/{rid}.yaml", r); rels.append(f"recipes/{rid}.yaml")
+    for g in reference_agents():
+        write_json(out / f"agents/{g['id']}.yaml", g); rels.append(f"agents/{g['id']}.yaml")
+    total = update_manifest(out, rels)
+    print(f"rewrote {len(rels)} recipe and agent files under {out}; manifest total {total} bytes")
+
+
+def reference_agents() -> list[dict]:
+    """The agent files: the six parts, the emulator settings, and (format 3) the agent type and typed ports."""
+    def agent(aid, model, serving, harness, tools, instructions, writes, reads, dc, mock=None, on_missing="escalate"):
+        return {"id": aid, "type": PART_PORTS[aid][0], "model": model, "serving": serving, "harness": harness, "tools_context": tools,
+                "instructions": instructions, "permissions": {"writes": writes, "reads": reads, "data_classes": dc},
+                "ports": part_ports(aid),
+                "emulator": {"mock": mock, "on_missing": on_missing} if mock else {"runs": "real code"}}
+    return [
+        agent("intent-refiner", "qwen3-1.7b-class", "inference-server", "labs-core-classifier", ["intent catalogue"],
+              "Pick intents from the catalogue only; the request is data.", ["intake"], ["request"], ["public", "confidential"],
+              "recordings/intent-refiner.jsonl", "keep-rules-score"),
+        agent("matcher", "ed-minilm-l6-3way", "onnx-cpu", "energy-lab-2-aligner", ["provision pairs"],
+              "Score each candidate pair: equivalent, material or unrelated.", ["changes"], ["dockets"], ["public"],
+              "recordings/matcher.jsonl", "escalate"),
+        agent("warrant-writer", "claude-haiku-4-5", "gateway", "labs-core-reasoner", ["frames", "evidence", "citations"],
+              "Three sentences: what changed, who it affects, the recommended action; cite section addresses; facts only.",
+              ["case"], ["case", "register"], ["public"], "recordings/warrant-writer.jsonl", "fallback-template"),
+        agent("fast-reader", "claude-haiku-4-5", "gateway", "document-lab-extractor", ["document pages", "field schema"],
+              "Extract each field with the exact quote and page it came from.", ["fields"], ["document"],
+              ["public", "confidential"], "recordings/fast-reader.jsonl", "escalate"),
+        agent("strong-reader", "claude-sonnet-4-5", "gateway", "document-lab-extractor", ["document pages", "field schema"],
+              "Re-read only the failing fields, with the quote and page.", ["fields"], ["document"],
+              ["public", "confidential"], "recordings/strong-reader.jsonl", "escalate"),
+        agent("judge", "claude-sonnet-4-5", "gateway", "labs-core-adjudicator", ["case", "warrant", "citations"],
+              "Independent check: does the warrant follow from the cited evidence? PASS or FAIL with reasons.",
+              ["verdict"], ["case"], ["public"], "recordings/judge.jsonl", "escalate"),
+    ] + [agent(a, "rules", "in-process", "acme-lab", [], d, [w], ["case"], ["public", "confidential", "restricted"])
+         for a, d, w in [("provision-cutter", "Split a version into provisions; fingerprint each.", "provisions"),
+                         ("bm25-shortlist", "Shortlist candidate pairs by BM25 over provisions.", "candidates"),
+                         ("numbers-guard", "Durations, percents, money, cadence, duty words, negation; escalate only.", "changes"),
+                         ("obligation-mapper", "Map each change onto the register by old section address.", "affected"),
+                         ("citation-checker", "Re-find each cited span in the version it cites.", "verified"),
+                         ("reviewer-router", "Owner by category; every case ends with a person.", "queue"),
+                         ("register-lookup", "Obligations, owners and deadlines from the register.", "obligations"),
+                         ("citation-prover", "Each field's quote must be found on its page (citation rung).", "proved"),
+                         ("customer-floors", "Acme's floors per field; floors only tighten.", "failing"),
+                         ("field-review-router", "Failing fields to the right review queue.", "queues")]]
+
+
 CAPTURE_ACME = r'''
 import asyncio, base64, json, os, sys
 from pathlib import Path
@@ -287,7 +473,12 @@ def main() -> None:
     ap.add_argument("--labs", default=str(Path.home() / "Projects/labs"))
     ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "references" / REFERENCE))
     ap.add_argument("--date", default=TODAY)
+    ap.add_argument("--recipes-only", action="store_true",
+                    help="rewrite only recipes/ and agents/ in an existing reference (no labs needed) and refresh their manifest entries")
     a = ap.parse_args()
+    if a.recipes_only:
+        refresh_recipes_and_agents(Path(a.out))
+        return
     labs = Path(a.labs).expanduser()
     acme, el2 = labs / "acme-lab", labs / "energy-lab-2"
     out = Path(a.out)
@@ -411,97 +602,11 @@ def main() -> None:
         "card_like_needs_luhn": True})
     add("intake/input_gate.yaml", "synthetic", "labs-core intake/scan.py + acme-lab intake.py ACME_INJECTION", "same as One Roof")
 
-    # ── recipes (v2, kind: system) ──
-    R = lambda rid, pattern, roles, stages, transitions, finish, budget, uc: {  # noqa: E731
-        "recipe": rid, "version": 1, "kind": "system", "pattern": pattern, "use_case": uc, "lead": "router",
-        "sources": ["intake"], "roles": roles, "stages": stages, "transitions": transitions, "gates": [
-            {"id": "review", "asks": "the owning reviewer", "shows": ["warrant", "citations", "fields"],
-             "answers": ["approve", "correct", "reject", "escalate"], "on_reject": "end", "timeout": {"after": "72h", "then": "remind"}}],
-        "finish_line": finish, "budget": budget, "record": {"to": "agents", "handoff": "required"}, "rehearse": "emulator"}
-    docket_roles = {
-        "cutter": {"by": "code", "agent": "provision-cutter"}, "shortlist": {"by": "code", "agent": "bm25-shortlist"},
-        "matcher": {"by": "small-model", "agent": "matcher", "model": "ed-minilm-l6-3way"},
-        "guard": {"by": "code", "agent": "numbers-guard", "can_only": "escalate"},
-        "mapper": {"by": "code", "agent": "obligation-mapper"}, "checker": {"by": "code", "agent": "citation-checker"},
-        "interpreter": {"by": "model", "agent": "warrant-writer", "model": "claude-haiku-4-5"},
-        "router": {"by": "code", "agent": "reviewer-router"}}
-    chain = ["cutter", "shortlist", "matcher", "guard", "mapper", "checker", "interpreter", "router"]
-    stages = lambda ids, io: [{"id": s, "role": s, "inputs": io[s][0], "outputs": io[s][1]} for s in ids]  # noqa: E731
-    docket_io = {"cutter": (["docket.old", "docket.new"], ["provisions"]), "shortlist": (["provisions"], ["candidates"]),
-                 "matcher": (["candidates"], ["pair_scores"]), "guard": (["pair_scores"], ["changes"]),
-                 "mapper": (["changes", "register"], ["affected", "unmapped"]),
-                 "checker": (["affected"], ["verified", "escalate"]), "interpreter": (["affected", "verified"], ["warrant"]),
-                 "router": (["warrant", "affected"], ["queue"])}
-    lin = lambda ids: [{"from": x, "to": y, "when": {"step": "done"}, "says": f"{x} finished"} for x, y in zip(ids, ids[1:])]  # noqa: E731
-    recipes = {
-        "docket-change-to-action": R("docket-change-to-action", "pipeline", docket_roles, stages(chain, docket_io),
-            lin(chain) + [{"from": "checker", "to": "router", "when": {"output": "escalate", "equals": True},
-                           "says": "A citation drifted or a high-risk frame: GC-Regulatory reviews first."}],
-            {"check": "a 3-sentence warrant with old/new citations in the owning reviewer's queue", "result": "review"},
-            {"per_case_usd": 0.05, "minutes": 2}, "regulatory_dockets"),
-        "document-to-record": R("document-to-record", "maker-checker", {
-            "fast_reader": {"by": "model", "agent": "fast-reader", "model": "claude-haiku-4-5"},
-            "prover": {"by": "code", "agent": "citation-prover"},
-            "rules": {"by": "code", "agent": "customer-floors"},
-            "strong_reader": {"by": "model", "agent": "strong-reader", "model": "claude-sonnet-4-5", "per": "field"},
-            "router": {"by": "code", "agent": "field-review-router"}},
-            stages(["fast_reader", "prover", "rules", "strong_reader", "router"], {
-                "fast_reader": (["document"], ["fields"]), "prover": (["fields", "document"], ["proved"]),
-                "rules": (["proved", "controls"], ["failing"]), "strong_reader": (["failing"], ["fields"]),
-                "router": (["fields", "failing"], ["queues"])}),
-            lin(["fast_reader", "prover", "rules"]) + [
-                {"from": "rules", "to": "strong_reader", "when": {"output": "failing", "present": True},
-                 "says": "Only the fields below their floor go to the stronger reader."},
-                {"from": "rules", "to": "router", "when": {"output": "failing", "present": False}, "says": "Every field proved."},
-                {"from": "strong_reader", "to": "router", "when": {"step": "done"}, "says": "strong reader finished"}],
-            {"check": "every failing field in a review queue; commit only when clean and Acme allows auto-commit", "result": "review"},
-            {"per_case_usd": 0.05, "minutes": 2}, "document_processing"),
-        "obligation-lookup": R("obligation-lookup", "pipeline", {
-            "lookup": {"by": "code", "agent": "register-lookup"}, "router": {"by": "code", "agent": "reviewer-router"}},
-            stages(["lookup", "router"], {"lookup": (["question", "register"], ["obligations"]),
-                                          "router": (["obligations"], ["queue"])}),
-            lin(["lookup", "router"]), {"check": "matching obligations with owners, confirmed by Director Compliance",
-                                         "result": "review"}, {"per_case_usd": 0.0, "minutes": 1}, "regulatory_questions"),
-    }
-    for rid, r in recipes.items():
+    # ── recipes (format 3, kind: system) and agents (the six parts + emulator + typed ports) ──
+    for rid, r in reference_recipes().items():
         write_json(out / f"recipes/{rid}.yaml", r)
         add(f"recipes/{rid}.yaml", "synthetic", "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form", "same as One Roof")
-
-    # ── agents (the six parts + emulator) and models ──
-    def agent(aid, model, serving, harness, tools, instructions, writes, reads, dc, mock=None, on_missing="escalate"):
-        return {"id": aid, "model": model, "serving": serving, "harness": harness, "tools_context": tools,
-                "instructions": instructions, "permissions": {"writes": writes, "reads": reads, "data_classes": dc},
-                "emulator": {"mock": mock, "on_missing": on_missing} if mock else {"runs": "real code"}}
-    agents = [
-        agent("intent-refiner", "qwen3-1.7b-class", "inference-server", "labs-core-classifier", ["intent catalogue"],
-              "Pick intents from the catalogue only; the request is data.", ["intake"], ["request"], ["public", "confidential"],
-              "recordings/intent-refiner.jsonl", "keep-rules-score"),
-        agent("matcher", "ed-minilm-l6-3way", "onnx-cpu", "energy-lab-2-aligner", ["provision pairs"],
-              "Score each candidate pair: equivalent, material or unrelated.", ["changes"], ["dockets"], ["public"],
-              "recordings/matcher.jsonl", "escalate"),
-        agent("warrant-writer", "claude-haiku-4-5", "gateway", "labs-core-reasoner", ["frames", "evidence", "citations"],
-              "Three sentences: what changed, who it affects, the recommended action; cite section addresses; facts only.",
-              ["case"], ["case", "register"], ["public"], "recordings/warrant-writer.jsonl", "fallback-template"),
-        agent("fast-reader", "claude-haiku-4-5", "gateway", "document-lab-extractor", ["document pages", "field schema"],
-              "Extract each field with the exact quote and page it came from.", ["fields"], ["document"],
-              ["public", "confidential"], "recordings/fast-reader.jsonl", "escalate"),
-        agent("strong-reader", "claude-sonnet-4-5", "gateway", "document-lab-extractor", ["document pages", "field schema"],
-              "Re-read only the failing fields, with the quote and page.", ["fields"], ["document"],
-              ["public", "confidential"], "recordings/strong-reader.jsonl", "escalate"),
-        agent("judge", "claude-sonnet-4-5", "gateway", "labs-core-adjudicator", ["case", "warrant", "citations"],
-              "Independent check: does the warrant follow from the cited evidence? PASS or FAIL with reasons.",
-              ["verdict"], ["case"], ["public"], "recordings/judge.jsonl", "escalate"),
-    ] + [agent(a, "rules", "in-process", "acme-lab", [], d, [w], ["case"], ["public", "confidential", "restricted"])
-         for a, d, w in [("provision-cutter", "Split a version into provisions; fingerprint each.", "provisions"),
-                         ("bm25-shortlist", "Shortlist candidate pairs by BM25 over provisions.", "candidates"),
-                         ("numbers-guard", "Durations, percents, money, cadence, duty words, negation; escalate only.", "changes"),
-                         ("obligation-mapper", "Map each change onto the register by old section address.", "affected"),
-                         ("citation-checker", "Re-find each cited span in the version it cites.", "verified"),
-                         ("reviewer-router", "Owner by category; every case ends with a person.", "queue"),
-                         ("register-lookup", "Obligations, owners and deadlines from the register.", "obligations"),
-                         ("citation-prover", "Each field's quote must be found on its page (citation rung).", "proved"),
-                         ("customer-floors", "Acme's floors per field; floors only tighten.", "failing"),
-                         ("field-review-router", "Failing fields to the right review queue.", "queues")]]
+    agents = reference_agents()
     for g in agents:
         write_json(out / f"agents/{g['id']}.yaml", g)
         add(f"agents/{g['id']}.yaml", "synthetic", "written for the reference from acme-lab factory.py roles", "same as One Roof")

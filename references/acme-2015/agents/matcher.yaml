@@ -1,5 +1,6 @@
 {
   "id": "matcher",
+  "type": "matcher",
   "model": "ed-minilm-l6-3way",
   "serving": "onnx-cpu",
   "harness": "energy-lab-2-aligner",
@@ -16,6 +17,33 @@
     ],
     "data_classes": [
       "public"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "candidates",
+        "type": "pairs"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "pair_scores",
+        "type": "changes",
+        "values": [
+          "equivalent",
+          "material",
+          "unrelated"
+        ]
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
     ]
   },
   "emulator": {

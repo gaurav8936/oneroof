@@ -1,5 +1,6 @@
 {
   "recipe": "obligation-lookup",
+  "format": 3,
   "version": 1,
   "kind": "system",
   "pattern": "pipeline",
@@ -23,32 +24,73 @@
       "id": "lookup",
       "role": "lookup",
       "inputs": [
-        "question",
-        "register"
+        {
+          "name": "question",
+          "type": "request"
+        },
+        {
+          "name": "register",
+          "type": "register"
+        }
       ],
       "outputs": [
-        "obligations"
+        {
+          "name": "obligations",
+          "type": "register"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     },
     {
       "id": "router",
       "role": "router",
       "inputs": [
-        "obligations"
+        {
+          "name": "obligations",
+          "type": "register"
+        }
       ],
       "outputs": [
-        "queue"
+        {
+          "name": "queue",
+          "type": "queue"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
       ]
     }
   ],
   "transitions": [
     {
+      "id": "lookup>router",
       "from": "lookup",
       "to": "router",
       "when": {
-        "step": "done"
+        "output": "result",
+        "equals": "ok"
       },
       "says": "lookup finished"
+    },
+    {
+      "id": "router>review",
+      "from": "router",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "A reviewer confirms the answer before it is sent."
     }
   ],
   "gates": [
@@ -66,7 +108,10 @@
         "reject",
         "escalate"
       ],
+      "on_approve": "finish",
+      "on_correct": "finish",
       "on_reject": "end",
+      "on_escalate": "review",
       "timeout": {
         "after": "72h",
         "then": "remind"

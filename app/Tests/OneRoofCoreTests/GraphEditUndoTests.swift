@@ -40,10 +40,10 @@ final class GraphEditUndoTests: XCTestCase {
 
     func testDroppingOnAWireInsertsTheBlockAndKeepsTheConditionUpstream() throws {
         let e = try editor()
-        let w = try XCTUnwrap(e.graph.wires.first { $0.from.block == "checker" && $0.to.block == "router" })
+        let w = try XCTUnwrap(e.graph.wires.first { $0.from.block == "interpreter" && $0.to.block == "router" })
         let verifier = BlockTemplate.recipePalette[1].items.first { $0.id == "citation-verifier" }!
-        // checker.escalate (untyped) feeds the verifier's citations input, but its `verified` output cannot feed
-        // router.warrant: the insert checks both halves and refuses without changing anything.
+        // interpreter.warrant cannot feed the verifier's citations input (format v3 types it as a warrant): the insert
+        // checks both halves and refuses without changing anything.
         let before = e.snapshot
         XCTAssertThrowsError(try e.insert(verifier, into: w.id, at: GraphPoint(x: 500, y: 500)))
         XCTAssertEqual(e.snapshot, before, "a refused insert changes nothing")

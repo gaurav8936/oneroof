@@ -58,9 +58,8 @@ final class TidyLayoutTests: XCTestCase {
         XCTAssertEqual(s.curves["mapper>checker"]?.route, .down)
         XCTAssertEqual(s.curves["checker>interpreter"]?.route, .rev)
         XCTAssertEqual(s.curves["cutter>shortlist"]?.route, .forward)
-        // checker → router skips interpreter: it dips under the return row instead of running through it.
-        let skip = try XCTUnwrap(s.curves["checker>router"])
-        XCTAssertFalse(skip.flattened(40).contains { s.placed("interpreter")!.rect.insetBy(2).contains($0) })
+        // Format v3 (F0a): every case ends at the review gate; the wire into it is drawn.
+        XCTAssertNotNil(s.curves["router>review"])
     }
 
     func testFoldAtIsAnOption() throws {
@@ -92,6 +91,6 @@ final class TidyLayoutTests: XCTestCase {
         let matcher = g.block("matcher")!
         XCTAssertEqual(speech.label(matcher), "Step 3 of \(order.count), matcher, small trained model")
         XCTAssertEqual(speech.inputs(matcher), "pairs from shortlist")
-        XCTAssertEqual(speech.outputs(matcher), "changes to guard")
+        XCTAssertEqual(speech.outputs(matcher), "changes to guard, changes to review", "no recording sends the case to a person")
     }
 }
