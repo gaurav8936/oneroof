@@ -25,7 +25,7 @@ struct PlannedPlacePage: View {
                 }
                 if let copy {
                     Text(copy.oneLine).ui(TypeScale.body).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
-                    section("Coming") {
+                    section(Blueprint.stages.contains(place) ? "What is here" : "Coming") {
                         ForEach(copy.coming, id: \.self) { line in
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text("▸").foregroundStyle(t.text3.color)
