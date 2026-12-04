@@ -709,6 +709,11 @@ def main() -> None:
     (out / "REFERENCE.md").write_text(ref, encoding="utf-8")
     add("REFERENCE.md", "synthetic", "written for the reference", "same as One Roof")
 
+    # ── scenarios: the first suite, one per sample request, outcome level (LAB-2542, design reference § 22.5) ──
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from reference_scenarios import write_scenarios
+    write_scenarios(out, add)
+
     # ── neutral names: the reference ships inside the app (no product or workspace names) ──
     import re
     neutral = [(re.compile(r"\s*\(?Lab 5 on hypothesys\.ai\)?", re.I), " (Lab 5)"),

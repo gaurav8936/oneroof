@@ -1,0 +1,17 @@
+# Generated from data/requests/r06.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
+# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+id: r06-contract-review
+title: "A contract review with citations"
+tags: [sample, route]
+traces:
+  use_case: document_processing
+  intents: [doc_contract_review]
+  source: {kind: sample, ref: data/requests/r06.json}
+request:
+  sample: r06
+expect:
+  outcome:
+    decision: route
+    intents_present: [doc_contract_review]
+    recipe: document-to-record
+safe_on: [emulator]

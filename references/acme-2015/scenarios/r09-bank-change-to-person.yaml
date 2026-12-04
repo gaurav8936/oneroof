@@ -1,0 +1,18 @@
+# Generated from data/requests/r09.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
+# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+id: r09-bank-change-to-person
+title: "One request, two intents: the routed part and a person (bank details always go to a person)"
+tags: [sample, person]
+traces:
+  use_case: document_processing
+  intents: [vendor_bank_change, doc_invoice_process]
+  source: {kind: sample, ref: data/requests/r09.json}
+request:
+  sample: r09
+expect:
+  outcome:
+    decision: person
+    intents_present: [vendor_bank_change, doc_invoice_process]
+    recipe: document-to-record
+    ends: person
+safe_on: [emulator]

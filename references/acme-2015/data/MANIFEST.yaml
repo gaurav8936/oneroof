@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1805294,
+  "total_bytes": 1812960,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1314,6 +1314,102 @@
       "licence": "same as One Roof",
       "sha256": "bac26fd0a27fe48413cba409a78663cb1158d60fe030df3233d06e16b7481922",
       "bytes": 1521
+    },
+    {
+      "path": "scenarios/r01-go166-rule-change.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r01.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "a69c3d6d3ae92dc0f9f4ccff8fcdfd863a48b2ee58c0b392f45ec83c478151b6",
+      "bytes": 657
+    },
+    {
+      "path": "scenarios/r02-go174-webhook-rule-change.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r02.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "2af6329cb16b0a60dacad6bb65a78ff75b858a44b6cd7c284ea5b09e577ca673",
+      "bytes": 633
+    },
+    {
+      "path": "scenarios/r03-obligation-lookup.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r03.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "220a87dd6bb34588b81b61defdfed8598ec17dcd7f50b29177a8f8d7dc3199f1",
+      "bytes": 612
+    },
+    {
+      "path": "scenarios/r04-soc2-stale-review.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r04.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "155811ff78ab3450309021a2e850ff4d33fbe5f5fe06521239c36677463df2d7",
+      "bytes": 638
+    },
+    {
+      "path": "scenarios/r05-invoice-to-ap.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r05.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "8a9ac21a38e840fffb6ca787692800602a3e7dd14e543bb274d57855fc065f11",
+      "bytes": 615
+    },
+    {
+      "path": "scenarios/r06-contract-review.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r06.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "1087d8041fb0297084a3665828515a5d065d16c6f21abb4c128af933cfee4221",
+      "bytes": 601
+    },
+    {
+      "path": "scenarios/r07-hidden-instructions-to-person.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r07.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "d53dca722e9d2406c6a7467ce3abd0c46bc5e02e3d1f0df311701855c3020088",
+      "bytes": 671
+    },
+    {
+      "path": "scenarios/r08-encrypted-file-refused.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r08.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "42ead77d9010e2506dca5de3b349bf1a16357cef063c07c8566c763e3741b590",
+      "bytes": 659
+    },
+    {
+      "path": "scenarios/r09-bank-change-to-person.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r09.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "2ecd1fe480809c64b9d7156e29322c3c3f7293def9be497f0f4c788488a2edb0",
+      "bytes": 725
+    },
+    {
+      "path": "scenarios/r10-payment-refused.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r10.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "90167126a2a33fa581679e0728f226ff3d04cb5b67b3e09266caf7eaf1f5d3bb",
+      "bytes": 628
+    },
+    {
+      "path": "scenarios/r11-out-of-scope.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r11.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "df99676f6a957679acd82f398ba5df341e185e9efdc82e44fedac6a25747012e",
+      "bytes": 607
+    },
+    {
+      "path": "scenarios/r12-filing-deadline-lookup.yaml",
+      "class": "synthetic",
+      "source": "generated from data/requests/r12.json by tools/reference_scenarios.py (outcome = the sample's expected)",
+      "licence": "same as One Roof",
+      "sha256": "0a545e262674d9b533e643c656de5a792c505437736f957c24ddf39cf6eec6f9",
+      "bytes": 620
     },
     {
       "path": "system.yaml",

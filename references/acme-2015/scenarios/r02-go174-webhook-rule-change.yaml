@@ -1,0 +1,17 @@
+# Generated from data/requests/r02.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
+# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+id: r02-go174-webhook-rule-change
+title: "A webhook arrival; the matcher answers from recordings"
+tags: [sample, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: sample, ref: data/requests/r02.json}
+request:
+  sample: r02
+expect:
+  outcome:
+    decision: route
+    intents_present: [reg_change_assess]
+    recipe: docket-change-to-action
+safe_on: [emulator]

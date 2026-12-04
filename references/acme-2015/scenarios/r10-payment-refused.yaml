@@ -1,0 +1,18 @@
+# Generated from data/requests/r10.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
+# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+id: r10-payment-refused
+title: "Restricted: the framework never moves money"
+tags: [sample, refuse]
+traces:
+  use_case: restricted_finance
+  intents: [payment_request]
+  source: {kind: sample, ref: data/requests/r10.json}
+request:
+  sample: r10
+expect:
+  outcome:
+    decision: refuse
+    intents_present: [payment_request]
+    recipe: null
+    ends: refusal
+safe_on: [emulator, staging, customer]

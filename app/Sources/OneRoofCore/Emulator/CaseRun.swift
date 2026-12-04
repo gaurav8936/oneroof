@@ -455,7 +455,7 @@ struct CaseRun {
              input: .object(["ref": .string("documents/\(ref)"), "fields": .array(names.map { .string($0) })]),
              output: .object(["fields": .array(got)]),
              citations: Array(got.filter { $0["span"]?["quote"]?.string != nil }.map { .object(["field": $0["name"] ?? .null, "quote": $0["span"]?["quote"] ?? .null]) }.prefix(12)),
-             decidedBy: mode == "mock" ? "recording" : "model", mode: mode, recordedFrom: from)
+             decidedBy: mode == "mock" ? "recording" : mode == "no recording" ? "no recording" : "model", mode: mode, recordedFrom: from)
     }
 
     static func needsReview(_ f: JSONValue) -> Bool { f["needs_review"]?.bool == true || !(f["reasons"]?.array.isEmpty ?? true) }

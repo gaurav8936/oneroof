@@ -1,0 +1,53 @@
+import Foundation
+
+// LAB-2541 · SCN-H0b · Where a scenario runs (§ 22.4, § 22.13). H0 has the emulator target only: a fresh in-process
+// EmulatorEngine per scenario with `stateDir: nil` (D51), so no scenario sees another's cases, `seen` hashes or slots,
+// nothing is written to disk, and the person's own emulator (its state file under emulator-state/) is never touched.
+// The connected target (SystemClient against staging or a customer VM) comes with smoke (H8).
+
+public struct ScenarioTargetError: Error, LocalizedError, Equatable {
+    public var status: Int
+    public var message: String
+    public init(status: Int, message: String) { self.status = status; self.message = message }
+    public var errorDescription: String? { "\(status): \(message)" }
+}
+
+public protocol ScenarioTarget: AnyObject {
+    var kind: TargetKind { get }
+    func setControl(_ c: JSONValue) throws
+    /// `POST /intake`. `sample` names the sample request this body came from (the emulator tags the case with it, as
+    /// its own seed does, so a recording keyed by request answers).
+    func intake(_ request: JSONValue, sample: String?) throws -> JSONValue
+    func run(case id: String) throws -> JSONValue
+    func caseValue(_ id: String) throws -> JSONValue
+    func trace(case id: String) throws -> JSONValue
+}
+
+public final class EmulatorTarget: ScenarioTarget {
+    public let engine: EmulatorEngine
+    public var kind: TargetKind { .emulator }
+
+    /// A fresh engine on the project, in memory only.
+    public init(project: SystemProject) {
+        engine = EmulatorEngine(project: project, stateDir: nil)
+    }
+
+    func call(_ method: String, _ path: String, _ body: JSONValue? = nil) throws -> JSONValue {
+        let r = engine.handle(method: method, path: path, body: body)
+        let v = r.json ?? .null
+        guard r.status < 400 else { throw ScenarioTargetError(status: r.status, message: v["detail"]?.string ?? "\(method) \(path) failed") }
+        return v
+    }
+
+    public func setControl(_ c: JSONValue) throws { _ = try call("PUT", "/control", c) }
+
+    public func intake(_ request: JSONValue, sample: String?) throws -> JSONValue {
+        let a = try call("POST", "/intake", request)
+        if let sample, let cid = a["case_id"]?.string { engine.tagRequest(cid, sample) }
+        return a
+    }
+
+    public func run(case id: String) throws -> JSONValue { try call("POST", "/cases/\(id)/run") }
+    public func caseValue(_ id: String) throws -> JSONValue { try call("GET", "/cases/\(id)") }
+    public func trace(case id: String) throws -> JSONValue { try call("GET", "/emulator/trace/\(id)") }
+}

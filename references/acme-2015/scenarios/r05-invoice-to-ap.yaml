@@ -1,0 +1,17 @@
+# Generated from data/requests/r05.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
+# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+id: r05-invoice-to-ap
+title: "A clean invoice to accounts payable (never paid)"
+tags: [sample, route]
+traces:
+  use_case: document_processing
+  intents: [doc_invoice_process]
+  source: {kind: sample, ref: data/requests/r05.json}
+request:
+  sample: r05
+expect:
+  outcome:
+    decision: route
+    intents_present: [doc_invoice_process]
+    recipe: document-to-record
+safe_on: [emulator]

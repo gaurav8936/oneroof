@@ -660,6 +660,13 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     public func reset() { lock.lock(); resetLocked(); lock.unlock() }
 
+    /// Mark a case with the sample request it came from, as `POST /emulator/seed` does (a recording keyed by request
+    /// then answers). Used by the Scenarios runner (LAB-2541).
+    func tagRequest(_ caseId: String, _ request: String) {
+        lock.lock(); defer { lock.unlock() }
+        if let i = caseIndex(caseId) { cases[i] = cases[i].setting(["request": .string(request)]) }
+    }
+
     // MARK: Data helpers
 
     func dockets() -> [String] {

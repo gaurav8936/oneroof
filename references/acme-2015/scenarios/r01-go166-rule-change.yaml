@@ -1,0 +1,17 @@
+# Generated from data/requests/r01.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
+# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+id: r01-go166-rule-change
+title: "A rule change, end to end: cutter, shortlist, matcher, guard, mapper, checker, warrant"
+tags: [sample, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: sample, ref: data/requests/r01.json}
+request:
+  sample: r01
+expect:
+  outcome:
+    decision: route
+    intents_present: [reg_change_assess]
+    recipe: docket-change-to-action
+safe_on: [emulator]
