@@ -115,6 +115,9 @@ public final class GraphEditor {
 
     /// Undo and redo both come through here, each registering the other.
     private func restore(_ s: GraphSnapshot, name: String) {
+        // Counted here, not in undo() / redo(), so the app's Edit menu (which calls the UndoManager directly through
+        // the responder chain) keeps the run bar's count right too.
+        if undoManager.isUndoing { undoDepth = max(0, undoDepth - 1) } else if undoManager.isRedoing { undoDepth += 1 }
         let current = snapshot
         undoManager.registerUndo(withTarget: self) { $0.restore(current, name: name) }
         undoManager.setActionName(name)
@@ -126,24 +129,24 @@ public final class GraphEditor {
         onChange?()
     }
 
-    public func undo() { if undoManager.canUndo { undoDepth = max(0, undoDepth - 1); undoManager.undo() } }
-    public func redo() { if undoManager.canRedo { undoDepth += 1; undoManager.redo() } }
+    public func undo() { if undoManager.canUndo { undoManager.undo() } }
+    public func redo() { if undoManager.canRedo { undoManager.redo() } }
 
     // MARK: Edits
 
     /// Move blocks (a drag registers once, on its end; arrows move 8 pt, ⇧ arrows 40 pt). Positions snap to the grid.
-    public func move(_ moves: [BlockID: GraphPoint], name: String = "Move") {
-        _ = try? apply(name) { g, l in
-            for (id, p) in moves.sorted(by: { $0.key < $1.key }) where g.block(id) != nil || g.ghosts.contains(where: { $0.id == id }) {
-                l.positions[id] = GraphPoint(x: CanvasMetrics.snap(p.x), y: CanvasMetrics.snap(p.y))
-            }
-        }
+    /// Frames follow their members, and a block dropped outside a frame leaves it (or inside one, joins it): part 2's
+    /// `moveBlocks` in CanvasEditing.swift. The membership changes are returned for the warning line.
+    @discardableResult
+    public func move(_ moves: [BlockID: GraphPoint], name: String = "Move") -> [FrameMembership.Change] {
+        moveBlocks(moves, name: name)
     }
 
-    public func nudge(_ ids: [BlockID], dx: Double, dy: Double) {
+    @discardableResult
+    public func nudge(_ ids: [BlockID], dx: Double, dy: Double) -> [FrameMembership.Change] {
         var m: [BlockID: GraphPoint] = [:]
         for id in ids { if let p = layout.positions[id] { m[id] = GraphPoint(x: p.x + dx, y: p.y + dy) } }
-        move(m, name: ids.count == 1 ? "Move \(ids[0])" : "Move \(ids.count) blocks")
+        return move(m, name: ids.count == 1 ? "Move \(ids[0])" : "Move \(ids.count) blocks")
     }
 
     /// A fresh block id from a name: `guard`, then `guard-2`, `guard-3` …

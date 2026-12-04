@@ -86,6 +86,30 @@ public extension ThemeTokens {
     var framePatternFill: RGB { isDark ? RGB(0x7C3AED).opacity(0.08) : RGB(0x7C3AED).opacity(0.035) }
     var frameLane: RGB { isDark ? RGB(0x48484D) : RGB(0xD2D2D7) }
 
+    /// Zone frames (V2 F1 part 2; gap analysis § 3 row 3): one hue per data class, a light tint inside, a solid edge
+    /// and a label ink that reads at 4.5:1 on the canvas.
+    func zone(_ c: DataClass?) -> (edge: RGB, fill: RGB, ink: RGB) {
+        let base: UInt32, lightInk: UInt32
+        switch c {
+        case .public: (base, lightInk) = (0x2F8A4A, 0x1C5A2F)
+        case .synthetic: (base, lightInk) = (0x1D4FAE, 0x173F8A)
+        case .confidential: (base, lightInk) = (0xB4690E, 0x7A3B08)
+        case .restricted: (base, lightInk) = (0xB3261E, 0x8C1D18)
+        case nil: (base, lightInk) = (0x6E6E73, 0x48484D)
+        }
+        guard isDark else { return (RGB(base), RGB(base).opacity(0.06), RGB(lightInk)) }
+        return (Self.lighten(RGB(base), until: 3, on: canvas), RGB(base).opacity(0.12), Self.lighten(RGB(base), until: 4.5, on: canvas))
+    }
+
+    /// The marquee rectangle (fill and edge).
+    var marqueeFill: RGB { ring(.selected)!.opacity(0.10) }
+    var marqueeEdge: RGB { ring(.selected)! }
+    /// The minimap: its card, the viewport box, problem dots.
+    var minimapFill: RGB { isDark ? RGB(0x1C1C1E) : RGB(0xF5F5F7) }
+    var minimapEdge: RGB { isDark ? RGB(0x48484D) : RGB(0xD2D2D7) }
+    var minimapViewport: RGB { ring(.selected)! }
+    var problemDot: RGB { ring(.error)! }
+
     /// The run bar (§ 4.1): dark blue ready, dark red problems, dark amber warnings, dark green running.
     var runBarReady: RGB { RGB(0x0E2A5C) }
     var runBarProblems: RGB { RGB(0x5C130E) }

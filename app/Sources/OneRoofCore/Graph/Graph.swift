@@ -250,7 +250,7 @@ public struct GraphWire: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-public enum FrameKind: String, Codable, Sendable { case budget, pattern, lane }
+public enum FrameKind: String, Codable, Sendable { case budget, pattern, lane, zone }   // zone: V2 F1 part 2 (a region with a policy)
 
 /// A budget (§ 7): minutes, dollars, rounds, parallel parts, and any other limit the file sets (`per_case_usd`).
 public struct Budget: Codable, Equatable, Sendable {

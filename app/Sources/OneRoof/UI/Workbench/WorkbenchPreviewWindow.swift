@@ -14,6 +14,8 @@ enum WorkbenchPreviewWindow {
     }
 
     private static var window: NSWindow?
+    /// Hands the workbench's undo stack to the window, so Edit › Undo / Redo (and their action names) work on the canvas.
+    private static var undoBridge: WorkbenchUndoBridge?
 
     /// Adds "Workbench Preview (F1)" to the Window menu, only when enabled.
     static func install(in menu: NSMenu?) {
@@ -46,7 +48,10 @@ enum WorkbenchPreviewWindow {
         host.sizingOptions = []
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1440, height: 900), styleMask: [.titled, .closable, .resizable, .miniaturizable],
                          backing: .buffered, defer: false)
-        w.title = "Workbench Preview · F1 part 1"
+        w.title = "Workbench Preview · F1"
+        let bridge = WorkbenchUndoBridge(model: model)
+        w.delegate = bridge
+        undoBridge = bridge
         w.contentView = host
         w.isReleasedWhenClosed = false
         w.center()

@@ -19,15 +19,27 @@ struct WorkbenchCanvas: View {
             ZStack(alignment: .topLeading) {
                 GridLayer(zoom: model.zoom, pan: model.pan, dot: t.canvasDot)
                 WiresLayer(model: model, interactive: interactive)
-                framesLabels
+                if model.detail > .bars { framesLabels }
                 blocks(viewport: geo.size)
-                if model.zoom >= 0.6 { chips }
+                chips
                 LiveWireLayer(model: model)
+                MarqueeLayer(model: model)
+                if model.showsMinimap {
+                    MinimapView(model: model, interactive: interactive)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(12)
+                }
+                if model.search != nil {
+                    BlockSearchPanel(model: model, interactive: interactive)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                        .padding(.top, 24)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .background(t.canvas.color)
             .clipped()
             .coordinateSpace(name: Self.space)
+            .modifier(CanvasDrops(model: model, enabled: interactive))
             .onAppear { model.viewport = geo.size }
             .onChange(of: geo.size) { _, s in model.viewport = s }
         }
@@ -41,6 +53,12 @@ struct WorkbenchCanvas: View {
         .accessibilityRotor("Gates") {
             ForEach(model.graph.blocks.filter { $0.kind == .gate }, id: \.id) { b in AccessibilityRotorEntry(Text(b.label), id: b.id) }
         }
+        .accessibilityRotor("Wires") {
+            ForEach(WorkbenchA11y.wireRotor(model), id: \.id) { e in AccessibilityRotorEntry(Text(e.label), id: e.id) }
+        }
+        .accessibilityRotor("Problems") {
+            ForEach(WorkbenchA11y.problemRotor(model), id: \.problem) { e in AccessibilityRotorEntry(Text(e.label), id: e.target) }
+        }
     }
 
     // MARK: Blocks (culled; off-screen blocks stay in the accessibility tree as proxies)
@@ -48,31 +66,40 @@ struct WorkbenchCanvas: View {
     @ViewBuilder private func blocks(viewport: CGSize) -> some View {
         let vp = CanvasRect(x: -model.pan.width / model.zoom, y: -model.pan.height / model.zoom,
                             width: viewport.width / model.zoom, height: viewport.height / model.zoom)
-        let shown = interactive ? model.scene.visible(in: vp) : model.scene.blocks
+        // Below 30 % blocks are coloured bars drawn in the wires Canvas (research § 3.2); none are views.
+        let shown = model.detail == .bars ? [] : interactive ? model.scene.visible(in: vp) : model.scene.blocks
         let shownIds = Set(shown.map(\.block.id))
-        ForEach(shown, id: \.block.id) { p in
-            let d = model.dragOffset[p.block.id] ?? .zero
-            BlockView(placed: p, model: model, interactive: interactive)
-                .scaleEffect(model.zoom, anchor: .topLeading)
-                .frame(width: p.rect.width * model.zoom, height: p.rect.height * model.zoom, alignment: .topLeading)
-                .offset(x: (p.rect.x + d.width) * model.zoom + model.pan.width, y: (p.rect.y + d.height) * model.zoom + model.pan.height)
+        // One list in reading (topological) order: the accessibility tree follows view order, not sort priority
+        // (the hosted reading-order test showed it), so the order of this ForEach is the order VoiceOver reads.
+        ForEach(WorkbenchA11y.blocksInReadingOrder(model), id: \.block.id) { p in
+            if shownIds.contains(p.block.id) {
+                let d = model.dragOffset[p.block.id] ?? .zero
+                BlockView(placed: p, model: model, interactive: interactive)
+                    .scaleEffect(model.zoom, anchor: .topLeading)
+                    .frame(width: p.rect.width * model.zoom, height: p.rect.height * model.zoom, alignment: .topLeading)
+                    .offset(x: (p.rect.x + d.width) * model.zoom + model.pan.width, y: (p.rect.y + d.height) * model.zoom + model.pan.height)
+            } else {
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel(model.speech.label(p.block, ghost: p.isGhost))
+                    .accessibilityIdentifier(p.block.id)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { model.selection = .block(p.block.id) }
+                    .accessibilitySortPriority(WorkbenchA11y.priority(model.speech.index(p.block.id), count: model.speech.order.count))
+            }
         }
-        ForEach(model.scene.blocks.filter { !shownIds.contains($0.block.id) }, id: \.block.id) { p in
-            Color.clear.frame(width: 1, height: 1)
-                .accessibilityElement()
-                .accessibilityLabel(model.speech.label(p.block, ghost: p.isGhost))
-                .accessibilityIdentifier(p.block.id)
-                .accessibilitySortPriority(WorkbenchA11y.priority(model.speech.index(p.block.id), count: model.speech.order.count))
-        }
+        // Wires, then frames, after every block (§ 14 reading order).
+        A11yTail(model: model)
     }
 
     // MARK: Condition chips (§ 6.1), hidden below 60 %
 
     private var chips: some View {
         ForEach(model.scene.wireOrder, id: \.self) { id in
-            if let w = model.graph.wire(id), let c = model.scene.curves[id], let text = chipText(w) {
+            if let w = model.graph.wire(id), let c = model.scene.curves[id], let text = chipText(w),
+               model.detail > .bars, CanvasDetail.showsChip(zoom: model.zoom, red: w.isSendBack || model.problemWires.contains(id)) {
                 let sel = model.selection == .wire(id)
-                let back = w.isSendBack
+                let back = w.isSendBack || model.problemWires.contains(id)
                 Text(text)
                     .wbFont(11, .semibold)
                     .foregroundStyle((sel ? t.wireLive : back ? t.wireSendBack : t.text).color)
@@ -89,6 +116,8 @@ struct WorkbenchCanvas: View {
 
     private func chipText(_ w: GraphWire) -> String? {
         if w.isSendBack { return (w.when?.chip).map { "\($0) · send back" } ?? "send back" }
+        // A red wire also carries a chip (§ 14: never colour alone).
+        if model.problemWires.contains(w.id) { return w.when?.chip ?? "problem" }
         return w.when?.chip
     }
 
@@ -105,10 +134,7 @@ struct WorkbenchCanvas: View {
                     .frame(width: budget ? max(1, br.x - 12) : nil, alignment: .trailing)
                     .offset(x: budget ? 0 : tl.x + 12, y: tl.y - 10)
                     .onTapGesture { if interactive { model.selection = .frame(f.id) } }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Frame, \(FrameLabel.text(f).lowercased()), \(f.members.count) blocks")
-                    .accessibilityIdentifier(f.id)
-                    .accessibilitySortPriority(1)
+                    .accessibilityHidden(true)   // read from A11yTail, after the blocks and wires
             }
         }
     }
@@ -129,18 +155,20 @@ struct FrameLabel: View {
             if let r = f.budget?.rounds { parts.append("\(r) ROUND\(r == 1 ? "" : "S")") }
             return parts.joined(separator: " · ")
         case .pattern: return "PATTERN · \((f.pattern ?? f.id).uppercased())"
-        case .lane: return "LANE · \(f.id.uppercased())"
+        case .lane: return "LANE · \(f.id.replacingOccurrences(of: "lane:", with: "").uppercased())"
+        case .zone: return "ZONE · \((f.dataClass?.rawValue ?? "data").uppercased())"
         }
     }
 
     var body: some View {
         let budget = frame.kind == .budget
+        let zone = frame.kind == .zone ? t.zone(frame.dataClass) : nil
         Text(Self.text(frame))
             .wbFont(10, .bold)
-            .foregroundStyle(budget ? t.canvas.color : t.text2.color)
+            .foregroundStyle(budget ? t.canvas.color : zone?.ink.color ?? t.text2.color)
             .padding(.horizontal, 7).padding(.vertical, 3)
             .background(budget ? t.frameBudget.color : t.canvas.color, in: RoundedRectangle(cornerRadius: 4))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? t.wireLive.color : budget ? Color.clear : t.framePattern.color, lineWidth: selected ? 2 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(selected ? t.wireLive.color : budget ? Color.clear : zone?.edge.color ?? t.framePattern.color, lineWidth: selected ? 2 : 1))
     }
 }
 
@@ -175,34 +203,40 @@ struct WiresLayer: View {
     @Bindable var model: WorkbenchModel
     var interactive: Bool
     @Environment(\.wbTheme) private var t
+    @State private var marqueeStart: CanvasPoint?
 
     var body: some View {
         Canvas { ctx, _ in
             ctx.concatenate(CGAffineTransform(translationX: model.pan.width, y: model.pan.height).scaledBy(x: model.zoom, y: model.zoom))
             drawFrames(&ctx)
-            drawWires(&ctx)
+            if model.detail == .bars { drawBars(&ctx) } else { drawWires(&ctx) }
         }
         .contentShape(Rectangle())
-        .gesture(interactive ? SpatialTapGesture(coordinateSpace: .named(WorkbenchCanvas.space)).onEnded { v in
+        .gesture(interactive ? marqueeGesture : nil)
+        .simultaneousGesture(interactive ? SpatialTapGesture(coordinateSpace: .named(WorkbenchCanvas.space)).onEnded { v in
             let g = model.toGraph(v.location)
-            if let w = model.scene.index.hit(g, tolerance: CanvasMetrics.wireHitTolerance / model.zoom) { model.selection = .wire(w) }
+            let shift = NSEvent.modifierFlags.contains(.shift)
+            if model.detail == .bars, let b = model.scene.blocks.last(where: { $0.rect.contains(g) }) { model.click(block: b.block.id, extend: shift) }
+            else if let w = model.scene.index.hit(g, tolerance: CanvasMetrics.wireHitTolerance / model.zoom) { model.selection = .wire(w) }
             else if let f = frameHit(g) { model.selection = .frame(f) }
-            else { model.selection = .none }
+            else if !shift { model.selection = .none }
         } : nil)
-        .modifier(PaletteDrop(model: model, enabled: interactive))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Wires")
-        .accessibilityChildren {
-            ForEach(model.scene.wireOrder, id: \.self) { id in
-                if let w = model.graph.wire(id) {
-                    Color.clear
-                        .accessibilityLabel(model.speech.wire(w))
-                        .accessibilityIdentifier(id)
-                        .accessibilityAddTraits(model.selection == .wire(id) ? [.isButton, .isSelected] : .isButton)
-                }
+        .accessibilityHidden(true)   // its wires are read from A11yTail, after the blocks
+    }
+
+    /// A drag on empty canvas draws the marquee (⇧ adds to the selection); two-finger scroll pans instead.
+    private var marqueeGesture: some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(WorkbenchCanvas.space))
+            .onChanged { v in
+                let a = marqueeStart ?? model.toGraph(v.startLocation)
+                marqueeStart = a
+                let b = model.toGraph(v.location)
+                model.marquee = CanvasRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
             }
-        }
-        .accessibilitySortPriority(2)
+            .onEnded { _ in
+                if let r = model.marquee { model.select(in: r, extend: NSEvent.modifierFlags.contains(.shift)) }
+                model.marquee = nil; marqueeStart = nil
+            }
     }
 
     private func frameHit(_ g: CanvasPoint) -> FrameID? {
@@ -226,6 +260,28 @@ struct WiresLayer: View {
             case .lane:
                 ctx.fill(path, with: .color(t.frameLane.color.opacity(0.25)))
                 ctx.stroke(path, with: .color((sel ? t.wireLive : t.frameLane).color), lineWidth: 1)
+            case .zone:
+                let z = t.zone(f.dataClass)
+                ctx.fill(path, with: .color(z.fill.color))
+                ctx.stroke(path, with: .color((sel ? t.wireLive : z.edge).color), style: StrokeStyle(lineWidth: sel ? 2.5 : 1.5, dash: [10, 3, 2, 3]))
+            }
+        }
+    }
+
+    /// Below 30 %: each block is a bar in its kind's colour (selection and problems ring it), frames stay; wires and
+    /// labels go (research § 3.2).
+    private func drawBars(_ ctx: inout GraphicsContext) {
+        let problems = model.problemBlocks
+        for p in model.scene.blocks {
+            let r = CGRect(x: p.rect.x, y: p.rect.y + 14, width: p.rect.width, height: p.rect.height - 28)
+            let c = t.block(p.block.kind, ghost: p.isGhost)
+            let path = Path(roundedRect: r, cornerRadius: 6)
+            ctx.fill(path, with: .color((p.isGhost ? c.fill : c.border).color))
+            let state = model.state(of: p.block.id)
+            if let ring = t.ring(state) ?? (problems.contains(p.block.id) ? t.ring(.error) : nil) {
+                ctx.stroke(Path(roundedRect: r.insetBy(dx: -4, dy: -4), cornerRadius: 9), with: .color(ring.color), lineWidth: 6)
+            } else if p.isGhost {
+                ctx.stroke(path, with: .color(c.border.color), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
             }
         }
     }
@@ -239,15 +295,16 @@ struct WiresLayer: View {
     }
 
     private func drawWires(_ ctx: inout GraphicsContext) {
-        let ghosts = Set(model.graph.ghosts.map(\.id))
+        let ghosts = Set(model.graph.ghosts.map(\.id) + model.layout.ghosts.map(\.id))
+        let bad = model.problemWires
         for id in model.scene.wireOrder {
             guard let w = model.graph.wire(id), let c = curve(w) else { continue }
             var p = Path()
             p.move(to: c.p0.cg); p.addCurve(to: c.p1.cg, control1: c.c1.cg, control2: c.c2.cg)
             let sel = model.selection == .wire(id)
             let ghost = ghosts.contains(w.from.block) || ghosts.contains(w.to.block)
-            let colour: RGB = sel ? t.wireLive : w.isSendBack ? t.wireSendBack : ghost ? t.wireGhost : t.wireForward
-            let width = sel ? 2.5 : 1.8
+            let colour: RGB = sel ? t.wireLive : (w.isSendBack || bad.contains(id)) ? t.wireSendBack : ghost ? t.wireGhost : t.wireForward
+            let width = sel ? 2.5 : bad.contains(id) ? 2.2 : 1.8
             let dash: [CGFloat] = (w.isSendBack || ghost) ? [5, 4] : []
             ctx.stroke(p, with: .color(colour.color), style: StrokeStyle(lineWidth: width, lineCap: .round, dash: dash))
             arrow(&ctx, c, colour)
@@ -264,6 +321,54 @@ struct WiresLayer: View {
         var p = Path()
         p.move(to: tip.cg); p.addLine(to: (base + n * 4.5).cg); p.addLine(to: (base - n * 4.5).cg); p.closeSubpath()
         ctx.fill(p, with: .color(colour.color))
+    }
+}
+
+/// The wires and frames as accessibility elements, placed after the blocks in view order so VoiceOver reads blocks
+/// (topological), then wires (graph order, with conditions), then frames. Activating one selects it.
+struct A11yTail: View {
+    @Bindable var model: WorkbenchModel
+    var body: some View {
+        Color.clear.frame(width: 1, height: 1)
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Wires and frames")
+            .accessibilityChildren {
+                ForEach(model.scene.wireOrder, id: \.self) { id in
+                    if let w = model.graph.wire(id) {
+                        Color.clear
+                            .accessibilityLabel(model.speech.wire(w))
+                            .accessibilityIdentifier(id)
+                            .accessibilityAddTraits(model.selection == .wire(id) ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction { model.selection = .wire(id) }
+                    }
+                }
+                ForEach(model.graph.frames.filter { model.scene.frames[$0.id] != nil }, id: \.id) { f in
+                    Color.clear
+                        .accessibilityLabel("Frame, \(FrameLabel.text(f).lowercased()), \(f.members.count) blocks")
+                        .accessibilityIdentifier(f.id)
+                        .accessibilityAddTraits(model.selection == .frame(f.id) ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { model.selection = .frame(f.id) }
+                }
+            }
+            .accessibilitySortPriority(2)
+    }
+}
+
+/// The marquee rectangle, in its own Canvas so nothing else redraws while it grows.
+struct MarqueeLayer: View {
+    @Bindable var model: WorkbenchModel
+    @Environment(\.wbTheme) private var t
+    var body: some View {
+        Canvas { ctx, _ in
+            guard let r = model.marquee else { return }
+            let a = model.toScreen(CanvasPoint(r.x, r.y))
+            let rect = CGRect(x: a.x, y: a.y, width: r.width * model.zoom, height: r.height * model.zoom)
+            ctx.fill(Path(rect), with: .color(t.marqueeFill.color))
+            ctx.stroke(Path(rect), with: .color(t.marqueeEdge.color), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -345,7 +450,8 @@ struct ScrollZoomCatcher: NSViewRepresentable {
     }
 }
 
-/// Keyboard on the canvas (§ 14): arrows move the selection 8 pt, ⇧ arrows 40 pt; Delete removes; Esc clears. Only
+/// Keyboard on the canvas (§ 14): arrows move the selection 8 pt, ⇧ arrows 40 pt; ⌥→ / ⌥↓ wire to the next block;
+/// Delete removes; Esc clears. (⌘K, ⌘⇧Y, ⌘', ⌥⌘0 and ⌘A are window shortcuts in `WorkbenchShortcuts`.) Only
 /// when interactive: focus is backed by a platform view, which ImageRenderer cannot draw.
 struct CanvasKeys: ViewModifier {
     @Bindable var model: WorkbenchModel
@@ -358,7 +464,16 @@ struct CanvasKeys: ViewModifier {
                 .focusEffectDisabled()
                 .focused($focused)
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .delete, .deleteForward, .escape]) { press in
+                    guard model.search == nil else { return .ignored }
                     let step = press.modifiers.contains(.shift) ? 40.0 : 8.0
+                    // ⌥→ / ⌥↓ wire the selected block to the next one (§ 14).
+                    if press.modifiers.contains(.option) {
+                        switch press.key {
+                        case .rightArrow: model.wireToNeighbour(.right); return .handled
+                        case .downArrow: model.wireToNeighbour(.down); return .handled
+                        default: return .ignored
+                        }
+                    }
                     switch press.key {
                     case .leftArrow: model.nudgeSelection(dx: -step, dy: 0)
                     case .rightArrow: model.nudgeSelection(dx: step, dy: 0)
@@ -375,16 +490,3 @@ struct CanvasKeys: ViewModifier {
     }
 }
 
-/// Palette drops (§ 16): on a wire within 12 pt the block is inserted, elsewhere added. Only when interactive.
-struct PaletteDrop: ViewModifier {
-    @Bindable var model: WorkbenchModel
-    var enabled: Bool
-    func body(content: Content) -> some View {
-        if !enabled { content } else {
-            content.dropDestination(for: BlockTemplateDrag.self) { items, location in
-                guard let first = items.first else { return false }
-                return model.drop(first.template, atScreen: location)
-            }
-        }
-    }
-}

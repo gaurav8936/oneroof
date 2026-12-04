@@ -1,0 +1,79 @@
+import Foundation
+import ElkSwift
+
+// Reads the fixtures LayoutSpikeTests exported, lays each out with ELK Layered (direction RIGHT, ports fixed in
+// declared order: inputs WEST, outputs EAST), measures crossings of straight port-to-port segments and the bounding
+// box of the blocks, and prints one JSON row per fixture next to Tidy's numbers.
+let dir = URL(fileURLWithPath: CommandLine.arguments[1])
+struct P { var x: Double; var y: Double }
+func crossings(_ segs: [(P, P)]) -> Int {
+    func o(_ a: P, _ b: P, _ c: P) -> Double { (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) }
+    func same(_ a: P, _ b: P) -> Bool { abs(a.x - b.x) < 1e-6 && abs(a.y - b.y) < 1e-6 }
+    var n = 0
+    for i in 0..<segs.count { for j in (i + 1)..<segs.count {
+        let (a, b) = segs[i], (c, d) = segs[j]
+        if same(a, c) || same(a, d) || same(b, c) || same(b, d) { continue }
+        let d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d)
+        if ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)) { n += 1 }
+    } }
+    return n
+}
+var rows: [[String: Any]] = []
+let files = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".json") && $0 != "tidy-metrics.json" && $0 != "elk-metrics.json" }.sorted()
+for f in files {
+    let doc = try JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent(f))) as! [String: Any]
+    let nodes = doc["nodes"] as! [[String: Any]], edges = doc["edges"] as! [[String: Any]]
+    var children: [[String: Any]] = []
+    for n in nodes {
+        let id = n["id"] as! String
+        let ins = n["inputs"] as! [String], outs = n["outputs"] as! [String]
+        var ports: [[String: Any]] = []
+        for (i, p) in ins.enumerated() { ports.append(["id": "\(id)|in|\(p)", "width": 1, "height": 1, "layoutOptions": ["elk.port.side": "WEST", "elk.port.index": "\(ins.count - 1 - i)"]]) }
+        for (i, p) in outs.enumerated() { ports.append(["id": "\(id)|out|\(p)", "width": 1, "height": 1, "layoutOptions": ["elk.port.side": "EAST", "elk.port.index": "\(i)"]]) }
+        children.append(["id": id, "width": n["width"]!, "height": n["height"]!, "ports": ports,
+                         "layoutOptions": ["elk.portConstraints": "FIXED_ORDER"]])
+    }
+    // An edge to a port the block does not declare (a hand-edited file) attaches to the node.
+    func endpoint(_ node: String, _ port: String, _ side: String) -> String {
+        let n = nodes.first { $0["id"] as! String == node }!
+        let list = n[side == "out" ? "outputs" : "inputs"] as! [String]
+        return list.contains(port) ? "\(node)|\(side)|\(port)" : node
+    }
+    let elkEdges: [[String: Any]] = edges.map { e in
+        ["id": e["id"]!, "sources": [endpoint(e["from"] as! String, e["fromPort"] as! String, "out")],
+         "targets": [endpoint(e["to"] as! String, e["toPort"] as! String, "in")]]
+    }
+    let graph: [String: Any] = ["id": "root", "layoutOptions": ["elk.algorithm": "layered", "elk.direction": "RIGHT",
+                                                                "elk.spacing.nodeNode": "44", "elk.layered.spacing.nodeNodeBetweenLayers": "56",
+                                                                "elk.edgeRouting": "SPLINES"],
+                                "children": children, "edges": elkEdges]
+    let t0 = Date()
+    let out = try ELK().layout(graph: graph, timeout: 120)
+    let ms = Date().timeIntervalSince(t0) * 1000
+    var pos: [String: P] = [:], minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
+    for c in (out["children"] as? [[String: Any]] ?? []) {
+        let x = (c["x"] as? Double) ?? 0, y = (c["y"] as? Double) ?? 0, w = (c["width"] as? Double) ?? 0, h = (c["height"] as? Double) ?? 0
+        let id = c["id"] as! String
+        minX = min(minX, x); minY = min(minY, y); maxX = max(maxX, x + w); maxY = max(maxY, y + h)
+        pos[id] = P(x: x + w, y: y + h / 2)   // fallback anchor for node-attached edges (right middle)
+        pos[id + "|in-fallback"] = P(x: x, y: y + h / 2)
+        for p in (c["ports"] as? [[String: Any]] ?? []) {
+            pos[p["id"] as! String] = P(x: x + ((p["x"] as? Double) ?? 0), y: y + ((p["y"] as? Double) ?? 0))
+        }
+    }
+    let segs: [(P, P)] = elkEdges.compactMap { e in
+        let s = (e["sources"] as! [String])[0], t = (e["targets"] as! [String])[0]
+        guard let a = pos[s], let b = pos[t.contains("|") ? t : t + "|in-fallback"] else { return nil }
+        return (a, b)
+    }
+    let tidy = doc["tidy"] as! [String: Any]
+    let tw = tidy["width"] as! Double, th = tidy["height"] as! Double
+    let ew = maxX - minX, eh = maxY - minY
+    rows.append(["fixture": doc["name"]!, "blocks": nodes.count, "wires": edges.count,
+                 "tidy_crossings": tidy["crossings"]!, "elk_crossings": crossings(segs),
+                 "tidy_area_kpt2": (tw * th / 1000).rounded(), "elk_area_kpt2": (ew * eh / 1000).rounded(),
+                 "tidy_wh": "\(Int(tw))×\(Int(th))", "elk_wh": "\(Int(ew))×\(Int(eh))", "elk_ms": ms.rounded()])
+}
+let d = try JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys])
+try d.write(to: dir.appendingPathComponent("elk-metrics.json"))
+print(String(decoding: d, as: UTF8.self))

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import OneRoofCore
 
 // LAB-2593 · V2 F1 · BlockView and PortView (design reference V2 § 5): the shape says who plays the role (9 kinds plus
@@ -56,6 +57,8 @@ struct BlockFace: View {
     let state: BlockState
     let zoom: Double
     var token: String? = nil
+    /// A note is kept for this block (D64): a small dot top left.
+    var noted = false
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -87,6 +90,10 @@ struct BlockFace: View {
         .overlay { ring(shape) }
         .overlay(alignment: .bottomTrailing) { if block.tag == .mock && zoom >= 0.3 { badge("MOCK").offset(x: -10, y: 7) } }
         .overlay(alignment: .bottomTrailing) { if block.tag == .real && zoom >= 0.3 { badge("REAL").offset(x: -10, y: 7) } }
+        .overlay(alignment: .bottomTrailing) { if block.tag == .plugIn && zoom >= 0.3 { badge("PLUG-IN").offset(x: -10, y: 7) } }
+        .overlay(alignment: .topLeading) {
+            if noted && zoom >= 0.3 { Circle().fill(t.accent.color).frame(width: 7, height: 7).offset(x: 4, y: 4).accessibilityHidden(true) }
+        }
         .overlay(alignment: .topTrailing) { if let token, zoom >= 0.3 { tokenPill(token).offset(x: 6, y: -8) } }
         .opacity(state == .dim ? 0.4 : 1)
     }
@@ -156,14 +163,14 @@ struct BlockView: View {
 
     private func face(_ state: BlockState) -> some View {
         let b = placed.block
-        return BlockFace(block: b, ghost: placed.isGhost, state: state, zoom: model.zoom, token: model.tokens[b.id])
+        return BlockFace(block: b, ghost: placed.isGhost, state: state, zoom: model.zoom, token: model.tokens[b.id], noted: model.notes[b.id] != nil)
             .frame(width: placed.rect.width, height: placed.rect.height)
             .contentShape(BlockShape(kind: b.kind, ghost: placed.isGhost))
             .overlay(alignment: .topLeading) { ports }
     }
 
     @ViewBuilder private var ports: some View {
-        if model.zoom >= 0.5 {
+        if model.detail == .full {
             ZStack(alignment: .topLeading) {
                 ForEach(placed.block.ports.inputs, id: \.name) { p in
                     if let a = placed.inputs[p.name] { port(p, a, input: true) }
@@ -179,7 +186,7 @@ struct BlockView: View {
         let id = placed.block.id
         return v
             .gesture(interactive ? moveGesture(id) : nil)
-            .simultaneousGesture(TapGesture().onEnded { if interactive { model.selection = .block(id) } })
+            .simultaneousGesture(TapGesture().onEnded { if interactive { model.click(block: id, extend: NSEvent.modifierFlags.contains(.shift)) } })
     }
 
     private func accessible<V: View>(_ v: V, _ state: BlockState) -> some View {
@@ -188,12 +195,15 @@ struct BlockView: View {
         let ins = model.speech.inputs(b), outs = model.speech.outputs(b)
         let traits: AccessibilityTraits = state == .selected ? [.isButton, .isSelected] : .isButton
         let priority = WorkbenchA11y.priority(model.speech.index(b.id), count: model.speech.order.count)
+        let problem: String? = model.problems.first { $0.blocks.contains(b.id) }?.message
+        let note: String? = model.notes[b.id]
         return v
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(label)
             .accessibilityValue(stateWords(state))
             .accessibilityCustomContent("In", ins)
             .accessibilityCustomContent("Out", outs)
+            .modifier(ExtraContent(problem: problem, note: note))
             .accessibilityAddTraits(traits)
             .accessibilityIdentifier(b.id)
             .accessibilitySortPriority(priority)
@@ -207,7 +217,7 @@ struct BlockView: View {
         switch s {
         case .normal: return ""
         case .selected: return "selected"
-        case .error: return "a check fails here"
+        case .error: return model.problems.first { $0.blocks.contains(placed.block.id) }.map { "problem: \($0.message)" } ?? "a check fails here"
         case .lit: return "the sample passed through"
         case .wait: return "waiting on a person"
         case .dim: return "not on the current path"
@@ -217,8 +227,10 @@ struct BlockView: View {
     private func moveGesture(_ id: BlockID) -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .named(WorkbenchCanvas.space))
             .onChanged { v in
-                if model.selection != .block(id) { model.selection = .block(id) }
-                model.dragOffset[id] = CGSize(width: v.translation.width / model.zoom, height: v.translation.height / model.zoom)
+                // Dragging one of several selected blocks moves them all; any other block is selected alone.
+                if !model.selection.blockIds.contains(id) { model.selection = .block(id) }
+                let d = CGSize(width: v.translation.width / model.zoom, height: v.translation.height / model.zoom)
+                for b in model.selection.blockIds { model.dragOffset[b] = d }
             }
             .onEnded { _ in model.commitMove(id) }
     }
@@ -244,13 +256,54 @@ struct BlockView: View {
                 model.liveWire = LiveWire(from: from, type: p.type, start: a.point, normal: a.normal, end: g, target: target)
             }
             .onEnded { _ in
-                if let lw = model.liveWire, let t = lw.target { model.connect(lw.from, t) }
-                model.liveWire = nil
+                defer { model.liveWire = nil }
+                guard let lw = model.liveWire else { return }
+                if let t = lw.target { model.connect(lw.from, t); return }
+                // Released on empty canvas (not on a block, not back near the port): the palette, filtered (§ 14).
+                let onBlock = model.scene.blocks.contains { $0.rect.contains(lw.end) }
+                if !onBlock && lw.end.distance(to: lw.start) > 24 { model.openSearch(releasing: lw.from, type: lw.type, at: lw.end) }
             }
+    }
+}
+
+/// A problem and a note as custom content (only when there is one), split out to keep the type checker quick.
+struct ExtraContent: ViewModifier {
+    let problem: String?
+    let note: String?
+    func body(content: Content) -> some View {
+        switch (problem, note) {
+        case let (p?, n?): content.accessibilityCustomContent(Text("Problem"), Text(p), importance: .high).accessibilityCustomContent(Text("Note"), Text(n))
+        case let (p?, nil): content.accessibilityCustomContent(Text("Problem"), Text(p), importance: .high)
+        case let (nil, n?): content.accessibilityCustomContent(Text("Note"), Text(n))
+        case (nil, nil): content
+        }
     }
 }
 
 enum WorkbenchA11y {
     /// Reading order = topological order (§ 14): higher priority is read first, and blocks come before wires.
     static func priority(_ index: Int?, count: Int) -> Double { 10_000 + Double(count - (index ?? count)) }
+
+    /// The order VoiceOver should meet the canvas's elements in: blocks in topological order, then wires in graph
+    /// order, then frames (the reading-order test compares the hosted accessibility tree with this).
+    static func expectedOrder(_ m: WorkbenchModel) -> [String] {
+        let shown = Set(m.scene.blocks.map(\.block.id))
+        return m.speech.order.filter { shown.contains($0) } + m.scene.wireOrder + m.graph.frames.filter { m.scene.frames[$0.id] != nil }.map(\.id)
+    }
+
+    /// The scene's blocks in reading order (topological, ghosts after).
+    static func blocksInReadingOrder(_ m: WorkbenchModel) -> [CanvasScene.PlacedBlock] {
+        m.scene.blocks.sorted { a, b in
+            let ia = m.speech.index(a.block.id) ?? Int.max, ib = m.speech.index(b.block.id) ?? Int.max
+            return ia != ib ? ia < ib : a.block.id < b.block.id
+        }
+    }
+
+    /// An announcement (§ 14), when the app is running; tests read `WorkbenchModel.announcements` instead.
+    static func post(_ s: String) {
+        guard let app = NSApp else { return }
+        let target: Any = app.keyWindow ?? app.mainWindow ?? app
+        NSAccessibility.post(element: target, notification: .announcementRequested,
+                             userInfo: [.announcement: s, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
 }

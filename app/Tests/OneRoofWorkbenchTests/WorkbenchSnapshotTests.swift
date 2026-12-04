@@ -22,7 +22,7 @@ final class WorkbenchSnapshotTests: XCTestCase {
     }
 
     @discardableResult
-    func render<V: View>(_ v: V, _ size: CGSize, _ name: String) throws -> CGImage {
+    func render<V: View>(_ v: V, _ size: CGSize, _ name: String, minColours: Int = 8) throws -> CGImage {
         let r = ImageRenderer(content: v.frame(width: size.width, height: size.height))
         r.scale = 2
         let img = try XCTUnwrap(r.cgImage, "rendered \(name)")
@@ -30,7 +30,7 @@ final class WorkbenchSnapshotTests: XCTestCase {
         let rep = NSBitmapImageRep(cgImage: img)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         try png.write(to: Self.out.appendingPathComponent(name + ".png"))
-        XCTAssertGreaterThan(distinctColours(rep), 8, "\(name) is not blank")
+        XCTAssertGreaterThan(distinctColours(rep), minColours, "\(name) is not blank")
         return img
     }
 
@@ -63,7 +63,8 @@ final class WorkbenchSnapshotTests: XCTestCase {
                 if zoom == 0.25 { m.fit(); m.zoom = 0.25 }
                 let t = theme.tokens
                 let v = WorkbenchCanvas(model: m, interactive: false).environment(\.wbTheme, t)
-                try render(v, CGSize(width: 1200, height: 720), "docket-canvas-\(Int(zoom * 100))-\(theme.isDark ? "dark" : "light")")
+                // Below 30 % blocks are bars only (part 2 level of detail), so fewer colours are expected.
+                try render(v, CGSize(width: 1200, height: 720), "docket-canvas-\(Int(zoom * 100))-\(theme.isDark ? "dark" : "light")", minColours: zoom < 0.3 ? 3 : 8)
             }
         }
     }

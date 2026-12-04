@@ -21,18 +21,20 @@ public struct WorkbenchView: View {
                 PaletteView(model: model, interactive: !snapshot).frame(width: 232)
                 Divider()
                 VStack(spacing: 0) {
-                    WorkbenchToolbar(model: model)
+                    WorkbenchToolbar(model: model, interactive: !snapshot)
                     Divider()
                     Group {
-                        if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
+                        if model.viewMode == .yaml { YAMLView(model: model, interactive: !snapshot) }
+                        else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
                     }
-                    helpLine
+                    if model.viewMode == .graph { helpLine }
                 }
                 Divider()
                 InspectorView(model: model, scrolls: !snapshot).frame(width: 300)
             }
             RunBarView(model: model)
         }
+        .background { if !snapshot { WorkbenchShortcuts(model: model) } }
         .background(t.window.color)
         .environment(\.wbTheme, t)
         .environment(\.colorScheme, t.isDark ? .dark : .light)
@@ -42,11 +44,13 @@ public struct WorkbenchView: View {
         let t = theme.tokens
         return HStack(spacing: 14) {
             if let m = model.message {
-                Text(m).foregroundStyle(t.needsText.color).accessibilityAddTraits(.updatesFrequently)
+                Text(m).foregroundStyle((model.messageIsWarning ? t.mockInk : t.needsText).color).accessibilityAddTraits(.updatesFrequently)
+            } else if model.selection.blockIds.count > 1 {
+                Text("\(model.selection.blockIds.count) blocks selected · drag one to move them all · ⌥⌘0 zooms to them")
             } else {
                 Text(model.modelsLine)
                 Text("·")
-                Text("drag a port to wire it · drop a block on a wire to insert it")
+                Text("⌘K adds a block · ⌥→ wires to the next · drag on empty canvas to select")
             }
             Spacer()
         }
@@ -58,6 +62,8 @@ public struct WorkbenchView: View {
 
 struct WorkbenchToolbar: View {
     @Bindable var model: WorkbenchModel
+    /// False for snapshots: a `Menu` is a platform view ImageRenderer cannot draw.
+    var interactive = true
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -69,12 +75,53 @@ struct WorkbenchToolbar: View {
             Spacer(minLength: 8)
             Text("\(Int((model.zoom * 100).rounded())) %").wbFont(11, mono: true).foregroundStyle(t.text3.color)
                 .accessibilityLabel("Zoom \(Int((model.zoom * 100).rounded())) percent")
-            button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
-            button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
-            button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
+            if model.viewMode == .graph && !interactive {
+                Text("Frame ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color)
+            }
+            if model.viewMode == .graph && interactive {
+                Menu {
+                    ForEach(DataClass.allCases, id: \.self) { c in
+                        Button("\(c.rawValue.capitalized) zone round the selection") { model.frameSelection(.zone, dataClass: c) }
+                    }
+                    Divider()
+                    Button("Lane round the selection") { model.frameSelection(.lane) }
+                } label: { Text("Frame ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color) }
+                .menuStyle(.borderlessButton).fixedSize()
+                .disabled(model.selection.blockIds.isEmpty)
+                .accessibilityLabel("Frame the selection")
+            }
+            if model.viewMode == .graph {
+                button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
+                button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none)
+                button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
+            }
+            graphYAML
         }
         .padding(.horizontal, 16).frame(height: 46)
         .background(t.canvas.color)
+    }
+
+    /// Graph | YAML (§ 4.1 toolbar, § 13.3; ⌘⇧Y).
+    private var graphYAML: some View {
+        HStack(spacing: 0) {
+            ForEach([WorkbenchViewMode.graph, .yaml], id: \.self) { mode in
+                let on = model.viewMode == mode
+                Button { if !on { model.toggleViewMode() } } label: {
+                    Text(mode == .graph ? "Graph" : "YAML").wbFont(12, .semibold)
+                        .foregroundStyle((on ? t.text : t.text2).color)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(on ? t.surface.color : .clear, in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(mode == .graph ? "Graph" : "YAML")
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+            }
+        }
+        .padding(2)
+        .background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Graph or YAML, command shift Y")
     }
 
     private func button(_ s: String, _ action: @escaping () -> Void) -> some View {
@@ -162,6 +209,12 @@ struct InspectorView: View {
                 case .block(let id): if let b = model.graph.block(id) ?? model.graph.ghosts.first(where: { $0.id == id }) { block(b) }
                 case .wire(let id): if let w = model.graph.wire(id) { wire(w) }
                 case .frame(let id): if let f = model.graph.frame(id) { frame(f) }
+                case .blocks(let ids):
+                    header("\(ids.count) BLOCKS", tag: nil)
+                    ForEach(ids.sorted(), id: \.self) { id in
+                        Text(model.graph.block(id)?.label ?? id).wbFont(12.5).foregroundStyle(t.text.color)
+                    }
+                    Text("Frame ▾ puts them in a zone or a lane; ⌥⌘0 zooms to them; Delete removes them.").wbFont(12).foregroundStyle(t.text2.color)
                 case .none:
                     header("NOTHING SELECTED", tag: nil)
                     Text("Click a block, a wire or a frame. Drag a port to wire two blocks; the canvas joins an output only to an input of the same type.")
@@ -200,6 +253,16 @@ struct InspectorView: View {
         row("In", b.ports.inputs.isEmpty ? "—" : b.ports.inputs.map { "\($0.name): \($0.type)" }.joined(separator: "\n"))
         row("Out", b.ports.outputs.isEmpty ? "—" : b.ports.outputs.map { "\($0.name): \($0.type)" }.joined(separator: "\n"))
         if let tr = b.typeRef { row("Plays it", "\(tr.part.rawValue) · \(tr.name)") }
+        if b.tag == .plugIn, let f = b.properties["model_file"]?.string { row("Model file", f) }
+        if let p = model.problems.first(where: { $0.blocks.contains(b.id) }) {
+            Text("\(p.check) · \(p.message)").wbFont(12.5, .semibold).foregroundStyle(t.needsText.color)
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(t.diffDelFill.color, in: RoundedRectangle(cornerRadius: 8))
+        }
+        if let n = model.notes[b.id] {
+            Text("NOTE").wbFont(10.5, .bold).foregroundStyle(t.text2.color).padding(.top, 4)
+            Text(n).wbFont(12.5).foregroundStyle(t.text.color)
+        }
         Text(model.speech.sentence(b)).wbFont(12).foregroundStyle(t.text2.color).padding(.top, 4)
     }
 
@@ -224,6 +287,8 @@ struct InspectorView: View {
         header("FRAME", tag: f.kind.rawValue)
         Text(FrameLabel.text(f)).wbFont(14, .semibold).foregroundStyle(t.text.color)
         row("Holds", "\(f.members.count) blocks")
+        if f.kind == .zone { row("Data class", f.dataClass?.rawValue ?? "not set") }
+        if f.kind == .pattern { Text("Dragging a block out of this frame warns: the pattern's rule stops applying to it.").wbFont(12).foregroundStyle(t.text2.color) }
         if let b = f.budget { ForEach(b.values.keys.sorted(), id: \.self) { k in row(k, b.values[k].map { "\($0.double.map { $0.formatted() } ?? $0.string ?? "…")" } ?? "") } }
     }
 }
@@ -234,9 +299,14 @@ struct RunBarView: View {
     @Environment(\.wbTheme) private var t
 
     var body: some View {
+        let n = model.problems.count
+        let errors = model.problems.contains { $0.severity == .error }
         HStack(spacing: 14) {
-            Text("● Ready · 0 problems").wbFont(12.5, .semibold).foregroundStyle(t.runBarInk.color)
-                .accessibilityLabel("Ready, no problems. Checks arrive with F2.")
+            Button { model.selectNextProblem() } label: {
+                Text(n == 0 ? "● Ready · 0 problems" : "● \(n) problem\(n == 1 ? "" : "s") · ⌘' next").wbFont(12.5, .semibold).foregroundStyle(t.runBarInk.color)
+            }
+            .disabled(n == 0)
+            .accessibilityLabel(n == 0 ? "Ready, no problems" : "\(n) problems. Select the next one")
             Text("saved: \(model.savedTo)").wbFont(12).foregroundStyle(t.runBarInk.color.opacity(0.8))
             Text("↶ \(model.undoSteps) steps of undo").wbFont(12).foregroundStyle(t.runBarInk.color.opacity(0.8))
             Spacer()
@@ -246,7 +316,7 @@ struct RunBarView: View {
         .buttonStyle(.plain)
         .foregroundStyle(t.runBarInk.color)
         .padding(.horizontal, 16).frame(height: 44)
-        .background(t.runBarReady.color)
+        .background((n == 0 ? t.runBarReady : errors ? t.runBarProblems : t.runBarWarnings).color)
     }
 }
 
