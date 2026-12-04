@@ -25,6 +25,7 @@ extension Place {
         case .evals: return .evals
         case .train: return .train
         case .ship: return .ship
+        case .emulator: return .emulator
         case .learn: return .learn
         }
     }
@@ -49,6 +50,7 @@ extension CentreView {
         case .factory: return .factory
         case .train: return .train
         case .ship: return .ship
+        case .emulator: return .emulator
         case .subagents, .objective, .editor, .review: return nil
         }
     }
@@ -133,7 +135,11 @@ struct V2Rail: View {
         VStack(spacing: 0) {
             ForEach(Array(PlaceGroup.labelled.enumerated()), id: \.element) { i, g in
                 VStack(spacing: 0) {
-                    V2RailGroupLabel(group: g).padding(.bottom, g.isDividerOnly ? 0 : V2Layout.Rail.labelGap)
+                    if g.lineAbove {   // D10: learning and rehearsal begin under this line
+                        Rectangle().fill(t.text3.color.opacity(0.55)).frame(height: 1.5).padding(.horizontal, 6)
+                            .frame(height: V2Layout.Rail.line).accessibilityHidden(true)
+                    }
+                    V2RailGroupLabel(group: g).padding(.bottom, V2Layout.Rail.labelGap)
                     VStack(spacing: fit.gap) {
                         ForEach(g.places) { p in
                             V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: V2Counts.badge(p, model), critical: p == .needsYou && V2Counts.critical(model),
@@ -158,14 +164,12 @@ struct V2RailGroupLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             rule
-            if !group.isDividerOnly {
-                Text(group.label ?? "").ui(8.5, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
-                rule
-            }
+            Text(group.label ?? "").ui(8.5, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
+            rule
         }
         .padding(.horizontal, 7)
-        .frame(height: group.isDividerOnly ? V2Layout.Rail.divider : V2Layout.Rail.label)
-        .help((group.label ?? "").isEmpty ? group.purpose : "\(group.label!.capitalized) · \(group.purpose.lowercased())")
+        .frame(height: V2Layout.Rail.label)
+        .help("\(group.label?.capitalized ?? "") · \(group.purpose.lowercased())")
         .accessibilityAddTraits(.isHeader)
     }
 

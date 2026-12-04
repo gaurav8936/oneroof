@@ -207,11 +207,11 @@ public enum V2Layout {
         public static let groupGap: Double = 18, groupGapMin: Double = 8
         /// LAB-2452: the group's micro-label row ("— BUILD —") and the space under it.
         public static let label: Double = 11, labelGap: Double = 3
-        /// LAB-2492: a group with no word (Learn) starts with a hairline only: a shorter row than a labelled group's.
-        public static let divider: Double = 5
-        /// The rows the group headings take: `groups` headings, `dividers` of them a bare hairline.
-        public static func headings(groups: Int, dividers: Int = PlaceGroup.dividerOnly) -> Double {
-            Double(groups - dividers) * (label + labelGap) + Double(dividers) * divider
+        /// LAB-2492 / D10: the line above LEARN (1.5 pt and the room around it).
+        public static let line: Double = 7
+        /// The rows the group headings take: every group's label row, plus the line above LEARN.
+        public static func headings(groups: Int, lines: Int = PlaceGroup.linesAbove) -> Double {
+            Double(groups) * (label + labelGap) + Double(lines) * line
         }
         /// LAB-2452: the foot's two buttons (Learn, Settings) and the space between them.
         public static let foot: Double = 38, footGap: Double = 2
