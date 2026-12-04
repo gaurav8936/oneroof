@@ -36,3 +36,25 @@ Within a stage: the capabilities that Acme Lab already shows working go first �
 - One Roof ships only through the install runbook (`_common/scripts/release/oneroof-install.sh`, `_common/docs/runbooks/20261022_01_one-roof-install-and-run-the-right-version.md`); never move the installed app aside.
 - Redesigns never lose data or features (memory: redesign rules). Real data, no placeholder text.
 - Every step: a Linear comment, a Slack milestone (`~/.claude/slack-bot/notify-self.sh "LAB-ONEROOF-STUDIO · …"`), and this page updated.
+
+## 5. Status (2026-12-03, evening)
+
+**Built:** every stage has its place in One Roof, driving a connected system (Acme Lab on this Mac first) and showing
+its capabilities with evidence. Probed on Acme Lab: **77 of 85 provided**: 42 proved live on the system, 35 provided
+by One Roof itself; 1 unproven; 7 missing in the engine, each with its ticket.
+
+| Stage | Provided | Live on Acme Lab | One Roof | Unproven / missing (ticket) |
+|---|---|---|---|---|
+| 1 Intake (LAB-2477) | 15/15 | 14 | 1 | — |
+| 2 Factory (LAB-2478) | 12/15 | 8 | 4 | Retrieval unproven (the sibling labs run in stub mode); Outbox and idempotency (LAB-2472); Circuit breakers (LAB-2488) |
+| 3 Agents (LAB-2479) | 14/14 | 7 | 7 | — |
+| 4 Evals (LAB-2480) | 12/13 | 6 | 6 | Drift monitoring (LAB-2470) |
+| 5 Train (LAB-2481) | 14/14 | 0 | 14 | — (jobs start on this Mac; other targets: copy the command) |
+| 6 Ship (LAB-2482) | 10/14 | 7 | 3 | Canary and shadow, Signing and SBOM (LAB-2472); Migrations (LAB-2489); Compliance (LAB-2475) |
+
+**Releases:** 2.0.12 (Factory runs recipes, Agents keeps the record, rail) released and installed; 2.0.13 (the studio)
+in its release chain. Performance: `docs/reports/20261203_01_studio-and-2.0.12-performance.md`.
+
+**Left for One Roof:** FA0.9 (a real ticket run end to end from the Factory, owner approving), screenshots of the
+studio places in the three themes, and the Factory v1 items (fan-out → merge, a run's page). **Left for the engine
+(LAB-ACME, priority 2):** the seven missing capabilities above.
