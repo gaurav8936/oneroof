@@ -211,6 +211,46 @@ public enum TranscriptReader {
                     cwd: cwd, tools: tools, tokens: last.total > 0 ? [model: last] : [:], endedOnAnswer: lastWasAnswer)
     }
 
+    /// A Kimi Code transcript (`<account>/sessions/<workdir>/<session>/agents/main/wire.jsonl`, LAB-2388): prompts,
+    /// usage per step, tool calls, how each turn ended. Hook output the harness puts in front of a prompt is dropped.
+    public static func kimi(_ data: Data, sessionId: String, account: String, cwd: String) -> WorkRecord? {
+        var times: [Date] = [], asks: [String] = [], allText = "", tools = 0, lastWasAnswer = false
+        var tokens: [String: TokenCount] = [:]
+        for d in lines(data) {
+            if let ms = d["time"] as? Double { times.append(Date(timeIntervalSince1970: ms / 1000)) }
+            switch d["type"] as? String {
+            case "turn.prompt":
+                let text = ((d["input"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+                let clean = stripHooks(text)
+                if !clean.isEmpty && !isHarness(clean) { asks.append(clean); allText += clean + "\n"; lastWasAnswer = false }
+            case "usage.record":
+                guard let u = d["usage"] as? [String: Any] else { continue }
+                let model = (d["model"] as? String).map { $0.split(separator: "/").last.map(String.init) ?? $0 } ?? "kimi"
+                tokens[model, default: TokenCount()] = tokens[model, default: TokenCount()] + TokenCount(
+                    input: u["inputOther"] as? Int ?? 0, cacheRead: u["inputCacheRead"] as? Int ?? 0,
+                    cacheWrite: u["inputCacheCreation"] as? Int ?? 0, output: u["output"] as? Int ?? 0)
+            case "context.append_loop_event":
+                let e = d["event"] as? [String: Any] ?? [:]
+                if e["type"] as? String == "tool.call" { tools += 1 }
+                if e["type"] as? String == "text", let t = e["text"] as? String { allText += t + "\n" }
+            case "turn.ended":
+                lastWasAnswer = d["reason"] as? String == "completed"
+            default: break
+            }
+        }
+        return make(agent: "kimi", sessionId: sessionId, account: account, times: times, asks: asks, allText: allText,
+                    cwd: cwd, tools: tools, tokens: tokens, endedOnAnswer: lastWasAnswer)
+    }
+
+    /// Drop `<hook_result …>…</hook_result>` blocks the harness puts in front of the owner's words.
+    static func stripHooks(_ s: String) -> String {
+        var t = s
+        while let a = t.range(of: "<hook_result"), let b = t.range(of: "</hook_result>", range: a.upperBound..<t.endIndex) {
+            t.removeSubrange(a.lowerBound..<b.upperBound)
+        }
+        return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func make(agent: String, sessionId: String, account: String, times: [Date], asks: [String], allText: String,
                      cwd: String, tools: Int, tokens: [String: TokenCount], endedOnAnswer: Bool) -> WorkRecord? {
         guard let first = asks.first, let start = times.min(), let end = times.max() else { return nil }
@@ -251,19 +291,28 @@ public struct AgentCollector: Sendable {
     /// Transcript files modified in the last `days`: (path, agent, account).
     func files(days: Int, now: Date) -> [(String, String, String)] {
         let fm = FileManager.default, since = now.addingTimeInterval(-Double(days) * 86_400)
-        let homes = ((try? fm.contentsOfDirectory(atPath: home)) ?? []).filter { $0.hasPrefix(".claude") || $0.hasPrefix(".codex") }
+        let homes = ((try? fm.contentsOfDirectory(atPath: home)) ?? []).filter { $0.hasPrefix(".claude") || $0.hasPrefix(".codex") || $0.hasPrefix(".kimi") }
         var out: [(String, String, String)] = []
         for h in homes.sorted() {
-            let isClaude = h.hasPrefix(".claude")
+            let isClaude = h.hasPrefix(".claude"), isKimi = h.hasPrefix(".kimi")
             let root = "\(home)/\(h)/" + (isClaude ? "projects" : "sessions")
             guard let e = fm.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.contentModificationDateKey],
                                         options: [.skipsHiddenFiles]) else { continue }
             for case let u as URL in e where u.pathExtension == "jsonl" {
                 if isClaude && u.path.contains("/subagents/") { continue }
+                if isKimi && !u.path.hasSuffix("/agents/main/wire.jsonl") { continue }
                 let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                if m >= since { out.append((u.path, isClaude ? "claude" : "codex", h)) }
+                if m >= since { out.append((u.path, isClaude ? "claude" : isKimi ? "kimi" : "codex", h)) }
             }
         }
+        return out
+    }
+
+    /// Kimi's session folder → the folder the session ran in (`session_index.jsonl`).
+    func kimiWorkDirs(account: String) -> [String: String] {
+        guard let d = FileManager.default.contents(atPath: "\(home)/\(account)/session_index.jsonl") else { return [:] }
+        var out: [String: String] = [:]
+        for l in TranscriptReader.lines(d) { if let s = l["sessionDir"] as? String, let w = l["workDir"] as? String { out[(s as NSString).resolvingSymlinksInPath] = w } }
         return out
     }
 
@@ -279,8 +328,16 @@ public struct AgentCollector: Sendable {
             cache.files[path] = stamp
             guard let data = fm.contents(atPath: path) else { continue }
             let sid = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-            let r = agent == "claude" ? TranscriptReader.claude(data, sessionId: sid, account: account)
-                                      : TranscriptReader.codex(data, account: account)
+            let r: WorkRecord?
+            switch agent {
+            case "claude": r = TranscriptReader.claude(data, sessionId: sid, account: account)
+            case "kimi":
+                // …/sessions/<workdir>/<session>/agents/main/wire.jsonl: the session folder names it; its folder comes from the index.
+                let session = (((path as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
+                r = TranscriptReader.kimi(data, sessionId: (session as NSString).lastPathComponent, account: account,
+                                          cwd: kimiWorkDirs(account: account)[(session as NSString).resolvingSymlinksInPath] ?? "")
+            default: r = TranscriptReader.codex(data, account: account)
+            }
             if let r { cache.records[r.id] = r }
         }
         let since = now.addingTimeInterval(-Double(days) * 86_400)
