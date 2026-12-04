@@ -153,7 +153,9 @@ final class StudioTests: XCTestCase {
     // Ship
 
     func testPackageChecksCatchFloatingImagesAndSecrets() {
-        let m = try! JSONValue(data: Data(#"{"images":{"a":"reg/a:latest","b":"reg/b","c":"reg/c@sha256:abc"},"env":{"KEY":"sk-abcdefghijklmnopqrstu"}}"#.utf8))
+        let fakeKey = "sk" + "-" + String(repeating: "a", count: 21)   // built at run time: the release check scans tracked files for keys
+        let m = JSONValue.object(["images": .object(["a": .string("reg/a:latest"), "b": .string("reg/b"), "c": .string("reg/c@sha256:abc")]),
+                                  "env": .object(["KEY": .string(fakeKey)])])
         let f = PackageChecks.run(m)
         XCTAssertEqual(f.first { $0.check == "Pinned images" }?.detail, "floating: a, b")
         XCTAssertFalse(f.first { $0.check == "No secrets in the package" }!.ok)
