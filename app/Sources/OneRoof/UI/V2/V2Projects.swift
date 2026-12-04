@@ -112,15 +112,33 @@ enum ProjectFiles {
     }
 }
 
+/// One role as the emulator plays it: real code, a recording (mock), or a plug-in slot (real).
+struct EmulatorRoleRow: Equatable {
+    var name: String
+    var mode: String       // "real code" · "mock" · "real"
+    var detail: String
+    var model: Bool        // a model role (has a slot)
+}
+
 /// The emulator for the open project, started on first use (§ 5.4). Wired to OneRoofCore's engine (E1).
 final class EmulatorCenter: ObservableObject {
     static let shared = EmulatorCenter()
     @Published private(set) var port: Int?
     @Published private(set) var loadedPath: String?
+    @Published var roles: [EmulatorRoleRow] = []
+    @Published var note: String?
+
+    /// Model roles answered from recordings right now (shown with a dashed "mock" mark).
+    var mockedRoles: Set<String> { Set(roles.filter { $0.model && $0.mode == "mock" }.map(\.name)) }
 
     func load(project: ProjectRef) {
         loadedPath = project.path
     }
+
+    func setSlot(role: String, kind: String, value: String?) {}
+    func chooseCommand(role: String) {}
+    func chooseHosted(role: String) {}
+    func chooseLocalFile(role: String) {}
 }
 
 extension StudioCenter {
