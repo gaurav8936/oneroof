@@ -33,6 +33,13 @@ shows it.
 - **Intents** with their risk; restricted ones are marked.
 - **Customer controls:** the stop switch, small-model refinement, thresholds, approval limits, budgets and data classes.
 - **Audit:** the newest entries.
+- **Design a contract:** write a system's intake contract (use cases with their recipe and channels; intents with
+  their use case, risk, decision (route, person or refuse), keywords and examples) as JSON, starting from the
+  connected system, a starter or a file. One Roof checks it as you type (unique ids, every intent's use case exists,
+  restricted and high-risk intents never route to agents, an `out_of_scope` intent exists, at least two examples and
+  a keyword per intent) and runs every example through the runtime's own keyword rules (a phrase weighs 0.6, a word
+  0.45, hits combine): recognised above the threshold, only as the best guess, or missed. **Export** writes
+  `use_cases.json` and `intents.json` in the shape the system reads, and the contract itself.
 
 ## Factory
 
