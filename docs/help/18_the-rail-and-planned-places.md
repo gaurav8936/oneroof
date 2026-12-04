@@ -89,7 +89,7 @@ turns the recipe into a plan with one step per role, and opens it on the plan sc
 **Approve**; you can edit any step first. A recipe that uses an agent with no signed-in account on this Mac says so
 and does not run.
 
-The steps run as sessions, like any objective. Each role leaves a short handoff for the next one. The checker, tester
+The steps run as sessions, like any objective. Each role leaves a handoff for the next one with four headings (Did, Files, How to check, Left); a run's page names any role that left one out. The checker, tester
 and judge answer with a verdict file (`VERDICT: PASS` or `VERDICT: FAIL` and the reasons); a role that leaves no verdict
 counts as a fail, never a pass. In **maker → checker** and **loop until the check passes**, a FAIL sends the work back
 to the maker with the reasons, as a new round, up to the recipe's rounds. When the team is done, One Roof runs the
