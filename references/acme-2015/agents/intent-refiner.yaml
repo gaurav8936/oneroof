@@ -43,6 +43,7 @@
   },
   "emulator": {
     "mock": "recordings/intent-refiner.jsonl",
-    "on_missing": "keep-rules-score"
+    "on_missing": "keep-rules-score",
+    "no_recordings": "the lab ran with this model off; a miss keeps the rules score (by design, not a gap)"
   }
 }

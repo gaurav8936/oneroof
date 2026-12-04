@@ -143,6 +143,13 @@ echo "== eval engine (roof eval: unit tests, offline)"
 python3 "$ROOT/tests/test_eval_engine.py" > "$SANDBOX/evals.log" 2>&1; check "eval engine: intervals, prices, caps, key handling, redaction, starter shelf" test $? -eq 0
 "$ROOF" eval help > "$SANDBOX/eval-help.log" 2>&1; check "roof eval help lists the commands" grep -q "estimate <task>" "$SANDBOX/eval-help.log"
 
+echo "== scenarios (roof scenarios forwards to oneroof-scenarios; the runner itself is tested by swift test)"
+printf '#!/usr/bin/env bash\necho "ARGS $*"\nexit 3\n' > "$SANDBOX/fakebin/oneroof-scenarios"; chmod +x "$SANDBOX/fakebin/oneroof-scenarios"
+ONEROOF_SCENARIOS_BIN="$SANDBOX/fakebin/oneroof-scenarios" "$ROOF" scenarios run --mode mock > "$SANDBOX/scn.log" 2>&1; scn=$?
+check "roof scenarios passes the exit code through (3 = over budget)" test "$scn" -eq 3
+check "roof scenarios passes the arguments through" grep -q "ARGS run --mode mock" "$SANDBOX/scn.log"
+check "roof help lists scenarios" sh -c "'$ROOF' | grep -q 'roof scenarios <command>'"
+
 echo ""
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -1,14 +1,14 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1827456,
+  "total_bytes": 1834036,
   "files": [
     {
       "path": "REFERENCE.md",
       "class": "synthetic",
       "source": "written for the reference",
       "licence": "same as One Roof",
-      "sha256": "dcfbcfbd18466b5455fae8d2a40503032caf1a3671b484fc2439c289dd9c99a7",
+      "sha256": "3145508ef7d5f84d827c963aa98fbbc11028b4d2b0f234c7edea984c167a2d6b",
       "bytes": 3742
     },
     {
@@ -64,16 +64,16 @@
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "e0ac929a3578a643a49165aea70b17e38a0c7b79813728a07ae58db9b6acfa6f",
-      "bytes": 876
+      "sha256": "f31bc4ab7eb750b7b1ea4dc0df95c271b0d4ca6ce3ef5f2bbb910bdcbfef77b1",
+      "bytes": 985
     },
     {
       "path": "agents/judge.yaml",
       "class": "synthetic",
       "source": "written for the reference from acme-lab factory.py roles",
       "licence": "same as One Roof",
-      "sha256": "7652eb6ceb4507a4051ad4e833f0911dfd00125c9a6e5db8a963228a1b09566d",
-      "bytes": 1025
+      "sha256": "dabef2b01b078511024dc2fb4d24859dad8cf3656a73cc2b9e09923b00b4c02a",
+      "bytes": 1139
     },
     {
       "path": "agents/matcher.yaml",
@@ -990,10 +990,10 @@
     {
       "path": "data/recordings/fast-reader.jsonl",
       "class": "synthetic",
-      "source": "document-lab captures in acme-lab src/acme_lab/builtin (stub mode)",
+      "source": "document-lab captures (stub mode): acme-lab src/acme_lab/builtin, and tools/reference-captures for inv-copperleaf-0001",
       "licence": "same as One Roof",
-      "sha256": "fb862b119a96c9151484303bf0796681932b077ae1b30f0468e4055e831aceb0",
-      "bytes": 18369
+      "sha256": "53506fdaf50c90e47e40c8ea2cfefaaca611d760045759254b79f7db5cf81180",
+      "bytes": 24726
     },
     {
       "path": "data/recordings/intent-refiner.jsonl",

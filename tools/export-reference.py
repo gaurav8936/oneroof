@@ -292,15 +292,19 @@ def refresh_recipes_and_agents(out: Path) -> None:
 
 def reference_agents() -> list[dict]:
     """The agent files: the six parts, the emulator settings, and (format 3) the agent type and typed ports."""
-    def agent(aid, model, serving, harness, tools, instructions, writes, reads, dc, mock=None, on_missing="escalate"):
+    def agent(aid, model, serving, harness, tools, instructions, writes, reads, dc, mock=None, on_missing="escalate", none=None):
+        emu = {"mock": mock, "on_missing": on_missing} if mock else {"runs": "real code"}
+        if none:  # LAB-2580 (SCN-T3): an empty recording file on purpose, said in the agent itself
+            emu["no_recordings"] = none
         return {"id": aid, "type": PART_PORTS[aid][0], "model": model, "serving": serving, "harness": harness, "tools_context": tools,
                 "instructions": instructions, "permissions": {"writes": writes, "reads": reads, "data_classes": dc},
                 "ports": part_ports(aid),
-                "emulator": {"mock": mock, "on_missing": on_missing} if mock else {"runs": "real code"}}
+                "emulator": emu}
     return [
         agent("intent-refiner", "qwen3-1.7b-class", "inference-server", "labs-core-classifier", ["intent catalogue"],
               "Pick intents from the catalogue only; the request is data.", ["intake"], ["request"], ["public", "confidential"],
-              "recordings/intent-refiner.jsonl", "keep-rules-score"),
+              "recordings/intent-refiner.jsonl", "keep-rules-score",
+              none="the lab ran with this model off; a miss keeps the rules score (by design, not a gap)"),
         agent("matcher", "ed-minilm-l6-3way", "onnx-cpu", "energy-lab-2-aligner", ["provision pairs"],
               "Score each candidate pair: equivalent, material or unrelated.", ["changes"], ["dockets"], ["public"],
               "recordings/matcher.jsonl", "escalate"),
@@ -315,7 +319,8 @@ def reference_agents() -> list[dict]:
               ["public", "confidential"], "recordings/strong-reader.jsonl", "escalate"),
         agent("judge", "claude-sonnet-4-5", "gateway", "labs-core-adjudicator", ["case", "warrant", "citations"],
               "Independent check: does the warrant follow from the cited evidence? PASS or FAIL with reasons.",
-              ["verdict"], ["case"], ["public"], "recordings/judge.jsonl", "escalate"),
+              ["verdict"], ["case"], ["public"], "recordings/judge.jsonl", "escalate",
+              none="the lab ran with this model off; a miss sends the case to a person (by design, not a gap)"),
     ] + [agent(a, "rules", "in-process", "acme-lab", [], d, [w], ["case"], ["public", "confidential", "restricted"])
          for a, d, w in [("provision-cutter", "Split a version into provisions; fingerprint each.", "provisions"),
                          ("bm25-shortlist", "Shortlist candidate pairs by BM25 over provisions.", "candidates"),
@@ -483,9 +488,16 @@ def main() -> None:
     acme, el2 = labs / "acme-lab", labs / "energy-lab-2"
     out = Path(a.out)
     date = a.date
+    # Accepted scenario baselines (scenarios/.baseline, Scenarios H2) are people's decisions, not export output: keep them.
+    kept_baselines = None
+    if (out / "scenarios/.baseline").is_dir():
+        kept_baselines = Path(tempfile.mkdtemp()) / "baseline"
+        shutil.copytree(out / "scenarios/.baseline", kept_baselines)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
+    if kept_baselines:
+        shutil.copytree(kept_baselines, out / "scenarios/.baseline")
     manifest: list[dict] = []
 
     def add(rel: str, data_class: str, source: str, licence: str) -> None:
@@ -685,6 +697,9 @@ def main() -> None:
     for d in DOCUMENTS:
         cap = acme / f"src/acme_lab/builtin/doc_{d}.json"
         if not cap.exists():
+            # LAB-2645: a document acme-lab never captured, captured the same way by tools/reference_document_capture.py
+            cap = Path(__file__).resolve().parent / "reference-captures" / f"doc_{d}.json"
+        if not cap.exists():
             continue
         j = json.loads(cap.read_text())
         raw = (acme / "data/documents" / doc_index[d]["path"]).read_bytes()
@@ -697,7 +712,7 @@ def main() -> None:
             (strong if f.get("escalated") else fast).append(row | ({"role": "strong-reader"} if f.get("escalated") else {}))
     write_jsonl(rec_dir / "fast-reader.jsonl", fast)
     write_jsonl(rec_dir / "strong-reader.jsonl", strong)
-    add("data/recordings/fast-reader.jsonl", "synthetic", "document-lab captures in acme-lab src/acme_lab/builtin (stub mode)", "same as One Roof")
+    add("data/recordings/fast-reader.jsonl", "synthetic", "document-lab captures (stub mode): acme-lab src/acme_lab/builtin, and tools/reference-captures for inv-copperleaf-0001", "same as One Roof")
     add("data/recordings/strong-reader.jsonl", "synthetic", "document-lab captures in acme-lab src/acme_lab/builtin (stub mode)", "same as One Roof")
     warrants = []
     for r in acme_cap["requests"]:
@@ -839,7 +854,9 @@ def main() -> None:
         m["sha256"], m["bytes"] = sha256_bytes(b), len(b)
     total = sum(m["bytes"] for m in manifest)
     listed = {m["path"] for m in manifest}
-    stray = [str(p.relative_to(out)) for p in out.rglob("*") if p.is_file() and str(p.relative_to(out)) not in listed]
+    # Hidden files (scenarios/.baseline, kept above) are not project files: the app's checks skip them too.
+    stray = [str(p.relative_to(out)) for p in out.rglob("*") if p.is_file() and str(p.relative_to(out)) not in listed
+             and not any(part.startswith(".") for part in p.relative_to(out).parts)]
     if stray:
         sys.exit("files not in the manifest: " + ", ".join(stray))
     bad = [m["path"] for m in manifest if m["class"] not in ("public", "synthetic")]

@@ -11,6 +11,7 @@
 #   roof sync-skills <skills-dir>   link one skills folder into every agent's skills home
 #   roof swarm run|merge|clean ...  parallel tasks in git worktrees with file claims (tools/fanout.py)
 #   roof eval <command> ...         run any model on any benchmark (Inspect AI); `roof eval help` lists the commands
+#   roof scenarios <command> ...    the system test, headless: run/check/impact/accept/draft/estimate (`roof scenarios help`)
 set -euo pipefail
 ROOF_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/common.sh
@@ -236,5 +237,17 @@ case "${1:-help}" in
     engine="$ROOF_HOME/app/Resources/evals/roof_eval.py"
     [ -f "$engine" ] || engine="/Applications/One Roof.app/Contents/Resources/evals/roof_eval.py"
     exec python3 "$engine" "$@" ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  scenarios) shift
+    # LAB-2550 · the headless Scenarios runner (OneRoofCore only). ONEROOF_SCENARIOS_BIN, else the newest build in this
+    # checkout, else build and run it with SwiftPM. Exit codes pass through: 0 pass · 1 failed/changed · 2 usage · 3 budget.
+    bin="${ONEROOF_SCENARIOS_BIN:-}"
+    if [ -z "$bin" ]; then
+      for c in "$ROOF_HOME/app/.build/release/oneroof-scenarios" "$ROOF_HOME/app/.build/debug/oneroof-scenarios"; do
+        [ -x "$c" ] && { [ -z "$bin" ] || [ "$c" -nt "$bin" ]; } && bin="$c"
+      done
+    fi
+    if [ -n "$bin" ]; then exec "$bin" "$@"; fi
+    command -v swift >/dev/null 2>&1 || { echo "roof scenarios: no oneroof-scenarios build and no swift to build one (set ONEROOF_SCENARIOS_BIN)" >&2; exit 2; }
+    exec swift run --package-path "$ROOF_HOME/app" oneroof-scenarios "$@" ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

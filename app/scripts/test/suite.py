@@ -2,10 +2,11 @@
 """One Roof's functional test suite (LAB-ONEROOF-TESTS): every functional category, one result, one page.
 
   suite.py --out <dir> [--app <One Roof.app>] [--repo <checkout>] [--swift-log <file>] [--functional <functional.json>]
-           [--skip c7,c8]
+           [--scenarios <scenarios.json>] [--skip c7,c8]
 
 Categories (spec: docs/projects/lab-oneroof-tests/20261204_01_functional-test-suite.md):
   C1 core logic · C2 studio logic · C3 emulator · C4 emulator scenarios · C5 recipes and Factory   (swift test, by class)
+  C4 also carries the Acme 2015 system test (`oneroof-scenarios run --json`, LAB-2553): "Acme 2015 scenarios 12/12"
   C6 journeys (the functional suite's result) · C7 places render (self-test captures) · C8 package (bundle checks)
 Writes <out>/suite.json and <out>/suite.html. Exit 0 every category passed · 1 otherwise. A category that cannot run
 here is "not run" with the reason, and fails: nothing passes silently.
@@ -18,6 +19,7 @@ ap.add_argument('--app')
 ap.add_argument('--repo', default=str(pathlib.Path(__file__).resolve().parents[3]))
 ap.add_argument('--swift-log')
 ap.add_argument('--functional')
+ap.add_argument('--scenarios', help="oneroof-scenarios' --json from an earlier run (default: run it here)")
 ap.add_argument('--skip', default='')
 ap.add_argument('--package-app', help='the app C8 checks (default --app): e.g. the released, installed build')
 a = ap.parse_args()
@@ -30,7 +32,7 @@ CATS = [
     ('C1', 'Core logic', 'sessions, board, stickers, rail and layout, loops, evals, Linear, captions: the pure logic'),
     ('C2', 'Studio logic', 'capabilities and evidence, the intake contract, exams and intervals, package checks, promotion (D18), training, projects, New system'),
     ('C3', 'Emulator', 'the engine matches the labs (conformance fixtures), serves the endpoint contract, plug-in slots refuse what they must'),
-    ('C4', 'Emulator scenarios', 'every Acme 2015 sample request ends with the lab’s decision; crews run; every step says who decided; exams are mock and never open the gate; reset; copies; New system drafts run'),
+    ('C4', 'Emulator scenarios', 'every Acme 2015 sample request ends with the lab’s decision; crews run; every step says who decided; exams are mock and never open the gate; reset; copies; New system drafts run; the Acme 2015 scenarios pass all-mock against their baselines'),
     ('C5', 'Recipes and Factory', 'recipe v2 parse, validation, transitions decided by code, gates, v1 equivalence, verdicts, handoffs, fan-out, discard'),
     ('C6', 'Journeys', 'the app driven through its self-test: windows, sessions, Focus, resize, Needs you, catalog'),
     ('C7', 'Places render', 'each of the 15 places opens in the v2 window in daylight and midnight; studio places show their question on the emulator'),
@@ -80,6 +82,35 @@ def unit():
             c['failed'] += 1
             c['fails'].append(f"{cls}.{test}: " + ' / '.join(msgs.get((cls, test), ['failed'])))
     for k in ('C1', 'C2', 'C3', 'C4', 'C5'): res[k]['seconds'] = round(secs / 5)
+
+
+# ── C4 (continued): the Acme 2015 scenarios, from oneroof-scenarios' JSON (LAB-2553) ──
+def scenarios():
+    c = res['C4']
+    p = pathlib.Path(a.scenarios) if a.scenarios else out / 'scenarios.json'
+    if not a.scenarios:
+        with open(out / 'scenarios.log', 'w') as f:
+            subprocess.run(['swift', 'run', 'oneroof-scenarios', 'run', '--project', str(repo / 'references' / 'acme-2015'), '--mode', 'mock',
+                            '--json', str(p), '--junit', str(out / 'scenarios-junit.xml')], cwd=appdir, stdout=f, stderr=subprocess.STDOUT)
+    j = None
+    try:
+        j = json.loads(p.read_text())
+    except Exception:
+        pass
+    if not j or 'scenarios' not in j:
+        n = f'scenarios not run: oneroof-scenarios wrote no JSON ({p.name}; see scenarios.log)'
+        c['note'] = (c['note'] + ' · ' if c['note'] else '') + n; c['failed'] += 1; c['fails'].append(n); return
+    for s in j['scenarios']:
+        st = {'pass': 'passed', 'skipped': 'skipped'}.get(s['result'], 'failed')
+        c['tests'].append(dict(cls='scenarios', test=s['id'], status=st))
+        if st == 'passed': c['passed'] += 1
+        elif st == 'skipped': c['skipped'] += 1
+        else: c['failed'] += 1; c['fails'].append(s['line'])
+    for f, why in sorted(j.get('problems', {}).items()):
+        c['failed'] += 1; c['fails'].append(f'{f}: {why}')
+    extra = [f"{j.get('changed', 0)} changed"] if j.get('changed') else []
+    if j.get('exit_code') == 3: extra.append('over budget')
+    c['note'] = (c['note'] + ' · ' if c['note'] else '') + j['summary'] + (' (' + ', '.join(extra) + ')' if extra else '')
 
 
 # ── C6: the journeys' result from the same oneroof-test run ──
@@ -195,6 +226,8 @@ for code, fn in (('C1', unit), ('C6', journeys), ('C7', places), ('C8', package)
             res[k]['note'] = 'skipped on request (--skip)'
         continue
     fn()
+if 'C4' not in skip:
+    scenarios()
 
 cats = [res[c] for c, _, _ in CATS]
 for c in cats:

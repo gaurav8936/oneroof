@@ -1,0 +1,64 @@
+{
+  "accepted_at" : "2026-12-04T22:43:44Z",
+  "accepted_by" : "Scenarios H2 seed (LAB-2552)",
+  "note" : "seed: the Acme 2015 suite's all-mock outcomes on the 2.0.16 emulator, each matching its sample's expected answer (r05 with the Document Lab stub recording, LAB-2645)",
+  "outcome" : {
+    "citations" : 7,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_filing_deadline"
+    ],
+    "reason" : "routed to obligation-lookup (reg_filing_deadline)",
+    "recipe" : "obligation-lookup",
+    "review" : {
+      "escalated" : false,
+      "queue" : "compliance",
+      "reviewer" : "rev-acme-dir-compliance"
+    },
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "lookup",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:d187949cc5016b13d8cf3a8a28eb9f11c370e31a5fdb46f84296237113c877a2"
+  },
+  "project_hash" : "sha256:b025e8ace4476d3d56021027bd7d646295556ba1e45591ac696afbd0b6ee577a"
+}

@@ -1,0 +1,153 @@
+import XCTest
+@testable import OneRoofCore
+
+/// LAB-2552 · SCN-H2c · Baselines: the Acme suite's seeded baselines match today's outcomes; editing one recording turns
+/// exactly that scenario *changed* (exit 1) with the first divergence named; `accept --note` makes it green again and the
+/// baseline file is what changed; a failed run cannot be accepted; an unchanged accept never rewrites the file.
+final class ScenarioBaselineTests: XCTestCase {
+    var tmp: String!
+
+    override func setUpWithError() throws {
+        tmp = NSTemporaryDirectory() + "scn-baseline-\(UUID().uuidString)"
+        try FileManager.default.copyItem(atPath: EmulatorScenarioTests.reference, toPath: tmp)
+    }
+
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(atPath: tmp) }
+
+    func cli(_ args: [String], out: inout [String], err: inout [String]) -> Int32 {
+        var o: [String] = [], e: [String] = []
+        let code = ScenariosCLI(cwd: tmp, out: { o.append($0) }, err: { e.append($0) }).run(args)
+        out = o; err = e
+        return code
+    }
+
+    func testTheReferenceHasABaselinePerScenarioAndTheyAllMatch() throws {
+        let project = try SystemProject.load(EmulatorScenarioTests.reference, readOnly: true)
+        let ids = ScenarioCodec.load(project).scenarios.map(\.id)
+        XCTAssertEqual(ids.count, 12)
+        for id in ids {
+            let b = try XCTUnwrap(try Baselines.load(project, id), "\(id) has a seeded baseline")
+            XCTAssertFalse(b.note.isEmpty)
+            XCTAssertTrue(b.projectHash.hasPrefix("sha256:"))
+            XCTAssertEqual(b.json, try Data(contentsOf: URL(fileURLWithPath: Baselines.path(project, id))), "\(id): the file is the canonical bytes")
+        }
+        var suite = ScenarioRunner(project: project).runAll()
+        Baselines.compare(&suite, project: project)
+        XCTAssertEqual(suite.passed, 12, suite.failures.joined(separator: "\n"))
+        XCTAssertEqual(Set(suite.runs.map(\.baseline)), [.same])
+        // LAB-2645: r05's reader now answers from Document Lab's stub recording, as the lab's golden case does.
+        let r05 = try XCTUnwrap(suite.run("r05-invoice-to-ap")?.outcome)
+        XCTAssertEqual(r05.steps.first { $0.block == "fast_reader" }?.mode, "mock")
+        XCTAssertEqual(r05.review?.queue, "ap")
+        XCTAssertEqual(r05.review?.escalated, false)
+    }
+
+    func testEditingOneRecordingChangesThatScenarioAndAcceptMakesItGreen() throws {
+        // The warrant writer's recorded answer for r01, one word different.
+        let rec = tmp + "/data/recordings/warrant-writer.jsonl"
+        let lines = try String(contentsOfFile: rec, encoding: .utf8).components(separatedBy: "\n")
+        let i = try XCTUnwrap(lines.firstIndex { $0.contains("\"request\": \"r01\"") })
+        var edited = lines
+        edited[i] = lines[i].replacingOccurrences(of: "\"text\": \"", with: "\"text\": \"Edited. ")
+        XCTAssertNotEqual(edited[i], lines[i])
+        try edited.joined(separator: "\n").write(toFile: rec, atomically: true, encoding: .utf8)
+
+        var out: [String] = [], err: [String] = []
+        let verdict = tmp + "/out/verdict.txt"
+        XCTAssertEqual(cli(["run", "--project", ".", "--verdict", verdict], out: &out, err: &err), 1, (out + err).joined(separator: "\n"))
+        let v = try XCTUnwrap(Verdict.parse(try String(contentsOfFile: verdict, encoding: .utf8)))
+        XCTAssertFalse(v.pass)
+        XCTAssertEqual(v.reasons.count, 1, "only r01 reads that recording")
+        XCTAssertTrue(v.reasons[0].hasPrefix("r01-go166-rule-change: changed: warrant text changed ("), v.reasons[0])
+        XCTAssertTrue(out.contains { $0.contains("Acme 2015 scenarios 11/12") }, out.joined(separator: "\n"))
+
+        let before = try Data(contentsOf: URL(fileURLWithPath: tmp + "/scenarios/.baseline/r02-go174-webhook-rule-change.json"))
+        XCTAssertEqual(cli(["accept", "r01-go166-rule-change", "--project", tmp, "--note", "the warrant writer's new wording is right"], out: &out, err: &err), 0,
+                       (out + err).joined(separator: "\n"))
+        let b = try XCTUnwrap(try Baselines.load(try SystemProject.load(tmp), "r01-go166-rule-change"))
+        XCTAssertEqual(b.note, "the warrant writer's new wording is right")
+        XCTAssertEqual(b.acceptedBy, "roof scenarios accept")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/scenarios/.baseline/r02-go174-webhook-rule-change.json")), before,
+                       "accepting one scenario leaves the others' baselines alone")
+        XCTAssertEqual(cli(["run", "--project", tmp, "--verdict", verdict], out: &out, err: &err), 0, (out + err).joined(separator: "\n"))
+        XCTAssertEqual(Verdict.parse(try String(contentsOfFile: verdict, encoding: .utf8)), Verdict(pass: true, reasons: []))
+    }
+
+    func testAFailedRunCannotBeAcceptedAndANoteIsRequired() throws {
+        let path = tmp + "/scenarios/r10-payment-refused.yaml"
+        let text = try String(contentsOfFile: path, encoding: .utf8)
+        try text.replacingOccurrences(of: "decision: refuse", with: "decision: route").write(toFile: path, atomically: true, encoding: .utf8)
+        let baseline = tmp + "/scenarios/.baseline/r10-payment-refused.json"
+        let before = try Data(contentsOf: URL(fileURLWithPath: baseline))
+        var out: [String] = [], err: [String] = []
+        XCTAssertEqual(cli(["accept", "r10-payment-refused", "--project", tmp, "--note", "try"], out: &out, err: &err), 1)
+        XCTAssertTrue(err.joined().contains("cannot accept r10-payment-refused: decision refuse, expected route"), err.joined())
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: baseline)), before, "a refused accept writes nothing")
+
+        XCTAssertEqual(cli(["accept", "r11-out-of-scope", "--project", tmp], out: &out, err: &err), 2, "no --note")
+        XCTAssertEqual(cli(["accept", "r11-out-of-scope", "--project", tmp, "--note", "   "], out: &out, err: &err), 2, "a blank note")
+        XCTAssertEqual(cli(["accept", "--project", tmp, "--note", "x"], out: &out, err: &err), 2, "no ids and no --all")
+        XCTAssertEqual(cli(["accept", "r99-nope", "--project", tmp, "--note", "x"], out: &out, err: &err), 2, "an unknown id")
+        XCTAssertTrue(err.joined().contains("no scenario r99-nope"), err.joined())
+    }
+
+    func testAScenarioWithoutABaselinePassesAndSaysSo() throws {
+        try FileManager.default.removeItem(atPath: tmp + "/scenarios/.baseline/r11-out-of-scope.json")
+        var out: [String] = [], err: [String] = []
+        let json = tmp + "/out/s.json"
+        XCTAssertEqual(cli(["run", "--project", tmp, "--json", json], out: &out, err: &err), 0)
+        let r = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: json)))
+        XCTAssertEqual(r.scenarios.first { $0.id == "r11-out-of-scope" }?.baseline, "none")
+        XCTAssertTrue(out.contains { $0.contains("no baseline yet (judged on expectations only): r11-out-of-scope") }, out.joined(separator: "\n"))
+    }
+
+    func testAnUnreadableBaselineIsAProblemNeverAPass() throws {
+        try "not json".write(toFile: tmp + "/scenarios/.baseline/r11-out-of-scope.json", atomically: true, encoding: .utf8)
+        var out: [String] = [], err: [String] = []
+        XCTAssertEqual(cli(["run", "--project", tmp], out: &out, err: &err), 1)
+        XCTAssertTrue(out.contains { $0.hasPrefix("  scenarios/.baseline/r11-out-of-scope.json: ") }, out.joined(separator: "\n"))
+    }
+
+    func testTheOutcomeDiffNamesTheFirstDivergenceInCaseOrder() throws {
+        let step = { (b: String, r: String?, m: String, d: String) in NormalisedOutcome.Step(block: b, result: r, mode: m, decidedBy: d) }
+        let json = """
+        {"decision":"route","intents":["reg_change_assess"],"use_case":"regulatory_dockets","recipe":"docket-change-to-action","reason":"r",
+         "state":"needs_review","end":"person","review":{"queue":"gc-reg","reviewer":"rev-acme-gc-reg","escalated":true},"steps":[],
+         "citations":2,"warrant_hash":"sha256:aaaaaaaaaaaa","usd":0}
+        """
+        var was = try JSONDecoder().decode(NormalisedOutcome.self, from: Data(json.utf8))
+        was.steps = [step("cutter", "ok", "real", "code"), step("matcher", "ok", "mock", "recording"), step("guard", "escalate", "real", "code")]
+        var now = was
+        now.steps[1] = step("matcher", "escalate", "no recording", "no recording")
+        now.steps.remove(at: 2)
+        now.review?.queue = "vp-ops"
+        now.citations = 1
+        now.warrantHash = "sha256:bbbbbbbbbbbb"
+        XCTAssertEqual(Baselines.diff(was, now), [
+            "step 2 matcher: result ok → escalate; mode mock → no recording; decided_by recording → no recording",
+            "step 3 guard: no longer runs",
+            "review.queue: gc-reg → vp-ops",
+            "citations: 2 → 1",
+            "warrant text changed (aaaaaaaa → bbbbbbbb)",
+        ])
+        XCTAssertEqual(Baselines.diff(was, was), [])
+        var refused = was
+        refused.decision = "refuse"
+        XCTAssertEqual(Baselines.diff(was, refused).first, "decision: route → refuse", "intake's decision comes before the steps")
+    }
+
+    func testAcceptingAnUnchangedOutcomeKeepsTheFileAndAReadOnlyProjectRefuses() throws {
+        let p = tmp + "/scenarios/.baseline/r03-obligation-lookup.json"
+        let before = try Data(contentsOf: URL(fileURLWithPath: p))
+        var out: [String] = [], err: [String] = []
+        XCTAssertEqual(cli(["accept", "r03-obligation-lookup", "--project", tmp, "--note", "same again"], out: &out, err: &err), 0)
+        XCTAssertTrue(out.contains("  r03-obligation-lookup: unchanged, baseline kept"), out.joined(separator: "\n"))
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: p)), before)
+
+        let ro = try SystemProject.load(tmp, readOnly: true)
+        XCTAssertThrowsError(try Baselines.write(ro, "r03-obligation-lookup", outcome: try XCTUnwrap(try Baselines.load(ro, "r03-obligation-lookup")).outcome,
+                                                 note: "n", by: "t")) { e in
+            XCTAssertEqual(e as? Baselines.Problem, .readOnly(tmp))
+        }
+    }
+}

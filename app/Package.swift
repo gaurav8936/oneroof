@@ -13,13 +13,22 @@ let package = Package(
     name: "OneRoof",
     platforms: [.macOS(.v14)],
     products: (hasGhostty ? [.executable(name: "OneRoof", targets: ["OneRoof"])] : [])
-        + (hasRoofVT ? [.executable(name: "roofd", targets: ["roofd"])] : []),
+        + (hasRoofVT ? [.executable(name: "roofd", targets: ["roofd"])] : [])
+        + [.executable(name: "oneroof-scenarios", targets: ["oneroof-scenarios"])],
     targets: (hasGhostty ? appTargets : []) + (hasRoofVT ? roofdTargets : []) + [
         // Pure Swift: sessions, roofd client, account probe, store, grouping, schedules, themes. Unit-tested.
         .target(
             name: "OneRoofCore",
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [.linkedLibrary("sqlite3")]
+        ),
+
+        // LAB-ONEROOF-STUDIO Scenarios H2: the headless Scenarios runner (`roof scenarios`), OneRoofCore only, so it
+        // builds and runs in CI without libghostty.
+        .executableTarget(
+            name: "oneroof-scenarios",
+            dependencies: ["OneRoofCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
         .testTarget(

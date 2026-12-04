@@ -53,6 +53,7 @@
   },
   "emulator": {
     "mock": "recordings/judge.jsonl",
-    "on_missing": "escalate"
+    "on_missing": "escalate",
+    "no_recordings": "the lab ran with this model off; a miss sends the case to a person (by design, not a gap)"
   }
 }

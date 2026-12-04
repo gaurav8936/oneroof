@@ -1,0 +1,100 @@
+{
+  "accepted_at" : "2026-12-04T22:43:44Z",
+  "accepted_by" : "Scenarios H2 seed (LAB-2552)",
+  "note" : "seed: the Acme 2015 suite's all-mock outcomes on the 2.0.16 emulator, each matching its sample's expected answer (r05 with the Document Lab stub recording, LAB-2645)",
+  "outcome" : {
+    "citations" : 8,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : true,
+      "queue" : "gc-reg",
+      "reviewer" : "rev-acme-gc-reg"
+    },
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "guard",
+        "decided_by" : "rules",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "mapper",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "interpreter",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:979b448ee4738f9a7b53f3fccb01395cebb8d27865ddc8c3f71bf913c3ee1eed"
+  },
+  "project_hash" : "sha256:b025e8ace4476d3d56021027bd7d646295556ba1e45591ac696afbd0b6ee577a"
+}

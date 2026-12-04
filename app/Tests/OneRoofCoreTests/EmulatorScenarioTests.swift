@@ -70,6 +70,9 @@ final class EmulatorScenarioTests: XCTestCase {
             _ = e.call("POST", "/cases/\(cid)/run")
             for s in e.call("GET", "/emulator/trace/\(cid)")["steps"]?.array ?? [] {
                 let mode = s["mode"]?.string ?? ""
+                // A step the case did not need (the strong reader when every field read cleanly, r05 since LAB-2645)
+                // decides nothing: allowed only when its result says skipped too.
+                if mode == "skipped" { XCTAssertEqual(s["result"]?.string, "skipped", "a skipped step decided something"); continue }
                 XCTAssertTrue(["real", "mock", "recording", "no recording", "none", "fallback", "escalate", "fail"].contains(where: mode.hasPrefix) || mode.hasPrefix("plug-in"),
                               "unexpected mode \(mode) for \(s["step"]?.string ?? "")")
                 if mode == "none" { XCTAssertNotEqual(s["result"]?.string, "invented") }

@@ -21,7 +21,7 @@ something to run, and anyone can learn how an agent system fits together. Export
 
 | Role | Answers |
 |---|---|
-| `fast-reader` | 25 |
+| `fast-reader` | 35 |
 | `intent-refiner` | 0 |
 | `judge` | 0 |
 | `matcher` | 527 |

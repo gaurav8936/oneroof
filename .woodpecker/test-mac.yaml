@@ -34,6 +34,19 @@ steps:
       - export CI_WS="$$PWD" && trap 'bash "$$CI_WS/app/scripts/stop-test-roofd.sh" "$$CI_WS"' EXIT
       - cd app && swift --version && swift test
 
+  # LAB-2553 (Scenarios H2): the Acme 2015 system test, all-mock, headless: `oneroof-scenarios` (OneRoofCore only, no
+  # libghostty). Exit 1 = a scenario failed, or its outcome changed against scenarios/.baseline (accept a right change
+  # with `roof scenarios accept <id> --note "why"`); 3 = over budget. After `swift` so it reuses that build, but it runs
+  # even when the unit tests fail, so a red suite still shows which stories broke. JUnit, JSON and verdict stay in the
+  # workspace for the run's log.
+  - name: scenarios
+    image: bash
+    depends_on: [swift]
+    when:
+      - status: [success, failure]
+    commands:
+      - cd app && swift run oneroof-scenarios run --project ../references/acme-2015 --mode mock --junit ../scenarios-junit.xml --json ../scenarios.json --verdict ../scenarios.verdict
+
   # roofd (LAB-283): RoofVT built from Ghostty v1.3.1's ghostty-vt with zig 0.15, its Zig tests, then the Swift suite
   # with the roofd targets (RoofdTests run a real daemon in a temp folder; stop-test-roofd.sh stops any left over). Ghostty's source is cached on the Mac
   # (one clone, reused); the libghostty app build is not needed. Was the GitHub Actions `roofd` job.

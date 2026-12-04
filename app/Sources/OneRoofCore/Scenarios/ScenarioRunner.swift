@@ -9,11 +9,13 @@ import Foundation
 public enum ScenarioResult: Equatable, Sendable {
     case pass
     case fail
+    /// Expectations and rules held, but the normalised outcome differs from the accepted baseline (H2, § 22.6).
+    case changed
     case skipped(String)
-    // `changed` (baselines, H2) and `unsteady` (real mode, H7) join later.
+    // `unsteady` (real mode, H7) joins later.
 
     public var label: String {
-        switch self { case .pass: return "pass"; case .fail: return "fail"; case .skipped: return "skipped" }
+        switch self { case .pass: return "pass"; case .fail: return "fail"; case .changed: return "changed"; case .skipped: return "skipped" }
     }
 }
 
@@ -29,12 +31,17 @@ public struct ScenarioRun: Sendable {
     public var notCheckable: [String]
     public var seconds: Double
     public var result: ScenarioResult
+    /// How the outcome compares with the accepted baseline (H2); `notCompared` until `Baselines.compare` runs.
+    public var baseline: BaselineStatus = .notCompared
+    /// The outcome diff against the baseline when `changed`, first divergence first.
+    public var baselineDiff: [String] = []
 
     /// One line: `r10-payment-refused: decision refuse, expected route`, or the skip reason, or `… pass`.
     public var line: String {
         switch result {
         case .pass: return "\(scenario): pass"
         case .skipped(let why): return "\(scenario): skipped (\(why))"
+        case .changed: return "\(scenario): changed: " + (baselineDiff.first ?? "the outcome differs from its baseline")
         case .fail:
             let first = expectations.first { !$0.ok }.map(\.message) ?? rules.first { !$0.ok }.map { "\($0.id) \($0.message)" } ?? "failed"
             return "\(scenario): \(first)"
