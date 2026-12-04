@@ -125,3 +125,33 @@ final class AgentRecordsTests: XCTestCase {
         XCTAssertFalse(m.cells[.write]!["claude · opus"]!.enough)
     }
 }
+
+/// LAB-2388 · Kimi Code transcripts.
+extension AgentRecordsTests {
+    func testKimiTranscriptAndCollector() throws {
+        let wire = jsonl([
+            ["type": "metadata", "created_at": 1796275330077],
+            ["type": "turn.prompt", "time": 1796275331000.0, "input": [["type": "text", "text": "<hook_result hook_event=\"UserPromptSubmit\">read the rules</hook_result>\nFix the flaky login test LAB-77"]]],
+            ["type": "context.append_loop_event", "time": 1796275332000.0, "event": ["type": "tool.call"]],
+            ["type": "usage.record", "time": 1796275333000.0, "model": "kimi-code/kimi-for-coding", "usage": ["inputOther": 100, "output": 20, "inputCacheRead": 900, "inputCacheCreation": 0]],
+            ["type": "usage.record", "time": 1796275334000.0, "model": "kimi-code/kimi-for-coding", "usage": ["inputOther": 50, "output": 10, "inputCacheRead": 1000, "inputCacheCreation": 0]],
+            ["type": "turn.ended", "time": 1796275390000.0, "reason": "completed"],
+        ])
+        let r = try XCTUnwrap(TranscriptReader.kimi(wire, sessionId: "session_x", account: ".kimi-code", cwd: "/p/app"))
+        XCTAssertEqual(r.id, "kimi:session_x")
+        XCTAssertEqual(r.ask, "Fix the flaky login test LAB-77", "the hook's text is not the owner's ask")
+        XCTAssertEqual(r.tokens["kimi-for-coding"], TokenCount(input: 150, cacheRead: 1900, output: 30))
+        XCTAssertEqual(r.kind, .fix); XCTAssertEqual(r.tickets, ["LAB-77"]); XCTAssertEqual(r.toolCalls, 1); XCTAssertTrue(r.endedOnAnswer)
+
+        let home = NSTemporaryDirectory() + "kimi-" + UUID().uuidString.prefix(6)
+        let session = home + "/.kimi-code/sessions/wd_p/session_x"
+        try FileManager.default.createDirectory(atPath: session + "/agents/main", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        try wire.write(to: URL(fileURLWithPath: session + "/agents/main/wire.jsonl"))
+        try Data("{\"other\":1}\n".utf8).write(to: URL(fileURLWithPath: session + "/agents/main/telemetry.jsonl"))
+        try JSONSerialization.data(withJSONObject: ["sessionDir": session, "workDir": "/p/app"]).write(to: URL(fileURLWithPath: home + "/.kimi-code/session_index.jsonl"))
+        let got = AgentCollector(home: home, cacheFile: home + "/c.json").collect(days: 30, now: Date(timeIntervalSince1970: 1796300000))
+        XCTAssertEqual(got.map(\.id), ["kimi:session_x"], "only wire.jsonl is a transcript")
+        XCTAssertEqual(got.first?.cwd, "/p/app")
+    }
+}
