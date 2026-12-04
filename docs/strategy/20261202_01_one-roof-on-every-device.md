@@ -220,10 +220,10 @@ The path is chosen and recorded as a decision (ADR in `docs/decisions/`), the Ap
 
 ## 10. Links
 
-- Focus project: [CMN-FOCUS-20261207 · Focus: ready for Monday 7 Dec](https://linear.app/gaurav8936/project/cmn-focus-20261207-focus-ready-for-monday-7-dec-a085650d7445)
-- F1 · [LAB-2356](https://linear.app/gaurav8936/issue/LAB-2356) iPhone and iPad companion
-- F2 · [LAB-2357](https://linear.app/gaurav8936/issue/LAB-2357) Slack / Cockpit bot
-- F3 · [LAB-2358](https://linear.app/gaurav8936/issue/LAB-2358) Mac App Store
+- Focus project: CMN-FOCUS-20261207 · Focus: ready for Monday 7 Dec (Linear project)
+- F1 · LAB-2356 iPhone and iPad companion
+- F2 · LAB-2357 Slack / Cockpit bot
+- F3 · LAB-2358 Mac App Store
 - roofd design: `tools/public/roofd/README.md` and `app/roofd/`
 - Slack bot design: `_common/docs/projects/20261007_ws-dmbot-01-phone-to-local-claude/README.md`
 - Agent Air iOS (same Apple team, release script, review checklist): `agentair/agentair-docs/projects/zib-agentair-ios/`
