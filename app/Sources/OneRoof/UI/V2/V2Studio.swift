@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import OneRoofCore
 
 // LAB-ONEROOF-STUDIO · the studio in the Build places: a connected system (Acme Lab first), driven from Intake,
@@ -288,6 +289,7 @@ struct StudioIntake: View {
                 }
             }
             if let ctl = s.body("/control") { ControlsCard(ctl: ctl, note: $controlNote) }
+            ContractDesigner()
             StudioCard(title: "Audit · newest") {
                 let rows = s.body("/audit")?["audit"]?.array ?? []
                 if rows.isEmpty { Text("No entries yet.").ui(12).foregroundStyle(t.text3.color) }
@@ -799,5 +801,71 @@ struct ExamDetailCard: View {
             KV(k: "Calibration (ECE)", v: d.ece.map { String(format: "%.3f", $0) } ?? "the results carry no confidence, so no ECE")
             ForEach(d.failures.prefix(12), id: \.self) { Text("✕ " + $0).ui(11).foregroundStyle(t.needsText.color) }
         }
+    }
+}
+
+// MARK: Intake › Design a contract (LAB-2453)
+
+struct ContractDesigner: View {
+    @Environment(\.theme) private var t
+    @ObservedObject var center = StudioCenter.shared
+    @State private var text = IntakeContract.starter(system: "New system").json
+    @State private var open = false
+    @State private var note: String?
+
+    var body: some View {
+        let parsed = IntakeContract.parse(text)
+        StudioCard(title: "Design a contract", trailing: AnyView(RoofButton(open ? "Close" : "Open", .secondary) { open.toggle() }.fixedSize())) {
+            Text("Write a system's intake contract: its use cases, the intents with the keywords and examples that recognise each, and what is restricted. One Roof checks it and tries every example against the runtime's rules, then writes the registry files the system reads.")
+                .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+            if open {
+                HStack(spacing: 8) {
+                    RoofButton("Start from \(center.system.name)", .secondary) { fromSystem() }.fixedSize()
+                        .disabled(center.snapshot.body("/intake/intents") == nil)
+                    RoofButton("Starter", .secondary) { text = IntakeContract.starter(system: "New system").json }.fixedSize()
+                    RoofButton("Open file…", .secondary) { openFile() }.fixedSize()
+                    Spacer()
+                    RoofButton("Export…", .primary) { export(parsed) }.fixedSize().disabled((try? parsed.get())?.problems.isEmpty != true)
+                }
+                TextEditor(text: $text).font(.system(size: 11.5, design: .monospaced)).frame(minHeight: 220, maxHeight: 360)
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(t.separator.color, lineWidth: 1))
+                switch parsed {
+                case .failure(let e): Text(e.message).ui(12).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                case .success(let c):
+                    let results = c.tryExamples()
+                    let confident = results.filter(\.confident).count, guessed = results.filter { $0.ok && !$0.confident }.count
+                    KV(k: "Contract", v: "\(c.useCases.count) use cases · \(c.intents.count) intents · threshold \(String(format: "%.2f", c.threshold))")
+                    KV(k: "Examples", v: "\(results.count): \(confident) recognised above the threshold, \(guessed) only as the best guess, \(results.count - confident - guessed) missed")
+                    ForEach(c.problems, id: \.self) { Text("✕ " + $0).ui(12).foregroundStyle(t.needsText.color) }
+                    ForEach(Array(results.filter { !$0.ok }.prefix(10).enumerated()), id: \.offset) { _, r in
+                        Text("✕ \(r.intent): \"\(r.example)\" → \(r.got.isEmpty ? (r.best ?? "nothing") : r.got.joined(separator: ", "))").ui(11.5).foregroundStyle(t.needsText.color).lineLimit(1)
+                    }
+                    if c.problems.isEmpty && results.allSatisfy(\.ok) { Text("✓ Ready to export").ui(12, .semibold).foregroundStyle(t.diffAddText.color) }
+                }
+                if let note { Text(note).ui(12).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true) }
+            }
+        }
+    }
+
+    private func fromSystem() {
+        let s = center.snapshot
+        guard let uc = s.body("/intake/use-cases"), let it = s.body("/intake/intents") else { return }
+        text = IntakeContract.from(system: center.system.name, useCases: uc, intents: it).json
+        note = "Loaded from \(center.system.name). Keywords the system keeps in code are not in its API; add them here before exporting."
+    }
+
+    private func openFile() {
+        let p = NSOpenPanel(); p.allowedContentTypes = [.json]
+        guard p.runModal() == .OK, let u = p.url, let t = try? String(contentsOf: u, encoding: .utf8) else { return }
+        text = t
+    }
+
+    private func export(_ r: Result<IntakeContract, StudioError>) {
+        guard case .success(let c) = r else { return }
+        let p = NSOpenPanel(); p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
+        p.message = "The folder for use_cases.json, intents.json and intake-contract.json (a system's data folder)"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        do { let files = try c.export(to: u.path); note = "Wrote " + files.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") + " to \(u.path)." }
+        catch { note = error.localizedDescription }
     }
 }
