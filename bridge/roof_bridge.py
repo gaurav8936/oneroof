@@ -28,7 +28,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 ROOFD_DIR = os.environ.get("ROOFD_DIR") or os.path.join(HOME, "Library/Application Support/One Roof/roofd")
@@ -89,6 +89,36 @@ def roofd(method, params=None, timeout=8):
     if isinstance(reply, dict) and reply.get("error"):
         raise RoofdError(reply["error"])
     return reply
+
+
+def _out(argv):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=3).stdout.strip()
+    except Exception:
+        return ""
+
+
+PORT = 3972   # set from --port in main()
+
+
+def addresses():
+    """This Mac's addresses for the phone, as pair.sh builds them (LAB-2503): name.local, Wi-Fi/Ethernet IPs and the
+    Tailscale IP. The phone adds new ones to its pairing, so one paired before Tailscale learns the away-from-home route."""
+    hosts = []
+    local = _out(["scutil", "--get", "LocalHostName"])
+    if local:
+        hosts.append("%s.local:%d" % (local, PORT))
+    for iface in ("en0", "en1"):
+        ip = _out(["ipconfig", "getifaddr", iface])
+        if ip:
+            hosts.append("%s:%d" % (ip, PORT))
+    for ts in ("/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"):
+        if os.path.exists(ts):
+            ip = _out([ts, "ip", "-4"]).splitlines()
+            if ip and ip[0]:
+                hosts.append("%s:%d" % (ip[0], PORT))
+                break
+    return hosts
 
 
 def summary(info):
@@ -374,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and parts == ["hello"]:
             h = roofd("hello")
             return 200, {"name": socket.gethostname().replace(".local", ""), "bridge": VERSION,
-                         "roofd": h.get("version"), "sessions": h.get("sessions")}
+                         "roofd": h.get("version"), "sessions": h.get("sessions"), "hosts": addresses()}
         if method == "GET" and parts == ["sessions"]:
             items = [summary(s) for s in roofd("list").get("sessions", [])]
             items.sort(key=lambda s: -(s.get("active") or 0))
@@ -472,6 +502,8 @@ def main():
         print(t)
         return
     Handler.token = t
+    global PORT
+    PORT = a.port
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
     sys.stderr.write("roof-bridge %s on %s:%d (roofd %s)\n" % (VERSION, a.host, a.port, CONTROL))

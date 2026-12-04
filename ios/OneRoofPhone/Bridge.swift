@@ -49,6 +49,7 @@ struct Hello: Codable {
     let bridge: String
     let roofd: String?
     let sessions: Int?
+    let hosts: [String]?   // LAB-2503: the Mac's addresses now (bridge 0.3.0+), Tailscale included
 }
 
 /// Where the Mac is and the token that lets this phone in.
@@ -71,6 +72,24 @@ struct Pairing: Codable, Equatable {
 
     init(hosts: [String], token: String, name: String) {
         self.hosts = hosts; self.token = token; self.name = name
+    }
+
+    /// What an address is, in words: Tailscale (100.64.0.0/10) works away from home; the others only on home Wi-Fi.
+    static func kind(_ host: String) -> String {
+        let ip = host.split(separator: ":").first.map(String.init) ?? host
+        let p = ip.split(separator: ".").compactMap { Int($0) }
+        if p.count == 4, p[0] == 100, (64...127).contains(p[1]) { return "Tailscale (away from home)" }
+        if ip.hasSuffix(".ts.net") { return "Tailscale (away from home)" }
+        return "Home network"
+    }
+
+    var hasAwayAddress: Bool { hosts.contains { Pairing.kind($0).hasPrefix("Tailscale") } }
+
+    /// LAB-2503: add the addresses the Mac reports now (a pairing made before Tailscale lacks its address).
+    func adding(_ more: [String]) -> Pairing {
+        var p = self
+        for h in more where !p.hosts.contains(h) { p.hosts.append(h) }
+        return p
     }
 }
 
@@ -127,35 +146,57 @@ final class BridgeClient {
         return [p] + pairing.hosts.filter { $0 != p }
     }
 
+    /// The address that answered last first; if it does not answer, every other address at once and the first that
+    /// answers wins (LAB-2503: on cellular the home addresses only time out, so trying them one by one took 12 s+).
     private func request<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> T {
+        let bodyData = try body.map { try JSONSerialization.data(withJSONObject: $0) }
+        let order = hostsInOrder()
         var lastError: Error = BridgeError(message: "Can't reach \(pairing.name)")
-        for host in hostsInOrder() {
-            guard let url = URL(string: "http://\(host)\(path)") else { continue }
-            var req = URLRequest(url: url)
-            req.httpMethod = method
-            req.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
-            if let body {
-                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                req.httpBody = try JSONSerialization.data(withJSONObject: body)
-            }
-            do {
-                let (data, resp) = try await session.data(for: req)
-                preferred = host
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                guard (200..<300).contains(code) else {
-                    let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-                    throw BridgeError(message: msg ?? "The Mac answered \(code)")
-                }
-                return try JSONDecoder().decode(T.self, from: data)
-            } catch let e as BridgeError {
-                throw e   // the Mac answered: don't try the next address
-            } catch {
-                lastError = error
-                continue
-            }
+        if let first = order.first, preferred != nil {
+            do { return try await attempt(first, method, path, bodyData) }
+            catch let e as BridgeError { throw e }   // the Mac answered: don't try the next address
+            catch { lastError = error }
         }
-        throw BridgeError(message: "Can't reach \(pairing.name). Is the Mac awake and on the same Wi-Fi? (\(lastError.localizedDescription))")
+        let rest = preferred != nil ? Array(order.dropFirst()) : order
+        if !rest.isEmpty {
+            let result: Result<T, Error>? = await withTaskGroup(of: Result<T, Error>.self) { group in
+                for host in rest { group.addTask { do { return .success(try await self.attempt(host, method, path, bodyData)) } catch { return .failure(error) } } }
+                var answered: Result<T, Error>?
+                for await r in group {
+                    switch r {
+                    case .success: group.cancelAll(); return r
+                    case .failure(let e as BridgeError): answered = .failure(e)
+                    case .failure(let e): lastError = e
+                    }
+                }
+                return answered
+            }
+            if let result { return try result.get() }
+        }
+        throw BridgeError(message: "Can't reach \(pairing.name). At home: is the Mac awake? Away: is Tailscale on, on this iPhone and the Mac? (\(lastError.localizedDescription))")
     }
+
+    private func attempt<T: Decodable>(_ host: String, _ method: String, _ path: String, _ body: Data?) async throws -> T {
+        guard let url = URL(string: "http://\(host)\(path)") else { throw URLError(.badURL) }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+        }
+        let (data, resp) = try await session.data(for: req)
+        preferred = host
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            throw BridgeError(message: msg ?? "The Mac answered \(code)")
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    /// The address in use now ("Home network", "Tailscale"), for Settings.
+    var connectedVia: String? { preferred.map(Pairing.kind) }
 
     private struct SessionList: Codable { let sessions: [RemoteSession] }
     private struct ProjectList: Codable { let projects: [Project] }
@@ -172,14 +213,15 @@ final class BridgeClient {
         let _: OK = try await request("POST", "/api/sessions/\(id)/input", body: body)
     }
 
-    /// The live terminal stream (LAB-2405): a WebSocket on the address that answered last.
-    func terminalRequest(_ id: String, cols: Int, rows: Int) -> URLRequest? {
-        guard let host = hostsInOrder().first,
-              let url = URL(string: "ws://\(host)/api/sessions/\(id)/terminal?cols=\(cols)&rows=\(rows)") else { return nil }
-        var req = URLRequest(url: url)
-        req.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
-        req.timeoutInterval = 10
-        return req
+    /// The live terminal stream (LAB-2405): a WebSocket per address, the one that answered last first (LAB-2503).
+    func terminalRequests(_ id: String, cols: Int, rows: Int) -> [URLRequest] {
+        hostsInOrder().compactMap { host in
+            guard let url = URL(string: "ws://\(host)/api/sessions/\(id)/terminal?cols=\(cols)&rows=\(rows)") else { return nil }
+            var req = URLRequest(url: url)
+            req.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
+            req.timeoutInterval = 8
+            return req
+        }
     }
 
     func interrupt(_ id: String) async throws { let _: OK = try await request("POST", "/api/sessions/\(id)/interrupt", body: [:]) }

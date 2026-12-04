@@ -12,6 +12,7 @@ final class AppModel {
     var error: String?
     var macName: String?
     var loaded = false
+    private var learnedHosts = false
 
     init() {
         var p = Keychain.load()
@@ -28,6 +29,10 @@ final class AppModel {
     func refresh() async {
         guard let client else { return }
         do {
+            if !learnedHosts, let hello = try? await client.hello() {   // LAB-2503, once per launch
+                learnedHosts = true
+                if let hosts = hello.hosts, let p = pairing, p.adding(hosts) != p { pairing = p.adding(hosts) }
+            }
             let list = try await client.sessions()
             sessions = list
             error = nil

@@ -45,16 +45,41 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate 
         connect()
     }
 
+    private var requests: [URLRequest] = []
+    private var attemptIndex = 0
+    private var everLive = false
+
     private func connect() {
         state = .connecting
-        guard let req = client.terminalRequest(sessionId, cols: size.0, rows: size.1) else {
+        requests = client.terminalRequests(sessionId, cols: size.0, rows: size.1)
+        attemptIndex = 0
+        guard !requests.isEmpty else {
             state = .failed("No address for the Mac")
             return
         }
+        open(requests[0])
+    }
+
+    private func open(_ req: URLRequest) {
         let task = URLSession.shared.webSocketTask(with: req)
         self.task = task
         task.resume()
         receive()
+    }
+
+    /// Before the first byte arrives a failure tries the Mac's next address (home network, then Tailscale: LAB-2503).
+    private func failed(_ e: Error) {
+        if !everLive, attemptIndex + 1 < requests.count {
+            attemptIndex += 1
+            open(requests[attemptIndex])
+            return
+        }
+        if state == .connecting || state == .live { state = .failed(e.localizedDescription) }
+    }
+
+    /// The text size changes in place: SwiftTerm re-measures, and the new cols × rows go to the session.
+    func setFontSize(_ size: CGFloat) {
+        view.font = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
     func stop() {
@@ -63,16 +88,16 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate 
     }
 
     private func receive() {
-        task?.receive { [weak self] result in
+        let current = task
+        current?.receive { [weak self] result in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.task === current else { return }   // a stale answer from an address we left
                 switch result {
                 case .failure(let e):
-                    if self.state == .connecting || self.state == .live {
-                        self.state = .failed(e.localizedDescription)
-                    }
+                    self.failed(e)
                     return
                 case .success(.data(let d)):
+                    self.everLive = true
                     if self.state != .live { self.state = .live }
                     self.view.feed(byteArray: ArraySlice([UInt8](d)))
                 case .success(.string(let s)):
@@ -89,6 +114,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate 
         guard let j = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any] else { return }
         switch j["type"] as? String {
         case "welcome", "redrawn":
+            everLive = true
             state = .live
         case "exit":
             state = .ended

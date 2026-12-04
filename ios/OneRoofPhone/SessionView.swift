@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// One session: a live terminal (LAB-2405) when the session's holder supports a second screen, else its screen as
-/// text (refreshed every second or so). Both get the question banner, quick keys and a reply box.
+/// text (refreshed every second or so). Live = the terminal and nothing else (owner 4 Dec, LAB-2504): you type into it
+/// directly; SwiftTerm's keyboard bar has Esc, Ctrl, Tab, the arrows and hide-keyboard. The text view keeps the question
+/// banner, quick keys and a reply box, since it has no other way to type.
 struct SessionView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -10,7 +12,7 @@ struct SessionView: View {
     @State private var text = ""
     @State private var reply = ""
     @State private var error: String?
-    @AppStorage("terminalFontSize") private var fontSize: Double = 10
+    @AppStorage("terminalTextSize") private var fontSize: Double = 13
     @State private var follow = true
     @State private var confirmClose = false
     @FocusState private var replyFocused: Bool
@@ -31,7 +33,7 @@ struct SessionView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if session.needsYou && !session.question.isEmpty {
+            if !isLive && session.needsYou && !session.question.isEmpty {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
                     Text(session.question).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
@@ -50,22 +52,44 @@ struct SessionView: View {
                     .background(Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255))
             } else {
                 textScreen
+                keyBar
+                replyBar
             }
-            keyBar
-            replyBar
         }
+        .background(isLive ? Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255) : Color(.systemBackground))
         .navigationTitle(session.label)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(isLive ? Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255) : Color(.systemBackground), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(isLive ? .dark : nil, for: .navigationBar)
         .toolbar {
+            if let live, isLive {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        if live.view.isFirstResponder { _ = live.view.resignFirstResponder() } else { _ = live.view.becomeFirstResponder() }
+                    } label: { Image(systemName: "keyboard") }
+                    .accessibilityLabel("Show or hide the keyboard")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { fontSize = max(7, fontSize - 1); restartLive() } label: { Label("Smaller text", systemImage: "textformat.size.smaller") }
-                    Button { fontSize = min(18, fontSize + 1); restartLive() } label: { Label("Larger text", systemImage: "textformat.size.larger") }
+                    Section("Text size: \(Int(fontSize)) pt") {
+                        Button { setSize(fontSize + 1) } label: { Label("Larger", systemImage: "plus.magnifyingglass") }
+                        Button { setSize(fontSize - 1) } label: { Label("Smaller", systemImage: "minus.magnifyingglass") }
+                    }
+                    Section {
+                        ForEach([11.0, 13.0, 15.0, 17.0], id: \.self) { v in
+                            Button { setSize(v) } label: {
+                                if v == fontSize { Label("\(Int(v)) pt", systemImage: "checkmark") } else { Text("\(Int(v)) pt") }
+                            }
+                        }
+                    }
+                } label: { Image(systemName: "textformat.size") }
+                .accessibilityLabel("Text size")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
                     if !isLive { Toggle(isOn: $follow) { Label("Follow output", systemImage: "arrow.down.to.line") } }
-                    Divider()
                     Button { act { try await $0.interrupt(session.id) } } label: { Label("Interrupt (Ctrl-C)", systemImage: "stop.circle") }
                     Button(role: .destructive) { confirmClose = true } label: { Label("Close session", systemImage: "xmark.circle") }
                 } label: { Image(systemName: "ellipsis.circle") }
@@ -102,11 +126,9 @@ struct SessionView: View {
         live = LiveTerminalModel(client: c, sessionId: session.id, fontSize: fontSize)
     }
 
-    private func restartLive() {
-        guard isLive else { return }
-        live?.stop()
-        live = nil
-        DispatchQueue.main.async { startLive() }
+    private func setSize(_ v: Double) {
+        fontSize = min(22, max(8, v))
+        live?.setFontSize(fontSize)
     }
 
     private var textScreen: some View {
