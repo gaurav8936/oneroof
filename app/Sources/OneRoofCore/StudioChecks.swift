@@ -135,10 +135,13 @@ public struct ExamRun: Equatable, Sendable {
         /// The bar it must meet, when the set has one.
         public var mustPass: Double?
         /// nil when there is no bar or no data.
+        /// A bar named `…_max` (for the metric without the suffix) is a ceiling: the rate must stay under it.
+        public var ceiling = false
+        public var isCeiling: Bool { ceiling || name.hasSuffix("_max") }
         public var meets: Bool? {
             guard let bar = mustPass else { return nil }
             guard let r = rate.rate else { return false }
-            return r >= bar
+            return isCeiling ? r <= bar : r >= bar
         }
     }
 
@@ -152,12 +155,18 @@ public struct ExamRun: Equatable, Sendable {
     /// From one `/evals` set (`{id, must_pass, last_run: {metrics: {name: {k, n, …}}, passed}}`).
     public static func from(set s: JSONValue) -> ExamRun? {
         guard let name = s["id"]?.string else { return nil }
-        let bars = s["must_pass"]?.object.compactMapValues(\.double) ?? [:]
+        let raw = s["must_pass"]?.object.compactMapValues(\.double) ?? [:]
         let run = s["last_run"]
         let measured = run?["metrics"]?.object ?? [:]
+        // `x_max: 0.01` is a ceiling on metric `x` (when `x` is what is measured).
+        var bars: [String: Double] = [:], ceilings: Set<String> = []
+        for (k, v) in raw {
+            let base = String(k.dropLast(4))
+            if k.hasSuffix("_max"), measured[k] == nil { bars[base] = v; ceilings.insert(base) } else { bars[k] = v }
+        }
         // A bar whose metric was never measured stays in the list with no data, so it fails the gate.
         let metrics = Set(measured.keys).union(bars.keys).sorted().map { k in
-            Metric(name: k, rate: Rate(Int(measured[k]?["k"]?.double ?? 0), Int(measured[k]?["n"]?.double ?? 0)), mustPass: bars[k])
+            Metric(name: k, rate: Rate(Int(measured[k]?["k"]?.double ?? 0), Int(measured[k]?["n"]?.double ?? 0)), mustPass: bars[k], ceiling: ceilings.contains(k))
         }
         return ExamRun(set: name, id: run?["id"]?.string, at: run?["created_at"]?.double.map { Date(timeIntervalSince1970: $0) },
                        metrics: metrics, passed: run?["passed"]?.bool)
@@ -173,7 +182,7 @@ public struct ExamRun: Equatable, Sendable {
         if bars.isEmpty { return "no must-pass bars" }
         let failing = bars.filter { $0.meets != true }
         return failing.isEmpty ? "passes \(bars.count) bar\(bars.count == 1 ? "" : "s")"
-                               : "fails: " + failing.map { "\($0.name) \($0.rate.rate.map { String(format: "%.2f", $0) } ?? "no data") < \(String(format: "%.2f", $0.mustPass!))" }.joined(separator: "; ")
+                               : "fails: " + failing.map { "\($0.name) \($0.rate.rate.map { String(format: "%.2f", $0) } ?? "no data") \($0.isCeiling ? ">" : "<") \(String(format: "%.2f", $0.mustPass!))" }.joined(separator: "; ")
     }
 }
 
