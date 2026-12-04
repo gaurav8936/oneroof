@@ -257,3 +257,34 @@ extension FactoryTests {
         XCTAssertTrue(FactoryShell.partWorktrees(repo: repo, runId: "FEEDBEEF99").isEmpty)
     }
 }
+
+/// LAB-2429 · structured handoffs.
+extension FactoryTests {
+    func testHandoffsHaveFourHeadingsAndGapsAreRecorded() {
+        let h = Handoff.parse("# notes\n## Did\n- added the test\n## files\nGreeter.swift\n## How to check\n\n## Left\nnone\n")
+        XCTAssertEqual(h.sections["Did"], "- added the test")
+        XCTAssertEqual(h.sections["Files"], "Greeter.swift", "headings match whatever the case")
+        XCTAssertEqual(h.missing, ["How to check"], "an empty heading counts as missing; 'none' is an answer")
+        let plan = compiled("maker-checker")
+        XCTAssertTrue(plan.steps[0].prompt.contains("`## How to check`"))
+        let r = recipe("maker-checker")
+        var run = FactoryRun(recipe: r, task: task, objectiveId: "o", worktree: "/w", branch: "b"); run.status = .running
+        write("maker.handoff.md", "## Did\nx\n## Files\ny\n## How to check\nz\n## Left\nnone")
+        write("checker.verdict", "VERDICT: PASS\n- ok")
+        _ = FactoryRunner.decide(&run, recipe: r, objective: objective(plan, done: ["maker": true, "checker": true]), runDir: tmp)
+        XCTAssertEqual(run.handoffGaps?["maker"], [])
+        XCTAssertEqual(run.handoffGaps?["checker"], ["the handoff file"])
+        XCTAssertTrue(FactoryRunner.evidence(run).contains("Handoffs missing: checker (the handoff file)"))
+    }
+
+    func testOldRunRecordsStillLoad() throws {
+        let store = FactoryRunStore(dir: tmp + "/old")
+        let run = FactoryRun(recipe: recipe("maker-checker"), task: task, objectiveId: "o", worktree: "/w", branch: "b")
+        store.save(run)
+        let f = tmp + "/old/\(run.id).json"
+        var obj = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: f))) as! [String: Any]
+        obj.removeValue(forKey: "handoffGaps")
+        try JSONSerialization.data(withJSONObject: obj).write(to: URL(fileURLWithPath: f))
+        XCTAssertEqual(store.all().count, 1, "a record from before handoffs loads")
+    }
+}

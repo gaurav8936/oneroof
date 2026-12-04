@@ -246,8 +246,12 @@ public enum V2Layout {
         /// The icon's frame at a button height: 24 pt, less on a short button (the label keeps 14 pt under it).
         public static func iconFrame(button b: Double) -> Double { min(iconFrame, max(16, b - 14)) }
 
-        /// The rail's foot: Learn and Settings, with the seat bars above them at step 2.
-        public static func footer(seats: Double = 0) -> Double { 2 * foot + footGap + seats + 8 }
+        /// The rail's foot: Settings, with the seat bars above it at step 2 (Learn moved into the list under Ship,
+        /// owner 2026-12-03; any place still in the foot counts too).
+        public static func footer(seats: Double = 0) -> Double {
+            let n = Double(PlaceGroup.foot.places.count + 1)
+            return n * foot + (n - 1) * footGap + seats + 8
+        }
 
         /// The room the place list gets in a window `height` points tall: the toolbar band and, at step 0, the dock
         /// (about 50 pt, measured in the 2.0.8 captures) take theirs.
