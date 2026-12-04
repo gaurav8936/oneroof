@@ -5,13 +5,32 @@ import OneRoofCore
 /// LAB-2361 · Agents v0 (LAB-2382): the performance record on the Agents page. Reads the last 30 days of Claude Code
 /// and Codex transcripts (every account folder; only changed files are re-read), then shows the matrix kind of task ×
 /// agent and model. Every number carries how many work records it rests on; a cell under 5 says "not enough yet".
+/// LAB-2383 · live collection: One Roof reads new and changed transcripts every 30 minutes while it runs (2 minutes
+/// after it starts), off the main thread, so the record is current without opening the page.
+final class AgentRecordCenter: ObservableObject {
+    static let shared = AgentRecordCenter()
+    @Published private(set) var records: [WorkRecord] = []
+    @Published private(set) var loading = false
+    @Published private(set) var readAt: Date?
+
+    func collect() {
+        guard !loading else { return }
+        loading = true
+        DispatchQueue.global(qos: .utility).async {
+            let rs = AgentCollector().collect(days: 30)
+            DispatchQueue.main.async { [self] in records = rs; loading = false; readAt = Date() }
+        }
+    }
+}
+
 struct AgentsRecordView: View {
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
-    @State private var records: [WorkRecord] = []
-    @State private var loading = false
-    @State private var readAt: Date?
+    @ObservedObject private var center = AgentRecordCenter.shared
     @State private var openKind: TaskKind?
+    private var records: [WorkRecord] { center.records }
+    private var loading: Bool { center.loading }
+    private var readAt: Date? { center.readAt }
 
     private var ticketState: [String: String] {
         var out: [String: String] = [:]
@@ -40,13 +59,7 @@ struct AgentsRecordView: View {
         .onAppear { if records.isEmpty { load() } }
     }
 
-    private func load() {
-        loading = true
-        DispatchQueue.global(qos: .utility).async {
-            let rs = AgentCollector().collect(days: 30)
-            DispatchQueue.main.async { records = rs; loading = false; readAt = Date() }
-        }
-    }
+    private func load() { center.collect() }
 
     private func matrix(_ m: AgentMatrix) -> some View {
         let cols = Array(m.columns.prefix(6))

@@ -290,6 +290,7 @@ final class AppModel: ObservableObject {
             if ticks % 30 == 15 { self?.checkRoofdOwner() }
             if ticks % 60 == 40 { self?.tickCommitWatch() }
             if ticks % 15 == 3 { self?.refreshLoopInbox() }   // LAB-1866 · LAB-1919: loop items for Needs you
+            if ticks % 1800 == 120 && !SelfTest.isActive { AgentRecordCenter.shared.collect() }   // LAB-2383: the record stays current
         }
         timer?.tolerance = 0.1   // LAB-1323: let the system batch wake-ups
     }
