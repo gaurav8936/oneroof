@@ -19,8 +19,9 @@ ap.add_argument('--repo', default=str(pathlib.Path(__file__).resolve().parents[3
 ap.add_argument('--swift-log')
 ap.add_argument('--functional')
 ap.add_argument('--skip', default='')
+ap.add_argument('--package-app', help='the app C8 checks (default --app): e.g. the released, installed build')
 a = ap.parse_args()
-out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
+out = pathlib.Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
 repo = pathlib.Path(a.repo); appdir = repo / 'app'
 skip = set(s.strip().upper() for s in a.skip.split(',') if s.strip())
 T0 = time.time()
@@ -117,7 +118,7 @@ def one_colour(png):
 # ── C7: every place renders in both looks ──
 def places():
     c = res['C7']
-    app = pathlib.Path(a.app) if a.app else appdir / 'build' / 'One Roof.app'
+    app = (pathlib.Path(a.app) if a.app else appdir / 'build' / 'One Roof.app').resolve()
     exe = app / 'Contents' / 'MacOS' / 'OneRoof'
     if not exe.exists():
         c['note'] = f'not run: no app at {app}'; c['failed'] += 1; c['fails'].append(c['note']); return
@@ -148,7 +149,8 @@ def places():
 # ── C8: the package ──
 def package():
     c = res['C8']
-    app = pathlib.Path(a.app) if a.app else appdir / 'build' / 'One Roof.app'
+    app = (pathlib.Path(a.package_app or a.app) if (a.package_app or a.app) else appdir / 'build' / 'One Roof.app').resolve()
+    c['note'] = f'checked {app}' 
     t = time.time()
 
     def check(name, ok, detail=''):
@@ -176,10 +178,14 @@ def package():
     v = subprocess.run(['plutil', '-extract', 'CFBundleShortVersionString', 'raw', str(plist)], capture_output=True, text=True).stdout.strip()
     src = subprocess.run(['plutil', '-extract', 'CFBundleShortVersionString', 'raw', str(appdir / 'Resources' / 'Info.plist')], capture_output=True, text=True).stdout.strip()
     check('bundle version matches the source', v == src and v != '', f'bundle {v}, source {src}')
-    rc = subprocess.run(['bash', str(repo / 'tools' / 'release-check.sh'), str(app)], cwd=repo, capture_output=True, text=True)
-    (out / 'release-check.txt').write_text(rc.stdout + rc.stderr)
-    fails = [l for l in rc.stdout.splitlines() if l.startswith('FAIL')]
-    check('release-check (no workspace names, tracker data, secrets)', rc.returncode == 0, '; '.join(fails)[:400] or 'see release-check.txt')
+    rc = subprocess.run(['bash', str(repo / 'tools' / 'release-check.sh'), '--app', str(app)], cwd=repo, capture_output=True, text=True)
+    (out / 'release-check-app.txt').write_text(rc.stdout + rc.stderr)
+    lines = [l for l in (rc.stdout + rc.stderr).splitlines() if l.strip() and not l.startswith('ok')]
+    check('the app: no build-machine paths or workspace names in the executables', rc.returncode == 0, ' | '.join(lines)[:500] or 'see release-check-app.txt')
+    rc = subprocess.run(['bash', str(repo / 'tools' / 'release-check.sh')], cwd=repo, capture_output=True, text=True)
+    (out / 'release-check-tree.txt').write_text(rc.stdout + rc.stderr)
+    lines = [l for l in rc.stdout.splitlines() if l.startswith('FAIL') or ':' in l and not l.startswith(('ok', 'skip', 'release-check'))]
+    check('the tracked tree: nothing private, no tracker data, no secrets (release-check)', rc.returncode == 0, ' | '.join(lines)[:500] or 'see release-check-tree.txt')
     c['seconds'] = round(time.time() - t)
 
 
