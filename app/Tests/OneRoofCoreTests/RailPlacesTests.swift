@@ -12,9 +12,10 @@ final class RailPlacesTests: XCTestCase {
         XCTAssertEqual(Place.allCases.map(\.title), ["Home", "Inbox", "Sessions", "Projects",
                                                      "Intake", "Factory", "Agents", "Evals", "Train",
                                                      "Loops", "Trace", "Resources", "Ship", "Learn"])
-        XCTAssertEqual(PlaceGroup.allCases, [.work, .build, .run, .foot])
-        XCTAssertEqual(PlaceGroup.allCases.map { $0.places.count }, [4, 5, 5, 0])
-        XCTAssertEqual(PlaceGroup.run.places.last, .learn, "owner 2026-12-03: Learn sits right under Ship; the foot holds Settings only")
+        XCTAssertEqual(PlaceGroup.allCases, [.work, .build, .run, .learn, .foot])
+        XCTAssertEqual(PlaceGroup.allCases.map { $0.places.count }, [4, 5, 4, 1, 0])
+        XCTAssertEqual(PlaceGroup.run.places.last, .ship)
+        XCTAssertEqual(PlaceGroup.learn.places, [.learn], "owner 2026-12-03: Learn right under Ship; LAB-2492: with a divider above it")
         XCTAssertTrue(PlaceGroup.foot.places.isEmpty)
         // Groups are contiguous in the rail order.
         let groups = Place.allCases.map(\.group)
@@ -28,8 +29,9 @@ final class RailPlacesTests: XCTestCase {
     }
 
     func testGroupLabelsAndTheListWithoutTheFoot() {
-        XCTAssertEqual(PlaceGroup.labelled, [.work, .build, .run])
-        XCTAssertEqual(PlaceGroup.labelled.map(\.label), ["WORK", "BUILD", "RUN"])
+        XCTAssertEqual(PlaceGroup.labelled, [.work, .build, .run, .learn])
+        XCTAssertEqual(PlaceGroup.labelled.map(\.label), ["WORK", "BUILD", "RUN", ""], "Learn: a hairline, no word (LAB-2492)")
+        XCTAssertEqual(PlaceGroup.labelled.filter(\.isDividerOnly), [.learn])
         XCTAssertNil(PlaceGroup.foot.label)
         for g in PlaceGroup.allCases { XCTAssertFalse(g.purpose.isEmpty, "\(g)") }
         XCTAssertEqual(Place.railList.count, 14)
@@ -92,11 +94,11 @@ final class RailPlacesTests: XCTestCase {
 
     func testIconRowFollowsTheRailOrderAndGroups() {
         XCTAssertEqual(Place.iconRowGroups.flatMap { $0 }, Array(Place.allCases), "every place, rail order, no more menu")
-        XCTAssertEqual(Place.iconRowGroups, [PlaceGroup.work.places, PlaceGroup.build.places, PlaceGroup.run.places])
-        // 4 padding + 14 × 20 + 11 in-group gaps × 1 + 2 group gaps × 9 (Learn now ends the RUN group)
-        XCTAssertEqual(V2Layout.Bar.placesRow, 313)
-        XCTAssertEqual(V2Layout.sessionsColumnMin(), 91 + 313 + 12)
-        XCTAssertEqual(V2Layout.toolbarStart(divider: 200, placesRow: true), 91 + 313 + V2Layout.Bar.sectionLead)
+        XCTAssertEqual(Place.iconRowGroups, [PlaceGroup.work.places, PlaceGroup.build.places, PlaceGroup.run.places, PlaceGroup.learn.places])
+        // 4 padding + 14 × 20 + 10 in-group gaps × 1 + 3 group gaps × 9 (LAB-2492: a hairline before Learn again)
+        XCTAssertEqual(V2Layout.Bar.placesRow, 321)
+        XCTAssertEqual(V2Layout.sessionsColumnMin(), 91 + 321 + 12)
+        XCTAssertEqual(V2Layout.toolbarStart(divider: 200, placesRow: true), 91 + 321 + V2Layout.Bar.sectionLead)
         XCTAssertGreaterThanOrEqual(V2Layout.sessionsColumnMin(windowWidth: 1280), V2Layout.Bar.lights + V2Layout.Bar.placesRow,
                                     "a 1280 pt window still holds the whole row over the column")
         XCTAssertGreaterThan(V2Layout.columnMax, V2Layout.sessionsColumnMin() + 100, "the column still drags well past its step-1 minimum")
@@ -125,9 +127,10 @@ final class RailPlacesTests: XCTestCase {
     func testTheLabelRowsNeverShrink() {
         let r = V2Layout.Rail.self
         let tight = r.fit(available: r.available(windowHeight: 700)), loose = r.fit(available: r.available(windowHeight: 1400))
-        let labels = 3 * (r.label + r.labelGap)
-        XCTAssertEqual(tight.height(places: 13, groups: 3) - (13 * tight.button + 10 * tight.gap + 2 * tight.groupGap), labels)
-        XCTAssertEqual(loose.height(places: 13, groups: 3) - (13 * loose.button + 10 * loose.gap + 2 * loose.groupGap), labels)
+        // Three labelled headings and Learn's bare hairline (LAB-2492).
+        let labels = 3 * (r.label + r.labelGap) + r.divider
+        XCTAssertEqual(tight.height(places: 14, groups: 4) - (14 * tight.button + 10 * tight.gap + 3 * tight.groupGap), labels)
+        XCTAssertEqual(loose.height(places: 14, groups: 4) - (14 * loose.button + 10 * loose.gap + 3 * loose.groupGap), labels)
     }
 
     func testShortWindowTakesRoomBackInOrder() {

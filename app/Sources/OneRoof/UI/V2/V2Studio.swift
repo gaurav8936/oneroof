@@ -396,7 +396,7 @@ struct StudioFactory: View {
         let s = center.snapshot
         let cases = s.body("/cases")?["cases"]?.array ?? []
         VStack(alignment: .leading, spacing: 12) {
-            StudioCard(title: "Review queue · \(cases.filter { $0["state"]?.string == "needs_review" }.count) waiting") {
+            StudioCard(title: "Review queue · \(cases.filter { ["needs_review", "with_person"].contains($0["state"]?.string ?? "") }.count) waiting") {
                 HStack { Text("Reviewer").ui(11.5).foregroundStyle(t.text3.color); TextField("", text: $reviewer).textFieldStyle(.roundedBorder).frame(width: 200) }
                 ForEach(cases.filter { ["needs_review", "with_person"].contains($0["state"]?.string ?? "") }, id: \.text) { c in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {

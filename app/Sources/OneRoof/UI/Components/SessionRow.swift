@@ -142,8 +142,14 @@ struct SessionRow: View {
                         .ui(10.5, mono: true).foregroundStyle(t.text2.color).lineLimit(1).truncationMode(.tail)
                         .layoutPriority(1)
                         .help(row.branchHelp ?? "")
-                    ForEach(row.stickers.prefix(2)) { StickerTag(sticker: $0) }
-                    if row.stickers.count > 2 { Text("+\(row.stickers.count - 2)").ui(10.5).foregroundStyle(t.text3.color) }
+                }
+                // LAB-2491: stickers on their own line, twice the size and in bold colours, so they read at a glance.
+                if !row.stickers.isEmpty {
+                    HStack(spacing: 5) {
+                        ForEach(row.stickers.prefix(3)) { StickerTag(sticker: $0, size: 13, bold: true).help($0.meaning) }
+                        if row.stickers.count > 3 { Text("+\(row.stickers.count - 3)").ui(12, .semibold).foregroundStyle(t.text2.color) }
+                    }
+                    .padding(.top, 2)
                 }
                 if row.ticket != nil || row.workstream != nil {
                     HStack(spacing: 5) {
