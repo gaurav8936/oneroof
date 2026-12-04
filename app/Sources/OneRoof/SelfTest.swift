@@ -631,6 +631,25 @@ enum SelfTest {
         }
         let text = app.main.terminalArea.visibleText() ?? "(no terminal)"
         try? text.write(toFile: out + ".txt", atomically: true, encoding: .utf8)
+        // LAB-ONEROOF-TESTS · C7: the window's visible words, read from its accessibility tree (<out>.page.txt), so the
+        // test suite can check what a page says, not only that it drew.
+        if let root = app.main.window?.contentView {
+            var words: [String] = [], seen = 0
+            func walk(_ e: Any, _ depth: Int) {
+                guard depth < 60, seen < 6000 else { return }
+                seen += 1
+                if let o = e as? NSObject {
+                    for key in ["accessibilityLabel", "accessibilityValue", "accessibilityTitle"] {
+                        if o.responds(to: NSSelectorFromString(key)), let s = o.value(forKey: key) as? String, !s.isEmpty { words.append(s) }
+                    }
+                    if o.responds(to: NSSelectorFromString("accessibilityChildren")), let kids = o.value(forKey: "accessibilityChildren") as? [Any] {
+                        for k in kids { walk(k, depth + 1) }
+                    }
+                }
+            }
+            walk(root, 0)
+            try? words.joined(separator: "\n").write(toFile: out + ".page.txt", atomically: true, encoding: .utf8)
+        }
         let rows = app.model.items.map { i -> [String: String] in
             ["name": i.session.name, "status": i.status.rawValue, "agent": i.session.agent.rawValue,
              "account": i.account ?? "", "repo": i.repoLabel, "workstream": i.session.workstream ?? "",
