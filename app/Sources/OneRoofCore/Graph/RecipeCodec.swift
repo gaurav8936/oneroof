@@ -1,0 +1,463 @@
+import Foundation
+
+// LAB-2478 · V2 F0 · Recipe ⇄ graph (design reference V2 § 13.2). A recipe file (`recipes/<id>.yaml`, JSON syntax or
+// the YAML subset, read by the recipe parser into the ordered `DocNode` tree) becomes a graph:
+//
+//   stages[] (with role)        → role blocks; the role's `by` sets the shape, the stage's inputs/outputs the ports
+//   gates[]                     → gate blocks; each `on_<answer>` / `next` → a wire with a gate-answer condition
+//   finish_line                 → the `finish` block; `on_fail` → a send-back wire from it
+//   transitions[] {from, to}    → wires; `when` → the condition, `says` → the sentence
+//   a transition to `end`       → the `end` block (written nowhere: it only exists while a wire goes to it)
+//   pattern, groups[]           → pattern frames; budget → the budget frame
+//   roles                       → `Graph.roles`; everything else → `Graph.settings`
+//
+// Writing goes the other way and lays the result over the original file (`DocTree.merge`), so keys, order, comments
+// and the lines nobody changed stay as written. An unchanged graph gives the original bytes back.
+
+// MARK: - Conditions in the file (`when`)
+
+extension Condition {
+    /// A transition's `when`: the condition (nil = always) and the keys it does not model, in file order.
+    ///
+    ///     {output: kind, equals: material}         → .outputIn(kind, [material])
+    ///     {output: kind, in: [material, deleted]}  → .outputIn(kind, [material, deleted])
+    ///     {output: kind, not_in: [cosmetic]}       → .outputNot(kind, [cosmetic])
+    ///     {output: score, at_least: 0.8}           → .compare(score, >=, 0.8)   (at_most: <=)
+    ///     {output: failing, present: true|false}   → .present(failing) | .absent(failing)
+    ///     {verdict: FAIL, rounds_left: true}       → .all([.verdict(.fail), .roundsLeft])
+    ///     {budget_left: true} · {gate_answer: approve} · {all: […]} · {any: […]}
+    public static func decode(_ when: DocNode?) -> (condition: Condition?, rest: [DocEntry]) {
+        guard let when, when.isMap else { return (nil, when.map { [DocEntry("", $0)] } ?? []) }
+        let output = when["output"]?.scalarValue?.string
+        var atoms: [Condition] = [], rest: [DocEntry] = [], usedOutput = false
+        func text(_ n: DocNode) -> String? { n.scalarValue?.string }
+        func texts(_ n: DocNode) -> [String]? {
+            if let t = text(n), !n.isList { return [t] }
+            let xs = n.items.compactMap(text)
+            return xs.count == n.items.count ? xs : nil
+        }
+        for e in when.entries {
+            var atom: Condition?
+            switch e.key {
+            case "output": continue
+            case "equals": if let o = output, let v = text(e.value) { atom = .outputIn(o, [v]) }
+            case "in": if let o = output, let vs = texts(e.value) { atom = .outputIn(o, vs) }
+            case "not_in": if let o = output, let vs = texts(e.value) { atom = .outputNot(o, vs) }
+            case "at_least": if let o = output, let n = e.value.scalarValue?.double { atom = .compare(o, .atLeast, n) }
+            case "at_most": if let o = output, let n = e.value.scalarValue?.double { atom = .compare(o, .atMost, n) }
+            case "present": if let o = output, let b = RecipeV2.bool(e.value.scalarValue) { atom = b ? .present(o) : .absent(o) }
+            case "verdict": if let v = text(e.value).flatMap({ Verdict(rawValue: $0.uppercased()) }) { atom = .verdict(v) }
+            case "rounds_left": if let b = RecipeV2.bool(e.value.scalarValue) { atom = b ? .roundsLeft : .noRoundsLeft }
+            case "budget_left": if RecipeV2.bool(e.value.scalarValue) == true { atom = .budgetLeft }
+            case "gate_answer": if let a = text(e.value) { atom = .gateAnswer(a) }
+            case "all", "any":
+                let subs = e.value.items.map { decode($0) }
+                if e.value.isList, subs.allSatisfy({ $0.condition != nil && $0.rest.isEmpty }) {
+                    let cs = subs.compactMap(\.condition)
+                    atom = e.key == "all" ? .all(cs) : .any(cs)
+                }
+            default: break
+            }
+            if let atom { atoms.append(atom); if atom.output != nil && e.key != "verdict" { usedOutput = true } }
+            else { rest.append(e) }
+        }
+        if !usedOutput, let o = when.entries.first(where: { $0.key == "output" }) { rest.insert(o, at: 0) }
+        switch atoms.count {
+        case 0: return (nil, rest)
+        case 1: return (atoms[0], rest)
+        default: return (.all(atoms), rest)
+        }
+    }
+
+    /// The `when` map for this condition (the inverse of `decode`). An `all` whose parts name different outputs, or
+    /// repeat a key, is written as `{all: […]}`.
+    public var fileForm: DocNode { .map(pairs.map { DocEntry($0.0, $0.1) }, flow: true) }
+
+    var pairs: [(String, DocNode)] {
+        func value(_ s: String) -> DocNode {
+            if s == "true" || s == "false" { return .scalar(.bool(s == "true")) }
+            if let d = Double(s), !s.hasPrefix("+"), !s.hasPrefix("."), !s.hasSuffix("."), s.allSatisfy({ "0123456789.-eE".contains($0) }) {
+                return .scalar(.number(d))
+            }
+            return .string(s)
+        }
+        switch self {
+        case .outputIn(let o, let vs) where vs.count == 1: return [("output", .string(o)), ("equals", value(vs[0]))]
+        case .outputIn(let o, let vs): return [("output", .string(o)), ("in", .list(vs.map(value), flow: true))]
+        case .outputNot(let o, let vs): return [("output", .string(o)), ("not_in", .list(vs.map(value), flow: true))]
+        case .compare(let o, let op, let n): return [("output", .string(o)), (op == .atLeast ? "at_least" : "at_most", .scalar(.number(n)))]
+        case .present(let o): return [("output", .string(o)), ("present", .scalar(.bool(true)))]
+        case .absent(let o): return [("output", .string(o)), ("present", .scalar(.bool(false)))]
+        case .verdict(let v): return [("verdict", .string(v.rawValue))]
+        case .roundsLeft: return [("rounds_left", .scalar(.bool(true)))]
+        case .noRoundsLeft: return [("rounds_left", .scalar(.bool(false)))]
+        case .budgetLeft: return [("budget_left", .scalar(.bool(true)))]
+        case .gateAnswer(let a): return [("gate_answer", .string(a))]
+        case .any(let cs): return [("any", .list(cs.map(\.fileForm), flow: true))]
+        case .all(let cs):
+            var out: [(String, DocNode)] = []
+            for c in cs {
+                if case .all = c { return [("all", .list(cs.map(\.fileForm), flow: true))] }
+                for (k, v) in c.pairs {
+                    if let i = out.firstIndex(where: { $0.0 == k }) {
+                        // One output read twice (equals and present) is fine; anything else needs the long form.
+                        guard k == "output", DocTree.equivalent(out[i].1, v) else { return [("all", .list(cs.map(\.fileForm), flow: true))] }
+                    } else { out.append((k, v)) }
+                }
+            }
+            return out
+        }
+    }
+}
+
+// MARK: - The codec
+
+public struct RecipeCodec: GraphCodec {
+    /// The syntax of a file written with no original (a new recipe): JSON like the reference project, or YAML.
+    public var newFileSyntax: DocFile.Syntax
+
+    public init(newFileSyntax: DocFile.Syntax = .json(indent: 2)) { self.newFileSyntax = newFileSyntax }
+
+    public func graph(from file: Data) throws -> Graph {
+        guard let text = String(data: file, encoding: .utf8) else { throw GraphCodecError.unreadable("the file is not UTF-8 text") }
+        let doc: DocFile
+        do { doc = try DocFile.parse(text) } catch { throw GraphCodecError.unreadable(error.localizedDescription) }
+        return try Self.graph(from: doc.root)
+    }
+
+    public func file(from graph: Graph, preserving original: Data?) throws -> Data {
+        let desired = try Self.tree(from: graph)
+        guard let original else { return Data(DocFile(root: desired, syntax: newFileSyntax).text.utf8) }
+        guard let text = String(data: original, encoding: .utf8), let old = try? DocFile.parse(text) else {
+            throw GraphCodecError.cannotWrite("the file on disk cannot be read, so saving would lose it; fix it in the YAML view first")
+        }
+        let merged = DocTree.merge(old.root, desired)
+        if merged == old.root { return original }
+        var f = old
+        f.root = merged
+        return Data(f.text.utf8)
+    }
+
+    /// The recipe the graph stands for, read by the recipe reader (the runner's and the validator's view of it).
+    public static func recipe(from g: Graph) throws -> RecipeV2 { try RecipeV2.from(tree: tree(from: g).json) }
+
+    // MARK: Files on disk
+
+    /// A recipe and its layout sidecar; the graph's ghosts come from the sidecar.
+    public func load(_ url: URL) throws -> (graph: Graph, layout: GraphLayout) {
+        var g = try graph(from: Data(contentsOf: url))
+        let layout = try LayoutSidecar.read(LayoutSidecar.url(for: url))
+        g.ghosts = layout.ghosts
+        return (g, layout)
+    }
+
+    /// Writes the recipe (only when its bytes change) and the sidecar (positions of blocks still there, the ghosts).
+    public func save(_ g: Graph, layout: GraphLayout, to url: URL) throws {
+        let fm = FileManager.default
+        let original = fm.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
+        let data = try file(from: g, preserving: original)
+        if data != original { try data.write(to: url, options: .atomic) }
+        var l = layout.pruned(to: g)
+        l.ghosts = g.ghosts
+        try LayoutSidecar.write(l, to: LayoutSidecar.url(for: url))
+    }
+
+    // MARK: Vocabulary (§ 9.2 and the keys the runtime reads)
+
+    static let topOrder = ["recipe", "id", "name", "summary", "version", "kind", "pattern", "use_case", "lead", "sources", "roles",
+                           "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
+    static let knownTop: Set<String> = ["recipe", "id", "name", "summary", "version", "kind", "pattern", "lead", "sources", "roles",
+                                        "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
+    static let canvasTop: Set<String> = ["pattern", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget"]
+    static let roleOrder = ["id", "role", "by", "agent", "model", "does", "writes", "independent_of"]
+    static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out"]
+    static let transitionOrder = ["from", "to", "when", "says"]
+    static let gateOrder = ["id", "asks", "shows", "answers", "next"]
+    static let gateKnown: Set<String> = ["id", "asks", "shows", "answers", "next", "timeout"]
+    static let finishOrder = ["check", "timeout", "result", "on_fail"]
+    static let budgetOrder = ["minutes", "dollars", "rounds", "parallel", "max_parallel"]
+    static let whenKnown: Set<String> = ["output", "equals", "in", "not_in", "at_least", "at_most", "present", "verdict", "rounds_left",
+                                         "budget_left", "gate_answer", "all", "any"]
+
+    static func strings(_ n: DocNode?) -> [String] {
+        guard let n else { return [] }
+        if let s = n.scalarValue?.string, !n.isList { return [s] }
+        return n.items.compactMap { $0.scalarValue?.string }
+    }
+
+    static func json(_ es: [DocEntry], except: Set<String>) -> [String: JSONValue] {
+        var o: [String: JSONValue] = [:]
+        for e in es where !except.contains(e.key) { o[e.key] = e.value.json }
+        return o
+    }
+
+    // MARK: File → graph
+
+    static func graph(from root: DocNode) throws -> Graph {
+        guard root.isMap else { throw GraphCodecError.notARecipe("a recipe is a map of keys") }
+        guard (root["recipe"] ?? root["id"])?.scalarValue?.string != nil else { throw GraphCodecError.notARecipe("no `recipe:` id") }
+        guard let stagesNode = root["stages"], stagesNode.isList else {
+            throw GraphCodecError.notARecipe("no stages (a v1 recipe? load it with AgentRecipes)")
+        }
+        let builder = (root["kind"]?.scalarValue?.string ?? "builder") == "builder"
+        var unmodelled: [String] = []
+        func unknown(_ es: [DocEntry], _ known: Set<String>, _ path: String) {
+            for e in es where !known.contains(e.key) { unmodelled.append(path + e.key) }
+        }
+
+        var g = Graph()
+        for e in root.entries where !canvasTop.contains(e.key) { g.settings[e.key] = e.value.json }
+        unknown(root.entries, knownTop, "")
+
+        // Roles: a map by id (§ 9.2) or a list of maps with `id` (or `role`), which then stays in `properties`.
+        if let rn = root["roles"] {
+            let roleKnown: Set<String> = ["by", "agent", "model", "does", "writes", "independent_of", "id", "role"]
+            if rn.isMap {
+                for e in rn.entries {
+                    g.roles.append(role(e.key, e.value)); unknown(e.value.entries, roleKnown, "roles.\(e.key).")
+                }
+            } else {
+                for (i, it) in rn.items.enumerated() {
+                    let id = (it["id"] ?? it["role"])?.scalarValue?.string ?? "role\(i + 1)"
+                    g.roles.append(role(id, it, keepId: true)); unknown(it.entries, roleKnown, "roles.\(id).")
+                }
+            }
+        }
+
+        // Groups (before stages: a stage played by a group takes the group's role).
+        var groupRole: [String: String] = [:]
+        var groupFrames: [GraphFrame] = []
+        if let gn = root["groups"] {
+            let list: [(String, DocNode)] = gn.isMap ? gn.entries.map { ($0.key, $0.value) }
+                : gn.items.enumerated().map { (($0.element["id"]?.scalarValue?.string) ?? "group\($0.offset + 1)", $0.element) }
+            for (gid, v) in list {
+                if let r = v["role"]?.scalarValue?.string { groupRole[gid] = r }
+                var props = json(v.entries, except: ["stages", "budget"])
+                if gn.isMap { props["id"] = nil }
+                groupFrames.append(GraphFrame(id: "group:" + gid, kind: .pattern, members: strings(v["stages"]),
+                                         budget: v["budget"].map { Budget($0.json.object) }, properties: props))
+                unknown(v.entries, ["id", "stages", "role", "budget"], "groups.\(gid).")
+            }
+        }
+
+        // Stages → role blocks.
+        var stageIds: [String] = []
+        for (i, it) in stagesNode.items.enumerated() {
+            guard let id = it["id"]?.scalarValue?.string else { throw GraphCodecError.notARecipe("stage \(i + 1) has no id") }
+            let roleName = it["role"]?.scalarValue?.string
+            let player = (roleName ?? it["group"]?.scalarValue?.string.flatMap { groupRole[$0] }).flatMap { g.role($0) }
+            var props = json(it.entries, except: ["id", "role", "inputs", "outputs"])
+            for k in ["inputs", "outputs"] where it[k] != nil && strings(it[k]).isEmpty { props[k] = it[k]!.json }
+            let sub = [player?.agent, player?.model].compactMap { $0 }.joined(separator: " · ")
+            g.blocks.append(Block(id: id, kind: BlockKind.of(by: player?.by, builder: builder),
+                                  typeRef: TypeRef(.role, roleName ?? "", inputs: strings(it["inputs"]), outputs: strings(it["outputs"])),
+                                  label: id.replacingOccurrences(of: "_", with: " "), sub: sub.isEmpty ? nil : sub, properties: props))
+            stageIds.append(id)
+            unknown(it.entries, Set(stageOrder), "stages.\(id).")
+        }
+
+        // Transitions → wires (ports chosen once every block exists).
+        struct Pending { var id: String; var from: String; var fromPort: String?; var to: String; var when: Condition?; var says: String?; var source: WireSource; var props: [String: JSONValue] }
+        var pending: [Pending] = []
+        var seen: [String: Int] = [:]
+        func wireId(_ base: String) -> String { seen[base, default: 0] += 1; return seen[base]! == 1 ? base : "\(base)#\(seen[base]!)" }
+        for (i, it) in (root["transitions"]?.items ?? []).enumerated() {
+            guard let from = it["from"]?.scalarValue?.string, let to = it["to"]?.scalarValue?.string else {
+                throw GraphCodecError.notARecipe("transition \(i + 1) needs from and to")
+            }
+            let (cond, rest) = Condition.decode(it["when"])
+            var props = json(it.entries, except: Set(transitionOrder))
+            if !rest.isEmpty {
+                if rest.count == 1, rest[0].key.isEmpty { props["when"] = rest[0].value.json }
+                else { props["when"] = .object(Dictionary(rest.map { ($0.key, $0.value.json) }, uniquingKeysWith: { _, b in b })) }
+                unmodelled += rest.filter { !$0.key.isEmpty }.map { "transitions[\(i)].when.\($0.key)" }
+            }
+            unknown(it.entries, Set(transitionOrder), "transitions[\(i)].")
+            pending.append(Pending(id: wireId("\(from)>\(to)"), from: from, fromPort: nil, to: to, when: cond, says: it["says"]?.scalarValue?.string,
+                                   source: .transition, props: props))
+        }
+
+        // Gates → gate blocks; their answers → wires.
+        for (i, it) in (root["gates"]?.items ?? []).enumerated() {
+            guard let gid = it["id"]?.scalarValue?.string else { throw GraphCodecError.notARecipe("gate \(i + 1) has no id") }
+            var props = json(it.entries, except: ["id", "shows", "answers", "next"])
+            for k in ["shows", "answers"] where it[k] != nil && strings(it[k]).isEmpty { props[k] = it[k]!.json }
+            for e in it.entries {
+                let answer: String, source: WireSource
+                if e.key == "next" { answer = "approve"; source = .gateNext }
+                else if e.key.hasPrefix("on_") { answer = String(e.key.dropFirst(3)); source = .gateAnswer }
+                else { continue }
+                guard let to = e.value.scalarValue?.string else { continue }
+                props[e.key] = nil
+                pending.append(Pending(id: wireId("\(gid).\(e.key)"), from: gid, fromPort: answer, to: to, when: .gateAnswer(answer),
+                                       says: nil, source: source, props: [:]))
+            }
+            unknown(it.entries.filter { !$0.key.hasPrefix("on_") }, gateKnown, "gates.\(gid).")
+            g.blocks.append(Block(id: gid, kind: .gate, typeRef: TypeRef(.gate, gid, inputs: strings(it["shows"]), outputs: strings(it["answers"])),
+                                  label: gid.replacingOccurrences(of: "_", with: " "), sub: it["asks"]?.scalarValue?.string, properties: props))
+        }
+
+        // The finish line and the end.
+        let finish = root["finish_line"]
+        if let finish {
+            if let to = finish["on_fail"]?.scalarValue?.string {
+                pending.append(Pending(id: wireId("finish.on_fail"), from: "finish", fromPort: "in", to: to, when: .all([.verdict(.fail), .roundsLeft]),
+                                       says: nil, source: .finishOnFail, props: [:]))
+            }
+            unknown(finish.entries, Set(finishOrder), "finish_line.")
+        }
+        if finish != nil || pending.contains(where: { $0.to == "finish" }) {
+            g.blocks.append(Block(id: "finish", kind: .finish, typeRef: TypeRef(.finish, "finish"), label: "Finish line",
+                                  sub: finish?["check"]?.scalarValue?.string, properties: json(finish?.entries ?? [], except: ["on_fail"])))
+        }
+        if pending.contains(where: { $0.to == "end" }) {
+            g.blocks.append(Block(id: "end", kind: .finish, typeRef: TypeRef(.end, "end"), label: "End"))
+        }
+
+        // Ports and send-backs.
+        let order = Dictionary(stageIds.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        var gatePos: [String: Int] = [:]
+        for p in pending where p.source == .transition { if let i = order[p.from] { gatePos[p.to] = min(gatePos[p.to] ?? i, i) } }
+        func pos(_ n: String) -> Int? { order[n] ?? gatePos[n] ?? (n == "finish" ? Int.max : nil) }
+        for p in pending {
+            let (fp, tp) = ports(from: g.block(p.from), preferred: p.fromPort ?? p.when?.output, to: g.block(p.to))
+            let back = order[p.to] != nil && (pos(p.from).map { order[p.to]! <= $0 } ?? false)
+            g.wires.append(GraphWire(id: p.id, from: PortRef(p.from, fp), to: PortRef(p.to, tp), when: p.when, says: p.says,
+                                isSendBack: back, source: p.source, properties: p.props))
+        }
+
+        // Frames: the pattern, the groups, the budget.
+        if let p = root["pattern"]?.scalarValue?.string { g.frames.append(GraphFrame(id: "pattern", kind: .pattern, members: stageIds, pattern: p)) }
+        g.frames += groupFrames
+        if let b = root["budget"] {
+            g.frames.append(GraphFrame(id: "budget", kind: .budget, members: stageIds, budget: Budget(b.json.object)))
+            unknown(b.entries, Set(budgetOrder), "budget.")
+        }
+        if let r = root["record"] { unknown(r.entries, ["to", "handoff"], "record.") }
+        g.unmodelled = unmodelled
+        return g
+    }
+
+    static func role(_ id: String, _ n: DocNode, keepId: Bool = false) -> GraphRole {
+        var props = json(n.entries, except: ["by", "agent", "model"])
+        if !keepId { props["id"] = nil }
+        return GraphRole(id: id, by: n["by"]?.scalarValue?.string, agent: n["agent"]?.scalarValue?.string,
+                         model: n["model"]?.scalarValue?.string, properties: props)
+    }
+
+    /// The ports a wire joins: the output it reads (or one the target takes as input), and the matching input.
+    static func ports(from a: Block?, preferred: String?, to b: Block?) -> (String, String) {
+        let outs = a?.ports.outputs ?? [], ins = b?.ports.inputs ?? []
+        func last(_ s: String) -> String { String(s.split(separator: ".").last ?? Substring(s)) }
+        func takes(_ o: Port) -> Port? { ins.first { $0.name == o.name || last($0.name) == last(o.name) } }
+        let out: String
+        if let p = preferred, a?.ports.output(p) != nil || a?.kind == .gate || a?.id == "finish" { out = p }
+        else { out = outs.first(where: { takes($0) != nil })?.name ?? outs.first?.name ?? "out" }
+        let input = outs.first(where: { $0.name == out }).flatMap(takes)?.name
+            ?? ins.first(where: { p in outs.first { $0.name == out }.map { $0.type.feeds(p.type) } ?? false })?.name
+            ?? ins.first?.name ?? "in"
+        return (out, input)
+    }
+
+    // MARK: Graph → file
+
+    /// Entries in the canonical order, then any others sorted.
+    static func ordered(_ values: [String: DocNode], _ order: [String]) -> [DocEntry] {
+        order.compactMap { k in values[k].map { DocEntry(k, $0) } } + values.keys.filter { !order.contains($0) }.sorted().map { DocEntry($0, values[$0]!) }
+    }
+
+    static func nodes(_ o: [String: JSONValue], flow: Bool = true) -> [String: DocNode] { o.mapValues { DocNode.from($0, flow: flow) } }
+
+    static func tree(from g: Graph) throws -> DocNode {
+        var top = nodes(g.settings, flow: false)
+        let stages = g.blocks.filter { $0.typeRef?.part == .role }
+        let gates = g.blocks.filter { $0.kind == .gate }
+
+        // Roles: a list when they were a list (each keeps its `id`/`role` key), else a map by id.
+        if !g.roles.isEmpty || top["roles"] != nil {
+            let asList = g.roles.contains { $0.properties["id"] != nil || $0.properties["role"] != nil }
+            func body(_ r: GraphRole) -> DocNode {
+                var v = nodes(r.properties)
+                if let x = r.by { v["by"] = .string(x) }
+                if let x = r.agent { v["agent"] = .string(x) }
+                if let x = r.model { v["model"] = .string(x) }
+                return .map(ordered(v, roleOrder), flow: !asList)
+            }
+            top["roles"] = asList ? .list(g.roles.map(body)) : .map(g.roles.map { DocEntry($0.id, body($0)) })
+        }
+
+        // Stages.
+        top["stages"] = .list(stages.map { b in
+            var v = nodes(b.properties)
+            v["id"] = .string(b.id)
+            if let t = b.typeRef {
+                if !t.name.isEmpty { v["role"] = .string(t.name) }
+                if !t.inputs.isEmpty { v["inputs"] = .strings(t.inputs) }
+                if !t.outputs.isEmpty { v["outputs"] = .strings(t.outputs) }
+            }
+            return .map(ordered(v, stageOrder))
+        })
+
+        // Groups.
+        let groups = g.frames.filter { $0.id.hasPrefix("group:") }
+        if !groups.isEmpty {
+            let asList = groups.contains { $0.properties["id"] != nil }
+            func body(_ f: GraphFrame) -> DocNode {
+                var v = nodes(f.properties)
+                v["stages"] = .strings(f.members)
+                if let b = f.budget { v["budget"] = .map(ordered(nodes(b.values), budgetOrder), flow: true) }
+                return .map(ordered(v, ["id", "stages", "role", "budget"]), flow: !asList)
+            }
+            top["groups"] = asList ? .list(groups.map(body)) : .map(groups.map { DocEntry(String($0.id.dropFirst(6)), body($0)) })
+        }
+
+        // Transitions.
+        let transitions = g.wires.filter { $0.source == .transition }
+        if !transitions.isEmpty || top["transitions"] != nil {
+            top["transitions"] = .list(transitions.map { w in
+                var v = nodes(w.properties)
+                v["from"] = .string(w.from.block); v["to"] = .string(w.to.block)
+                var when = w.when?.fileForm.entries ?? []
+                if let extra = w.properties["when"] {
+                    if case .object(let o) = extra { when += o.keys.sorted().map { DocEntry($0, .from(o[$0]!, flow: true)) } }
+                    else if when.isEmpty { v["when"] = .from(extra, flow: true) }
+                }
+                if !when.isEmpty { v["when"] = .map(when, flow: true) } else if case .object = w.properties["when"] { v["when"] = nil }
+                if let s = w.says { v["says"] = .string(s) }
+                return .map(ordered(v, transitionOrder))
+            })
+        }
+
+        // Gates: their answers' wires become `next` / `on_<answer>`, in wire order.
+        if !gates.isEmpty || top["gates"] != nil {
+            top["gates"] = .list(try gates.map { b in
+                var v = nodes(b.properties)
+                v["id"] = .string(b.id)
+                if let t = b.typeRef {
+                    if !t.inputs.isEmpty { v["shows"] = .strings(t.inputs) }
+                    if !t.outputs.isEmpty { v["answers"] = .strings(t.outputs) }
+                }
+                var answerKeys: [String] = []
+                for w in g.wires where w.from.block == b.id && (w.source == .gateAnswer || w.source == .gateNext) {
+                    let key = w.source == .gateNext ? "next" : "on_" + w.from.port
+                    guard v[key] == nil else { throw GraphCodecError.cannotWrite("gate \(b.id) has two wires for \(w.from.port)") }
+                    v[key] = .string(w.to.block); answerKeys.append(key)
+                }
+                return .map(ordered(v, gateOrder + answerKeys.filter { !gateOrder.contains($0) }))
+            })
+        }
+
+        // The finish line.
+        if let f = g.block("finish"), f.kind == .finish {
+            var v = nodes(f.properties)
+            if let w = g.wires.first(where: { $0.source == .finishOnFail }) { v["on_fail"] = .string(w.to.block) }
+            if !v.isEmpty { top["finish_line"] = .map(ordered(v, finishOrder), flow: false) }
+        }
+
+        // Frames.
+        if let p = g.frame("pattern")?.pattern { top["pattern"] = .string(p) }
+        if let b = g.frame("budget")?.budget { top["budget"] = .map(ordered(nodes(b.values), budgetOrder), flow: true) }
+
+        return .map(ordered(top, topOrder))
+    }
+}

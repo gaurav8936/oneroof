@@ -830,22 +830,40 @@ extension RecipePattern {
 }
 
 /// The YAML subset recipe files use: block maps, block lists ("- "), inline `{a: b}` and `[a, b]`, quoted and plain
-/// scalars, `#` comments. No anchors, no multi-line scalars.
+/// scalars, `#` comments. No anchors, no multi-line scalars. It reads into the ordered `DocNode` tree (LAB-2478 · V2
+/// F0), which keeps key order, comments and each line as written so the canvas can save the file back; `parse` gives
+/// the plain `JSONValue` the recipe reader uses.
 enum RecipeYAML {
-    struct Line { let indent: Int; let text: String; let number: Int }
+    struct Line {
+        let indent: Int; let text: String; let number: Int
+        /// The line as written, without its indentation (comment included).
+        let raw: String
+        /// Whole-line comments and blank lines (as "") just above it; its own `# …`.
+        let comments: [String]; let trailing: String?
+    }
 
-    static func parse(_ text: String) throws -> JSONValue {
+    static func parse(_ text: String) throws -> JSONValue { try parseDocument(text).root.json }
+
+    static func parseDocument(_ text: String) throws -> DocFile {
         var lines: [Line] = []
-        for (i, raw) in text.components(separatedBy: "\n").enumerated() {
+        var pending: [String] = []
+        var parts = text.components(separatedBy: "\n")
+        let endsWithNewline = text.hasSuffix("\n")
+        if endsWithNewline { parts.removeLast() }
+        for (i, raw) in parts.enumerated() {
             let noComment = stripComment(raw)
             let trimmed = noComment.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty || trimmed == "---" { continue }
+            if trimmed.isEmpty || trimmed == "---" { pending.append(raw.trimmingCharacters(in: .whitespaces)); continue }
             let indent = noComment.prefix { $0 == " " }.count
-            lines.append(Line(indent: indent, text: trimmed, number: i + 1))
+            let comment = String(raw.dropFirst(noComment.count)).trimmingCharacters(in: .whitespaces)
+            lines.append(Line(indent: indent, text: trimmed, number: i + 1, raw: String(raw.dropFirst(indent)),
+                              comments: pending, trailing: comment.isEmpty ? nil : comment))
+            pending = []
         }
         var i = 0
-        guard !lines.isEmpty else { return .object([:]) }
-        return try block(&lines, &i, indent: lines[0].indent)
+        guard !lines.isEmpty else { return DocFile(root: .map([]), syntax: .yaml, ending: endsWithNewline ? "\n" : "", trailer: pending) }
+        let root = try block(&lines, &i, indent: lines[0].indent)
+        return DocFile(root: root, syntax: .yaml, ending: endsWithNewline ? "\n" : "", trailer: pending)
     }
 
     static func stripComment(_ s: String) -> String {
@@ -860,27 +878,33 @@ enum RecipeYAML {
         return s
     }
 
-    static func block(_ lines: inout [Line], _ i: inout Int, indent: Int) throws -> JSONValue {
+    static func block(_ lines: inout [Line], _ i: inout Int, indent: Int) throws -> DocNode {
         if lines[i].text.hasPrefix("- ") || lines[i].text == "-" {
-            var out: [JSONValue] = []
+            var out: [DocNode] = []
             while i < lines.count, lines[i].indent == indent, lines[i].text.hasPrefix("- ") || lines[i].text == "-" {
-                let rest = lines[i].text == "-" ? "" : String(lines[i].text.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                let l = lines[i]
+                let rest = l.text == "-" ? "" : String(l.text.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                let restRaw = l.text == "-" ? "" : String(l.raw.dropFirst(2).drop { $0 == " " })
                 let itemIndent = indent + 2
                 if rest.isEmpty {
                     i += 1
-                    guard i < lines.count, lines[i].indent > indent else { out.append(.null); continue }
-                    out.append(try block(&lines, &i, indent: lines[i].indent))
+                    guard i < lines.count, lines[i].indent > indent else { out.append(DocNode(.scalar(.null), comments: l.comments, trailing: l.trailing)); continue }
+                    var item = try block(&lines, &i, indent: lines[i].indent)
+                    item.comments = l.comments; item.trailing = l.trailing
+                    out.append(item)
                 } else if isKeyLine(rest) {
                     // A map item: the rest is its first key, following lines at the item's indent continue it.
-                    lines[i] = Line(indent: itemIndent, text: rest, number: lines[i].number)
+                    lines[i] = Line(indent: itemIndent, text: rest, number: l.number, raw: restRaw, comments: l.comments, trailing: l.trailing)
                     out.append(try block(&lines, &i, indent: itemIndent))
                 } else {
-                    out.append(try scalar(rest, line: lines[i].number)); i += 1
+                    var item = try scalar(rest, line: l.number)
+                    item.comments = l.comments; item.trailing = l.trailing; item.line = restRaw
+                    out.append(item); i += 1
                 }
             }
-            return .array(out)
+            return .list(out)
         }
-        var out: [String: JSONValue] = [:]
+        var out: [DocEntry] = []
         while i < lines.count, lines[i].indent == indent, !lines[i].text.hasPrefix("- ") {
             let l = lines[i]
             guard let colon = keyColon(l.text) else { throw RecipeV2.ParseError.notARecipe("line \(l.number): expected `key: value`") }
@@ -889,14 +913,14 @@ enum RecipeYAML {
             i += 1
             if rest.isEmpty {
                 if i < lines.count, lines[i].indent > indent || (lines[i].indent == indent && lines[i].text.hasPrefix("- ")) {
-                    out[key] = try block(&lines, &i, indent: lines[i].indent)
-                } else { out[key] = .null }
+                    out.append(DocEntry(key, try block(&lines, &i, indent: lines[i].indent), comments: l.comments, trailing: l.trailing))
+                } else { out.append(DocEntry(key, .scalar(.null), comments: l.comments, trailing: l.trailing, line: l.raw)) }
             } else {
-                out[key] = try scalar(rest, line: l.number)
+                out.append(DocEntry(key, try scalar(rest, line: l.number), comments: l.comments, trailing: l.trailing, line: l.raw))
             }
         }
         if i < lines.count, lines[i].indent > indent { throw RecipeV2.ParseError.notARecipe("line \(lines[i].number): unexpected indent") }
-        return .object(out)
+        return .map(out)
     }
 
     static func isKeyLine(_ s: String) -> Bool {
@@ -929,13 +953,14 @@ enum RecipeYAML {
         return s
     }
 
-    static func scalar(_ s: String, line: Int) throws -> JSONValue {
+    static func scalar(_ s: String, line: Int) throws -> DocNode {
         if s.hasPrefix("{") || s.hasPrefix("[") {
             var idx = s.startIndex
-            let v = try flow(s, &idx, line: line)
+            var v = try flow(s, &idx, line: line)
+            v.raw = s
             return v
         }
-        return plain(s)
+        return DocNode(.scalar(plain(s)), raw: s)
     }
 
     static func plain(_ raw: String) -> JSONValue {
@@ -953,31 +978,31 @@ enum RecipeYAML {
         return .string(s)
     }
 
-    static func flow(_ s: String, _ i: inout String.Index, line: Int) throws -> JSONValue {
+    static func flow(_ s: String, _ i: inout String.Index, line: Int) throws -> DocNode {
         func skip() { while i < s.endIndex, s[i] == " " { i = s.index(after: i) } }
         skip()
-        guard i < s.endIndex else { return .null }
+        guard i < s.endIndex else { return .scalar(.null) }
         if s[i] == "{" {
-            i = s.index(after: i); var o: [String: JSONValue] = [:]
+            i = s.index(after: i); var o: [DocEntry] = []
             while true {
                 skip()
                 guard i < s.endIndex else { throw RecipeV2.ParseError.notARecipe("line \(line): `{` not closed") }
-                if s[i] == "}" { i = s.index(after: i); return .object(o) }
+                if s[i] == "}" { i = s.index(after: i); return .map(o, flow: true) }
                 var key = ""
                 while i < s.endIndex, s[i] != ":" { key.append(s[i]); i = s.index(after: i) }
                 guard i < s.endIndex else { throw RecipeV2.ParseError.notARecipe("line \(line): expected `key: value` in `{…}`") }
                 i = s.index(after: i)
-                o[unquote(key.trimmingCharacters(in: .whitespaces))] = try flow(s, &i, line: line)
+                o.append(DocEntry(unquote(key.trimmingCharacters(in: .whitespaces)), try flow(s, &i, line: line)))
                 skip()
                 if i < s.endIndex, s[i] == "," { i = s.index(after: i) }
             }
         }
         if s[i] == "[" {
-            i = s.index(after: i); var a: [JSONValue] = []
+            i = s.index(after: i); var a: [DocNode] = []
             while true {
                 skip()
                 guard i < s.endIndex else { throw RecipeV2.ParseError.notARecipe("line \(line): `[` not closed") }
-                if s[i] == "]" { i = s.index(after: i); return .array(a) }
+                if s[i] == "]" { i = s.index(after: i); return .list(a, flow: true) }
                 a.append(try flow(s, &i, line: line))
                 skip()
                 if i < s.endIndex, s[i] == "," { i = s.index(after: i) }
@@ -993,7 +1018,7 @@ enum RecipeYAML {
             else { out.append(c) }
             i = s.index(after: i)
         }
-        return plain(out)
+        return DocNode(.scalar(plain(out)), raw: out.trimmingCharacters(in: .whitespaces))
     }
 }
 
