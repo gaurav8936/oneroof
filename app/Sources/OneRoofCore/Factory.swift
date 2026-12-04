@@ -4,7 +4,7 @@ import Foundation
 // approves it on the objectives plan screen, the objectives engine runs the steps as sessions in a worktree, and this
 // file reads what the roles leave behind (handoffs, verdicts), decides the next round, runs the finish line and keeps
 // the run record. Pure: no UI, no Linear; the app wires the results (AppModel+Factory.swift).
-// Strategy: labs/oneroof/docs/strategy/20261202_03_factory-teams-of-agents.md · decisions FD1–FD5 (LAB-2411–2415).
+// Strategy: labs/oneroof/docs/architecture/studio/02_factory.md · decisions FD1–FD5 (LAB-2411–2415).
 
 /// What a run works on: a Linear ticket (the default) or a typed ask with no ticket.
 public struct FactoryTask: Codable, Equatable, Sendable {
