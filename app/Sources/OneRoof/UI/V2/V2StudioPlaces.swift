@@ -33,7 +33,7 @@ struct StudioPlacePage: View {
             }
         }
         .background(t.window.color)
-        .onAppear { if center.snapshot.bodies.isEmpty { center.refresh() } }
+        .onAppear { EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(place.title)
     }

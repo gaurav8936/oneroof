@@ -1,17 +1,21 @@
 import Foundation
 import OneRoofCore
 
-/// The app's one door to OneRoofCore's emulator engine (E1): start it for a project folder, stop it.
+/// The app's one door to OneRoofCore's emulator engine (E1): one emulator per open project, on a loopback port.
 enum EmulatorHost {
-    static func start(projectPath: String) throws -> Int {
-        throw StudioError(status: 0, message: "the emulator engine is not in this build yet")
-    }
-    static func stop() {}
-}
+    private static var root: String?
 
-extension StudioSystem {
-    /// The emulator as a target (until StudioSystem carries its kind).
-    static func emulatorTarget(port: Int) -> StudioSystem {
-        StudioSystem(id: "emulator", name: "Emulator", baseURL: "http://127.0.0.1:\(port)", placement: "this Mac (emulator)")
+    static func start(projectPath: String) throws -> Int {
+        let readOnly = projectPath == ProjectCenter.referencePath
+        let project = try SystemProject.load(projectPath, readOnly: readOnly)
+        let server = try EmulatorHub.shared.start(project)
+        guard let port = server.port else { throw StudioError(status: 0, message: "the emulator did not get a port") }
+        root = project.root
+        return port
+    }
+
+    static func stop() {
+        if let r = root { EmulatorHub.shared.stop(r) }
+        root = nil
     }
 }

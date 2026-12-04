@@ -139,15 +139,18 @@ final class EmulatorCenter: ObservableObject {
     /// Model roles answered from recordings right now (shown with a dashed "mock" mark).
     var mockedRoles: Set<String> { Set(roles.filter { $0.model && $0.mode == "mock" }.map(\.name)) }
 
-    var client: SystemClient? { port.map { SystemClient(.emulatorTarget(port: $0)) } }
+    var client: SystemClient? { port.map { SystemClient(.emulator(port: $0, project: ProjectCenter.shared.current.name)) } }
 
     /// "Every recording covers every input in the dataset" or the gaps.
     var coverageLine: String {
         let rs = recordings?["roles"]?.array ?? []
         guard !rs.isEmpty else { return "Recording coverage shows once the emulator answers." }
-        let gaps = rs.filter { ($0["coverage"]?.double ?? 1) < 1 }
-        return gaps.isEmpty ? "Every recording covers every input in the dataset."
-            : gaps.map { "\($0["role"]?.string ?? ""): \(Int(($0["coverage"]?.double ?? 0) * 100))% covered" }.joined(separator: " · ") + " (a miss says \"no recording\")."
+        let gaps = rs.filter { r in
+            guard let n = r["inputs"]?.double, n > 0 else { return false }
+            return (r["covered"]?.double ?? 0) < n
+        }
+        return gaps.isEmpty ? "Every recording covers every input it is asked about."
+            : gaps.map { "\($0["role"]?.string ?? ""): \(Int($0["covered"]?.double ?? 0)) of \(Int($0["inputs"]?.double ?? 0)) inputs" }.joined(separator: " · ") + " (a miss says \"no recording\" and the role's rule applies)."
     }
 
     /// Start the engine for the open project if it is not running, and make it the studio's first target.
@@ -178,13 +181,18 @@ final class EmulatorCenter: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.status = st; self.recordings = rec
-                self.roles = (st?["roles"]?.array ?? []).map { r in
-                    let mode = r["mode"]?.string ?? "real code"
-                    let isModel = r["model"]?.bool ?? (mode != "real code" && mode != "code")
-                    return EmulatorRoleRow(name: r["role"]?.string ?? r["name"]?.string ?? "", mode: isModel ? mode : "real code",
-                                           detail: r["detail"]?.string ?? r["what"]?.string ?? "", model: isModel)
+                // Every role the project's crews name: "real" (code) or a model's mode ("mock" / "plug-in · …").
+                let cov = Dictionary((rec?["roles"]?.array ?? []).compactMap { r in r["role"]?.string.map { ($0, r) } }, uniquingKeysWith: { a, _ in a })
+                self.roles = (st?["modes"]?.object ?? [:]).sorted { $0.key < $1.key }.map { name, m in
+                    let mode = m.string ?? "real"
+                    let isModel = mode != "real"
+                    let c = cov[name]
+                    let detail = isModel
+                        ? "\(Int(c?["recordings"]?.double ?? 0)) recordings\(c?["inputs"]?.double.map { n in " · covers \(Int(c?["covered"]?.double ?? 0)) of \(Int(n)) inputs" } ?? "") · on a miss: \(c?["on_missing"]?.string ?? "escalate")"
+                        : "computed here, exactly"
+                    return EmulatorRoleRow(name: name, mode: mode.hasPrefix("plug-in") ? "real" : mode == "real" ? "real code" : mode, detail: detail, model: isModel)
                 }
-                self.casesSinceReset = Int(st?["cases"]?.double ?? Double(self.casesSinceReset))
+                self.casesSinceReset = Int(st?["counts"]?["cases"]?.double ?? Double(self.casesSinceReset))
             }
         }
     }
@@ -264,18 +272,18 @@ extension StudioCenter {
     /// The target's words in the header: "Emulator · 127.0.0.1:8115" or "Acme Lab · this Mac".
     static func targetLabel(_ s: StudioSystem) -> String {
         let host = s.baseURL.replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "https://", with: "")
-        return s.id == "emulator" ? "Emulator · \(host)" : "\(s.name) · \(s.placement)"
+        return s.isEmulator ? "Emulator · \(host)" : "\(s.name) · \(s.placement)"
     }
     /// Evidence on the emulator reads LIVE · EMULATOR (D15).
-    var isEmulator: Bool { system.id == "emulator" }
+    var isEmulator: Bool { system.isEmulator }
 
     /// The emulator is always the first target; it becomes the selected one unless a connected system was chosen.
     func useEmulator(port: Int) {
-        let e = StudioSystem.emulatorTarget(port: port)
+        let e = StudioSystem.emulator(port: port, project: ProjectCenter.shared.current.name)
         systems.removeAll { $0.id == e.id }
         systems.insert(e, at: 0)
-        if systemId == StudioSystem.acmeLocal.id && !snapshot.reachable || systemId == e.id || UserDefaults.standard.string(forKey: "studio.target") == nil {
-            systemId = e.id
-        } else { refresh() }
+        // The emulator is the default target (E3); a connected system you picked stays picked.
+        let chosen = UserDefaults.standard.string(forKey: "studio.target")
+        if chosen == nil || chosen == e.id || !systems.contains(where: { $0.id == chosen }) { systemId = e.id } else { refresh() }
     }
 }

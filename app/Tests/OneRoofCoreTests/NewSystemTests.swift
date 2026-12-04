@@ -55,3 +55,28 @@ final class PromotionEmulatorTests: XCTestCase {
         XCTAssertEqual(e.reasons.first, PromotionGate.emulatorReason)
     }
 }
+
+/// A bar named `…_max` is a ceiling: key_field_hallucination_max passes when the rate stays under it.
+final class ExamCeilingTests: XCTestCase {
+    func testMaxBarIsACeiling() {
+        func set(_ k: Int, _ n: Int) -> JSONValue {
+            .object(["id": .string("documents"), "must_pass": .object(["key_field_hallucination_max": .number(0.01)]),
+                     "last_run": .object(["id": .string("r"), "metrics": .object(["key_field_hallucination_max": .object(["k": .number(Double(k)), "n": .number(Double(n))])])])])
+        }
+        XCTAssertTrue(ExamRun.from(set: set(0, 200))!.gatePasses)
+        XCTAssertFalse(ExamRun.from(set: set(8, 200))!.gatePasses)
+        XCTAssertTrue(ExamRun.from(set: set(8, 200))!.gateLine.contains(">"))
+    }
+
+    func testMaxBarAppliesToTheMetricWithoutTheSuffix() {
+        // The emulator measures `key_field_hallucination`; the manifest's bar is `key_field_hallucination_max`.
+        func set(_ k: Int) -> JSONValue {
+            .object(["id": .string("documents"), "must_pass": .object(["key_field_hallucination_max": .number(0.01)]),
+                     "last_run": .object(["id": .string("r"), "metrics": .object(["key_field_hallucination": .object(["k": .number(Double(k)), "n": .number(200)])])])])
+        }
+        let ok = ExamRun.from(set: set(1))!
+        XCTAssertEqual(ok.metrics.map(\.name), ["key_field_hallucination"])
+        XCTAssertTrue(ok.gatePasses)
+        XCTAssertFalse(ExamRun.from(set: set(9))!.gatePasses)
+    }
+}

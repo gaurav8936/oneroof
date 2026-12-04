@@ -11,7 +11,9 @@ import OneRoofCore
 final class StudioCenter: ObservableObject {
     static let shared = StudioCenter()
     @Published var systems: [StudioSystem] = StudioSystems.load()
-    @Published var systemId: String = StudioSystem.acmeLocal.id { didSet { client = SystemClient(system); snapshot = SystemSnapshot(); refresh() } }
+    @Published var systemId: String = StudioSystem.acmeLocal.id {
+        didSet { client = SystemClient(system); snapshot = SystemSnapshot(); UserDefaults.standard.set(systemId, forKey: "studio.target"); refresh() }
+    }
     @Published private(set) var snapshot = SystemSnapshot()
     @Published var lastIntake: JSONValue?
     @Published var reading = false
