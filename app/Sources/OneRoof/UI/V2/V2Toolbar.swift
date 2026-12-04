@@ -407,6 +407,8 @@ struct V2NewButton: View {
             Button("New Workspace Window…  ⇧⌘N") { controller.newWorkspace() }
             Button("New Objective…  ⇧⌘O") { controller.newObjective() }
             Button("New Work Item…  ⌃⌘N") { NSApp.sendAction(#selector(AppDelegate.newWorkItem(_:)), to: nil, from: nil) }
+            Divider()
+            Button("New System…") { NewSystemWindow.show(theme: controller.model.themes.centre) }   // 2.0.16 (E8): draft a system project
         } label: {
             Text("+ New ▾").ui(11.5, .semibold)
         } primaryAction: {

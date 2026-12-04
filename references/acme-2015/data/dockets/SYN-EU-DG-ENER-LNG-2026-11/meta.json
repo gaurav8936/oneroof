@@ -1,0 +1,31 @@
+{
+  "docket_id": "SYN-EU-DG-ENER-LNG-2026-11",
+  "short_id": "SYN-EU-DG-ENER-LNG-2026-11",
+  "kind": "synthetic",
+  "title": "Declared-Throughput Compliance Thresholds for LNG Import Terminals",
+  "regulator": "EU Directorate-General for Energy (synthetic)",
+  "jurisdiction": "EU",
+  "versions": [
+    {
+      "version": "v1",
+      "path": "v1.txt",
+      "filing_type": "regulation",
+      "draft_flag": false,
+      "filed_at": "2024-03-11"
+    },
+    {
+      "version": "v2",
+      "path": "v2.txt",
+      "filing_type": "amendment_proposed",
+      "draft_flag": true,
+      "filed_at": "2026-08-22"
+    }
+  ],
+  "why_acme": "Negative case: an EU LNG terminal rule. Acme has no LNG terminal and no obligation under it.",
+  "acme_obligations": [],
+  "source": {
+    "lab": "energy-lab-1",
+    "path": "energy-lab-1/data/dockets/SYN-EU-DG-ENER-LNG-2026-11/"
+  },
+  "provenance": "synthetic docket (Energy Lab 1 demo set)"
+}

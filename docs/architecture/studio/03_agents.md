@@ -1,6 +1,6 @@
 # Agents: the performance record of every agent and model on our own work
 
-**Status:** STRATEGY DRAFT · **Date:** 2026-12-02 · **Workstream:** CMN-FOCUS-20261207 (group 6, Agents and Factory) · **Owner:** gaurav · **Linear:** LAB-2360 (plan; decisions LAB-2366–2371), LAB-2361 (v0 MVP; LAB-2372–2382), project LAB-ONEROOF-AGENTS (v1–v3; LAB-2383–2401), LAB-2325 (Agents spike)
+**Status:** DESIGN (2026-12-02) + AS BUILT § 12 (2.0.12–2.0.15) · **Date:** 2026-12-03 · **Workstream:** CMN-FOCUS-20261207 (group 6, Agents and Factory) · **Owner:** gaurav · **Linear:** LAB-2360 (plan; decisions LAB-2366–2371), LAB-2361 (v0 MVP; LAB-2372–2382), project LAB-ONEROOF-AGENTS (v1–v3; LAB-2383–2401), LAB-2325 (Agents spike)
 
 > **One line:** the Agents place in One Roof is a **performance record**, not a list: a local database of every piece of work an agent and model did for us, on our projects and data, with what it cost, whether it worked and how much of the owner it needed, so we can say with evidence **which agent and model is good for which kind of task**. Evals are the exams; Agents is the job record; Factory is the playbook that staffs teams from that record.
 
@@ -180,7 +180,75 @@ A local database on this Mac, **separate from roofd's session store**, so collec
 ## 11. Related
 
 - Focus tracker: `_common/docs/strategy/20261202_00_focus-tracker-ready-for-monday.md` (group 6)
+- Factory: `02_factory.md` (same folder)
 - Rail and Factory design (owner, 2026-11-19): `labs/labs-docs/projects/lab-oneroof-enhancements/20261119_01_one-roof-roadmap-left-rail-and-agent-factory.md` ("Agents is the roster, Factory is the playbook")
 - Planned-place copy today: `app/Sources/OneRoofCore/Look.swift` (`PlannedPlaceCopy`)
 - Data already recorded: `app/Sources/OneRoofCore/SessionStore*.swift`, `app/Sources/OneRoofCore/LoopLedger.swift`
 - Skills that help: `cost-ledger` (cost from usage), `agent-sxs` (controlled side-by-side, the bridge between Evals and Agents), `regression-corpus` (real failures → golden tasks)
+
+## 12. As built (2.0.12–2.0.15)
+
+The sections above are the design as planned on 2026-12-02. This section records what shipped, and where it differs.
+Screenshots: `design/screens/20261203_studio-current-state/07_agents-*.png`.
+
+### 12.1 What shipped against the plan
+
+| Plan | Shipped | Difference |
+|---|---|---|
+| v0 store `agents.db` (SQLite) | a JSON cache, `agents-records.json`, re-reading only transcript files whose size or modification time changed | the append-only SQLite store waits until the record outgrows the cache |
+| v0 collectors: sessions, Claude, Codex, Linear, git | **Claude Code and Codex transcripts** from every account folder (`~/.claude*/projects`, `~/.codex*/sessions`), joined to Linear tickets by key | git and roofd session joins are still to come |
+| v1 Kimi and Gemini transcripts | **Kimi Code** (`~/.kimi*/sessions/<workdir>/<session>/agents/main/wire.jsonl`, LAB-2388, 2.0.15) | Gemini / Antigravity stores SQLite with binary blobs; not read until the format is known (LAB-2388 stays open for it) |
+| v1 live collection by 08:00 | **collection every 30 minutes while One Roof runs**, first 2 minutes after launch (LAB-2383, 2.0.15) | no separate nightly job; One Roof is always running on this Mac |
+| v0 kinds from Linear labels | `TaskKind.guess(ask:linearType:)`: the Linear Type label plus the first ask, deterministic | the model classifier with one-click correction is LAB-2386 |
+
+### 12.2 The work record
+
+**`WorkRecord`** (`OneRoofCore/AgentRecords.swift`): one per transcript session.
+
+| Field | How it is read |
+|---|---|
+| agent, account, model | the folder and the model with most output tokens |
+| kind | `TaskKind` (11 kinds: build, fix, change, test, review, research, write, design, data and ML, ops, plan) |
+| active minutes | time with activity; gaps over 5 minutes don't count |
+| first ask | the owner's first message, shortened; harness hook output stripped (`stripHooks`) |
+| tickets | tracker keys in asks and replies (2–5 capitals, dash, 1–5 digits), minus standards that look like keys (ISO, UTF, SHA, GPT…) |
+| tokens per model | input, cache read, cache write, output |
+| owner turns | how many times the owner wrote |
+| ended on answer | the transcript ends on the agent's own answer, not a pending tool call or an unanswered ask |
+
+A transcript with no owner ask isn't work and makes no record. Unknown lines are skipped, so a format change drops
+fields rather than crashing.
+
+### 12.3 The matrix
+
+**`AgentMatrix.build(records, ticketState)`**: rows are kinds, columns are `agent · model` (busiest first). Each
+cell: records, finished (ended on answer), **accepted** (ticket reached QA or Shipped, of those whose ticket state is
+known), median tokens, median active minutes, owner turns per record.
+
+**Fairness rule:** below **5 records** (`minRecords`) a cell says "not enough yet" instead of ranking. The best cell in
+a row is marked only among cells with enough records.
+
+### 12.4 The studio side (stage 3)
+
+Under the record, the Agents place shows the connected system's side:
+
+- **Agent definitions** (`AgentDefinition`): One Roof's own agents (the harnesses on this Mac) and the system's
+  agents, one per distinct agent and model in its recipes' roles. Each has model, serving, harness, tools,
+  instructions and permissions.
+- **Model catalogue** (`ModelCatalogue`): every model the system's controls allow, sorted into **Closed** (hosted
+  API through the gateway), **Open-weight** (own GPU: vLLM, llama.cpp), **Classic** (CPU, ONNX) and **Code and rules**
+  (in process), with the data classes each may see.
+- **The system's record**: its own work records per step (`GET /record`, `/record/work`).
+
+### 12.5 Capabilities (stage 3, 14)
+
+On Acme Lab: **14 of 14 provided, 7 live, 7 One Roof**. Live from the system: Model catalogue, Tools and context,
+Closed models, Classic models, Work records, Reviewer verdicts, Cost and limits. One Roof: Agent definitions,
+Harnesses, Routing by evidence, Open-weight models, Model gateway, Inference serving, Identity and permissions. The
+engine's own model gateway is LAB-2468; until then One Roof's hosted connections provide it.
+
+### 12.6 Code
+
+`OneRoofCore/AgentRecords.swift`, `OneRoofCore/StudioChecks.swift` (`AgentDefinition`, `ModelCatalogue`),
+`OneRoof/UI/V2/V2Agents.swift` (`AgentRecordCenter`, `AgentsRecordView`), `OneRoof/UI/V2/V2Studio.swift`
+(`StudioAgents`). Tests: `AgentRecordsTests`, `StudioTests`.

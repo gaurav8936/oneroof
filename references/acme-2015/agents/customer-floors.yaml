@@ -1,0 +1,24 @@
+{
+  "id": "customer-floors",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Acme's floors per field; floors only tighten.",
+  "permissions": {
+    "writes": [
+      "failing"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

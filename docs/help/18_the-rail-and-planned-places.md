@@ -1,7 +1,9 @@
-# The rail: Work · Build · Run, 14 places and the planned ones
+# The rail: Work · Build · Run · Learn, 15 places
 
-In the release after 2.0.11 (LAB-2452) the rail is laid out for a development environment: three groups, each under a small label
-(— WORK —, — BUILD —, — RUN —) with a wider gap between groups; Learn is the last place, right under Ship, and Settings sits alone at the foot.
+The rail is laid out for a development environment: three groups, each under a small label (— WORK —, — BUILD —,
+— RUN —) with a wider gap between groups, then a line under Ship and the **LEARN** group: the **Emulator** (a whole
+agent system running on this Mac, 2.0.16) and **Learn**. Settings sits alone at the foot. From 800 pt tall every place
+shows; in a shorter window the list scrolls and the foot stays.
 
 | Group | Place | Key | What it holds |
 |---|---|---|---|
@@ -9,15 +11,16 @@ In the release after 2.0.11 (LAB-2452) the rail is laid out for a development en
 | | Inbox | ⌃⌘2 | Questions and asks from agents (badge: waiting) |
 | | Sessions | ⌃⌘3 | Every agent session, by window |
 | | Projects | ⌃⌘4 | Linear projects and tickets |
-| **Build** · design and prove a system | Intake · Planned | ⌃⌘I | The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety |
+| **Build** · design and prove a system | Intake | ⌃⌘I | The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety |
 | | Factory | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
 | | Agents | ⌃⌘A | The record: every agent and account, signed in, limits, cost, how each does on our work |
 | | Evals | ⌃⌘8 | The exam: test models and agents on benchmarks |
-| | Train · Planned | ⌃⌘R | Fine-tune and RL jobs on GPUs, fed by Evals |
+| | Train | ⌃⌘R | Training jobs inside the data boundary, datasets, the model registry, what to label next |
 | **Run** · operate it and deliver it | Loops | ⌃⌘6 | Work that runs by itself |
 | | Trace | ⌃⌘9 | Every agent action: History (its first tab), X-ray and Cost (planned) |
 | | Resources | ⌃⌘5 | Memory, CPU, sessions and processes on this Mac |
-| | Ship · Planned | ⌃⌘S | live → lift → develop → main, releases, deploy status |
+| | Ship | ⌃⌘S | Package checks, promotion, deploys, bundles and the way back |
+| **Learn** · under a line below Ship | Emulator | ⌃⌘E | A whole agent system (Acme 2015 or your project) running on this Mac: real code, recorded models |
 | | Learn | ⌃⌘7 | The Agentic Engineering course, papers, influences |
 | | Settings | ⌘, | Agents, seats, appearance, notifications, shortcuts |
 

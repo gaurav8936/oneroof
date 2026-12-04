@@ -1,5 +1,39 @@
 # Changelog
 
+## 2.0.16 — The studio redesigned: design a system, run it on the emulator (4 Dec 2026)
+
+One Roof now designs agent systems; a running runtime is a target, not the home screen. Design reference:
+`docs/architecture/studio/07_design-reference.md`.
+
+- **The Emulator** (new, under a line below Ship, with Learn). A whole agent system runs on this Mac: the open project
+  (the **Acme 2015** reference when none is open) on its dataset, through the same endpoints a real runtime serves. The
+  exact parts run for real (input gate, intent scoring, restrictions and controls, cutter and fingerprints, shortlist,
+  guard, mapper, router, citation verifier); every model answers from a recording made in the lab, marked mock, and
+  never invents an answer. Tabs: Overview, The system, The dataset, Endpoints and mocks, Run a case (every step with who
+  decided it and its time), Capabilities. (LAB-2495, LAB-2496)
+- **Acme 2015 ships with One Roof:** a small, frozen, read-only copy of Acme Lab with public and synthetic data only
+  (1.8 MB): its contract, three crews, sixteen agents, golden sets, sample requests and the lab's recordings.
+  **Copy to a new project** makes it yours. (LAB-2494)
+- **Designing and Running on.** Every studio place's header names the project you design and the target it runs on:
+  the emulator first, or a connected system. Capabilities proved on the emulator read **LIVE · EMULATOR**. (LAB-2497)
+- **Every place in four levels**, like Evals: the stage's question with one picture of it and three questions; a tab
+  per job; one item in full; the capability map by layer. Intake (one request, five steps; examples scored with the
+  runtime's rule; Preview), Factory (builder and system crews side by side; work in flight), Agents (the record;
+  definitions; models and plug-in slots), Train (the improvement loop), Ship (package → gate → staging → customer, and
+  the way back). (LAB-2500)
+- **Recipes v2:** stages, groups, a lead, transitions decided by code (the prose only explains), gates that pause a run
+  for a person, the finish line and budgets; a library and editor checked as you type; the work-in-flight board with
+  time in stage, rework, pass rate and the bottleneck; gates waiting on you in the Inbox. Old recipes keep working.
+  (LAB-2499)
+- **Plug-in slots:** switch a model role from its recording to a real model by command, hosted key or model file;
+  refused for a role that sees restricted or confidential data. (LAB-2501)
+- **New system:** + New › System… drafts a project from six questions and the reference's archetypes. (LAB-2502)
+- **Exams on the emulator rehearse the promotion gate but never open it;** only real-mode results count. (D18)
+- **Parked sticker:** keep a session alive but out of the way. Inside Active, sessions sort Now → Parked → Shipped
+  under small headings; parked rows are dimmed. (LAB-2490)
+- **Stickers on session rows are twice the size, in bold colours,** on their own line. (LAB-2491)
+- **No DRAFT anywhere:** Evals is the full version. (LAB-2493)
+
 ## 2.0.15 — Design a system's intake contract, structured handoffs, and a live record with Kimi (3 Dec 2026)
 
 - **Intake › Design a contract.** Write a system's intake contract (use cases with their recipe and channels; intents

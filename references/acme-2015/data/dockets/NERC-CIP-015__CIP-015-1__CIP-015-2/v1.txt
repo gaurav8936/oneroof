@@ -1,0 +1,33 @@
+# CIP-015-1 — Cyber Security – Internal Network Security Monitoring
+
+§1. Purpose
+To improve the probability of detecting anomalous or unauthorized network activity in order to facilitate improved response and recovery from an attack.
+
+§2. R1
+R1. Each Responsible Entity shall implement one or more documented process(es) for internal network security monitoring of networks protected by the Responsible Entity’s Electronic Security Perimeter(s) of high impact BES Cyber Systems and medium impact BES Cyber Systems with External Routable Connectivity to provide methods for detecting and evaluating anomalous network activity. The documented process(es) shall include each of the following requirement Parts
+1.1. Implement, using a risk-based rationale, network data feed(s) to monitor network activity; including connections, devices, and network communications.
+1.2. Implement one or more method(s) to detect anomalous network activity using the network data feed(s) from Part 1.1.
+1.3. Implement one or more method(s) to evaluate anomalous network activity detected in Part 1.2. to determine further action(s).
+Applicable functional entities: Balancing Authority, Distribution Provider, Generator Owner, Generator Operator, Reliability Coordinator, Transmission Owner, Transmission Operator.
+Measure: M1. Evidence must include each of the documented process(es) that collectively include each of the requirement Parts in Requirement R1 and evidence to demonstrate implementation of the process(es). Examples of evidence of implementation of the requirement Parts may include, but is not limited to:
+Part 1.1.
+- Documentation detailing network data feed(s) that includes a documented risk-based rationale that describes how network data feed(s) were selected for data collection.
+Part 1.2.
+- Documentation of anomalous network detection events;
+- Documentation of configuration settings of internal network security monitoring systems;
+- Documentation of network communication baseline used to detect anomalous network activity; or
+- Documentation of other methods used to detect anomalous network activity.
+Part 1.3.
+- Documentation of method(s) used to evaluate anomalous activity;
+- Documentation of actions in response to detected anomalies; or
+- Documentation of escalation process(es) that could include CIP-008 Cyber Security Incident response plan(s).
+
+§3. R2
+R2. Each Responsible Entity shall implement, except during CIP Exceptional Circumstances, one or more documented process(es) to retain internal network security monitoring data associated with network activity determined to be anomalous by the Responsible Entity at a minimum until the action is complete in support of Requirement R1, Part 1.3.
+Applicable functional entities: Balancing Authority, Distribution Provider, Generator Owner, Generator Operator, Reliability Coordinator, Transmission Owner, Transmission Operator.
+Measure: Examples of evidence may include, but are not limited to, documentation of the internal network security monitoring data retention process(es), system configuration(s), or system-generated report(s) showing data retention with timelines sufficient to support Requirement R1, Part 1.3.
+
+§4. R3
+R3. Each Responsible Entity shall implement, except during CIP Exceptional Circumstances, one or more documented process(es) to protect internal network security monitoring data collected in support of Requirement R1 and data retained in support of Requirement R2 to mitigate the risks of unauthorized deletion or modification.
+Applicable functional entities: Balancing Authority, Distribution Provider, Generator Owner, Generator Operator, Reliability Coordinator, Transmission Owner, Transmission Operator.
+Measure: Evidence may include, but is not limited to, documentation demonstrating how internal network security monitoring data is being protected from the risk of unauthorized deletion or modification.

@@ -235,6 +235,7 @@ struct V2InboxPage: View {
                     Color.clear.frame(height: 0).id("inbox-top")
                     sourceFilter(f, counts: c)
                     Text("⌘1 All · ⌘2 Sessions · ⌘3 Loops · ↑↓ move").ui(11).foregroundStyle(t.text3.color).padding(.bottom, 4)
+                    FactoryGatesInbox(model: model)   // 2.0.16 (§ 9.4): Factory gates waiting on you
                     if !batch.isEmpty { batchBar(batchItems(layout)) }
                     if order.isEmpty {
                         listEmpty(f, counts: c)

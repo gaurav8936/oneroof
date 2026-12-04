@@ -4,7 +4,7 @@ import Foundation
 // approves it on the objectives plan screen, the objectives engine runs the steps as sessions in a worktree, and this
 // file reads what the roles leave behind (handoffs, verdicts), decides the next round, runs the finish line and keeps
 // the run record. Pure: no UI, no Linear; the app wires the results (AppModel+Factory.swift).
-// Strategy: labs/oneroof/docs/strategy/20261202_03_factory-teams-of-agents.md · decisions FD1–FD5 (LAB-2411–2415).
+// Strategy: labs/oneroof/docs/architecture/studio/02_factory.md · decisions FD1–FD5 (LAB-2411–2415).
 
 /// What a run works on: a Linear ticket (the default) or a typed ask with no ticket.
 public struct FactoryTask: Codable, Equatable, Sendable {
@@ -76,6 +76,8 @@ public struct FactoryRun: Codable, Identifiable, Equatable, Sendable {
         case failed
         /// Stopped by the owner or by the budget.
         case stopped
+        /// LAB-2499 · a v2 recipe's gate: waiting for a person's answer ("Waiting on you").
+        case waitingGate
 
         public var finished: Bool { [.passed, .failed, .stopped].contains(self) }
     }
@@ -113,6 +115,29 @@ public struct FactoryRun: Codable, Identifiable, Equatable, Sendable {
     public var dollars: Double?
     /// LAB-2429: step id → handoff headings it left out (nil = none checked yet).
     public var handoffGaps: [String: [String]]?
+    /// LAB-2499: a run of a v2 recipe keeps where it is here (nil = a v1 run).
+    public var v2: V2Info?
+
+    /// A v2 run's place in its recipe: the engine's state, which step is which stage, the gate it waits at, and the
+    /// time each stage and gate took (the work-in-flight board reads these).
+    public struct V2Info: Codable, Equatable, Sendable {
+        /// The recipe's version when the run started: a run keeps it.
+        public var recipeVersion: Int
+        public var state: RecipeRunState
+        /// Step id → stage.
+        public var stepStage: [String: String]
+        /// Steps whose finish the engine has seen.
+        public var processed: [String]
+        public var gate: String?
+        public var gateSince: Date?
+        public var spans: [StageSpan]
+        public var gateSpans: [StageSpan]
+
+        public init(recipeVersion: Int) {
+            self.recipeVersion = recipeVersion; self.state = RecipeRunState(); self.stepStage = [:]; self.processed = []
+            self.gate = nil; self.gateSince = nil; self.spans = []; self.gateSpans = []
+        }
+    }
 
     public init(id: String = UUID().uuidString, recipe: AgentRecipe, task: FactoryTask, objectiveId: String,
                 worktree: String, branch: String, startedAt: Date = Date()) {
@@ -121,6 +146,17 @@ public struct FactoryRun: Codable, Identifiable, Equatable, Sendable {
         self.finishedAt = nil; self.status = .review; self.round = 1; self.verdicts = [:]; self.finish = nil
         self.outcome = nil; self.delivered = nil; self.dollars = nil
         self.team = recipe.roles.map { Member(role: $0.name, agent: $0.agent.rawValue, model: $0.model) }
+    }
+
+    /// A run of a v2 recipe (the pattern is the recipe's preset, else pipeline for the record).
+    public init(id: String = UUID().uuidString, recipe: RecipeV2, task: FactoryTask, objectiveId: String,
+                worktree: String, branch: String, startedAt: Date = Date()) {
+        self.id = id; self.recipeId = recipe.id; self.recipeName = recipe.name; self.pattern = recipe.pattern ?? .pipeline; self.task = task
+        self.objectiveId = objectiveId; self.worktree = worktree; self.branch = branch; self.startedAt = startedAt
+        self.finishedAt = nil; self.status = .review; self.round = 1; self.verdicts = [:]; self.finish = nil
+        self.outcome = nil; self.delivered = nil; self.dollars = nil
+        self.team = recipe.roles.map { Member(role: $0.id, agent: $0.agentKind?.rawValue ?? $0.agent ?? $0.by.rawValue, model: $0.model) }
+        self.v2 = V2Info(recipeVersion: recipe.version)
     }
 
     public var minutes: Double { (finishedAt ?? Date()).timeIntervalSince(startedAt) / 60 }
@@ -254,6 +290,8 @@ public enum FactoryRunner {
         case runFinishLine
         /// The run ended without the finish line (a failed step, a FAIL with no rounds left, the budget).
         case end(FactoryRun.Status, String)
+        /// LAB-2499 · a v2 gate: the run waits for a person's answer.
+        case gate(String)
     }
 
     /// LAB-2429: check each finished step's handoff for the four headings; gaps go on the run's page.
@@ -560,5 +598,221 @@ public enum Handoff {
         }
         let joined = out.mapValues { $0.joined(separator: "\n") }
         return (joined, sections.filter { (joined[$0] ?? "").isEmpty })
+    }
+}
+
+// LAB-2499 · E5 · Running a v2 recipe on the objectives engine: stage by stage. The transition engine decides where
+// the work goes (code, never prose); gates pause the run until a person answers; the lead plays the first stage; every
+// stage's `<runDir>/<step>.outputs.json` feeds the transitions. Verdict files, handoffs, budgets, fan-out and Discard
+// work as in v1.
+public enum FactoryRunnerV2 {
+    /// Recipe + task → the first stages as the plan the owner approves, and the run's starting state.
+    public static func compile(_ r: RecipeV2, task: FactoryTask, worktree: String, runDir: String,
+                               unavailable: Set<AgentKind> = [], now: Date = Date()) -> (RecipeCompiler.Compiled, FactoryRun.V2Info?) {
+        let problems = RecipeV2Compiler.problems(r, task: task, unavailable: unavailable)
+        var notes: [String] = []
+        if let lead = r.lead { notes.append("The lead (\(lead)) plays the first stage and reports where the work came from.") }
+        for g in r.gates { notes.append("Gate \(g.id): waits for \(g.asks) (\(g.answers.joined(separator: " · ")))\(g.timeoutAfter.map { ", after \($0): \(g.timeoutThen ?? "remind")" } ?? "").") }
+        if r.transitions.contains(where: { $0.when.roundsLeft == true }) { notes.append("Up to \(r.budget.rounds) rounds: a FAIL sends the work back with the reasons.") }
+        if task.doneWhen.trimmingCharacters(in: .whitespaces).isEmpty { notes.append("The task has no done-when; the crew works to the finish line check alone.") }
+        notes.append("Budget: \(r.budget.minutes) minutes, $\(Int(r.budget.dollars)). The run stops when either runs out.")
+        guard problems.isEmpty else { return (RecipeCompiler.Compiled(plan: nil, problems: problems, notes: notes), nil) }
+        var info = FactoryRun.V2Info(recipeVersion: r.version)
+        guard case .start(let first) = TransitionEngine.start(r, state: &info.state) else {
+            return (RecipeCompiler.Compiled(plan: nil, problems: ["no stage can start"], notes: notes), nil)
+        }
+        var steps: [PlanStep] = []
+        for stage in first {
+            guard let s = RecipeV2Compiler.step(r, stage: stage, n: 1, task: task, worktree: worktree, runDir: runDir, after: [], state: info.state) else { continue }
+            steps.append(s); info.stepStage[s.id] = stage
+            info.spans.append(StageSpan(stage: stage, step: s.id, start: now))
+        }
+        let plan = Plan(objective: "Factory · \(r.name) · \(task.label)",
+                        done_when: task.doneWhen.isEmpty ? "finish line passes: \(r.finishCheck)" : task.doneWhen,
+                        steps: steps, risks: nil, questions: nil)
+        return (RecipeCompiler.Compiled(plan: plan, problems: [], notes: notes), info)
+    }
+
+    /// What to do next with a running v2 run.
+    public static func decide(_ run: inout FactoryRun, recipe r: RecipeV2, objective: Objective, runDir: String,
+                              now: Date = Date()) -> FactoryRunner.Next {
+        guard var info = run.v2, !run.status.finished, objective.status != .draft, objective.status != .planning,
+              objective.status != .review, let plan = objective.plan else { return .wait }
+        defer { run.v2 = info; run.round = info.state.round }
+        info.state.minutes = now.timeIntervalSince(run.startedAt) / 60
+        info.state.dollars = run.dollars ?? 0
+        if run.status == .waitingGate, let g = info.gate {
+            if let since = info.gateSince, let next = TransitionEngine.timedOut(r, state: &info.state, gate: g, since: since, now: now) {
+                if case .gate = next { return .wait }   // remind: the gate stays
+                closeGate(&info, answer: "timed out", now: now)
+                run.status = .running
+                var added: [PlanStep] = []
+                return act(next, recipe: r, run: &run, info: &info, task: run.task, runDir: runDir, after: [], added: &added, now: now) ?? (added.isEmpty ? .wait : .addRound(added, reasons: []))
+            }
+            return .wait
+        }
+        if let why = TransitionEngine.overBudget(r, info.state) { return .end(.stopped, why + " Work so far is in \(run.branch).") }
+        FactoryRunner.readHandoffs(&run, objective: objective, runDir: runDir)
+        if objective.status == .failed {
+            let failed = plan.steps.first { objective.stepResults[$0.id]?.ok == false }
+            return .end(.failed, "Step \(failed?.id ?? "?") could not be done: \(failed.flatMap { objective.stepResults[$0.id]?.text } ?? "no reason given")")
+        }
+        var added: [PlanStep] = []
+        for s in plan.steps where objective.stepResults[s.id]?.ok == true && !info.processed.contains(s.id) {
+            guard let stage = info.stepStage[s.id], let st = r.stage(stage) else { info.processed.append(s.id); continue }
+            var done = [s.id]
+            if st.fanOut {
+                // A fan-out stage is done when every part's step is.
+                let parts = info.stepStage.filter { $0.value == stage && !info.processed.contains($0.key) }.map(\.key)
+                guard parts.allSatisfy({ objective.stepResults[$0]?.ok == true }) else { continue }
+                done = parts
+            }
+            info.processed += done
+            for id in done { if let i = info.spans.lastIndex(where: { $0.step == id && $0.end == nil }) { info.spans[i].end = now } }
+            for (k, v) in RecipeV2Compiler.readOutputs(runDir: runDir, step: s.id) { info.state.outputs["\(stage).\(k)"] = v }
+            if st.outputs.contains("parts") {
+                let parts = FanOut.parts(runDir: runDir)
+                info.state.outputs["\(stage).parts"] = parts.map(\.id).joined(separator: ", ")
+            }
+            if st.givesVerdict {
+                guard let text = try? String(contentsOfFile: "\(runDir)/\(s.id).verdict", encoding: .utf8), let v = Verdict.parse(text) else {
+                    return .end(.failed, "The \(stage) stage finished without a verdict file (\(s.id).verdict).")
+                }
+                run.verdicts[s.id] = v
+                info.state.verdicts[stage] = v.pass ? "PASS" : "FAIL"
+                info.state.reasons[stage] = v.reasons
+                if let i = info.spans.lastIndex(where: { $0.step == s.id }) { info.spans[i].result = v.pass ? "PASS" : "FAIL" }
+            }
+            let next = TransitionEngine.after(r, state: &info.state, finished: stage)
+            if let decision = act(next, recipe: r, run: &run, info: &info, task: run.task, runDir: runDir, after: done, added: &added, now: now) {
+                if !added.isEmpty, case .gate = decision { return .addRound(added, reasons: []) }
+                return decision
+            }
+        }
+        if !added.isEmpty { return .addRound(added, reasons: info.state.reasons.values.first { !$0.isEmpty } ?? []) }
+        if objective.status == .done && info.state.active.isEmpty && info.state.pending.isEmpty && info.gate == nil {
+            return .end(.failed, "Every step finished but no stage led to the finish.")
+        }
+        return .wait
+    }
+
+    /// A person answered the gate the run waits at.
+    public static func answerGate(_ run: inout FactoryRun, recipe r: RecipeV2, answer: String, runDir: String,
+                                  now: Date = Date()) -> FactoryRunner.Next {
+        guard var info = run.v2, run.status == .waitingGate, let g = info.gate else { return .wait }
+        defer { run.v2 = info; run.round = info.state.round }
+        closeGate(&info, answer: answer, now: now)
+        run.status = .running
+        let next = TransitionEngine.answer(r, state: &info.state, gate: g, answer: answer)
+        var added: [PlanStep] = []
+        let d = act(next, recipe: r, run: &run, info: &info, task: run.task, runDir: runDir, after: [], added: &added, now: now)
+        if !added.isEmpty { return .addRound(added, reasons: []) }
+        return d ?? .wait
+    }
+
+    /// The finish line ran: pass ends the run; a failure goes back while rounds are left.
+    public static func afterFinishLine(_ run: inout FactoryRun, recipe r: RecipeV2, result: FinishResult, runDir: String,
+                                       now: Date = Date()) -> FactoryRunner.Next {
+        run.finish = result
+        if result.passed { return .end(.passed, "Finish line passed: `\(result.command)` exited 0.") }
+        guard var info = run.v2 else { return .end(.failed, "Finish line failed: `\(result.command)` exited \(result.exitCode).") }
+        defer { run.v2 = info; run.round = info.state.round }
+        let reason = "The finish line `\(result.command)` failed (exit \(result.exitCode)). Last output:\n\(result.outputTail)"
+        let next = TransitionEngine.finishFailed(r, state: &info.state, reason: reason)
+        var added: [PlanStep] = []
+        if case .end = next { return .end(.failed, "Finish line failed: `\(result.command)` exited \(result.exitCode).") }
+        let d = act(next, recipe: r, run: &run, info: &info, task: run.task, runDir: runDir, after: [], added: &added, now: now)
+        if !added.isEmpty { return .addRound(added, reasons: [reason]) }
+        return d ?? .wait
+    }
+
+    /// The fan-out stage's steps: one per part, each in its own worktree. Call after `.split`.
+    public static func fanOutSteps(_ run: inout FactoryRun, recipe r: RecipeV2, parts: [FanOutPart],
+                                   worktrees: [String: (path: String, branch: String)], runDir: String, now: Date = Date()) -> [PlanStep] {
+        guard var info = run.v2, let stage = info.state.active.first(where: { r.stage($0)?.fanOut == true }),
+              let st = r.stage(stage), let role = r.player(of: st) else { return [] }
+        defer { run.v2 = info }
+        let after = info.processed.last.map { [$0] } ?? []
+        var out: [PlanStep] = []
+        for p in parts {
+            guard let w = worktrees[p.id] else { continue }
+            let id = "\(stage)-\(p.id)"
+            var task = run.task
+            task.title = "\(run.task.title) · part \(p.id): \(p.title)"
+            task.details = p.ask + (p.files.isEmpty ? "" : "\nFiles: " + p.files.joined(separator: ", "))
+            guard var s = RecipeV2Compiler.step(r, stage: stage, n: 1, task: task, worktree: w.path, runDir: runDir, after: after, state: info.state) else { continue }
+            s.id = id; s.title = "\(stage.capitalized) · \(p.id)"; s.agent = role.agentKind?.rawValue ?? s.agent
+            s.prompt = s.prompt.replacingOccurrences(of: "\(runDir)/\(stage).", with: "\(runDir)/\(id).")
+            out.append(s); info.stepStage[id] = stage
+            info.spans.append(StageSpan(stage: stage, step: id, start: now))
+        }
+        return out
+    }
+
+    /// Turn the engine's answer into steps or a decision. Returns nil to keep going (steps were added or nothing to do).
+    static func act(_ next: TransitionEngine.Next, recipe r: RecipeV2, run: inout FactoryRun, info: inout FactoryRun.V2Info,
+                    task: FactoryTask, runDir: String, after: [String], added: inout [PlanStep], now: Date) -> FactoryRunner.Next? {
+        switch next {
+        case .wait: return nil
+        case .finish: return .runFinishLine
+        case .end(let why):
+            // `end` is always short of the finish line: the run did not pass.
+            return .end(.failed, why)
+        case .gate(let g):
+            info.gate = g; info.gateSince = now
+            info.gateSpans.append(StageSpan(stage: g, step: g, start: now))
+            run.status = .waitingGate
+            return .gate(g)
+        case .start(let stages):
+            for stage in stages {
+                guard let st = r.stage(stage) else { continue }
+                if st.fanOut {
+                    let parts = FanOut.parts(runDir: runDir)
+                    guard !parts.isEmpty else { return .end(.failed, "The splitter wrote no usable parts (\(runDir)/parts.json).") }
+                    return .split(parts)
+                }
+                let n = info.state.times(stage) + 1
+                guard let s = RecipeV2Compiler.step(r, stage: stage, n: n, task: task, worktree: run.worktree, runDir: runDir,
+                                                    after: after, state: info.state) else { continue }
+                added.append(s); info.stepStage[s.id] = stage
+                info.spans.append(StageSpan(stage: stage, step: s.id, start: now))
+            }
+            return nil
+        }
+    }
+
+    static func closeGate(_ info: inout FactoryRun.V2Info, answer: String, now: Date) {
+        if let i = info.gateSpans.lastIndex(where: { $0.end == nil }) { info.gateSpans[i].end = now; info.gateSpans[i].result = answer }
+        info.gate = nil; info.gateSince = nil
+    }
+}
+
+/// A run waiting on a person at a gate: what the Inbox and the run page show.
+public struct GateWait: Equatable, Sendable, Identifiable {
+    public var id: String { runId + ":" + gate }
+    public var runId: String
+    public var runLabel: String
+    public var recipeName: String
+    public var gate: String
+    public var asks: String
+    /// The outputs the gate shows, with their values.
+    public var shows: [(String, String)]
+    public var answers: [String]
+    public var since: Date?
+
+    public static func == (a: GateWait, b: GateWait) -> Bool {
+        a.runId == b.runId && a.gate == b.gate && a.answers == b.answers && a.since == b.since
+            && a.shows.map(\.0) == b.shows.map(\.0) && a.shows.map(\.1) == b.shows.map(\.1)
+    }
+
+    /// Every run waiting at a gate, oldest first.
+    public static func of(_ runs: [FactoryRun], recipes: [RecipeV2]) -> [GateWait] {
+        runs.compactMap { run -> GateWait? in
+            guard run.status == .waitingGate, let info = run.v2, let g = info.gate,
+                  let r = recipes.first(where: { $0.id == run.recipeId }), let gate = r.gate(g) else { return nil }
+            let shows = gate.shows.map { ($0, info.state.outputs[$0] ?? "—") }
+            return GateWait(runId: run.id, runLabel: run.task.label, recipeName: run.recipeName, gate: g, asks: gate.asks,
+                            shows: shows, answers: gate.answers, since: info.gateSince)
+        }.sorted { ($0.since ?? .distantPast) < ($1.since ?? .distantPast) }
     }
 }

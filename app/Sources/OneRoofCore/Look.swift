@@ -87,7 +87,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     case home, needsYou, sessions, work               // WORK · your desk, today
     case intake, factory, agents, evals, train        // BUILD · design and prove a system
     case loops, trace, machine, ship                  // RUN · operate it and deliver it
-    case learn                                        // the list's last place, right under Ship (owner 2026-12-03)
+    case emulator, learn                              // LEARN · under a line below Ship: rehearse and learn (2.0.16 design D10)
     public var id: String { rawValue }
 
     /// LAB-2332: a stored "history" (window state, menus, self-test fixtures, deep links) opens Trace, which holds
@@ -101,13 +101,13 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     public var title: String {
         switch self { case .home: return "Home"; case .needsYou: return "Inbox"; case .sessions: return "Sessions"; case .work: return "Projects"   // LAB-2049 (was Work); Resources: LAB-2039 (was Machine)
         case .intake: return "Intake"; case .agents: return "Agents"; case .factory: return "Factory"; case .loops: return "Loops"; case .trace: return "Trace"
-        case .machine: return "Resources"; case .evals: return "Evals"; case .train: return "Train"; case .ship: return "Ship"; case .learn: return "Learn" }
+        case .machine: return "Resources"; case .evals: return "Evals"; case .train: return "Train"; case .ship: return "Ship"; case .emulator: return "Emulator"; case .learn: return "Learn" }
     }
     public var symbol: String {
         switch self { case .home: return "house"; case .needsYou: return "tray"; case .sessions: return "rectangle.stack"; case .work: return "square.grid.2x2"
         case .intake: return "list.bullet.clipboard"; case .agents: return "person.2"; case .factory: return "rectangle.3.group"; case .loops: return "arrow.triangle.2.circlepath"
         case .trace: return "waveform.path.ecg"; case .machine: return "gauge"; case .evals: return "chart.bar.xaxis"; case .train: return "brain"
-        case .ship: return "shippingbox"; case .learn: return "graduationcap" }
+        case .ship: return "shippingbox"; case .emulator: return "play.display"; case .learn: return "graduationcap" }
     }
     /// LAB-2043: the Inbox's icon fills when something waits (tray → tray.full); the others never change.
     public func symbol(count: Int) -> String { self == .needsYou && count > 0 ? "tray.full" : symbol }
@@ -120,6 +120,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
         case .home: return "1"; case .needsYou: return "2"; case .sessions: return "3"; case .work: return "4"; case .machine: return "5"
         case .loops: return "6"; case .learn: return "7"; case .evals: return "8"; case .trace: return "9"
         case .intake: return "I"; case .agents: return "A"; case .factory: return "P"; case .train: return "R"; case .ship: return "S"
+        case .emulator: return "E"   // 2.0.16: ⌃⌘E (no menu item, place or macOS default uses it)
         }
     }
     /// LAB-2452: the rail's groups, in order: WORK · BUILD · RUN in the place list, each under its small label with a
@@ -128,7 +129,8 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .home, .needsYou, .sessions, .work: return .work
         case .intake, .factory, .agents, .evals, .train: return .build
-        case .loops, .trace, .machine, .ship, .learn: return .run   // owner 2026-12-03: Learn under Ship, not in the foot
+        case .loops, .trace, .machine, .ship: return .run
+        case .emulator, .learn: return .learn   // 2.0.16 (D10): LEARN, under a line below Ship; LAB-2492 asked for the line
         }
     }
     /// LAB-2332: places that are coming: their page is a placeholder (`PlannedPlaceCopy`) and the rail tags them.
@@ -146,11 +148,11 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
 /// LAB-2452: the rail's groups (WORK · BUILD · RUN, then the foot with Learn). Each labelled group shows its micro-label
 /// over its places; the foot has no label and sits next to Settings.
 public enum PlaceGroup: String, CaseIterable, Sendable {
-    case work, build, run, foot
+    case work, build, run, learn, foot
     public var places: [Place] { Place.allCases.filter { $0.group == self } }
-    /// The rail's micro-label (nil: the foot).
+    /// The rail's micro-label (nil: the foot). LEARN also has a full-width line above it (`lineAbove`).
     public var label: String? {
-        switch self { case .work: return "WORK"; case .build: return "BUILD"; case .run: return "RUN"; case .foot: return nil }
+        switch self { case .work: return "WORK"; case .build: return "BUILD"; case .run: return "RUN"; case .learn: return "LEARN"; case .foot: return nil }
     }
     /// What the group is for (the label's help and VoiceOver hint).
     public var purpose: String {
@@ -158,10 +160,14 @@ public enum PlaceGroup: String, CaseIterable, Sendable {
         case .work: return "Your desk, today"
         case .build: return "Design and prove a system"
         case .run: return "Operate it and deliver it"
+        case .learn: return "Rehearse on the emulator and learn how the pieces fit"
         case .foot: return "Settings"
         }
     }
     public var isLabelled: Bool { label != nil }
+    /// LAB-2492 / D10: the line above the LEARN group, marking where learning and rehearsal begin.
+    public var lineAbove: Bool { self == .learn }
+    public static var linesAbove: Int { allCases.filter(\.lineAbove).count }
     /// The groups drawn in the rail's place list, in order.
     public static var labelled: [PlaceGroup] { allCases.filter(\.isLabelled) }
 }
@@ -215,8 +221,9 @@ public struct PlannedPlaceCopy: Equatable, Sendable {
               tickets: ["LAB-2477", "LAB-2453"]),
         .init(place: .agents,
               oneLine: "The performance record of every agent and model on your own work: what each is good for, what it costs, how much of you it needs.",
-              coming: ["Now: a work record per session (Claude Code and Codex, every account) and the matrix kind of task × agent and model, each number with its sample size",
-                       "Next: live collection as sessions end, Kimi and Antigravity transcripts, a kind classifier you can correct",
+              coming: ["Now: a work record per session (Claude Code, Codex and Kimi, every account) and the matrix kind of task × agent and model, each number with its sample size",
+                       "Now: collected every 30 minutes while One Roof runs, so yesterday's work is there in the morning",
+                       "Next: Antigravity transcripts, a kind classifier you can correct",
                        "Then: 'who should do X under $Y' with the evidence, and the Factory staffing its roles from the record"],
               today: [("Settings › Seats & accounts", .settings(pane: 2, name: "Seats & accounts")), ("Sessions", .place(.sessions))],
               tickets: ["LAB-2361", "LAB-2383", "LAB-2386", "LAB-2393", "LAB-2479"]),
@@ -225,7 +232,8 @@ public struct PlannedPlaceCopy: Equatable, Sendable {
               coming: ["Now: run a recipe on a ticket or an ask: a worktree, a plan you approve, rounds sent back on a FAIL, the finish line, the result to QA",
                        "Now: all five patterns run (pipeline, maker → checker, two answers → judge, loop until the check passes, fan-out → merge); each run has its page and Discard",
                        "Now: a connected system's review queue, cases and recipes, and the stage's blueprint capabilities with evidence",
-                       "Next: structured handoffs, budget in dollars, roles filled from Agents' evidence"],
+                       "Now: every role hands off under four headings (Did, Files, How to check, Left); gaps show on the run's page",
+                       "Next: budget in dollars, roles filled from Agents' evidence"],
               today: [("Sessions", .place(.sessions)), ("Loops", .place(.loops))],
               tickets: ["LAB-2362", "LAB-2427", "LAB-2430", "LAB-2431", "LAB-2478"]),
         .init(place: .train,

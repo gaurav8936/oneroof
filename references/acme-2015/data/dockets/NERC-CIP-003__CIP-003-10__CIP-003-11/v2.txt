@@ -1,0 +1,42 @@
+# CIP-003-11 — Cyber Security – Security Management Controls
+
+§1. Purpose
+To specify consistent and sustainable security management controls that establish responsibility and accountability to protect BES Cyber Systems (BCS) against compromise that could lead to misoperation or instability in the Bulk Electric System (BES).
+
+§2. R1
+R1. Each Responsible Entity shall review and obtain CIP Senior Manager approval at least once every 15 calendar months for one or more documented cyber security policies that collectively address the following topics:
+1.1. For its high impact and medium impact BCS, if any:
+1.1.1. Personnel and training (CIP-004);
+1.1.2. Electronic Security Perimeters (CIP-005) including Interactive Remote Access;
+1.1.3. Physical security of BCS (CIP-006);
+1.1.4. System security management (CIP-007);
+1.1.5. Incident reporting and response planning (CIP-008);
+1.1.6. Recovery plans for BCS (CIP-009);
+1.1.7. Configuration change management and vulnerability assessments (CIP-010);
+1.1.8. Information protection (CIP-011); and
+1.1.9. Declaring and responding to CIP Exceptional Circumstances.
+1.2. For its assets identified in CIP-002 containing low impact BCS, if any:
+1.2.1. Cyber security awareness;
+1.2.2. Physical security controls;
+1.2.3. Electronic access controls;
+1.2.4. Cyber Security Incident response;
+1.2.5. Transient Cyber Assets (TCA) and Removable Media malicious code risk mitigation; and
+1.2.6. Declaring and responding to CIP Exceptional Circumstances.
+Applicable functional entities: Balancing Authority, Distribution Provider, Generator Owner, Generator Operator, Reliability Coordinator, Transmission Owner, Transmission Operator.
+Measure: M1. Examples of evidence may include, but are not limited to, policy documents; revision history, records of review, or workflow evidence from a document management system that indicate review of each cyber security policy at least once every 15 calendar months; and documented approval by the CIP Senior Manager for each cyber security policy.
+
+§3. R2
+R2. Each Responsible Entity with at least one asset identified in CIP-002 containing low impact BCS shall implement one or more documented cyber security plan(s) for its low impact BCS, and Shared Cyber Infrastructure (SCI) that supports a low impact BCS, that include the sections in Attachment 1.
+Note: An inventory, list, or discrete identification of low impact BCS or their BES Cyber Assets (BCA) is not required. Lists of authorized users are not required.
+Applicable functional entities: Balancing Authority, Distribution Provider, Generator Owner, Generator Operator, Reliability Coordinator, Transmission Owner, Transmission Operator.
+Measure: M2. Evidence shall include each of the documented cyber security plan(s) that collectively include each of the sections in Attachment 1 and additional evidence to demonstrate implementation of the cyber security plan(s). Additional examples of evidence per section are located in Attachment 2.
+
+§4. R3
+R3. Each Responsible Entity shall identify a CIP Senior Manager by name and document any change within 30 calendar days of the change.
+Applicable functional entities: Balancing Authority, Distribution Provider, Generator Owner, Generator Operator, Reliability Coordinator, Transmission Owner, Transmission Operator.
+Measure: M3. An example of evidence may include, but is not limited to, a dated and approved document from a high-level official designating the name of the individual identified as the CIP Senior Manager.
+
+§5. R4
+R4. The Responsible Entity shall implement a documented process to delegate authority, unless no delegations are used. Where allowed by the CIP Standards, the CIP Senior Manager may delegate authority for specific actions to a delegate or delegates. These delegations shall be documented, including the name or title of the delegate, the specific actions delegated, and the date of the delegation; approved by the CIP Senior Manager; and updated within 30 days of any change to the delegation. Delegation changes do not need to be reinstated with a change to the delegator.
+Applicable functional entities: Balancing Authority, Distribution Provider, Generator Owner, Generator Operator, Reliability Coordinator, Transmission Owner, Transmission Operator.
+Measure: M4. An example of evidence may include, but is not limited to, a dated document, approved by the CIP Senior Manager, listing individuals (by name or title) who are delegated the authority to approve or authorize specifically identified items.

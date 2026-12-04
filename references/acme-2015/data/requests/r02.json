@@ -1,0 +1,22 @@
+{
+  "id": "r02",
+  "channel": "webhook",
+  "sender": "docket-feed@acme.example",
+  "text": "New version of CPUC GO 174 published; compare it with the 2021 version and flag what matters to Acme.",
+  "attachments": [
+    {
+      "kind": "docket_pair",
+      "ref": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174"
+    }
+  ],
+  "teaches": "a webhook arrival; the matcher answers from recordings",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "reg_change_assess"
+    ],
+    "use_case": "regulatory_dockets",
+    "recipe": "docket-change-to-action",
+    "reason": "routed to docket-change-to-action (reg_change_assess)"
+  }
+}

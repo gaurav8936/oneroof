@@ -25,6 +25,7 @@ extension Place {
         case .evals: return .evals
         case .train: return .train
         case .ship: return .ship
+        case .emulator: return .emulator
         case .learn: return .learn
         }
     }
@@ -49,6 +50,7 @@ extension CentreView {
         case .factory: return .factory
         case .train: return .train
         case .ship: return .ship
+        case .emulator: return .emulator
         case .subagents, .objective, .editor, .review: return nil
         }
     }
@@ -133,6 +135,10 @@ struct V2Rail: View {
         VStack(spacing: 0) {
             ForEach(Array(PlaceGroup.labelled.enumerated()), id: \.element) { i, g in
                 VStack(spacing: 0) {
+                    if g.lineAbove {   // D10: learning and rehearsal begin under this line
+                        Rectangle().fill(t.text3.color.opacity(0.55)).frame(height: 1.5).padding(.horizontal, 6)
+                            .frame(height: V2Layout.Rail.line).accessibilityHidden(true)
+                    }
                     V2RailGroupLabel(group: g).padding(.bottom, V2Layout.Rail.labelGap)
                     VStack(spacing: fit.gap) {
                         ForEach(g.places) { p in

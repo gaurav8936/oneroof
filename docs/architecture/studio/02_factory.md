@@ -1,6 +1,6 @@
 # Factory: teams of agents for a kind of task, run on real work
 
-**Status:** STRATEGY DRAFT · **Date:** 2026-12-02 · **Workstream:** CMN-FOCUS-20261207 (group 6, Agents and Factory) · **Owner:** gaurav · **Linear:** LAB-2360 (plan; decisions LAB-2411–2415), LAB-2362 (v0 MVP; LAB-2416–2424), project LAB-ONEROOF-FACTORY (v1–v3; LAB-2425–2439 + moved LAB-1245, LAB-2330, LAB-198, LAB-1246), LAB-2363 (release)
+**Status:** DESIGN (2026-12-02) + AS BUILT § 11 (2.0.12–2.0.15) · **Date:** 2026-12-03 · **Workstream:** CMN-FOCUS-20261207 (group 6, Agents and Factory) · **Owner:** gaurav · **Linear:** LAB-2360 (plan; decisions LAB-2411–2415), LAB-2362 (v0 MVP; LAB-2416–2424), project LAB-ONEROOF-FACTORY (v1–v3; LAB-2425–2439 + moved LAB-1245, LAB-2330, LAB-198, LAB-1246), LAB-2363 (release)
 
 > **One line:** Factory is where you **design a team of agents for a kind of task and run it on real work**. A recipe names the roles, which agent and model plays each, the pattern they work in, the finish line and the budget. **Run on a task** turns the recipe into a plan that One Roof's existing objectives engine already knows how to run. Agents tells Factory who is good at what; every Factory run adds evidence back to Agents.
 
@@ -18,7 +18,7 @@ A team of different agents with a fixed way of working, a finish line and a budg
 
 | | What it is | Question it answers |
 |---|---|---|
-| **Agents** | The performance record (strategy `20261202_02`) | Who is good at what, on our work? |
+| **Agents** | The performance record (`03_agents.md`) | Who is good at what, on our work? |
 | **Evals** | The exams | How does a model score on a fixed test? |
 | **Factory** | **The playbook and the production line** | Which team, working how, should do this kind of task, and run it now |
 | **Objectives** (exists, in Projects/Home) | A one-off goal: a planner session writes a fresh plan, the owner approves, One Roof runs the steps | How do I get this one thing done? |
@@ -134,7 +134,118 @@ A team of different agents with a fixed way of working, a finish line and a budg
 ## 10. Related
 
 - Focus tracker: `_common/docs/strategy/20261202_00_focus-tracker-ready-for-monday.md` (group 6)
-- Agents strategy: `docs/strategy/20261202_02_agents-performance-record.md`
+- Agents strategy: `03_agents.md` (same folder)
 - Original design (owner, 2026-11-19): `labs/labs-docs/projects/lab-oneroof-enhancements/20261119_01_one-roof-roadmap-left-rail-and-agent-factory.md`
 - Code: `OneRoofCore/AgentRecipe.swift`, `OneRoofCore/Objectives.swift`, `OneRoofCore/Router.swift`, `OneRoof/AppModel+Objectives.swift`, `OneRoof/UI/V2/V2PlannedPlaces.swift`
 - Skills: `plan-objective` (planner format), `agent-sxs` (compare recipes), `loop-author` and `loop-shadow` (promotion to loops), `run-agent` (headless agents)
+
+## 11. As built (2.0.12–2.0.15)
+
+The sections above are the design as planned on 2026-12-02. This section records what shipped, and where it differs.
+Screenshots: `design/screens/20261203_studio-current-state/06_factory-*.png`.
+
+### 11.1 Answers to the open questions (decisions FD1–FD5, LAB-2411–2415)
+
+| Question | Decided |
+|---|---|
+| The engine | recipes compile to a plan on the **existing objectives engine** (FD1) |
+| Approval | the owner **approves every run's plan** (FD2) |
+| Scope | **all five patterns run** by 2.0.14 (fan-out → merge included) |
+| What a task is | a **Linear ticket by default**, or a typed ask with no ticket (`FactoryTask`) |
+| Built-in team | the judge role moved to **Claude (sonnet)**; signed-out agents are caught at compile time |
+
+### 11.2 A run, end to end
+
+```
+Run on a task (FactoryTaskForm)
+  → FactoryShell.makeWorktree   <repo>/.worktrees/factory-<id8> on branch wt/factory/<id8>
+  → RecipeCompiler.compile      plan steps (round 1), problems, notes for the plan screen
+  → owner approves the plan      (FactoryRun.status = review → running)
+  → objectives engine runs steps as sessions in the worktree
+  → every tick: FactoryRunner.decide  → wait | addRound | split | runFinishLine | end
+  → finish line (the recipe's check, in the worktree, login shell, 15 min timeout)
+  → afterFinishLine            pass → end(passed); fail → another round while rounds are left
+  → delivery                   report in the run folder; on QA the ticket moves with the evidence comment
+```
+
+**Statuses:** `review` (waiting for approval) → `running` → `passed` | `failed` | `stopped` (owner or budget).
+
+**Compile checks** (`RecipeCompiler.compile`): the pattern runs; the task has a title; **every role's agent is signed
+in on this Mac** (else: "sign it in or edit the recipe"). **Notes on the plan screen:** a missing done-when, the round
+count, the budget, and for fan-out the lane limit.
+
+**Decide rules** (`FactoryRunner.decide`):
+- Out of minutes → `end(stopped)`, with the work so far left on the run's branch.
+- A failed step → `end(failed)`, with the step and its reason.
+- **A verdict role (checker, tester, judge) that wrote no verdict file fails the run**: never a silent pass.
+- Maker → checker / loop until the check passes: the checker's FAIL starts the next round with its reasons, until
+  the budget's rounds run out.
+- Pipeline / two answers → judge: any FAIL ends the run.
+- Fan-out: after the splitter, `split(parts)`; after the workers and the merger, the finish line.
+
+### 11.3 Verdict files
+
+A checking role writes `<runDir>/<step>.verdict`:
+
+```
+VERDICT: PASS | FAIL
+- reason
+- reason
+PICK: first | second | combined     (judge only)
+```
+
+Anything else isn't a verdict (`Verdict.parse` returns nil), so a role that forgot the format is never read as a pass.
+
+### 11.4 Fan-out → merge (LAB-2427, 2.0.14)
+
+- The **splitter** writes `<runDir>/parts.json`: `[{id, title, ask, files}]`. Ids are cleaned to letters and digits;
+  duplicates and empty asks are dropped; at most **12 parts** (`FanOut.maxParts`).
+- Each part gets **its own worktree** from the run's branch (`…/factory-<id8>-<part>`), and a **worker** session runs
+  in it. At most `min(budget.maxParallel, 3)` run at once (the fleet guard's three lanes).
+- The **merger** runs in the run's worktree after every worker and merges their branches, then the finish line
+  checks the whole.
+- No usable parts → `end(failed)`: "the splitter wrote no usable parts".
+
+### 11.5 Structured handoffs (LAB-2429, 2.0.15)
+
+Every role ends with a handoff under four required headings: **Did · Files · How to check · Left**. The next role's
+prompt includes it. `Handoff.parse` returns each section and the headings that are missing or empty;
+`FactoryRunner.readHandoffs` records the gaps per step (`FactoryRun.handoffGaps`) and the run page shows them. A gap
+doesn't stop the run: it's evidence for the Agents record of which agent hands off well.
+
+### 11.6 Rollback (Discard)
+
+`FactoryShell.discard` removes the run's worktree and deletes its branch, and for fan-out every part's worktree too.
+It **refuses any branch not under `wt/factory/`**. Nothing of a run is ever pushed or merged by One Roof, so
+discarding returns the repo exactly to where it was. The run record stays.
+
+### 11.7 Delivery
+
+At the end, always a **report** in the run folder (`FactoryRunner.evidence`: recipe, task, rounds, verdicts, the
+finish line's command, exit code and output tail, cost). On a pass with a ticket, the ticket moves to **QA** with that
+evidence as its comment. **The branch is never pushed or merged here**: the owner lands it through the normal path or
+opens the PR.
+
+### 11.8 What the place shows
+
+| Section | What |
+|---|---|
+| **Recipe library** (`FactoryLibrary`) | every recipe with its pattern, roles and stats (`RecipeStats`: runs, pass rate, dollars per pass); **Run on a task**; **New from this** / **Edit** (`RecipeEditor`, LAB-2417, saves the JSON file in `recipes/`) |
+| **Runs** (`FactoryRunList`) | each run with status; a chevron opens **the run's page** (LAB-2430): steps, sessions, handoffs and their gaps, verdicts, cost, the finish result; **Stop**, **Discard** |
+| **Review queue** (studio) | the connected system's cases waiting for a person: **Approve / Correct / Reject / Escalate**, written to `POST /cases/<id>/decision` with the reviewer's name |
+| **Cases** (studio) | every case and its state; one case's steps (role, agent, model, result, how decided, citations, cost, time) and its warrant |
+| **The system's recipes** (studio) | roles, models and budgets as the runtime runs them |
+
+### 11.9 Capabilities (stage 2, 15)
+
+On Acme Lab: **12 of 15 provided, 8 live, 4 One Roof**. Live from the system's recipes, cases and review queue:
+Recipe definitions, Review queues, Connectors, Orchestration engine, Validators and guards, Citation verifier, Models
+per role, Case store. One Roof: Pattern library, Workers and queues, Budgets per run, Rollback. **Unproven:**
+Retrieval (the sibling labs run as stubs). **Missing:** Outbox and idempotency (LAB-2472), Circuit breakers
+(LAB-2488), both engine work.
+
+### 11.10 Code
+
+`OneRoofCore/AgentRecipe.swift`, `OneRoofCore/Factory.swift`, `OneRoof/AppModel+Factory.swift`,
+`OneRoof/UI/V2/V2PlannedPlaces.swift` (library, runs, editor), `OneRoof/UI/V2/V2Studio.swift` (`StudioFactory`,
+`CaseDetail`). Tests: `FactoryTests`, `AgentRecipeSaveTests`.

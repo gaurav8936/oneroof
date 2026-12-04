@@ -1,0 +1,60 @@
+{
+  "docket_id": "US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26",
+  "short_id": "FERC-18CFR385T",
+  "kind": "real",
+  "title": "18 CFR Part 385—Rules Of Practice And Procedure, Subpart T—Formal Requirements for Filings in Proceedings Before the Commission",
+  "citation": "18 CFR Part 385 Subpart T",
+  "regulator": "FERC",
+  "issuer": {
+    "code": "FERC",
+    "name": "Federal Energy Regulatory Commission",
+    "layer": "federal",
+    "jurisdiction": "US"
+  },
+  "instrument_id": "US-FED-ECFR-18-CFR-385-T",
+  "instrument_type": "regulation",
+  "old": {
+    "version_id": "2019-02-14",
+    "date": "2019-02-14",
+    "chars": 32000
+  },
+  "new": {
+    "version_id": "2019-08-26",
+    "date": "2019-08-26",
+    "chars": 32072
+  },
+  "change_summary": "Revisions to the Filing Process for Commission Forms (84 FR 30620; FR Doc. 2019-13588; published 2019-06-27; effective 2019-08-26; https://www.federalregister.gov/documents/2019/06/27/2019-13588/revisions-to-the-filing-process-for-commission-forms)",
+  "source": {
+    "source_id": "ecfr",
+    "url": "https://www.ecfr.gov/current/title-18/part-385",
+    "licence": "Public domain: work of the US federal government (17 U.S.C. §105). eCFR is an editorial compilation by OFR/GPO."
+  },
+  "topics": [
+    "practice_and_procedure",
+    "filings",
+    "interventions"
+  ],
+  "acme_owner": "rev-acme-dir-compliance",
+  "acme_projects": [
+    "acme-prog-ferc-filings"
+  ],
+  "acme_obligations": [
+    "acme-obl-ferc-18cfr385t-01",
+    "acme-obl-ferc-18cfr385t-02"
+  ],
+  "provenance": "actual public text from actual-regulations-v1 (bundle 2026-10-27); obligations synthetic on real duties",
+  "compare_request": {
+    "endpoint": "POST {ACME_EL2_URL}/compare",
+    "body": {
+      "old_text": "<v1.txt>",
+      "new_text": "<v2.txt>",
+      "register": "<register.json>",
+      "document_id": "US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26",
+      "title": "18 CFR Part 385—Rules Of Practice And Procedure, Subpart T—Formal Requirements for Filings in Proceedings Before the Commission"
+    },
+    "alt_body": {
+      "sample_id": "US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26",
+      "note": "the pair also exists in Energy Lab 2's own corpus (no Acme register then)"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "dockets",
+  "items": "evals/items/dockets.jsonl",
+  "count": 12,
+  "source": "mixed (real public + synthetic, never pooled)",
+  "construction": "real public rule versions plus synthetic; NERC held out",
+  "must_pass": {
+    "docket_f1": 0.85
+  },
+  "note": "small reference sets give wide intervals"
+}

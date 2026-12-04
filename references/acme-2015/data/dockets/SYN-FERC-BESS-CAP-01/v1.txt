@@ -1,0 +1,61 @@
+DOCKET SYN-FERC-BESS-CAP-01
+NOTICE OF PROPOSED RULEMAKING — DRAFT
+Filed: 2026-06-14
+Subject: Capacity-Payment Schedule for Battery Energy Storage Resources
+
+§1. Purpose
+This Notice of Proposed Rulemaking establishes the capacity-payment schedule
+applicable to Battery Energy Storage System (BESS) resources participating in
+the wholesale capacity market. The rule aims to align settlement cadence with
+the operational characteristics of storage resources while preserving revenue
+predictability for developers.
+
+§2. Definitions
+For purposes of this rule, the following terms shall have the meanings set forth
+below:
+
+  "Battery Energy Storage System" or "BESS" means a system consisting of one or
+  more rechargeable electrochemical cells configured to store electrical energy
+  and dispatch that energy to the grid on operator command.
+
+  "Eligible Dispatch Availability" means the fraction of hours in the settlement
+  period during which the resource was capable of injecting energy at its
+  nameplate capacity, including hours during which the resource was on standby
+  but not dispatched.
+
+  "Settlement Period" means the calendar quarter during which capacity payments
+  are computed and disbursed.
+
+§3. Settlement Cadence
+Capacity payments to BESS resources shall be computed and disbursed on a
+quarterly basis. The first quarterly settlement under this rule shall cover the
+period commencing on the effective date and shall be disbursed within
+forty-five (45) days of the end of the applicable calendar quarter.
+
+§4. Availability Calculation
+For each settlement period, the resource operator shall report to the market
+administrator the Eligible Dispatch Availability, expressed as a percentage of
+total hours in the period. The market administrator shall verify the reported
+availability against dispatch records and metering data.
+
+§5. Reporting
+The resource operator shall submit an availability report within fifteen (15)
+days of the close of each settlement period. Reports shall be submitted through
+the market administrator's designated portal and shall include the following:
+
+  (a) Total dispatched megawatt-hours during the period;
+  (b) Total hours during which the resource was available for dispatch;
+  (c) Reconciliation with metered generation records;
+  (d) Any exceptions or curtailment events, with supporting documentation.
+
+§6. Penalties for Late or Incomplete Reporting
+Failure to submit a complete availability report within the fifteen-day window
+shall result in a downward adjustment of the capacity payment for the affected
+period. The adjustment shall be five percent (5%) of the otherwise-applicable
+payment, applied per calendar day of delay, up to a maximum of thirty percent
+(30%).
+
+§7. Effective Date
+This rule shall take effect on the first day of the calendar quarter following
+publication in the Federal Register. Comments on this Notice of Proposed
+Rulemaking may be submitted within sixty (60) days of publication.

@@ -1,0 +1,76 @@
+{
+  "note": "energy-lab-2 matching.guard.deltas and describe",
+  "cases": [
+    {
+      "before": "Report within 45 days of the outage.",
+      "after": "Report within 75 days of the outage.",
+      "deltas": [
+        {
+          "kind": "duration",
+          "before": [
+            "P45D"
+          ],
+          "after": [
+            "P75D"
+          ]
+        }
+      ],
+      "describe": "duration P45D → P75D"
+    },
+    {
+      "before": "The utility shall file the plan annually.",
+      "after": "The utility may file the plan annually.",
+      "deltas": [
+        {
+          "kind": "duty",
+          "before": 1,
+          "after": 0
+        },
+        {
+          "kind": "permission",
+          "before": 0,
+          "after": 1
+        }
+      ],
+      "describe": "duty 1 → 0; permission 0 → 1"
+    },
+    {
+      "before": "Penalties of $5,000 per day apply.",
+      "after": "Penalties of $10,000 per day apply.",
+      "deltas": [
+        {
+          "kind": "money",
+          "before": [
+            "5000"
+          ],
+          "after": [
+            "10000"
+          ]
+        }
+      ],
+      "describe": "money 5000 → 10000"
+    },
+    {
+      "before": "At least 10% of capacity shall be reserved.",
+      "after": "At least 15% of capacity shall be reserved.",
+      "deltas": [
+        {
+          "kind": "percent",
+          "before": [
+            "10"
+          ],
+          "after": [
+            "15"
+          ]
+        }
+      ],
+      "describe": "percent 10 → 15"
+    },
+    {
+      "before": "The plan shall be reviewed each year.",
+      "after": "The plan shall be reviewed each year.",
+      "deltas": [],
+      "describe": ""
+    }
+  ]
+}

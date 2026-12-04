@@ -1,0 +1,59 @@
+{
+  "docket_id": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+  "short_id": "CPUC-GO174",
+  "kind": "real",
+  "title": "CPUC General Order 174 — Rules for electric utility substations (whole document)",
+  "citation": "CPUC General Order 174 (174)",
+  "regulator": "US-CA-PUC",
+  "issuer": {
+    "code": "CPUC",
+    "name": "California Public Utilities Commission",
+    "layer": "state",
+    "jurisdiction": "US-CA"
+  },
+  "instrument_id": "CPUC-GO174-DOCUMENT",
+  "instrument_type": "general_order",
+  "old": {
+    "version_id": "2021-07-28-174",
+    "date": null,
+    "chars": 4663
+  },
+  "new": {
+    "version_id": "2024-09-11-174",
+    "date": null,
+    "chars": 4647
+  },
+  "change_summary": "CPUC GO list linked 174 (linked from 2024-09-11)",
+  "source": {
+    "source_id": "cpuc-go-pdf",
+    "url": "https://www.cpuc.ca.gov/proceedings-and-rulemaking/cpuc-general-orders",
+    "licence": "California government work; CPUC general orders are public law. Attribute CPUC."
+  },
+  "topics": [
+    "substations"
+  ],
+  "acme_owner": "rev-acme-vp-asset",
+  "acme_projects": [
+    "acme-prog-substation-inspection"
+  ],
+  "acme_obligations": [
+    "acme-obl-cpuc-go174-01",
+    "acme-obl-cpuc-go174-02",
+    "acme-obl-cpuc-go174-03"
+  ],
+  "provenance": "actual public text from actual-regulations-v1 (bundle 2026-10-27); obligations synthetic on real duties",
+  "compare_request": {
+    "endpoint": "POST {ACME_EL2_URL}/compare",
+    "body": {
+      "old_text": "<v1.txt>",
+      "new_text": "<v2.txt>",
+      "register": "<register.json>",
+      "document_id": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+      "title": "CPUC General Order 174 — Rules for electric utility substations (whole document)"
+    },
+    "alt_body": {
+      "sample_id": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+      "note": "the pair also exists in Energy Lab 2's own corpus (no Acme register then)"
+    }
+  }
+}

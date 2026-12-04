@@ -1,0 +1,222 @@
+{
+  "tenant": {
+    "id": "acme",
+    "name": "Acme Power & Light (fictitious)"
+  },
+  "obligations": [
+    {
+      "id": "acme-obl-cpuc-go167-01",
+      "description": "Inspect and maintain: AUDITS, INSPECTIONS, AND INVESTIGATIONS (CPUC General Order 167 (167-B, 167-C) §11.0)",
+      "category": "inspection_maintenance",
+      "source_docket": "CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C",
+      "source_section": "§11.0",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-generation-maintenance",
+        "acme-proj-bess-fleet"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "A Generating Asset Owner shall cooperate with\nSED during any audit, inspection, or investigation (includ ing but not\nlimited to t ests, technical evaluations, and physical access to facilities).",
+      "owner_team_id": "rev-acme-vp-asset"
+    },
+    {
+      "id": "acme-obl-cpuc-go167-02",
+      "description": "Inspect and maintain: IMPOSITION OF FINES FOR VIOLATIONS (CPUC General Order 167 (167-B, 167-C) §3)",
+      "category": "inspection_maintenance",
+      "source_docket": "CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C",
+      "source_section": "§13.3",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-generation-maintenance",
+        "acme-proj-bess-fleet"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "SED shall notify the GA or ESS Owner, in writing, of\nany Violations and assessed fines, and shall include notice of the\nright to contest the fine.\n12.3.2 EX PARTE COMMUNICATIONS\nFrom the date that SED issues a citation to and including the date\nwhen the final order is issued, neither the GA or ESS Owner, nor\nSED staff, or any agent or other person acting on behalf of the GA\nor ESS Owner, or SED, m",
+      "owner_team_id": "rev-acme-vp-asset"
+    },
+    {
+      "id": "acme-obl-cpuc-go167-03",
+      "description": "Inspect and maintain: II GENERAL REQUIREMENTS (CPUC General Order 167 (167-B, 167-C) §102)",
+      "category": "inspection_maintenance",
+      "source_docket": "CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C",
+      "source_section": "§21",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-generation-maintenance",
+        "acme-proj-bess-fleet"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Each generating or energy storage facility shall maintain a Control Operator Log\nthat contains the chronological history of the facility including detailed entries regarding\nthe operations and maintenance of the facility.",
+      "owner_team_id": "rev-acme-vp-asset"
+    },
+    {
+      "id": "acme-obl-cpuc-go167-04",
+      "description": "Comply with: II GENERAL (CPUC General Order 167 (167-B, 167-C) §108)",
+      "category": "general_compliance",
+      "source_docket": "CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C",
+      "source_section": "§24",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-generation-maintenance",
+        "acme-proj-bess-fleet"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Owners of hydroelectric generating facilities shall maintain logbooks or other data\ncollection systems that contain the\nchronological, real-time operational history of the\nfacilities.",
+      "owner_team_id": "rev-acme-vp-asset"
+    }
+  ],
+  "projects": [],
+  "documents": [],
+  "reviewers": [
+    {
+      "id": "rev-acme-regaff",
+      "name": "Director, Regulatory Affairs",
+      "role": "root_router",
+      "queue_slug": "regaff",
+      "covers_categories": [
+        "*"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-gc-reg",
+      "name": "General Counsel — Regulatory",
+      "role": "escalation",
+      "queue_slug": "gc-reg",
+      "covers_categories": [
+        "definition_narrowed",
+        "penalty_threshold",
+        "disclosure"
+      ],
+      "escalation_target_id": null
+    },
+    {
+      "id": "rev-acme-vp-rates",
+      "name": "VP Rates & Regulatory Proceedings",
+      "role": "obligation_owner",
+      "queue_slug": "vp-rates",
+      "covers_categories": [
+        "cadence_changed",
+        "rate_filing",
+        "annual_filing"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-vp-asset",
+      "name": "VP Asset Management (storage, solar, generation)",
+      "role": "obligation_owner",
+      "queue_slug": "vp-asset",
+      "covers_categories": [
+        "date_deferred",
+        "period_extended",
+        "inspection_maintenance",
+        "design_standard",
+        "interconnection",
+        "study_window"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-vp-ops",
+      "name": "VP Electric Operations & Emergency Preparedness",
+      "role": "obligation_owner",
+      "queue_slug": "vp-ops",
+      "covers_categories": [
+        "safety_program",
+        "emergency_response"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-dir-compliance",
+      "name": "Director, Compliance (NERC / CPUC reporting)",
+      "role": "obligation_owner",
+      "queue_slug": "compliance",
+      "covers_categories": [
+        "reporting_cadence",
+        "recordkeeping",
+        "notification",
+        "event_filing",
+        "training",
+        "compliance_threshold",
+        "planning_study",
+        "general_compliance"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-env",
+      "name": "Director, Environmental & Emissions",
+      "role": "obligation_owner",
+      "queue_slug": "env",
+      "covers_categories": [
+        "emissions_limit"
+      ],
+      "escalation_target_id": "rev-acme-dir-compliance"
+    },
+    {
+      "id": "rev-acme-ap",
+      "name": "AP lead (Accounts Payable)",
+      "role": "field_owner",
+      "queue_slug": "ap",
+      "covers_categories": [
+        "payment_term"
+      ],
+      "escalation_target_id": "rev-acme-controller"
+    },
+    {
+      "id": "rev-acme-procurement",
+      "name": "Procurement & Contracts",
+      "role": "field_owner",
+      "queue_slug": "procurement",
+      "covers_categories": [
+        "contract_term",
+        "renewal_window"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-ciso",
+      "name": "CISO office (security & vendor risk)",
+      "role": "field_owner",
+      "queue_slug": "security",
+      "covers_categories": [
+        "security_notice",
+        "audit",
+        "cyber_security"
+      ],
+      "escalation_target_id": "rev-acme-cro"
+    },
+    {
+      "id": "rev-acme-controller",
+      "name": "Corporate Controller (vendor master & payments)",
+      "role": "escalation",
+      "queue_slug": "controller",
+      "covers_categories": [],
+      "escalation_target_id": null
+    },
+    {
+      "id": "rev-acme-cro",
+      "name": "Chief Risk Officer",
+      "role": "escalation",
+      "queue_slug": "cro",
+      "covers_categories": [
+        "penalty_threshold"
+      ],
+      "escalation_target_id": null
+    }
+  ]
+}

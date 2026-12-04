@@ -1,0 +1,24 @@
+{
+  "id": "numbers-guard",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Durations, percents, money, cadence, duty words, negation; escalate only.",
+  "permissions": {
+    "writes": [
+      "changes"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

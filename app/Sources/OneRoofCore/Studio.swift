@@ -92,10 +92,33 @@ public struct StudioSystem: Codable, Identifiable, Equatable, Sendable {
     public var token: String?
     /// Where it runs, in words: "this Mac", "hosted (staging)", "customer VM".
     public var placement: String
+    /// LAB-2497 · a target is the emulator (One Roof's own, always present) or a connected system.
+    public enum Kind: String, Codable, Sendable { case emulator, connected }
+    public var kind: Kind
 
-    public init(id: String, name: String, baseURL: String, token: String? = nil, placement: String) {
-        self.id = id; self.name = name; self.baseURL = baseURL; self.token = token; self.placement = placement
+    public init(id: String, name: String, baseURL: String, token: String? = nil, placement: String, kind: Kind = .connected) {
+        self.id = id; self.name = name; self.baseURL = baseURL; self.token = token; self.placement = placement; self.kind = kind
     }
+
+    enum CodingKeys: String, CodingKey { case id, name, baseURL, token, placement, kind }
+
+    /// Systems saved before 2.0.16 have no kind: they are connected systems.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        baseURL = try c.decode(String.self, forKey: .baseURL)
+        token = try c.decodeIfPresent(String.self, forKey: .token)
+        placement = try c.decodeIfPresent(String.self, forKey: .placement) ?? "this Mac"
+        kind = try c.decodeIfPresent(Kind.self, forKey: .kind) ?? .connected
+    }
+
+    /// The emulator serving the open project on this Mac's loopback port.
+    public static func emulator(port: Int, project: String = "Acme 2015") -> StudioSystem {
+        StudioSystem(id: "emulator", name: "Emulator · \(project)", baseURL: "http://127.0.0.1:\(port)", placement: "this Mac (emulator)", kind: .emulator)
+    }
+
+    public var isEmulator: Bool { kind == .emulator }
 
     /// The first system: Acme Lab's engine on this Mac (`docker compose up` in the lab's repo serves it on 8113).
     public static let acmeLocal = StudioSystem(id: "acme-local", name: "Acme Lab", baseURL: "http://localhost:8113", placement: "this Mac")

@@ -1,0 +1,63 @@
+{
+  "models": [
+    {
+      "id": "claude-haiku-4-5",
+      "kind": "closed",
+      "cost_tier": "low",
+      "serving": "gateway",
+      "data_classes": [
+        "confidential",
+        "public"
+      ]
+    },
+    {
+      "id": "claude-sonnet-4-5",
+      "kind": "closed",
+      "cost_tier": "medium",
+      "serving": "gateway",
+      "data_classes": [
+        "confidential",
+        "public"
+      ]
+    },
+    {
+      "id": "moonshot/kimi-k3",
+      "kind": "open-weight",
+      "cost_tier": "low",
+      "serving": "inference-server",
+      "data_classes": [
+        "public"
+      ]
+    },
+    {
+      "id": "qwen3-1.7b-class",
+      "kind": "open-weight",
+      "cost_tier": "lowest",
+      "serving": "inference-server",
+      "data_classes": [
+        "public"
+      ]
+    },
+    {
+      "id": "ed-minilm-l6-3way",
+      "kind": "classic",
+      "cost_tier": "lowest",
+      "serving": "onnx-cpu",
+      "data_classes": [
+        "confidential",
+        "public"
+      ]
+    },
+    {
+      "id": "rules",
+      "kind": "code",
+      "cost_tier": "free",
+      "serving": "in-process",
+      "data_classes": [
+        "confidential",
+        "public",
+        "restricted"
+      ]
+    }
+  ]
+}

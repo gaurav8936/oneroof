@@ -1,0 +1,235 @@
+{
+  "tenant": {
+    "id": "acme",
+    "name": "Acme Power & Light (fictitious)"
+  },
+  "obligations": [
+    {
+      "id": "acme-obl-caiso-t22-01",
+      "description": "Comply with: CAISO Audit Committee (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.1.2)",
+      "category": "general_compliance",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.1.2",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "The CAISO Governing Board shall have overall audit responsibility for the CAISO.",
+      "owner_team_id": "rev-acme-vp-rates"
+    },
+    {
+      "id": "acme-obl-caiso-t22-02",
+      "description": "File tariffs and rate changes: Payments (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.1.6)",
+      "category": "rate_filing",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.1.6",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "rket Participants and the CAISO as a result of an audit, or directed\nJanuary 6, 2025\nby FERC, or disclosed by the CAISO in reviews of its own books and records shall include Interest\ncomputed at the rate calculated in accordance with the methodology specified for interest on refunds in\nFERC’s regulations at 18 C.F.R. § 35.19a(a)(2)(iii) (as amended from time to time) from the due date to\nthe date",
+      "owner_team_id": "rev-acme-vp-rates"
+    },
+    {
+      "id": "acme-obl-caiso-t22-03",
+      "description": "Comply with: Changes to BPM for BPM Change Management (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.11.2)",
+      "category": "general_compliance",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.11.2",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Any changes to the Business Practice Manual for BPM change management shall require CAISO\nGoverning Board approval.",
+      "owner_team_id": "rev-acme-vp-rates"
+    },
+    {
+      "id": "acme-obl-caiso-t22-04",
+      "description": "Comply with: Requests for and Access to Nonpublic Operating Procedures (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.11.3)",
+      "category": "general_compliance",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.11.3",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Any such request must\nidentify the specific Operating Procedure to which the entity seeks access, the name and position of the\nemployees and representatives of the entity that seek to review the non-public Operating Procedure, a\nrepresentation that each employee or representative needs to review the non-public Operating Procedure\nor portion thereof to perform their employment responsibilities and",
+      "owner_team_id": "rev-acme-vp-rates"
+    },
+    {
+      "id": "acme-obl-caiso-t22-05",
+      "description": "Give the required notice: Addresses (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.4.2)",
+      "category": "notification",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.4.2",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Notices to the CAISO shall be sent to such address as shall be notified by the CAISO to Market\nParticipants from time to time.",
+      "owner_team_id": "rev-acme-vp-rates"
+    }
+  ],
+  "projects": [],
+  "documents": [],
+  "reviewers": [
+    {
+      "id": "rev-acme-regaff",
+      "name": "Director, Regulatory Affairs",
+      "role": "root_router",
+      "queue_slug": "regaff",
+      "covers_categories": [
+        "*"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-gc-reg",
+      "name": "General Counsel — Regulatory",
+      "role": "escalation",
+      "queue_slug": "gc-reg",
+      "covers_categories": [
+        "definition_narrowed",
+        "penalty_threshold",
+        "disclosure"
+      ],
+      "escalation_target_id": null
+    },
+    {
+      "id": "rev-acme-vp-rates",
+      "name": "VP Rates & Regulatory Proceedings",
+      "role": "obligation_owner",
+      "queue_slug": "vp-rates",
+      "covers_categories": [
+        "cadence_changed",
+        "rate_filing",
+        "annual_filing"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-vp-asset",
+      "name": "VP Asset Management (storage, solar, generation)",
+      "role": "obligation_owner",
+      "queue_slug": "vp-asset",
+      "covers_categories": [
+        "date_deferred",
+        "period_extended",
+        "inspection_maintenance",
+        "design_standard",
+        "interconnection",
+        "study_window"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-vp-ops",
+      "name": "VP Electric Operations & Emergency Preparedness",
+      "role": "obligation_owner",
+      "queue_slug": "vp-ops",
+      "covers_categories": [
+        "safety_program",
+        "emergency_response"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-dir-compliance",
+      "name": "Director, Compliance (NERC / CPUC reporting)",
+      "role": "obligation_owner",
+      "queue_slug": "compliance",
+      "covers_categories": [
+        "reporting_cadence",
+        "recordkeeping",
+        "notification",
+        "event_filing",
+        "training",
+        "compliance_threshold",
+        "planning_study",
+        "general_compliance"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-env",
+      "name": "Director, Environmental & Emissions",
+      "role": "obligation_owner",
+      "queue_slug": "env",
+      "covers_categories": [
+        "emissions_limit"
+      ],
+      "escalation_target_id": "rev-acme-dir-compliance"
+    },
+    {
+      "id": "rev-acme-ap",
+      "name": "AP lead (Accounts Payable)",
+      "role": "field_owner",
+      "queue_slug": "ap",
+      "covers_categories": [
+        "payment_term"
+      ],
+      "escalation_target_id": "rev-acme-controller"
+    },
+    {
+      "id": "rev-acme-procurement",
+      "name": "Procurement & Contracts",
+      "role": "field_owner",
+      "queue_slug": "procurement",
+      "covers_categories": [
+        "contract_term",
+        "renewal_window"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-ciso",
+      "name": "CISO office (security & vendor risk)",
+      "role": "field_owner",
+      "queue_slug": "security",
+      "covers_categories": [
+        "security_notice",
+        "audit",
+        "cyber_security"
+      ],
+      "escalation_target_id": "rev-acme-cro"
+    },
+    {
+      "id": "rev-acme-controller",
+      "name": "Corporate Controller (vendor master & payments)",
+      "role": "escalation",
+      "queue_slug": "controller",
+      "covers_categories": [],
+      "escalation_target_id": null
+    },
+    {
+      "id": "rev-acme-cro",
+      "name": "Chief Risk Officer",
+      "role": "escalation",
+      "queue_slug": "cro",
+      "covers_categories": [
+        "penalty_threshold"
+      ],
+      "escalation_target_id": null
+    }
+  ]
+}

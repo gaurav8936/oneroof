@@ -1,0 +1,69 @@
+{
+  "basis": "reference_run",
+  "reference_run": "cmp-34dd317ac1f4",
+  "scorer": "cross-encoder:ed-minilm-l6-3way",
+  "human_verified": false,
+  "caveat": "Labels are what Energy Lab 2 (cross-encoder + guard + fallback) produced on this exact pair; they are a regression baseline, not a regulatory team's judgement. Real-regs agent review (four-arms 2026-10-27) put pipeline recall at 0.91, precision 0.79.",
+  "label_counts": {
+    "unchanged": 1,
+    "material": 3
+  },
+  "changes": [
+    {
+      "label": "material",
+      "old_address": "§2",
+      "new_address": "§2",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§3",
+      "new_address": "§3",
+      "decided_by": "fallback:guard"
+    },
+    {
+      "label": "material",
+      "old_address": "§4",
+      "new_address": "§4",
+      "decided_by": "fallback:model_kept"
+    }
+  ],
+  "obligation_impacts": [
+    {
+      "obligation_id": "acme-obl-nerc-cip-015-01",
+      "source_section": "§2",
+      "label": "material",
+      "new_address": "§2",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "duty_tightened",
+      "values": "permission 1 → 0",
+      "expected_owner": "rev-acme-dir-compliance"
+    },
+    {
+      "obligation_id": "acme-obl-nerc-cip-015-02",
+      "source_section": "§3",
+      "label": "material",
+      "new_address": "§3",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "negation_changed",
+      "values": "negation 1 → 3",
+      "expected_owner": "rev-acme-dir-compliance"
+    },
+    {
+      "obligation_id": "acme-obl-nerc-cip-015-03",
+      "source_section": "§4",
+      "label": "material",
+      "new_address": "§4",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "reworded_obligation",
+      "values": "wording of the provision changed",
+      "expected_owner": "rev-acme-dir-compliance"
+    }
+  ],
+  "n_impacted": 3,
+  "n_citation_moved": 0,
+  "state": "needs_review"
+}

@@ -1,0 +1,27 @@
+{
+  "id": "judge",
+  "model": "claude-sonnet-4-5",
+  "serving": "gateway",
+  "harness": "labs-core-adjudicator",
+  "tools_context": [
+    "case",
+    "warrant",
+    "citations"
+  ],
+  "instructions": "Independent check: does the warrant follow from the cited evidence? PASS or FAIL with reasons.",
+  "permissions": {
+    "writes": [
+      "verdict"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public"
+    ]
+  },
+  "emulator": {
+    "mock": "recordings/judge.jsonl",
+    "on_missing": "escalate"
+  }
+}

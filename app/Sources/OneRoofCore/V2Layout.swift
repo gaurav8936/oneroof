@@ -207,6 +207,12 @@ public enum V2Layout {
         public static let groupGap: Double = 18, groupGapMin: Double = 8
         /// LAB-2452: the group's micro-label row ("— BUILD —") and the space under it.
         public static let label: Double = 11, labelGap: Double = 3
+        /// LAB-2492 / D10: the line above LEARN (1.5 pt and the room around it).
+        public static let line: Double = 7
+        /// The rows the group headings take: every group's label row, plus the line above LEARN.
+        public static func headings(groups: Int, lines: Int = PlaceGroup.linesAbove) -> Double {
+            Double(groups) * (label + labelGap) + Double(lines) * line
+        }
         /// LAB-2452: the foot's two buttons (Learn, Settings) and the space between them.
         public static let foot: Double = 38, footGap: Double = 2
         public static let top: Double = 8, bottom: Double = 10
@@ -222,14 +228,14 @@ public enum V2Layout {
             /// The height the place list takes at this fit (each group under its label row).
             public func height(places: Int, groups: Int) -> Double {
                 Double(places) * button + Double(places - groups) * gap + Double(max(0, groups - 1)) * groupGap
-                    + Double(groups) * (Rail.label + Rail.labelGap)
+                    + Rail.headings(groups: groups)
             }
         }
 
         /// How the places fit in `available` points (the room between the rail's top and its foot).
         public static func fit(available: Double, places: Int = Place.railList.count, groups: Int = PlaceGroup.labelled.count) -> Fit {
             let p = Double(places), inGroup = Double(max(0, places - groups)), between = Double(max(0, groups - 1))
-            let room = available - Double(groups) * (label + labelGap)   // the label rows never shrink
+            let room = available - headings(groups: groups)   // the label rows never shrink
             // 1. Full buttons and group gaps; the space between places takes what is left (4…12).
             let gap = inGroup > 0 ? (room - p * button - between * groupGap) / inGroup : gapMax
             if gap >= gapMin { return Fit(button: button, gap: min(gapMax, gap.rounded(.down)), groupGap: groupGap, scrolls: false) }

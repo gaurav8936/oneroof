@@ -1,0 +1,246 @@
+{
+  "basis": "reference_run",
+  "reference_run": "cmp-c819f2f451be",
+  "scorer": "cross-encoder:ed-minilm-l6-3way",
+  "human_verified": false,
+  "caveat": "Labels are what Energy Lab 2 (cross-encoder + guard + fallback) produced on this exact pair; they are a regression baseline, not a regulatory team's judgement. Real-regs agent review (four-arms 2026-10-27) put pipeline recall at 0.91, precision 0.79.",
+  "label_counts": {
+    "material": 8,
+    "unchanged": 8,
+    "deleted": 4,
+    "moved": 10,
+    "reworded": 1,
+    "inserted": 5
+  },
+  "changes": [
+    {
+      "label": "material",
+      "old_address": "§0",
+      "new_address": "§0",
+      "decided_by": "fallback:frame"
+    },
+    {
+      "label": "material",
+      "old_address": "§5",
+      "new_address": "§5",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§6",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§7",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§8",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§9",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "moved",
+      "old_address": "§10",
+      "new_address": "§7",
+      "decided_by": "hash"
+    },
+    {
+      "label": "moved",
+      "old_address": "§11",
+      "new_address": "§8",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "moved",
+      "old_address": "§12",
+      "new_address": "§9",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "moved",
+      "old_address": "§13",
+      "new_address": "§10",
+      "decided_by": "hash"
+    },
+    {
+      "label": "material",
+      "old_address": "§14",
+      "new_address": "§11",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "moved",
+      "old_address": "§15",
+      "new_address": "§12",
+      "decided_by": "hash"
+    },
+    {
+      "label": "moved",
+      "old_address": "§16",
+      "new_address": "§13",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "moved",
+      "old_address": "§17",
+      "new_address": "§14",
+      "decided_by": "hash"
+    },
+    {
+      "label": "moved",
+      "old_address": "§18",
+      "new_address": "§15",
+      "decided_by": "hash"
+    },
+    {
+      "label": "moved",
+      "old_address": "§19",
+      "new_address": "§16",
+      "decided_by": "hash"
+    },
+    {
+      "label": "material",
+      "old_address": "§20",
+      "new_address": "§17",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§21",
+      "new_address": "§18",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§22",
+      "new_address": "§19",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "moved",
+      "old_address": "§23",
+      "new_address": "§20",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§24",
+      "new_address": "§21",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§25",
+      "new_address": "§25",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§31",
+      "new_address": "§32",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§6",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§22",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§23",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§24",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§31",
+      "decided_by": "alignment"
+    }
+  ],
+  "obligation_impacts": [
+    {
+      "obligation_id": "acme-obl-cpuc-go166-01",
+      "source_section": "§11",
+      "label": "moved",
+      "new_address": "§8",
+      "impacted": false,
+      "citation_moved": true,
+      "impact_kind": "citation_moved",
+      "values": "§11 is now §8",
+      "expected_owner": "rev-acme-vp-ops"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go166-02",
+      "source_section": "§14",
+      "label": "material",
+      "new_address": "§11",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "deadline_later",
+      "values": "duration — → P2Y",
+      "expected_owner": "rev-acme-vp-ops"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go166-03",
+      "source_section": "§20",
+      "label": "material",
+      "new_address": "§17",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "duty_tightened",
+      "values": "duty 2 → 4; permission 0 → 2",
+      "expected_owner": "rev-acme-vp-ops"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go166-04",
+      "source_section": "§24",
+      "label": "material",
+      "new_address": "§21",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "deadline_earlier",
+      "values": "duration P12M, PT4H → PT4H",
+      "expected_owner": "rev-acme-vp-ops"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go166-05",
+      "source_section": "§26",
+      "label": "unchanged",
+      "new_address": "§26",
+      "impacted": false,
+      "citation_moved": false,
+      "impact_kind": null,
+      "values": null,
+      "expected_owner": "rev-acme-vp-ops"
+    }
+  ],
+  "n_impacted": 3,
+  "n_citation_moved": 1,
+  "state": "needs_review",
+  "documented": "Energy Lab 2 briefing (P2 run): 31/32 provisions, 81 pairs scored; 8 unchanged, 10 moved, 8 material, 1 reworded, 4 deleted (§6–§9), 5 inserted; §0 model said equivalent 0.72 but guard saw duty 2→4, negation 2→4 + definition_narrowed frame → material, review; §24→§21 material 0.99 (annual cadence lost)."
+}

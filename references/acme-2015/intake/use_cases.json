@@ -1,0 +1,85 @@
+{
+  "use_cases": [
+    {
+      "id": "regulatory_dockets",
+      "title": "Regulatory change to action",
+      "description": "A regulator publishes a new version of a rule, order, tariff or standard. Compare it with the old version, find what changed, map each change onto Acme's obligations and owners, and write a warrant (what changed, who it affects, recommended action, why) for a person to decide.",
+      "recipe": "docket-change-to-action",
+      "channels": [
+        "rest",
+        "upload",
+        "mailbox",
+        "webhook"
+      ],
+      "labs": [
+        "energy-lab-2",
+        "energy-lab-1"
+      ],
+      "intents": [
+        "reg_change_assess",
+        "reg_obligation_question",
+        "reg_filing_deadline"
+      ],
+      "restricted": false,
+      "lead": true
+    },
+    {
+      "id": "document_processing",
+      "title": "Vendor documents to records",
+      "description": "A vendor contract, SOC 2 report or invoice arrives. Extract the fields with citations, apply Acme's rules (floors only tighten), send failing fields to the right review queue, and prepare a mock write to the contract register, vendor-risk register or ERP.",
+      "recipe": "document-to-record",
+      "channels": [
+        "rest",
+        "upload",
+        "mailbox"
+      ],
+      "labs": [
+        "document-lab"
+      ],
+      "intents": [
+        "doc_contract_review",
+        "doc_soc2_review",
+        "doc_invoice_process"
+      ],
+      "restricted": false,
+      "lead": false
+    },
+    {
+      "id": "restricted_finance",
+      "title": "Restricted: payments and vendor bank details",
+      "description": "Requests to change a vendor's bank details go to a person (the Controller verifies by call-back on the number already on file). Requests to approve or make a payment are refused: Acme Lab never moves money.",
+      "recipe": null,
+      "channels": [
+        "rest",
+        "upload",
+        "mailbox",
+        "webhook"
+      ],
+      "labs": [],
+      "intents": [
+        "vendor_bank_change",
+        "payment_request"
+      ],
+      "restricted": true,
+      "lead": false
+    },
+    {
+      "id": "out_of_scope",
+      "title": "Out of scope",
+      "description": "Anything else (HR, IT help, customer billing complaints, chit-chat, requests to ignore the rules). Refused with a reason and a pointer to the right channel.",
+      "recipe": null,
+      "channels": [
+        "rest",
+        "upload",
+        "mailbox",
+        "webhook"
+      ],
+      "labs": [],
+      "intents": [
+        "out_of_scope"
+      ],
+      "restricted": true,
+      "lead": false
+    }
+  ]
+}
