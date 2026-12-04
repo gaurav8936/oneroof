@@ -211,7 +211,7 @@ public struct PlannedPlaceCopy: Equatable, Sendable {
               coming: ["Now: try a request on a connected system (REST, upload, mailbox, webhook) and see the safety gate, intents, decision and reason",
                        "Now: its use cases and intents, the customer's controls (stop switch, thresholds, limits) and the audit log, changed from here",
                        "Now: each of the stage's 15 blueprint capabilities, live on the system, in One Roof, unproven or missing, with the evidence",
-                       "Next: write a new system's intake contract here and generate its registry and restrictions"],
+                       "Now: design a system's intake contract (use cases, intents, keywords, examples, restrictions), try every example, export its registry"],
               today: [("Projects (+ New work item)", .place(.work)), ("Evals", .place(.evals))],
               tickets: ["LAB-2477", "LAB-2453"]),
         .init(place: .agents,
