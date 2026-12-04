@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.14 — Every blueprint pattern runs: fan-out → merge, a run's own page, and Loops by category (3 Dec 2026)
+
+- **Fan-out → merge runs.** The splitter writes the parts (what to do and which files, at most 12); each part gets its
+  own worktree and worker, at most 3 at once; the merger merges the parts' branches into the run's worktree and the
+  finish line checks the whole. With it, all five recipe patterns run. **Discard** removes the parts' worktrees too.
+  (LAB-2427)
+- **A run's page.** The arrow by a run in a recipe's list opens it: the team, rounds, every verdict, the finish line's
+  output, how it ended and where the result went. (LAB-2430)
+- **Loops Library by category:** loops are grouped by their first tag or name (Rentals, One Roof, Mac, Evals …), with a
+  count per category. (LAB-2337)
+
 ## 2.0.13 — The studio: drive a connected agent system from every Build place, with the blueprint's 85 capabilities and their evidence (3 Dec 2026)
 
 - **Connect a system.** Intake, Factory, Agents, Train and Ship (and Evals › System exams) connect to an agent system's
