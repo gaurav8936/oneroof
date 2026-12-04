@@ -13,8 +13,8 @@ The rail already has the places for it: Work · Build · Run, with Intake as a n
 | Stage | Issue (milestone) | Capabilities | What One Roof gains | Feeds from |
 |---|---|---|---|---|
 | 1 Intake | LAB-2477 (S1) | 15 | use cases, intent classification, channels, restrictions, customer controls, input safety | LAB-2453 (the Intake place) |
-| 2 Factory | LAB-2478 (S2) | 15 | recipes (crew patterns: pipeline, maker → checker, two answers → judge, loop, fan-out), runs, code vs small model vs language model per step | LAB-ONEROOF-FACTORY · `20261202_03_factory-teams-of-agents.md` · focus group 6 (FA0.1–FA0.9, LAB-2416–2424) |
-| 3 Agents | LAB-2479 (S3) | 14 | the performance record: one row per step, cost, latency, reviewer verdicts, "did it hold" | LAB-ONEROOF-AGENTS · `20261202_02_agents-performance-record.md` · focus group 6 (LAB-2361) |
+| 2 Factory | LAB-2478 (S2) | 15 | recipes (crew patterns: pipeline, maker → checker, two answers → judge, loop, fan-out), runs, code vs small model vs language model per step | LAB-ONEROOF-FACTORY · `docs/architecture/studio/02_factory.md` · focus group 6 (FA0.1–FA0.9, LAB-2416–2424) |
+| 3 Agents | LAB-2479 (S3) | 14 | the performance record: one row per step, cost, latency, reviewer verdicts, "did it hold" | LAB-ONEROOF-AGENTS · `docs/architecture/studio/03_agents.md` · focus group 6 (LAB-2361) |
 | 4 Evals | LAB-2480 (S4) | 13 | golden sets, exams with Wilson intervals, old vs new version, the judge on a sample | — |
 | 5 Train | LAB-2481 (S5) | 14 | data from the record, fine-tuning, domain pre-training, learning from reviewers, model registry | — |
 | 6 Ship | LAB-2482 (S6) | 14 | package manifest, signing, hosted or on-site install, per-customer upgrades and rollback | Lab 5 package (`labs/acme-lab/packaging/`) |
