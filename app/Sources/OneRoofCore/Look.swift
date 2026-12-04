@@ -87,7 +87,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     case home, needsYou, sessions, work               // WORK · your desk, today
     case intake, factory, agents, evals, train        // BUILD · design and prove a system
     case loops, trace, machine, ship                  // RUN · operate it and deliver it
-    case learn                                        // the rail's foot, next to Settings
+    case learn                                        // the list's last place, right under Ship (owner 2026-12-03)
     public var id: String { rawValue }
 
     /// LAB-2332: a stored "history" (window state, menus, self-test fixtures, deep links) opens Trace, which holds
@@ -128,8 +128,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .home, .needsYou, .sessions, .work: return .work
         case .intake, .factory, .agents, .evals, .train: return .build
-        case .loops, .trace, .machine, .ship: return .run
-        case .learn: return .foot
+        case .loops, .trace, .machine, .ship, .learn: return .run   // owner 2026-12-03: Learn under Ship, not in the foot
         }
     }
     /// LAB-2332: places that are coming: their page is a placeholder (`PlannedPlaceCopy`) and the rail tags them.
@@ -159,7 +158,7 @@ public enum PlaceGroup: String, CaseIterable, Sendable {
         case .work: return "Your desk, today"
         case .build: return "Design and prove a system"
         case .run: return "Operate it and deliver it"
-        case .foot: return "Learn and Settings"
+        case .foot: return "Settings"
         }
     }
     public var isLabelled: Bool { label != nil }

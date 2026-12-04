@@ -1,7 +1,7 @@
 # The rail: Work · Build · Run, 14 places and the planned ones
 
 In the release after 2.0.11 (LAB-2452) the rail is laid out for a development environment: three groups, each under a small label
-(— WORK —, — BUILD —, — RUN —) with a wider gap between groups, and Learn at the foot next to Settings.
+(— WORK —, — BUILD —, — RUN —) with a wider gap between groups; Learn is the last place, right under Ship, and Settings sits alone at the foot.
 
 | Group | Place | Key | What it holds |
 |---|---|---|---|
@@ -18,7 +18,7 @@ In the release after 2.0.11 (LAB-2452) the rail is laid out for a development en
 | | Trace | ⌃⌘9 | Every agent action: History (its first tab), X-ray and Cost (planned) |
 | | Resources | ⌃⌘5 | Memory, CPU, sessions and processes on this Mac |
 | | Ship · Planned | ⌃⌘S | live → lift → develop → main, releases, deploy status |
-| **Foot** | Learn | ⌃⌘7 | The Agentic Engineering course, papers, influences |
+| | Learn | ⌃⌘7 | The Agentic Engineering course, papers, influences |
 | | Settings | ⌘, | Agents, seats, appearance, notifications, shortcuts |
 
 Agents sits next to Evals because both measure: Agents is the running record of how each agent and model does on your
@@ -28,7 +28,7 @@ is ⌃⌘P (for playbook) because macOS keeps ⌃⌘F for full screen. Hover a g
 
 **Spacing.** The places spread out to fill a tall window and tighten in a short one: first the space between places,
 then the gaps between groups, then the buttons. The group labels never shrink, so the groups stay apart at every
-height. Only below that does the list scroll; the foot (Learn and Settings) always shows.
+height. Only below that does the list scroll; the foot (Settings) always shows.
 
 **Planned places** carry a grey PLANNED tag on the rail. Their page says what the place is for, what is coming, where
 the nearest thing lives today (buttons), and the Linear tickets that build it.
@@ -42,7 +42,7 @@ checks (prompt injection, personal data, abuse) that run before anything reaches
 contract as a work item (**Projects › + New work item**, ⌃⌘N) and prove it in **Evals**. Ticket: LAB-2453.
 
 **The step-1 icon row** in the toolbar shows all 14 places as small icons, in the rail's order and groups (Work · Build
-· Run · Learn), with a thin line between the groups. Planned places are drawn faded. Hover an icon for its name and
+· Run, Learn at the end), with a thin line between the groups. Planned places are drawn faded. Hover an icon for its name and
 shortcut. The Sessions column is about 425 pt wide at step 1, so the whole row fits above it.
 
 ## Agents: the record
