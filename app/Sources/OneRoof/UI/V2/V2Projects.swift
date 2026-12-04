@@ -119,25 +119,145 @@ struct EmulatorRoleRow: Equatable {
     var model: Bool        // a model role (has a slot)
 }
 
-/// The emulator for the open project, started on first use (§ 5.4). Wired to OneRoofCore's engine (E1).
+/// The emulator for the open project, started on first use (§ 5.4): OneRoofCore's engine served on a loopback port.
+/// Every studio place reads it through `SystemClient` like any target; this center adds the emulator-only calls.
 final class EmulatorCenter: ObservableObject {
     static let shared = EmulatorCenter()
     @Published private(set) var port: Int?
     @Published private(set) var loadedPath: String?
     @Published var roles: [EmulatorRoleRow] = []
     @Published var note: String?
+    @Published var error: String?
+    @Published private(set) var status: JSONValue?
+    @Published private(set) var recordings: JSONValue?
+    @Published var trace: JSONValue?
+    @Published var running = false
+    @Published private(set) var casesSinceReset = 0
+    /// A lesson asked for this sample request (Run a case picks it).
+    var pendingRequest: String?
 
     /// Model roles answered from recordings right now (shown with a dashed "mock" mark).
     var mockedRoles: Set<String> { Set(roles.filter { $0.model && $0.mode == "mock" }.map(\.name)) }
 
-    func load(project: ProjectRef) {
-        loadedPath = project.path
+    var client: SystemClient? { port.map { SystemClient(.emulatorTarget(port: $0)) } }
+
+    /// "Every recording covers every input in the dataset" or the gaps.
+    var coverageLine: String {
+        let rs = recordings?["roles"]?.array ?? []
+        guard !rs.isEmpty else { return "Recording coverage shows once the emulator answers." }
+        let gaps = rs.filter { ($0["coverage"]?.double ?? 1) < 1 }
+        return gaps.isEmpty ? "Every recording covers every input in the dataset."
+            : gaps.map { "\($0["role"]?.string ?? ""): \(Int(($0["coverage"]?.double ?? 0) * 100))% covered" }.joined(separator: " · ") + " (a miss says \"no recording\")."
     }
 
-    func setSlot(role: String, kind: String, value: String?) {}
-    func chooseCommand(role: String) {}
-    func chooseHosted(role: String) {}
-    func chooseLocalFile(role: String) {}
+    /// Start the engine for the open project if it is not running, and make it the studio's first target.
+    func ensureStarted() {
+        let project = ProjectCenter.shared.current
+        guard !project.path.isEmpty else { error = "This build has no reference project to run."; return }
+        if port != nil, loadedPath == project.path { refresh(); return }
+        do {
+            let p = try EmulatorHost.start(projectPath: project.path)
+            port = p; loadedPath = project.path; error = nil
+            StudioCenter.shared.useEmulator(port: p)
+            refresh()
+        } catch {
+            self.error = "The emulator could not start: \(error.localizedDescription)"
+        }
+    }
+
+    func load(project: ProjectRef) {
+        EmulatorHost.stop()
+        port = nil; loadedPath = nil; trace = nil; casesSinceReset = 0
+        ensureStarted()
+    }
+
+    func refresh() {
+        guard let c = client else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let st = try? c.get("/emulator/status"), rec = try? c.get("/emulator/recordings")
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.status = st; self.recordings = rec
+                self.roles = (st?["roles"]?.array ?? []).map { r in
+                    let mode = r["mode"]?.string ?? "real code"
+                    let isModel = r["model"]?.bool ?? (mode != "real code" && mode != "code")
+                    return EmulatorRoleRow(name: r["role"]?.string ?? r["name"]?.string ?? "", mode: isModel ? mode : "real code",
+                                           detail: r["detail"]?.string ?? r["what"]?.string ?? "", model: isModel)
+                }
+                self.casesSinceReset = Int(st?["cases"]?.double ?? Double(self.casesSinceReset))
+            }
+        }
+    }
+
+    func reset() {
+        guard let c = client else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            _ = try? c.post("/emulator/reset")
+            DispatchQueue.main.async { self?.trace = nil; self?.casesSinceReset = 0; self?.refresh(); StudioCenter.shared.refresh() }
+        }
+    }
+
+    func run(request r: EmulatorFiles.Request) {
+        var body = r.raw.object
+        body.removeValue(forKey: "expected"); body.removeValue(forKey: "teaches")
+        submit(.object(body))
+    }
+
+    func run(text: String) { submit(.object(["channel": .string("rest"), "text": .string(text)])) }
+
+    private func submit(_ body: JSONValue) {
+        guard let c = client else { ensureStarted(); return }
+        running = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var tr: JSONValue?, err: String?
+            do {
+                let a = try c.post("/intake", body)
+                if let id = a["case_id"]?.string ?? a["case"]?["id"]?.string {
+                    if a["decision"]?.string == "route" || a["decision"]?.string == "split" { _ = try? c.post("/cases/\(id)/run") }
+                    tr = try c.get("/emulator/trace/\(id)")
+                } else { tr = a }
+            } catch { err = error.localizedDescription }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.running = false; self.trace = tr; self.error = err
+                self.casesSinceReset += 1
+                StudioCenter.shared.refresh()
+            }
+        }
+    }
+
+    // Plug-in slots (§ 5.5): off by default; data-class rules are the engine's.
+    func setSlot(role: String, kind: String, value: String?) {
+        guard let c = client else { return }
+        var body: [String: JSONValue] = ["kind": .string(kind)]
+        if let value { body["value"] = .string(value) }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var msg: String?
+            do { _ = try c.put("/emulator/slots/\(role)", .object(body)) } catch { msg = error.localizedDescription }
+            DispatchQueue.main.async { self?.note = msg; self?.refresh() }
+        }
+    }
+
+    func chooseCommand(role: String) {
+        let p = NSOpenPanel(); p.message = "An executable that reads one JSON request on stdin and writes one JSON answer on stdout"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        setSlot(role: role, kind: "command", value: u.path)
+    }
+
+    func chooseHosted(role: String) {
+        let a = NSAlert(); a.messageText = "Hosted model for \(role)"
+        a.informativeText = "provider:model, with its key in the Keychain under the provider's name (e.g. anthropic:claude-haiku-4-5). Refused for a role that sees restricted or confidential data."
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24)); a.accessoryView = f
+        a.addButton(withTitle: "Use"); a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn, !f.stringValue.isEmpty else { return }
+        setSlot(role: role, kind: "hosted", value: f.stringValue)
+    }
+
+    func chooseLocalFile(role: String) {
+        let p = NSOpenPanel(); p.message = "A model file (GGUF runs with llama-server)"
+        guard p.runModal() == .OK, let u = p.url else { return }
+        setSlot(role: role, kind: "local-file", value: u.path)
+    }
 }
 
 extension StudioCenter {
@@ -148,4 +268,14 @@ extension StudioCenter {
     }
     /// Evidence on the emulator reads LIVE · EMULATOR (D15).
     var isEmulator: Bool { system.id == "emulator" }
+
+    /// The emulator is always the first target; it becomes the selected one unless a connected system was chosen.
+    func useEmulator(port: Int) {
+        let e = StudioSystem.emulatorTarget(port: port)
+        systems.removeAll { $0.id == e.id }
+        systems.insert(e, at: 0)
+        if systemId == StudioSystem.acmeLocal.id && !snapshot.reachable || systemId == e.id || UserDefaults.standard.string(forKey: "studio.target") == nil {
+            systemId = e.id
+        } else { refresh() }
+    }
 }
