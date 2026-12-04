@@ -366,6 +366,7 @@ struct FactoryPlace: View {
         case "recipes":
             StudioCrumb(place: "Factory", item: "Recipes") { tab = "overview" }
             Text("Which crew does each job, and how?").ui(26, .bold).foregroundStyle(t.text.color)
+            RecipeV2Library()
             FactoryLibrary(model: model)
             StudioFactory().studioShow(["The system's recipes"])
         case "runs":
