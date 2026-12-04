@@ -13,6 +13,7 @@ design documents for these places go here.
 | 04 | [Evals](04_evals.md) | system exams, Wilson intervals, the metrics library, the gate | as built |
 | 05 | [Train](05_train.md) | job templates, the data boundary, datasets, comparison, the model registry, label next, record export | as built |
 | 06 | [Ship](06_ship.md) | package checks, promotion, deploys, bundles and rollback | as built |
+| 07 | [**Design reference** (4 Dec)](07_design-reference.md) | **the redesign: studio designs systems; Acme 2015 reference; the emulator; four levels per place; recipes v2; D1–D20; build plan E0–E8 (2.0.16)** | design, supersedes 00–06 framing |
 
 ## Screenshots
 
