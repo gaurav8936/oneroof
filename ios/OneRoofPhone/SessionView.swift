@@ -16,6 +16,8 @@ struct SessionView: View {
     @State private var follow = true
     @State private var confirmClose = false
     @FocusState private var replyFocused: Bool
+    @State private var keyboardUp = false
+    @State private var showHistory = false
 
     private let keys: [(String, String?, [UInt8])] = [   // label, bridge key, bytes for the live terminal
         ("1", nil, [0x31]), ("2", nil, [0x32]), ("3", nil, [0x33]), ("⏎", "enter", [0x0D]), ("Esc", "esc", [0x1B]),
@@ -50,6 +52,19 @@ struct SessionView: View {
             if let live, isLive {
                 LiveTerminalView(model: live)
                     .background(Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255))
+                    .overlay(alignment: .bottomTrailing) {
+                        // LAB-2513: one tap puts the keyboard away; a tap on the terminal brings it back.
+                        if keyboardUp {
+                            Button { live.hideKeyboard() } label: {
+                                Image(systemName: "keyboard.chevron.compact.down")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .padding(10)
+                                    .background(.ultraThinMaterial, in: Circle())
+                            }
+                            .padding(10)
+                            .accessibilityLabel("Hide the keyboard")
+                        }
+                    }
             } else {
                 textScreen
                 keyBar
@@ -57,7 +72,10 @@ struct SessionView: View {
             }
         }
         .background(isLive ? Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255) : Color(.systemBackground))
-        .navigationTitle(session.label)
+        .navigationTitle(session.displayName)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .sheet(isPresented: $showHistory) { HistorySheet(sessionId: session.id, title: session.displayName, fontSize: fontSize) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(isLive ? Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255) : Color(.systemBackground), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
@@ -66,9 +84,9 @@ struct SessionView: View {
             if let live, isLive {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        if live.view.isFirstResponder { _ = live.view.resignFirstResponder() } else { _ = live.view.becomeFirstResponder() }
-                    } label: { Image(systemName: "keyboard") }
-                    .accessibilityLabel("Show or hide the keyboard")
+                        if keyboardUp { live.hideKeyboard() } else { live.showKeyboard() }
+                    } label: { Image(systemName: keyboardUp ? "keyboard.chevron.compact.down" : "keyboard") }
+                    .accessibilityLabel(keyboardUp ? "Hide the keyboard" : "Show the keyboard")
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -90,6 +108,7 @@ struct SessionView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if !isLive { Toggle(isOn: $follow) { Label("Follow output", systemImage: "arrow.down.to.line") } }
+                    Button { live?.hideKeyboard(); showHistory = true } label: { Label("History as text", systemImage: "text.alignleft") }
                     Button { act { try await $0.interrupt(session.id) } } label: { Label("Interrupt (Ctrl-C)", systemImage: "stop.circle") }
                     Button(role: .destructive) { confirmClose = true } label: { Label("Close session", systemImage: "xmark.circle") }
                 } label: { Image(systemName: "ellipsis.circle") }
@@ -212,6 +231,50 @@ struct SessionView: View {
             do { try await f(c); error = nil } catch { self.error = error.localizedDescription }
             try? await Task.sleep(for: .milliseconds(300))
             await load()
+        }
+    }
+}
+
+/// The session's output as plain text, up to 2000 lines (LAB-2512): scroll, select and copy anything, whatever the
+/// agent's screen mode.
+struct HistorySheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let sessionId: String
+    let title: String
+    let fontSize: Double
+    @State private var text = ""
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollViewReader { proxy in
+                ScrollView([.vertical, .horizontal]) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(text.isEmpty ? (error ?? "Loading…") : text)
+                            .font(.system(size: fontSize, design: .monospaced))
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: true, vertical: true)
+                            .padding(8)
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                }
+                .defaultScrollAnchor(.bottomLeading)
+                .onChange(of: text) { proxy.scrollTo("end", anchor: .bottomLeading) }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { UIPasteboard.general.string = text } label: { Image(systemName: "doc.on.doc") }
+                        .accessibilityLabel("Copy all")
+                }
+            }
+            .task {
+                do { text = try await model.client?.screen(sessionId, lines: 2000).text ?? "" }
+                catch { self.error = error.localizedDescription }
+            }
         }
     }
 }

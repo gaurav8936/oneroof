@@ -17,8 +17,26 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     let attached: Bool
     let exited: Bool
     let fromPhone: Bool
+    // Bridge 0.4.0+ (LAB-2514): the Mac's own row — its name, group, tier, stickers, project, caption and seat.
+    // Optional, so an older bridge still decodes.
+    var name: String?
+    var group: String?          // pinned · needsYou · active · next · planned · exited · dnu
+    var tier: String?           // now · parked · shipped (inside Active)
+    var tags: [Sticker]?
+    var workstream: String?
+    var caption: String?
+    var badge: SeatBadge?
+    var seat: String?
+    var pinned: Bool?
+    var old: Bool?
+    var isShell: Bool?
+    var live: Bool?
+    var place: String?
 
-    var needsYou: Bool { status == "blocked" || !question.isEmpty }
+    var needsYou: Bool { group == "needsYou" || (group == nil && (status == "blocked" || !question.isEmpty)) }
+    var shell: Bool { isShell ?? (agent == nil) }
+    var displayName: String { name ?? label }
+    var openable: Bool { live ?? !exited }
     var agentName: String {
         switch agent {
         case "claude": return "Claude"
@@ -31,6 +49,31 @@ struct RemoteSession: Codable, Identifiable, Hashable {
         }
     }
     var activeDate: Date? { active.map { Date(timeIntervalSince1970: $0) } }
+}
+
+struct Sticker: Codable, Hashable {
+    let id: String
+    let label: String
+    let fill: String
+    let ink: String
+}
+
+struct SeatBadge: Codable, Hashable {
+    let mono: String
+    let fill: String
+    let ink: String
+}
+
+/// One card of the Mac's New session sheet (bridge 0.4.0+, LAB-2516): Claude1, Claude2, Codex1 … Terminal.
+struct Seat: Codable, Hashable, Identifiable {
+    let id: String
+    let agent: String
+    let number: Int
+    let label: String
+    let name: String
+    let badge: SeatBadge
+    let permission: String
+    var isShell: Bool { agent == "shell" }
 }
 
 struct Project: Codable, Identifiable, Hashable {
@@ -198,13 +241,21 @@ final class BridgeClient {
     /// The address in use now ("Home network", "Tailscale"), for Settings.
     var connectedVia: String? { preferred.map(Pairing.kind) }
 
-    private struct SessionList: Codable { let sessions: [RemoteSession] }
+    struct Older: Codable { let sessions: Int; let terminals: Int }
+    private struct SessionList: Codable { let sessions: [RemoteSession]; let older: Older? }
     private struct ProjectList: Codable { let projects: [Project] }
+    private struct SeatList: Codable { let seats: [Seat] }
     private struct OK: Codable { let ok: Bool? }
 
     func hello() async throws -> Hello { try await request("GET", "/api/hello") }
-    func sessions() async throws -> [RemoteSession] { try await (request("GET", "/api/sessions") as SessionList).sessions }
+    /// The Mac's rows; day-old exited ones only when `older` (bridge 0.4.0 counts them otherwise, to keep the poll
+    /// small on cellular).
+    func sessions(older: Bool = false) async throws -> ([RemoteSession], Older?) {
+        let l: SessionList = try await request("GET", older ? "/api/sessions?older=1" : "/api/sessions")
+        return (l.sessions, l.older)
+    }
     func projects() async throws -> [Project] { try await (request("GET", "/api/projects") as ProjectList).projects }
+    func seats() async throws -> [Seat] { try await (request("GET", "/api/seats") as SeatList).seats }
     func screen(_ id: String, lines: Int = 400) async throws -> Screen { try await request("GET", "/api/sessions/\(id)/screen?lines=\(lines)") }
 
     func send(_ id: String, text: String = "", key: String? = nil, submit: Bool = false) async throws {
@@ -227,7 +278,10 @@ final class BridgeClient {
     func interrupt(_ id: String) async throws { let _: OK = try await request("POST", "/api/sessions/\(id)/interrupt", body: [:]) }
     func close(_ id: String) async throws { let _: OK = try await request("POST", "/api/sessions/\(id)/close", body: [:]) }
 
-    func start(agent: String, cwd: String, prompt: String, label: String) async throws -> RemoteSession {
-        try await request("POST", "/api/sessions", body: ["agent": agent, "cwd": cwd, "prompt": prompt, "label": label])
+    /// `seat` is a Mac seat id (bridge 0.4.0+); `agent` is what a 0.3 bridge understands (claude, codex, shell).
+    func start(seat: String?, agent: String, cwd: String, prompt: String, label: String) async throws -> RemoteSession {
+        var body: [String: Any] = ["agent": agent, "cwd": cwd, "prompt": prompt, "label": label]
+        if let seat { body["seat"] = seat }
+        return try await request("POST", "/api/sessions", body: body)
     }
 }

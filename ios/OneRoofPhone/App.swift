@@ -9,6 +9,9 @@ final class AppModel {
     }
     private(set) var client: BridgeClient?
     var sessions: [RemoteSession] = []
+    var older: BridgeClient.Older?
+    /// Set while a list shows its Exited chip: the poll then fetches the day-old rows too.
+    var includeOlder = false
     var error: String?
     var macName: String?
     var loaded = false
@@ -33,8 +36,9 @@ final class AppModel {
                 learnedHosts = true
                 if let hosts = hello.hosts, let p = pairing, p.adding(hosts) != p { pairing = p.adding(hosts) }
             }
-            let list = try await client.sessions()
+            let (list, older) = try await client.sessions(older: includeOlder)
             sessions = list
+            self.older = older
             error = nil
             loaded = true
         } catch {
@@ -61,6 +65,7 @@ final class AppModel {
 @main
 struct OneRoofPhoneApp: App {
     @State private var model = AppModel()
+    @AppStorage("tab") private var tab: ListKind = .sessions
 
     var body: some Scene {
         WindowGroup {
@@ -68,7 +73,22 @@ struct OneRoofPhoneApp: App {
                 if model.pairing == nil {
                     PairView()
                 } else {
-                    SessionsView()
+                    // LAB-2515: agent sessions and plain terminals in their own tabs.
+                    TabView(selection: $tab) {
+                        SessionsView(kind: .sessions)
+                            .tabItem { Label("Sessions", systemImage: "rectangle.stack") }
+                            .badge(model.sessions.filter { !$0.shell && $0.needsYou }.count)
+                            .tag(ListKind.sessions)
+                        SessionsView(kind: .terminals)
+                            .tabItem { Label("Terminals", systemImage: "apple.terminal") }
+                            .tag(ListKind.terminals)
+                    }
+                    .task {
+                        while !Task.isCancelled {
+                            await model.refresh()
+                            try? await Task.sleep(for: .seconds(3))
+                        }
+                    }
                 }
             }
             .environment(model)

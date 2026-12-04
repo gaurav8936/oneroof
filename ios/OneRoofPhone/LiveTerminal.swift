@@ -15,7 +15,7 @@ enum LiveState: Equatable {
 }
 
 @MainActor
-final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate {
+final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate, UIGestureRecognizerDelegate {
     @Published var state: LiveState = .connecting
     let view: TerminalView
     private let client: BridgeClient
@@ -34,7 +34,70 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate 
         view.nativeBackgroundColor = UIColor(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255, alpha: 1)
         view.nativeForegroundColor = UIColor(white: 0.9, alpha: 1)
         view.optionAsMetaKey = true
+        // A tap puts the keyboard up; it is never a mouse click sent to the agent (LAB-2512).
+        view.allowMouseReporting = false
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(scrollPan(_:)))
+        pan.delegate = self
+        view.addGestureRecognizer(pan)
     }
+
+    // MARK: scrolling (LAB-2512)
+    // Codex and Claude (no-flicker) draw on the alternate screen, which has no scrollback on the phone, so a drag
+    // there is turned into what the Mac's scroll wheel sends: wheel events when the agent asked for the mouse, else
+    // arrow keys (as Terminal.app does). On the normal screen SwiftTerm scrolls its own history.
+
+    private var scrollCarry: CGFloat = 0
+
+    nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    nonisolated func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        MainActor.assumeIsolated {
+            guard let pan = g as? UIPanGestureRecognizer, view.getTerminal().isCurrentBufferAlternate else { return false }
+            let v = pan.velocity(in: view)
+            return abs(v.y) > abs(v.x)
+        }
+    }
+
+    @objc private func scrollPan(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began:
+            scrollCarry = 0
+        case .changed:
+            scrollCarry += g.translation(in: view).y
+            g.setTranslation(.zero, in: view)
+            let step = max(view.font.lineHeight, 8)
+            var n = 0
+            while abs(scrollCarry) >= step && n < 40 {
+                let up = scrollCarry > 0   // the finger moves down: earlier output comes into view
+                scrollCarry += up ? -step : step
+                wheel(up: up, at: g.location(in: view))
+                n += 1
+            }
+        default:
+            break
+        }
+    }
+
+    private func wheel(up: Bool, at p: CGPoint) {
+        let t = view.getTerminal()
+        if t.mouseMode != .off {
+            let col = min(max(0, Int(p.x / max(1, view.bounds.width / CGFloat(t.cols)))), t.cols - 1)
+            let row = min(max(0, Int(p.y / max(1, view.bounds.height / CGFloat(t.rows)))), t.rows - 1)
+            t.sendEvent(buttonFlags: up ? 64 : 65, x: col, y: row)
+        } else {
+            let k: UInt8 = up ? 0x41 : 0x42
+            sendBytes(t.applicationCursor ? [0x1B, 0x4F, k] : [0x1B, 0x5B, k])
+        }
+    }
+
+    /// Puts the keyboard away (LAB-2513): SwiftTerm's own key-bar button only swaps keyboards.
+    func hideKeyboard() {
+        _ = view.resignFirstResponder()
+        view.endEditing(true)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    func showKeyboard() { _ = view.becomeFirstResponder() }
 
     /// Connect once the view has its real size (cols × rows come from the layout).
     func startIfReady() {
