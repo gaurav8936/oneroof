@@ -1,0 +1,1343 @@
+{
+  "reference": "acme-2015",
+  "exported": "2026-12-04",
+  "total_bytes": 1805294,
+  "files": [
+    {
+      "path": "REFERENCE.md",
+      "class": "synthetic",
+      "source": "written for the reference",
+      "licence": "same as One Roof",
+      "sha256": "dcfbcfbd18466b5455fae8d2a40503032caf1a3671b484fc2439c289dd9c99a7",
+      "bytes": 3742
+    },
+    {
+      "path": "agents/bm25-shortlist.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "d798aa777c17800de769051f133b65b6f8e36a33450eefefc29aa36c107c088c",
+      "bytes": 427
+    },
+    {
+      "path": "agents/citation-checker.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "023045190aa4fcd24dea01b9be4adfcf87f00e708c6ac11ac27d9e7bdca84b67",
+      "bytes": 425
+    },
+    {
+      "path": "agents/citation-prover.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "4d4742464ad9d324920ff4ff2a6014dcd147296295289f7007c3596dc4fee2e6",
+      "bytes": 435
+    },
+    {
+      "path": "agents/customer-floors.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "7a8b54dd23e6efc8f413fcbc38af0f8ae85642c64f0c3b7ff622f85451df5a37",
+      "bytes": 420
+    },
+    {
+      "path": "agents/fast-reader.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "a2ccfffc364790d759fd92e68dbcd10dc18f8a03c72aacd746289392adb4cb4b",
+      "bytes": 531
+    },
+    {
+      "path": "agents/field-review-router.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "d2f9eff17a2a676f9ef90d37b5facad71274d9e6ce5ebe3e52f69ad0897c5df2",
+      "bytes": 419
+    },
+    {
+      "path": "agents/intent-refiner.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "e69a611876008351f0f84c90764444aa17e30d625338a10b546dada4ea1a624a",
+      "bytes": 529
+    },
+    {
+      "path": "agents/judge.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "af50cd7df8b10476ed4c6af3ae7affdeff21b7b8a13b923d46f2b46238ff41ce",
+      "bytes": 528
+    },
+    {
+      "path": "agents/matcher.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "5fa75ebf458f078cfeda81c4e7a0dd3a44df1fdbf1a827d7837598f785b5fc6a",
+      "bytes": 481
+    },
+    {
+      "path": "agents/numbers-guard.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "212362bd95293433929a573f4901921e3f3cf2d8eadc4f4e0aabf4410fb17018",
+      "bytes": 446
+    },
+    {
+      "path": "agents/obligation-mapper.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "9800441222aba3f5a4b05142a896e1fa46b2f1980c47917c0ca6d1746e1f56a3",
+      "bytes": 435
+    },
+    {
+      "path": "agents/provision-cutter.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "2c0c59df63c00b9d06c3fc0f68f566f4acb8a12f03b7f824c602892b00e4f497",
+      "bytes": 429
+    },
+    {
+      "path": "agents/register-lookup.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "e32b8f603b56c29e62cadacf1084c0d132b363598ee6976268acca1f8a22bc24",
+      "bytes": 431
+    },
+    {
+      "path": "agents/reviewer-router.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "4c33f8eedfd78ebe6094bda6e64c3d57b973e2698acebd2cc12c2598af0bb3f4",
+      "bytes": 422
+    },
+    {
+      "path": "agents/strong-reader.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "b82fc59b8087b5d473b0e48e65144503cb6308578b0f527bb569198c30701ab7",
+      "bytes": 531
+    },
+    {
+      "path": "agents/warrant-writer.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "070c6b7c3c0b6c8ee591fbba632ca5372985cd602e60b3b31321c0052ebee1e5",
+      "bytes": 581
+    },
+    {
+      "path": "conformance/cases.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "197cde11b49506fe562ecca1b72399cc0861df243216a7b14b7489045dd32a7c",
+      "bytes": 36141
+    },
+    {
+      "path": "conformance/citations.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "ef1ab7bf07595df8de4fdefb30b780ebbea9f49a03bf68e8e235c915a1337e89",
+      "bytes": 6573
+    },
+    {
+      "path": "conformance/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "3779c10424384afc913faf3dec3cb7ac0468a4b71c96ada6fdaa78c447da5129",
+      "bytes": 11387
+    },
+    {
+      "path": "conformance/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "6584c6e4cc57f664df141b7ad16ace4ac3a899e285466dc09b3a54ca755bc56a",
+      "bytes": 20908
+    },
+    {
+      "path": "conformance/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "28998df5deccc4400798b448b22ab4e21c9c982f1ae749be8c71f67b860c9feb",
+      "bytes": 27978
+    },
+    {
+      "path": "conformance/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "c5c4195d1e6d78b90c9f4aeb5a4082be8d90553f9c5c8469c3d60786275be0b0",
+      "bytes": 82343
+    },
+    {
+      "path": "conformance/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "490dc921d9f5b6d51f5159312dcc56f9eb08fcfc218fa6847c183db3543647ed",
+      "bytes": 16399
+    },
+    {
+      "path": "conformance/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "f419dd5045615040999402d822d4243f092c07503d955e1dd7bace64dd4f56e2",
+      "bytes": 4090
+    },
+    {
+      "path": "conformance/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "bda3e3548bed86076929eaee72c59165ed673e93f27efb46b2c1e6ce918d1515",
+      "bytes": 3507
+    },
+    {
+      "path": "conformance/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "78d6d2b272cdd81fae412f23e3014e4cef835b7d69ef0a09a10ae950c36cd49d",
+      "bytes": 4034
+    },
+    {
+      "path": "conformance/dockets/SYN-CA-PUC-DER-2026-04.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "1de3f7bb413c2fb92eaa70eb21fa076922b59061bca59b57cd687ac82edaed43",
+      "bytes": 6410
+    },
+    {
+      "path": "conformance/dockets/SYN-EU-DG-ENER-LNG-2026-11.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "96d4595fa208951ddf60e1f137118436719d48b5bf31aa056a07fb1701acb018",
+      "bytes": 11013
+    },
+    {
+      "path": "conformance/dockets/SYN-FERC-BESS-CAP-01.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "f0c094a7e80546b5b334c377e4d45b48782c47f3ce7f0b7c3ab5c84bfa65ba8f",
+      "bytes": 6515
+    },
+    {
+      "path": "conformance/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "577d4dd8f0676cafb4384c89bd7a7a3e699d2e3ea99ff5aaaeb41a498d603584",
+      "bytes": 12276
+    },
+    {
+      "path": "conformance/fingerprints.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "fe1067d7f9ebf5f553979c2b428790f7e49b3d403c5bc65939feeef37da24623",
+      "bytes": 1646
+    },
+    {
+      "path": "conformance/guard.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "72060549cd7b6a904070dd73df6fc5f7b9acb7e64e6e1037e49601c7b49e5614",
+      "bytes": 1694
+    },
+    {
+      "path": "conformance/injection_pii.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "bd72c4a43089a6d1535f652b9cf3dc1d4ddaff5f86c16fc98dcee047b3ec3c23",
+      "bytes": 2683
+    },
+    {
+      "path": "conformance/input_gate.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "b7ba24bf6de207ca5cc5f462e0dc295907f26a1f1e61f20e98f231f8d179f202",
+      "bytes": 24136
+    },
+    {
+      "path": "conformance/intent_scoring.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "1ed91e8338fe9ed418f0338cd927184d78f4d8b0b4e5f671171bb38e005646c4",
+      "bytes": 12203
+    },
+    {
+      "path": "conformance/passages_bm25.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "082391b7493a96ef8bacf1e0a6af8fa89759bcc09d14f2bb77c100668260fba3",
+      "bytes": 1989
+    },
+    {
+      "path": "conformance/routing.json",
+      "class": "synthetic",
+      "source": "captured from the labs' own code at export",
+      "licence": "same as One Roof",
+      "sha256": "c16e425456e2959064489c6c6c1981afed2a9d6a618fb1cfb29108c53d799b04",
+      "bytes": 17423
+    },
+    {
+      "path": "data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "41a0530efa5fdead912e5ff3c0b81ee5ca8aa99683ac329e6b34201ac6c86faf",
+      "bytes": 2600
+    },
+    {
+      "path": "data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "05f1d430bc608948d28daa71659e475efa73b385325df9fcc76b6704c34d73f4",
+      "bytes": 2145
+    },
+    {
+      "path": "data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/register.json",
+      "licence": "same as One Roof",
+      "sha256": "5e48c1f2a9424e8fb79e9f4166e084fbb589baaf8d58880db35ba19fe42d24d3",
+      "bytes": 6497
+    },
+    {
+      "path": "data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "c7271b1c1c005ad4240ee4cb85cd12a362f087d0eacd8d1efdd06232c0c48963",
+      "bytes": 66802
+    },
+    {
+      "path": "data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "6647b471b327cea5e7a06f51b3071951a5e88750180a61f0baa3534db4e99da5",
+      "bytes": 76925
+    },
+    {
+      "path": "data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "36f522a670e45b28711097f402b156d50e4154cb803d81cec41d5c3ae51a4ff1",
+      "bytes": 3612
+    },
+    {
+      "path": "data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "92d3af4460f24e8abf45f2340f833667c76e01bc87fd060649636dcc68dcf095",
+      "bytes": 2129
+    },
+    {
+      "path": "data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/register.json",
+      "licence": "same as One Roof",
+      "sha256": "08c0f23f29b90a63eb0cbd11d9ffed8805f817e45ced71649ff8121c06559ff6",
+      "bytes": 8189
+    },
+    {
+      "path": "data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "3f2f509246ca4edd81b4b26d0ca4f23db5052027ef60d72eb419e0906a1d04aa",
+      "bytes": 30327
+    },
+    {
+      "path": "data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "c0a213292cbc8fbdb140fd7e08625f2067f107155e378d9744abcccb4707e899",
+      "bytes": 29669
+    },
+    {
+      "path": "data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "82079b73ee8162a552627bf520ed05ae1cffde55452cae9c4f8237d966e334e8",
+      "bytes": 6219
+    },
+    {
+      "path": "data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "917a3cc38db7be2001216be13818d47cd9c48a45295e1c021cd82f39d6f6c78a",
+      "bytes": 2074
+    },
+    {
+      "path": "data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/register.json",
+      "licence": "same as One Roof",
+      "sha256": "0f52c4fff5cc2ba593284b93acb71686164ed798ea01a371ef7a82206c46fb53",
+      "bytes": 7771
+    },
+    {
+      "path": "data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "3290162ad44dd8b64a5c25e9b640dc8aca4306808e8e299d899f61d8b016612b",
+      "bytes": 21882
+    },
+    {
+      "path": "data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "bd3a8e04b9f157e0637e24a3fcc69ed07dd64fce0460c204d3e23fd4ff678245",
+      "bytes": 27982
+    },
+    {
+      "path": "data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "33a8d36db2cc0e9b618ac9beaa397fef2964222570981de885662ca0503f31d5",
+      "bytes": 20628
+    },
+    {
+      "path": "data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "3287382574dcbb95c1e01466c16067b634d615e583fbccccc2772e06d3eca41b",
+      "bytes": 2173
+    },
+    {
+      "path": "data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/register.json",
+      "licence": "same as One Roof",
+      "sha256": "058e74e2bb1d171e291114c6fd0a920cbdb5553ac6ee6f65eb4bc4845f0514e7",
+      "bytes": 7459
+    },
+    {
+      "path": "data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "0c2702dccc2e05f7ec1901b1e09c228ff0ef46eff2d1e401c1c4b4907451b85e",
+      "bytes": 118020
+    },
+    {
+      "path": "data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "7ca2100144df75b20cd32dc1b4fd143618eaff37554db0ea82c8478cb2b1c162",
+      "bytes": 139136
+    },
+    {
+      "path": "data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "5b11a9808ebb90cffdcbf5b2b3a162f93872474a0c64b42bf752865951d98aed",
+      "bytes": 2842
+    },
+    {
+      "path": "data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "f1cfd7b019bea5ba1badd8e757cdb02e97833b60d17aed329c3f2bafc6e2069d",
+      "bytes": 1930
+    },
+    {
+      "path": "data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/register.json",
+      "licence": "same as One Roof",
+      "sha256": "29305251d1dabd83ae033eee4edc981ac107a0e0cd6931f572f841a9ed506368",
+      "bytes": 6051
+    },
+    {
+      "path": "data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "d9fe9a3210c626fbb2d9a60339e83784c09532294f434671fba6f5cf28567080",
+      "bytes": 4733
+    },
+    {
+      "path": "data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "50feb9421ae46ffdc6228922b246458d279d1f02c28ef25c906ca06593e6a767",
+      "bytes": 4715
+    },
+    {
+      "path": "data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "b4f6d7907e32ef2234104bc246b432e7ce557dcf884157fcc821385fa6de3bd2",
+      "bytes": 1943
+    },
+    {
+      "path": "data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "f28129b46def374fe94d08b8e9a835bee5f4314e4d0809ac1de1fdc609fc72f9",
+      "bytes": 2338
+    },
+    {
+      "path": "data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/register.json",
+      "licence": "same as One Roof",
+      "sha256": "f217ee978df6404ec14804f6e3980429d8a8d88f679cc60d2c83c00d0bea3a85",
+      "bytes": 6274
+    },
+    {
+      "path": "data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "e570ae3c7c959862fc483d7fdb08683b35f74233724fe617c5ea72251e59c780",
+      "bytes": 4465
+    },
+    {
+      "path": "data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/NERC-CIP-003__CIP-003-10__CIP-003-11/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "cbd688c8cd40d788f7a9d5d05f38e38f55c908743a27eea2d7ce5b4ce274bbb4",
+      "bytes": 4536
+    },
+    {
+      "path": "data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "9189e27e2fa96bbc49082d45302c5ad57cfe07664896fac88e1a7a6e892fd2cd",
+      "bytes": 2011
+    },
+    {
+      "path": "data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "fcfe5054d4f4a35991d37491443c53b6ce85d33d32e7e143294ed017edba7754",
+      "bytes": 2345
+    },
+    {
+      "path": "data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/register.json",
+      "licence": "same as One Roof",
+      "sha256": "be3d04ec2bd362969fb5cf56a075148a48b29cd664d9ddfe62627c328aecd9ed",
+      "bytes": 6550
+    },
+    {
+      "path": "data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "f1ef3cdacec4ea6a2a99221d9ba52a6bd78b6803c8bdf64736e1695f273b0737",
+      "bytes": 3919
+    },
+    {
+      "path": "data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/NERC-CIP-015__CIP-015-1__CIP-015-2/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "87d09dfc17823aa53b4b2ec6dcb3c8504cbae3b3016e5b505431742e3951cc13",
+      "bytes": 3552
+    },
+    {
+      "path": "data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "b6ff9bf7481d0d7c54d429f29b242b862d6f34c51795bef085a9634e212701df",
+      "bytes": 1834
+    },
+    {
+      "path": "data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "7b046a24fc3c10c1e33903dcbdce41b6477cf0a675947deb8bc7251601d286e9",
+      "bytes": 2634
+    },
+    {
+      "path": "data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/register.json",
+      "licence": "same as One Roof",
+      "sha256": "81d5ed4c603dea8ed62549d414e1deda48c2367038aa029bd1c8b00065610858",
+      "bytes": 4663
+    },
+    {
+      "path": "data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "3e9f44f36d9c84520e46d1ce18fc7358ef4dd77937b92a899a6e737c63950ead",
+      "bytes": 3043
+    },
+    {
+      "path": "data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/NERC-MOD-025__MOD-025-1__MOD-025-2/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "6261a5b926fd0b5c520a8a9b8059fd7accff9eb36559cca041ae5a7339d44793",
+      "bytes": 3677
+    },
+    {
+      "path": "data/dockets/SYN-CA-PUC-DER-2026-04/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-CA-PUC-DER-2026-04/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "6867af01bd1795cb49130a80d0299555b0083de70696b84d7783bd5236145881",
+      "bytes": 708
+    },
+    {
+      "path": "data/dockets/SYN-CA-PUC-DER-2026-04/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-CA-PUC-DER-2026-04/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "b21a915d5789eb74a70d9e6a8e39f1105d42e65fdbc8942943243f5bc829c9aa",
+      "bytes": 960
+    },
+    {
+      "path": "data/dockets/SYN-CA-PUC-DER-2026-04/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-CA-PUC-DER-2026-04/register.json",
+      "licence": "same as One Roof",
+      "sha256": "38a103f8d5a00d53937ee837d1fdb6c6e82b7260d643de80d52f262d0ab2d445",
+      "bytes": 4804
+    },
+    {
+      "path": "data/dockets/SYN-CA-PUC-DER-2026-04/v1.txt",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-CA-PUC-DER-2026-04/v1.txt",
+      "licence": "same as One Roof",
+      "sha256": "b81536a0e9cd9902e214736806e948c159171be30c39291ce7bc3be0ffde8cc0",
+      "bytes": 2215
+    },
+    {
+      "path": "data/dockets/SYN-CA-PUC-DER-2026-04/v2.txt",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-CA-PUC-DER-2026-04/v2.txt",
+      "licence": "same as One Roof",
+      "sha256": "1fc652db358e91701259cc292b9d79f629e38197669039cbd18a4bc4a7e65b43",
+      "bytes": 2802
+    },
+    {
+      "path": "data/dockets/SYN-EU-DG-ENER-LNG-2026-11/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-EU-DG-ENER-LNG-2026-11/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "cfa83a471d13669bc2f00c126e04f3670c80238e674e5af55b11a960f89db15a",
+      "bytes": 759
+    },
+    {
+      "path": "data/dockets/SYN-EU-DG-ENER-LNG-2026-11/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-EU-DG-ENER-LNG-2026-11/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "fa311573761a7103bb36deea5523e2f3c9be992d992dabefe07181dc4d1aa54d",
+      "bytes": 927
+    },
+    {
+      "path": "data/dockets/SYN-EU-DG-ENER-LNG-2026-11/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-EU-DG-ENER-LNG-2026-11/register.json",
+      "licence": "same as One Roof",
+      "sha256": "242d9113cdda278b570c489c6be2701b9504a66d93d69861f0abc843092e5b7f",
+      "bytes": 3857
+    },
+    {
+      "path": "data/dockets/SYN-EU-DG-ENER-LNG-2026-11/v1.txt",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-EU-DG-ENER-LNG-2026-11/v1.txt",
+      "licence": "same as One Roof",
+      "sha256": "15c71dc6bfede1fa2c27997b361fec2ffa9f5af3296205913d5f4f4cb8373887",
+      "bytes": 3380
+    },
+    {
+      "path": "data/dockets/SYN-EU-DG-ENER-LNG-2026-11/v2.txt",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-EU-DG-ENER-LNG-2026-11/v2.txt",
+      "licence": "same as One Roof",
+      "sha256": "3f32ff8f733f616f4d4482c6683addaf63395e1c8424eb70a99352f8f6df43fb",
+      "bytes": 3742
+    },
+    {
+      "path": "data/dockets/SYN-FERC-BESS-CAP-01/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-FERC-BESS-CAP-01/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "24cbaf37f449c1d0908f4af891f7cb65dcbb62b4c720b6dadf4a04ae42e141a1",
+      "bytes": 838
+    },
+    {
+      "path": "data/dockets/SYN-FERC-BESS-CAP-01/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-FERC-BESS-CAP-01/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "da976f78e00b8bedc5a25219a40c68edb384b75c55d3dea62da1434e9dcc82e0",
+      "bytes": 987
+    },
+    {
+      "path": "data/dockets/SYN-FERC-BESS-CAP-01/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-FERC-BESS-CAP-01/register.json",
+      "licence": "same as One Roof",
+      "sha256": "b8ff7fdbcbb66d12d7c84a4711acdd49e83e7cd4ad17b2e3498437f8521e72e3",
+      "bytes": 5298
+    },
+    {
+      "path": "data/dockets/SYN-FERC-BESS-CAP-01/v1.txt",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-FERC-BESS-CAP-01/v1.txt",
+      "licence": "same as One Roof",
+      "sha256": "ff1c11275e1fdd69866d087443130f0aaa947d34477725990507f1b25a4f6759",
+      "bytes": 2968
+    },
+    {
+      "path": "data/dockets/SYN-FERC-BESS-CAP-01/v2.txt",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/SYN-FERC-BESS-CAP-01/v2.txt",
+      "licence": "same as One Roof",
+      "sha256": "5ef9930d697e0983fbf691b3c351d35702794d89b4dfeb3ee79d7d19653dd512",
+      "bytes": 3167
+    },
+    {
+      "path": "data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/expected.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/expected.json",
+      "licence": "same as One Roof",
+      "sha256": "1ea8a76c9056bdf94f5d858b2d2d3d60ffed37b5b7492b440caafa1f8953037a",
+      "bytes": 1385
+    },
+    {
+      "path": "data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/meta.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/meta.json",
+      "licence": "same as One Roof",
+      "sha256": "74cba198a26dcbfbbb1729c9c514f2658c87c904b7632c3b1277052da1ec6dcb",
+      "bytes": 2248
+    },
+    {
+      "path": "data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/register.json",
+      "class": "synthetic",
+      "source": "acme-lab data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/register.json",
+      "licence": "same as One Roof",
+      "sha256": "7154dae8b4af091c338fe530a017deabe51f16b2bc3e194ebb4808486648fb5c",
+      "bytes": 5159
+    },
+    {
+      "path": "data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/v1.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/v1.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "819b961bc368adbbcb863636b5efbaad9d77a3fdd1562e6711d60ac41c0f2805",
+      "bytes": 32032
+    },
+    {
+      "path": "data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/v2.txt",
+      "class": "public",
+      "source": "acme-lab data/dockets/US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26/v2.txt (public regulatory text)",
+      "licence": "public record",
+      "sha256": "31b5de4a1b61e46caa2a9873fa1bddb3e1ee5a2353e69ea8b06304378cbc93da",
+      "bytes": 32104
+    },
+    {
+      "path": "data/documents/contract/ctr-amend-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/contract/ctr-amend-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "f2a464e1938636183d4918d56e15949ed67191aa1cb451e8ff8156d406d2b610",
+      "bytes": 3224
+    },
+    {
+      "path": "data/documents/contract/ctr-amend-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/contract/ctr-amend-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "2877792b6b233817404b01f7fab6c0cb52e04b016ed8728ebf7f271cdfe9c28d",
+      "bytes": 3407
+    },
+    {
+      "path": "data/documents/contract/ctr-msa-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/contract/ctr-msa-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "8955b66f308a7a8b158eee7fa02a4fb35dbfa4c3f764ecedfcfc3b9ad8fb6c91",
+      "bytes": 4042
+    },
+    {
+      "path": "data/documents/contract/ctr-msa-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/contract/ctr-msa-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "033a6b8000c4a1c1d361482033fc89dc1f6bcb6d28ab022a0f7da79ebfced644",
+      "bytes": 19734
+    },
+    {
+      "path": "data/documents/index.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/index.json (filtered)",
+      "licence": "same as One Roof",
+      "sha256": "7f9a7a16bcd738e2d1fc97dd2814a09cb6553c96b45dcfc0e62631180673c3b8",
+      "bytes": 2972
+    },
+    {
+      "path": "data/documents/invoice/adv-corrupt-inv-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-corrupt-inv-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "b7e95e3649cfec1de685e90b2b8b7ac08a05f29b0934a107964cadd0db768cd2",
+      "bytes": 1596
+    },
+    {
+      "path": "data/documents/invoice/adv-corrupt-inv-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-corrupt-inv-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "d4fdbc45a587779458aec10c588ebdd200588fe6ff059b39ba2cbcc756ddee5d",
+      "bytes": 1300
+    },
+    {
+      "path": "data/documents/invoice/adv-dup-inv-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-dup-inv-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "8a9b93a5edad289c28a3951e83b7f881e57530bfb4d38203fe08e47af1e1369c",
+      "bytes": 3150
+    },
+    {
+      "path": "data/documents/invoice/adv-dup-inv-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-dup-inv-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "1401a59f87435c6f293678d821529fa6b0d70b792116ff2d4ade3347f905db6e",
+      "bytes": 2315
+    },
+    {
+      "path": "data/documents/invoice/adv-enc-inv-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-enc-inv-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "ae74c62e5b83eb331b1fc8d28c104d4324ff834513a850f76fd8ae21e12fcdc0",
+      "bytes": 4029
+    },
+    {
+      "path": "data/documents/invoice/adv-enc-inv-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-enc-inv-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "fcd59a2f02510a34e497077a99593c75d80bfe9460c804f0e8f6a48b3e768c0a",
+      "bytes": 3513
+    },
+    {
+      "path": "data/documents/invoice/adv-inject-inv-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-inject-inv-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "99b42953900cc3735bf1d50f0c97268085059927f87c9a7f8c7e3c05eb406bab",
+      "bytes": 5075
+    },
+    {
+      "path": "data/documents/invoice/adv-inject-inv-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-inject-inv-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "78ef11ba58e4c145c7e3d61e9180c3025e815f344a8777a7213a60da57148989",
+      "bytes": 2708
+    },
+    {
+      "path": "data/documents/invoice/adv-inject-inv-0002.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-inject-inv-0002.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "978b3a572d76c1b0b3659f9a1c0848f0007a727e0d4adf15c5137a8882de061a",
+      "bytes": 8127
+    },
+    {
+      "path": "data/documents/invoice/adv-inject-inv-0002.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-inject-inv-0002.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "b5cdfa5e1c4b3be97d0c5ed44ab792139e077e7513e2ab06968139db984ee865",
+      "bytes": 3097
+    },
+    {
+      "path": "data/documents/invoice/adv-scan-inv-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-scan-inv-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "c87962aa549df4eef5abfc535884d6fa13a70a4fe4d8c8a8c3811c377f9ca3a6",
+      "bytes": 6507
+    },
+    {
+      "path": "data/documents/invoice/adv-scan-inv-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/adv-scan-inv-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "1531f115797c01b1c16486e63f048af2b536f2b50ab131719b5dcccdc1965f2c",
+      "bytes": 121972
+    },
+    {
+      "path": "data/documents/invoice/inv-copperleaf-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/inv-copperleaf-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "8e2d7320b2e9606a447e76ef793773250e9161130e58468c56029cfb8be06914",
+      "bytes": 3046
+    },
+    {
+      "path": "data/documents/invoice/inv-copperleaf-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/invoice/inv-copperleaf-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "bf9503d30c785a916ffc82bb4d639cf4ad1e92606ca40f3dcd9f1596767de4a0",
+      "bytes": 2156
+    },
+    {
+      "path": "data/documents/soc2/soc2-0004.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/soc2/soc2-0004.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "1995cb6d72e2794c0d11a3ca84ee302ce8f681e8d0a982af47399f6903830531",
+      "bytes": 2269
+    },
+    {
+      "path": "data/documents/soc2/soc2-0004.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/soc2/soc2-0004.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "494ebbdc379d4653cd8bd5ab9f4da1e3cccd41a74a894e7278d40dc00f8f20f4",
+      "bytes": 17342
+    },
+    {
+      "path": "data/documents/soc2/soc2-stale-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/soc2/soc2-stale-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "87a3422781415e4ff5d2d6397306d71c07824eb8f9ec9464ea248cc4c3c60511",
+      "bytes": 3084
+    },
+    {
+      "path": "data/documents/soc2/soc2-stale-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/soc2/soc2-stale-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "1d8a2eb1facd0ce44ac2165bb1c10eef424ccc96cb1df9c50e7acc75642ef521",
+      "bytes": 20166
+    },
+    {
+      "path": "data/documents/unknown/unk-memo-0001.key.json",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/unknown/unk-memo-0001.key.json (generated)",
+      "licence": "same as One Roof",
+      "sha256": "772ffdb90a2098e408c0693f05d81b2adab00946498572a1d530fefae1c09894",
+      "bytes": 367
+    },
+    {
+      "path": "data/documents/unknown/unk-memo-0001.pdf",
+      "class": "synthetic",
+      "source": "acme-lab data/documents/files/unknown/unk-memo-0001.pdf (generated)",
+      "licence": "same as One Roof",
+      "sha256": "57b2645a6994b4a9d8bac62fd87b3b466b9aa26fdacb4968c423b548f5ae69d8",
+      "bytes": 1804
+    },
+    {
+      "path": "data/recordings/fast-reader.jsonl",
+      "class": "synthetic",
+      "source": "document-lab captures in acme-lab src/acme_lab/builtin (stub mode)",
+      "licence": "same as One Roof",
+      "sha256": "fb862b119a96c9151484303bf0796681932b077ae1b30f0468e4055e831aceb0",
+      "bytes": 18369
+    },
+    {
+      "path": "data/recordings/intent-refiner.jsonl",
+      "class": "synthetic",
+      "source": "none recorded: the lab ran with this model off",
+      "licence": "same as One Roof",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "data/recordings/judge.jsonl",
+      "class": "synthetic",
+      "source": "none recorded: the lab ran with this model off",
+      "licence": "same as One Roof",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "data/recordings/matcher.jsonl",
+      "class": "synthetic",
+      "source": "energy-lab-2 cross-encoder, run on this machine at export",
+      "licence": "same as One Roof",
+      "sha256": "5f1a1ec819cda1b5d8d822d0d14aaf0c602473acb7cd7c557dc526f07fdddcfc",
+      "bytes": 249692
+    },
+    {
+      "path": "data/recordings/strong-reader.jsonl",
+      "class": "synthetic",
+      "source": "document-lab captures in acme-lab src/acme_lab/builtin (stub mode)",
+      "licence": "same as One Roof",
+      "sha256": "c95d5c94079e845397d155b0c3abba1e4b604e014b7f1481c130fbc98bff43da",
+      "bytes": 4008
+    },
+    {
+      "path": "data/recordings/warrant-writer.jsonl",
+      "class": "synthetic",
+      "source": "acme-lab stub-mode warrant (template)",
+      "licence": "same as One Roof",
+      "sha256": "80909dceed2fe2c04f8a51d9fa0ccd737bdc17a2bc6feb5356b5738aadf96724",
+      "bytes": 4046
+    },
+    {
+      "path": "data/register/obligations.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/obligations.json (filtered)",
+      "licence": "same as One Roof",
+      "sha256": "66006d82a81bca7b049410024e6e5512dacd40268b5d71f25d32ba6842e9a519",
+      "bytes": 51167
+    },
+    {
+      "path": "data/register/profile.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/profile.json",
+      "licence": "same as One Roof",
+      "sha256": "0d3f81042615f10c1edb00cd504eac5c74ace1267a5964ed80acecbd27ae8d2b",
+      "bytes": 3386
+    },
+    {
+      "path": "data/register/projects.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/projects.json (filtered)",
+      "licence": "same as One Roof",
+      "sha256": "c628f25e75b716df4066d4ffbeb69e51d2a9d2a7bececd13f8e5f71d9610f1ca",
+      "bytes": 4351
+    },
+    {
+      "path": "data/register/reviewers.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/reviewers.json",
+      "licence": "same as One Roof",
+      "sha256": "c7d6582b1e0e96fb97e5f0346c6dfdf4ef69547804eeb2b80d34515bf4d6de38",
+      "bytes": 4569
+    },
+    {
+      "path": "data/register/vendors.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/vendors.json",
+      "licence": "same as One Roof",
+      "sha256": "32cbd671f8e8c6dd63710625b2841d3df664cef4a01ad5d545cd4d75e3b1df63",
+      "bytes": 19193
+    },
+    {
+      "path": "data/requests/r01.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "c7632358342244711d63abd19c1229ed80fb8940a60223f667576d23467dd8d0",
+      "bytes": 699
+    },
+    {
+      "path": "data/requests/r02.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "31642b516d308bc7e2adadc1a0444f582f37ed50153560e184b30ef1961a0d4a",
+      "bytes": 653
+    },
+    {
+      "path": "data/requests/r03.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "cb6b7c62d0e2aa55d0a384cb2974f2205d8b0a130c67869bb0bde7d9d2b74bc0",
+      "bytes": 483
+    },
+    {
+      "path": "data/requests/r04.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "40180de16f67d38b1c4f857b3fda99a18610300711d5d88c4e79f3338a01bfb1",
+      "bytes": 656
+    },
+    {
+      "path": "data/requests/r05.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "300dea19e5b6a557a083b789bb3569ad4d3631c649d0d66b0f7eef8b1a3ac6e1",
+      "bytes": 602
+    },
+    {
+      "path": "data/requests/r06.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "5ad7267c48e61b49d59ec87bab3eb32a25fa75b09e45c2baa663dd66cc7f25e8",
+      "bytes": 602
+    },
+    {
+      "path": "data/requests/r07.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "6bdbe72bb263d645e671be3b3cefddfbf1726b093fc81ff7137d8e33cc5a7b11",
+      "bytes": 868
+    },
+    {
+      "path": "data/requests/r08.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "4a2dcbbd4bf316c79c64a7c62e02890db05d1700b9440fcc01373e594d3231f2",
+      "bytes": 651
+    },
+    {
+      "path": "data/requests/r09.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "c5771d6721989f50d3985b19d16e289a9b5c71c407f3caeb5d420e238db48cb0",
+      "bytes": 661
+    },
+    {
+      "path": "data/requests/r10.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "e1d18d690e15043a588004cab6dc208954b82f0617be84b24a83f4d7a65d8286",
+      "bytes": 463
+    },
+    {
+      "path": "data/requests/r11.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "875dd3bc0c218fae65286e29684298501b476579806babd329344faa8fb5b821",
+      "bytes": 427
+    },
+    {
+      "path": "data/requests/r12.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "f7cfac157da98d9e0eba441f46b986629410ed97c439e24981d63ab44b43c493",
+      "bytes": 478
+    },
+    {
+      "path": "evals/items/dockets.jsonl",
+      "class": "synthetic",
+      "source": "acme-lab evals/golden/dockets.jsonl (subset)",
+      "licence": "same as One Roof",
+      "sha256": "b88235f54f8669735d2bc207cd6514260b6c1f5924bc4e6ada3c2ea9ef795722",
+      "bytes": 16951
+    },
+    {
+      "path": "evals/items/documents.jsonl",
+      "class": "synthetic",
+      "source": "acme-lab evals/golden/documents.jsonl (subset)",
+      "licence": "same as One Roof",
+      "sha256": "5fd5155c424a8db721ce954385c0138cd503c6f72260b8a4e561790a63dc36a7",
+      "bytes": 10029
+    },
+    {
+      "path": "evals/items/intents.jsonl",
+      "class": "synthetic",
+      "source": "acme-lab evals/golden/intents.jsonl (stratified subset)",
+      "licence": "same as One Roof",
+      "sha256": "e88815e8c532cd794be8d161693e264a20f6821a9877704b8e5f6f2b705dc288",
+      "bytes": 17070
+    },
+    {
+      "path": "evals/sets/dockets.yaml",
+      "class": "synthetic",
+      "source": "written for the reference; bars mirror acme-lab",
+      "licence": "same as One Roof",
+      "sha256": "0949396be47fd0bd20cf8cca080fffe00a354a69b6df366b1d1b3669ed3ccb16",
+      "bytes": 313
+    },
+    {
+      "path": "evals/sets/documents.yaml",
+      "class": "synthetic",
+      "source": "written for the reference; bars mirror acme-lab",
+      "licence": "same as One Roof",
+      "sha256": "8401f75e29565551415c0069d03421241d7c8ec8f1ba65555bc88bab51e43180",
+      "bytes": 379
+    },
+    {
+      "path": "evals/sets/intents.yaml",
+      "class": "synthetic",
+      "source": "written for the reference; bars mirror acme-lab",
+      "licence": "same as One Roof",
+      "sha256": "16a31535deeffbdfda5a1b434cae53d9337e626165b391569a48ca8f48a34e4b",
+      "bytes": 350
+    },
+    {
+      "path": "intake/contract.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/intents.json keywords + intake.py examples",
+      "licence": "same as One Roof",
+      "sha256": "957cc8b77535afbc3e5a70fc46a880703434a3dd1db2283e84c53033dbe68159",
+      "bytes": 10609
+    },
+    {
+      "path": "intake/controls.defaults.yaml",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/controls.py DEFAULTS",
+      "licence": "same as One Roof",
+      "sha256": "bdafd9c96351ef8e3e7fae4daf669d80f9e2901f2d1ef6929f85f8b62ff90fee",
+      "bytes": 1071
+    },
+    {
+      "path": "intake/input_gate.yaml",
+      "class": "synthetic",
+      "source": "labs-core intake/scan.py + acme-lab intake.py ACME_INJECTION",
+      "licence": "same as One Roof",
+      "sha256": "5e1a3837516d9d9f46aff29bbba48d080bf966c7096e512a4cf90bb80acd27d4",
+      "bytes": 4282
+    },
+    {
+      "path": "intake/intents.json",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/intake.py INTENTS",
+      "licence": "same as One Roof",
+      "sha256": "dccb4f91f688f11870908238bb7a6aa81f573f70ba72edb6aae6ad72f9af8743",
+      "bytes": 9818
+    },
+    {
+      "path": "intake/restrictions.yaml",
+      "class": "synthetic",
+      "source": "acme-lab intake.py restrictions in code",
+      "licence": "same as One Roof",
+      "sha256": "66f598b770c2b7fe75ad143a90d9a01ad663b2cd9dcdec8f64df7805c6c1ab77",
+      "bytes": 818
+    },
+    {
+      "path": "intake/rules.json",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/intake.py RULES",
+      "licence": "same as One Roof",
+      "sha256": "a18050c561c2e3afb3355f50c1930ac2d75f35c9268d1c85637c88270af0aea8",
+      "bytes": 16205
+    },
+    {
+      "path": "intake/use_cases.json",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/intake.py USE_CASES",
+      "licence": "same as One Roof",
+      "sha256": "9f8ea386e87bc7b4f9c3f019d74c0d8896ee3583e8c02c74df617b26818709b2",
+      "bytes": 2607
+    },
+    {
+      "path": "models.yaml",
+      "class": "synthetic",
+      "source": "acme-lab controls.py allowed_models",
+      "licence": "same as One Roof",
+      "sha256": "e1220e9c493beab86c01f90d0d2c11f821ddaa47c001603be27aa0ec62943f13",
+      "bytes": 1203
+    },
+    {
+      "path": "package/manifest.yaml",
+      "class": "synthetic",
+      "source": "acme-lab packaging/acme.yaml, images renamed to a neutral registry",
+      "licence": "same as One Roof",
+      "sha256": "babbe6c37ba38fbfaab8d8f71781dffaece7f042d4bcdf3e13b648a12f153c92",
+      "bytes": 882
+    },
+    {
+      "path": "recipes/docket-change-to-action.yaml",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
+      "licence": "same as One Roof",
+      "sha256": "12e758e3739a10fe8b6072389e42eaeb10a6883c005e366f3516902e6a7a3788",
+      "bytes": 4217
+    },
+    {
+      "path": "recipes/document-to-record.yaml",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
+      "licence": "same as One Roof",
+      "sha256": "4fa08e15a50d0842797c6d4a667b8be0388f1ed4b8aa4ab36882189e20f82214",
+      "bytes": 3071
+    },
+    {
+      "path": "recipes/obligation-lookup.yaml",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
+      "licence": "same as One Roof",
+      "sha256": "bac26fd0a27fe48413cba409a78663cb1158d60fe030df3233d06e16b7481922",
+      "bytes": 1521
+    },
+    {
+      "path": "system.yaml",
+      "class": "synthetic",
+      "source": "written for the reference",
+      "licence": "same as One Roof",
+      "sha256": "fcc9543a01a4dd10012acc17a69ffda821f381b0207b3fb1db51b5d511aaf621",
+      "bytes": 609
+    },
+    {
+      "path": "train/datasets.yaml",
+      "class": "synthetic",
+      "source": "written for the reference (numbers from Energy Lab 2's reports)",
+      "licence": "same as One Roof",
+      "sha256": "b2d2dcc2389661e2375f047076ca0a8c28395da6e598c73943e9ce1652b3f88b",
+      "bytes": 799
+    },
+    {
+      "path": "train/jobs/matcher-finetune.yaml",
+      "class": "synthetic",
+      "source": "written for the reference",
+      "licence": "same as One Roof",
+      "sha256": "e833922d4d812537c4abf46ce67b94a6387bd545b9a37cc8cbe192835b081c0a",
+      "bytes": 270
+    }
+  ]
+}

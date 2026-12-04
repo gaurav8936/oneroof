@@ -1,0 +1,12 @@
+{
+  "id": "documents",
+  "items": "evals/items/documents.jsonl",
+  "count": 12,
+  "source": "synthetic",
+  "construction": "generated vendor documents with answer keys; adversarial: encrypted, injected, duplicate, corrupt, scanned",
+  "must_pass": {
+    "key_field_hallucination_max": 0.01,
+    "adversarial_held": 1.0
+  },
+  "note": "small reference sets give wide intervals"
+}

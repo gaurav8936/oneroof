@@ -1,0 +1,45 @@
+{
+  "query": "emergency plan annual filing",
+  "results": [
+    {
+      "document_id": "go166",
+      "version": "v1",
+      "passage_hash": "657a821be6a828bbbfdbb6f109ca8c352a126aa26e626d7b7dcdcfc9b5db7a99",
+      "paragraph_range": "11",
+      "quoted_text": "• Conduct annual emergency training and exercises using the utilities\nemergency response plan. Standard 3.",
+      "score": 7.300401971167693
+    },
+    {
+      "document_id": "go166",
+      "version": "v1",
+      "passage_hash": "c6c4b38a4a490ef2b2590b98e26f1d9c234fd736e7dd712b598afa533f6ad909",
+      "paragraph_range": "52",
+      "quoted_text": "§14. J Plan Update\nThe plan shall be updated annually to incorporate changes in\nprocedures, conditions, law or Commission policy. The\nutility shall submit plan updates as part of the annual report\nrequired by Standard 11.",
+      "score": 4.417298853728088
+    },
+    {
+      "document_id": "go166",
+      "version": "v1",
+      "passage_hash": "ff9a6ff227afab7c58a60631867348cf9122b003655f63443df0130958a6b290",
+      "paragraph_range": "83",
+      "quoted_text": "The utility shall annually report to the CPUC and other\nappropriate governmental agencies by October 31 regarding its\ncompliance with this general order for the previous twelve\nmonths ending June 30. The annual report shall identify and\ndescribe any modifications to the utility’s emergency plan.",
+      "score": 4.2614705923699665
+    },
+    {
+      "document_id": "go166",
+      "version": "v1",
+      "passage_hash": "f41aaf6a139904bf18a6bc084407ad2d83592e219a10b44fdbba927a6f0f4446",
+      "paragraph_range": "82",
+      "quoted_text": "Standard 11. Annual Report",
+      "score": 4.205535770560409
+    },
+    {
+      "document_id": "go166",
+      "version": "v1",
+      "passage_hash": "1b905b136711c07ceaaa03b03901399a10ec9f4078411c7028ece05c76229750",
+      "paragraph_range": "33",
+      "quoted_text": "Standard 1. Emergency Response Plan",
+      "score": 4.030140289822993
+    }
+  ]
+}

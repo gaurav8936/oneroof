@@ -1,0 +1,24 @@
+{
+  "id": "r06",
+  "channel": "upload",
+  "sender": "legal@acme.example",
+  "text": "Please review the attached master services agreement.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ctr-msa-0001",
+      "doc_type": "contract",
+      "path": "contract/ctr-msa-0001.pdf"
+    }
+  ],
+  "teaches": "a contract review with citations",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "doc_contract_review"
+    ],
+    "use_case": "document_processing",
+    "recipe": "document-to-record",
+    "reason": "routed to document-to-record (doc_contract_review)"
+  }
+}

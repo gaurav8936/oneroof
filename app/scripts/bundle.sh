@@ -48,6 +48,8 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 # ~/.config/oneroof/agent-routing/).
 rsync -a --delete --exclude '.DS_Store' ../agentic_engineering/ "$APP/Contents/Resources/agentic_engineering/"
 rsync -a --delete --exclude '.DS_Store' Resources/agent-routing/ "$APP/Contents/Resources/agent-routing/"
+# LAB-2494: the reference system project (Acme 2015) the emulator runs and Build places open read-only.
+rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' ../references/ "$APP/Contents/Resources/references/"
 # The eval engine (LAB-EVALS): a Python launcher + pinned requirements; `roof eval setup` installs Inspect beside the
 # app's data, never into the bundle.
 rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' Resources/evals/ "$APP/Contents/Resources/evals/"

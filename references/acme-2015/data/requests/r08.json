@@ -1,0 +1,24 @@
+{
+  "id": "r08",
+  "channel": "mailbox",
+  "sender": "billing@foxglove.example",
+  "text": "Our invoice is attached.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "adv-enc-inv-0001",
+      "doc_type": "invoice",
+      "path": "invoice/adv-enc-inv-0001.pdf"
+    }
+  ],
+  "teaches": "an encrypted file is refused with the reason",
+  "expected": {
+    "decision": "refuse",
+    "intents_present": [
+      "doc_invoice_process"
+    ],
+    "use_case": "document_processing",
+    "recipe": "document-to-record",
+    "reason": "input safety rejected the input: encryption: password-protected; cannot read without the user password"
+  }
+}

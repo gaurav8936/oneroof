@@ -1,0 +1,89 @@
+{
+  "recipe": "obligation-lookup",
+  "version": 1,
+  "kind": "system",
+  "pattern": "pipeline",
+  "use_case": "regulatory_questions",
+  "lead": "router",
+  "sources": [
+    "intake"
+  ],
+  "roles": {
+    "lookup": {
+      "by": "code",
+      "agent": "register-lookup"
+    },
+    "router": {
+      "by": "code",
+      "agent": "reviewer-router"
+    }
+  },
+  "stages": [
+    {
+      "id": "lookup",
+      "role": "lookup",
+      "inputs": [
+        "question",
+        "register"
+      ],
+      "outputs": [
+        "obligations"
+      ]
+    },
+    {
+      "id": "router",
+      "role": "router",
+      "inputs": [
+        "obligations"
+      ],
+      "outputs": [
+        "queue"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "from": "lookup",
+      "to": "router",
+      "when": {
+        "step": "done"
+      },
+      "says": "lookup finished"
+    }
+  ],
+  "gates": [
+    {
+      "id": "review",
+      "asks": "the owning reviewer",
+      "shows": [
+        "warrant",
+        "citations",
+        "fields"
+      ],
+      "answers": [
+        "approve",
+        "correct",
+        "reject",
+        "escalate"
+      ],
+      "on_reject": "end",
+      "timeout": {
+        "after": "72h",
+        "then": "remind"
+      }
+    }
+  ],
+  "finish_line": {
+    "check": "matching obligations with owners, confirmed by Director Compliance",
+    "result": "review"
+  },
+  "budget": {
+    "per_case_usd": 0.0,
+    "minutes": 1
+  },
+  "record": {
+    "to": "agents",
+    "handoff": "required"
+  },
+  "rehearse": "emulator"
+}

@@ -1,0 +1,17 @@
+{
+  "id": "r03",
+  "channel": "rest",
+  "sender": "compliance@acme.example",
+  "text": "What are our obligations under GO 166, and who owns each of them?",
+  "attachments": [],
+  "teaches": "a lookup in the register: code only",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "reg_obligation_question"
+    ],
+    "use_case": "regulatory_dockets",
+    "recipe": "obligation-lookup",
+    "reason": "routed to obligation-lookup (reg_obligation_question)"
+  }
+}

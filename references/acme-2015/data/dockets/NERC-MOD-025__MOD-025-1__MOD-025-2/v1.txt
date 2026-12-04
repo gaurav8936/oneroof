@@ -1,0 +1,28 @@
+# MOD-025-1 — Verification of Generator Gross and Net Reactive Power Capability
+
+§1. Purpose
+To ensure accurate information on generator gross and net Reactive Power capability is available for steady-state models used to assess Bulk Electric System reliability.
+
+§2. R1
+R1. The Regional Reliability Organization shall establish and maintain procedures to address verification of generator gross and net Reactive Power capability. These procedures shall include the following:
+1.1. Generating unit exemption criteria including documentation of those units that are exempt from a portion or all of these procedures.
+1.2. Criteria for reporting generating unit auxiliary loads.
+1.3. Acceptable methods for model and data verification, including any applicable conditions under which the data should be verified. Such methods can include use of commissioning data, performance tracking, engineering analysis, testing, etc.
+1.4. Periodicity and schedule of model and data verification and reporting.
+1.5. Information to be reported:
+1.5.1. Verified maximum gross and net Reactive Power capability (both lagging and leading) at Seasonal Real Power generating capabilities as reported in accordance with Reliability Standard MOD-024 Requirement 1.5.1.
+1.5.2. Verified Reactive Power limitations, such as generator terminal voltage limitations, shorted rotor turns, etc.
+1.5.3. Verified Reactive Power of auxiliary loads.
+1.5.4. Method of verification, including date and conditions.
+Applicable functional entities: Regional Reliability Organization.
+Measure: M1. The Regional Reliability Organization shall have available for inspection the procedures for the verification and reporting of generator gross and net Reactive Power capability in accordance with R1.
+
+§3. R2
+R2. The Regional Reliability Organization shall provide its generator gross and net Reactive Power capability verification and reporting procedures, and any changes to those procedures, to the Generator Owners, Generator Operators, Transmission Operators, Planning Authorities, and Transmission Planners affected by the procedure within 30 calendar days of the approval.
+Applicable functional entities: Regional Reliability Organization.
+Measure: The Regional Reliability Organization shall have evidence that its procedures, and any revisions to these procedures, for verification and reporting of generator gross and net Reactive Power capability were provided to affected Generator Owners, Generator Operators, Transmission Operators, Planning Authorities, and Transmission Planners within 30 calendar days of approval.
+
+§4. R3
+R3. The Generator Owner shall follow its Regional Reliability Organization’s procedures for verifying and reporting its gross and net Reactive Power generating capability per R1.
+Applicable functional entities: Generator Owner.
+Measure: The Generator Owner shall have evidence it provided verified information of its generator gross and net Reactive Power capability, consistent with that Regional Reliability Organization’s procedures.

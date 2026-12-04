@@ -1,0 +1,238 @@
+{
+  "recipe": "docket-change-to-action",
+  "version": 1,
+  "kind": "system",
+  "pattern": "pipeline",
+  "use_case": "regulatory_dockets",
+  "lead": "router",
+  "sources": [
+    "intake"
+  ],
+  "roles": {
+    "cutter": {
+      "by": "code",
+      "agent": "provision-cutter"
+    },
+    "shortlist": {
+      "by": "code",
+      "agent": "bm25-shortlist"
+    },
+    "matcher": {
+      "by": "small-model",
+      "agent": "matcher",
+      "model": "ed-minilm-l6-3way"
+    },
+    "guard": {
+      "by": "code",
+      "agent": "numbers-guard",
+      "can_only": "escalate"
+    },
+    "mapper": {
+      "by": "code",
+      "agent": "obligation-mapper"
+    },
+    "checker": {
+      "by": "code",
+      "agent": "citation-checker"
+    },
+    "interpreter": {
+      "by": "model",
+      "agent": "warrant-writer",
+      "model": "claude-haiku-4-5"
+    },
+    "router": {
+      "by": "code",
+      "agent": "reviewer-router"
+    }
+  },
+  "stages": [
+    {
+      "id": "cutter",
+      "role": "cutter",
+      "inputs": [
+        "docket.old",
+        "docket.new"
+      ],
+      "outputs": [
+        "provisions"
+      ]
+    },
+    {
+      "id": "shortlist",
+      "role": "shortlist",
+      "inputs": [
+        "provisions"
+      ],
+      "outputs": [
+        "candidates"
+      ]
+    },
+    {
+      "id": "matcher",
+      "role": "matcher",
+      "inputs": [
+        "candidates"
+      ],
+      "outputs": [
+        "pair_scores"
+      ]
+    },
+    {
+      "id": "guard",
+      "role": "guard",
+      "inputs": [
+        "pair_scores"
+      ],
+      "outputs": [
+        "changes"
+      ]
+    },
+    {
+      "id": "mapper",
+      "role": "mapper",
+      "inputs": [
+        "changes",
+        "register"
+      ],
+      "outputs": [
+        "affected",
+        "unmapped"
+      ]
+    },
+    {
+      "id": "checker",
+      "role": "checker",
+      "inputs": [
+        "affected"
+      ],
+      "outputs": [
+        "verified",
+        "escalate"
+      ]
+    },
+    {
+      "id": "interpreter",
+      "role": "interpreter",
+      "inputs": [
+        "affected",
+        "verified"
+      ],
+      "outputs": [
+        "warrant"
+      ]
+    },
+    {
+      "id": "router",
+      "role": "router",
+      "inputs": [
+        "warrant",
+        "affected"
+      ],
+      "outputs": [
+        "queue"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "from": "cutter",
+      "to": "shortlist",
+      "when": {
+        "step": "done"
+      },
+      "says": "cutter finished"
+    },
+    {
+      "from": "shortlist",
+      "to": "matcher",
+      "when": {
+        "step": "done"
+      },
+      "says": "shortlist finished"
+    },
+    {
+      "from": "matcher",
+      "to": "guard",
+      "when": {
+        "step": "done"
+      },
+      "says": "matcher finished"
+    },
+    {
+      "from": "guard",
+      "to": "mapper",
+      "when": {
+        "step": "done"
+      },
+      "says": "guard finished"
+    },
+    {
+      "from": "mapper",
+      "to": "checker",
+      "when": {
+        "step": "done"
+      },
+      "says": "mapper finished"
+    },
+    {
+      "from": "checker",
+      "to": "interpreter",
+      "when": {
+        "step": "done"
+      },
+      "says": "checker finished"
+    },
+    {
+      "from": "interpreter",
+      "to": "router",
+      "when": {
+        "step": "done"
+      },
+      "says": "interpreter finished"
+    },
+    {
+      "from": "checker",
+      "to": "router",
+      "when": {
+        "output": "escalate",
+        "equals": true
+      },
+      "says": "A citation drifted or a high-risk frame: GC-Regulatory reviews first."
+    }
+  ],
+  "gates": [
+    {
+      "id": "review",
+      "asks": "the owning reviewer",
+      "shows": [
+        "warrant",
+        "citations",
+        "fields"
+      ],
+      "answers": [
+        "approve",
+        "correct",
+        "reject",
+        "escalate"
+      ],
+      "on_reject": "end",
+      "timeout": {
+        "after": "72h",
+        "then": "remind"
+      }
+    }
+  ],
+  "finish_line": {
+    "check": "a 3-sentence warrant with old/new citations in the owning reviewer's queue",
+    "result": "review"
+  },
+  "budget": {
+    "per_case_usd": 0.05,
+    "minutes": 2
+  },
+  "record": {
+    "to": "agents",
+    "handoff": "required"
+  },
+  "rehearse": "emulator"
+}

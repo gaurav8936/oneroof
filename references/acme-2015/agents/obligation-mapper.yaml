@@ -1,0 +1,24 @@
+{
+  "id": "obligation-mapper",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Map each change onto the register by old section address.",
+  "permissions": {
+    "writes": [
+      "affected"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

@@ -1,0 +1,201 @@
+{
+  "tenant": {
+    "id": "acme",
+    "name": "Acme Power & Light (fictitious)"
+  },
+  "obligations": [
+    {
+      "id": "acme-obl-cpuc-go174-01",
+      "description": "Meet design and equipment standards: General (CPUC General Order 174 (174) §12)",
+      "category": "design_standard",
+      "source_docket": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+      "source_section": "§12",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-substation-inspection"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Substations shall be designed, constructed and maintained for their\nintended use, regard being given to the conditions under which they are to\nbe operated, to promote the safety of workers and the public and enable\nadequacy of service.",
+      "owner_team_id": "rev-acme-vp-asset"
+    },
+    {
+      "id": "acme-obl-cpuc-go174-02",
+      "description": "Inspect and maintain: Frequency (CPUC General Order 174 (174) §31)",
+      "category": "inspection_maintenance",
+      "source_docket": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+      "source_section": "§31",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-substation-inspection"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "31.1 Substations shall be inspected as frequently as necessary.",
+      "owner_team_id": "rev-acme-vp-asset"
+    },
+    {
+      "id": "acme-obl-cpuc-go174-03",
+      "description": "File the annual report: No later than July 1st of each year, each Operator shall transmit to (CPUC General Order 174 (174) §40.1)",
+      "category": "annual_filing",
+      "source_docket": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+      "source_section": "§40.1",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-substation-inspection"
+      ],
+      "risk": "medium",
+      "cadence": "annually",
+      "deadline": null,
+      "requirement_text": "No later than July 1st of each year, each Operator shall transmit to",
+      "owner_team_id": "rev-acme-vp-asset"
+    }
+  ],
+  "projects": [],
+  "documents": [],
+  "reviewers": [
+    {
+      "id": "rev-acme-regaff",
+      "name": "Director, Regulatory Affairs",
+      "role": "root_router",
+      "queue_slug": "regaff",
+      "covers_categories": [
+        "*"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-gc-reg",
+      "name": "General Counsel — Regulatory",
+      "role": "escalation",
+      "queue_slug": "gc-reg",
+      "covers_categories": [
+        "definition_narrowed",
+        "penalty_threshold",
+        "disclosure"
+      ],
+      "escalation_target_id": null
+    },
+    {
+      "id": "rev-acme-vp-rates",
+      "name": "VP Rates & Regulatory Proceedings",
+      "role": "obligation_owner",
+      "queue_slug": "vp-rates",
+      "covers_categories": [
+        "cadence_changed",
+        "rate_filing",
+        "annual_filing"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-vp-asset",
+      "name": "VP Asset Management (storage, solar, generation)",
+      "role": "obligation_owner",
+      "queue_slug": "vp-asset",
+      "covers_categories": [
+        "date_deferred",
+        "period_extended",
+        "inspection_maintenance",
+        "design_standard",
+        "interconnection",
+        "study_window"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-vp-ops",
+      "name": "VP Electric Operations & Emergency Preparedness",
+      "role": "obligation_owner",
+      "queue_slug": "vp-ops",
+      "covers_categories": [
+        "safety_program",
+        "emergency_response"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-dir-compliance",
+      "name": "Director, Compliance (NERC / CPUC reporting)",
+      "role": "obligation_owner",
+      "queue_slug": "compliance",
+      "covers_categories": [
+        "reporting_cadence",
+        "recordkeeping",
+        "notification",
+        "event_filing",
+        "training",
+        "compliance_threshold",
+        "planning_study",
+        "general_compliance"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-env",
+      "name": "Director, Environmental & Emissions",
+      "role": "obligation_owner",
+      "queue_slug": "env",
+      "covers_categories": [
+        "emissions_limit"
+      ],
+      "escalation_target_id": "rev-acme-dir-compliance"
+    },
+    {
+      "id": "rev-acme-ap",
+      "name": "AP lead (Accounts Payable)",
+      "role": "field_owner",
+      "queue_slug": "ap",
+      "covers_categories": [
+        "payment_term"
+      ],
+      "escalation_target_id": "rev-acme-controller"
+    },
+    {
+      "id": "rev-acme-procurement",
+      "name": "Procurement & Contracts",
+      "role": "field_owner",
+      "queue_slug": "procurement",
+      "covers_categories": [
+        "contract_term",
+        "renewal_window"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-ciso",
+      "name": "CISO office (security & vendor risk)",
+      "role": "field_owner",
+      "queue_slug": "security",
+      "covers_categories": [
+        "security_notice",
+        "audit",
+        "cyber_security"
+      ],
+      "escalation_target_id": "rev-acme-cro"
+    },
+    {
+      "id": "rev-acme-controller",
+      "name": "Corporate Controller (vendor master & payments)",
+      "role": "escalation",
+      "queue_slug": "controller",
+      "covers_categories": [],
+      "escalation_target_id": null
+    },
+    {
+      "id": "rev-acme-cro",
+      "name": "Chief Risk Officer",
+      "role": "escalation",
+      "queue_slug": "cro",
+      "covers_categories": [
+        "penalty_threshold"
+      ],
+      "escalation_target_id": null
+    }
+  ]
+}

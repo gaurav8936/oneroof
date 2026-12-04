@@ -1,0 +1,24 @@
+{
+  "id": "reviewer-router",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Owner by category; every case ends with a person.",
+  "permissions": {
+    "writes": [
+      "queue"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

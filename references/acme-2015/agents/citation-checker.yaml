@@ -1,0 +1,24 @@
+{
+  "id": "citation-checker",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Re-find each cited span in the version it cites.",
+  "permissions": {
+    "writes": [
+      "verified"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

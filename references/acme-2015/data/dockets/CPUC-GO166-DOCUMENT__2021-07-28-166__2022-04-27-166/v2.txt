@@ -1,0 +1,647 @@
+# CPUC 166 — PDF linked from the GO list on 2022-04-27
+
+§0. Front matter
+General Order No. 166
+
+PUBLIC UTILITIES COMMISSION OF THE STATE OF CALIFORNIA
+
+Standards for Operation, Reliability, and Safety
+During Emergencies and Disasters
+
+Adopted July 23, 1998. Effective July 23, 1998.
+(D.98-07-097 in R.96-11-004)
+Revised May 4, 2000 Effective May 4, 2000
+(D.00-05-022 in R.96-11-004)
+Revised January 12, 2012 Effective by January 12, 2012
+(D.12-01-032 in R.08-11-005)
+Revised May 15, 2014 by D.14-05-020 in R.08-11-005
+Revised December 14, 2017 by D.17-12-024 in R.15-05-006
+Revised May 20, 2021 by D.21-05-019 in R.15-06-009
+
+Applicability: This General Order applies to all electric utilities subject to the
+jurisdiction of the CPUC with regard to matters relating to electric service
+reliability and/or safety.
+
+Purpose: The purpose of these standards is to insure that jurisdictional electric
+utilities are prepared for emergencies and disasters in order to minimize damage
+and inconvenience to the public which may occur as a result of electric system
+failures, major outages, or hazards posed by damage to electric facilities. The
+standards will facilitate the Commission’s investigations into the reasonableness
+of the utility’s response to emergencies and major outages. Such investigations
+will be conducted following every major outage, pursuant to and consistent with
+Public Utilities Code Section 364(c) and Commission policy.
+
+Summary: The following rules require each jurisdictional electric utility to:
+
+• Prepare an emergency and disaster preparedness plan and update the plan
+annually. Standard 1.
+
+• Enter into mutual assistance agreements with other utilities. Standard 2.
+
+• Conduct annual emergency training and exercises using the utility’s
+emergency and disaster preparedness plan. Standard 3.
+
+• Develop a strategy for informing the public and relevant agencies of a major
+outage. Standard 4.
+
+• Coordinate internal activities during a major outage in a timely manner.
+Standard 5.
+
+• Notify relevant individuals and agencies of an emergency or major outage in a
+timely manner. Standard 6.
+
+• Evaluate the need for mutual assistance during a major outage. Standard 7.
+
+• Inform the public and relevant public safety agencies of the estimated time for
+restoring power during a major outage. Standard 8.
+
+• Train additional personnel to assist with emergency activities. Standard 9.
+
+• Coordinate emergency and disaster preparedness plans with state and local
+public safety agencies. Standard 10.
+
+• File an annual report describing compliance with these standards.
+Standard 11.
+
+• Be subject to a restoration performance benchmark for major outages.
+Standard 12.
+
+• Be subject to a call center performance benchmark for major outages.
+Standard 13.
+
+• Conduct public plan development meetings with state, city, and county
+governments. Standard 14.
+
+Definitions
+
+All definitions shall be consistent with those adopted in Public Safety
+Power Shutoff Proceeding (R.18-12-005). In the event of any conflict,
+definitions adopted in that proceeding or any successor proceeding
+shall apply.
+
+Accessible: A condition which permits safe and legal access.
+
+Access and Functional Needs Populations: Refers to those populations
+with access and functional needs as set forth in Government Code § 8593.3.
+Access and functional needs population consists of individuals, including but
+not limited to, individuals who have developmental or intellectual disabilities,
+physical disabilities, chronic conditions, injuries, limited English proficiency or
+who are non-English speaking, older adults, children, people living in
+institutionalized settings, or those who are low income, homeless, or
+transportation disadvantaged, including, but not limited to, those who are
+dependent on public transit or those who are pregnant.
+
+Appropriate Regulatory Authority: The agency or governmental body
+responsible for regulation or governance of the utility.
+
+Critical Customers: Customers requiring electric service for life sustaining
+equipment.
+
+Emergency or Disaster: An event which is the proximate cause of a major
+outage, including but not limited to storms, lightning strikes, fires, floods,
+hurricanes, volcanic activity, landslides, earthquakes, windstorms, tidal waves,
+terrorist attacks, riots, civil disobedience, wars, chemical spills, explosions, and
+airplane or train wrecks.
+
+Essential Customers: Customers representing critical infrastructure and Public
+Safety Partners.
+
+Major Outage: Consistent with Public Utilities Code Section 364, a major
+outage occurs when 10 percent of the electric utility’s serviceable customers
+experience a simultaneous, non-momentary interruption of service. For utilities
+with less than 150,000 customers within California, a major outage occurs when
+50 percent of the electric utility’s serviceable customers experience a
+simultaneous, non-momentary interruption of service.
+
+Measured Event: A Measured Event is a Major Outage (as defined herein),
+resulting from non-earthquake, weather-related causes, affecting between
+10% (simultaneous) and 40% (cumulative) of a utility’s electric customer
+
+base. A Measured Event is deemed to begin at 12:00 a.m. on the day when
+more than one percent (simultaneous) of the utility’s electric customers
+experience sustained interruptions. A Measured Event is deemed to end
+when fewer than one percent (simultaneous) of the utility’s customers
+experience sustained interruptions in two consecutive 24-hour periods
+(12:00 a.m. to 11:59 p.m.); and the end of the Measured Event in 11:59
+p.m. of that 48-hour period.
+
+Safety Standby: Interim activities undertaken to mitigate immediate public
+safety hazards.
+
+Serviceable Customer: A customer prepared and properly equipped to
+receive service where both the customer’s electrical service facilities and those
+facilities of the utility necessary to serve the customer can be legally and
+physically accessed in a safe manner.
+
+Transmission Facilities: Transmission facilities are those facilities subject
+to control by the Independent System Operator pursuant to Federal Energy
+Regulatory Commission orders.
+
+Public Safety Partners: First/emergency responders at the local, state and
+federal level, water, wastewater and communication service providers,
+community choice aggregators (CCAs), affected publicly-owned utilities
+(POUs)/ electrical cooperatives, tribal governments, the Commission, CalOES
+and CAL FIRE.
+
+Standard 1. Emergency Response Plan
+
+The utility shall prepare an emergency and disaster preparedness
+plan (“plan”) setting forth anticipated responses to emergencies
+and major outages. The plan will help assure the utility is best
+able to protect life and property during an emergency, disaster,
+or major outage and communicate the scope and expected
+duration of an outage. At a minimum, the plan shall include the
+following elements:
+
+§2. A Internal Coordination
+The plan shall describe the utility’s internal coordination
+function, including how the utility will gather, process, and
+disseminate information within the service area, set
+priorities, allocate resources and coordinate activities to
+restore service. The utility will coordinate internal activities
+in an emergency operations center or use some other
+arrangement suitable for the purposes of internal
+coordination.
+
+§3. B ISO/TO Coordination
+The plan shall provide for utility coordination with the ISO,
+including gathering, processing and disseminating
+information from the ISO, and providing information
+regarding how the utility will establish priorities and
+estimates of service restoration. A utility that does not deal
+directly with the ISO shall describe how it will coordinate its
+efforts with the TO.
+
+§4. C Media Coordination
+The plan shall address the utility’s provision of timely and
+complete information available to the media before, during
+and immediately after a major outage. Such information
+shall include estimated restoration times and a description of
+potential safety hazards if they exist.
+
+§5. D External and Government Coordination
+The plan shall address the utility’s efforts to coordinate
+emergency activities with Essential Customers, and
+appropriate state and local government agencies. The utility
+
+shall maintain lists of contacts at each entity and agency
+which shall be included in the plan and readily accessible to
+employees responsible for coordinating emergency
+communications. The utility shall submit proof of
+compliance with PUC 768.6(b)(3) as part of the annual
+report required by Standard 11.
+
+To effectively accomplish this coordination and
+communication, the utilities shall adopt and participate in
+California’s Standardized Emergency Management System
+(SEMS).
+
+However, multi-jurisdictional utilities serving customers
+outside of California may use an approach consistent with
+the Federal Emergency Management Agency’s National
+Incident Management System (NIMS) which includes the
+Incident Command System (ICS) in their emergency disaster
+and preparedness plans as long as they demonstrate in their
+GO 166 Annual Reports that they have discussed how they
+will coordinate planning and response with Essential
+Customers, and appropriate governmental entities.
+
+§6. E Wildfire Mitigation Plan
+Each utility shall include in its annual report required by
+Standard 11 its most recent Wildfire Mitigation Plan and
+updates, if applicable, that have been approved pursuant to
+Public Utilities Code Section 8386.3.
+
+The requirement to submit a Wildfire Mitigation Plan applies
+to investor-owned electric utilities with overhead electric
+facilities located in the High Fire-Threat District as defined in
+GO 95, Rule 21.2-D.
+
+§7. F Safety Considerations
+The plan shall describe how the utility will assure the safety
+of the public and utility employees and the utility’s
+procedures for safety standby. The plan shall include
+contingency measures regarding the resources required to
+respond to an increased number of reports concerning
+unsafe conditions.
+
+§8. G Damage Assessment
+The plan shall describe the process for assessing damage
+and, where appropriate, the use of contingency resources
+required to expedite a response to the emergency or
+disaster. The plan will generally describe how the utility will
+set priorities, facilitate communication, and restore service.
+
+§9. H Restoration Priority Guidelines
+The Plan shall include guidelines for prioritizing service
+restoration. In general, the utility shall set priorities so that
+Critical Customers, Access and Functional Needs Populations,
+and Essential Customers are least impacted and service is
+restored for the majority of customers in the shortest
+amount of time.
+
+§10. I Mutual Assistance
+The plan shall describe how the utility intends to employ
+resources available pursuant to mutual assistance
+agreements for emergency response. Mutual assistance
+shall be requested when local resources are inadequate to
+assure timely restoration of service or public safety. Mutual
+assistance need not be requested if it would not
+substantially improve restoration times or mitigate safety
+hazards. The plan shall recognize the need to communicate
+mutual assistance activities with the State Office of
+Emergency Services, through the UOC/OES Utility Branch,
+during an emergency.
+
+§11. J Plan Update
+The plan shall be updated annually to incorporate changes in
+procedures, conditions, law or Commission policy. The
+utility shall submit plan updates as part of the annual report
+required by Standard 11.
+
+The utility’s plan shall consider and address recent
+emergencies and disasters associated with the utility or
+similar utilities and shall address remedial actions for
+possible emergencies or disasters that may involve that
+utility’s delivery of service. The utility shall include these
+
+considerations in any required plan reviews and make
+changes and updates to the plan accordingly.
+
+The utility shall review its plan, in particular following any
+emergency or disaster, to ensure that all emergency plan
+activation and escalation standards are clear and
+appropriate.
+
+In addition, under Standard 14, every two years, the utility
+shall invite local government representatives to provide
+further consultation as it updates the plan.
+
+The utility shall submit plan updates as part of the annual
+report required by Standard 11.
+
+Standard 2. Mutual Assistance Agreement(s)
+
+The utility shall enter into mutual assistance agreement(s), such
+as those facilitated by the California Utilities Emergency
+Association, to the extent that such agreements are practical and
+would improve emergency response. The utility shall submit the
+agreements annually to CPUC designated staff as part of the
+report required by Standard 11. The agreements shall include
+the following elements:
+
+A. Resources that are available to be shared.
+
+B. Procedures for requesting and providing assistance.
+
+§12. C Provisions for payment, cost recovery, liability and other
+financial arrangements.
+
+D. Activation and deactivation criteria.
+
+Standard 3. Emergency Training and Exercises
+
+§13. A The utility shall conduct an exercise annually using the
+procedures set forth in the utility’s emergency and disaster
+preparedness plan. If the utility uses the plan during the
+twelve-month period in responding to an event or major
+outage, the utility is not required to conduct an exercise for
+that period.
+
+§14. B The utility shall annually evaluate its response to an exercise
+or major outage. The evaluation shall be provided to the
+CPUC as part of the report required by Standard 11.
+
+§15. C The utility shall annually train designated personnel in
+preparation for emergencies and major outages. The
+training shall be designed to overcome problems identified in
+the evaluations of responses to a major outage or exercise
+and shall reflect relevant changes to the plan.
+
+§16. D The utility shall provide no less than ten days notice of its
+annual exercise to appropriate state and local authorities,
+including the CPUC, state and regional offices of the OES or
+its successor, the California Energy Commission, and
+emergency offices of the counties in which the exercise is to
+be performed. The utility shall participate in other
+emergency exercises designed to address problems on
+electric distribution facilities or services, including those
+emergency exercises of the state and regional offices of the
+OES or its successor, and county emergency offices.
+
+Standard 4. Communications Strategy
+
+The utility shall develop and maintain a written strategy for how it
+will communicate with the public before, during and immediately
+following major outages and emergencies as follows:
+
+§17. A Customer Communications - Media & Call Center
+The communications strategy shall describe how the utility
+will provide information to customers by way of its call
+center and other communications media before, during and
+immediately following a major outage. The strategy shall
+anticipate the use of radio, television, newspapers, mail and
+electronic communications media.
+
+The plan shall consider and address alternative
+communication strategies in the event the above methods
+are unavailable during an emergency, which may include in-
+person contact with customers.
+
+Communication may not rely exclusively on online strategies,
+because this would exclude all people who regularly have
+
+limited or no internet access, as well as those who generally
+have some access but whose access is disrupted by the
+emergency.
+
+The utility’s general communication obligations apply during
+an emergency.
+
+The plan shall include methods for identifying and contacting
+Critical Customers and Access and Functional Needs
+Populations before and during an emergency or disaster.
+
+The utility should endeavor to partner with local
+governments and agencies to encourage identification of
+access and functional needs populations through those
+agencies, allowing the utility and local jurisdictions to
+provide up front education and outreach and communication
+during an emergency or disaster, in formats appropriate to
+individual access and functional needs populations.
+However, utilities are not required to develop a
+comprehensive contact list of access and functional needs
+customers or to share individual customer information with
+local jurisdictions.
+
+The plan should be compatible with Public Safety Power
+Shut-off Guidelines.
+
+§18. B External and Government Communications
+The communications strategy shall include pre-event
+coordination with appropriate Essential Customers, and state
+and local government agencies, including the appropriate
+methods for information exchange, to enhance
+communications activities during and immediately following
+a Major Outage. The utility shall also involve local
+governments in plan development as required by Standard
+14.
+
+The plan shall ensure a smooth transition in the event of any
+change in utility personnel designated as points of contact
+for local governments. This includes having requirements for
+timely notifications to local governments in the event of such
+change.
+
+§19. C Independent System Operator/Transmission Owner
+The communications strategy will describe how the utility
+will coordinate its communications with the ISO and/or the
+TO. The utility shall cooperate with the ISO/TO to
+coordinate the information provided to customers, media,
+and governmental agencies when the operation of the
+transmission system affects customer service.
+
+Standard 5. Activation Standard
+
+Within one hour of the identification of a major outage, the utility
+shall begin coordinating its internal resources as set forth in its
+emergency and disaster preparedness plan.
+
+Standard 6. Initial Notification Standard
+
+Within one hour of the identification of a major outage or other
+newsworthy event, the utility shall notify the Commission,
+affected Essential Customers, and the Warning Center at the
+Office of Emergency Services of the location, possible cause and
+expected duration of the outage. Notification to the Commission
+shall be through the Commission’s website, consistent with
+Resolution E-4184, ESRB-8, and/or subsequent Commission
+guidance. The Warning Center at the OES is expected to notify
+other state and local agencies and affected Public Safety Partners
+of the outage. Subsequent contacts between state and local
+agencies and the utility shall be conducted between personnel
+identified in advance, as set forth in Standard 4.B. From time to
+time the Commission staff may issue instructions or guidelines
+regarding reporting.
+
+Standard 7. Mutual Assistance Evaluation Standard
+
+No later than 4 hours after the onset of a major outage, the utility
+shall begin the process of evaluating and documenting the need
+for mutual assistance. The utility is not required to seek
+assistance if it would not substantially expedite restoration of
+electric service or promote public safety. The utility should
+reevaluate the need for assistance throughout the period of the
+outage.
+
+Standard 8. Major Outage and Restoration Estimate Communication
+Standard
+
+§20. A Within 4 hours of the identification of a major outage, the
+utility shall make information available to customers through
+its call center and notify affected Essential Customers, state
+and local public agencies, and the media of the major
+outage, its location, expected duration and cause. The
+utility shall provide estimates of restoration times as soon as
+possible following an initial assessment of damage and the
+establishment of priorities for service restoration.
+
+§21. B Within 4 hours of the initial damage assessment and the
+establishment of priorities for restoring service, the utility
+shall make available through its call center and notify
+affected Essential Customers, state and local public
+agencies, and the media the estimated service restoration
+times by geographic area. If the utility is unable to estimate
+a restoration time for a certain area, the utility shall so state.
+
+§22. C The utility shall provide periodic restoration time estimate
+updates at predetermined or otherwise designated intervals
+for the duration of any emergency or disaster.
+
+§23. D The Plan shall delineate methods for restoration estimate
+methodology, and for evaluating the accuracy of those
+forecasts following any emergency or disaster.
+
+§24. E The Plan should be compatible with Public Safety Power
+Shutoff Guidelines.
+
+Standard 9. Personnel Redeployment Planning Standard
+
+The utility shall maintain a training and redeployment plan for
+performing safety standby activities and assessing damage during
+a major outage. The utility should plan to have personnel
+available to augment the number of employees whose duties
+include safety standby and damage assessment activities. The
+utility shall identify and train additional employees to perform
+safety standby activities and assess damage during emergencies
+requiring such activities and major outages, and in lieu of their
+normal duties.
+
+Where possible, utilities should use contractors and others with
+demonstrated damage assessment and disaster
+response/recovery experience in emergencies and disasters
+affecting electric utilities.
+
+Standard 10. Annual Pre-Event Coordination Standard
+
+The utility shall annually coordinate emergency preparations with
+appropriate state, county and local agencies, Essential Customers,
+and the ISO/TO. As part of such activities, the utility shall
+establish and confirm contacts and communication channels, plan
+the exchange of emergency planning and response information,
+and participate in emergency exercises or training.
+
+Standard 11. Annual Report
+
+The utility shall annually report to the CPUC and other
+appropriate governmental agencies by April 30 regarding its
+compliance with this general order for the previous twelve
+months ending December 31. The annual report shall identify
+and describe any modifications to the utility’s emergency and
+disaster preparedness plan.
+
+Further, the utility shall report on the number of repair and
+maintenance personnel in each personnel classification in each
+county (and total throughout the company), as of December 31
+of the current and previous year.
+
+Standard 12. Restoration Performance Benchmark For A Measured
+Event
+
+The Commission shall perform a review of utility performance
+following every Major Outage. This standard sets a
+benchmark for the Commission to use in reviewing utility
+restoration performance only during Measured Events.
+
+§25. A Benchmark
+A utility’s restoration performance during a Measured
+Event shall be presumed reasonable if the CAIDI is 570
+or below, and presumed unreasonable if the CAIDI is
+above 570. These presumptions are rebuttable.
+
+§26. B CAIDI Calculation
+CAIDI stands for Customer Average Interruption Duration
+Index and is computed using the following equation:
+
+total customer minutes of interruption
+total number of customer interruptions
+
+If a single customer experiences more than one
+sustained interruption during a Measured Event, each
+interruption shall count as a separate customer
+interruption. CAIDI shall be measured from the
+beginning of the Measured Event and shall continue
+until all customers experiencing interruptions during the
+Measured Event have been restored.
+
+§27. C Transmission Outages
+Customer minutes of interruption caused by outages of
+Transmission Facilities owned by the utility during a
+Measured Event are included in the calculation of CAIDI
+for purposes of this standard.
+
+Customer minutes of interruption attributable to utility
+compliance with ISO directives, including its protocols,
+tariffs, transmission agreements or other written or
+verbal instructions specific to the event, which prevent
+the utility from restoring service it is otherwise able to
+provide shall be excluded in the calculation of CAIDI for
+purposes of this standard.
+
+§28. D Exemption
+Utilities with fewer than 150,000 electric customers are
+exempted from application of this standard.
+
+Standard 13. Call Center Benchmark For A Measured Event
+
+The Commission shall perform a review of utility performance
+following every Major Outage. This standard sets a
+benchmark for the Commission to use in reviewing utility call
+center performance only during Measured Events.
+
+§29. A Benchmark
+A utility’s call center performance during a Measured
+Event shall be presumed reasonable if the percent
+busies calculation is lower than Level-1, and presumed
+unreasonable if the percent busies calculation is greater
+than Level-2. These presumptions are rebuttable.
+Performance equal to or between Level-1 and Level-2 is
+subject to no presumption.
+
+Level-1 is defined as 30% busies over the day of the
+outage (12:00 a.m. to 11:59 p.m.).
+
+Level-2 is defined as 50% busies over the day of the
+outage (12:00 a.m. to 11:59 p.m.) plus at least 50%
+busies in each of six one-hour increments (these
+increments need not be consecutive).
+
+§30. B Percent Busies Calculation
+Percent busies calculation measures the levels of busy
+signals encountered by customers at the utility’s switch
+and that of its contractors. Mutual aid partners are not
+considered “contractors” for purposes of this standard,
+and busies encountered as a result of mutual aid
+assistance are not included in measurements to which
+this standard applies.
+
+Percent busies indicator is measured on a 24-hour basis
+for outage-related calls (on energy outage and general
+call lines) from the time the Measured Event begins
+(12:00 a.m. to 11:59 p.m.), and separately for each 24-
+hour period until the Measured Event ends.
+
+Either of the following methods for calculating percent
+busies is acceptable:
+• Percent of call attempts reaching the utility which
+receive a busy signal
+• Percent of time that trunk line capacity is
+exhausted.
+
+§31. C Other Call Center Metrics
+The utility shall develop and track metrics that measure
+customer access to information on customer service
+calls and web host availability during an emergency or
+disaster.
+
+§32. D Exemption
+Utilities with fewer than 150,000 electric customers are
+exempted from application of this standard.
+
+Standard 14. Plan Development Coordination and Public Meeting
+
+In developing the plan, the utility shall invite representatives of
+every city, county, or city and county in its service area to meet
+with and provide consultation on the plan. In addition, every city
+and county within the utility service area may designate a point
+of contact for the electrical corporation to consult with regarding
+emergency and disaster response planning. The electrical
+corporation shall provide each city’s designated point of contact
+with an opportunity to comment on the draft plans.
+
+The utility shall, where possible, meet with Essential Customers
+not included above, regarding the development of its plan.
+
+The utility shall invite the representatives listed above to a
+meeting at least every two years to provide further consultation
+to update the plan.
+
+The utility shall provide notice and conduct public meetings
+pursuant to this Standard and any other public participation
+requirements. The utility shall provide participating counties and
+cities the opportunity to provide written and verbal input
+regarding the plan. The utility may convene closed door
+meetings with city and county representatives to discuss
+sensitive security-related information.
+
+The utility shall notify the Commission of the date, time and
+location of the meeting. The utility shall memorialize these
+meetings and submit records of the meeting to the Commission.
+
+The utility may also fulfill the meeting requirement by presenting
+its plan at a regularly scheduled public meeting of each disaster
+council created pursuant to Article 10 of Chapter 7 of Division 1
+of Title 2 of the Government Code within the utility service area,
+or at a regularly scheduled public meeting of the governing body
+of each city, county or city and county within the utility’s service
+area.
