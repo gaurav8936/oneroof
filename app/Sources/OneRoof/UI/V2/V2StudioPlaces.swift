@@ -830,3 +830,35 @@ extension FactoryCenter {
     /// Runs waiting for the owner: a plan to approve, or a gate to answer.
     var waitingGateCount: Int { runs.filter { $0.status == .review }.count + waitingGates.count }
 }
+
+/// § 9.4: a recipe's gates waiting on you, in the Inbox ("Waiting on you"), answered in place.
+struct FactoryGatesInbox: View {
+    @Environment(\.theme) private var t
+    @ObservedObject var model: AppModel
+    @ObservedObject var factory = FactoryCenter.shared
+
+    var body: some View {
+        let gates = factory.waitingGates
+        if !gates.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("WAITING ON YOU · FACTORY GATES · \(gates.count)").ui(10.5, .bold).tracking(0.6).foregroundStyle(t.needsText.color)
+                ForEach(gates, id: \.id) { g in row(g) }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(t.needsText.color.opacity(0.07)))
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func row(_ g: GateWait) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(g.recipeName) · \(g.runLabel) · \(g.gate) · asks \(g.asks)").ui(12.5, .semibold).foregroundStyle(t.text.color)
+            Text(g.shows.map { "\($0.0): \($0.1)" }.joined(separator: " · ")).ui(11.5).foregroundStyle(t.text2.color).lineLimit(3)
+            HStack(spacing: 6) {
+                ForEach(g.answers, id: \.self) { a in
+                    RoofButton(a.capitalized, a == g.answers.first ? .primary : .secondary) { model.answerGate(runId: g.runId, gate: g.gate, answer: a) }.fixedSize()
+                }
+            }
+        }
+    }
+}
