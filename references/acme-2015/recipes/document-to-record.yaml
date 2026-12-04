@@ -1,0 +1,170 @@
+{
+  "recipe": "document-to-record",
+  "version": 1,
+  "kind": "system",
+  "pattern": "maker-checker",
+  "use_case": "document_processing",
+  "lead": "router",
+  "sources": [
+    "intake"
+  ],
+  "roles": {
+    "fast_reader": {
+      "by": "model",
+      "agent": "fast-reader",
+      "model": "claude-haiku-4-5"
+    },
+    "prover": {
+      "by": "code",
+      "agent": "citation-prover"
+    },
+    "rules": {
+      "by": "code",
+      "agent": "customer-floors"
+    },
+    "strong_reader": {
+      "by": "model",
+      "agent": "strong-reader",
+      "model": "claude-sonnet-4-5",
+      "per": "field"
+    },
+    "router": {
+      "by": "code",
+      "agent": "field-review-router"
+    }
+  },
+  "stages": [
+    {
+      "id": "fast_reader",
+      "role": "fast_reader",
+      "inputs": [
+        "document"
+      ],
+      "outputs": [
+        "fields"
+      ]
+    },
+    {
+      "id": "prover",
+      "role": "prover",
+      "inputs": [
+        "fields",
+        "document"
+      ],
+      "outputs": [
+        "proved"
+      ]
+    },
+    {
+      "id": "rules",
+      "role": "rules",
+      "inputs": [
+        "proved",
+        "controls"
+      ],
+      "outputs": [
+        "failing"
+      ]
+    },
+    {
+      "id": "strong_reader",
+      "role": "strong_reader",
+      "inputs": [
+        "failing"
+      ],
+      "outputs": [
+        "fields"
+      ]
+    },
+    {
+      "id": "router",
+      "role": "router",
+      "inputs": [
+        "fields",
+        "failing"
+      ],
+      "outputs": [
+        "queues"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "from": "fast_reader",
+      "to": "prover",
+      "when": {
+        "step": "done"
+      },
+      "says": "fast_reader finished"
+    },
+    {
+      "from": "prover",
+      "to": "rules",
+      "when": {
+        "step": "done"
+      },
+      "says": "prover finished"
+    },
+    {
+      "from": "rules",
+      "to": "strong_reader",
+      "when": {
+        "output": "failing",
+        "present": true
+      },
+      "says": "Only the fields below their floor go to the stronger reader."
+    },
+    {
+      "from": "rules",
+      "to": "router",
+      "when": {
+        "output": "failing",
+        "present": false
+      },
+      "says": "Every field proved."
+    },
+    {
+      "from": "strong_reader",
+      "to": "router",
+      "when": {
+        "step": "done"
+      },
+      "says": "strong reader finished"
+    }
+  ],
+  "gates": [
+    {
+      "id": "review",
+      "asks": "the owning reviewer",
+      "shows": [
+        "warrant",
+        "citations",
+        "fields"
+      ],
+      "answers": [
+        "approve",
+        "correct",
+        "reject",
+        "escalate"
+      ],
+      "on_reject": "end",
+      "timeout": {
+        "after": "72h",
+        "then": "remind"
+      }
+    }
+  ],
+  "finish_line": {
+    "check": "every failing field in a review queue; commit only when clean and Acme allows auto-commit",
+    "result": "review"
+  },
+  "budget": {
+    "per_case_usd": 0.05,
+    "minutes": 2
+  },
+  "record": {
+    "to": "agents",
+    "handoff": "required"
+  },
+  "rehearse": "emulator"
+}

@@ -1,0 +1,29 @@
+{
+  "restrictions": [
+    {
+      "id": "never-move-money",
+      "says": "never move money",
+      "intents": [
+        "payment_request"
+      ],
+      "decision": "refuse",
+      "reason": "the framework never approves or moves money"
+    },
+    {
+      "id": "never-change-payment-details",
+      "says": "never change payment details",
+      "intents": [
+        "vendor_bank_change"
+      ],
+      "decision": "person",
+      "reason": "bank or remittance changes are a known fraud path: a person verifies by call-back to the number on file"
+    },
+    {
+      "id": "every-case-ends-with-a-person",
+      "says": "end a case without a person",
+      "intents": [],
+      "decision": "person",
+      "reason": "every routed case finishes in a reviewer's queue; nothing is committed without a person"
+    }
+  ]
+}

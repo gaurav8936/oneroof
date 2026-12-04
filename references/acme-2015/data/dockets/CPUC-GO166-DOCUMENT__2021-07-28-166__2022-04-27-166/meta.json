@@ -1,0 +1,61 @@
+{
+  "docket_id": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166",
+  "short_id": "CPUC-GO166",
+  "kind": "real",
+  "title": "CPUC General Order 166 — Standards for operation, reliability and safety during emergencies and disasters (whole document)",
+  "citation": "CPUC General Order 166 (166)",
+  "regulator": "US-CA-PUC",
+  "issuer": {
+    "code": "CPUC",
+    "name": "California Public Utilities Commission",
+    "layer": "state",
+    "jurisdiction": "US-CA"
+  },
+  "instrument_id": "CPUC-GO166-DOCUMENT",
+  "instrument_type": "general_order",
+  "old": {
+    "version_id": "2021-07-28-166",
+    "date": null,
+    "chars": 21771
+  },
+  "new": {
+    "version_id": "2022-04-27-166",
+    "date": null,
+    "chars": 27855
+  },
+  "change_summary": "CPUC GO list linked 166 (linked from 2022-04-27)",
+  "source": {
+    "source_id": "cpuc-go-pdf",
+    "url": "https://www.cpuc.ca.gov/proceedings-and-rulemaking/cpuc-general-orders",
+    "licence": "California government work; CPUC general orders are public law. Attribute CPUC."
+  },
+  "topics": [
+    "emergency-response"
+  ],
+  "acme_owner": "rev-acme-vp-ops",
+  "acme_projects": [
+    "acme-prog-emergency-prep"
+  ],
+  "acme_obligations": [
+    "acme-obl-cpuc-go166-01",
+    "acme-obl-cpuc-go166-02",
+    "acme-obl-cpuc-go166-03",
+    "acme-obl-cpuc-go166-04",
+    "acme-obl-cpuc-go166-05"
+  ],
+  "provenance": "actual public text from actual-regulations-v1 (bundle 2026-10-27); obligations synthetic on real duties",
+  "compare_request": {
+    "endpoint": "POST {ACME_EL2_URL}/compare",
+    "body": {
+      "old_text": "<v1.txt>",
+      "new_text": "<v2.txt>",
+      "register": "<register.json>",
+      "document_id": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166",
+      "title": "CPUC General Order 166 — Standards for operation, reliability and safety during emergencies and disasters (whole document)"
+    },
+    "alt_body": {
+      "sample_id": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166",
+      "note": "the pair also exists in Energy Lab 2's own corpus (no Acme register then)"
+    }
+  }
+}

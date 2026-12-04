@@ -1,0 +1,47 @@
+{
+  "note": "Floors a customer may tighten, never lower (controls only tighten).",
+  "kill_switch": false,
+  "use_cases": {
+    "regulatory_dockets": true,
+    "regulatory_questions": true,
+    "document_processing": true,
+    "vendor_payments": true,
+    "restricted_finance": true
+  },
+  "intent_threshold": 0.85,
+  "restricted_threshold": 0.6,
+  "llm_refinement": false,
+  "approval_limits": {
+    "invoice_usd": 25000,
+    "auto_commit": false
+  },
+  "data_classes": {
+    "regulatory_dockets": "public",
+    "regulatory_questions": "public",
+    "document_processing": "confidential",
+    "vendor_payments": "restricted",
+    "restricted_finance": "restricted"
+  },
+  "allowed_models": {
+    "public": [
+      "claude-haiku-4-5",
+      "claude-sonnet-4-5",
+      "moonshot/kimi-k3",
+      "ed-minilm-l6-3way",
+      "rules"
+    ],
+    "confidential": [
+      "claude-haiku-4-5",
+      "claude-sonnet-4-5",
+      "ed-minilm-l6-3way",
+      "rules"
+    ],
+    "restricted": [
+      "rules"
+    ]
+  },
+  "budgets": {
+    "daily_usd": 4.0,
+    "per_case_usd": 0.5
+  }
+}

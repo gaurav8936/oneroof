@@ -1,0 +1,24 @@
+{
+  "id": "citation-prover",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Each field's quote must be found on its page (citation rung).",
+  "permissions": {
+    "writes": [
+      "proved"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "r12",
+  "channel": "rest",
+  "sender": "regulatory@acme.example",
+  "text": "When is the annual emergency plan filing due to the CPUC?",
+  "attachments": [],
+  "teaches": "a deadline question answered from the register",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "reg_filing_deadline"
+    ],
+    "use_case": "regulatory_dockets",
+    "recipe": "obligation-lookup",
+    "reason": "routed to obligation-lookup (reg_filing_deadline)"
+  }
+}

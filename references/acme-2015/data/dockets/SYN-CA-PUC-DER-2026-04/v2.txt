@@ -1,0 +1,56 @@
+DOCKET SYN-CA-PUC-DER-2026-04
+REVISED DRAFT DECISION
+Filed: 2026-07-19
+Subject: Interconnection Review Window for Distributed Energy Resource Aggregations
+
+§1. Background
+The Commission has received a growing number of interconnection applications
+from aggregators of distributed energy resources (DER). The current
+interconnection-review process was designed for individual generators and does
+not adequately account for the operational characteristics of aggregated DER
+portfolios. This proceeding addresses the timeline and procedural requirements
+applicable to DER-aggregation interconnection studies. This revised draft
+incorporates comments received on the initial draft decision issued 2026-05-02.
+
+§2. Applicability
+This decision applies to all interconnection applications submitted by
+qualifying DER aggregators, as defined in the Commission's prior rulings in
+Docket 24-01-005.
+
+§3. Scoping Meeting
+Within ten (10) business days of an application being deemed complete, the
+utility shall convene a scoping meeting with the aggregator to identify
+operational, metering, and interconnection-technology considerations that will
+inform the study. The scoping meeting shall be documented in a written record
+placed in the application file, and the record shall be provided to the
+Commission with the utility's midpoint status report.
+
+§4. Study Window
+The interconnection-study window shall be one hundred twenty (120) calendar
+days from the date on which the application is deemed complete by the utility.
+Within this window, the utility shall complete the impact study, the facility
+study, and any interconnection-service-agreement negotiations.
+
+§5. Extension of the Study Window
+The utility may request a one-time extension of the study window of up to
+thirty (30) calendar days upon a showing that the aggregation includes more
+than fifty (50) individual resources or that unusual operational
+characteristics warrant additional analysis. Any such extension shall be
+requested no later than seventy-five (75) days after the application is deemed
+complete.
+
+§6. Reporting to the Commission
+The utility shall submit a status report to the Commission at the midpoint of
+the study window and at its close. The report shall include the status of the
+impact study, any issues identified, and the projected date of interconnection.
+
+§7. Post-Study Procedure
+Upon completion of the study window, the utility shall issue a final
+interconnection-service-agreement offer to the aggregator within fifteen (15)
+days. The aggregator shall have thirty (30) days to accept, reject, or
+counter-propose.
+
+§8. Effective Date
+This decision shall become effective sixty (60) days after service on the
+utilities. Comments on this revised draft decision may be submitted within
+twenty (20) days of service.

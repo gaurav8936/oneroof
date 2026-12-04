@@ -1,0 +1,62 @@
+{
+  "docket_id": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+  "short_id": "CAISO-T22",
+  "kind": "real",
+  "title": "CAISO Tariff Section 22 — miscellaneous",
+  "citation": "CAISO Fifth Replacement Electronic Tariff, Section 22 — miscellaneous",
+  "regulator": "US-RTO-CAISO",
+  "issuer": {
+    "code": "CAISO",
+    "name": "California Independent System Operator",
+    "layer": "regional",
+    "jurisdiction": "US-WECC-CA",
+    "approved_by": "FERC"
+  },
+  "instrument_id": "CAISO-TARIFF-SECTION22",
+  "instrument_type": "tariff",
+  "old": {
+    "version_id": "as-of-2023-02-11",
+    "date": "2023-02-11",
+    "chars": 30274
+  },
+  "new": {
+    "version_id": "as-of-2025-01-06",
+    "date": "2025-01-06",
+    "chars": 29616
+  },
+  "change_summary": "CAISO conformed tariff file 'section-22-miscellaneous-as-of-jan-6-2025.pdf' (as of 2025-01-06)",
+  "source": {
+    "source_id": "caiso-tariff",
+    "url": "https://www.caiso.com/library/tariff-sections",
+    "licence": "CAISO tariff, filed with and accepted by FERC (public filing). © California ISO; reproduced for research with attribution. Earlier files via caiso.com or the Internet Archive."
+  },
+  "topics": [
+    "section"
+  ],
+  "acme_owner": "rev-acme-vp-rates",
+  "acme_projects": [
+    "acme-prog-caiso-market"
+  ],
+  "acme_obligations": [
+    "acme-obl-caiso-t22-01",
+    "acme-obl-caiso-t22-02",
+    "acme-obl-caiso-t22-03",
+    "acme-obl-caiso-t22-04",
+    "acme-obl-caiso-t22-05"
+  ],
+  "provenance": "actual public text from actual-regulations-v1 (bundle 2026-10-27); obligations synthetic on real duties",
+  "compare_request": {
+    "endpoint": "POST {ACME_EL2_URL}/compare",
+    "body": {
+      "old_text": "<v1.txt>",
+      "new_text": "<v2.txt>",
+      "register": "<register.json>",
+      "document_id": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "title": "CAISO Tariff Section 22 — miscellaneous"
+    },
+    "alt_body": {
+      "sample_id": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "note": "the pair also exists in Energy Lab 2's own corpus (no Acme register then)"
+    }
+  }
+}

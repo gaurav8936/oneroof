@@ -1,0 +1,46 @@
+{
+  "basis": "reference_run",
+  "reference_run": "cmp-14190dbd0bde",
+  "scorer": "cross-encoder:ed-minilm-l6-3way",
+  "human_verified": false,
+  "caveat": "Labels are what Energy Lab 2 (cross-encoder + guard + fallback) produced on this exact pair; they are a regression baseline, not a regulatory team's judgement. Real-regs agent review (four-arms 2026-10-27) put pipeline recall at 0.91, precision 0.79.",
+  "label_counts": {
+    "unchanged": 14,
+    "material": 1
+  },
+  "changes": [
+    {
+      "label": "material",
+      "old_address": "§385.2011",
+      "new_address": "§385.2011",
+      "decided_by": "fallback:guard"
+    }
+  ],
+  "obligation_impacts": [
+    {
+      "obligation_id": "acme-obl-ferc-18cfr385t-01",
+      "source_section": "§385.2002",
+      "label": "unchanged",
+      "new_address": "§385.2002",
+      "impacted": false,
+      "citation_moved": false,
+      "impact_kind": null,
+      "values": null,
+      "expected_owner": "rev-acme-dir-compliance"
+    },
+    {
+      "obligation_id": "acme-obl-ferc-18cfr385t-02",
+      "source_section": "§385.2003",
+      "label": "unchanged",
+      "new_address": "§385.2003",
+      "impacted": false,
+      "citation_moved": false,
+      "impact_kind": null,
+      "values": null,
+      "expected_owner": "rev-acme-dir-compliance"
+    }
+  ],
+  "n_impacted": 0,
+  "n_citation_moved": 0,
+  "state": "needs_review"
+}

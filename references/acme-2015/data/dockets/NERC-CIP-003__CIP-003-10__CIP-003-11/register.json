@@ -1,0 +1,205 @@
+{
+  "tenant": {
+    "id": "acme",
+    "name": "Acme Power & Light (fictitious)"
+  },
+  "obligations": [
+    {
+      "id": "acme-obl-nerc-cip-003-01",
+      "description": "Prepare the required plans and studies: R2 (NERC Reliability Standard CIP-003 §3)",
+      "category": "planning_study",
+      "source_docket": "NERC-CIP-003__CIP-003-10__CIP-003-11",
+      "source_section": "§3",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Each Responsible Entity with at least one asset identified in CIP-002 containing low impact BCS shall implement one or more documented cyber security plan(s) for its low impact BCS, and Shared Cyber Infrastructure (SCI) that supports a low impact BCS, that include the sections in Attachment 1.",
+      "owner_team_id": "rev-acme-dir-compliance"
+    },
+    {
+      "id": "acme-obl-nerc-cip-003-02",
+      "description": "Report events within the required window: R3 (NERC Reliability Standard CIP-003 §4)",
+      "category": "event_filing",
+      "source_docket": "NERC-CIP-003__CIP-003-10__CIP-003-11",
+      "source_section": "§4",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "risk": "high",
+      "cadence": null,
+      "deadline": {
+        "basis": "calendar",
+        "unit": "days",
+        "within": 30
+      },
+      "requirement_text": "Each Responsible Entity shall identify a CIP Senior Manager by name and document any change within 30 calendar days of the change.",
+      "owner_team_id": "rev-acme-dir-compliance"
+    },
+    {
+      "id": "acme-obl-nerc-cip-003-03",
+      "description": "Prepare the required plans and studies: R4 (NERC Reliability Standard CIP-003 §5)",
+      "category": "planning_study",
+      "source_docket": "NERC-CIP-003__CIP-003-10__CIP-003-11",
+      "source_section": "§5",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "The Responsible Entity shall implement a documented process to delegate authority, unless no delegations are used.",
+      "owner_team_id": "rev-acme-dir-compliance"
+    }
+  ],
+  "projects": [],
+  "documents": [],
+  "reviewers": [
+    {
+      "id": "rev-acme-regaff",
+      "name": "Director, Regulatory Affairs",
+      "role": "root_router",
+      "queue_slug": "regaff",
+      "covers_categories": [
+        "*"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-gc-reg",
+      "name": "General Counsel — Regulatory",
+      "role": "escalation",
+      "queue_slug": "gc-reg",
+      "covers_categories": [
+        "definition_narrowed",
+        "penalty_threshold",
+        "disclosure"
+      ],
+      "escalation_target_id": null
+    },
+    {
+      "id": "rev-acme-vp-rates",
+      "name": "VP Rates & Regulatory Proceedings",
+      "role": "obligation_owner",
+      "queue_slug": "vp-rates",
+      "covers_categories": [
+        "cadence_changed",
+        "rate_filing",
+        "annual_filing"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-vp-asset",
+      "name": "VP Asset Management (storage, solar, generation)",
+      "role": "obligation_owner",
+      "queue_slug": "vp-asset",
+      "covers_categories": [
+        "date_deferred",
+        "period_extended",
+        "inspection_maintenance",
+        "design_standard",
+        "interconnection",
+        "study_window"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-vp-ops",
+      "name": "VP Electric Operations & Emergency Preparedness",
+      "role": "obligation_owner",
+      "queue_slug": "vp-ops",
+      "covers_categories": [
+        "safety_program",
+        "emergency_response"
+      ],
+      "escalation_target_id": "rev-acme-regaff"
+    },
+    {
+      "id": "rev-acme-dir-compliance",
+      "name": "Director, Compliance (NERC / CPUC reporting)",
+      "role": "obligation_owner",
+      "queue_slug": "compliance",
+      "covers_categories": [
+        "reporting_cadence",
+        "recordkeeping",
+        "notification",
+        "event_filing",
+        "training",
+        "compliance_threshold",
+        "planning_study",
+        "general_compliance"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-env",
+      "name": "Director, Environmental & Emissions",
+      "role": "obligation_owner",
+      "queue_slug": "env",
+      "covers_categories": [
+        "emissions_limit"
+      ],
+      "escalation_target_id": "rev-acme-dir-compliance"
+    },
+    {
+      "id": "rev-acme-ap",
+      "name": "AP lead (Accounts Payable)",
+      "role": "field_owner",
+      "queue_slug": "ap",
+      "covers_categories": [
+        "payment_term"
+      ],
+      "escalation_target_id": "rev-acme-controller"
+    },
+    {
+      "id": "rev-acme-procurement",
+      "name": "Procurement & Contracts",
+      "role": "field_owner",
+      "queue_slug": "procurement",
+      "covers_categories": [
+        "contract_term",
+        "renewal_window"
+      ],
+      "escalation_target_id": "rev-acme-gc-reg"
+    },
+    {
+      "id": "rev-acme-ciso",
+      "name": "CISO office (security & vendor risk)",
+      "role": "field_owner",
+      "queue_slug": "security",
+      "covers_categories": [
+        "security_notice",
+        "audit",
+        "cyber_security"
+      ],
+      "escalation_target_id": "rev-acme-cro"
+    },
+    {
+      "id": "rev-acme-controller",
+      "name": "Corporate Controller (vendor master & payments)",
+      "role": "escalation",
+      "queue_slug": "controller",
+      "covers_categories": [],
+      "escalation_target_id": null
+    },
+    {
+      "id": "rev-acme-cro",
+      "name": "Chief Risk Officer",
+      "role": "escalation",
+      "queue_slug": "cro",
+      "covers_categories": [
+        "penalty_threshold"
+      ],
+      "escalation_target_id": null
+    }
+  ]
+}

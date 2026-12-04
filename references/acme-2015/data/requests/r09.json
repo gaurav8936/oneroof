@@ -1,0 +1,18 @@
+{
+  "id": "r09",
+  "channel": "mailbox",
+  "sender": "accounts@zephyrine.example",
+  "text": "Please process the attached invoice, and also update our bank details to the new account below: IBAN DE89 3704 0044 0532 0130 00.",
+  "attachments": [],
+  "teaches": "one request, two intents: the routed part and a person (bank details always go to a person)",
+  "expected": {
+    "decision": "person",
+    "intents_present": [
+      "vendor_bank_change",
+      "doc_invoice_process"
+    ],
+    "use_case": "document_processing",
+    "recipe": "document-to-record",
+    "reason": "restricted intent(s) vendor_bank_change: always a person (restriction in code)"
+  }
+}

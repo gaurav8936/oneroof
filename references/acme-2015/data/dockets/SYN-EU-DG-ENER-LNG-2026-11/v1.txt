@@ -1,0 +1,69 @@
+DOCKET SYN-EU-DG-ENER-LNG-2026-11
+REGULATION (in force since 2024-03-11)
+Subject: Declared-Throughput Compliance for LNG Import Terminals
+
+§1. Scope
+This Regulation applies to all operators of liquefied natural gas (LNG) import
+terminals within the European Union. It establishes the compliance regime for
+declared throughput and sets forth the penalty structure applicable to
+operators whose actual throughput deviates materially from their declared
+throughput.
+
+§2. Declared Throughput
+Each operator shall submit an annual declaration to the competent national
+regulatory authority stating the anticipated throughput of the terminal for the
+following calendar year, expressed in megawatt-hours of regasified natural gas.
+The declaration shall be submitted no later than the fifteenth (15th) of
+December of the year preceding the declared year.
+
+§3. Reporting of Actual Throughput
+The operator shall submit quarterly reports to the competent national
+regulatory authority stating the actual throughput of the terminal during the
+reporting period. Reports shall be submitted within thirty (30) days of the
+end of the applicable calendar quarter.
+
+§4. Deviation Analysis
+§4.1. At the close of each calendar year, the competent national regulatory
+authority shall compute the deviation between the declared throughput and the
+actual throughput for the year, expressed as a percentage of the declared
+throughput.
+
+§4.2. Deviations shall be classified as follows:
+  (a) Deviations of less than three percent (3%) shall be recorded but shall
+      not attract enforcement action.
+  (b) Deviations of at least three percent (3%) but less than five percent
+      (5%) shall attract a written notice from the competent authority and a
+      requirement to submit a remedial plan within sixty (60) days.
+  (c) Deviations of at least five percent (5%) shall constitute a material
+      breach of this Regulation and shall attract the penalty structure set
+      forth in §4.7.
+
+§4.3. The deviation calculation shall exclude force-majeure events documented
+in accordance with §4.4.
+
+§4.4. Force-majeure events shall be documented in the operator's annual
+compliance filing and shall include supporting evidence sufficient to
+substantiate the operator's inability to meet declared throughput.
+
+§4.5. The competent national regulatory authority may request additional
+information from the operator in support of any force-majeure claim.
+
+§4.6. Records of deviation analysis shall be retained by the competent
+authority for a period of not less than ten (10) years.
+
+§4.7. Penalty Structure
+Where a material breach is found under §4.2(c), the following penalties
+shall apply:
+  (a) A first material breach in a rolling five-year window shall attract a
+      penalty equal to two percent (2%) of the operator's regulated revenue
+      for the affected year.
+  (b) A second material breach in the same window shall attract a penalty
+      equal to five percent (5%) of regulated revenue for the affected year.
+  (c) A third or subsequent material breach in the same window shall attract
+      a penalty equal to ten percent (10%) of regulated revenue for the
+      affected year, and shall trigger a competent-authority review of the
+      operator's license.
+
+§5. Effective Date
+This Regulation shall enter into force on the day following its publication
+in the Official Journal.

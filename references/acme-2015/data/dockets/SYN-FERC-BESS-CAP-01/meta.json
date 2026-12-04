@@ -1,0 +1,35 @@
+{
+  "docket_id": "SYN-FERC-BESS-CAP-01",
+  "short_id": "SYN-FERC-BESS-CAP-01",
+  "kind": "synthetic",
+  "title": "Capacity-Payment Schedule for Battery Energy Storage Resources",
+  "regulator": "Federal (synthetic FERC-analog)",
+  "jurisdiction": "US-Federal",
+  "versions": [
+    {
+      "version": "v1",
+      "path": "v1.txt",
+      "filing_type": "notice_of_proposed_rulemaking",
+      "draft_flag": true,
+      "filed_at": "2026-06-14"
+    },
+    {
+      "version": "v2",
+      "path": "v2.txt",
+      "filing_type": "final_rule",
+      "draft_flag": false,
+      "filed_at": "2026-09-08"
+    }
+  ],
+  "why_acme": "Acme's 520 MW storage fleet is paid under this (synthetic) capacity-payment rule.",
+  "acme_obligations": [
+    "acme-obl-bess-settlement",
+    "acme-obl-bess-avail",
+    "acme-obl-bess-soh-q"
+  ],
+  "source": {
+    "lab": "energy-lab-1",
+    "path": "energy-lab-1/data/dockets/SYN-FERC-BESS-CAP-01/"
+  },
+  "provenance": "synthetic docket (Energy Lab 1 demo set)"
+}

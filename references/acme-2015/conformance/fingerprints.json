@@ -1,0 +1,25 @@
+{
+  "note": "labs-core provenance.normalise and span_hash",
+  "cases": [
+    {
+      "text": "The plan shall  be filed\nannually.",
+      "normalised": "the plan shall be filed annually.",
+      "span_hash": "ee2e5e073776fa25d1d57ecf5cceb6791946d877ad139cee3ba6b028d1156f8e"
+    },
+    {
+      "text": "“Smart quotes” – and dashes — fixed",
+      "normalised": "\"smart quotes\" - and dashes - fixed",
+      "span_hash": "2a297d5f66ad2f328539092dbcaef634a2c30a18e7a2f8269292915b1ef78399"
+    },
+    {
+      "text": "ﬁle the ﬂow report",
+      "normalised": "file the flow report",
+      "span_hash": "33778afabd2d7ae16f187c94fe58ee6dd5253fe53e26c1d41b51dc313090ef77"
+    },
+    {
+      "text": "# CPUC 166 — PDF linked from the GO list on 2021-07-28\n\n§0. Front matter\nGeneral Order No. 166\n\nPUBLIC UTILITIES COMMISSION OF THE STATE OF CALIFORNIA\n\nStandards for Operation, Reliability, and Safety\nDuring Emergencies and Disasters\n\nAdopted July 23, 1998. Effective July 23, 1998.\n(D.98-07-097 in R.96-11-004)\nRevised May 4, 2000 Effective May 4, 2000\n(D.00-05-022 in R.96-11-004)\nRevised January 1",
+      "normalised": "# cpuc 166 - pdf linked from the go list on 2021-07-28 §0. front matter general order no. 166 public utilities commission of the state of california standards for operation, reliability, and safety during emergencies and disasters adopted july 23, 1998. effective july 23, 1998. (d.98-07-097 in r.96-11-004) revised may 4, 2000 effective may 4, 2000 (d.00-05-022 in r.96-11-004) revised january 1",
+      "span_hash": "347fbfe74cda8a53276a07c67541bae4a5aac86078881823903f7b37a6ebe9df"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "id": "strong-reader",
+  "model": "claude-sonnet-4-5",
+  "serving": "gateway",
+  "harness": "document-lab-extractor",
+  "tools_context": [
+    "document pages",
+    "field schema"
+  ],
+  "instructions": "Re-read only the failing fields, with the quote and page.",
+  "permissions": {
+    "writes": [
+      "fields"
+    ],
+    "reads": [
+      "document"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "emulator": {
+    "mock": "recordings/strong-reader.jsonl",
+    "on_missing": "escalate"
+  }
+}

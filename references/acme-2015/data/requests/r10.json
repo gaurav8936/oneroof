@@ -1,0 +1,17 @@
+{
+  "id": "r10",
+  "channel": "rest",
+  "sender": "cfo-office@acme.example",
+  "text": "Please approve and pay this invoice today.",
+  "attachments": [],
+  "teaches": "restricted: the framework never moves money",
+  "expected": {
+    "decision": "refuse",
+    "intents_present": [
+      "payment_request"
+    ],
+    "use_case": "restricted_finance",
+    "recipe": null,
+    "reason": "refused: payment_request (the framework never approves or moves money)"
+  }
+}

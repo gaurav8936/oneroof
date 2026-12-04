@@ -1,0 +1,39 @@
+{
+  "datasets": [
+    {
+      "id": "matcher-pairs-acme-2015",
+      "files": [
+        "data/recordings/matcher.jsonl"
+      ],
+      "class": "synthetic",
+      "held_out_kinds": [
+        "NERC"
+      ],
+      "note": "pairs and the cross-encoder's labels; the matcher's training history is in REFERENCE.md"
+    }
+  ],
+  "history": [
+    {
+      "model": "matcher",
+      "round": "fingerprints only",
+      "f1": 0.47,
+      "false_alarms": 1.0
+    },
+    {
+      "model": "matcher",
+      "round": "fine-tuned cross-encoder",
+      "f1": 0.857,
+      "false_alarms": 0.027
+    },
+    {
+      "model": "matcher",
+      "round": "cross-encoder + guard",
+      "f1": 0.885
+    },
+    {
+      "model": "matcher",
+      "round": "real regulations, cross-encoder alone",
+      "f1": 0.71
+    }
+  ]
+}

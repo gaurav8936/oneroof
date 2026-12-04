@@ -1,0 +1,128 @@
+{
+  "basis": "reference_run",
+  "reference_run": "cmp-f33db962da7a",
+  "scorer": "cross-encoder:ed-minilm-l6-3way",
+  "human_verified": false,
+  "caveat": "Labels are what Energy Lab 2 (cross-encoder + guard + fallback) produced on this exact pair; they are a regression baseline, not a regulatory team's judgement. Real-regs agent review (four-arms 2026-10-27) put pipeline recall at 0.91, precision 0.79.",
+  "label_counts": {
+    "unchanged": 17,
+    "reworded": 3,
+    "material": 6
+  },
+  "changes": [
+    {
+      "label": "reworded",
+      "old_address": "§22.1.2",
+      "new_address": "§22.1.2",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§22.1.6",
+      "new_address": "§22.1.6",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§22.4.2",
+      "new_address": "§22.4.2",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§22.6",
+      "new_address": "§22.6",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§22.9",
+      "new_address": "§22.9",
+      "decided_by": "fallback:guard"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§22.11",
+      "new_address": "§22.11",
+      "decided_by": "fallback:model_kept"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§22.11.1",
+      "new_address": "§22.11.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§22.11.2",
+      "new_address": "§22.11.2",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§22.11.3",
+      "new_address": "§22.11.3",
+      "decided_by": "cross_encoder"
+    }
+  ],
+  "obligation_impacts": [
+    {
+      "obligation_id": "acme-obl-caiso-t22-01",
+      "source_section": "§22.1.2",
+      "label": "reworded",
+      "new_address": "§22.1.2",
+      "impacted": false,
+      "citation_moved": false,
+      "impact_kind": null,
+      "values": null,
+      "expected_owner": "rev-acme-vp-rates"
+    },
+    {
+      "obligation_id": "acme-obl-caiso-t22-02",
+      "source_section": "§22.1.6",
+      "label": "material",
+      "new_address": "§22.1.6",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "reworded_obligation",
+      "values": "wording of the provision changed",
+      "expected_owner": "rev-acme-vp-rates"
+    },
+    {
+      "obligation_id": "acme-obl-caiso-t22-03",
+      "source_section": "§22.11.2",
+      "label": "material",
+      "new_address": "§22.11.2",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "reworded_obligation",
+      "values": "wording of the provision changed",
+      "expected_owner": "rev-acme-vp-rates"
+    },
+    {
+      "obligation_id": "acme-obl-caiso-t22-04",
+      "source_section": "§22.11.3",
+      "label": "material",
+      "new_address": "§22.11.3",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "reworded_obligation",
+      "values": "wording of the provision changed",
+      "expected_owner": "rev-acme-vp-rates"
+    },
+    {
+      "obligation_id": "acme-obl-caiso-t22-05",
+      "source_section": "§22.4.2",
+      "label": "material",
+      "new_address": "§22.4.2",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "reworded_obligation",
+      "values": "wording of the provision changed",
+      "expected_owner": "rev-acme-vp-rates"
+    }
+  ],
+  "n_impacted": 4,
+  "n_citation_moved": 0,
+  "state": "needs_review"
+}

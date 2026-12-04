@@ -1,0 +1,13 @@
+{
+  "basis": "synthetic_answer_key",
+  "human_verified": true,
+  "expected_frames": [
+    "penalty_threshold",
+    "renumber"
+  ],
+  "notes": "The v1 → v2 transition tightens the penalty threshold from 5% to 3% deviation, introduces a grace period, and renumbers §4.7 → §5.1 (which triggers the citation-drift demo for the primary failure path; kept as a persona-neutral demo docket).",
+  "expected_impacts_note": "Penalty threshold tightened (first breach 2%→1%, tiers 3/5%→1.5/3%), 180-day grace inserted, §4.7→§5.1 renumbered. No Acme obligation is touched: the right answer is 'not ours', recorded for awareness.",
+  "expected_owner": "rev-acme-regaff",
+  "expected_disposition": "no_impact (awareness only)",
+  "obligations_in_scope": []
+}

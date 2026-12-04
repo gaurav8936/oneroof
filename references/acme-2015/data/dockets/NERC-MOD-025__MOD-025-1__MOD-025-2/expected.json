@@ -1,0 +1,72 @@
+{
+  "basis": "reference_run",
+  "reference_run": "cmp-d9c9ed306da7",
+  "scorer": "cross-encoder:ed-minilm-l6-3way",
+  "human_verified": false,
+  "caveat": "Labels are what Energy Lab 2 (cross-encoder + guard + fallback) produced on this exact pair; they are a regression baseline, not a regulatory team's judgement. Real-regs agent review (four-arms 2026-10-27) put pipeline recall at 0.91, precision 0.79.",
+  "label_counts": {
+    "reworded": 1,
+    "deleted": 3,
+    "inserted": 3
+  },
+  "changes": [
+    {
+      "label": "reworded",
+      "old_address": "§1",
+      "new_address": "§1",
+      "decided_by": "fallback:model_kept"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§2",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§3",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§4",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§4",
+      "decided_by": "alignment"
+    }
+  ],
+  "obligation_impacts": [
+    {
+      "obligation_id": "acme-obl-nerc-mod-025-01",
+      "source_section": "§4",
+      "label": "deleted",
+      "new_address": null,
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "duty_removed",
+      "values": "provision deleted",
+      "expected_owner": "rev-acme-dir-compliance"
+    }
+  ],
+  "n_impacted": 1,
+  "n_citation_moved": 0,
+  "state": "needs_review"
+}

@@ -1,0 +1,16 @@
+{
+  "basis": "synthetic_answer_key",
+  "human_verified": true,
+  "expected_frames": [
+    "date_deferred",
+    "period_extended"
+  ],
+  "notes": "The v1 → v2 transition extends the study window from 90 to 120 days and inserts a scoping-meeting requirement.",
+  "expected_impacts_note": "Study window 90→120 days (period extended / date deferred for the study performer: relief) and a new scoping-meeting requirement (new task). Lab 1 saw §3→§4 as a renumber (sim 0.96) and escalated on a tie.",
+  "expected_owner": "rev-acme-vp-asset",
+  "expected_disposition": "review (relief + new duty_added task)",
+  "obligations_in_scope": [
+    "acme-obl-der-study-90d",
+    "acme-obl-der-status-report"
+  ]
+}

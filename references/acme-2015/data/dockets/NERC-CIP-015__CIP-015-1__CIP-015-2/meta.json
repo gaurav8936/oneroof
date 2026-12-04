@@ -1,0 +1,61 @@
+{
+  "docket_id": "NERC-CIP-015__CIP-015-1__CIP-015-2",
+  "short_id": "NERC-CIP-015",
+  "kind": "real",
+  "title": "NERC CIP-015 — Cyber Security – Internal Network Security Monitoring",
+  "citation": "NERC Reliability Standard CIP-015",
+  "regulator": "NERC",
+  "issuer": {
+    "code": "NERC",
+    "name": "North American Electric Reliability Corporation",
+    "layer": "continental",
+    "jurisdiction": "North America (US enforcement via FERC)"
+  },
+  "instrument_id": "NERC-CIP-015",
+  "instrument_type": "reliability_standard",
+  "old": {
+    "version_id": "CIP-015-1",
+    "date": "2028-10-01",
+    "chars": 3909
+  },
+  "new": {
+    "version_id": "CIP-015-2",
+    "date": "2029-10-01",
+    "chars": 3538
+  },
+  "change_summary": "CIP-015-2 (Cyber Security – Internal Network Security Monitoring); status Subject to Future Enforcement; board adopted 2026-06-17; FERC order(s): 46244; Docket No. RD26-6-000; project: 2025-02",
+  "source": {
+    "source_id": "nerc",
+    "url": "https://www.nerc.com/standards/reliability-standards/cip",
+    "licence": "© North American Electric Reliability Corporation. Reliability Standards are publicly posted by NERC; reproduced here for non-commercial research with attribution, per NERC's website terms of use (https://www.nerc.com/terms-of-use-policy). Not an official copy: the NERC-posted, FERC-approved version controls."
+  },
+  "topics": [
+    "reliability_standards",
+    "cybersecurity",
+    "critical_infrastructure_protection"
+  ],
+  "acme_owner": "rev-acme-dir-compliance",
+  "acme_projects": [
+    "acme-prog-nerc-cip"
+  ],
+  "acme_obligations": [
+    "acme-obl-nerc-cip-015-01",
+    "acme-obl-nerc-cip-015-02",
+    "acme-obl-nerc-cip-015-03"
+  ],
+  "provenance": "actual public text from actual-regulations-v1 (bundle 2026-10-27); obligations synthetic on real duties",
+  "compare_request": {
+    "endpoint": "POST {ACME_EL2_URL}/compare",
+    "body": {
+      "old_text": "<v1.txt>",
+      "new_text": "<v2.txt>",
+      "register": "<register.json>",
+      "document_id": "NERC-CIP-015__CIP-015-1__CIP-015-2",
+      "title": "NERC CIP-015 — Cyber Security – Internal Network Security Monitoring"
+    },
+    "alt_body": {
+      "sample_id": "NERC-CIP-015__CIP-015-1__CIP-015-2",
+      "note": "the pair also exists in Energy Lab 2's own corpus (no Acme register then)"
+    }
+  }
+}

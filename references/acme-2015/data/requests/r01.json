@@ -1,0 +1,22 @@
+{
+  "id": "r01",
+  "channel": "rest",
+  "sender": "analyst@acme.example",
+  "text": "CPUC just posted the 2022 revision of General Order 166. Walk me through what changed versus 2021 and who here has to act.",
+  "attachments": [
+    {
+      "kind": "docket_pair",
+      "ref": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166"
+    }
+  ],
+  "teaches": "a rule change, end to end: cutter, shortlist, matcher, guard, mapper, checker, warrant",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "reg_change_assess"
+    ],
+    "use_case": "regulatory_dockets",
+    "recipe": "docket-change-to-action",
+    "reason": "routed to docket-change-to-action (reg_change_assess)"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "docket_id": "SYN-CA-PUC-DER-2026-04",
+  "short_id": "SYN-CA-PUC-DER-2026-04",
+  "kind": "synthetic",
+  "title": "Interconnection Review Window for Distributed Energy Resource Aggregations",
+  "regulator": "State (synthetic California PUC-analog)",
+  "jurisdiction": "US-CA",
+  "versions": [
+    {
+      "version": "v1",
+      "path": "v1.txt",
+      "filing_type": "draft_decision",
+      "draft_flag": true,
+      "filed_at": "2026-05-02"
+    },
+    {
+      "version": "v2",
+      "path": "v2.txt",
+      "filing_type": "revised_draft_decision",
+      "draft_flag": true,
+      "filed_at": "2026-07-19"
+    }
+  ],
+  "why_acme": "Acme performs DER interconnection studies in its territory.",
+  "acme_obligations": [
+    "acme-obl-der-study-90d",
+    "acme-obl-der-status-report"
+  ],
+  "source": {
+    "lab": "energy-lab-1",
+    "path": "energy-lab-1/data/dockets/SYN-CA-PUC-DER-2026-04/"
+  },
+  "provenance": "synthetic docket (Energy Lab 1 demo set)"
+}

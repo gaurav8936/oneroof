@@ -1,0 +1,60 @@
+{
+  "docket_id": "NERC-MOD-025__MOD-025-1__MOD-025-2",
+  "short_id": "NERC-MOD-025",
+  "kind": "real",
+  "title": "NERC MOD-025 — Verification and Data Reporting of Generator Real and Reactive Power Capability and Synchronous Condenser Reactive Power Capability",
+  "citation": "NERC Reliability Standard MOD-025",
+  "regulator": "NERC",
+  "issuer": {
+    "code": "NERC",
+    "name": "North American Electric Reliability Corporation",
+    "layer": "continental",
+    "jurisdiction": "North America (US enforcement via FERC)"
+  },
+  "instrument_id": "NERC-MOD-025",
+  "instrument_type": "reliability_standard",
+  "old": {
+    "version_id": "MOD-025-1",
+    "date": null,
+    "chars": 3033
+  },
+  "new": {
+    "version_id": "MOD-025-2",
+    "date": "2016-07-01",
+    "chars": 3671
+  },
+  "change_summary": "MOD-025-2 (Verification and Data Reporting of Generator Real and Reactive Power Capability and Synchronous Condenser Reactive Power Capability); status Mandatory Subject to Enforcement; board adopted 2013-02-07; FERC order(s): 41718; Filing/Order Docket No. RM13-16-000 Please see the Implementation Plan for specific compliance dates and timeframes.; project: Project 2007-09",
+  "source": {
+    "source_id": "nerc",
+    "url": "https://www.nerc.com/standards/reliability-standards/mod",
+    "licence": "© North American Electric Reliability Corporation. Reliability Standards are publicly posted by NERC; reproduced here for non-commercial research with attribution, per NERC's website terms of use (https://www.nerc.com/terms-of-use-policy). Not an official copy: the NERC-posted, FERC-approved version controls."
+  },
+  "topics": [
+    "reliability_standards",
+    "modeling_data",
+    "transfer_capability"
+  ],
+  "acme_owner": "rev-acme-dir-compliance",
+  "acme_projects": [
+    "acme-prog-generator-verification",
+    "acme-proj-bess-fleet"
+  ],
+  "acme_obligations": [
+    "acme-obl-nerc-mod-025-01"
+  ],
+  "provenance": "actual public text from actual-regulations-v1 (bundle 2026-10-27); obligations synthetic on real duties",
+  "compare_request": {
+    "endpoint": "POST {ACME_EL2_URL}/compare",
+    "body": {
+      "old_text": "<v1.txt>",
+      "new_text": "<v2.txt>",
+      "register": "<register.json>",
+      "document_id": "NERC-MOD-025__MOD-025-1__MOD-025-2",
+      "title": "NERC MOD-025 — Verification and Data Reporting of Generator Real and Reactive Power Capability and Synchronous Condenser Reactive Power Capability"
+    },
+    "alt_body": {
+      "sample_id": "NERC-MOD-025__MOD-025-1__MOD-025-2",
+      "note": "the pair also exists in Energy Lab 2's own corpus (no Acme register then)"
+    }
+  }
+}

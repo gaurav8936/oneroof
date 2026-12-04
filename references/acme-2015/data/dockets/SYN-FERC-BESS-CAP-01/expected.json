@@ -1,0 +1,17 @@
+{
+  "basis": "synthetic_answer_key",
+  "human_verified": true,
+  "expected_frames": [
+    "cadence_changed",
+    "definition_narrowed"
+  ],
+  "notes": "The v1 → v2 transition shifts capacity-payment settlement from quarterly to monthly and narrows the definition of 'eligible dispatch availability'.",
+  "expected_impacts_note": "Lab 1 worked run case-8609f1492dcc: settlement quarterly→monthly (§3), disbursement 45→20 days, reporting 15→7 days, 'Eligible Dispatch Availability' narrowed (§2: excludes standby, ≥80% nameplate), BESS ≥5 MW; §4 unchanged.",
+  "expected_owner": "rev-acme-gc-reg",
+  "expected_disposition": "escalate (high-risk definition_narrowed below the 0.75 floor in the Lab 1 run)",
+  "obligations_in_scope": [
+    "acme-obl-bess-settlement",
+    "acme-obl-bess-avail",
+    "acme-obl-bess-soh-q"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "matcher-finetune",
+  "template": "finetune",
+  "command": "python finetune.py --base ed-minilm-l6 --data {dataset} --out {out}",
+  "dataset": "matcher-pairs-acme-2015",
+  "data_class": "synthetic",
+  "target": "thisMac",
+  "budget": {
+    "minutes": 30
+  }
+}
