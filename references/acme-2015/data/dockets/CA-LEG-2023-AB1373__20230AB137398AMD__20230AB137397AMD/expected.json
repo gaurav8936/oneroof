@@ -1,0 +1,102 @@
+{
+  "basis": "reference_run",
+  "reference_run": "cmp-6108ff1085b2",
+  "scorer": "cross-encoder:ed-minilm-l6-3way",
+  "human_verified": false,
+  "caveat": "Labels are what Energy Lab 2 (cross-encoder + guard + fallback) produced on this exact pair; they are a regression baseline, not a regulatory team's judgement. Real-regs agent review (four-arms 2026-10-27) put pipeline recall at 0.91, precision 0.79.",
+  "label_counts": {
+    "unchanged": 6,
+    "deleted": 2,
+    "material": 2,
+    "reworded": 1,
+    "inserted": 3
+  },
+  "changes": [
+    {
+      "label": "deleted",
+      "old_address": "§5",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "material",
+      "old_address": "§6",
+      "new_address": "§6",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§7",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§9",
+      "new_address": "§9",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§10",
+      "new_address": "§10",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§5",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§7",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14",
+      "decided_by": "alignment"
+    }
+  ],
+  "obligation_impacts": [
+    {
+      "obligation_id": "acme-obl-ca-ab1373-01",
+      "source_section": "§4",
+      "label": "unchanged",
+      "new_address": "§4",
+      "impacted": false,
+      "citation_moved": false,
+      "impact_kind": null,
+      "values": null,
+      "expected_owner": "rev-acme-vp-rates"
+    },
+    {
+      "obligation_id": "acme-obl-ca-ab1373-02",
+      "source_section": "§6",
+      "label": "material",
+      "new_address": "§6",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "deadline_earlier",
+      "values": "duration P30D → P1M, P30D",
+      "expected_owner": "rev-acme-vp-rates"
+    },
+    {
+      "obligation_id": "acme-obl-ca-ab1373-03",
+      "source_section": "§9",
+      "label": "reworded",
+      "new_address": "§9",
+      "impacted": false,
+      "citation_moved": false,
+      "impact_kind": null,
+      "values": null,
+      "expected_owner": "rev-acme-vp-rates"
+    }
+  ],
+  "n_impacted": 1,
+  "n_citation_moved": 0,
+  "state": "done"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "r05",
+  "channel": "upload",
+  "sender": "ap@acme.example",
+  "text": "Please process this invoice.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "inv-copperleaf-0001",
+      "doc_type": "invoice",
+      "path": "invoice/inv-copperleaf-0001.pdf"
+    }
+  ],
+  "teaches": "a clean invoice to accounts payable (never paid)",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "doc_invoice_process"
+    ],
+    "use_case": "document_processing",
+    "recipe": "document-to-record",
+    "reason": "routed to document-to-record (doc_invoice_process)"
+  }
+}

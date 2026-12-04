@@ -8,13 +8,14 @@ final class RailPlacesTests: XCTestCase {
         XCTAssertEqual(Place.allCases, [.home, .needsYou, .sessions, .work,
                                         .intake, .factory, .agents, .evals, .train,
                                         .loops, .trace, .machine, .ship,
-                                        .learn])
+                                        .emulator, .learn])
         XCTAssertEqual(Place.allCases.map(\.title), ["Home", "Inbox", "Sessions", "Projects",
                                                      "Intake", "Factory", "Agents", "Evals", "Train",
-                                                     "Loops", "Trace", "Resources", "Ship", "Learn"])
-        XCTAssertEqual(PlaceGroup.allCases, [.work, .build, .run, .foot])
-        XCTAssertEqual(PlaceGroup.allCases.map { $0.places.count }, [4, 5, 5, 0])
-        XCTAssertEqual(PlaceGroup.run.places.last, .learn, "owner 2026-12-03: Learn sits right under Ship; the foot holds Settings only")
+                                                     "Loops", "Trace", "Resources", "Ship", "Emulator", "Learn"])
+        XCTAssertEqual(PlaceGroup.allCases, [.work, .build, .run, .learn, .foot])
+        XCTAssertEqual(PlaceGroup.allCases.map { $0.places.count }, [4, 5, 4, 2, 0])
+        XCTAssertEqual(PlaceGroup.run.places.last, .ship)
+        XCTAssertEqual(PlaceGroup.learn.places, [.emulator, .learn], "2.0.16 (D10): Emulator and Learn under a line below Ship (LAB-2492)")
         XCTAssertTrue(PlaceGroup.foot.places.isEmpty)
         // Groups are contiguous in the rail order.
         let groups = Place.allCases.map(\.group)
@@ -28,11 +29,12 @@ final class RailPlacesTests: XCTestCase {
     }
 
     func testGroupLabelsAndTheListWithoutTheFoot() {
-        XCTAssertEqual(PlaceGroup.labelled, [.work, .build, .run])
-        XCTAssertEqual(PlaceGroup.labelled.map(\.label), ["WORK", "BUILD", "RUN"])
+        XCTAssertEqual(PlaceGroup.labelled, [.work, .build, .run, .learn])
+        XCTAssertEqual(PlaceGroup.labelled.map(\.label), ["WORK", "BUILD", "RUN", "LEARN"])
+        XCTAssertEqual(PlaceGroup.allCases.filter { $0.lineAbove }, [.learn], "the line below Ship (LAB-2492, D10)")
         XCTAssertNil(PlaceGroup.foot.label)
         for g in PlaceGroup.allCases { XCTAssertFalse(g.purpose.isEmpty, "\(g)") }
-        XCTAssertEqual(Place.railList.count, 14)
+        XCTAssertEqual(Place.railList.count, 15)
         XCTAssertEqual(Place.railList.last, .learn, "Learn is the list's last place")
         XCTAssertEqual(Place.railList, Array(Place.allCases))
     }
@@ -92,11 +94,11 @@ final class RailPlacesTests: XCTestCase {
 
     func testIconRowFollowsTheRailOrderAndGroups() {
         XCTAssertEqual(Place.iconRowGroups.flatMap { $0 }, Array(Place.allCases), "every place, rail order, no more menu")
-        XCTAssertEqual(Place.iconRowGroups, [PlaceGroup.work.places, PlaceGroup.build.places, PlaceGroup.run.places])
-        // 4 padding + 14 × 20 + 11 in-group gaps × 1 + 2 group gaps × 9 (Learn now ends the RUN group)
-        XCTAssertEqual(V2Layout.Bar.placesRow, 313)
-        XCTAssertEqual(V2Layout.sessionsColumnMin(), 91 + 313 + 12)
-        XCTAssertEqual(V2Layout.toolbarStart(divider: 200, placesRow: true), 91 + 313 + V2Layout.Bar.sectionLead)
+        XCTAssertEqual(Place.iconRowGroups, [PlaceGroup.work.places, PlaceGroup.build.places, PlaceGroup.run.places, PlaceGroup.learn.places])
+        // 4 padding + 15 × 20 + 11 in-group gaps × 1 + 3 group gaps × 9 (2.0.16: Emulator joins Learn)
+        XCTAssertEqual(V2Layout.Bar.placesRow, 342)
+        XCTAssertEqual(V2Layout.sessionsColumnMin(), 91 + 342 + 12)
+        XCTAssertEqual(V2Layout.toolbarStart(divider: 200, placesRow: true), 91 + 342 + V2Layout.Bar.sectionLead)
         XCTAssertGreaterThanOrEqual(V2Layout.sessionsColumnMin(windowWidth: 1280), V2Layout.Bar.lights + V2Layout.Bar.placesRow,
                                     "a 1280 pt window still holds the whole row over the column")
         XCTAssertGreaterThan(V2Layout.columnMax, V2Layout.sessionsColumnMin() + 100, "the column still drags well past its step-1 minimum")
@@ -111,7 +113,10 @@ final class RailPlacesTests: XCTestCase {
     }
 
     func testEveryWindowHeightFitsWithoutClipping() {
-        for h in [700.0, 800, 900, 1000, 1100, 1400] {
+        // 2.0.16: 15 places (Emulator joined LEARN); from 800 pt every place shows, at 700 the list scrolls and the
+        // foot stays (fit step 4).
+        XCTAssertTrue(V2Layout.Rail.fit(available: V2Layout.Rail.available(windowHeight: 700)).scrolls)
+        for h in [800.0, 900, 1000, 1100, 1400] {
             let avail = V2Layout.Rail.available(windowHeight: h)
             let f = V2Layout.Rail.fit(available: avail)
             XCTAssertFalse(f.scrolls, "\(h) pt scrolls")
@@ -125,19 +130,20 @@ final class RailPlacesTests: XCTestCase {
     func testTheLabelRowsNeverShrink() {
         let r = V2Layout.Rail.self
         let tight = r.fit(available: r.available(windowHeight: 700)), loose = r.fit(available: r.available(windowHeight: 1400))
-        let labels = 3 * (r.label + r.labelGap)
-        XCTAssertEqual(tight.height(places: 13, groups: 3) - (13 * tight.button + 10 * tight.gap + 2 * tight.groupGap), labels)
-        XCTAssertEqual(loose.height(places: 13, groups: 3) - (13 * loose.button + 10 * loose.gap + 2 * loose.groupGap), labels)
+        // Four labelled headings and the line above LEARN (LAB-2492, D10).
+        let labels = 4 * (r.label + r.labelGap) + r.line
+        XCTAssertEqual(tight.height(places: 15, groups: 4) - (15 * tight.button + 11 * tight.gap + 3 * tight.groupGap), labels)
+        XCTAssertEqual(loose.height(places: 15, groups: 4) - (15 * loose.button + 11 * loose.gap + 3 * loose.groupGap), labels)
     }
 
     func testShortWindowTakesRoomBackInOrder() {
         let r = V2Layout.Rail.self
-        // 1000 pt: full buttons, full group gaps.
-        let at1000 = r.fit(available: r.available(windowHeight: 1000))
-        XCTAssertEqual(at1000.button, 48); XCTAssertEqual(at1000.groupGap, 18)
-        // 700 pt with the dock: places at 4, group gaps at 8, buttons shorter (the icon shrinks with them).
-        let at700 = r.fit(available: r.available(windowHeight: 700))
-        XCTAssertEqual(at700.gap, 4); XCTAssertEqual(at700.groupGap, 8); XCTAssertLessThan(at700.button, 34)
+        // 1100 pt: full buttons, full group gaps.
+        let at1100 = r.fit(available: r.available(windowHeight: 1100))
+        XCTAssertEqual(at1100.button, 48); XCTAssertEqual(at1100.groupGap, 18)
+        // 800 pt: places at 4, group gaps at 8, buttons shorter (the icon shrinks with them).
+        let at800 = r.fit(available: r.available(windowHeight: 800))
+        XCTAssertEqual(at800.gap, 4); XCTAssertEqual(at800.groupGap, 8); XCTAssertLessThan(at800.button, 40)
         XCTAssertEqual(r.footer(), 38 + 8, "Settings alone in the foot (Learn moved under Ship)")
         XCTAssertEqual(r.available(windowHeight: 700), 700 - 52 - 50 - 8 - 10 - 46)
         XCTAssertEqual(r.iconFrame(button: 48), 24); XCTAssertEqual(r.iconFrame(button: 35), 21); XCTAssertEqual(r.iconFrame(button: 30), 16)

@@ -1,0 +1,928 @@
+{
+  "basis": "reference_run",
+  "reference_run": "cmp-f06a72414c48",
+  "scorer": "cross-encoder:ed-minilm-l6-3way",
+  "human_verified": false,
+  "caveat": "Labels are what Energy Lab 2 (cross-encoder + guard + fallback) produced on this exact pair; they are a regression baseline, not a regulatory team's judgement. Real-regs agent review (four-arms 2026-10-27) put pipeline recall at 0.91, precision 0.79.",
+  "label_counts": {
+    "deleted": 38,
+    "material": 15,
+    "moved": 1,
+    "inserted": 90
+  },
+  "changes": [
+    {
+      "label": "deleted",
+      "old_address": "§0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§1.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§2.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§3.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§4.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "material",
+      "old_address": "§4.1",
+      "new_address": "§2.12",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§4.2",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§5.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§6.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§7.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§8.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§9.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§10.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "material",
+      "old_address": "§11.0",
+      "new_address": "§10.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§12.0",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "material",
+      "old_address": "§13.0",
+      "new_address": "§12.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§13.3",
+      "new_address": "§3",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§14.0",
+      "new_address": "§13.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§15.0",
+      "new_address": "§14.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§20",
+      "new_address": "§101",
+      "decided_by": "fallback:model_kept"
+    },
+    {
+      "label": "material",
+      "old_address": "§21",
+      "new_address": "§102",
+      "decided_by": "fallback:guard"
+    },
+    {
+      "label": "material",
+      "old_address": "§22",
+      "new_address": "§107",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§23",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "material",
+      "old_address": "§24",
+      "new_address": "§108",
+      "decided_by": "fallback:frame"
+    },
+    {
+      "label": "moved",
+      "old_address": "§25",
+      "new_address": "§109",
+      "decided_by": "hash"
+    },
+    {
+      "label": "material",
+      "old_address": "§26",
+      "new_address": "§110",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§27",
+      "new_address": "§111",
+      "decided_by": "fallback:frame"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§28",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§29",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§30",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§31",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§32",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§33",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§34",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§35",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§36",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§37",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§38",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§39",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§40",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§41",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§42",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§43",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§44",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§45",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§46",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§47",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§48",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§49",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§50",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "deleted",
+      "old_address": "§51",
+      "new_address": null,
+      "decided_by": "alignment"
+    },
+    {
+      "label": "material",
+      "old_address": "§52",
+      "new_address": "§112",
+      "decided_by": "fallback:model_kept"
+    },
+    {
+      "label": "material",
+      "old_address": "§53",
+      "new_address": "§113",
+      "decided_by": "fallback:guard"
+    },
+    {
+      "label": "material",
+      "old_address": "§54",
+      "new_address": "§114",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.17",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.5",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.6",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.7",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.8",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.9",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.10",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.11",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.13",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.14",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.15",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.16",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.18",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.19",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.20",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.21",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.22",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§2.23",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§3.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§3.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§3.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§3.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§3.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§3.5",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§4.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§4.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§4.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§4.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§4.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§4.5",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§4.6",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§5.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§5.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§5.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§5.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§5.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§5.5",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§6.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§6.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§6.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§6.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§6.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§7.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§7.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§7.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§7.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§7.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§8.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§8.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§9.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§9.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§9.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§9.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§9.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§10.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§10.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§10.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§5",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§11.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§11.1",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§11.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§12.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§12.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§13.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§1.5",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§13.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§13.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.0",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.2",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.3",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.4",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.5",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.6",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.7",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.8",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.9",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.10",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§14.11",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§103",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§104",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§105",
+      "decided_by": "alignment"
+    },
+    {
+      "label": "inserted",
+      "old_address": null,
+      "new_address": "§106",
+      "decided_by": "alignment"
+    }
+  ],
+  "obligation_impacts": [
+    {
+      "obligation_id": "acme-obl-cpuc-go167-01",
+      "source_section": "§11.0",
+      "label": "material",
+      "new_address": "§10.1",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "deadline_earlier",
+      "values": "duration P5Y → —",
+      "expected_owner": "rev-acme-vp-asset"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go167-02",
+      "source_section": "§13.3",
+      "label": "material",
+      "new_address": "§3",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "reworded_obligation",
+      "values": "wording of the provision changed",
+      "expected_owner": "rev-acme-vp-asset"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go167-03",
+      "source_section": "§21",
+      "label": "material",
+      "new_address": "§102",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "deadline_earlier",
+      "values": "duration P5D, P5Y → P5Y",
+      "expected_owner": "rev-acme-vp-asset"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go167-04",
+      "source_section": "§24",
+      "label": "material",
+      "new_address": "§108",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "negation_changed",
+      "values": "negation 2 → 1",
+      "expected_owner": "rev-acme-vp-asset"
+    }
+  ],
+  "n_impacted": 4,
+  "n_citation_moved": 0,
+  "state": "needs_review"
+}

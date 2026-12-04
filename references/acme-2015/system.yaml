@@ -1,0 +1,27 @@
+{
+  "id": "acme-2015",
+  "name": "Acme 2015",
+  "version": "2015.1",
+  "reference": "acme-2015",
+  "read_only": true,
+  "customer": "Acme Power & Light (fictitious)",
+  "regulators": [
+    "CPUC",
+    "FERC",
+    "CAISO",
+    "NERC",
+    "CARB"
+  ],
+  "archetypes": [
+    "rule-change",
+    "documents"
+  ],
+  "data_classes": [
+    "public",
+    "synthetic"
+  ],
+  "purpose": "Turn regulatory rule changes into owned actions and vendor documents into reviewed records, with every case ending with a person.",
+  "snapshot_of": "Acme Lab (Lab 5)",
+  "taken_for": "One Roof 2.0.15",
+  "exported": "2026-12-04"
+}

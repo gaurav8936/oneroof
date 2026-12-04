@@ -252,10 +252,12 @@ final class EvalsTests: XCTestCase {
 
 /// LAB-2072: Evals carries one set of draft words everywhere until its redesign ships.
 final class EvalsDraftTests: XCTestCase {
+    func test_LAB2493_noDraftAnywhere() {
+        XCTAssertFalse(EvalsDraft.isDraft, "owner 2026-12-04: no DRAFT on anything")
+        XCTAssertEqual(EvalsDraft.menuTitle, "Evals")
+    }
+
     func test_LAB2072_draftWordsAgree() {
-        XCTAssertTrue(EvalsDraft.isDraft)
-        XCTAssertTrue(EvalsDraft.menuTitle.hasPrefix("Evals"))
-        XCTAssertTrue(EvalsDraft.menuTitle.contains(EvalsDraft.tag))
         XCTAssertTrue(EvalsDraft.banner.contains(EvalsDraft.tag))
         XCTAssertFalse(EvalsDraft.banner.lowercased().contains("coming soon"))   // LAB-2170: Evals is already here
         XCTAssertFalse(EvalsDraft.detail.isEmpty)

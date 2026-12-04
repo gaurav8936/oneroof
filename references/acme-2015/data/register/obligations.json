@@ -1,0 +1,1169 @@
+{
+  "schema": "acme-obligations-v1",
+  "note": "Fields follow the Energy Lab persona obligations (id, description, category, source_docket, source_section, regulator, jurisdiction, target_project_ids) plus owner_id, risk, cadence, deadline, requirement_text, regulation and derived_from. source_section is the address in the OLD version of the docket pair, which is what Energy Lab 2's impact stage matches.",
+  "count": 34,
+  "obligations": [
+    {
+      "id": "acme-obl-cpuc-go166-01",
+      "description": "Prepare the required plans and studies: G Damage Assessment (CPUC General Order 166 (166) §8)",
+      "category": "planning_study",
+      "source_docket": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166",
+      "source_section": "§11",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-emergency-prep"
+      ],
+      "owner_id": "rev-acme-vp-ops",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "The plan shall describe the process for assessing damage\nand, where appropriate, the use of contingency resources\nrequired to expedite a response to the emergency or\ndisaster.",
+      "requirement_version": "2022-04-27-166",
+      "regulation": {
+        "instrument_id": "CPUC-GO166-DOCUMENT",
+        "title": "CPUC General Order 166 — Standards for operation, reliability and safety during emergencies and disasters (whole document)",
+        "citation": "CPUC General Order 166 (166)",
+        "anchor_version": "2022-04-27-166",
+        "heading": "G Damage Assessment",
+        "span_sha256": "d9044e122cbd777f9ac2aaa6133b7026f5c5a062c2d772b163d23728e430e843",
+        "versions": {
+          "2021-07-28-166": "§11",
+          "2022-04-27-166": "§8"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01121"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go166-02",
+      "description": "File the annual report: J Plan Update (CPUC General Order 166 (166) §11)",
+      "category": "annual_filing",
+      "source_docket": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166",
+      "source_section": "§14",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-emergency-prep"
+      ],
+      "owner_id": "rev-acme-vp-ops",
+      "risk": "medium",
+      "cadence": "annually",
+      "deadline": null,
+      "requirement_text": "The plan shall be updated annually to incorporate changes in\nprocedures, conditions, law or Commission policy.",
+      "requirement_version": "2022-04-27-166",
+      "regulation": {
+        "instrument_id": "CPUC-GO166-DOCUMENT",
+        "title": "CPUC General Order 166 — Standards for operation, reliability and safety during emergencies and disasters (whole document)",
+        "citation": "CPUC General Order 166 (166)",
+        "anchor_version": "2022-04-27-166",
+        "heading": "J Plan Update",
+        "span_sha256": "45928c0865b9cc2cd9358cec3fc71ed66504fdd4b757e46a677847650b4683b5",
+        "versions": {
+          "2021-07-28-166": "§14",
+          "2022-04-27-166": "§11"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01122"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go166-03",
+      "description": "Give the required notice: A Customer Communications - Media & Call Center (CPUC General Order 166 (166) §17)",
+      "category": "notification",
+      "source_docket": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166",
+      "source_section": "§20",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-emergency-prep"
+      ],
+      "owner_id": "rev-acme-vp-ops",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "The communications strategy shall describe how the utility\nwill provide information to customers by way of its call\ncenter and other communications media before, during and\nimmediately following a major outage.",
+      "requirement_version": "2022-04-27-166",
+      "regulation": {
+        "instrument_id": "CPUC-GO166-DOCUMENT",
+        "title": "CPUC General Order 166 — Standards for operation, reliability and safety during emergencies and disasters (whole document)",
+        "citation": "CPUC General Order 166 (166)",
+        "anchor_version": "2022-04-27-166",
+        "heading": "A Customer Communications - Media & Call Center",
+        "span_sha256": "ddf870a443f784bc38e54ca5306e55cf490377badbf78bf0d46934696df4414b",
+        "versions": {
+          "2021-07-28-166": "§20",
+          "2022-04-27-166": "§17"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01124"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go166-04",
+      "description": "Report events within the required window: B Within 4 hours of the initial damage assessment and the (CPUC General Order 166 (166) §21)",
+      "category": "event_filing",
+      "source_docket": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166",
+      "source_section": "§24",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-emergency-prep"
+      ],
+      "owner_id": "rev-acme-vp-ops",
+      "risk": "high",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "establishment of priorities for restoring service, the utility\nshall make available through its call center and notify\naffected Essential Customers, state and local public\nagencies, and the media the estimated service restoration\ntimes by geographic area.",
+      "requirement_version": "2022-04-27-166",
+      "regulation": {
+        "instrument_id": "CPUC-GO166-DOCUMENT",
+        "title": "CPUC General Order 166 — Standards for operation, reliability and safety during emergencies and disasters (whole document)",
+        "citation": "CPUC General Order 166 (166)",
+        "anchor_version": "2022-04-27-166",
+        "heading": "B Within 4 hours of the initial damage assessment and the",
+        "span_sha256": "2cc697177bf0d5de58bdc97faa9981895282630b85f834779ec3d25a12a46db6",
+        "versions": {
+          "2021-07-28-166": "§24",
+          "2022-04-27-166": "§21"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01125"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go166-05",
+      "description": "Comply with: B CAIDI Calculation (CPUC General Order 166 (166) §26)",
+      "category": "general_compliance",
+      "source_docket": "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166",
+      "source_section": "§26",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-emergency-prep"
+      ],
+      "owner_id": "rev-acme-vp-ops",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "If a single customer experiences more than one\nsustained interruption during a Measured Event, each\ninterruption shall count as a separate customer\ninterruption.",
+      "requirement_version": "2022-04-27-166",
+      "regulation": {
+        "instrument_id": "CPUC-GO166-DOCUMENT",
+        "title": "CPUC General Order 166 — Standards for operation, reliability and safety during emergencies and disasters (whole document)",
+        "citation": "CPUC General Order 166 (166)",
+        "anchor_version": "2022-04-27-166",
+        "heading": "B CAIDI Calculation",
+        "span_sha256": "95424c28df6390434e0e3c55f2b6b03a3cec915953344dffef4f543fa967748d",
+        "versions": {
+          "2021-07-28-166": "§26",
+          "2022-04-27-166": "§26"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01126"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go174-01",
+      "description": "Meet design and equipment standards: General (CPUC General Order 174 (174) §12)",
+      "category": "design_standard",
+      "source_docket": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+      "source_section": "§12",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-substation-inspection"
+      ],
+      "owner_id": "rev-acme-vp-asset",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Substations shall be designed, constructed and maintained for their\nintended use, regard being given to the conditions under which they are to\nbe operated, to promote the safety of workers and the public and enable\nadequacy of service.",
+      "requirement_version": "2024-09-11-174",
+      "regulation": {
+        "instrument_id": "CPUC-GO174-DOCUMENT",
+        "title": "CPUC General Order 174 — Rules for electric utility substations (whole document)",
+        "citation": "CPUC General Order 174 (174)",
+        "anchor_version": "2024-09-11-174",
+        "heading": "General",
+        "span_sha256": "cb4b09268df8aa7ad4b9796457bca55972610d927353b56a887eeeafacf21035",
+        "versions": {
+          "2021-07-28-174": "§12",
+          "2024-09-11-174": "§12"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01136"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go174-02",
+      "description": "Inspect and maintain: Frequency (CPUC General Order 174 (174) §31)",
+      "category": "inspection_maintenance",
+      "source_docket": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+      "source_section": "§31",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-substation-inspection"
+      ],
+      "owner_id": "rev-acme-vp-asset",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "31.1 Substations shall be inspected as frequently as necessary.",
+      "requirement_version": "2024-09-11-174",
+      "regulation": {
+        "instrument_id": "CPUC-GO174-DOCUMENT",
+        "title": "CPUC General Order 174 — Rules for electric utility substations (whole document)",
+        "citation": "CPUC General Order 174 (174)",
+        "anchor_version": "2024-09-11-174",
+        "heading": "Frequency",
+        "span_sha256": "4c4df55e27f0b0bb58464457534bf640a1928ff781021622f45adc11421a73c1",
+        "versions": {
+          "2021-07-28-174": "§31",
+          "2024-09-11-174": "§31"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01138"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go174-03",
+      "description": "File the annual report: No later than July 1st of each year, each Operator shall transmit to (CPUC General Order 174 (174) §40.1)",
+      "category": "annual_filing",
+      "source_docket": "CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174",
+      "source_section": "§40.1",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-substation-inspection"
+      ],
+      "owner_id": "rev-acme-vp-asset",
+      "risk": "medium",
+      "cadence": "annually",
+      "deadline": null,
+      "requirement_text": "No later than July 1st of each year, each Operator shall transmit to",
+      "requirement_version": "2024-09-11-174",
+      "regulation": {
+        "instrument_id": "CPUC-GO174-DOCUMENT",
+        "title": "CPUC General Order 174 — Rules for electric utility substations (whole document)",
+        "citation": "CPUC General Order 174 (174)",
+        "anchor_version": "2024-09-11-174",
+        "heading": "No later than July 1st of each year, each Operator shall transmit to",
+        "span_sha256": "6dddb700d37dcd5383b39d6ffa7e400c13fc3f63fbf497a959717f86f472937a",
+        "versions": {
+          "2021-07-28-174": "§40.1",
+          "2024-09-11-174": "§40.1"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01141"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go167-01",
+      "description": "Inspect and maintain: AUDITS, INSPECTIONS, AND INVESTIGATIONS (CPUC General Order 167 (167-B, 167-C) §11.0)",
+      "category": "inspection_maintenance",
+      "source_docket": "CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C",
+      "source_section": "§11.0",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-generation-maintenance",
+        "acme-proj-bess-fleet"
+      ],
+      "owner_id": "rev-acme-vp-asset",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "A Generating Asset Owner shall cooperate with\nSED during any audit, inspection, or investigation (includ ing but not\nlimited to t ests, technical evaluations, and physical access to facilities).",
+      "requirement_version": "2021-07-28-167-B",
+      "regulation": {
+        "instrument_id": "CPUC-GO167-DOCUMENT",
+        "title": "CPUC General Order 167 — Enforcement of maintenance and operation standards for electric generating and energy storage facilities (whole document)",
+        "citation": "CPUC General Order 167 (167-B, 167-C)",
+        "anchor_version": "2021-07-28-167-B",
+        "heading": "AUDITS, INSPECTIONS, AND INVESTIGATIONS",
+        "span_sha256": "bf40055b49e03cd7db9dc7f3adbe916d48eee0eeadaf787e7c26c4f94afb4eba",
+        "versions": {
+          "2021-07-28-167-B": "§11.0",
+          "2025-06-07-167-C": "§0"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01131"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go167-02",
+      "description": "Inspect and maintain: IMPOSITION OF FINES FOR VIOLATIONS (CPUC General Order 167 (167-B, 167-C) §3)",
+      "category": "inspection_maintenance",
+      "source_docket": "CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C",
+      "source_section": "§13.3",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-generation-maintenance",
+        "acme-proj-bess-fleet"
+      ],
+      "owner_id": "rev-acme-vp-asset",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "SED shall notify the GA or ESS Owner, in writing, of\nany Violations and assessed fines, and shall include notice of the\nright to contest the fine.\n12.3.2 EX PARTE COMMUNICATIONS\nFrom the date that SED issues a citation to and including the date\nwhen the final order is issued, neither the GA or ESS Owner, nor\nSED staff, or any agent or other person acting on behalf of the GA\nor ESS Owner, or SED, m",
+      "requirement_version": "2025-06-07-167-C",
+      "regulation": {
+        "instrument_id": "CPUC-GO167-DOCUMENT",
+        "title": "CPUC General Order 167 — Enforcement of maintenance and operation standards for electric generating and energy storage facilities (whole document)",
+        "citation": "CPUC General Order 167 (167-B, 167-C)",
+        "anchor_version": "2025-06-07-167-C",
+        "heading": "IMPOSITION OF FINES FOR VIOLATIONS",
+        "span_sha256": "e4f8e8019988fdf098886050e04f530add8a779ad82788f9dd83830515cde285",
+        "versions": {
+          "2021-07-28-167-B": "§13.3",
+          "2025-06-07-167-C": "§3"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01132"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go167-03",
+      "description": "Inspect and maintain: II GENERAL REQUIREMENTS (CPUC General Order 167 (167-B, 167-C) §102)",
+      "category": "inspection_maintenance",
+      "source_docket": "CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C",
+      "source_section": "§21",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-generation-maintenance",
+        "acme-proj-bess-fleet"
+      ],
+      "owner_id": "rev-acme-vp-asset",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Each generating or energy storage facility shall maintain a Control Operator Log\nthat contains the chronological history of the facility including detailed entries regarding\nthe operations and maintenance of the facility.",
+      "requirement_version": "2025-06-07-167-C",
+      "regulation": {
+        "instrument_id": "CPUC-GO167-DOCUMENT",
+        "title": "CPUC General Order 167 — Enforcement of maintenance and operation standards for electric generating and energy storage facilities (whole document)",
+        "citation": "CPUC General Order 167 (167-B, 167-C)",
+        "anchor_version": "2025-06-07-167-C",
+        "heading": "II GENERAL REQUIREMENTS",
+        "span_sha256": "c8d2ba526fa1f1570e4e6596105d7eb892f77df4d46245d967046e13358493c1",
+        "versions": {
+          "2021-07-28-167-B": "§21",
+          "2025-06-07-167-C": "§102"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01133"
+      }
+    },
+    {
+      "id": "acme-obl-cpuc-go167-04",
+      "description": "Comply with: II GENERAL (CPUC General Order 167 (167-B, 167-C) §108)",
+      "category": "general_compliance",
+      "source_docket": "CPUC-GO167-DOCUMENT__2021-07-28-167-B__2025-06-07-167-C",
+      "source_section": "§24",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-generation-maintenance",
+        "acme-proj-bess-fleet"
+      ],
+      "owner_id": "rev-acme-vp-asset",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Owners of hydroelectric generating facilities shall maintain logbooks or other data\ncollection systems that contain the\nchronological, real-time operational history of the\nfacilities.",
+      "requirement_version": "2025-06-07-167-C",
+      "regulation": {
+        "instrument_id": "CPUC-GO167-DOCUMENT",
+        "title": "CPUC General Order 167 — Enforcement of maintenance and operation standards for electric generating and energy storage facilities (whole document)",
+        "citation": "CPUC General Order 167 (167-B, 167-C)",
+        "anchor_version": "2025-06-07-167-C",
+        "heading": "II GENERAL",
+        "span_sha256": "0f82824e727462d2c72d707c48d0fce0de57f8f0a832e7d4c08ebbd8135fa054",
+        "versions": {
+          "2021-07-28-167-B": "§24",
+          "2025-06-07-167-C": "§108"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p1-clearway",
+        "obligation_id": "cwy-obl-00692"
+      }
+    },
+    {
+      "id": "acme-obl-nerc-cip-003-01",
+      "description": "Prepare the required plans and studies: R2 (NERC Reliability Standard CIP-003 §3)",
+      "category": "planning_study",
+      "source_docket": "NERC-CIP-003__CIP-003-10__CIP-003-11",
+      "source_section": "§3",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Each Responsible Entity with at least one asset identified in CIP-002 containing low impact BCS shall implement one or more documented cyber security plan(s) for its low impact BCS, and Shared Cyber Infrastructure (SCI) that supports a low impact BCS, that include the sections in Attachment 1.",
+      "requirement_version": "CIP-003-11",
+      "regulation": {
+        "instrument_id": "NERC-CIP-003",
+        "title": "NERC CIP-003 — Cyber Security – Security Management Controls",
+        "citation": "NERC Reliability Standard CIP-003",
+        "anchor_version": "CIP-003-11",
+        "heading": "R2",
+        "span_sha256": "1c739d9d49327ff05d7a5ecddb709ba97975bed117831915bad2c229cc7e0b40",
+        "versions": {
+          "CIP-003-10": "§3",
+          "CIP-003-11": "§3",
+          "CIP-003-3": "§3",
+          "CIP-003-3a": "§3",
+          "CIP-003-5": "§3",
+          "CIP-003-6": "§3",
+          "CIP-003-7": "§3",
+          "CIP-003-8": "§3",
+          "CIP-003-9": "§3"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01382"
+      }
+    },
+    {
+      "id": "acme-obl-nerc-cip-003-02",
+      "description": "Report events within the required window: R3 (NERC Reliability Standard CIP-003 §4)",
+      "category": "event_filing",
+      "source_docket": "NERC-CIP-003__CIP-003-10__CIP-003-11",
+      "source_section": "§4",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "high",
+      "cadence": null,
+      "deadline": {
+        "basis": "calendar",
+        "unit": "days",
+        "within": 30
+      },
+      "requirement_text": "Each Responsible Entity shall identify a CIP Senior Manager by name and document any change within 30 calendar days of the change.",
+      "requirement_version": "CIP-003-11",
+      "regulation": {
+        "instrument_id": "NERC-CIP-003",
+        "title": "NERC CIP-003 — Cyber Security – Security Management Controls",
+        "citation": "NERC Reliability Standard CIP-003",
+        "anchor_version": "CIP-003-11",
+        "heading": "R3",
+        "span_sha256": "2525e346cd32aa535762ce30420e630d087ba4cb6f92dc38ec5d12919d1e5683",
+        "versions": {
+          "CIP-003-10": "§4",
+          "CIP-003-11": "§4",
+          "CIP-003-3": "§4",
+          "CIP-003-3a": "§4",
+          "CIP-003-5": "§4",
+          "CIP-003-6": "§4",
+          "CIP-003-7": "§4",
+          "CIP-003-8": "§4",
+          "CIP-003-9": "§4"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01383"
+      }
+    },
+    {
+      "id": "acme-obl-nerc-cip-003-03",
+      "description": "Prepare the required plans and studies: R4 (NERC Reliability Standard CIP-003 §5)",
+      "category": "planning_study",
+      "source_docket": "NERC-CIP-003__CIP-003-10__CIP-003-11",
+      "source_section": "§5",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "The Responsible Entity shall implement a documented process to delegate authority, unless no delegations are used.",
+      "requirement_version": "CIP-003-11",
+      "regulation": {
+        "instrument_id": "NERC-CIP-003",
+        "title": "NERC CIP-003 — Cyber Security – Security Management Controls",
+        "citation": "NERC Reliability Standard CIP-003",
+        "anchor_version": "CIP-003-11",
+        "heading": "R4",
+        "span_sha256": "60e91e7fa37a0b4a7551a6056a039f0f81c9f19c77e0eb5f9f94429bbb1c4069",
+        "versions": {
+          "CIP-003-10": "§5",
+          "CIP-003-11": "§5",
+          "CIP-003-3": "§5",
+          "CIP-003-3a": "§5",
+          "CIP-003-5": "§5",
+          "CIP-003-6": "§5",
+          "CIP-003-7": "§5",
+          "CIP-003-8": "§5",
+          "CIP-003-9": "§5"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p1-clearway",
+        "obligation_id": "cwy-obl-00857"
+      }
+    },
+    {
+      "id": "acme-obl-nerc-cip-015-01",
+      "description": "Prepare the required plans and studies: R1 (NERC Reliability Standard CIP-015 §2)",
+      "category": "planning_study",
+      "source_docket": "NERC-CIP-015__CIP-015-1__CIP-015-2",
+      "source_section": "§2",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Each Responsible Entity shall implement one or more documented process(es) for internal network security monitoring of network activity between Cyber Systems that are part of any Applicable Systems identified in CIP-015-2 Table R1 – Internal Network Security Monitoring.",
+      "requirement_version": "CIP-015-2",
+      "regulation": {
+        "instrument_id": "NERC-CIP-015",
+        "title": "NERC CIP-015 — Cyber Security – Internal Network Security Monitoring",
+        "citation": "NERC Reliability Standard CIP-015",
+        "anchor_version": "CIP-015-2",
+        "heading": "R1",
+        "span_sha256": "820922eedda86cd6d5b0065b49418b90346aed5c6755c97231453f67ece543ad",
+        "versions": {
+          "CIP-015-1": "§2",
+          "CIP-015-2": "§2"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01411"
+      }
+    },
+    {
+      "id": "acme-obl-nerc-cip-015-02",
+      "description": "Keep compliance records: R2 (NERC Reliability Standard CIP-015 §3)",
+      "category": "recordkeeping",
+      "source_docket": "NERC-CIP-015__CIP-015-1__CIP-015-2",
+      "source_section": "§3",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "low",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Each Responsible Entity shall implement, except during CIP Exceptional Circumstances, one or more documented process(es) to retain internal network security monitoring data associated with network activity determined to be anomalous by the Responsible Entity at a minimum until the action is complete in support of Requirement R1, Part 1.3.",
+      "requirement_version": "CIP-015-2",
+      "regulation": {
+        "instrument_id": "NERC-CIP-015",
+        "title": "NERC CIP-015 — Cyber Security – Internal Network Security Monitoring",
+        "citation": "NERC Reliability Standard CIP-015",
+        "anchor_version": "CIP-015-2",
+        "heading": "R2",
+        "span_sha256": "944926fd19d7d11344170a740c1057337f6bd4016be0c9f1617d81e1df8fd650",
+        "versions": {
+          "CIP-015-1": "§3",
+          "CIP-015-2": "§3"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01412"
+      }
+    },
+    {
+      "id": "acme-obl-nerc-cip-015-03",
+      "description": "Keep compliance records: R3 (NERC Reliability Standard CIP-015 §4)",
+      "category": "recordkeeping",
+      "source_docket": "NERC-CIP-015__CIP-015-1__CIP-015-2",
+      "source_section": "§4",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-nerc-cip"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "low",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Each Responsible Entity shall implement, except during CIP Exceptional Circumstances, one or more documented process(es) to protect internal network security monitoring data collected in support of Requirement R1 and data retained in support of Requirement R2 to mitigate the risks of unauthorized deletion or modification.",
+      "requirement_version": "CIP-015-2",
+      "regulation": {
+        "instrument_id": "NERC-CIP-015",
+        "title": "NERC CIP-015 — Cyber Security – Internal Network Security Monitoring",
+        "citation": "NERC Reliability Standard CIP-015",
+        "anchor_version": "CIP-015-2",
+        "heading": "R3",
+        "span_sha256": "aeaf97020ab8dc888ebbcbcda7105f14dc8545b25c1fd7a650bbef0592105756",
+        "versions": {
+          "CIP-015-1": "§4",
+          "CIP-015-2": "§4"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-01413"
+      }
+    },
+    {
+      "id": "acme-obl-nerc-mod-025-01",
+      "description": "Prepare the required plans and studies: R3 (NERC Reliability Standard MOD-025 §4)",
+      "category": "planning_study",
+      "source_docket": "NERC-MOD-025__MOD-025-1__MOD-025-2",
+      "source_section": "§4",
+      "regulator": "NERC",
+      "jurisdiction": "North America (US enforcement via FERC)",
+      "target_project_ids": [
+        "acme-prog-generator-verification",
+        "acme-proj-bess-fleet"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Each Transmission Owner shall provide its Transmission Planner with verification of the Reactive Power capability of its applicable Facilities as follows:\n3.1.",
+      "requirement_version": "MOD-025-2",
+      "regulation": {
+        "instrument_id": "NERC-MOD-025",
+        "title": "NERC MOD-025 — Verification and Data Reporting of Generator Real and Reactive Power Capability and Synchronous Condenser Reactive Power Capability",
+        "citation": "NERC Reliability Standard MOD-025",
+        "anchor_version": "MOD-025-2",
+        "heading": "R3",
+        "span_sha256": "f0cc41cee2d62f7ef1e0faad0ffd1626bd382d95613ce2511895df5457693a54",
+        "versions": {
+          "MOD-025-1": "§4",
+          "MOD-025-2": "§4"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p1-clearway",
+        "obligation_id": "cwy-obl-00918"
+      }
+    },
+    {
+      "id": "acme-obl-caiso-t22-01",
+      "description": "Comply with: CAISO Audit Committee (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.1.2)",
+      "category": "general_compliance",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.1.2",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "The CAISO Governing Board shall have overall audit responsibility for the CAISO.",
+      "requirement_version": "as-of-2025-01-06",
+      "regulation": {
+        "instrument_id": "CAISO-TARIFF-SECTION22",
+        "title": "CAISO Tariff Section 22 — miscellaneous",
+        "citation": "CAISO Fifth Replacement Electronic Tariff, Section 22 — miscellaneous",
+        "anchor_version": "as-of-2025-01-06",
+        "heading": "CAISO Audit Committee",
+        "span_sha256": "7d877a2e91852729e5b0520c750cef75596ebe0fbe04f0bf49692f33204cf8f1",
+        "versions": {
+          "as-of-2013-07-01": "§22.1.2",
+          "as-of-2023-02-11": "§22.1.2",
+          "as-of-2025-01-06": "§22.1.2"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-00906"
+      }
+    },
+    {
+      "id": "acme-obl-caiso-t22-02",
+      "description": "File tariffs and rate changes: Payments (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.1.6)",
+      "category": "rate_filing",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.1.6",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "rket Participants and the CAISO as a result of an audit, or directed\nJanuary 6, 2025\nby FERC, or disclosed by the CAISO in reviews of its own books and records shall include Interest\ncomputed at the rate calculated in accordance with the methodology specified for interest on refunds in\nFERC’s regulations at 18 C.F.R. § 35.19a(a)(2)(iii) (as amended from time to time) from the due date to\nthe date",
+      "requirement_version": "as-of-2025-01-06",
+      "regulation": {
+        "instrument_id": "CAISO-TARIFF-SECTION22",
+        "title": "CAISO Tariff Section 22 — miscellaneous",
+        "citation": "CAISO Fifth Replacement Electronic Tariff, Section 22 — miscellaneous",
+        "anchor_version": "as-of-2025-01-06",
+        "heading": "Payments",
+        "span_sha256": "f33779e5e5fd19f64368fde4dc9feec073e1210c62c77443079848f4717e5b67",
+        "versions": {
+          "as-of-2013-07-01": "§22.1.6",
+          "as-of-2023-02-11": "§22.1.6",
+          "as-of-2025-01-06": "§22.1.6"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p1-clearway",
+        "obligation_id": "cwy-obl-00488"
+      }
+    },
+    {
+      "id": "acme-obl-caiso-t22-03",
+      "description": "Comply with: Changes to BPM for BPM Change Management (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.11.2)",
+      "category": "general_compliance",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.11.2",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Any changes to the Business Practice Manual for BPM change management shall require CAISO\nGoverning Board approval.",
+      "requirement_version": "as-of-2025-01-06",
+      "regulation": {
+        "instrument_id": "CAISO-TARIFF-SECTION22",
+        "title": "CAISO Tariff Section 22 — miscellaneous",
+        "citation": "CAISO Fifth Replacement Electronic Tariff, Section 22 — miscellaneous",
+        "anchor_version": "as-of-2025-01-06",
+        "heading": "Changes to BPM for BPM Change Management",
+        "span_sha256": "fa3b6e90a5a9bc3b8b2d365acdaa6eaa9294d86f0e634c61e7e8f4757130e073",
+        "versions": {
+          "as-of-2013-07-01": "§22.11.2",
+          "as-of-2023-02-11": "§22.11.2",
+          "as-of-2025-01-06": "§22.11.2"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p1-clearway",
+        "obligation_id": "cwy-obl-00493"
+      }
+    },
+    {
+      "id": "acme-obl-caiso-t22-04",
+      "description": "Comply with: Requests for and Access to Nonpublic Operating Procedures (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.11.3)",
+      "category": "general_compliance",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.11.3",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Any such request must\nidentify the specific Operating Procedure to which the entity seeks access, the name and position of the\nemployees and representatives of the entity that seek to review the non-public Operating Procedure, a\nrepresentation that each employee or representative needs to review the non-public Operating Procedure\nor portion thereof to perform their employment responsibilities and",
+      "requirement_version": "as-of-2025-01-06",
+      "regulation": {
+        "instrument_id": "CAISO-TARIFF-SECTION22",
+        "title": "CAISO Tariff Section 22 — miscellaneous",
+        "citation": "CAISO Fifth Replacement Electronic Tariff, Section 22 — miscellaneous",
+        "anchor_version": "as-of-2025-01-06",
+        "heading": "Requests for and Access to Nonpublic Operating Procedures",
+        "span_sha256": "ceff0663d97584959e011422280772eb18a182f7dfab31d0ec5bf00db9f8fde4",
+        "versions": {
+          "as-of-2013-07-01": "§22.11.3",
+          "as-of-2023-02-11": "§22.11.3",
+          "as-of-2025-01-06": "§22.11.3"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p1-clearway",
+        "obligation_id": "cwy-obl-00494"
+      }
+    },
+    {
+      "id": "acme-obl-caiso-t22-05",
+      "description": "Give the required notice: Addresses (CAISO Fifth Replacement Electronic Tariff, Section 22 —… §22.4.2)",
+      "category": "notification",
+      "source_docket": "CAISO-TARIFF-SECTION22__as-of-2023-02-11__as-of-2025-01-06",
+      "source_section": "§22.4.2",
+      "regulator": "US-RTO-CAISO",
+      "jurisdiction": "US-WECC-CA",
+      "target_project_ids": [
+        "acme-prog-caiso-market"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Notices to the CAISO shall be sent to such address as shall be notified by the CAISO to Market\nParticipants from time to time.",
+      "requirement_version": "as-of-2025-01-06",
+      "regulation": {
+        "instrument_id": "CAISO-TARIFF-SECTION22",
+        "title": "CAISO Tariff Section 22 — miscellaneous",
+        "citation": "CAISO Fifth Replacement Electronic Tariff, Section 22 — miscellaneous",
+        "anchor_version": "as-of-2025-01-06",
+        "heading": "Addresses",
+        "span_sha256": "3b18dc65c5e29ec37b56c8b4a2f16035255110d4d7bb29a5cd57744324dcb7b2",
+        "versions": {
+          "as-of-2013-07-01": "§22.4.2",
+          "as-of-2023-02-11": "§22.4.2",
+          "as-of-2025-01-06": "§22.4.2"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-00907"
+      }
+    },
+    {
+      "id": "acme-obl-ferc-18cfr385t-01",
+      "description": "Submit the required reports: Caption of filings (Rule 2002) (18 CFR Part 385 Subpart T §385.2002)",
+      "category": "reporting_cadence",
+      "source_docket": "US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26",
+      "source_section": "§385.2002",
+      "regulator": "FERC",
+      "jurisdiction": "US",
+      "target_project_ids": [
+        "acme-prog-ferc-filings"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "A filing must begin with a caption that sets forth:",
+      "requirement_version": "2019-08-26",
+      "regulation": {
+        "instrument_id": "US-FED-ECFR-18-CFR-385-T",
+        "title": "18 CFR Part 385—Rules Of Practice And Procedure, Subpart T—Formal Requirements for Filings in Proceedings Before the Commission",
+        "citation": "18 CFR Part 385 Subpart T",
+        "anchor_version": "2019-08-26",
+        "heading": "Caption of filings (Rule 2002)",
+        "span_sha256": "c477bbf94848087eca8641e9191f60af4f22823773683ab103230bf10e8fa523",
+        "versions": {
+          "2017-01-03": "§385.2002",
+          "2019-02-14": "§385.2002",
+          "2019-08-26": "§385.2002"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-02220"
+      }
+    },
+    {
+      "id": "acme-obl-ferc-18cfr385t-02",
+      "description": "Submit the required reports: Specifications (Rule 2003) (18 CFR Part 385 Subpart T §385.2003)",
+      "category": "reporting_cadence",
+      "source_docket": "US-FED-ECFR-18-CFR-385-T__2019-02-14__2019-08-26",
+      "source_section": "§385.2003",
+      "regulator": "FERC",
+      "jurisdiction": "US",
+      "target_project_ids": [
+        "acme-prog-ferc-filings"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "Any filing with the Commission must be:",
+      "requirement_version": "2019-08-26",
+      "regulation": {
+        "instrument_id": "US-FED-ECFR-18-CFR-385-T",
+        "title": "18 CFR Part 385—Rules Of Practice And Procedure, Subpart T—Formal Requirements for Filings in Proceedings Before the Commission",
+        "citation": "18 CFR Part 385 Subpart T",
+        "anchor_version": "2019-08-26",
+        "heading": "Specifications (Rule 2003)",
+        "span_sha256": "81beb090baf037fb979ffb5ddc7fc6c84aae046a3fa047bb28c570c9d87a4130",
+        "versions": {
+          "2017-01-03": "§385.2003",
+          "2019-02-14": "§385.2003",
+          "2019-08-26": "§385.2003"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-02221"
+      }
+    },
+    {
+      "id": "acme-obl-ca-ab1373-01",
+      "description": "Prepare the required plans and studies: Public Utilities Code §454.51 (AB 1373 (2023-24), chaptered 2023-10-07 §7)",
+      "category": "planning_study",
+      "source_docket": "CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD",
+      "source_section": "§4",
+      "regulator": "US-CA-LEG",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-procurement-planning"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "(e) Ensure that all costs resulting from nonperformance to satisfy the need identified in\nsubdivision (a) or (d), as applicable, shall be borne by the load-serving entity, as defined in Section 380, that failed to perform.",
+      "requirement_version": "20230AB137393CHP",
+      "regulation": {
+        "instrument_id": "CA-LEG-2023-AB1373",
+        "title": "AB 1373 (2023-24): Energy.",
+        "citation": "AB 1373 (2023-24), chaptered 2023-10-07",
+        "anchor_version": "20230AB137393CHP",
+        "heading": "e. Section 454.51 of the Public Utilities Code is amended to read: [Sec. 454.51(e)]",
+        "span_sha256": "b3d9e4386e9e775b84e8905746718a6ca71997cf287bbf638202c9a0e03f379c",
+        "versions": {
+          "20230AB137393CHP": "§7",
+          "20230AB137394ENR": "§7",
+          "20230AB137395AMD": "§7",
+          "20230AB137396AMD": "§4",
+          "20230AB137397AMD": "§4",
+          "20230AB137398AMD": "§4"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-00419"
+      }
+    },
+    {
+      "id": "acme-obl-ca-ab1373-02",
+      "description": "File the annual report: Water Code §80713 (AB 1373 (2023-24), chaptered 2023-10-07 §6)",
+      "category": "annual_filing",
+      "source_docket": "CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD",
+      "source_section": "§6",
+      "regulator": "US-CA-LEG",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-procurement-planning"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "cadence": "annually",
+      "deadline": null,
+      "requirement_text": "ic Reliability Reserve Program and that those resources are being used in a given month to meet an identified reliability need, the Public Utilities Commission shall annually assess a capacity payment on each load-serving entity that during that same month fails to meet its system resource adequacy requirements pursuant to Section 380 of the Public Utilities Code.",
+      "requirement_version": "20230AB137397AMD",
+      "regulation": {
+        "instrument_id": "CA-LEG-2023-AB1373",
+        "title": "AB 1373 (2023-24): Energy.",
+        "citation": "AB 1373 (2023-24), chaptered 2023-10-07",
+        "anchor_version": "20230AB137397AMD",
+        "heading": "Section 80713 is added to the Water Code, to read:",
+        "span_sha256": "87a96633e1c3856ec1da16dcfb9a3dfe911244517061bd931aa362311f5558b2",
+        "versions": {
+          "20230AB137397AMD": "§6",
+          "20230AB137398AMD": "§6"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-00420"
+      }
+    },
+    {
+      "id": "acme-obl-ca-ab1373-03",
+      "description": "Pay the required fees and charges: Chapter 5 (commencing with Section 80740) is added to Division 29 of the Water Code, to… (AB 1373 (2023-24), chaptered 2023-10-07 §9)",
+      "category": "payment_term",
+      "source_docket": "CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD",
+      "source_section": "§9",
+      "regulator": "US-CA-LEG",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-procurement-planning"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "cadence": null,
+      "deadline": null,
+      "requirement_text": "5.Collection and Use of Capacity Payment 80740.The department shall collect any capacity payment assessed pursuant to Section 80713 or 80714.",
+      "requirement_version": "20230AB137397AMD",
+      "regulation": {
+        "instrument_id": "CA-LEG-2023-AB1373",
+        "title": "AB 1373 (2023-24): Energy.",
+        "citation": "AB 1373 (2023-24), chaptered 2023-10-07",
+        "anchor_version": "20230AB137397AMD",
+        "heading": "Chapter 5 (commencing with Section 80740) is added to Division 29 of the Water Code, to read:",
+        "span_sha256": "e27d5e9218068489d424ed41fde003df4f7d94cf5f484276a56cf6dd2ea7b084",
+        "versions": {
+          "20230AB137397AMD": "§9",
+          "20230AB137398AMD": "§9"
+        }
+      },
+      "provenance": "synthetic obligation on a real duty",
+      "derived_from": {
+        "dataset": "company-datasets-v1",
+        "company": "p2-pge",
+        "obligation_id": "pge-obl-00421"
+      }
+    },
+    {
+      "id": "acme-obl-bess-settlement",
+      "description": "BESS capacity-payment settlement cadence per SYN-FERC-BESS-CAP-01 §3 (Mojave Ridge + Delta Point fleet)",
+      "category": "reporting_cadence",
+      "source_docket": "SYN-FERC-BESS-CAP-01",
+      "source_section": "§3",
+      "regulator": "FERC",
+      "jurisdiction": "US-Federal",
+      "target_project_ids": [
+        "acme-proj-bess-fleet"
+      ],
+      "owner_id": "rev-acme-vp-rates",
+      "risk": "medium",
+      "provenance": "synthetic (adapted from Energy Lab 1 persona P1/P2 obligations on the same section)"
+    },
+    {
+      "id": "acme-obl-bess-avail",
+      "description": "BESS eligible-dispatch-availability reporting for capacity settlement (§4)",
+      "category": "reporting_cadence",
+      "source_docket": "SYN-FERC-BESS-CAP-01",
+      "source_section": "§4",
+      "regulator": "FERC",
+      "jurisdiction": "US-Federal",
+      "target_project_ids": [
+        "acme-proj-bess-fleet",
+        "acme-proj-solar-hybrid"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "provenance": "synthetic (adapted from Energy Lab 1 persona P1/P2 obligations on the same section)"
+    },
+    {
+      "id": "acme-obl-bess-soh-q",
+      "description": "Quarterly BESS state-of-health reporting to FERC per SYN-FERC-BESS-CAP-01 §5",
+      "category": "reporting_cadence",
+      "source_docket": "SYN-FERC-BESS-CAP-01",
+      "source_section": "§5",
+      "regulator": "FERC",
+      "jurisdiction": "US-Federal",
+      "target_project_ids": [
+        "acme-proj-bess-fleet",
+        "acme-proj-solar-hybrid"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "provenance": "synthetic (adapted from Energy Lab 1 persona P1/P2 obligations on the same section)"
+    },
+    {
+      "id": "acme-obl-der-study-90d",
+      "description": "Complete DER-aggregation interconnection studies within the 90-day window (Acme as study performer) per §3",
+      "category": "study_window",
+      "source_docket": "SYN-CA-PUC-DER-2026-04",
+      "source_section": "§3",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-der-interconnection"
+      ],
+      "owner_id": "rev-acme-vp-asset",
+      "risk": "medium",
+      "provenance": "synthetic (adapted from Energy Lab 1 persona P1/P2 obligations on the same section)"
+    },
+    {
+      "id": "acme-obl-der-status-report",
+      "description": "DER interconnection midpoint and close status reports to the CPUC per §5",
+      "category": "reporting_cadence",
+      "source_docket": "SYN-CA-PUC-DER-2026-04",
+      "source_section": "§5",
+      "regulator": "US-CA-PUC",
+      "jurisdiction": "US-CA",
+      "target_project_ids": [
+        "acme-prog-der-interconnection"
+      ],
+      "owner_id": "rev-acme-dir-compliance",
+      "risk": "medium",
+      "provenance": "synthetic (adapted from Energy Lab 1 persona P1/P2 obligations on the same section)"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "bm25-shortlist",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Shortlist candidate pairs by BM25 over provisions.",
+  "permissions": {
+    "writes": [
+      "candidates"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

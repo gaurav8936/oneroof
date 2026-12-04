@@ -1,0 +1,24 @@
+{
+  "id": "provision-cutter",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Split a version into provisions; fingerprint each.",
+  "permissions": {
+    "writes": [
+      "provisions"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

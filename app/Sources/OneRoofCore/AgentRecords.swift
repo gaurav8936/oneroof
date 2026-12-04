@@ -4,7 +4,7 @@ import Foundation
 // session (Claude Code and Codex transcripts, every account folder), joined to its tickets, with the kind of task,
 // tokens per model, time, owner turns and whether the work finished and was accepted. The Agents place shows the
 // matrix kind × agent and model, every number with its sample size.
-// Strategy: labs/oneroof/docs/strategy/20261202_02_agents-performance-record.md. v0 keeps records in a JSON cache
+// Strategy: labs/oneroof/docs/architecture/studio/03_agents.md. v0 keeps records in a JSON cache
 // (re-read only for transcript files that changed); the append-only SQLite store comes with live collection (v1).
 
 /// The 11 kinds of task (strategy § 5).

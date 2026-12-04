@@ -11,7 +11,9 @@ import OneRoofCore
 final class StudioCenter: ObservableObject {
     static let shared = StudioCenter()
     @Published var systems: [StudioSystem] = StudioSystems.load()
-    @Published var systemId: String = StudioSystem.acmeLocal.id { didSet { client = SystemClient(system); snapshot = SystemSnapshot(); refresh() } }
+    @Published var systemId: String = StudioSystem.acmeLocal.id {
+        didSet { client = SystemClient(system); snapshot = SystemSnapshot(); UserDefaults.standard.set(systemId, forKey: "studio.target"); refresh() }
+    }
     @Published private(set) var snapshot = SystemSnapshot()
     @Published var lastIntake: JSONValue?
     @Published var reading = false
@@ -179,14 +181,28 @@ struct CapabilityList: View {
     }
 }
 
+/// 2.0.16 (E6): a tab shows only the cards whose titles it names (`.studioShow(["Use cases", …])`); nil shows all.
+private struct StudioShowKey: EnvironmentKey { static let defaultValue: [String]? = nil }
+extension EnvironmentValues {
+    var studioShow: [String]? { get { self[StudioShowKey.self] } set { self[StudioShowKey.self] = newValue } }
+}
+extension View {
+    func studioShow(_ titles: [String]?) -> some View { environment(\.studioShow, titles) }
+}
+
 /// A titled card.
 struct StudioCard<C: View>: View {
     @Environment(\.theme) private var t
+    @Environment(\.studioShow) private var show
     let title: String
     var trailing: AnyView? = nil
     @ViewBuilder let content: () -> C
 
     var body: some View {
+        if let show, !show.contains(where: { title.hasPrefix($0) || title.contains($0) }) { EmptyView() } else { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack { MicroLabel(title); Spacer(); if let trailing { trailing } }
             content()
@@ -396,7 +412,7 @@ struct StudioFactory: View {
         let s = center.snapshot
         let cases = s.body("/cases")?["cases"]?.array ?? []
         VStack(alignment: .leading, spacing: 12) {
-            StudioCard(title: "Review queue · \(cases.filter { $0["state"]?.string == "needs_review" }.count) waiting") {
+            StudioCard(title: "Review queue · \(cases.filter { ["needs_review", "with_person"].contains($0["state"]?.string ?? "") }.count) waiting") {
                 HStack { Text("Reviewer").ui(11.5).foregroundStyle(t.text3.color); TextField("", text: $reviewer).textFieldStyle(.roundedBorder).frame(width: 200) }
                 ForEach(cases.filter { ["needs_review", "with_person"].contains($0["state"]?.string ?? "") }, id: \.text) { c in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -529,7 +545,11 @@ struct StudioEvalsSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 HStack { Text("System exams").ui(TypeScale.title, .semibold).foregroundStyle(t.text.color); Spacer(); RoofButton("Done", .secondary) { dismiss() }.fixedSize() }
-                StudioSystemBar()
+                HStack { DesigningPicker(); RunningOnPicker() }   // D19
+                if center.isEmulator {
+                    Text("mode: emulator (mock) · these runs replay recorded model answers; they are never mixed with real-mode results and they never open the promotion gate (D15, D18). Small reference sets give wide intervals.")
+                        .ui(12).foregroundStyle(t.sticker(Pastel.named("peach") ?? Pastel.all[1]).ink.color).fixedSize(horizontal: false, vertical: true)
+                }
                 let exams = (center.snapshot.body("/evals")?["sets"]?.array ?? []).compactMap(ExamRun.from)
                 let sets = center.snapshot.body("/evals")?["sets"]?.array ?? []
                 ForEach(exams, id: \.set) { e in
@@ -553,7 +573,7 @@ struct StudioEvalsSheet: View {
                 if let note { Text(note).ui(12).foregroundStyle(t.needsText.color) }
                 Text("Every rate carries its 95% Wilson interval and n, recomputed here from the counts; a gate passes only when every bar is met, and a bar with no data fails.")
                     .ui(11.5).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
-                CapabilityList(stage: .evals)
+                CapMap(stage: .evals, question: "Is every part of the exam really there?")
             }.padding(20)
         }
         .frame(minWidth: 860, minHeight: 640)
@@ -720,7 +740,7 @@ struct StudioShip: View {
         let manifest = s.body("/package")?["manifest"] ?? .null
         let checks = PackageChecks.run(manifest)
         let exams = (s.body("/evals")?["sets"]?.array ?? []).compactMap(ExamRun.from)
-        let gate = PromotionGate.decide(exams: exams, package: checks)
+        let gate = PromotionGate.decide(exams: exams, package: checks, emulator: center.isEmulator)
         VStack(alignment: .leading, spacing: 12) {
             StudioCard(title: "Package · \(manifest["name"]?.string ?? "—") \(manifest["version"]?.string ?? "")") {
                 KV(k: "Customer", v: manifest["customer"]?.string ?? "—")

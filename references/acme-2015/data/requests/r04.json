@@ -1,0 +1,24 @@
+{
+  "id": "r04",
+  "channel": "mailbox",
+  "sender": "security@willowmere.example",
+  "text": "Here is Willowmere's SOC 2 Type II report for vendor onboarding.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "soc2-stale-0001",
+      "doc_type": "soc2",
+      "path": "soc2/soc2-stale-0001.pdf"
+    }
+  ],
+  "teaches": "a SOC 2 that is out of date: code proves each field, the model only phrases",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "doc_soc2_review"
+    ],
+    "use_case": "document_processing",
+    "recipe": "document-to-record",
+    "reason": "routed to document-to-record (doc_soc2_review)"
+  }
+}

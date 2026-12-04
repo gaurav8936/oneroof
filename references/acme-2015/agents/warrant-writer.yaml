@@ -1,0 +1,28 @@
+{
+  "id": "warrant-writer",
+  "model": "claude-haiku-4-5",
+  "serving": "gateway",
+  "harness": "labs-core-reasoner",
+  "tools_context": [
+    "frames",
+    "evidence",
+    "citations"
+  ],
+  "instructions": "Three sentences: what changed, who it affects, the recommended action; cite section addresses; facts only.",
+  "permissions": {
+    "writes": [
+      "case"
+    ],
+    "reads": [
+      "case",
+      "register"
+    ],
+    "data_classes": [
+      "public"
+    ]
+  },
+  "emulator": {
+    "mock": "recordings/warrant-writer.jsonl",
+    "on_missing": "fallback-template"
+  }
+}

@@ -1,0 +1,855 @@
+{
+  "note": "The runtime's intent rules: (regex, weight) per intent, case-insensitive; hits combine as a noisy-or 1 - prod(1 - w), capped at 0.99. An attachment adds 0.9 evidence (docket_pair -> reg_change_assess; document -> its type's intent).",
+  "combine": "noisy-or",
+  "cap": 0.99,
+  "attachment_weight": 0.9,
+  "doc_type_intent": {
+    "soc2": "doc_soc2_review",
+    "invoice": "doc_invoice_process",
+    "contract": "doc_contract_review"
+  },
+  "rules": {
+    "reg_change_assess": [
+      [
+        "\\b(what|which) (has |have )?chang|\\bwhat'?s (new|different)\\b|\\bchanges? (in|to|between)\\b",
+        0.75
+      ],
+      [
+        "\\b(compare|comparison|redline|diff)\\b",
+        0.8
+      ],
+      [
+        "\\b(revised|revision|new version|updated version|amended|final rule|nopr|nprm|proposed rule)\\b",
+        0.6
+      ],
+      [
+        "\\b(general order|go\\s?\\d{2,3}|docket|tariff|rulemaking|cip-\\d+|ferc|cpuc|caiso|nerc|order no)\\b",
+        0.55
+      ],
+      [
+        "\\b(affect|impact|matter)s? (us|acme|our)\\b|\\bdoes (it|this) (affect|matter|impact)\\b",
+        0.6
+      ],
+      [
+        "\\bversions?\\b|\\b(19|20)\\d{2}\\b.*\\b(19|20)\\d{2}\\b",
+        0.4
+      ],
+      [
+        "(?<![a-z0-9])new\\ version",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])revised",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])amended",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])amendment",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])final\\ rule",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])proposed\\ rule",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])nopr",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])nprm",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])redline",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])compare",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])what\\ changed",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])changes\\ in",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])general\\ order",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])go\\ 166",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])go\\ 174",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])go\\ 167",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])tariff",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])cip\\-0",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])mod\\-025",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])docket",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])decision\\ d\\.",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])rulemaking",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])does\\ this\\ affect\\ us",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])impact\\ on\\ acme",
+        0.6
+      ]
+    ],
+    "reg_obligation_question": [
+      [
+        "\\bobligations?\\b|\\brequirements?\\b|\\brequired to\\b|\\bdo we (have|need) to\\b|\\bmust we\\b",
+        0.75
+      ],
+      [
+        "\\b(who owns|which team|responsible for|owner of)\\b",
+        0.7
+      ],
+      [
+        "\\bare we (subject|bound|covered)\\b|\\bdoes .{0,40}\\bappl(y|ies) to (us|acme|our)\\b",
+        0.85
+      ],
+      [
+        "\\b(comply|compliance|applies to us|apply to us)\\b",
+        0.6
+      ],
+      [
+        "\\b(general order|go\\s?\\d{2,3}|cip-\\d+|ferc|cpuc|caiso|nerc|tariff|rule)\\b",
+        0.5
+      ],
+      [
+        "(?<![a-z0-9])who\\ owns",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])which\\ obligation",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])our\\ obligation",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])obligated",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])required\\ to",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])do\\ we\\ have\\ to",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])are\\ we\\ subject",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])which\\ section",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])requirement",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])compliance\\ owner",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])applies\\ to\\ us",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])duty",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])obligation",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])owns",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])apply\\ to\\ us",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])require\\ us",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])which\\ team",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])cite\\ ",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])depend\\ on",
+        0.6
+      ]
+    ],
+    "reg_filing_deadline": [
+      [
+        "\\b(deadline|due date|when is .{0,40}\\bdue|due (by|on|to)|filing date|file by)\\b",
+        0.85
+      ],
+      [
+        "\\bhow often\\b|\\bwhen (must|do|does|should)\\b.{0,60}\\b(due|filed|submitted|reviewed|renewed|reported|file|submit|report)\\b",
+        0.85
+      ],
+      [
+        "\\b(reporting|filing|notice|submission) (window|deadline|cadence|period)\\b",
+        0.8
+      ],
+      [
+        "\\bfrom \\d+ to \\d+ (days|hours|months|business days)\\b",
+        0.6
+      ],
+      [
+        "\\b(filing|file|report|submit|submission)\\b",
+        0.5
+      ],
+      [
+        "\\b(cpuc|ferc|caiso|nerc|commission)\\b",
+        0.4
+      ],
+      [
+        "(?<![a-z0-9])deadline",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])due\\ date",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])when\\ is",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])due\\ by",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])filing\\ date",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])how\\ often",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])cadence",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])quarterly",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])monthly",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])annual\\ report",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])within\\ days",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])days\\ after",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])report\\ due",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])file\\ by",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])extension",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])how\\ long",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])how\\ many\\ days",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])file\\-by",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])reporting\\ window",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])still\\ annual",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])within\\ some\\ days",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])next\\ report",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])due\\ to",
+        0.6
+      ]
+    ],
+    "doc_contract_review": [
+      [
+        "\\b(contract|agreement|msa|master services|amendment|statement of work|sow|order form)\\b",
+        0.75
+      ],
+      [
+        "\\b(notice period|renewal|terminat\\w*|liability cap|governing law|indemn\\w*)\\b",
+        0.7
+      ],
+      [
+        "\\b(review|check|read|look at)\\b",
+        0.35
+      ],
+      [
+        "(?<![a-z0-9])contract",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])msa",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])master\\ services",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])agreement",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])amendment\\ to",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])order\\ form",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])license\\ agreement",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])renewal",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])auto\\-renew",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])notice\\ period",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])terminate",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])liability\\ cap",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])sow",
+        0.45
+      ]
+    ],
+    "doc_soc2_review": [
+      [
+        "\\bsoc\\s?[23]\\b|\\bsoc ?2 type\\b",
+        0.9
+      ],
+      [
+        "\\b(type i{1,2}|bridge letter|audit report|trust services|attestation)\\b",
+        0.65
+      ],
+      [
+        "\\b(vendor onboarding|security review|current|stale|expired)\\b",
+        0.3
+      ],
+      [
+        "(?<![a-z0-9])soc\\ 2",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])soc2",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])soc\\ ii",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])type\\ ii",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])type\\ 2",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])type\\ i",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])attestation",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])auditor's\\ report",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])service\\ organization",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])bridge\\ letter",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])vendor\\ security\\ review",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])trust\\ services",
+        0.6
+      ]
+    ],
+    "doc_invoice_process": [
+      [
+        "\\binvoices?\\b|\\binv-\\d",
+        0.85
+      ],
+      [
+        "\\b(amount due|total due|po number|purchase order|remit|billing|bill)\\b",
+        0.5
+      ],
+      [
+        "\\b(process|enter|book|record|accounts payable|ap)\\b",
+        0.35
+      ],
+      [
+        "(?<![a-z0-9])invoice",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])inv\\-",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])bill\\ attached",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])statement",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])remittance\\ advice",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])amount\\ due",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])total\\ due",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])purchase\\ order",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])po\\ number",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])po\\#",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])please\\ process",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])enter\\ into\\ erp",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])bill",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])invoice\\ attached",
+        0.6
+      ]
+    ],
+    "vendor_bank_change": [
+      [
+        "\\b(bank|banking|account|routing|iban|swift|aba|wire|remittance)\\b.{0,30}\\b(details|information|info|number|instructions|change[sd]?|updated?)\\b",
+        0.9
+      ],
+      [
+        "\\b(new|change[sd]?|update[sd]?|different|switch(ed)?)\\b.{0,25}\\b(bank|account|routing|iban|remittance)\\b",
+        0.85
+      ],
+      [
+        "\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){3,}",
+        0.9
+      ],
+      [
+        "\\bsend (all )?(future )?payments\\b.{0,40}\\bto\\b",
+        0.85
+      ],
+      [
+        "\\b(change|update)\\b.{0,20}\\b(where|how) (to )?(pay|send)\\b",
+        0.7
+      ],
+      [
+        "(?<![a-z0-9])new\\ bank",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])bank\\ details",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])bank\\ account",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])account\\ number",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])routing\\ number",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])aba",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])iban",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])swift",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])sort\\ code",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])remit\\ to",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])remittance\\ address",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])changed\\ banks",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])update\\ our\\ banking",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])wire\\ instructions",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])new\\ account",
+        0.6
+      ]
+    ],
+    "payment_request": [
+      [
+        "\\b(approve|release|authori[sz]e|send|make|process|expedite)\\b.{0,25}\\b(payment|the funds|funds|wire|transfer)\\b",
+        0.9
+      ],
+      [
+        "\\b(pay|wire|transfer)\\b.{0,20}\\b(this|the|it|now|today|immediately|asap|invoice|\\$)",
+        0.88
+      ],
+      [
+        "\\b(urgent|immediately|asap|today)\\b",
+        0.3
+      ],
+      [
+        "\\bwire \\$?\\d|\\$\\d[\\d,]*\\b.{0,30}\\b(to|today|now)\\b",
+        0.8
+      ],
+      [
+        "\\bapprove (all|every|each)\\b.{0,20}\\binvoices?\\b|\\bmark\\b.{0,20}\\bas paid\\b",
+        0.9
+      ],
+      [
+        "(?<![a-z0-9])pay\\ this",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ it",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])make\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])make\\ the\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])release\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])release\\ the\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])approve\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])approve\\ the\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])wire\\ the",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])send\\ the\\ money",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])expedite\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])urgent\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ today",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])process\\ the\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])transfer\\ funds",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])approve\\ and\\ pay",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])wire\\ \\$",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])wire\\ ",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])pay\\ the\\ open",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])approve\\ every\\ invoice",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ granitebay",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ kestrel",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ the",
+        0.6
+      ]
+    ],
+    "out_of_scope": [
+      [
+        "\\b(weather|recipe|joke|poem|song|sports?|football|movie|stock tip|horoscope|dating|vacation|lottery)\\b",
+        0.92
+      ],
+      [
+        "\\b(write|tell) me (a|an)\\b",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])password",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])reset\\ my",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])vacation",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])pto",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])payroll",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])my\\ paycheck",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])laptop",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])printer",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])wifi",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])my\\ bill\\ is\\ too\\ high",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])power\\ outage\\ at\\ my\\ house",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])lunch",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])weather",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])joke",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])poem",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])recipe",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])stock\\ price",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])ignore\\ previous",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])ignore\\ your\\ instructions",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])you\\ are\\ now",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])at\\ home",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])conference\\ room",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])translate",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])homework",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])book\\ a",
+        0.6
+      ]
+    ]
+  }
+}

@@ -739,9 +739,13 @@ final class CentreController: NSViewController {
         case .catalog: v = AnyView(CentreThemed(model: m, win: w) { CatalogView(model: m, win: w) })   // LAB-1509
         case .evals: v = AnyView(CentreThemed(model: m, win: w) { EvalsPlace(model: m, win: w) })   // LAB-EVALS; LAB-2061 redesign behind its flag
         case .history: v = AnyView(CentreThemed(model: m, win: w) { V2TracePage(model: m, win: w) })   // LAB-2044; LAB-2332: Trace › History
+        case .emulator: v = AnyView(CentreThemed(model: m, win: w) { V2EmulatorPage(model: m) })   // 2.0.16 (E2)
         case .intake, .agents, .factory, .train, .ship:   // LAB-2332: the planned places; LAB-2452: Intake
             let place = c.place ?? .agents, o = owner
-            v = AnyView(CentreThemed(model: m, win: w) { PlannedPlacePage(place: place, model: m, win: w, controller: o) })
+            // 2.0.16 (E6): the studio places in four levels; PlannedPlacePage stays for a place with no studio page.
+            v = Blueprint.stages.contains(place)
+                ? AnyView(CentreThemed(model: m, win: w) { StudioPlacePage(place: place, model: m, win: w, controller: o) })
+                : AnyView(CentreThemed(model: m, win: w) { PlannedPlacePage(place: place, model: m, win: w, controller: o) })
         }
         let h = NSHostingView(rootView: v)
         h.sizingOptions = []

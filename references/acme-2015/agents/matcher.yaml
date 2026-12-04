@@ -1,0 +1,25 @@
+{
+  "id": "matcher",
+  "model": "ed-minilm-l6-3way",
+  "serving": "onnx-cpu",
+  "harness": "energy-lab-2-aligner",
+  "tools_context": [
+    "provision pairs"
+  ],
+  "instructions": "Score each candidate pair: equivalent, material or unrelated.",
+  "permissions": {
+    "writes": [
+      "changes"
+    ],
+    "reads": [
+      "dockets"
+    ],
+    "data_classes": [
+      "public"
+    ]
+  },
+  "emulator": {
+    "mock": "recordings/matcher.jsonl",
+    "on_missing": "escalate"
+  }
+}

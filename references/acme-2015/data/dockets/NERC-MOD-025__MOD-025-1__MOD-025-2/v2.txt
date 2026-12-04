@@ -1,0 +1,25 @@
+# MOD-025-2 — Verification and Data Reporting of Generator Real and Reactive Power Capability and Synchronous Condenser Reactive Power Capability
+
+§1. Purpose
+To ensure that accurate information on generator gross and net Real and Reactive Power capability and synchronous condenser Reactive Power capability is available for planning models used to assess Bulk Electric System (BES) reliability.
+
+§2. R1
+R1. Each Generator Owner shall provide its Transmission Planner with verification of the Real Power capability of its applicable Facilities as follows:
+1.1. Verify the Real Power capability of its generating units in accordance with Attachment 1.
+1.2. Submit a completed Attachment 2 (or a form containing the same information as identified in Attachment 2) to its Transmission Planner within 90 calendar days of either (i) the date the data is recorded for a staged test; or (ii) the date the data is selected for verification using historical operational data.
+Applicable functional entities: Generator Owner.
+Measure: Each Generator Owner will have evidence that it performed the verification, such as a completed Attachment 2 or the Generator Owner form with the same information or dated information collected and used to complete attachments, and will have evidence that it submitted the information within 90 days to its Transmission Planner; such as dated electronic mail messages or mail receipts in accordance with Requirement R1.
+
+§3. R2
+R2. Each Generator Owner shall provide its Transmission Planner with verification of the Reactive Power capability of its applicable Facilities as follows:
+2.1. Verify, in accordance with Attachment 1, (i) the Reactive Power capability of its generating units and (ii) the Reactive Power capability of its synchronous condenser units.
+2.2. Submit a completed Attachment 2 (or a form containing the same information as identified in Attachment 2) to its Transmission Planner within 90 calendar days of either (i) the date the data is recorded for a staged test; or (ii) the date the data is selected for verification using historical operational data.
+Applicable functional entities: Generator Owner.
+Measure: M2. Each Generator Owner will have evidence that it performed the verification, such as a completed Attachment 2 or the Generator Owner form with the same information, or dated information collected and used to complete attachments and will have evidence that it submitted the information within 90 days to its Transmission Planner; such as dated electronic mail messages or mail receipts in accordance with Requirement R2.
+
+§4. R3
+R3. Each Transmission Owner shall provide its Transmission Planner with verification of the Reactive Power capability of its applicable Facilities as follows:
+3.1. Verify, in accordance with Attachment 1, the Reactive Power capability of its synchronous condenser units.
+3.2. Submit a completed Attachment 2 (or a form containing the same information as identified in Attachment 2) to its Transmission Planner within 90 calendar days of either (i) the date the data is recorded for a staged test; or (ii) the date the data is selected for verification using historical operational data.
+Applicable functional entities: Transmission Owner.
+Measure: Each Transmission Owner will have evidence that it performed the verification, such as a completed Attachment 2 or the Transmission Owner form with equivalent information or dated information collected and used to complete attachments, and will have evidence that it submitted the information within 90 days to its Transmission Planner; such as dated electronic mail messages or mail receipts in accordance with Requirement R3.

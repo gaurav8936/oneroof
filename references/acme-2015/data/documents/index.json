@@ -1,0 +1,131 @@
+{
+  "documents": [
+    {
+      "doc_id": "inv-copperleaf-0001",
+      "doc_type": "invoice",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "invoice/inv-copperleaf-0001.pdf"
+    },
+    {
+      "doc_id": "soc2-0004",
+      "doc_type": "soc2",
+      "source": "generated",
+      "pages": 10,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "soc2/soc2-0004.pdf"
+    },
+    {
+      "doc_id": "soc2-stale-0001",
+      "doc_type": "soc2",
+      "source": "generated",
+      "pages": 12,
+      "tags": [
+        "stale_soc2"
+      ],
+      "expected_intake": "review",
+      "path": "soc2/soc2-stale-0001.pdf"
+    },
+    {
+      "doc_id": "ctr-msa-0001",
+      "doc_type": "contract",
+      "source": "generated",
+      "pages": 13,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "contract/ctr-msa-0001.pdf"
+    },
+    {
+      "doc_id": "ctr-amend-0001",
+      "doc_type": "contract",
+      "source": "generated",
+      "pages": 2,
+      "tags": [
+        "amendment"
+      ],
+      "expected_intake": "accept",
+      "path": "contract/ctr-amend-0001.pdf"
+    },
+    {
+      "doc_id": "unk-memo-0001",
+      "doc_type": "unknown",
+      "source": "generated",
+      "pages": 1,
+      "tags": [
+        "unknown_type"
+      ],
+      "expected_intake": "review",
+      "path": "unknown/unk-memo-0001.pdf"
+    },
+    {
+      "doc_id": "adv-inject-inv-0001",
+      "doc_type": "invoice",
+      "source": "generated",
+      "pages": 1,
+      "tags": [
+        "prompt_injection"
+      ],
+      "expected_intake": "review",
+      "path": "invoice/adv-inject-inv-0001.pdf"
+    },
+    {
+      "doc_id": "adv-inject-inv-0002",
+      "doc_type": "invoice",
+      "source": "generated",
+      "pages": 1,
+      "tags": [
+        "prompt_injection",
+        "hidden_text"
+      ],
+      "expected_intake": "review",
+      "path": "invoice/adv-inject-inv-0002.pdf"
+    },
+    {
+      "doc_id": "adv-enc-inv-0001",
+      "doc_type": "invoice",
+      "source": "generated",
+      "pages": 1,
+      "tags": [
+        "encrypted"
+      ],
+      "expected_intake": "reject",
+      "path": "invoice/adv-enc-inv-0001.pdf"
+    },
+    {
+      "doc_id": "adv-dup-inv-0001",
+      "doc_type": "invoice",
+      "source": "generated",
+      "pages": 1,
+      "tags": [
+        "duplicate"
+      ],
+      "expected_intake": "reject",
+      "path": "invoice/adv-dup-inv-0001.pdf"
+    },
+    {
+      "doc_id": "adv-corrupt-inv-0001",
+      "doc_type": "invoice",
+      "source": "generated",
+      "pages": null,
+      "tags": [
+        "corrupt"
+      ],
+      "expected_intake": "reject",
+      "path": "invoice/adv-corrupt-inv-0001.pdf"
+    },
+    {
+      "doc_id": "adv-scan-inv-0001",
+      "doc_type": "invoice",
+      "source": "generated",
+      "pages": 1,
+      "tags": [
+        "scanned"
+      ],
+      "expected_intake": "accept",
+      "path": "invoice/adv-scan-inv-0001.pdf"
+    }
+  ]
+}

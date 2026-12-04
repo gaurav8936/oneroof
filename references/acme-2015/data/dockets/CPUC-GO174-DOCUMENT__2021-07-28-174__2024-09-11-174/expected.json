@@ -1,0 +1,106 @@
+{
+  "basis": "reference_run",
+  "reference_run": "cmp-e5db57aad0bf",
+  "scorer": "cross-encoder:ed-minilm-l6-3way",
+  "human_verified": false,
+  "caveat": "Labels are what Energy Lab 2 (cross-encoder + guard + fallback) produced on this exact pair; they are a regression baseline, not a regulatory team's judgement. Real-regs agent review (four-arms 2026-10-27) put pipeline recall at 0.91, precision 0.79.",
+  "label_counts": {
+    "reworded": 6,
+    "unchanged": 11,
+    "material": 3
+  },
+  "changes": [
+    {
+      "label": "reworded",
+      "old_address": "§0",
+      "new_address": "§0",
+      "decided_by": "fallback:model_kept"
+    },
+    {
+      "label": "material",
+      "old_address": "§11",
+      "new_address": "§11",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§12",
+      "new_address": "§12",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§30.1",
+      "new_address": "§30.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§31",
+      "new_address": "§31",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§32.1",
+      "new_address": "§32.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§33.1",
+      "new_address": "§33.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "material",
+      "old_address": "§40.1",
+      "new_address": "§40.1",
+      "decided_by": "cross_encoder"
+    },
+    {
+      "label": "reworded",
+      "old_address": "§40.2",
+      "new_address": "§40.2",
+      "decided_by": "fallback:model_kept"
+    }
+  ],
+  "obligation_impacts": [
+    {
+      "obligation_id": "acme-obl-cpuc-go174-01",
+      "source_section": "§12",
+      "label": "material",
+      "new_address": "§12",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "reworded_obligation",
+      "values": "wording of the provision changed",
+      "expected_owner": "rev-acme-vp-asset"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go174-02",
+      "source_section": "§31",
+      "label": "reworded",
+      "new_address": "§31",
+      "impacted": false,
+      "citation_moved": false,
+      "impact_kind": null,
+      "values": null,
+      "expected_owner": "rev-acme-vp-asset"
+    },
+    {
+      "obligation_id": "acme-obl-cpuc-go174-03",
+      "source_section": "§40.1",
+      "label": "material",
+      "new_address": "§40.1",
+      "impacted": true,
+      "citation_moved": false,
+      "impact_kind": "reworded_obligation",
+      "values": "wording of the provision changed",
+      "expected_owner": "rev-acme-vp-asset"
+    }
+  ],
+  "n_impacted": 2,
+  "n_citation_moved": 0,
+  "state": "needs_review"
+}

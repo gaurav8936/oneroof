@@ -1,0 +1,24 @@
+{
+  "id": "register-lookup",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Obligations, owners and deadlines from the register.",
+  "permissions": {
+    "writes": [
+      "obligations"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

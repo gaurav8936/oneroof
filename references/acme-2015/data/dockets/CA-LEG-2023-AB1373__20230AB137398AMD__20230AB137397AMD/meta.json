@@ -1,0 +1,62 @@
+{
+  "docket_id": "CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD",
+  "short_id": "CA-AB1373",
+  "kind": "real",
+  "title": "AB 1373 (2023-24): Energy.",
+  "citation": "AB 1373 (2023-24), chaptered 2023-10-07",
+  "regulator": "US-CA-LEG",
+  "issuer": {
+    "code": "CA-LEG",
+    "name": "California State Legislature",
+    "layer": "state",
+    "jurisdiction": "US-CA"
+  },
+  "instrument_id": "CA-LEG-2023-AB1373",
+  "instrument_type": "statute",
+  "old": {
+    "version_id": "20230AB137398AMD",
+    "date": "2023-04-13",
+    "chars": 66603
+  },
+  "new": {
+    "version_id": "20230AB137397AMD",
+    "date": "2023-05-22",
+    "chars": 76683
+  },
+  "change_summary": "AB 1373 (2023-24) Amended Assembly 2023-05-22 (official bill version 20230AB137397AMD)",
+  "source": {
+    "source_id": "ca-leginfo",
+    "url": "https://leginfo.legislature.ca.gov/faces/billNavClient.xhtml?bill_id=202320240AB1373",
+    "bulk_url": "https://downloads.leginfo.legislature.ca.gov/pubinfo_2023.zip",
+    "licence": "California statutes and bill text: public law, no copyright on the law (Georgia v. Public.Resource.Org, 2020); XML carries 'Copyright © Legislative Counsel Bureau' notice — attribute Legislative Counsel Bureau."
+  },
+  "topics": [
+    "central-procurement",
+    "transmission",
+    "rps"
+  ],
+  "acme_owner": "rev-acme-vp-rates",
+  "acme_projects": [
+    "acme-prog-procurement-planning"
+  ],
+  "acme_obligations": [
+    "acme-obl-ca-ab1373-01",
+    "acme-obl-ca-ab1373-02",
+    "acme-obl-ca-ab1373-03"
+  ],
+  "provenance": "actual public text from actual-regulations-v1 (bundle 2026-10-27); obligations synthetic on real duties",
+  "compare_request": {
+    "endpoint": "POST {ACME_EL2_URL}/compare",
+    "body": {
+      "old_text": "<v1.txt>",
+      "new_text": "<v2.txt>",
+      "register": "<register.json>",
+      "document_id": "CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD",
+      "title": "AB 1373 (2023-24): Energy."
+    },
+    "alt_body": {
+      "sample_id": "CA-LEG-2023-AB1373__20230AB137398AMD__20230AB137397AMD",
+      "note": "the pair also exists in Energy Lab 2's own corpus (no Acme register then)"
+    }
+  }
+}

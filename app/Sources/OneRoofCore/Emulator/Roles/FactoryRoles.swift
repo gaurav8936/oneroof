@@ -1,0 +1,111 @@
+import Foundation
+
+// LAB-2495 · E1 · The Factory's code parts beyond alignment (Alignment.swift), run for real in the emulator: the
+// register the mapper and routers read, the citation verifier and the document rules (floors only tighten).
+
+/// The customer's register (obligations, reviewers, projects) and the lookups the mapper and routers use.
+public struct Register: Sendable {
+    public var obligations: [JSONValue]
+    public var reviewers: [JSONValue]
+    public var rules: [JSONValue]
+    public var floors: JSONValue
+
+    public init(project: SystemProject) {
+        obligations = project.register("obligations")?.array ?? []
+        reviewers = project.register("reviewers")?.array ?? []
+        let r = project.register("rules")
+        rules = r?["rules"]?.array ?? r?.array ?? []
+        floors = r?["floors"] ?? project.register("floors") ?? .object([:])
+    }
+
+    public func reviewer(_ id: String?) -> JSONValue {
+        if let id, let r = reviewers.first(where: { $0["id"]?.string == id || $0["queue_slug"]?.string == id || $0["name"]?.string == id }) { return r }
+        let root = reviewers.first { $0["covers_categories"]?.strings.contains("*") == true }
+        return root ?? .object(["id": .string(id ?? "root"), "name": .string(id ?? "the reviewer"), "queue_slug": .string(id ?? "review")])
+    }
+
+    public func reviewer(forCategory c: String?) -> JSONValue {
+        if let c, let r = reviewers.first(where: { $0["covers_categories"]?.strings.contains(c) == true }) { return r }
+        return reviewers.first { $0["covers_categories"]?.strings.contains("*") == true } ?? reviewer(nil)
+    }
+
+    static func norm(_ s: String) -> String { s.uppercased().replacingOccurrences(of: "_", with: "-").replacingOccurrences(of: " ", with: "") }
+
+    public static func docketMatches(_ source: String, _ ref: String) -> Bool {
+        guard !source.isEmpty else { return false }
+        let a = norm(source), b = norm(ref)
+        return b.hasPrefix(a) || b.contains(a)
+    }
+}
+
+/// The citation verifier: a citation holds when its span hash is well formed and its quoted text (normalised, first
+/// 120 characters) is found in the version it cites.
+public enum CitationVerifier {
+    static let hex64 = try! NSRegularExpression(pattern: "^[0-9a-f]{64}$")
+
+    public static func verify(_ c: JSONValue, old: String?, new: String?) -> Bool {
+        let h = c["span_hash"]?.string ?? ""
+        guard hex64.firstMatch(in: h, range: NSRange(h.startIndex..., in: h)) != nil else { return false }
+        guard let q = c["quoted_text"]?.string, !q.isEmpty else { return true }
+        let src = c["version"]?.string == "old" ? old : new
+        guard let src else { return true }
+        let nq = q.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let ns = src.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return ns.contains(String(nq.prefix(120)))
+    }
+}
+
+/// Document rules: the customer's floors only tighten the reader's, plus rules per document type.
+public enum DocumentRules {
+    public static func apply(fields: [JSONValue], docType: String?, register: Register, control: JSONValue, now: Date = Date())
+        -> (results: [JSONValue], review: [JSONValue], floor: Double) {
+        let floor = register.floors[docType ?? ""]?.double ?? register.floors["default"]?.double ?? 0.85
+        var by: [String: JSONValue] = [:]
+        for f in fields { if let n = f["name"]?.string { by[n] = f } }
+        var review: [JSONValue] = [], results: [JSONValue] = []
+        for f in fields {
+            let key = f["key"]?.bool == true
+            let fl = max(f["floor"]?.double ?? 0, key ? floor : 0)
+            var reasons = f["reasons"]?.strings ?? []
+            if f["needs_review"]?.bool == true && reasons.isEmpty { reasons = ["the reader flagged the field"] }
+            let conf = f["confidence"]?.double ?? 0
+            if key, f["value"] != nil, f["value"] != .null, conf < fl { reasons.append(String(format: "confidence %.2f < floor %.2f", conf, fl)) }
+            if !reasons.isEmpty {
+                review.append(.object(["field": f["name"] ?? .null, "value": f["value"] ?? .null, "reasons": .array(reasons.map { .string($0) }),
+                                       "reviewer": f["reviewer"] ?? .null, "citation": f["span"] ?? .null]))
+            }
+        }
+        let limit = control["approval_limits"]?["invoice_usd"]?.double ?? 25000
+        for rule in register.rules where rule["doc_type"]?.string == docType {
+            let fname = rule["field"]?.string ?? ""
+            let val = by[fname]?["value"]
+            var ok = true, detail = "ok"
+            if let exp = rule["expect"] {
+                ok = val == exp
+                detail = "\(fname) = \(val?.text ?? "null") (expected \(exp.text))"
+            } else if let maxAge = rule["max_age_days"]?.double {
+                let d = val?.string.flatMap { s -> Date? in let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC"); return f.date(from: String(s.prefix(10))) }
+                let age = d.map { Int(now.timeIntervalSince($0) / 86_400) }
+                ok = age.map { Double($0) <= maxAge } ?? false
+                detail = "\(fname) \(val?.string ?? "?") is \(age.map(String.init) ?? "?") days old (max \(Int(maxAge)))"
+            } else if let maxV = rule["max_value"]?.double {
+                let v = val?.double ?? val?.string.flatMap { Double($0.replacingOccurrences(of: ",", with: "")) }
+                let lim = min(maxV, limit)
+                ok = v.map { $0 <= lim } ?? false
+                detail = "\(fname) \(val?.text ?? "?") vs approval limit \(Int(lim))"
+            } else if let fl = rule["floor"]?.double {
+                let conf = by[fname]?["confidence"]?.double ?? 0
+                ok = conf >= fl
+                detail = String(format: "%@ confidence %.2f vs floor %.2f", fname, conf, fl)
+            }
+            results.append(.object(["rule": rule["id"] ?? .null, "ok": .bool(ok), "detail": .string(detail), "reviewer": rule["reviewer"] ?? .null]))
+            if !ok {
+                let rv = register.reviewer(rule["reviewer"]?.string)
+                review.append(.object(["field": .string(fname), "value": val ?? .null,
+                                       "reasons": .array([.string("\(rule["id"]?.string ?? "rule"): \(rule["detail"]?.string ?? "")")]),
+                                       "reviewer": rv["queue_slug"] ?? .null, "citation": by[fname]?["span"] ?? .null]))
+            }
+        }
+        return (results, review, floor)
+    }
+}

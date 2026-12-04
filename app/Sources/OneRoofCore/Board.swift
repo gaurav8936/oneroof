@@ -65,7 +65,42 @@ public struct BoardGroup: Identifiable, Equatable, Sendable {
     public var items: [BoardItem]
 }
 
+/// LAB-2490: where a live session sits inside Active: the work in hand, then parked (alive, not now), then shipped.
+public enum ActiveTier: Int, Comparable, CaseIterable, Sendable {
+    case now, parked, shipped
+
+    public var title: String {
+        switch self { case .now: return "Now"; case .parked: return "Parked"; case .shipped: return "Shipped" }
+    }
+    public static func < (a: ActiveTier, b: ActiveTier) -> Bool { a.rawValue < b.rawValue }
+}
+
 public enum Board {
+    /// A session's tier from its stickers: Parked wins over Shipped (parked work is not done).
+    public static func activeTier(tags: [String]) -> ActiveTier {
+        let ids = Set(tags.map { Sticker.resolve($0).id })
+        if ids.contains("parked") { return .parked }
+        if ids.contains("shipped") { return .shipped }
+        return .now
+    }
+
+    /// Inside Now, work you marked as in hand comes first (WIP, Important), then the rest.
+    static func nowRank(tags: [String]) -> Int {
+        let ids = Set(tags.map { Sticker.resolve($0).id })
+        return ids.contains("wip") || ids.contains("important") ? 0 : 1
+    }
+
+    /// Each row's tier; a run terminal takes its parent session's, so it stays right under it.
+    public static func activeTiers(_ items: [BoardItem]) -> [String: ActiveTier] {
+        let byId = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var out: [String: ActiveTier] = [:]
+        for i in items {
+            let owner = i.session.parentSessionId.flatMap { byId[$0] } ?? i
+            out[i.id] = activeTier(tags: owner.session.tags)
+        }
+        return out
+    }
+
     /// The repo/folder group for sessions that have only worked at the workspace root: it is not a repo.
     public static let noRepo = "Workspace root · no repo yet"
 
@@ -200,8 +235,15 @@ public enum Board {
         var dict: [String: [BoardItem]] = [:]
         // LAB-490: Working, Ready and Idle rank the same, so a row keeps its place while its agent works and rests;
         // only Needs you comes first. Then by name (stable).
+        // LAB-2490: by status, Parked and Shipped sessions sink below the work in hand (WIP and Important first).
         let rowOrder: (BoardItem, BoardItem) -> Bool = { a, b in
             if a.listStatus.groupRank != b.listStatus.groupRank { return a.listStatus.groupRank < b.listStatus.groupRank }
+            if g == .status {
+                let ta = activeTier(tags: a.session.tags), tb = activeTier(tags: b.session.tags)
+                if ta != tb { return ta < tb }
+                let na = nowRank(tags: a.session.tags), nb = nowRank(tags: b.session.tags)
+                if ta == .now, na != nb { return na < nb }
+            }
             return a.session.name.localizedCaseInsensitiveCompare(b.session.name) == .orderedAscending
         }
         // Pinned sessions leave their group and sit together at the top.

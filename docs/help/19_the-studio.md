@@ -1,92 +1,96 @@
-# The studio: build, prove and ship an agent system
+# The studio: design, prove and ship an agent system
 
-One Roof is the studio where an agent system is designed, proven and shipped. *The Agent System Blueprint* describes
-such a system in six stages (Intake, Factory, Agents, Evals, Train, Ship) and 85 capabilities. Each of those places in
-One Roof does two things:
+One Roof is the studio where agent systems are **designed**, proved and packaged. *The Agent System Blueprint* describes
+such a system in six stages (Intake, Factory, Agents, Evals, Train, Ship) and 85 capabilities; each stage is a place in
+the rail. Since 2.0.16 the studio designs a **system project** (a folder of files) and previews it on the **emulator**,
+a whole agent system running on this Mac. A real runtime is a target you can also connect, not the home screen.
 
-1. **It drives a connected system.** A system is the runtime of an agent system built on the blueprint. The first is
-   Acme Lab, the lab's fictitious utility, which runs on this Mac at `http://localhost:8113` (`docker compose up -d` in
-   its repo). Pick the system at the top of any studio place; **Add a system** adds another by its address (a hosted
-   one takes a token, sent as a bearer header). **Refresh** reads every endpoint again; hover it for how long each call
-   took.
-2. **It shows the stage's capabilities** at the foot of the page, each with its evidence:
+## The header: Designing and Running on
 
-| Tag | Means |
+Every studio place has the same header row: the place's **tabs** on the left and, on the right:
+
+- **DESIGNING:** the system project you are working on. One Roof ships a reference, **Acme 2015** (a small, frozen copy
+  of Acme Lab with a public and synthetic dataset), which opens read-only. **Copy to a new project** writes it to a
+  folder you choose and opens the copy, yours to edit. **Open a project folder…** opens any folder with a
+  `system.yaml`. **+ New › System…** drafts a new one (below).
+- **RUNNING ON:** where the design runs: the **Emulator** (always first) or a connected system (staging, hosted, a
+  customer VM, a lab on this Mac; **Add a system…** takes an address and, for a hosted one, a token).
+- **Refresh** reads every endpoint again; hover it for each call's median and slowest time.
+
+## Every place in four levels
+
+Each place works the way Evals does:
+
+| Level | What |
 |---|---|
-| LIVE | proved on the connected system: an endpoint answered, or a real answer contains the field |
-| ONE ROOF | One Roof itself provides it (for example the five recipe patterns, Wilson intervals, the model registry) |
-| UNPROVEN | no evidence yet; for Intake, send one request in **Try a request** |
-| MISSING | the system does not have it yet; the tag names the ticket that adds it |
+| **1 · Overview** | the stage's question; one picture of the stage for the open project; three questions, each with today's answer and **Open ›** |
+| **2 · Tabs** | one per job in the place |
+| **3 · An item** | one case, run, record, model: every step, its evidence, the action that moves it on (a breadcrumb leads back) |
+| **4 · Capabilities** | the stage's capabilities by layer (Interfaces, Logic, Models, Data, Infrastructure, Governance); click one for what it is, where it runs, and the evidence on this target |
 
-Nothing is marked LIVE without evidence from the system itself. Click a capability for what it is and how Acme Lab
-shows it.
+Capability tags: **LIVE** (proved by the target's own answers; on the emulator it reads **LIVE · EMULATOR**),
+**ONE ROOF** (the studio provides it), **UNPROVEN**, **MISSING** (with the ticket that adds it). Nothing is marked live
+from One Roof's own computation.
 
-## Intake
+Who plays a role is always shown: **code**, a **small trained model** or a **language model**, and a dashed **mock** mark
+when its answer is a recording.
 
-- **Try a request:** pick the channel (REST, upload, mailbox, webhook), give the sender and the text, attach files.
-  One Roof checks the request's shape first (a mailbox needs an address, an upload needs a file, 25 MB per file), then
-  sends it. The answer shows the decision (route, person or refuse) and the reason, each intent with its score, the
-  restrictions it hit, the controls that applied, every safety check, the file's hash and, for a PDF, how the
-  document reader judged it.
-- **Use cases:** the system's menu, each with its recipe, channels and data class. The switch turns a use case on or
-  off on the system (written to its controls and its audit log).
-- **Intents** with their risk; restricted ones are marked.
-- **Customer controls:** the stop switch, small-model refinement, thresholds, approval limits, budgets and data classes.
-- **Audit:** the newest entries.
-- **Design a contract:** write a system's intake contract (use cases with their recipe and channels; intents with
-  their use case, risk, decision (route, person or refuse), keywords and examples) as JSON, starting from the
-  connected system, a starter or a file. One Roof checks it as you type (unique ids, every intent's use case exists,
-  restricted and high-risk intents never route to agents, an `out_of_scope` intent exists, at least two examples and
-  a keyword per intent) and runs every example through the runtime's own keyword rules (a phrase weighs 0.6, a word
-  0.45, hits combine): recognised above the threshold, only as the best guess, or missed. **Export** writes
-  `use_cases.json` and `intents.json` in the shape the system reads, and the contract itself.
+## The places
 
-## Factory
+| Place | Question | Tabs |
+|---|---|---|
+| **Intake** | What is this system for, what is this request asking, and is it allowed? | Overview (one request, five steps: arrive, safe to read, intent, allowed, decision) · The contract (use cases, intents, controls, the contract designer, audit) · Examples (every example scored with the runtime's rule: recognised, best guess, missed) · Preview (run a request on the target, every step with evidence) · Capabilities |
+| **Factory** | Which crew does each job, and how? | Overview (our builder crews and the system's crews, side by side, never mixed; work in flight) · Recipes (recipe v2 library and editor, the recipe library, the system's recipes) · Runs (work in flight by stage, gates, every run) · Cases (the review queue and every case) · Capabilities |
+| **Agents** | What does the work, and how well did it do? | Overview (the record: kind of task × agent and model) · Agents (the six parts of each) · Work records (our builders' record and the system's record, kept apart) · Models (the catalogue and plug-in slots) · Capabilities |
+| **Evals** | Is it good enough? | unchanged; **System exams** run on the target. On the emulator they are labelled `mode: emulator (mock)` and never mixed with real results |
+| **Train** | How does the weak part get better? | Overview (the loop: find, train, exam, ship; model history) · New job (templates, cheapest first; the data boundary) · Compare · Registry and label next · Capabilities |
+| **Ship** | How does the proven version reach the customer? | Overview (package → gate → staging → the customer, and the way back) · Package · Promote · Deploys and rollback · Capabilities |
 
-Above the recipe library (see *The rail and planned places*), the studio adds the system's side:
+**Promotion is permission, not deployment.** A version may move only when every exam with a bar passes on
+**real-mode** results and the package is clean. Exams run on the emulator use recorded model answers: they rehearse
+the gate but never open it.
 
-- **Review queue:** cases waiting for a person. **Approve**, **Correct**, **Reject** or **Escalate** writes the
-  decision (with the reviewer's name) to the system; it lands in its record as a reviewer verdict.
-- **Cases:** every case with its state; click one for its steps (role, agent, model, result, how it was decided,
-  citations, cost, time) and its warrant.
-- **The system's recipes:** roles, models and budgets as the runtime runs them.
+## The Emulator (LEARN, under the line below Ship)
 
-## Agents
+The emulator runs the open project (Acme 2015 when none is open) on its dataset, through the same endpoints a real
+runtime serves. **The exact parts run for real** (request schema, the input gate's 12 checks, intent scoring,
+restrictions and controls, the cutter and fingerprints, the keyword shortlist, the guard, the mapper and router, the
+citation verifier); **every model answers from a recording** made in the lab. A model with no recording never invents
+an answer: the step uses its fixed fallback or goes to a person, and says so. Nothing leaves this Mac.
 
-Under the performance record: **Agent definitions** (One Roof's own agents and the system's, each with model, serving,
-harness, tools, permissions), the **model catalogue** sorted into closed, open-weight, classic and code, with the data
-classes each may see, and the system's own record per step.
+| Tab | What |
+|---|---|
+| Overview | what runs: each pipeline with real code, recordings and plug-ins marked; three questions; lessons that open here |
+| The system | the loaded project in full, with the validators' findings per place; **Copy to a new project** |
+| The dataset | every file with its data class, size and source (a reference ships only public and synthetic data) |
+| Endpoints and mocks | every endpoint served; each role computed or recorded, with recording coverage; plug-in slots |
+| Run a case | pick a sample request (or type one), run it, step through: input, output, who decided, real or mock, time; jump to the place that designs the step |
+| Capabilities | which of the 85 the project exercises on the emulator |
 
-## Evals
+**Plug-in slots** (Agents › Models, or Endpoints and mocks) switch one model role from its recording to a real model:
+a **command** (any program that reads one JSON request on stdin and writes one JSON answer), a **hosted** model (its key
+from the Keychain; refused for a role that sees restricted or confidential data), or a **local model file**. Its answers
+are labelled real.
 
-**System exams** (top right of Evals) lists the system's golden sets. **Run** runs one (a sample: 60 intents, 10
-dockets or documents). Every metric shows its rate, its 95% Wilson interval and n, recomputed by One Roof from the
-counts. A set passes its gate only when every must-pass bar is met; a bar with no data fails.
+## Recipes v2 and gates
 
-## Train
+A recipe defines a crew: **stages** (each with its role, inputs and outputs), **groups**, a **lead**, **transitions**,
+**gates**, the pattern, the finish line, the budget and where work comes from. Transitions are decided by code from the
+stages' declared outputs, verdicts, rounds and gate answers; the words in `says` explain them. A **gate** pauses a run
+until a named person answers; gates waiting on you show in **Inbox** and on Factory's work-in-flight board, answered in
+place. Recipes are files in the recipes folder (JSON or YAML); built-in ones open with **New from this**.
 
-- **New training job:** one of five templates (classic model, fine-tune, continued pre-training, preference or RL,
-  distil and quantise), the command (it prints `METRIC name=value` lines), the folder, the dataset and its data class,
-  where it runs, and its budget. **Restricted data trains only inside the customer**; confidential data on this Mac or
-  inside the customer. One Roof starts jobs on this Mac and stops them at their minutes; for another target, copy the
-  command.
-- **Jobs:** status, time and metrics; **A** and **B** compare two runs side by side; **Register model** adds a finished
-  job's output to the registry.
-- **Datasets:** a version is the content hash of its files, with its item count, data class and held-out kinds.
-- **Model registry:** every version with its dataset, job, exam numbers and the version it came from.
-- **Label next:** the cases to label first: where a person rejected or corrected the system, then those routed to a
-  person, then the review queue.
-- **Export the record:** the system's work records as JSON lines, de-duplicated, with emails, phone numbers and account
-  numbers replaced.
+## New system
 
-## Ship
+**+ New › System…** asks six questions (the customer and regulators; what arrives and through which channels; the
+archetypes, Documents or Rule change; what the system must never do; the data class; who reviews what) and drafts a
+project from the reference's archetype parts: the contract, the archetype's crews, your restrictions and data class,
+empty golden sets to fill, and the package manifest. It opens under DESIGNING and runs on the emulator at once, with
+the reference's synthetic samples as stand-ins until you add real ones.
 
-- **Package:** the system's manifest (images, install path) and its checks: every image pinned, no secret values,
-  configuration from env, exams named, an install path.
-- **Promote:** allowed only when every exam with a bar passes and the package checks are clean; otherwise the reasons.
-- **Deploys:** where the system runs (hosted staging and production, a customer VM).
-- **Bundles:** **Download this version** keeps the installable bundle by version; the previous one is always one
-  install away.
+## What One Roof keeps
 
-What One Roof keeps: systems in `studio-systems.json`, call timings in `studio-perf.json`, jobs and datasets in
-`studio-train/`, the registry in `studio-registry.json`, bundles in `studio-bundles/`, all in One Roof's data folder.
+Systems in `studio-systems.json`; call timings in `studio-perf.json`; your projects' list in the app's preferences;
+emulator state per project under `emulator-state/` (Reset clears it); jobs and datasets in `studio-train/`; the registry
+in `studio-registry.json`; bundles in `studio-bundles/`, all in One Roof's data folder. The design reference is
+`docs/architecture/studio/07_design-reference.md`.

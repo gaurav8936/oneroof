@@ -1,0 +1,24 @@
+{
+  "id": "field-review-router",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Failing fields to the right review queue.",
+  "permissions": {
+    "writes": [
+      "queues"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

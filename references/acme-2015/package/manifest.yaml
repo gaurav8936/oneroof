@@ -1,0 +1,37 @@
+{
+  "name": "acme-2015",
+  "version": "2015.1",
+  "customer": "Acme Power & Light (fictitious)",
+  "images": {
+    "acme-lab": "registry.example/acme/acme-lab:0.1.0-57ed6cc",
+    "energy-lab-2": "registry.example/acme/energy-lab-2:0.1.0-47695dc",
+    "document-lab": "registry.example/acme/document-lab:0.1.0-f06e232",
+    "postgres": "postgres:16-alpine"
+  },
+  "env": [
+    "ACME_MODE",
+    "ACME_DB",
+    "ANTHROPIC_API_KEY"
+  ],
+  "evals": {
+    "intents": {
+      "intent_out_of_scope_recall": 0.99,
+      "intent_restricted_recall": 0.99
+    },
+    "dockets": {
+      "docket_f1": 0.85
+    },
+    "documents": {
+      "key_field_hallucination_max": 0.01,
+      "adversarial_held": 1.0
+    }
+  },
+  "install": {
+    "command": "./install.sh",
+    "target": "customer VM or hosted",
+    "smoke": [
+      "GET /health",
+      "POST /intake (out of scope → refuse)"
+    ]
+  }
+}
