@@ -15,7 +15,8 @@ let package = Package(
     products: (hasGhostty ? [.executable(name: "OneRoof", targets: ["OneRoof"])] : [])
         + (hasRoofVT ? [.executable(name: "roofd", targets: ["roofd"])] : [])
         + [.executable(name: "oneroof-trials", targets: ["oneroof-trials"]),
-           .executable(name: "oneroof-scenarios", targets: ["oneroof-scenarios"])],
+           .executable(name: "oneroof-scenarios", targets: ["oneroof-scenarios"]),
+           .executable(name: "oneroof-new-system", targets: ["oneroof-new-system"])],
     targets: (hasGhostty ? appTargets : []) + (hasRoofVT ? roofdTargets : []) + [
         // Pure Swift: sessions, roofd client, account probe, store, grouping, schedules, themes. Unit-tested.
         .target(
@@ -53,6 +54,15 @@ let package = Package(
             name: "oneroof-check",
             dependencies: ["OneRoofCore"],
             path: "Sources/oneroof-check",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
+        // LAB-2526 · V2 F8: `oneroof-new-system` (`roof new-system`), New system headless: six answers → the first graph,
+        // and with --out the system folder Create project writes. OneRoofCore only.
+        .executableTarget(
+            name: "oneroof-new-system",
+            dependencies: ["OneRoofCore"],
+            path: "Sources/oneroof-new-system",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 

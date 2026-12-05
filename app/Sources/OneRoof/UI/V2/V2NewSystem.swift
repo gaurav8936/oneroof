@@ -1,24 +1,97 @@
 import AppKit
 import SwiftUI
 import OneRoofCore
+import OneRoofWorkbench
 
 // 2.0.16 · E8 · + New › System… (design reference § 8.9): six questions draft the first system project from the
 // reference's archetypes; the draft opens under DESIGNING and runs on the emulator with synthetic stand-ins until
 // real samples are added.
+//
+// LAB-2526 · V2 F8 (§ 11.1, D43): the window now shows the V2 New system page (OneRoofWorkbench `NewSystemPage`): six
+// questions on the left, the first graph with a reason on every block on the right. Create project writes the system
+// folder with `NewSystem.create` (which runs the E8 draft first); Start from Acme 2015 instead copies the reference.
+// The 2.0.16 form stays one click away ("Classic form…" in the header).
 
+@MainActor
 enum NewSystemWindow {
     private static var window: NSWindow?
+    private static var classic: NSWindow?
 
     static func show(theme: ThemeName) {
         if let w = window { w.makeKeyAndOrderFront(nil); return }
-        let host = NSHostingController(rootView: NewSystemSheet(done: { window?.close(); window = nil }).themed(theme))
+        let model = NewSystemModel()
+        model.create = { a in create(a, model: model) }
+        model.startFromReference = { startFromReference(model) }
+        let page = NewSystemHost(model: model, classic: { showClassic(theme: theme) }).themed(theme)
+        let host = NSHostingController(rootView: page)
+        host.sizingOptions = []
         let w = NSWindow(contentViewController: host)
         w.title = "New system"
-        w.styleMask = [.titled, .closable]
+        w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
+        w.setContentSize(NSSize(width: 1440, height: 940))
+        w.contentMinSize = NSSize(width: 1100, height: 700)
         w.isReleasedWhenClosed = false
         w.center()
         window = w
         w.makeKeyAndOrderFront(nil)
+    }
+
+    /// The 2.0.16 questionnaire (customer, regulators, channels, archetypes, data class, reviewers).
+    static func showClassic(theme: ThemeName) {
+        if let w = classic { w.makeKeyAndOrderFront(nil); return }
+        let host = NSHostingController(rootView: NewSystemSheet(done: { classic?.close(); classic = nil; close() }).themed(theme))
+        let w = NSWindow(contentViewController: host)
+        w.title = "New system · classic form"
+        w.styleMask = [.titled, .closable]
+        w.isReleasedWhenClosed = false
+        w.center()
+        classic = w
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    static func close() { window?.close(); window = nil }
+
+    private static var reference: String? { SystemProjectChecks.bundledReference() ?? ProjectCenter.referencePath }
+
+    /// Create project: ask where, write the folder, open it under DESIGNING.
+    static func create(_ a: SixAnswers, model: NewSystemModel) {
+        guard let ref = reference else { model.message = "This build has no reference to draft from."; return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = SystemProjectChecks.slugName(a.name)
+        panel.message = "Where should the new project go? It runs on the emulator with the archetype's stand-in samples until you add your own."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let made = try NewSystem.create(a, reference: ref, to: url.path)
+            ProjectCenter.shared.adopt(ProjectRef(name: a.name, path: made.path, readOnly: false))
+            close()
+        } catch { model.message = error.localizedDescription }
+    }
+
+    /// Start from Acme 2015 instead: copy the reference to a folder and open the copy.
+    static func startFromReference(_ model: NewSystemModel) {
+        guard let ref = reference else { model.message = "This build has no reference to copy."; return }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "acme-2015-my-copy"
+        panel.message = "Where should the copy of Acme 2015 go? The copy is yours to edit."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let p = try SystemProjectChecks.copyProject(from: ref, to: url.path, name: url.lastPathComponent)
+            ProjectCenter.shared.adopt(ProjectRef(name: url.lastPathComponent, path: p, readOnly: false))
+            close()
+        } catch { model.message = error.localizedDescription }
+    }
+}
+
+/// The V2 page in the app's theme, with "Classic form…" in the header.
+struct NewSystemHost: View {
+    @Environment(\.theme) private var t
+    @ObservedObject var model: NewSystemModel
+    let classic: () -> Void
+
+    var body: some View {
+        NewSystemPage(model: model, trailing: AnyView(Button("Classic form…") { classic() }.buttonStyle(.link)
+            .help("The 2.0.16 questionnaire: customer, regulators, channels, data class")))
+            .workbenchTheme(t)
     }
 }
 

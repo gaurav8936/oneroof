@@ -14,6 +14,7 @@
 #   roof trials <command> ...       Trials, the whole system end to end, headless: run/check/accept/migrate/rehearse (`roof trials help`)
 #   roof scenarios <command> ...    the old name of `roof trials`, kept for good
 #   roof check <project> [--json]   the canvas checks (R0, C1–C17) on a system project, headless; exit 1 = errors
+#   roof new-system --answers F [--out DIR]  New system headless: six answers → first graph; --out writes the project
 set -euo pipefail
 ROOF_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/common.sh
@@ -265,5 +266,18 @@ case "${1:-help}" in
     if [ -n "$bin" ]; then exec "$bin" "$@"; fi
     command -v swift >/dev/null 2>&1 || { echo "roof check: no oneroof-check build and no swift to build one (set ONEROOF_CHECK_BIN)" >&2; exit 2; }
     exec swift run --package-path "$ROOF_HOME/app" oneroof-check "$@" ;;
-  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  new-system) shift
+    # LAB-2526 · V2 F8 · New system, headless (OneRoofCore only): six answers (a JSON file) → the first graph, and with
+    # --out the system folder Create project writes. ONEROOF_NEW_SYSTEM_BIN, else the newest build in this checkout, else
+    # SwiftPM. Exit codes pass through: 0 done · 1 Create project failed · 2 usage.
+    bin="${ONEROOF_NEW_SYSTEM_BIN:-}"
+    if [ -z "$bin" ]; then
+      for c in "$ROOF_HOME/app/.build/release/oneroof-new-system" "$ROOF_HOME/app/.build/debug/oneroof-new-system"; do
+        [ -x "$c" ] && { [ -z "$bin" ] || [ "$c" -nt "$bin" ]; } && bin="$c"
+      done
+    fi
+    if [ -n "$bin" ]; then exec "$bin" "$@"; fi
+    command -v swift >/dev/null 2>&1 || { echo "roof new-system: no oneroof-new-system build and no swift to build one (set ONEROOF_NEW_SYSTEM_BIN)" >&2; exit 2; }
+    exec swift run --package-path "$ROOF_HOME/app" oneroof-new-system "$@" ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

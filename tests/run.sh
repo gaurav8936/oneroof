@@ -161,6 +161,13 @@ check "roof check passes the exit code through (1 = errors)" test "$chk" -eq 1
 check "roof check passes the arguments through" grep -q "ARGS acme-2015 --json" "$SANDBOX/chk.log"
 check "roof help lists check" sh -c "'$ROOF' | grep -q 'roof check <project>'"
 
+echo "== new-system (roof new-system forwards to oneroof-new-system; New system itself is tested by swift test)"
+printf '#!/usr/bin/env bash\necho "ARGS $*"\nexit 1\n' > "$SANDBOX/fakebin/oneroof-new-system"; chmod +x "$SANDBOX/fakebin/oneroof-new-system"
+ONEROOF_NEW_SYSTEM_BIN="$SANDBOX/fakebin/oneroof-new-system" "$ROOF" new-system --example --out /tmp/x > "$SANDBOX/ns.log" 2>&1; ns=$?
+check "roof new-system passes the exit code through (1 = failed)" test "$ns" -eq 1
+check "roof new-system passes the arguments through" grep -q "ARGS --example --out /tmp/x" "$SANDBOX/ns.log"
+check "roof help lists new-system" sh -c "'$ROOF' | grep -q 'roof new-system --answers'"
+
 echo ""
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
