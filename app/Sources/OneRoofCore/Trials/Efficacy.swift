@@ -147,8 +147,12 @@ public struct EfficacyCostPoint: Equatable, Sendable, Identifiable {
     public var mode: String
     public var usd: Double
     public var rightOutcome: Rate
-    /// A point the page draws greyed and labelled "arrives in T7".
+    /// A point the page draws greyed and labelled "not run yet" (no stored run in that mode).
     public var placeholder: Bool
+    /// Trials T7g: the stored run the point comes from, and whether its real slots were stand-ins (then its dollars
+    /// are stand-in costs, not prices).
+    public var run: Int? = nil
+    public var standIn: Bool = false
 }
 
 /// Efficacy for one group of scenarios (real-or-sample, or synthetic).
@@ -186,6 +190,8 @@ public struct EfficacyReport: Equatable, Sendable {
     public var cost: [EfficacyCostPoint] = []
     /// Two runs compared on right outcome: "cannot tell #3 from #2" when their intervals overlap.
     public var compare: String?
+    /// Trials T7g: cost a case from the newest stored real run ("$0.0123 a case · run #7 · stand-in costs"), nil when none.
+    public var realCostLine: String?
 
     public var subtitle: String {
         "\(set == "all" ? "All scenarios" : set), run #\(run), \(main.scenarios.count) scenario\(main.scenarios.count == 1 ? "" : "s")"
@@ -453,7 +459,60 @@ public enum Efficacy {
             r.byRun = byRun(store: store, scenarios: scenarios)
             let upTo = r.byRun.filter { $0.run <= run.number }
             if upTo.count >= 2 { r.compare = compareLine(upTo[upTo.count - 1], upTo[upTo.count - 2]) }
+            applyRealPoints(&r, store: store, scenarios: scenarios)
         }
         return r
+    }
+
+    // MARK: Real points (Trials T7g, LAB-2731)
+
+    /// The newest stored run in `mode` ("real" or "mixed"), at most `limit` runs back.
+    static func newest(_ mode: String, store: RunStore, limit: Int = 40) -> StoredRun? {
+        for n in store.numbers().reversed().prefix(limit) {
+            guard let d = FileManager.default.contents(atPath: store.path(n)),
+                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any], o["mode"] as? String == mode else { continue }
+            return try? store.load(n)
+        }
+        return nil
+    }
+
+    /// One point on "cost against right outcome" from a stored real or mixed run: right outcome over its stories (the
+    /// same count as the headline), cost a case = the mean over stories of each one's dollars averaged over its runs.
+    public static func costPoint(_ run: StoredRun, scenarios: [Scenario] = [], label: String) -> EfficacyCostPoint {
+        let files = Dictionary(scenarios.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let stories = run.scenarios.filter { Efficacy.ran($0) && !isSynthetic($0, file: files[$0.id]) && !isFaultStory($0, file: files[$0.id]) }
+        let right = Rate(stories.filter(rightOutcome).count, stories.count)
+        let perCase = stories.map { s -> Double in
+            guard let rr = s.realRuns, !rr.isEmpty else { return s.outcome?.usd ?? 0 }
+            return rr.reduce(0) { $0 + $1.usd } / Double(rr.count)
+        }
+        let standIn = run.scenarios.contains { ($0.realRuns ?? []).contains { $0.standInCalls > 0 } }
+        // Cost a case is the mean (what a case costs on average: many cases call no model at all, so a median says $0).
+        let mean = perCase.isEmpty ? 0 : (perCase.reduce(0, +) / Double(perCase.count) * 1_000_000).rounded() / 1_000_000
+        return EfficacyCostPoint(label: label + " · #\(run.number)" + (standIn ? " (stand-in)" : ""), mode: run.mode, usd: mean,
+                                 rightOutcome: right, placeholder: false, run: run.number, standIn: standIn)
+    }
+
+    /// Replaces the real and mixed placeholders with points from the newest stored real and mixed runs, and fills the
+    /// cost-a-case line from the newest real run. A point stays a placeholder when no run in that mode is stored.
+    public static func applyRealPoints(_ r: inout EfficacyReport, store: RunStore, scenarios: [Scenario] = []) {
+        var points = r.cost.filter { !$0.placeholder }
+        if r.mode != "mock", let m = newest("mock", store: store) { points.append(costPoint(m, scenarios: scenarios, label: "All-mock")) }
+        if let m = newest("mixed", store: store), !(r.mode == "mixed" && m.number == r.run) { points.append(costPoint(m, scenarios: scenarios, label: "Mixed")) }
+        if !points.contains(where: { $0.mode == "mixed" }) {
+            points.append(EfficacyCostPoint(label: "Mixed (real matcher)", mode: "mixed", usd: 0, rightOutcome: Rate(0, 0), placeholder: true))
+        }
+        let real = newest("real", store: store)
+        if let real, !(r.mode == "real" && real.number == r.run) { points.append(costPoint(real, scenarios: scenarios, label: "All real")) }
+        if !points.contains(where: { $0.mode == "real" }) {
+            points.append(EfficacyCostPoint(label: "All real", mode: "real", usd: 0, rightOutcome: Rate(0, 0), placeholder: true))
+        }
+        // The run's own point first, then the others in mode order.
+        let order = ["mock": 0, "mixed": 1, "real": 2]
+        r.cost = points.sorted { (order[$0.mode] ?? 3, $0.label) < (order[$1.mode] ?? 3, $1.label) }
+        if let real {
+            let p = costPoint(real, scenarios: scenarios, label: "All real")
+            r.realCostLine = String(format: "$%.4f a case", p.usd) + " · real run #\(real.number)" + (p.standIn ? " · stand-in costs, not prices" : "")
+        }
     }
 }

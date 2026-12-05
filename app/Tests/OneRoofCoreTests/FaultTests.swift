@@ -159,6 +159,6 @@ final class FaultTests: XCTestCase {
         XCTAssertTrue(bad.line.contains("fault kind gremlins is not one of"), bad.line)
         var s = try XCTUnwrap(ScenarioCodec.load(project).scenarios.first { $0.id == "r01-matcher-times-out" })
         s.modes = nil
-        XCTAssertEqual(ScenarioRunner(project: project, mode: .real).run(s).result, .skipped("only all-mock runs exist yet"))
+        XCTAssertEqual(ScenarioRunner(project: project, mode: .real).run(s).result, .skipped("no slots for real mode: give trials/slots.yaml or --slots FILE"))
     }
 }

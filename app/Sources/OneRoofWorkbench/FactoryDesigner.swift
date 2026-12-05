@@ -1265,7 +1265,7 @@ struct TypeStrip: View {
             HStack(spacing: 8) {
                 ForEach(RecipeTypes.all.filter { $0.crew == .builder }.prefix(2)) { chip($0) }
                 ForEach([RecipeTypes.named("two-answers-judge")!]) { chip($0) }
-                Text("All 8 types in the Library ›").wbFont(12.5).foregroundStyle(t.text2.color)
+                Text("All \(RecipeTypes.all.count) types in the Library ›").wbFont(12.5).foregroundStyle(t.text2.color)
             }
         }
         .padding(14)

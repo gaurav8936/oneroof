@@ -77,10 +77,13 @@ public struct PackageComposer: Equatable, Sendable {
     public var promotions: [String]
     /// Trials T2d (LAB-2708): X11's findings on the rig (a draft or unpinned recipe), which the package gate refuses.
     public var rigRefusals: [String] = []
+    /// Trials T7f (LAB-2573): the Ship-gate trials in real mode, the third gate. nil = not evaluated (a composer built
+    /// by hand); `load` evaluates it from the project.
+    public var trials: TrialsGate?
 
     // MARK: Reading a project
 
-    public static func load(project: String, evidence: [ExamEvidence] = []) -> PackageComposer {
+    public static func load(project: String, evidence: [ExamEvidence] = [], store: RunStore? = nil) -> PackageComposer {
         let read = { (rel: String) in SystemProjectChecks.read(project, rel) }
         let fm = FileManager.default
         let manifest = read("package/manifest.yaml") ?? .object([:])
@@ -136,6 +139,7 @@ public struct PackageComposer: Equatable, Sendable {
                                parts: parts, bars: bars, evidence: evidence, manifest: manifest, presentContract: present, secretProblems: secrets,
                                modelsNamed: named, previous: previous, recipeFiles: recipeFiles, promotions: promos)
         composer.rigRefusals = X11RecipesInTheRigArePinned.shipRefusals(project: project)
+        if let p = try? SystemProject.load(project) { composer.trials = TrialsGate.evaluate(project: p, store: store ?? RunStore(project: p)) }
         return composer
     }
 
@@ -186,6 +190,18 @@ public struct PackageComposer: Equatable, Sendable {
 
     public var bothGatesPass: Bool { examGate.ok && packageGate.ok }
 
+    // MARK: Gate three: the Ship-gate trials (real mode, 3×, T7)
+
+    /// Every Ship-gate scenario passed in real mode since the last change on its path; skipped and mock-only
+    /// ("rehearsed") never count. Passes when the project has no trials, or the gate was not evaluated.
+    public var trialsGate: GateResult {
+        guard let t = trials else { return GateResult(ok: true, reasons: [], passes: ["trials not evaluated"]) }
+        return GateResult(ok: t.ok, reasons: t.reasons, passes: t.passes)
+    }
+
+    /// All three gates: the exam bar, the package check and the Ship-gate trials.
+    public var allGatesPass: Bool { bothGatesPass && trialsGate.ok }
+
     // MARK: Targets
 
     public enum Target: String, CaseIterable, Sendable {
@@ -200,11 +216,11 @@ public struct PackageComposer: Equatable, Sendable {
         switch t {
         case .emulator: return nil
         case .staging:
-            let r = examGate.reasons + packageGate.reasons
+            let r = examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "Trials: \($0)" }
             return r.isEmpty ? nil : r.joined(separator: " · ")
         case .customerVM:
             if !promotions.contains(Target.staging.rawValue) { return "after staging: promote to staging and let it pass first" }
-            let r = examGate.reasons + packageGate.reasons
+            let r = examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "Trials: \($0)" }
             return r.isEmpty ? nil : r.joined(separator: " · ")
         }
     }
@@ -227,7 +243,7 @@ public struct PackageComposer: Equatable, Sendable {
         let rel = "package/promotions.json"
         var list = SystemProjectChecks.read(project, rel)?["promotions"]?.array ?? []
         list.append(.object(["version": .string(version), "to": .string(t.rawValue), "at": .string(ISO8601DateFormatter().string(from: date)),
-                             "exam": .array(examGate.passes.map { .string($0) })]))
+                             "exam": .array(examGate.passes.map { .string($0) }), "trials": .array(trialsGate.passes.map { .string($0) })]))
         try BuildPlaceFiles.write(.object(["promotions": .array(list)]), project: project, rel: rel)
         promotions.append(t.rawValue)
     }
@@ -307,6 +323,13 @@ public struct PackageComposer: Equatable, Sendable {
         blocks.append(Block(id: "gate.package", kind: .gate, typeRef: TypeRef(.gate, "package_check", outputs: ["pass"]), label: "package check", sub: "secrets, pins"))
         wires.append(GraphWire(id: "w.package.exam", from: PortRef("package", "package"), to: PortRef("gate.exam", "in")))
         wires.append(GraphWire(id: "w.package.check", from: PortRef("package", "package"), to: PortRef("gate.package", "in")))
+        if let t = trials, t.applicable {
+            // Trials T7f: the third gate, the Ship-gate set in real mode.
+            blocks.append(Block(id: "gate.trials", kind: .gate, typeRef: TypeRef(.gate, "ship_gate_trials", outputs: ["pass"]), label: "ship-gate trials",
+                                sub: "\(t.headline) · real 3×"))
+            wires.append(GraphWire(id: "w.package.trials", from: PortRef("package", "package"), to: PortRef("gate.trials", "in")))
+            wires.append(GraphWire(id: "w.trials.staging", from: PortRef("gate.trials", "pass"), to: PortRef("target.staging", "in")))
+        }
         for t in Target.allCases {
             blocks.append(Block(id: "target.\(t.rawValue)", kind: .finish, typeRef: TypeRef(.finish, t.rawValue), label: t.title, sub: t.sub))
         }
@@ -324,17 +347,18 @@ public struct PackageComposer: Equatable, Sendable {
         var s: [BlockID: BlockState] = [:]
         s["gate.exam"] = examGate.ok ? .lit : (evidence.contains(where: \.isReal) ? .error : .wait)
         s["gate.package"] = packageGate.ok ? .lit : .error
+        if let t = trials, t.applicable { s["gate.trials"] = t.ok ? .lit : (t.rows.contains { [.failed, .unsteady].contains($0.status) } ? .error : .wait) }
         if blocked(.customerVM) != nil { s["target.customer-vm"] = .dim }
         if blocked(.staging) != nil { s["target.staging"] = .dim }
         return s
     }
 
-    public var runHeadline: String { bothGatesPass ? "Ready to promote" : "Not ready" }
+    public var runHeadline: String { allGatesPass ? "Ready to promote" : "Not ready" }
     public var runLine: String {
-        if bothGatesPass {
-            return (examGate.passes.first ?? "exam passed in real mode") + " · 0 secrets · all pinned"
+        if allGatesPass {
+            return (examGate.passes.first ?? "exam passed in real mode") + " · 0 secrets · all pinned" + (trials?.applicable == true ? " · \(trials!.headline)" : "")
         }
-        return (examGate.reasons + packageGate.reasons).first ?? ""
+        return (examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "Trials: \($0)" }).first ?? ""
     }
 }
 

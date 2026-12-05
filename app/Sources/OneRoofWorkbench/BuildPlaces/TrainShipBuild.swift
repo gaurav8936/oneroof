@@ -302,6 +302,7 @@ public final class PackageComposerModel {
             ("Gate", [
                 BuildPaletteItem(id: "gate.exam", kind: .gate, label: "Exam bar", sub: "must pass, real mode") {},
                 BuildPaletteItem(id: "gate.package", kind: .gate, label: "Package check", sub: "no secrets, pinned") {},
+                BuildPaletteItem(id: "gate.trials", kind: .gate, label: "Ship-gate trials", sub: "real mode, 3× each") {},
             ]),
             ("Targets", PackageComposer.Target.allCases.map { t in BuildPaletteItem(id: "target.\(t.rawValue)", kind: .finish, label: t.title.capitalizedFirst, sub: t.sub) {} }),
         ]
@@ -327,7 +328,7 @@ public struct PackageComposerView: View {
         } runBar: {
             // Trials T4c: Ship's pins (package/) against the last commit.
             ImpactPanelHost(projectRoot: model.project, place: "Ship", revision: model.fileText.hashValue, dirty: true, base: .head, scope: ["package/"])
-            BuildPlaceRunBar(tone: c.bothGatesPass ? .ready : .problem, headline: c.runHeadline, line: c.runLine,
+            BuildPlaceRunBar(tone: c.allGatesPass ? .ready : .problem, headline: c.runHeadline, line: c.runLine,
                         buttons: [("Save package \(c.version)", !model.readOnly, { model.compose() }),
                                   ("Promote to staging", c.blocked(.staging) == nil && !model.readOnly, { model.promote(.staging) })],
                         interactive: !snapshot)
@@ -361,6 +362,9 @@ struct PackageInspector: View {
                 if c.packageGate.ok { BuildPlaceNote(tone: .good, title: "Package check passes", text: c.packageGate.passes.joined(separator: " · ")) }
                 else { BuildPlaceNote(tone: .bad, title: "Blocked", text: c.packageGate.reasons.joined(separator: "\n")) }
             }
+        case .block("gate.trials"):
+            // Trials T7f: the third gate, the Ship-gate set in real mode (3 runs each, all agreeing).
+            ShipGateTrialsInspector(gate: c.trials, scrolls: scrolls)
         case .block(let id) where id.hasPrefix("target."):
             let target = PackageComposer.Target(rawValue: String(id.dropFirst(7))) ?? .emulator
             BuildInspector(kicker: "Target", tag: nil, title: target.title.capitalizedFirst, scrolls: scrolls) {
@@ -384,11 +388,66 @@ struct PackageInspector: View {
                 }
                 if c.packageGate.ok { BuildPlaceNote(tone: .good, title: "Package check passes", text: c.packageGate.passes.joined(separator: " · ")) }
                 else { BuildPlaceNote(tone: .bad, title: "Package check fails", text: c.packageGate.reasons.joined(separator: "\n")) }
+                if let tg = c.trials, tg.applicable {
+                    if tg.ok { BuildPlaceNote(tone: .good, title: "Ship-gate trials pass", text: tg.passes.joined(separator: " · ")) }
+                    else { BuildPlaceNote(tone: tg.count(.rehearsed) == tg.rows.count ? .caution : .bad, title: "Ship-gate trials: \(tg.headline)",
+                                          text: "Promote waits until every Ship-gate scenario passes in real mode, 3 runs each, all agreeing. Select the ship-gate trials gate for the rows.") }
+                }
                 if !c.evidence.contains(where: \.isReal) {
                     BuildPlaceNote(tone: .caution, title: "Exam must run in real mode",
                               text: "The exams so far ran on the emulator with mocked models: they rehearse the gate and never open it (D18). Connect a runtime, or plug real models into every slot the exam uses, and run it there.")
                 }
             }
+        }
+    }
+}
+
+
+/// Trials T7f · The Ship-gate trials gate in the package composer's inspector: one row per Ship-gate scenario with its
+/// status (passed, carried, stale, failed, unsteady, skipped, rehearsed, not run). Mock results show as rehearsed and
+/// never open the gate; skipped counts as not passed.
+struct ShipGateTrialsInspector: View {
+    let gate: TrialsGate?
+    var scrolls = true
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        BuildInspector(kicker: "Gate", tag: gate?.standIn == true ? "stand-in slots" : nil, title: "Ship-gate trials · real mode, 3×", scrolls: scrolls) {
+            if let g = gate, g.applicable {
+                InspectorRow(key: "Set", value: g.set?.source ?? "—")
+                InspectorRow(key: "Real passes", value: "\(g.opened) of \(g.rows.count)" + (g.count(.carried) > 0 ? " · \(g.count(.carried)) carried" : ""))
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(g.rows) { r in
+                        HStack(alignment: .top, spacing: 8) {
+                            TrialsPill(text: r.status.rawValue, kind: Self.kind(r.status)).frame(width: 82, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text((r.code.map { "\($0) · " } ?? "") + r.id).wbFont(12, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1).truncationMode(.middle)
+                                Text(r.line).wbFont(11).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("ship.trials.\(r.id)")
+                    }
+                }
+                ForEach(g.crossPlaceErrors, id: \.self) { e in InspectorRow(key: "Cross-place", value: e, tint: t.needsText) }
+                if g.ok { BuildPlaceNote(tone: .good, title: "Ship-gate trials pass", text: g.passes.joined(separator: " · ")) }
+                else if g.count(.rehearsed) == g.rows.count {
+                    BuildPlaceNote(tone: .caution, title: "Rehearsed only", text: "These ran in all-mock: mocks rehearse the gate and never open it (D55). Run `roof trials run --mode real --ship-gate`.")
+                } else {
+                    BuildPlaceNote(tone: .bad, title: "Promote held", text: "Every Ship-gate scenario must pass in real mode, 3 runs each, all agreeing. Skipped counts as not passed.")
+                }
+            } else {
+                BuildPlaceNote(tone: .caution, title: "No trials", text: "This project has no trials, so the Ship gate has nothing to hold.")
+            }
+        }
+    }
+
+    static func kind(_ s: TrialsGate.Status) -> TrialsPill.Kind {
+        switch s {
+        case .passed, .carried: return .pass
+        case .failed, .unsteady: return .fail
+        case .stale, .skipped, .rehearsed: return .amber
+        case .notRun: return .neutral
         }
     }
 }

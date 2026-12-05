@@ -34,6 +34,8 @@ public struct PathExpect: Equatable, Sendable {
     public var roundsMax: Int?
     /// Trials T0e (`asks:`): gates (or blocks) the case must reach: a wire into it fired, or the case waited there.
     public var reaches: [String] = []
+    /// Trials T7: the run is mixed or real, so a model step's `mode: mock` holds when it answered for real.
+    public var realMode = false
     /// Keys this version does not know (reported as not checkable).
     public var unknown: [String] = []
 
@@ -123,8 +125,12 @@ public struct PathExpect: Equatable, Sendable {
                 out.append(ScenarioFinding(id: "path.steps", ok: ok, message: "step \(block) \(key) \(got ?? "none")" + (ok ? "" : ", expected \(want)")))
             }
             cmp("result", x.result, s["result"]?.string)
-            cmp("mode", x.mode, s["mode"]?.string)
-            cmp("decided_by", x.decidedBy, s["decided_by"]?.string)
+            // Trials T7: in mixed and real mode an expected `mock` (a model answered, from its recording) holds when the
+            // model answered for real, and `recording` holds as `model`: the path is the same, only who answered differs.
+            if realMode, x.mode == "mock", let got = s["mode"]?.string, ["real", "real + mock"].contains(got) { cmp("mode", got, got) }
+            else { cmp("mode", x.mode, s["mode"]?.string) }
+            if realMode, x.decidedBy == "recording", s["decided_by"]?.string == "model" { cmp("decided_by", "model", "model") }
+            else { cmp("decided_by", x.decidedBy, s["decided_by"]?.string) }
         }
         if let m = roundsMax {
             let r = e.rounds ?? 1

@@ -12,11 +12,15 @@ public enum ScenarioResult: Equatable, Sendable {
     /// Expectations and rules held, but the normalised outcome differs from the accepted baseline (H2, § 22.6).
     case changed
     case skipped(String)
-    // `unsteady` (real mode, H7) joins later.
+    /// Trials T7c (LAB-2570): real mode, the 3 runs disagreed on a probe or an invariant (the first disagreement). Holds
+    /// Promote, like a fail.
+    case unsteady(String)
 
     public var label: String {
-        switch self { case .pass: return "pass"; case .fail: return "fail"; case .changed: return "changed"; case .skipped: return "skipped" }
+        switch self { case .pass: return "pass"; case .fail: return "fail"; case .changed: return "changed"; case .skipped: return "skipped"; case .unsteady: return "unsteady" }
     }
+    public var isSkipped: Bool { if case .skipped = self { return true }; return false }
+    public var isUnsteady: Bool { if case .unsteady = self { return true }; return false }
 }
 
 public struct ScenarioRun: Sendable {
@@ -39,6 +43,8 @@ public struct ScenarioRun: Sendable {
     public var probes: [ProbeResult] = []
     /// Trials T0e: the values the scenario's taps recorded.
     public var taps: [TapValue] = []
+    /// Trials T7c: in real mode, each of the N runs (its result, what it agreed on, its cassette's calls and dollars).
+    public var realRuns: [RealRunSummary] = []
 
     /// One line: `r10-payment-refused: decision refuse, expected route`, or the skip reason, or `… pass`.
     public var line: String {
@@ -46,6 +52,7 @@ public struct ScenarioRun: Sendable {
         case .pass: return "\(scenario): pass"
         case .skipped(let why): return "\(scenario): skipped (\(why))"
         case .changed: return "\(scenario): changed: " + (baselineDiff.first ?? "the outcome differs from its baseline")
+        case .unsteady(let why): return "\(scenario): unsteady: \(why)"
         case .fail:
             let first = expectations.first { !$0.ok }.map(\.message) ?? rules.first { !$0.ok }.map { "\($0.id) \($0.message)" } ?? "failed"
             return "\(scenario): \(first)"
@@ -82,6 +89,8 @@ public struct ScenarioRunner: Sendable {
     /// Trials T2g: who answers at a gate whose person is set to Pause and ask me or Record my answers (the app asks the
     /// owner). nil, as in the CLI and CI, fails such a scenario with the reason: a run there never pauses.
     public var asker: CastAsker?
+    /// Trials T7: the slots that answer for real in mixed and real mode, the cassettes and the run index. nil in all-mock.
+    public var real: RealSetup?
 
     public init(project: SystemProject, mode: RunMode = .mock, parallel: Bool = true) {
         self.project = project; self.mode = mode; self.parallel = parallel
@@ -125,7 +134,7 @@ public struct ScenarioRunner: Sendable {
             ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: nil, outcome: nil, expectations: findings, rules: [],
                         notCheckable: [], seconds: Date().timeIntervalSince(t0), result: .fail)
         }
-        guard mode == .mock else { return skipped("only all-mock runs exist yet") }
+        if mode != .mock && real == nil { return skipped("no slots for \(mode.rawValue) mode: give trials/slots.yaml or --slots FILE") }
         guard s.allows(mode) else { return skipped("not allowed in \(mode.rawValue) mode") }
         // V2 F4 / SCN-H5d: a drafted scenario (`ghost: true`, "Make this a scenario") counts only once accepted.
         if s.extra["ghost"]?.bool == true { return skipped("ghost: a drafted scenario, delete `ghost: true` to make it count") }
@@ -150,6 +159,13 @@ public struct ScenarioRunner: Sendable {
         if !script.faults.isEmpty && mode == .real { return skipped("faults run in mock and mixed mode only") }
 
         let target = EmulatorTarget(project: project)
+        // Trials T7: mixed and real mode plug the chosen slots in and give the engine this run's cassette (an all-mock
+        // run with a setup only has its model calls counted, for the real-mode estimate).
+        if let real {
+            if let problem = real.install(on: target.engine, scenario: s.id) {
+                return failed([ScenarioFinding(id: "slot", ok: false, message: problem)])
+            }
+        }
         var evidence: ScenarioEvidence
         var peopleFindings = script.unknownPeople
         do {
@@ -179,27 +195,34 @@ public struct ScenarioRunner: Sendable {
 
         let outcome = NormalisedOutcome(evidence)
         var ctx = RuleContext.of(project: project, recipe: evidence.intake["recipe"]?.string, useCase: evidence.intake["use_case"]?.string,
-                                 control: target.engine.call("GET", "/control"), mode: mode, expectedState: s.expect.outcome?.state)
+                                 control: target.engine.call("GET", "/control"), mode: mode, expectedState: s.expect.outcome?.state,
+                                 slots: mode == .mock ? [:] : (real?.slots ?? [:]))   // Trials T7: the slots switched on (I1, I5)
         // Trials T0k: what this scenario and the project declare as missing recordings (I5 strict in all-mock).
         ctx.declaredMisses = RuleContext.declaredMisses(project: project, faults: script.faults,
                                                         expectedSteps: s.expect.extra["path"]?["steps"]?.object ?? [:])
         // Trials T2a: the rig can switch an invariant off (`trials/rig.yaml` invariants); every one is on by default.
-        let rules = Invariants.check(evidence, ctx, rules: Invariants.all.filter { rig?.isOn($0.id) ?? true })
+        // Trials T7: the Ship gate runs every invariant, whatever the rig switches off.
+        let rules = Invariants.check(evidence, ctx, rules: Invariants.all.filter { real?.allInvariants == true || (rig?.isOn($0.id) ?? true) })
         // Every level, the compiled probes included (Trials T0e): the same checks, whichever way the file was written.
-        let levels = Self.checkLevels(s.expect, outcome, evidence, rules: rules, project: project, path: script.path, budget: script.budget)
+        let levels = Self.checkLevels(s.expect, outcome, evidence, rules: rules, project: project, path: script.path, budget: script.budget, runMode: mode)
         let exp = levels.findings + peopleFindings
         let ok = exp.allSatisfy(\.ok) && rules.allSatisfy(\.ok)
         var run = ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: evidence, outcome: outcome, expectations: exp, rules: rules,
                               notCheckable: Self.notCheckable(s, script) + levels.notCheckable, seconds: Date().timeIntervalSince(t0), result: ok ? .pass : .fail)
-        run.probes = Self.probeResults(s.probes ?? [], outcome, evidence, rules: rules, project: project)
+        run.probes = Self.probeResults(s.probes ?? [], outcome, evidence, rules: rules, project: project, runMode: mode)
         run.taps = (s.expect.extra["taps"]?.array ?? []).compactMap(\.string).map { ProbeCompiler.tap($0, evidence) }
+        // Trials T7: real mode means every model answer was real. A model step answered from a recording did not run in
+        // real mode, so the scenario is skipped with the roles named (and skipped counts as not passed at the Ship gate).
+        if mode == .real, let mocked = RealSetup.mockedRoles(evidence), !mocked.isEmpty {
+            run.result = .skipped("real mode: \(mocked.joined(separator: ", ")) answered from recordings: plug a real slot into every model role")
+        }
         return run
     }
 
     /// The findings of every level an expectation writes (outcome and its probe entries, after_people, path, budget,
     /// never), and what it writes that cannot be checked yet (a `writes` probe before the stand-ins).
     static func checkLevels(_ x: Expectation, _ o: NormalisedOutcome, _ e: ScenarioEvidence, rules: [ScenarioFinding], project: SystemProject,
-                            path: PathExpect?, budget: BudgetExpect?) -> (findings: [ScenarioFinding], notCheckable: [String]) {
+                            path: PathExpect?, budget: BudgetExpect?, runMode: RunMode = .mock) -> (findings: [ScenarioFinding], notCheckable: [String]) {
         var f = checkOutcome(x.outcome, o, e)
         var nc: [String] = []
         f += checkAfterPeople(x.outcome?.extra["after_people"], e)
@@ -226,7 +249,7 @@ public struct ScenarioRunner: Sendable {
         }
         writes(x.outcome?.extra["writes"]?.array ?? [], never: false)
         f += FollowUpExpect.checkAll(x.outcome?.extra["follow_ups"]?.array ?? [], e)
-        if let p = path ?? x.extra["path"].flatMap({ try? PathExpect.from($0) }) { f += p.check(e) }
+        if var p = path ?? x.extra["path"].flatMap({ try? PathExpect.from($0) }) { p.realMode = runMode != .mock; f += p.check(e) }
         if let b = budget ?? x.extra["budget"].flatMap({ try? BudgetExpect.from($0) }) { f += b.check(e) }
         if let n = x.extra["never"] {
             if n["restricted_to_hosted"]?.bool == true {
@@ -240,7 +263,7 @@ public struct ScenarioRunner: Sendable {
     }
 
     /// Each probe on its own: compiled alone and checked with the same code, so the report says which ones held.
-    static func probeResults(_ probes: [Probe], _ o: NormalisedOutcome, _ e: ScenarioEvidence, rules: [ScenarioFinding], project: SystemProject) -> [ProbeResult] {
+    static func probeResults(_ probes: [Probe], _ o: NormalisedOutcome, _ e: ScenarioEvidence, rules: [ScenarioFinding], project: SystemProject, runMode: RunMode = .mock) -> [ProbeResult] {
         probes.map { p in
             if p.kind == .tap {
                 let vals = (p.value.string.map { [$0] } ?? p.value.array.compactMap(\.string)).map { ProbeCompiler.tap($0, e) }
@@ -249,7 +272,7 @@ public struct ScenarioRunner: Sendable {
             guard let parts = try? ProbeCompiler.compile(p), let x = try? ScenarioCodec.decodeExpect(.object(parts), nil) else {
                 return ProbeResult(probe: p.text, status: .broke, messages: ["the probe does not read"])
             }
-            let r = checkLevels(x, o, e, rules: rules, project: project, path: nil, budget: nil)
+            let r = checkLevels(x, o, e, rules: rules, project: project, path: nil, budget: nil, runMode: runMode)
             if r.findings.isEmpty && !r.notCheckable.isEmpty { return ProbeResult(probe: p.text, status: .notCheckable, messages: r.notCheckable) }
             let ok = r.findings.allSatisfy(\.ok)
             return ProbeResult(probe: p.text, status: ok ? .held : .broke, messages: r.findings.filter { ok || !$0.ok }.map(\.message) + r.notCheckable)

@@ -1,6 +1,6 @@
 import Foundation
 
-// LAB-2610 · V2 F3 · The eight recipe types (design reference V2 § 10, canvas "Recipe types") and the empty recipe
+// LAB-2610 · V2 F3 · The eight recipe types (nine since Trials T7j) (design reference V2 § 10, canvas "Recipe types") and the empty recipe
 // (§ 11.3). A type is a template: blocks, wires, frames and checks, written as a recipe file (format 3) and read back
 // through `RecipeCodec`, so a new recipe from a type is exactly the file the canvas saves. Each card shows a small graph
 // and a cost-mix bar (the share of steps played by code, a small trained model, a language model, a person).
@@ -67,6 +67,9 @@ public enum RecipeTypes {
                    crew: .builder, whenToUse: "big changes that split cleanly", chip: "Fan-out → merge"),
         RecipeType(id: "fix-until-pass", title: "Fix until the tests pass", line: "loop on the finish line, within a round limit",
                    crew: .builder, whenToUse: "a failing test with a known command", chip: "Fix until green"),
+        // Trials T7j (LAB-2576, Q2): the ninth type. Its finish line is the Trials runner's verdict, all-mock.
+        RecipeType(id: "fix-until-trials-pass", title: "Fix until the trials pass", line: "loop until every trial passes all-mock, within 3 rounds",
+                   crew: .builder, whenToUse: "a red trial set and a change that should turn it green", chip: "Fix until the trials pass"),
     ]
 
     public static func named(_ id: String) -> RecipeType? { all.first { $0.id == id } }
@@ -317,6 +320,17 @@ public enum RecipeTypes {
             ], finish: obj([("check", "swift test"), ("timeout", "15m"), ("result", "qa")]),
             budget: obj([("minutes", 120), ("dollars", 4), ("rounds", 3)]), summary: summary)
 
+        case "fix-until-trials-pass":
+            // Trials T7j: the checker is the headless Trials runner, all-mock, writing a Factory verdict file. The fixer
+            // may change the system, never a scenario's expectations (accepting new behaviour is a person's signed click).
+            return top(id, name, kind: "builder", pattern: "loop-until-check", lead: "fixer", sources: ["linear", "typed-ask"], roles: [
+                "fixer": role("model", agent: "claude", ["does": "Make the failing trials pass by changing the system, never a scenario's expectations."]),
+            ], stages: [
+                stage("fix", "fixer", ins: [port("ticket", .request), port("verdict", .verdict)], outs: [port("handoff", .handoff)]),
+            ], transitions: [
+                tr("fix", "finish", nil, "Run the trials all-mock."),
+            ], finish: obj([("check", "roof trials run --mode mock --verdict trials.verdict"), ("timeout", "10m"), ("result", "qa"), ("on_fail", "fix")]),
+            budget: obj([("minutes", 45), ("dollars", 3), ("rounds", 3)]), summary: summary)
         case "fan-out-merge":
             let worker = { (n: Int) -> J in
                 stage("worker_\(n)", "worker_\(n)", ins: [port("parts", .scope)], outs: [port("handoff", .handoff)])

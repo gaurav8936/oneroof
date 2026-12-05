@@ -46,6 +46,11 @@ public final class EmulatorEngine: @unchecked Sendable {
     var activeBlock: String?
     /// Every plug-in or fault slot a model role called during the running case: {role, kind, provider} (I1, budget).
     var slotCalls: [JSONValue] = []
+    /// Trials T7 (LAB-2568): the run's cassette. Recording: every real slot answer is written to it (never into
+    /// `data/recordings/`, D52, whatever the slot's `record` says). Replaying: real slots answer from it and nothing runs.
+    public var cassette: TrialCassette?
+    /// Trials T7: model answers asked for, by role (every source), so an all-mock pass can estimate a real run.
+    public private(set) var modelCallCounts: [String: Int] = [:]
     /// The emulated outbox: idempotency key → the record written (§ 22.8 write_fails: no double write).
     var outbox: [String: JSONValue] = [:]
     /// LAB-2698 · Trials T0i · The stand-in systems writes go to (`StandIns.systems`), what they recorded, and each
@@ -496,6 +501,7 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     /// The same, with a key built from parts and an object `input_ref` to fall back on.
     func modelAnswer(role: String, key: String, refFields: [String: JSONValue] = [:], refString: String? = nil, payload: JSONValue) -> ModelAnswer {
+        modelCallCounts[role, default: 0] += 1
         // A scenario's fault on this role answers first (run-only, § 22.8).
         if let f = faults?.modelFault(role: role, roleName: agentRoleName(role), block: activeBlock) {
             if f.kind == .missingRecording {
@@ -516,18 +522,45 @@ public final class EmulatorEngine: @unchecked Sendable {
         if let slot = slots[role] ?? slots[agentRoleName(role)], slot.kind != .off {
             let dcs = agent(for: role)?["permissions"]?["data_classes"]?.strings ?? []
             let instr = agent(for: role)?["instructions"]?.string.flatMap { p in project.text(p) ?? p }
-            // The slot may be slow (a model); the lock is released while it runs so the studio keeps answering.
-            lock.unlock()
-            let r = slotRunner.run(slot, role: role, input: payload, instructions: instr, dataClasses: dcs)
-            lock.lock()
-            slotCalls.append(.object(["role": .string(role), "kind": .string(slot.kind.rawValue), "provider": slot.provider.map { .string($0) } ?? .null]))
+            let r: Result<JSONValue, SlotError>
+            var replayedCost: Double?
+            if let c = cassette, c.replaying {
+                // Trials T7: a replay answers from the cassette; nothing runs, nothing is called.
+                let e = c.replay(role: role, key: key)
+                r = e.map { .success($0.output) } ?? .failure(SlotError("not in the cassette: \(role) \(key.prefix(19))…"))
+                replayedCost = e?.costUSD
+            } else if slot.kind == .standIn {
+                // Trials T7: a labelled stand-in answers from the role's recordings, as a real slot would answer.
+                let standIn = recordings.find(role: role, key: key)
+                    ?? (refFields.isEmpty ? nil : recordings.find(role: role, refFields: refFields))
+                    ?? refString.flatMap { ref in recordings.byRole[role]?.first { $0.inputRef == ref } }
+                // No recording for this key: answer as a missing recording does (no slot error), so the caller's own
+                // fallback key is tried exactly as in all-mock (the warrant writer retries by its docket pair).
+                guard let found = standIn else {
+                    return ModelAnswer(source: .none, output: .object(["recording": "none"]), key: key, recordedFrom: nil, note: "no recording for this input (stand-in)")
+                }
+                r = .success(found.output)
+            } else {
+                // The slot may be slow (a model); the lock is released while it runs so the studio keeps answering.
+                lock.unlock()
+                r = slotRunner.run(slot, role: role, input: payload, instructions: instr, dataClasses: dcs)
+                lock.lock()
+            }
+            let cost: Double = { if case .success = r { return replayedCost ?? slot.costPerCallUSD ?? 0 }; return 0 }()
+            if let c = cassette, !c.replaying {
+                c.record(TrialCassette.Entry(role: role, key: key, inputHash: sha256Hex((try? JSONSerialization.data(withJSONObject: payload.any, options: [.sortedKeys])) ?? Data()),
+                                             output: (try? r.get()) ?? .null, error: { if case .failure(let e) = r { return e.message }; return nil }(),
+                                             slot: slot.kind.rawValue, model: slot.pin ?? slot.model ?? slot.path ?? slot.command?.first, standIn: slot.kind == .standIn, costUSD: cost))
+            }
+            slotCalls.append(.object(["role": .string(role), "kind": .string(slot.kind.rawValue), "provider": slot.provider.map { .string($0) } ?? .null,
+                                      "cost_usd": .number(cost), "stand_in": .bool(slot.kind == .standIn), "replayed": .bool(cassette?.replaying == true)]))
             switch r {
             case .success(let out) where out == .object([:]):
                 // An empty answer is no answer: the role's on_missing decides, never an empty result used as one.
                 return ModelAnswer(source: .none, output: .object(["recording": "none", "slot_error": "empty answer"]), key: key, recordedFrom: nil,
                                    note: "the model answered nothing ({})")
             case .success(let out):
-                if slot.record == true {
+                if slot.record == true && cassette == nil {
                     let rec = Recording(role: role, key: key, inputRef: refString, output: out,
                                         recordedFrom: .object(["slot": .string(slot.kind.rawValue), "model": .string(slot.model ?? slot.path ?? slot.command?.joined(separator: " ") ?? ""),
                                                                "date": .string(ISO8601DateFormatter().string(from: Date()))]))
@@ -585,7 +618,10 @@ public final class EmulatorEngine: @unchecked Sendable {
         var run = CaseRun(engine: self, recipe: recipe, caseValue: c)
         run.execute()
         c = run.caseValue
-        let cost = (c["steps"]?.array ?? []).reduce(0.0) { $0 + ($1["cost_usd"]?.double ?? 0) }
+        // Trials T7: real slot answers cost what their slot says (stand-in figures in this lane), on top of the steps.
+        let stepCost: Double = (c["steps"]?.array ?? []).reduce(0.0) { (a: Double, s: JSONValue) -> Double in a + (s["cost_usd"]?.double ?? 0) }
+        let slotCost: Double = slotCalls.reduce(0.0) { (a: Double, s: JSONValue) -> Double in a + (s["cost_usd"]?.double ?? 0) }
+        let cost = stepCost + slotCost
         c = c.setting(["run": .object(["recipe": .string(rid), "ms": .number(Double(Int(Date().timeIntervalSince(t0) * 1000))), "mode": "emulator",
                                        "cost_usd": .number(cost), "at": .number(clock.now().timeIntervalSince1970),
                                        "slot_calls": .array(slotCalls)])])

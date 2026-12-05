@@ -29,10 +29,9 @@ public struct TrialsCLI {
       impact   [--project DIR] [--set KEY=VALUE…] [--changed PATH…] [--base saved|head] [--fresh] [--json OUT]
                what a change does before you save: better / worse / changed / same per scenario
       impact   --sweep KEY=a..b [--steps N] [--no-store]   the regression set at neighbouring values (one run each)
-      draft    --from-case CASE_ID | --hole BLOCK_OR_WIRE                            (not yet: H5)
-      estimate --mode real                      dollars and time before spending     (not yet: H7)
+    \(realUsage)
 
-    --project defaults to the current folder. Exit: 0 pass · 1 failed or changed · 2 usage or environment · 3 over budget.
+    --project defaults to the current folder. Exit: 0 pass · 1 failed, changed or unsteady · 2 usage or environment · 3 over budget.
     """
 
     public static let overBudget = "over budget: the suite stopped"
@@ -71,8 +70,10 @@ public struct TrialsCLI {
         case "hold": return holdCommand(rest)           // Trials T3e (SuitesCLI.swift)
         case "accepted": return acceptedCommand(rest)   // Trials T3f (SuitesCLI.swift)
         case "impact": return impactCommand(rest)       // Trials T4 (ImpactCLI.swift)
-        case "draft": return notYet("draft", "drafting a scenario from an example or a coverage gap arrives with coverage (Trials T5)")
-        case "estimate": return notYet("estimate", "estimating a real run arrives with real mode itself (Trials T7)")
+        case "draft": return draftCommand(rest)         // Trials T7: --from-real (RealModeCLI.swift)
+        case "estimate": return estimateCommand(rest)   // Trials T7 (RealModeCLI.swift)
+        case "replay": return replayCommand(rest)       // Trials T7
+        case "ship-gate": return shipGateCommand(rest)  // Trials T7
         case "help", "-h", "--help": out(Self.usage); return Exit.pass.rawValue
         default: err("\(program): unknown command \(cmd)\n\n" + Self.usage); return Exit.usage.rawValue
         }
@@ -95,7 +96,7 @@ public struct TrialsCLI {
     static let valueOptions: Set<String> = ["--project", "--mode", "--only", "--target", "--token-env", "--runs", "--budget-usd",
                                             "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--note", "--by", "--set", "--store-set", "--place"]
     static let multiOptions: Set<String> = ["--changed"]
-    static let flagOptions: Set<String> = ["--verbose", "--all", "--quiet", "--dry-run", "--no-git", "--no-store", "--behaviour", "--behavior", "--upgrade"]
+    static let flagOptions: Set<String> = ["--verbose", "--all", "--quiet", "--dry-run", "--no-git", "--no-store", "--behaviour", "--behavior", "--upgrade", "--ship-gate", "--confirm"]
 
     /// `--key value`, `--key=value`, `--changed a b c` (until the next option), flags and positional words.
     static func parse(_ args: [String], allowed: Set<String>) throws -> Options {
@@ -148,7 +149,7 @@ public struct TrialsCLI {
         do {
             o = try Self.parse(args, allowed: ["--project", "--mode", "--only", "--changed", "--target", "--token-env", "--runs", "--budget-usd",
                                                 "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--verbose", "--quiet", "--trigger", "--no-store",
-                                                "--set", "--store-set"])
+                                                "--set", "--store-set", "--ship-gate"])
         } catch let e as UsageError { return usageError("run", e.message) } catch { return usageError("run", "\(error)") }
         if let name = o.one("--set") { return runSet(name, args, o) }   // Trials T3a (SuitesCLI.swift)
         if let extra = o.positional.first { return usageError("run", "unexpected argument \(extra) (scenario ids go in --only)") }
@@ -156,15 +157,16 @@ public struct TrialsCLI {
         // Modes and targets a later phase brings: say so, never run something else in their place.
         let mode = o.one("--mode") ?? "mock"
         guard let runMode = RunMode(rawValue: mode) else { return usageError("run", "--mode \(mode) is not one of mock, mixed, real") }
-        if runMode != .mock { return notYet("run --mode \(mode)", "mixed and real runs (plug-in slots, cassettes, 3 runs) arrive with Trials T7; only --mode mock runs today") }
+        if runMode != .mock { return realRunCommand(args, mode: runMode) }   // Trials T7 (RealModeCLI.swift)
+        if o.flags.contains("--ship-gate") { return usageError("run", "--ship-gate runs the Ship-gate set in real mode: add --mode real") }
         if let t = o.one("--target"), t != "emulator" {
             if t.hasPrefix("http://") || t.hasPrefix("https://") { return notYet("run --target \(t)", "connected targets (staging, a customer VM) arrive with deploy smoke, after Trials M3") }
             return usageError("run", "--target \(t) is not emulator or a URL")
         }
-        if o.one("--slots") != nil { return notYet("run --slots", "plug-in slots arrive with mixed mode in Trials T7") }
+        if o.one("--slots") != nil { return usageError("run", "--slots plugs real slots in: add --mode mixed or --mode real") }
         if let n = o.one("--runs") {
             guard let k = Int(n), k >= 1 else { return usageError("run", "--runs \(n) is not a whole number of at least 1") }
-            if k != 1 { return notYet("run --runs \(k)", "N runs apply to real mode (Trials T7); a mock run is deterministic, so it runs once") }
+            if k != 1 { return usageError("run", "--runs \(k): N runs apply to real mode (--mode real); a mock run is deterministic, so it runs once") }
         }
         var budgetUSD: Double?, budgetSeconds: Double?
         if let b = o.one("--budget-usd") { guard let v = Double(b), v >= 0 else { return usageError("run", "--budget-usd \(b) is not a number ≥ 0") }; budgetUSD = v }
@@ -320,7 +322,7 @@ public struct TrialsCLI {
                 if all { say(o, "  \(r.scenario): skipped (\(why)), no baseline written") } else {
                     refused += 1; err("  \(r.scenario): cannot accept, it did not run (\(why))")
                 }
-            case .fail, .changed:
+            case .fail, .changed, .unsteady:
                 refused += 1
                 err("  cannot accept \(r.line): fix the system, or change the expectation in its scenario file on purpose")
             }

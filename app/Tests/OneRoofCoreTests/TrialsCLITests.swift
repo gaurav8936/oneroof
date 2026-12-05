@@ -161,9 +161,7 @@ final class TrialsCLITests: XCTestCase {
         let ref = EmulatorScenarioTests.reference
         let cases: [([String], String)] = [
             (["draft", "--hole", "guard"], "Trials T5"),
-            (["estimate", "--mode", "real"], "Trials T7"), (["run", "--project", ref, "--mode", "real"], "Trials T7"), (["run", "--project", ref, "--mode", "mixed"], "Trials T7"),
-            (["run", "--project", ref, "--target", "https://staging.example"], "Trials M3"), (["run", "--project", ref, "--slots", "slots.yaml"], "Trials T7"),
-            (["run", "--project", ref, "--runs", "3"], "Trials T7"),
+            (["run", "--project", ref, "--target", "https://staging.example"], "Trials M3"),
         ]
         for (args, phase) in cases {
             let r = cli(args)
@@ -173,6 +171,22 @@ final class TrialsCLITests: XCTestCase {
             XCTAssertTrue(r.out.isEmpty, "\(args) ran nothing in its place")
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: tmp + "/slots.yaml"))
+    }
+
+    /// Trials T7: mixed and real mode, N runs and the estimate exist now; without a slot plan they say what is missing.
+    func testRealAndMixedModeWithoutASlotPlanSayWhatIsMissingAndExitTwo() throws {
+        let ref = EmulatorScenarioTests.reference
+        let cases: [([String], String)] = [
+            (["run", "--project", ref, "--mode", "real"], "no slot plan"), (["run", "--project", ref, "--mode", "mixed"], "no slot plan"),
+            (["estimate", "--project", ref, "--mode", "real"], "no slot plan"), (["run", "--project", ref, "--slots", "slots.yaml"], "--mode mixed or --mode real"),
+            (["run", "--project", ref, "--runs", "3"], "N runs apply to real mode"),
+        ]
+        for (args, says) in cases {
+            let r = cli(args)
+            XCTAssertEqual(r.code, 2, "\(args): \(r.all)")
+            XCTAssertTrue(r.err.joined().contains(says), "\(args) says \(says): \(r.all)")
+            XCTAssertTrue(r.out.isEmpty, "\(args) ran nothing: \(r.all)")
+        }
     }
 
     // MARK: Exit 3

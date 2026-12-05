@@ -56,6 +56,8 @@ public final class TrialsT5State {
             e.byRun = Efficacy.byRun(store: store, scenarios: scenarios)
             let upTo = e.byRun.filter { $0.run <= run.number }
             if upTo.count >= 2 { e.compare = Efficacy.compareLine(upTo[upTo.count - 1], upTo[upTo.count - 2]) }
+            // Trials T7g: real and mixed points on cost against right outcome, from the newest stored runs in those modes.
+            Efficacy.applyRealPoints(&e, store: store, scenarios: scenarios)
             efficacy = e
         }
         fidelity = Fidelity.build(run: run, project: p, scenarios: scenarios)

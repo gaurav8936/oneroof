@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1859460,
+  "total_bytes": 1965458,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -298,6 +298,14 @@
       "licence": "same as One Roof",
       "sha256": "082391b7493a96ef8bacf1e0a6af8fa89759bcc09d14f2bb77c100668260fba3",
       "bytes": 1989
+    },
+    {
+      "path": "conformance/roles/matcher.json",
+      "class": "synthetic",
+      "source": "Trials T7: recorded matcher pairs from the reference's dockets and the recorded teacher's top label",
+      "licence": "same as One Roof",
+      "sha256": "9e6e02b59278cbdbf06ceb0349db2ca53555b7bd0bc08a1008523c7710988729",
+      "bytes": 105998
     },
     {
       "path": "conformance/routing.json",

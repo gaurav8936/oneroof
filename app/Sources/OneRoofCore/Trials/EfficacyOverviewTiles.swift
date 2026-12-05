@@ -47,6 +47,11 @@ public extension TrialsOverview {
                 tiles[i].line = "blocks · wires \(c.counter(.wires).text) · gate answers \(c.counter(.gateAnswers).text)"
                 tiles[i].foot = "\(c.gaps.count) gap\(c.gaps.count == 1 ? "" : "s") · evidence, never a bar"
                 tiles[i].comes = nil
+            case "cost":
+                // Trials T7g: once a real run is stored, its cost a case is shown (stand-in costs say so).
+                guard let line = e?.realCostLine else { continue }
+                tiles[i].foot = "real: " + line
+                tiles[i].comes = nil
             default: break
             }
         }

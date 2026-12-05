@@ -132,7 +132,7 @@ final class ScenarioRunnerTests: XCTestCase {
         var staging = r01
         staging.safeOn = [.staging]
         XCTAssertEqual(ScenarioRunner(project: project).run(staging).result, .skipped("not safe on the emulator"))
-        XCTAssertEqual(ScenarioRunner(project: project, mode: .real).run(r01).result, .skipped("only all-mock runs exist yet"))
+        XCTAssertEqual(ScenarioRunner(project: project, mode: .real).run(r01).result, .skipped("no slots for real mode: give trials/slots.yaml or --slots FILE"))
         var unknown = r01
         unknown.request = .sample("r99", overrides: [:])
         XCTAssertEqual(ScenarioRunner(project: project).run(unknown).result, .skipped("no sample request r99 in data/requests/"))

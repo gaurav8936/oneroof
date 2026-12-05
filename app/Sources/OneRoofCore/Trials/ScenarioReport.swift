@@ -80,7 +80,7 @@ public struct ScenarioReport: Codable, Equatable, Sendable {
         self.exitCode = exitCode
         ok = exitCode == 0
         passed = suite.passed
-        failed = suite.runs.filter { $0.result == .fail }.count + suite.problems.count
+        failed = suite.runs.filter { $0.result == .fail || $0.result.isUnsteady }.count + suite.problems.count
         changed = suite.runs.filter { $0.result == .changed }.count
         skipped = suite.runs.filter { if case .skipped = $0.result { return true } else { return false } }.count
         total = suite.total
@@ -114,7 +114,7 @@ public struct ScenarioReport: Codable, Equatable, Sendable {
     /// The lines a Factory verdict lists: every scenario that did not pass (failed or changed), every file that would
     /// not load, and the budget stop. Skipped scenarios are listed in the JSON, not here: they did not fail.
     public var reasons: [String] {
-        var out = scenarios.filter { $0.result == "fail" || $0.result == "changed" }.map(\.line)
+        var out = scenarios.filter { $0.result == "fail" || $0.result == "changed" || $0.result == "unsteady" }.map(\.line)
         out += problems.keys.sorted().map { "\($0): \(problems[$0]!)" }
         if let b = budget, b.over {
             let n = scenarios.filter { $0.skippedReason == TrialsCLI.overBudget }.count

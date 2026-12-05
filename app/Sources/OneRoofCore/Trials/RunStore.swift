@@ -100,6 +100,8 @@ public struct StoredScenario: Codable, Equatable, Sendable {
     public var notCheckable: [String]
     /// The scenario's probes (given / when / then, Trials T0e) and how each did; nil in a run stored before probes.
     public var probes: [ProbeResult]?
+    /// Trials T7c: real mode's N runs (result, signature, calls, dollars each); nil in all-mock.
+    public var realRuns: [RealRunSummary]?
     public var outcome: NormalisedOutcome?
     public var evidence: StoredEvidence?
     /// The one line the CLI prints (`r10-payment-refused: decision refuse, expected route`).
@@ -107,7 +109,7 @@ public struct StoredScenario: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, code, tags, result, skipReason = "skip_reason", seconds, baseline, baselineDiff = "baseline_diff", expectations, rules
-        case notCheckable = "not_checkable", probes, outcome, evidence, line
+        case notCheckable = "not_checkable", probes, outcome, evidence, line, realRuns = "real_runs"
     }
 
     public init(_ r: ScenarioRun, scenario: Scenario?) {
@@ -127,6 +129,7 @@ public struct StoredScenario: Codable, Equatable, Sendable {
         outcome = r.outcome
         evidence = r.evidence.map(StoredEvidence.init)
         line = r.line
+        realRuns = r.realRuns.isEmpty ? nil : r.realRuns
     }
 
     public var passed: Bool { result == "pass" }
@@ -141,6 +144,7 @@ public struct StoredScenario: Codable, Equatable, Sendable {
         case "pass": res = .pass
         case "fail": res = .fail
         case "changed": res = .changed
+        case "unsteady": res = .unsteady(line.components(separatedBy: "unsteady: ").dropFirst().joined(separator: "unsteady: "))
         default: res = .skipped(skipReason ?? "skipped")
         }
         var r = ScenarioRun(scenario: id, mode: .mock, target: .emulator, evidence: evidence?.evidence, outcome: outcome, expectations: expectations,
@@ -148,6 +152,7 @@ public struct StoredScenario: Codable, Equatable, Sendable {
         r.baseline = baseline
         r.baselineDiff = baselineDiff
         r.probes = probes ?? []
+        r.realRuns = realRuns ?? []
         return r
     }
 }
@@ -197,7 +202,7 @@ public struct StoredRun: Codable, Equatable, Sendable {
         let byId = Dictionary(scenarios.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         self.scenarios = suite.runs.map { StoredScenario($0, scenario: byId[$0.scenario]) }
         passed = suite.passed
-        failed = suite.runs.filter { $0.result == .fail }.count + suite.problems.count
+        failed = suite.runs.filter { $0.result == .fail || $0.result.isUnsteady }.count + suite.problems.count
         changed = suite.runs.filter { $0.result == .changed }.count
         skipped = suite.runs.filter { if case .skipped = $0.result { return true } else { return false } }.count
         total = suite.total

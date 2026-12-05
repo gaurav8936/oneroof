@@ -168,8 +168,8 @@ final class SuitesTests: XCTestCase {
         XCTAssertEqual(store.latest()?.total, 1)
 
         let ship = cli(["run", "--project", p, "--set", "ship-gate"])
-        XCTAssertEqual(ship.code, 2, "real mode is T7")
-        XCTAssertTrue(ship.all.contains("not yet"), ship.all)
+        XCTAssertEqual(ship.code, 2, "real mode needs a slot plan (Trials T7)")
+        XCTAssertTrue(ship.all.contains("no slot plan"), ship.all)
         let nope = cli(["run", "--project", p, "--set", "nightly-only"])
         XCTAssertEqual(nope.code, 2)
         XCTAssertTrue(nope.all.contains("no such trial set (smoke, regression, faults, ship-gate)"), nope.all)

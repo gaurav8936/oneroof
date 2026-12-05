@@ -220,6 +220,24 @@ final class F6BuildViewTests: XCTestCase {
         let url = URL(fileURLWithPath: p + "/recipes/docket-change-to-action.yaml")
         try (try String(contentsOf: url, encoding: .utf8)).replacingOccurrences(of: "\"version\": 1,", with: "\"version\": 2,").write(to: url, atomically: true, encoding: .utf8)
         try BuildPlaceFiles.write(manifest, project: p, rel: "package/manifest.yaml")
+        // Trials T7: v2 of the docket recipe is pinned in the rig (X11) and r01 expects it (its routed_to probe), as a
+        // team would do with the bump; then the Ship-gate set passes in real mode on stand-in slots (3× each), so the
+        // third gate opens too.
+        let rigURL = URL(fileURLWithPath: p + "/trials/rig.yaml")
+        var rig = try JSONValue(data: Data(contentsOf: rigURL))
+        let pins: [JSONValue] = (rig["places"]?["recipes"]?.array ?? []).map { r in r["id"]?.string == "docket-change-to-action" ? r.setting(["version": 2]) : r }
+        rig = rig.setting(["places": (rig["places"] ?? .object([:])).setting(["recipes": .array(pins)])])
+        try JSONSerialization.data(withJSONObject: rig.any, options: [.prettyPrinted, .sortedKeys]).write(to: rigURL)
+        let r01 = URL(fileURLWithPath: p + "/trials/scenarios/r01-go166-rule-change.yaml")
+        try (try String(contentsOf: r01, encoding: .utf8)).replacingOccurrences(of: "docket-change-to-action@1", with: "docket-change-to-action@2")
+            .write(to: r01, atomically: true, encoding: .utf8)
+        let sp = try SystemProject.load(p)
+        let all = ScenarioCodec.load(sp).scenarios
+        let set = try XCTUnwrap(ShipGateSet.load(sp, scenarios: all))
+        let res = RealModeRunner(project: sp, mode: .real, plan: RealSlotPlan.standIns(project: sp)).run(all.filter { set.members.contains($0.id) })
+        var f = RealPassFile.load(p)
+        f.record(res.suite, project: sp, run: 1, standIn: true)
+        try f.save(p)
         return p
     }
 

@@ -16,6 +16,10 @@ public struct Slot: Codable, Equatable, Sendable {
         case off, localFile = "local-file", hosted, command
         /// Run-only (LAB-2549, § 22.8): a scenario's fault answers for the role. Never saved, never set over HTTP.
         case fault
+        /// Trials T7 (LAB-2730): a labelled stand-in for a real model where no local one exists. It answers inside the
+        /// emulator from the role's recordings, but counts as a real slot (its answers go to the cassette, carry
+        /// `stand_in`, and cost `costPerCallUSD`, a stand-in figure, never a quoted price). For proving real mode only.
+        case standIn = "stand-in"
     }
 
     public var kind: Kind
@@ -38,6 +42,11 @@ public struct Slot: Codable, Equatable, Sendable {
     public var fault: String?
     public var faultMessage: String?
     public var faultText: String?
+    /// Trials T7: dollars one answer costs (a stand-in figure for a command, local or stand-in slot; nil = 0). Real mode
+    /// meters it against the suite budget, and Efficacy plots it as cost a case.
+    public var costPerCallUSD: Double?
+    /// Trials T7: the slot's pinned model and version as the package names it (`matcher@v2`), for the Ship gate's rows.
+    public var pin: String?
 
     public init(kind: Kind, path: String? = nil, runner: String? = nil, provider: String? = nil, keyName: String? = nil,
                 model: String? = nil, command: [String]? = nil, timeout: Double? = nil, record: Bool? = nil) {
@@ -71,7 +80,10 @@ public struct Slot: Codable, Equatable, Sendable {
             if (command ?? []).isEmpty { out.append("a command slot needs the executable") }
         case .fault:
             if fault == nil { out.append("a fault slot needs its fault") }
+        case .standIn:
+            break
         }
+        if let c = costPerCallUSD, c < 0 { out.append("a slot's cost a call cannot be below 0") }
         return out
     }
 }
@@ -91,6 +103,9 @@ public final class SlotRunner: @unchecked Sendable {
     private var servers: [String: (Process, Int)] = [:]
     private let lock = NSLock()
 
+    /// Trials T7 (tests): answers a slot call before the slot runs (nil = run the slot). Never set in the app.
+    public var stub: (@Sendable (_ slot: Slot, _ role: String, _ input: JSONValue) -> Result<JSONValue, SlotError>?)?
+
     public init() {}
 
     deinit { for (p, _) in servers.values where p.isRunning { p.terminate() } }
@@ -99,6 +114,7 @@ public final class SlotRunner: @unchecked Sendable {
     public func run(_ slot: Slot, role: String, input: JSONValue, instructions: String? = nil, dataClasses: [String] = []) -> Result<JSONValue, SlotError> {
         let p = slot.problems(dataClasses: dataClasses)
         if !p.isEmpty { return .failure(SlotError(p.joined(separator: "; "))) }
+        if let stub, let r = stub(slot, role, input) { return r }
         let request: JSONValue = .object(["role": .string(role), "input": input])
         switch slot.kind {
         case .off: return .failure(SlotError("the slot is off"))
@@ -106,6 +122,7 @@ public final class SlotRunner: @unchecked Sendable {
         case .hosted: return runHosted(slot, request: request, instructions: instructions)
         case .localFile: return runLocal(slot, request: request, instructions: instructions)
         case .fault: return Self.runFault(slot)
+        case .standIn: return .failure(SlotError("a stand-in slot answers inside the emulator, from the role's recordings"))
         }
     }
 
