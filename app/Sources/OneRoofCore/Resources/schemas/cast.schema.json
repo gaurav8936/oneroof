@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:cast@1",
+  "title": "Scenarios › The cast: how each person answers by default (D47)",
+  "x-oneroof-files": [
+    "scenarios/cast.yaml",
+    "scenarios/cast.yml",
+    "scenarios/cast.json"
+  ],
+  "type": "object",
+  "required": [
+    "people"
+  ],
+  "properties": {
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "who",
+          "default"
+        ],
+        "properties": {
+          "who": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": {
+            "enum": [
+              "approve",
+              "correct",
+              "reject",
+              "escalate"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

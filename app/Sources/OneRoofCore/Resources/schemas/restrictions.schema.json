@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:restrictions@1",
+  "title": "Intake › Restrictions (what the system never does)",
+  "x-oneroof-files": [
+    "intake/restrictions.yaml",
+    "intake/restrictions.yml",
+    "intake/restrictions.json"
+  ],
+  "type": "object",
+  "required": [
+    "restrictions"
+  ],
+  "properties": {
+    "restrictions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "intents",
+          "decision"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "says": {
+            "type": "string"
+          },
+          "intents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "decision": {
+            "enum": [
+              "person",
+              "refuse",
+              "route"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

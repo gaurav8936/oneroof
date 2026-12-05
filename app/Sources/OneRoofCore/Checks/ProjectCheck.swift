@@ -22,10 +22,14 @@ public struct ProjectCheckReport: Sendable {
     /// Problems in team.yaml itself.
     public var teamProblems: [String]
     public var millis: Double
+    /// Scenarios H3 (LAB-2554): the cross-place checks X1–X10 (`CrossPlaceChecks.standard`), on the same context.
+    public var crossPlace: [CanvasProblem] = []
+    /// X5's recording coverage lines.
+    public var crossPlaceCoverage: [String] = []
 
     public var all: [CanvasProblem] { recipes.flatMap(\.problems) + projectProblems }
-    public var errors: Int { all.filter { $0.severity == .error }.count + unreadable.count + teamProblems.count }
-    public var warnings: Int { all.filter { $0.severity == .warning }.count }
+    public var errors: Int { (all + crossPlace).filter { $0.severity == .error }.count + unreadable.count + teamProblems.count }
+    public var warnings: Int { (all + crossPlace).filter { $0.severity == .warning }.count }
     public var ok: Bool { errors == 0 }
 
     /// The CLI's `--json`: stable key order, problems as the run bar lists them (fix closures as id, title, safe).
@@ -45,6 +49,9 @@ public struct ProjectCheckReport: Sendable {
             "unreadable": .array(unreadable.map { .object(["file": .string($0.file), "message": .string($0.message)]) }),
             "project_problems": .array(projectProblems.map(problem)),
             "team_problems": .array(teamProblems.map(JSONValue.string)),
+            "cross_place_checks": .array(CrossPlaceChecks.ids.map(JSONValue.string)),
+            "cross_place": .array(crossPlace.map(problem)),
+            "cross_place_coverage": .array(crossPlaceCoverage.map(JSONValue.string)),
         ])
     }
 
@@ -65,6 +72,9 @@ public struct ProjectCheckReport: Sendable {
         if !projectProblems.isEmpty || !teamProblems.isEmpty { lines.append("  project:") }
         for p in projectProblems { lines.append("    \(p.severity == .error ? "✗" : "!") \(p.check) \(p.message)" + (p.at.isEmpty ? "" : "  [\(p.at.map(\.description).joined(separator: ", "))]")) }
         for t in teamProblems { lines.append("    ✗ team.yaml: \(t)") }
+        let xe = crossPlace.filter { $0.severity == .error }.count
+        lines.append("  cross-place (\(CrossPlaceChecks.ids.first!)–\(CrossPlaceChecks.ids.last!)): " + (crossPlace.isEmpty ? "no problems" : "\(xe) problem(s), \(crossPlace.count - xe) warning(s)"))
+        for p in crossPlace { lines.append("    " + CrossPlaceChecks.line(p)) }
         return lines.joined(separator: "\n")
     }
 }
@@ -83,9 +93,10 @@ public enum ProjectCheck {
         try RecipeCodec().load(URL(fileURLWithPath: (project as NSString).appendingPathComponent(rel))).graph
     }
 
-    public static func run(project: String, place: CheckContext.Place = .factory, checks: [any CanvasCheck] = CanvasChecks.standard) -> ProjectCheckReport {
+    public static func run(project: String, place: CheckContext.Place = .factory, checks: [any CanvasCheck] = CanvasChecks.standard,
+                           crossPlace: Bool = true) -> ProjectCheckReport {
         let t0 = Date()
-        let ctx = CheckContext.load(project: project, place: place)
+        let ctx = crossPlace ? CheckContext.loadWithCrossPlace(project: project, place: place) : CheckContext.load(project: project, place: place)
         var recipes: [ProjectCheckReport.RecipeReport] = []
         var unreadable: [(String, String)] = []
         for rel in recipeFiles(project) {
@@ -105,9 +116,11 @@ public enum ProjectCheck {
         } else if FileManager.default.fileExists(atPath: (project as NSString).appendingPathComponent(TeamRegistry.file)) {
             teamProblems = ["team.yaml is not readable (JSON syntax expected)"]
         }
+        let cross = crossPlace ? CrossPlaceChecks.run(ctx) : []
         return ProjectCheckReport(project: (project as NSString).lastPathComponent, place: place, recipes: recipes, unreadable: unreadable,
                                   projectProblems: CanvasChecks.runProject(ctx, checks: checks), teamProblems: teamProblems,
-                                  millis: Date().timeIntervalSince(t0) * 1000)
+                                  millis: Date().timeIntervalSince(t0) * 1000, crossPlace: cross,
+                                  crossPlaceCoverage: ctx.crossPlace.map { CrossPlaceChecks.coverage($0, ctx) } ?? [])
     }
 
     /// The loader's view (`SystemProjectChecks.checkAll`): one finding per problem; warnings stay ok but are listed.
@@ -289,7 +302,12 @@ public enum ProjectFixes {
 public extension SystemProjectChecks {
     /// The canvas checks as the loader runs them (one finding per problem; a clean project gets one ok line).
     static func checkCanvas(_ project: String, place: CheckContext.Place = .factory) -> [ProjectFinding] {
-        ProjectCheck.findings(ProjectCheck.run(project: project, place: place))
+        ProjectCheck.findings(ProjectCheck.run(project: project, place: place, crossPlace: false))
+    }
+
+    /// Scenarios H3 (LAB-2554): the cross-place checks X1–X10 as the loader runs them.
+    static func checkCrossPlace(_ project: String) -> [ProjectFinding] {
+        CrossPlaceChecks.findings(CrossPlaceChecks.run(project: project))
     }
 }
 

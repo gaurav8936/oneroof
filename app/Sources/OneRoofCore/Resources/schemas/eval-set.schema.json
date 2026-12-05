@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:eval-set@1",
+  "title": "Evals › A golden set",
+  "x-oneroof-files": [
+    "evals/sets/*.yaml",
+    "evals/sets/*.yml",
+    "evals/sets/*.json"
+  ],
+  "type": "object",
+  "required": [
+    "id",
+    "items",
+    "must_pass"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "items": {
+      "type": "string",
+      "minLength": 1
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source": {
+      "type": "string"
+    },
+    "construction": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "must_pass": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    }
+  }
+}

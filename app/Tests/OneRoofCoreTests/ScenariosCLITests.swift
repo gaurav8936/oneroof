@@ -150,7 +150,7 @@ final class ScenariosCLITests: XCTestCase {
     func testCommandsAndModesALaterPhaseBringsSayNotYetAndExitTwo() throws {
         let ref = EmulatorScenarioTests.reference
         let cases: [([String], String)] = [
-            (["check", "--project", ref], "H3"), (["impact", "--changed", "recipes/x.yaml"], "H6"), (["draft", "--hole", "guard"], "H5"),
+            (["impact", "--changed", "recipes/x.yaml"], "H6"), (["draft", "--hole", "guard"], "H5"),
             (["estimate", "--mode", "real"], "H7"), (["run", "--project", ref, "--mode", "real"], "H7"), (["run", "--project", ref, "--mode", "mixed"], "H7"),
             (["run", "--project", ref, "--target", "https://staging.example"], "H8"), (["run", "--project", ref, "--slots", "slots.yaml"], "H7"),
             (["run", "--project", ref, "--runs", "3"], "H7"),

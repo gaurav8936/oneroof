@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:agent@1",
+  "title": "An agent file: its six parts, typed ports and emulator answers",
+  "x-oneroof-files": [
+    "agents/*.yaml",
+    "agents/*.yml",
+    "agents/*.json"
+  ],
+  "$defs": {
+    "port": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "type": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "serving": {
+      "type": "string"
+    },
+    "harness": {
+      "type": "string"
+    },
+    "tools_context": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "instructions": {
+      "type": "string"
+    },
+    "exam": {
+      "type": "string"
+    },
+    "permissions": {
+      "type": "object",
+      "properties": {
+        "reads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "writes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "data_classes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "public",
+              "synthetic",
+              "internal",
+              "confidential",
+              "restricted"
+            ]
+          }
+        }
+      }
+    },
+    "ports": {
+      "type": "object",
+      "properties": {
+        "inputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/port"
+          }
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/port"
+          }
+        }
+      }
+    },
+    "emulator": {
+      "type": "object",
+      "properties": {
+        "mock": {
+          "type": "string",
+          "minLength": 1
+        },
+        "runs": {
+          "type": "string"
+        },
+        "on_missing": {
+          "enum": [
+            "fallback-template",
+            "escalate",
+            "fail",
+            "keep-rules-score"
+          ]
+        },
+        "no_recordings": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

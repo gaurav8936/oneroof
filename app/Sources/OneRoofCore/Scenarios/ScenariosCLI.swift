@@ -18,7 +18,7 @@ public struct ScenariosCLI {
       accept   ID… | --all  --note "why" [--project DIR] [--by NAME]     write scenarios/.baseline/<id>.json
       rehearse RECIPE (--sample ID | --all | --list) [--project DIR] [--json] [--out FILE] [--draft [--write]]
                                                 the Rehearse overlay's step list, headless (exit 4 = refused)
-      check    [--project DIR]                  cross-place checks X1–X10            (not yet: H3)
+      check    [--project DIR] [--json OUT]     cross-place checks X1–X10 on the files (no run)
       impact   --changed PATH…                  which scenarios a change touches     (not yet: H6)
       draft    --from-case CASE_ID | --hole BLOCK_OR_WIRE                            (not yet: H5)
       estimate --mode real                      dollars and time before spending     (not yet: H7)
@@ -50,7 +50,7 @@ public struct ScenariosCLI {
         case "run": return runCommand(rest)
         case "accept": return acceptCommand(rest)
         case "rehearse": return rehearseCommand(rest)   // V2 F4 (RehearseCLI.swift)
-        case "check": return notYet("check", "the cross-place checks X1–X10 arrive with Scenarios H3 (SCN-H3a, LAB-ONEROOF-STUDIO)")
+        case "check": return checkCommand(rest)
         case "impact": return notYet("impact", "working out which scenarios a change touches arrives with Scenarios H6 (SCN-H6a); `run --changed` runs them all meanwhile")
         case "draft": return notYet("draft", "drafting a scenario from a case or a coverage hole arrives with Scenarios H5 and H7")
         case "estimate": return notYet("estimate", "estimating a real run arrives with Scenarios H7, with real mode itself")
@@ -285,6 +285,29 @@ public struct ScenariosCLI {
     }
 
     func say(_ o: Options, _ s: String) { if !o.flags.contains("--quiet") { out(s) } }
+
+    // MARK: check (Scenarios H3, LAB-2554)
+
+    /// `check [--project DIR] [--json OUT]`: the cross-place checks X1–X10 (`CrossPlaceChecks.standard`) on the project's
+    /// files. Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
+    func checkCommand(_ args: [String]) -> Int32 {
+        let o: Options
+        do { o = try Self.parse(args, allowed: ["--project", "--json"]) } catch let e as UsageError { return usageError("check", e.message) } catch { return usageError("check", "\(error)") }
+        if let extra = o.positional.first { return usageError("check", "unexpected argument \(extra)") }
+        let root = absolute(o.one("--project") ?? ".")
+        let fm = FileManager.default
+        guard ["system.yaml", "system.yml", "system.json"].contains(where: { fm.fileExists(atPath: (root as NSString).appendingPathComponent($0)) }) else {
+            return usageError("check", "no system project at \(o.one("--project") ?? root): it has no system.yaml")
+        }
+        let report = CrossPlaceChecks.run(project: root)
+        out(report.text)
+        if let j = o.one("--json") {
+            let path = absolute(j)
+            guard let d = try? JSONSerialization.data(withJSONObject: report.json.any, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+                  (try? d.write(to: URL(fileURLWithPath: path))) != nil else { err("oneroof-scenarios check: cannot write \(j)"); return Exit.usage.rawValue }
+        }
+        return report.ok ? Exit.pass.rawValue : Exit.failed.rawValue
+    }
 
     func usageError(_ cmd: String, _ m: String) -> Int32 {
         err("oneroof-scenarios \(cmd): \(m)\n(run `oneroof-scenarios help` for the options)")

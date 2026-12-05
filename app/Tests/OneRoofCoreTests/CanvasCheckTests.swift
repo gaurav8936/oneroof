@@ -294,7 +294,7 @@ final class CanvasCheckTests: XCTestCase {
     // MARK: C11
 
     func test_C11_everyModelPinned_passes() throws {
-        XCTAssertEqual(run(C11EveryModelIsPinned(), try docket()), [], "Acme's registry pins by dated id")
+        XCTAssertEqual(run(C11EveryModelIsPinned(), try docket()), [], "Acme's package pins every model (Scenarios H3)")
         var ctx = acme
         ctx.registry = CheckModelRegistry([ModelEntry(id: "claude-haiku-4-5", kind: "closed", versions: ["20251001"]),
                                            ModelEntry(id: "ed-minilm-l6-3way", kind: "classic")])
@@ -305,6 +305,8 @@ final class CanvasCheckTests: XCTestCase {
 
     func test_C11_floatingModel_fails() throws {
         var ctx = acme
+        // Without the package's pins (Scenarios H3: a pinned package makes a bare id pinned, as X3 says), the registry decides.
+        ctx.package = nil
         ctx.registry = CheckModelRegistry([ModelEntry(id: "claude-haiku-4-5", kind: "closed", versions: ["20251001", "20260301"]),
                                            ModelEntry(id: "ed-minilm-l6-3way", kind: "classic")])
         let g = try docket()

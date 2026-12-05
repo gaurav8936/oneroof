@@ -19,6 +19,9 @@ let package = Package(
         // Pure Swift: sessions, roofd client, account probe, store, grouping, schedules, themes. Unit-tested.
         .target(
             name: "OneRoofCore",
+            // Scenarios H3 (LAB-2556): the JSON schemas are read from disk (bundled by scripts/bundle.sh as
+            // Contents/Resources/schemas, else the checkout), not compiled in.
+            exclude: ["Resources"],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),

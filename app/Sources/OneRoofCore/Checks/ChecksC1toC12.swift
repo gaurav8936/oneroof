@@ -436,7 +436,8 @@ public struct C11EveryModelIsPinned: CanvasCheck {
                                                          fixes: [Fix(id: "C11.pick.\(b.id)", title: "Pick a model from the registry", safe: false, action: .advice)])) }
                 continue
             }
-            switch ctx.registry.pin(model) {
+            // Scenarios H3 (LAB-2555): with a package that pins models, a bare id is pinned by the package (X3 agrees).
+            switch ctx.registry.pin(model, packagePins: ctx.packageModelPins) {
             case .pinned: continue
             case .floating(let current):
                 let fixes: [Fix] = current.map { cur in

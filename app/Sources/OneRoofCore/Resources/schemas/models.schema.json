@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:models@1",
+  "title": "The model registry",
+  "x-oneroof-files": [
+    "models.yaml",
+    "models.yml",
+    "models.json"
+  ],
+  "type": "object",
+  "required": [
+    "models"
+  ],
+  "properties": {
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "closed",
+              "open-weight",
+              "classic",
+              "code"
+            ]
+          },
+          "cost_tier": {
+            "type": "string"
+          },
+          "serving": {
+            "type": "string"
+          },
+          "data_classes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "public",
+                "synthetic",
+                "internal",
+                "confidential",
+                "restricted"
+              ]
+            }
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          }
+        }
+      }
+    }
+  }
+}

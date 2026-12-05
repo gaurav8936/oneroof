@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:scenario@1",
+  "title": "Scenarios › One scenario (§ 22.5)",
+  "x-oneroof-files": [
+    "scenarios/*.yaml",
+    "scenarios/*.yml",
+    "scenarios/*.json"
+  ],
+  "x-oneroof-not": [
+    "scenarios/suite.yaml",
+    "scenarios/suite.yml",
+    "scenarios/suite.json",
+    "scenarios/cast.yaml",
+    "scenarios/cast.yml",
+    "scenarios/cast.json",
+    "scenarios/*.layout.json"
+  ],
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "extends": {
+      "type": "string",
+      "minLength": 1
+    },
+    "traces": {
+      "type": "object",
+      "properties": {
+        "use_case": {
+          "type": "string"
+        },
+        "intents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issue": {
+          "type": "string"
+        },
+        "source": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ref": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "sample": {
+          "type": "string",
+          "minLength": 1
+        },
+        "channel": {
+          "type": "string"
+        },
+        "sender": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "controls": {
+      "type": "object"
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "who",
+          "answer"
+        ],
+        "properties": {
+          "who": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string"
+          },
+          "answer": {
+            "enum": [
+              "approve",
+              "correct",
+              "reject",
+              "escalate"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "faults": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "timeout",
+              "error",
+              "malformed",
+              "empty",
+              "missing_recording",
+              "slow",
+              "register_miss",
+              "write_fails"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "after_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "times": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "expect": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "object",
+          "properties": {
+            "decision": {
+              "enum": [
+                "route",
+                "person",
+                "refuse"
+              ]
+            },
+            "intents_present": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "recipe": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ends": {
+              "enum": [
+                "person",
+                "refusal",
+                "finish"
+              ]
+            },
+            "state": {
+              "type": "string"
+            },
+            "reason_contains": {
+              "type": "string"
+            },
+            "review": {
+              "type": "object",
+              "properties": {
+                "queue": {
+                  "type": "string"
+                },
+                "reviewer": {
+                  "type": "string"
+                },
+                "escalated": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "after_people": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "path": {
+          "type": "object",
+          "properties": {
+            "passes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "avoids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rounds_max": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "wires": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "when": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "steps": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "result": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string"
+                  },
+                  "decided_by": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "budget": {
+          "type": "object",
+          "properties": {
+            "usd_max": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds_max": {
+              "type": "number",
+              "minimum": 0
+            },
+            "model_steps_max": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hosted_calls": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "modes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "mock",
+          "mixed",
+          "real"
+        ]
+      }
+    },
+    "safe_on": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "emulator",
+          "staging",
+          "customer"
+        ]
+      }
+    }
+  }
+}

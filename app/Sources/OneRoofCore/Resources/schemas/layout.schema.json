@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:layout@1",
+  "title": "A layout sidecar: positions, frame rectangles, ghosts, canvas-only frames (D67)",
+  "x-oneroof-files": [
+    "recipes/*.layout.json",
+    "scenarios/*.layout.json"
+  ],
+  "$defs": {
+    "point": {
+      "type": "object",
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      }
+    },
+    "rect": {
+      "type": "object",
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0
+        },
+        "height": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "positions": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/point"
+      }
+    },
+    "frames": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/rect"
+      }
+    },
+    "zoom": {
+      "type": "number",
+      "minimum": 0
+    },
+    "collapsed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ghosts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    },
+    "canvas_frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ]
+      }
+    }
+  }
+}

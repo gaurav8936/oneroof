@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:suite@1",
+  "title": "Scenarios › The suite: budgets per mode, real-mode runs, on-save policy, Ship and smoke lists",
+  "x-oneroof-files": [
+    "scenarios/suite.yaml",
+    "scenarios/suite.yml",
+    "scenarios/suite.json"
+  ],
+  "type": "object",
+  "properties": {
+    "budget": {
+      "type": "object",
+      "properties": {
+        "mock": {
+          "type": "object",
+          "properties": {
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "mixed": {
+          "type": "object",
+          "properties": {
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "real": {
+          "type": "object",
+          "properties": {
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "real": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "outcome": {
+          "enum": [
+            "all",
+            "majority"
+          ]
+        },
+        "path": {
+          "enum": [
+            "all",
+            "majority"
+          ]
+        }
+      }
+    },
+    "on_save": {
+      "enum": [
+        "impacted",
+        "all",
+        "off"
+      ]
+    },
+    "ship": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "mock",
+            "mixed",
+            "real"
+          ]
+        },
+        "must_pass": {
+          "type": [
+            "string",
+            "array"
+          ]
+        }
+      }
+    },
+    "smoke": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

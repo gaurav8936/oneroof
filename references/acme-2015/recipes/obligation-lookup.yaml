@@ -4,7 +4,7 @@
   "version": 1,
   "kind": "system",
   "pattern": "pipeline",
-  "use_case": "regulatory_questions",
+  "use_case": "regulatory_dockets",
   "lead": "router",
   "sources": [
     "intake"

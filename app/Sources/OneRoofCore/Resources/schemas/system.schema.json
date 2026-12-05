@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:system@1",
+  "title": "The project's system.yaml",
+  "x-oneroof-files": [
+    "system.yaml",
+    "system.yml",
+    "system.json"
+  ],
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "version": {
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "reference": {
+      "type": "string"
+    },
+    "read_only": {
+      "type": "boolean"
+    },
+    "customer": {
+      "type": "string"
+    },
+    "regulators": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "archetypes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "data_classes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "public",
+          "synthetic",
+          "internal",
+          "confidential",
+          "restricted"
+        ]
+      }
+    },
+    "purpose": {
+      "type": "string"
+    }
+  }
+}

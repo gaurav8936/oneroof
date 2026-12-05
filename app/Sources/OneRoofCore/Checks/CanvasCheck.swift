@@ -137,6 +137,9 @@ public struct CheckContext: Sendable {
     public var training: TrainingModel?
     /// Mock / real / plug-in per block on the current target.
     public var target: [BlockID: RunTag]
+    /// Scenarios H3 (LAB-2554): every exchanged file, read once, for the cross-place checks X1–X10. nil on the canvas
+    /// (a recipe check never needs it); `CheckContext.loadWithCrossPlace(project:)` fills it.
+    public var crossPlace: CrossPlaceFacts? = nil
 
     public init(place: Place = .factory, registry: CheckModelRegistry = CheckModelRegistry(), agents: [String: AgentFileRecord] = [:],
                 exams: [String: Set<String>] = [:], team: TeamRegistry? = nil, intake: IntakeModel? = nil, controls: ControlsModel? = nil,

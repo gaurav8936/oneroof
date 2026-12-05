@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:environments@1",
+  "title": "Ship › Environments: what promotes to what, and where each rolls back to (C15)",
+  "x-oneroof-files": [
+    "ship/environments.yaml",
+    "ship/environments.yml",
+    "ship/environments.json"
+  ],
+  "type": "object",
+  "required": [
+    "environments"
+  ],
+  "properties": {
+    "environments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "type": "string"
+          },
+          "promotes_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rollback": {
+            "type": "string"
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "ref": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "config": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

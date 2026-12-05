@@ -257,7 +257,9 @@ public enum SystemProjectChecks {
         [("Project", checkLayout(project)), ("Intake", checkIntake(project)), ("Factory", checkRecipes(project)),
          ("Agents", checkAgents(project)), ("Evals", checkEvals(project)), ("Ship", checkPackage(project)),
          // LAB-2604 · V2 F2: the canvas checks (R0, C1–C17), the same list the canvas run bar and `oneroof-check` run.
-         ("Checks", checkCanvas(project))]
+         ("Checks", checkCanvas(project)),
+         // LAB-2554 · Scenarios H3: the cross-place checks X1–X10, the same list `oneroof-check` and `roof scenarios check` run.
+         ("Cross-place", checkCrossPlace(project))]
     }
 
     // MARK: Copy a reference to a new project (§ 5.2)

@@ -92,6 +92,10 @@ final class CanvasCheckRunTests: XCTestCase {
         g.blocks[g.blocks.firstIndex { $0.id == "mapper" }!].properties["recorded_only"] = nil
         var ctx = CheckContext.load(project: Self.reference)
         ctx.registry.models[ctx.registry.models.firstIndex { $0.id == "claude-haiku-4-5" }!].versions = ["20251001"]
+        // Scenarios H3: Acme's package pins every model; unpin Haiku there so its bare id floats, as before.
+        if case .object(var pkg)? = ctx.package, case .object(var pins)? = pkg["models"] {
+            pins["claude-haiku-4-5"] = nil; pkg["models"] = .object(pins); ctx.package = .object(pkg)
+        }
         return (g, ctx)
     }
 

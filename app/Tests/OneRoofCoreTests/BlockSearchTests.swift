@@ -37,7 +37,7 @@ final class BlockSearchTests: XCTestCase {
     }
 
     func testEveryUnpinnedModel() throws {
-        // Acme's registry lists no versions: each id is its own pin, so nothing floats (as C11 says of Acme).
+        // Acme's package pins every model it names (Scenarios H3), so nothing floats (as C11 and X3 say of Acme).
         let acme = ProjectIndex.load(project: Self.acme)
         XCTAssertEqual(BlockQuery.parse("every unpinned model"), .unpinned)
         XCTAssertEqual(ids(ProjectBlockSearch.search("every unpinned model", in: acme)), [])
@@ -51,7 +51,8 @@ final class BlockSearchTests: XCTestCase {
         for sub in ["recipes", "agents"] { try fm.copyItem(at: Self.acme.appendingPathComponent(sub), to: dir.appendingPathComponent(sub)) }
         var models = try JSONValue(data: Data(contentsOf: Self.acme.appendingPathComponent("models.yaml"))).object
         models["models"] = .array(models["models"]!.array.map { m in
-            guard m["id"]?.string == "claude-haiku-4-5" else { return m }
+            // Scenarios H3 gave every Acme model a version (pinned by the package, which this copy leaves out): only Haiku keeps one here.
+            guard m["id"]?.string == "claude-haiku-4-5" else { var o = m.object; o["versions"] = nil; return .object(o) }
             var o = m.object; o["versions"] = .array([.string("20251001")]); return .object(o)
         })
         try JSONSerialization.data(withJSONObject: JSONValue.object(models).any).write(to: dir.appendingPathComponent("models.yaml"))

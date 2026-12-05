@@ -53,6 +53,8 @@ rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' ../references
 # The eval engine (LAB-EVALS): a Python launcher + pinned requirements; `roof eval setup` installs Inspect beside the
 # app's data, never into the bundle.
 rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' Resources/evals/ "$APP/Contents/Resources/evals/"
+# Scenarios H3 (LAB-2556): the file contracts X9 checks (SchemaStore.defaultDirectory reads Resources/schemas).
+rsync -a --delete --exclude '.DS_Store' Sources/OneRoofCore/Resources/schemas/ "$APP/Contents/Resources/schemas/"
 # LAB-768 · plus the whole Agentic Engineering deck (every skill, narrated card, track page and its audio, and the hooks)
 # as published: the deck repository (ONEROOF_AE_DECK_REPO, a git checkout) at origin/main, into agentic_engineering/deck.
 # ONEROOF_AE_DECK_REF overrides the ref for local test builds only (e.g. a commit not yet on main); releases use origin/main

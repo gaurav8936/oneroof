@@ -282,7 +282,9 @@ def reference_recipes() -> dict:
             t("lookup", "router", when_result("ok"), "lookup finished"),
             t("router", "review", when_result("ok"), "A reviewer confirms the answer before it is sent.")],
             {"check": "matching obligations with owners, confirmed by Director Compliance", "result": "review"},
-            {"per_case_usd": 0.0, "minutes": 1}, "regulatory_questions"),
+            # Its intents (reg_obligation_question, reg_filing_deadline) sit in the regulatory_dockets use case, so the
+            # recipe does too (check X1, Scenarios H3); the controls' separate `regulatory_questions` switch is unused.
+            {"per_case_usd": 0.0, "minutes": 1}, "regulatory_dockets"),
     }
 
 
@@ -342,6 +344,55 @@ def write_team(out: Path) -> str:
 
 TEAM_SOURCE = "written for the reference from data/register/reviewers.json (tools/export-reference.py reference_team)"
 
+# ── Model pins (Scenarios H3, LAB-2555, gap 4): check X3 needs every model a recipe or agent names pinned in the package.
+# Each model gets one registry version in models.yaml (`versions`) and the package pins it (`package/manifest.yaml`
+# `models:`). Where a pin comes from: the matcher's from its recordings' `recorded_from.version`; the hosted Claude models
+# from their dated snapshot ids; `rules` from the acme-lab image it runs in; the two open-weight entries, which the
+# reference never runs, from the reference's own version (2015.1).
+MODEL_PINS = {
+    "claude-haiku-4-5": "20251001",
+    "claude-sonnet-4-5": "20250929",
+    "moonshot/kimi-k3": "2015.1",
+    "qwen3-1.7b-class": "2015.1",
+    "ed-minilm-l6-3way": "int8-23MB",
+    "rules": "0.1.0-57ed6cc",
+}
+
+
+def pin_models(models: dict) -> dict:
+    """models.yaml with each entry's registry `versions` (its pin), in the export's key order."""
+    out = []
+    for m in models["models"]:
+        e = {k: v for k, v in m.items() if k != "versions"}
+        if m["id"] in MODEL_PINS:
+            e["versions"] = [MODEL_PINS[m["id"]]]
+        out.append(e)
+    return {**models, "models": out}
+
+
+def pin_package(manifest: dict, model_ids: list[str]) -> dict:
+    """package/manifest.yaml with `models:` (id → pinned version) right after `evals`."""
+    pins = {m: MODEL_PINS[m] for m in model_ids if m in MODEL_PINS}
+    out = {}
+    for k, v in manifest.items():
+        if k == "models":
+            continue
+        out[k] = v
+        if k == "evals":
+            out["models"] = pins
+    if "models" not in out:
+        out["models"] = pins
+    return out
+
+
+def write_pins(out: Path) -> list[str]:
+    """Re-pin an existing export's models.yaml and package manifest (the --recipes-only path)."""
+    models = pin_models(json.loads((out / "models.yaml").read_text(encoding="utf-8")))
+    write_json(out / "models.yaml", models)
+    pkg = json.loads((out / "package/manifest.yaml").read_text(encoding="utf-8"))
+    write_json(out / "package/manifest.yaml", pin_package(pkg, [m["id"] for m in models["models"]]))
+    return ["models.yaml", "package/manifest.yaml"]
+
 
 def refresh_recipes_and_agents(out: Path) -> None:
     """Rewrite the recipe and agent files of an existing export (the format-3 parts of the reference are written from
@@ -354,6 +405,7 @@ def refresh_recipes_and_agents(out: Path) -> None:
     for g in reference_agents():
         write_json(out / f"agents/{g['id']}.yaml", g); rels.append(f"agents/{g['id']}.yaml")
     rels.append(write_team(out))
+    rels += write_pins(out)
     total = update_manifest(out, rels)
     mp = out / "data/MANIFEST.yaml"
     m = json.loads(mp.read_text(encoding="utf-8"))
@@ -554,7 +606,7 @@ def main() -> None:
     ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "references" / REFERENCE))
     ap.add_argument("--date", default=TODAY)
     ap.add_argument("--recipes-only", action="store_true",
-                    help="rewrite only recipes/ and agents/ in an existing reference (no labs needed) and refresh their manifest entries")
+                    help="rewrite only recipes/, agents/, team.yaml and the model pins (models.yaml, package/manifest.yaml) in an existing reference (no labs needed) and refresh their manifest entries")
     a = ap.parse_args()
     if a.recipes_only:
         refresh_recipes_and_agents(Path(a.out))
@@ -702,10 +754,10 @@ def main() -> None:
              "qwen3-1.7b-class": ("open-weight", "lowest", "inference-server"),
              "ed-minilm-l6-3way": ("classic", "lowest", "onnx-cpu"), "rules": ("code", "free", "in-process")}
     allowed = ctl["allowed_models"]
-    write_json(out / "models.yaml", {"models": [
+    write_json(out / "models.yaml", pin_models({"models": [
         {"id": m, "kind": k, "cost_tier": c, "serving": s,
          "data_classes": sorted([dc for dc, ms in allowed.items() if m in ms]) or ["public"]}
-        for m, (k, c, s) in kinds.items()]})
+        for m, (k, c, s) in kinds.items()]}))
     add("models.yaml", "synthetic", "acme-lab controls.py allowed_models", "same as One Roof")
 
     # ── data: register, dockets, documents, requests ──
@@ -849,7 +901,7 @@ def main() -> None:
         "command": "python finetune.py --base ed-minilm-l6 --data {dataset} --out {out}",
         "dataset": "matcher-pairs-acme-2015", "data_class": "synthetic", "target": "thisMac", "budget": {"minutes": 30}})
     add("train/jobs/matcher-finetune.yaml", "synthetic", "written for the reference", "same as One Roof")
-    write_json(out / "package/manifest.yaml", {
+    write_json(out / "package/manifest.yaml", pin_package({
         "name": "acme-2015", "version": "2015.1", "customer": "Acme Power & Light (fictitious)",
         "images": {"acme-lab": "registry.example/acme/acme-lab:0.1.0-57ed6cc",
                    "energy-lab-2": "registry.example/acme/energy-lab-2:0.1.0-47695dc",
@@ -859,7 +911,7 @@ def main() -> None:
         "evals": {"intents": sets["intents"]["must_pass"], "dockets": sets["dockets"]["must_pass"],
                   "documents": sets["documents"]["must_pass"]},
         "install": {"command": "./install.sh", "target": "customer VM or hosted",
-                    "smoke": ["GET /health", "POST /intake (out of scope → refuse)"]}})
+                    "smoke": ["GET /health", "POST /intake (out of scope → refuse)"]}}, list(kinds)))
     add("package/manifest.yaml", "synthetic", "acme-lab packaging/acme.yaml, images renamed to a neutral registry", "same as One Roof")
 
     # ── conformance fixtures ──
