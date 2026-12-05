@@ -92,6 +92,14 @@ final class FactoryBuildCenter: ObservableObject {
         guard let m = designer else {
             if next == .rehearse { error = "Open a recipe from the Library first, then rehearse it."; tab = .library }
             if next == .inFlight { error = "Open a recipe from the Library first to see its cases in flight."; tab = .library }
+            if next == .replay { error = "Open a recipe from the Library first, then replay one of its finished runs."; tab = .library }
+            return
+        }
+        // V2 F9 batch 1 (LAB-2649): the run replay is the Rehearse overlay fed a run record.
+        if next != .replay && m.isReplayingRun { m.stopRunReplay() }
+        if next == .replay {
+            if !m.isReplayingRun { m.startRunReplay(runs: FactoryCenter.shared.runs) }
+            if !m.isReplayingRun { error = m.message; tab = .designer }
             return
         }
         if next != .inFlight && m.isInFlight { m.stopInFlight() }
@@ -207,6 +215,10 @@ struct FactoryBuildPage: View {
         .onChange(of: center.tab) { _, tb in center.select(tb) }
         // The overlay's own "Designing" (or the run bar's Rehearse) moves the tab with it.
         .onChange(of: center.designer?.isRehearsing ?? false) { _, on in
+            if center.designer?.runReplay != nil || center.tab == .replay {   // V2 F9 batch 1: a replay is not Rehearse
+                if !on && center.tab == .replay { center.tab = .designer }
+                return
+            }
             if on && center.tab != .rehearse { center.tab = .rehearse } else if !on && center.tab == .rehearse { center.tab = .designer }
         }
         .background {
@@ -219,7 +231,7 @@ struct FactoryBuildPage: View {
 
     @ViewBuilder private var content: some View {
         switch center.tab {
-        case .designer, .rehearse, .inFlight:
+        case .designer, .rehearse, .inFlight, .replay:
             if let m = center.designer {
                 WorkbenchView(model: m, theme: t.name).id(ObjectIdentifier(m))
             } else {

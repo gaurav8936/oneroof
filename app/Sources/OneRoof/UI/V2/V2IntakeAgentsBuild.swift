@@ -16,6 +16,9 @@ final class PlaceBuildCenter: ObservableObject {
     @Published var agentsMode: PlaceMode { didSet { UserDefaults.standard.set(agentsMode.rawValue, forKey: "agents.mode") } }
     @Published private(set) var intake: IntakeBuildModel?
     @Published private(set) var agents: AgentBuilderModel?
+    /// V2 F9 batch 1 (LAB-2633): Agents › Build › Team.
+    @Published private(set) var team: TeamWorkbenchModel?
+    private var teamPath: String?
     @Published var error: String?
     private var intakePath: String?
     private var agentsPath: String?
@@ -59,7 +62,19 @@ final class PlaceBuildCenter: ObservableObject {
         return agents
     }
 
-    func reload() { intake = nil; agents = nil; intakePath = nil; agentsPath = nil }
+    /// The team workbench on the open project's `team.yaml` (V2 F9 batch 1).
+    func teamModel() -> TeamWorkbenchModel? {
+        let p = project.path
+        guard !p.isEmpty else { return nil }
+        if teamPath != p || team == nil {
+            team = TeamWorkbenchModel(project: p, readOnly: project.readOnly)
+            if !project.readOnly { team?.saveAsLive = SaveAsLiveModel(place: "Agents", projectRoot: p) }   // Trials T3e
+            teamPath = p
+        }
+        return team
+    }
+
+    func reload() { intake = nil; agents = nil; team = nil; intakePath = nil; agentsPath = nil; teamPath = nil }
 }
 
 /// Hidden ⌘1 / ⌘2 for Intake and Agents, Check or Build.
@@ -119,11 +134,15 @@ struct PlaceBuildPage: View {
         if let m = center.agentsModel() {
             let tab = Binding<String>(get: { m.tab.rawValue }, set: { m.tab = AgentsBuildTab(rawValue: $0) ?? .builder })
             PlaceBuildHeader(place: "Agents", mode: center.modeBinding(.agents), tabs: AgentsBuildTab.allCases.map { ($0.rawValue, $0.title, $0.available) }, tab: tab) { pickers }
+            if m.tab == .team, let tm = center.teamModel() {   // V2 F9 batch 1 (LAB-2633)
+                TeamWorkbenchView(model: tm, theme: t.name).id(ObjectIdentifier(tm))
+            } else {
             AgentsBuildView(model: m).id(ObjectIdentifier(m))
                 .onAppear {
                     m.openEvals = { [weak win] in win?.place = .evals }
                     m.rehearse = { [weak win] _ in win?.place = .factory; FactoryBuildCenter.shared.mode = .build }
                 }
+            }
         } else { empty }
     }
 

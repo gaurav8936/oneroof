@@ -10,11 +10,13 @@ import OneRoofCore
 
 public enum AgentsBuildTab: String, CaseIterable, Sendable {
     case builder, types, record, models
+    /// V2 F9 batch 1 (LAB-2633): the team workbench (role cards, people, approval limits); the app hosts it.
+    case team
     public var title: String {
-        switch self { case .builder: return "Agent builder"; case .types: return "Agent types"; case .record: return "Record"; case .models: return "Models" }
+        switch self { case .builder: return "Agent builder"; case .types: return "Agent types"; case .record: return "Record"; case .models: return "Models"; case .team: return "Team" }
     }
     /// Record and Models stay in Check for now (V1 pages).
-    public var available: Bool { self == .builder || self == .types }
+    public var available: Bool { self == .builder || self == .types || self == .team }
 }
 
 @Observable

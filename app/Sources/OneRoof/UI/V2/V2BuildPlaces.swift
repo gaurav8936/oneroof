@@ -21,6 +21,11 @@ final class BuildPlacesCenter: ObservableObject {
     @Published private(set) var pipeline: TrainingPipelineModel?
     @Published private(set) var composer: PackageComposerModel?
     @Published private(set) var map: SystemMapModel?
+    /// V2 F9 batch 1: Train › Labelling queue (LAB-2634) and Emulator › Dataset (LAB-2650).
+    @Published var trainTab = "Pipeline"
+    @Published var emulatorTab = "System map"
+    @Published private(set) var labelling: LabellingQueueModel?
+    @Published private(set) var dataset: DatasetBoardModel?
     private var builtFor: [String: String] = [:]
 
     init() {
@@ -72,7 +77,9 @@ final class BuildPlacesCenter: ObservableObject {
     func pipelineModel() -> TrainingPipelineModel? {
         guard !project.path.isEmpty else { return nil }
         if pipeline == nil || fresh("pipeline") {
-            let label = engine.map { ActiveLearning.queue(cases: $0.call("GET", "/cases")["cases"]?.array ?? [], work: $0.call("GET", "/record/work")["work"]?.array ?? []).count } ?? 0
+            // V2 F9 batch 1 (LAB-2634): label next is the labelling queue's next batch (reviewers' corrections first).
+            let label = engine.map { LabellingQueue.labelNext(project: project.path, cases: $0.call("GET", "/cases")["cases"]?.array ?? [],
+                                                              work: $0.call("GET", "/record/work")["work"]?.array ?? []) } ?? 0
             pipeline = TrainingPipelineModel(pipeline: TrainingPipeline.load(project: project.path, labelNext: label), project: project.path, readOnly: project.readOnly,
                                              engine: engine, dataTag: project.readOnly ? "example data" : nil)
             if !project.readOnly { pipeline?.saveAsLive = SaveAsLiveModel(place: "Train", projectRoot: project.path) }   // Trials T3e
@@ -112,7 +119,42 @@ final class BuildPlacesCenter: ObservableObject {
         return map
     }
 
-    func reset() { golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; builtFor = [:] }
+    /// V2 F9 batch 1 (LAB-2634): the labelling queue over the open project's emulator record; a change re-counts
+    /// Train's label-next block (the pipeline is rebuilt with the new count).
+    func labellingModel() -> LabellingQueueModel? {
+        guard !project.path.isEmpty else { return nil }
+        if labelling == nil || fresh("labelling") {
+            let e = engine
+            let read: () -> (cases: [JSONValue], work: [JSONValue]) = {
+                (e?.call("GET", "/cases")["cases"]?.array ?? [], e?.call("GET", "/record/work")["work"]?.array ?? [])
+            }
+            let r = read()
+            let m = LabellingQueueModel(project: project.path, readOnly: project.readOnly, cases: r.cases, work: r.work)
+            m.readRecord = read
+            if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Train", projectRoot: project.path) }   // Trials T3e
+            m.onFed = { [weak self] _ in self?.pipeline = nil; self?.builtFor["pipeline"] = nil }
+            labelling = m
+        }
+        return labelling
+    }
+
+    /// V2 F9 batch 1 (LAB-2650): the dataset board on the open project's manifest.
+    func datasetModel() -> DatasetBoardModel? {
+        guard !project.path.isEmpty else { return nil }
+        if dataset == nil || fresh("dataset") {
+            let m = DatasetBoardModel(project: project.path, readOnly: project.readOnly)
+            m.chooseFiles = {
+                let panel = NSOpenPanel()
+                panel.allowsMultipleSelection = true; panel.canChooseDirectories = false
+                return panel.runModal() == .OK ? panel.urls : []
+            }
+            // The emulator's state is the person's: a new sample is read after its own Reset (Emulator › Check), never wiped here.
+            dataset = m
+        }
+        return dataset
+    }
+
+    func reset() { golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; builtFor = [:] }
 }
 
 /// Hidden ⌘1 / ⌘2 for a place with Check and Build.
@@ -150,15 +192,25 @@ struct BuildPlacePage: View {
     private var tabs: [String] {
         switch place {
         case "evals": return ["Golden set builder", "Exam runs"]
-        case "train": return ["Pipeline"]
+        case "train": return ["Pipeline", "Labelling queue"]
         case "ship": return ["Package composer"]
-        default: return ["System map"]
+        default: return ["System map", "Dataset"]
+        }
+    }
+
+    /// The tab binding per place (V2 F9 batch 1 gives Train and the Emulator a second tab).
+    private var tabBinding: Binding<String> {
+        switch place {
+        case "evals": return $center.evalsTab
+        case "train": return $center.trainTab
+        case "emulator": return $center.emulatorTab
+        default: return .constant(tabs[0])
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            BuildPlaceHeader(place: title, mode: center.binding(place), tabs: tabs, tab: place == "evals" ? $center.evalsTab : .constant(tabs[0])) {
+            BuildPlaceHeader(place: title, mode: center.binding(place), tabs: tabs, tab: tabBinding) {
                 HStack(spacing: 14) {
                     if place == "evals" && center.evalsTab == "Golden set builder" {
                         Picker("Set", selection: $center.evalsSet) {
@@ -191,11 +243,13 @@ struct BuildPlacePage: View {
             else if let m = center.goldenModel() { GoldenSetBuilderView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
             else { empty("This project has no golden set in evals/sets/.") }
         case "train":
-            if let m = center.pipelineModel() { TrainingPipelineView(model: m, theme: t.name) } else { empty("Open a project under Designing.") }
+            if center.trainTab == "Labelling queue", let m = center.labellingModel() { LabellingQueueView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+            else if let m = center.pipelineModel() { TrainingPipelineView(model: m, theme: t.name).id(ObjectIdentifier(m)) } else { empty("Open a project under Designing.") }
         case "ship":
             if let m = center.composerModel() { PackageComposerView(model: m, theme: t.name) } else { empty("Open a project under Designing.") }
         default:
-            if let m = center.mapModel() { SystemMapView(model: m, theme: t.name).id(ObjectIdentifier(m)) } else { empty("Start the emulator to see the system map.") }
+            if center.emulatorTab == "Dataset", let m = center.datasetModel() { DatasetBoardView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+            else if let m = center.mapModel() { SystemMapView(model: m, theme: t.name).id(ObjectIdentifier(m)) } else { empty("Start the emulator to see the system map.") }
         }
     }
 

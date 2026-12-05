@@ -23,7 +23,8 @@ public struct WorkbenchView: View {
                 VStack(spacing: 0) {
                     WorkbenchToolbar(model: model, interactive: !snapshot)
                     Divider()
-                    RehearseHeader(model: model, interactive: !snapshot)   // V2 F4 (nothing while designing)
+                    if model.isReplayingRun { RunReplayHeader(model: model, interactive: !snapshot) }   // V2 F9 batch 1 (LAB-2649)
+                    else { RehearseHeader(model: model, interactive: !snapshot) }   // V2 F4 (nothing while designing)
                     // V2 F3: the empty recipe's "Start from a type" strip (§ 11.3).
                     if model.showsTypeStrip && model.rehearse == nil && model.inFlight == nil { TypeStrip(model: model, interactive: !snapshot) }
                     InFlightHeader(model: model)   // V2 F7 (nothing while designing)
@@ -42,7 +43,8 @@ public struct WorkbenchView: View {
                 }
                 .frame(width: 300)
             }
-            if let r = model.rehearse { RehearseRunBar(model: model, rehearse: r) }
+            if let rr = model.runReplay, model.isReplayingRun { RunReplayRunBar(model: model, replay: rr) }   // V2 F9 batch 1 (LAB-2649)
+            else if let r = model.rehearse { RehearseRunBar(model: model, rehearse: r) }
             else if let f = model.inFlight { InFlightRunBar(model: model, inFlight: f) }   // V2 F7
             else { RunBarView(model: model) }
         }

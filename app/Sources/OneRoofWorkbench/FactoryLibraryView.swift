@@ -15,12 +15,15 @@ public enum PlaceMode: String, CaseIterable, Sendable { case check, build }
 /// recipe; In flight is F7's (§ 12.2): the recipe's live cases on the same canvas.
 public enum FactoryBuildTab: String, CaseIterable, Sendable {
     case library, designer, rehearse, inFlight
+    /// V2 F9 batch 1 (LAB-2649): a finished run's path replayed from its run record.
+    case replay
     public var title: String {
         switch self {
         case .library: return "Library"
         case .designer: return "Designer"
         case .rehearse: return "Rehearse"
         case .inFlight: return "In flight"
+        case .replay: return "Run replay"
         }
     }
     public var available: Bool { true }

@@ -83,6 +83,11 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public var inFlight: InFlightOverlayModel?
     public var boundaryFlows: [ZoneBoundary.Flow] = []
     @ObservationIgnored public var onOpenBlock: ((BlockID) -> Void)?
+    /// V2 F9 batch 1 (LAB-2649): a finished Factory run replayed through the Rehearse overlay (`Overlays/RunReplay.swift`).
+    public var runReplay: RunReplayModel?
+    /// V2 F9 batch 1 (LAB-2633, LAB-2650): a drag ended; a build place whose file decides membership (a person into a
+    /// role card, a file into a class zone) takes it and returns true, and the move itself is not made.
+    @ObservationIgnored public var onBlocksDropped: (([BlockID: GraphPoint]) -> Bool)?
     public var zoom: Double = 1
     public var pan: CGSize = .zero
     public var viewport: CGSize = CGSize(width: 900, height: 600)
@@ -356,6 +361,7 @@ public final class WorkbenchModel: CanvasProblemsSource {
         for b in ids { if let d = dragOffset[b], let p = layout.positions[b], abs(d.width) > 0.5 || abs(d.height) > 0.5 { moves[b] = GraphPoint(x: p.x + d.width, y: p.y + d.height) } }
         dragOffset = [:]
         guard !moves.isEmpty else { return }
+        if let take = onBlocksDropped, take(moves) { return }   // V2 F9 batch 1
         let name = moves.count == 1 ? "Move \(graph.block(moves.keys.first!)?.label ?? moves.keys.first!)" : "Move \(moves.count) blocks"
         report(editor.moveBlocks(moves, name: name))
     }
