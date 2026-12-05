@@ -123,7 +123,12 @@ public struct IntakeBuildView: View {
         } inspector: {
             inspector
         } runBar: {
-            runBar
+            VStack(spacing: 0) {
+                // Trials T4c: the impact of the unsaved contract and gate edits.
+                ImpactPanelHost(projectRoot: model.board.project.root, place: "Intake", revision: model.impactRevision, dirty: model.isDirty,
+                                pending: { model.impactPending }, revert: { while model.canUndo { model.undo() } })
+                runBar
+            }
         }
         .background { if interactive { shortcuts } }
     }

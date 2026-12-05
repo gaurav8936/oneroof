@@ -191,7 +191,12 @@ public struct AgentsBuildView: View {
                         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 }
             } runBar: {
-                runBar
+                VStack(spacing: 0) {
+                    // Trials T4c: the impact of the unsaved agent edits.
+                    ImpactPanelHost(projectRoot: model.builder.project.root, place: "Agents", revision: model.impactRevision, dirty: model.builder.dirty,
+                                    pending: { model.impactPending }, revert: { while model.canUndo { model.undo() } })
+                    runBar
+                }
             }
             .background { if interactive { shortcuts } }
         }

@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         holdWatchActivity(true)
+        _ = TrialsCenter.shared   // Trials T4c: the Build places' impact panels open the Impact tab through it
         napBag = model.$items.combineLatest(model.$schedules).receive(on: DispatchQueue.main).sink { [weak self] items, schedules in
             let watching = !schedules.isEmpty || items.contains { $0.starting || ($0.liveAgent != nil && [.running, .needsYou].contains($0.status)) }
             self?.holdWatchActivity(watching)

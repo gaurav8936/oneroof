@@ -56,7 +56,7 @@ struct TrialsOverviewPage: View {
             TrialsPill(text: b.pill, kind: .fail)
             Text(b.text).wbFont(13).foregroundStyle(t.text.color).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            TrialsButton(title: "See the impact · T4", enabled: false, interactive: !snapshot) {}
+            TrialsButton(title: "See the impact", interactive: !snapshot) { model.tab = .impact }   // Trials T4b
             if let id = b.replay {
                 TrialsButton(title: "Replay \(Self.short(id))", primary: true, interactive: !snapshot) { model.openReplay(id) }
                     .accessibilityIdentifier("trials.banner.replay")

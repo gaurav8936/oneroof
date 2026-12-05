@@ -323,7 +323,14 @@ struct RunBarView: View {
     @State private var showProblems = false
 
     var body: some View {
-        if model.designer { DesignerRunBar(model: model) } else { preview }
+        if model.designer {
+            // Trials T4c: the impact of the unsaved recipe, above the run bar, while it is not saved.
+            VStack(spacing: 0) {
+                ImpactPanelHost(projectRoot: model.impactProjectRoot, place: "Factory", revision: model.impactRevision, dirty: model.isDirty,
+                                pending: { model.impactPending })
+                DesignerRunBar(model: model)
+            }
+        } else { preview }
     }
 
     private var preview: some View {

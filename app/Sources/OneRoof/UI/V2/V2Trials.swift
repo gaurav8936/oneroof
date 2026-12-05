@@ -14,6 +14,17 @@ final class TrialsCenter: ObservableObject {
     static let shared = TrialsCenter()
     private var models: [String: TrialsPlaceModel] = [:]
 
+    init() {
+        // Trials T4c: a Build place's impact panel opens the Trials place on its Impact tab, showing that change.
+        ImpactHandOffs.openImpact = { root in
+            Task { @MainActor in
+                guard let m = TrialsCenter.shared.model(for: root) else { return }
+                m.tab = .impact
+                Self.window()?.v2Open(.trials)
+            }
+        }
+    }
+
     func model(for path: String) -> TrialsPlaceModel? {
         guard !path.isEmpty else { return nil }
         if let m = models[path] { return m }

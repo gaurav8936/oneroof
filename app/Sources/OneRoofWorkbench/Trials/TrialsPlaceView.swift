@@ -35,6 +35,8 @@ public struct TrialsPlaceView: View {
                 case .rig: RigWorkbenchPage(trials: model, snapshot: snapshot)
                 case .efficacy: EfficacyPage(model: model, snapshot: snapshot)
                 case .coverage: CoveragePage(model: model, snapshot: snapshot)
+                case .impact:   // Trials T4b
+                    if let m = model.impactPageModel { ImpactPage(model: m, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 default: TrialsComingPage(tab: model.tab)
                 }
             }

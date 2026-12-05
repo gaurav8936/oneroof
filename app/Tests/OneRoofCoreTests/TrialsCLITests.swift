@@ -75,7 +75,7 @@ final class TrialsCLITests: XCTestCase {
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/o.json")))
         XCTAssertEqual(report.total, 14)
         XCTAssertEqual(report.notes.count, 1)
-        XCTAssertTrue(report.notes[0].contains("impact is not worked out yet (Trials T4)"), report.notes[0])
+        XCTAssertTrue(report.notes[0].contains("roof trials impact --changed"), report.notes[0])
     }
 
     // MARK: Exit 1
@@ -160,7 +160,7 @@ final class TrialsCLITests: XCTestCase {
     func testCommandsAndModesALaterPhaseBringsSayNotYetAndExitTwo() throws {
         let ref = EmulatorScenarioTests.reference
         let cases: [([String], String)] = [
-            (["impact", "--changed", "recipes/x.yaml"], "Trials T4"), (["draft", "--hole", "guard"], "Trials T5"),
+            (["draft", "--hole", "guard"], "Trials T5"),
             (["estimate", "--mode", "real"], "Trials T7"), (["run", "--project", ref, "--mode", "real"], "Trials T7"), (["run", "--project", ref, "--mode", "mixed"], "Trials T7"),
             (["run", "--project", ref, "--target", "https://staging.example"], "Trials M3"), (["run", "--project", ref, "--slots", "slots.yaml"], "Trials T7"),
             (["run", "--project", ref, "--runs", "3"], "Trials T7"),

@@ -161,6 +161,8 @@ public struct GoldenSetBuilderView: View {
         } inspector: {
             GoldenSetInspector(model: model, scrolls: !snapshot, interactive: !snapshot)
         } runBar: {
+            // Trials T4c: Evals saves as it goes, so its panel compares evals/ with the last commit.
+            ImpactPanelHost(projectRoot: model.project, place: "Evals", revision: model.fileText.hashValue, dirty: true, base: .head, scope: ["evals/"])
             BuildPlaceRunBar(tone: model.tone, headline: model.design.runHeadline, line: model.design.runLine,
                         buttons: [("Add real cases", !model.readOnly || model.project == nil, { model.addSource(.failedRealCases) }),
                                   ("Freeze as v\(model.design.version)", model.design.freezeProblems.isEmpty, { model.freeze() })],
@@ -430,6 +432,7 @@ public struct ExamRunsView: View {
         } inspector: {
             ExamRunsInspector(model: model, scrolls: !snapshot, interactive: !snapshot)
         } runBar: {
+            ImpactPanelHost(projectRoot: model.project, place: "Evals", revision: model.fileText.hashValue, dirty: true, base: .head, scope: ["evals/"])
             BuildPlaceRunBar(tone: ran == 0 ? .ready : passed == ran ? .running : .warning,
                         headline: "\(p.cells.count) planned", line: ran == 0 ? "no exam has run from this plan yet" : "\(ran) runs · \(passed) passed · newest \(p.results.last.map { "\($0.set) on \($0.version), \($0.mode)" } ?? "")",
                         buttons: [("Run all now", model.engine != nil, { model.fire(.manual(setId: nil, versionId: nil), trigger: "manual") })], interactive: !snapshot)

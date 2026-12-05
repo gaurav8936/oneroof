@@ -83,9 +83,9 @@ final class TrialsPlaceViewTests: XCTestCase {
 
     func testTheShellHasTenTabsCheckBuildAndTheSentence() throws {
         XCTAssertEqual(TrialsTab.allCases.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
-        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .runs, .efficacy, .coverage],
-                       "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g, Efficacy and Coverage in T5")
-        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T3", "T6", "T4"])
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .runs, .efficacy, .coverage, .impact],
+                       "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g, Efficacy and Coverage in T5, Impact in T4")
+        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T3", "T6"])
         XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .build }, [.rig, .scenarios, .cast, .suites, .faults])
         XCTAssertEqual(TrialsSentence.text, "Exams test parts · Trials test the whole · Rehearse runs one recipe")
         let m = TrialsPlaceModel(projectRoot: Self.reference, base: runs)

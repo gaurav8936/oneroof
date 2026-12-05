@@ -24,7 +24,9 @@ public struct TrialsCLI {
       migrate  [--project DIR] [--dry-run] [--no-git]   move the old scenarios/ folder into trials/ (git mv)
     \(runsUsage)
       rig      [--project DIR] [--pull [--dry-run] | --check]   the rig (trials/rig.yaml): show, pull in from the project, or check drift
-      impact   --changed PATH…                  which scenarios a change touches     (not yet: H6)
+      impact   [--project DIR] [--set KEY=VALUE…] [--changed PATH…] [--base saved|head] [--fresh] [--json OUT]
+               what a change does before you save: better / worse / changed / same per scenario
+      impact   --sweep KEY=a..b [--steps N] [--no-store]   the regression set at neighbouring values (one run each)
       draft    --from-case CASE_ID | --hole BLOCK_OR_WIRE                            (not yet: H5)
       estimate --mode real                      dollars and time before spending     (not yet: H7)
 
@@ -63,7 +65,7 @@ public struct TrialsCLI {
         case "runs": return runsCommand(rest)   // Trials T0l (TrialsRunsCLI.swift)
         case "show": return showCommand(rest)   // Trials T0l
         case "rig": return rigCommand(rest)             // Trials T2a (RigCLI.swift)
-        case "impact": return notYet("impact", "working out which scenarios a change touches arrives with impact (Trials T4); `run --changed` runs them all meanwhile")
+        case "impact": return impactCommand(rest)       // Trials T4 (ImpactCLI.swift)
         case "draft": return notYet("draft", "drafting a scenario from an example or a coverage gap arrives with coverage (Trials T5)")
         case "estimate": return notYet("estimate", "estimating a real run arrives with real mode itself (Trials T7)")
         case "help", "-h", "--help": out(Self.usage); return Exit.pass.rawValue
@@ -183,7 +185,7 @@ public struct TrialsCLI {
             if !unknown.isEmpty { return usageError("run", "--only: no scenario has the id or tag \(unknown.joined(separator: ", "))") }
         }
         if let changed = o.values["--changed"] {
-            notes.append("--changed \(changed.joined(separator: " ")): impact is not worked out yet (Trials T4), so every selected scenario ran")
+            notes.append("--changed \(changed.joined(separator: " ")): run still runs every selected scenario; `roof trials impact --changed …` shows which ones the change crosses (Trials T4)")
         }
 
         let runner = ScenarioRunner(project: project, mode: runMode)

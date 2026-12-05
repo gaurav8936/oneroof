@@ -21,7 +21,7 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
         case .overview, .runs, .cast, .rig, .efficacy, .coverage: return nil
         case .scenarios: return "T2"
         case .suites: return "T3"
-        case .impact: return "T4"
+        case .impact: return nil   // Trials T4 (ImpactPage)
         case .faults: return "T6"
         }
     }
@@ -68,6 +68,7 @@ public final class TrialsPlaceModel {
             if tab == .cast && castPageModel == nil { _ = castPage }
             if tab == .rig { openRig() }
             if tab == .efficacy || tab == .coverage { t5.completePages() }   // Trials T5: by run, fidelity, heat canvas
+            if tab == .impact { openImpact() }   // Trials T4b
         }
     }
     /// Check | Build: switching jumps to the mode's first tab; a tab's mode is the mode (§ 1.3).
@@ -105,6 +106,8 @@ public final class TrialsPlaceModel {
     public private(set) var castPageModel: CastPageModel?
     /// Trials T5: Efficacy, Fidelity and Coverage for the selected run (TrialsCheckT5.swift).
     public let t5 = TrialsT5State()
+    /// Trials T4b: the Impact page (made on first use; reloaded each time the tab opens, so it shows the newest change).
+    public private(set) var impactPageModel: ImpactPageModel?
 
     /// The host opens a block in Intake or the Factory (the app sets it).
     @ObservationIgnored public var onOpen: ((TrialsOpenRequest) -> Void)?
@@ -217,6 +220,13 @@ public final class TrialsPlaceModel {
     }
 
     /// The Cast page for this project (made once).
+    /// Trials T4b: opens the Impact page on the newest pending change (a Build place's, else what git sees).
+    public func openImpact(sync: Bool = false) {
+        if impactPageModel == nil { impactPageModel = ImpactPageModel(projectRoot: projectRoot, storeBase: base, now: now) }
+        impactPageModel?.readOnly = project?.readOnly ?? false
+        impactPageModel?.load(sync: sync)
+    }
+
     public var castPage: CastPageModel? {
         if let c = castPageModel { return c }
         guard let p = project else { return nil }

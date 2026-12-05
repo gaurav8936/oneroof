@@ -142,6 +142,8 @@ public struct TrainingPipelineView: View {
         } inspector: {
             TrainingInspector(model: model, scrolls: !snapshot, interactive: !snapshot)
         } runBar: {
+            // Trials T4c: Train saves as it goes, so its panel compares train/ with the last commit.
+            ImpactPanelHost(projectRoot: model.project, place: "Train", revision: model.fileText.hashValue, dirty: true, base: .head, scope: ["train/"])
             BuildPlaceRunBar(tone: model.tone, headline: model.headline, line: model.line,
                         buttons: [("Next method up", !model.readOnly, { model.nextMethodUp() }), ("Run again", model.engine != nil && !model.running, { model.run() })],
                         interactive: !snapshot)
@@ -313,6 +315,8 @@ public struct PackageComposerView: View {
         } inspector: {
             PackageInspector(model: model, scrolls: !snapshot)
         } runBar: {
+            // Trials T4c: Ship's pins (package/) against the last commit.
+            ImpactPanelHost(projectRoot: model.project, place: "Ship", revision: model.fileText.hashValue, dirty: true, base: .head, scope: ["package/"])
             BuildPlaceRunBar(tone: c.bothGatesPass ? .ready : .problem, headline: c.runHeadline, line: c.runLine,
                         buttons: [("Save package \(c.version)", !model.readOnly, { model.compose() }),
                                   ("Promote to staging", c.blocked(.staging) == nil && !model.readOnly, { model.promote(.staging) })],
