@@ -48,6 +48,11 @@ public final class EmulatorEngine: @unchecked Sendable {
     var slotCalls: [JSONValue] = []
     /// The emulated outbox: idempotency key → the record written (§ 22.8 write_fails: no double write).
     var outbox: [String: JSONValue] = [:]
+    /// LAB-2698 · Trials T0i · The stand-in systems writes go to (`StandIns.systems`), what they recorded, and each
+    /// case's working context while it waits at a gate (so the stages and writes after the gate see it).
+    public internal(set) var standInSystems: StandInSystems
+    var standInLog: [StandInWrite] = []
+    var caseContexts: [String: CaseRun.Context] = [:]
 
     public static let version = "1"
 
@@ -70,6 +75,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         decider = IntakeDecider(project: project)
         register = Register(project: project)
         control = Self.defaultControl(project)
+        standInSystems = StandIns.systems(project)
         load()
     }
 
@@ -592,6 +598,7 @@ public final class EmulatorEngine: @unchecked Sendable {
               let gate = r.gate(g), gate.answers.contains(d) else { return c0 }
         var s = (try? JSONDecoder().decode(RecipeRunState.self, from: JSONSerialization.data(withJSONObject: path["state"]?.any ?? [:]))) ?? RecipeRunState()
         var hops = path["hops"]?.array ?? []
+        let passedFrom = s.completed.count
         let next = TransitionEngine.answer(r, state: &s, gate: g, answer: d)
         let target: String
         let wid: String
@@ -602,11 +609,27 @@ public final class EmulatorEngine: @unchecked Sendable {
         hops.append(.object(["id": .string(wid), "from": .string(g), "to": .string(target), "when": .object(["gate_answer": .string(d)]),
                              "after_step": .number(Double(steps.count)), "says": .string("\(recipeJSON["gates"]?.array.first { $0["id"]?.string == g }?["who"]?.string ?? gate.asks) answered \(d)")]))
         var c = c0
+        // LAB-2698 · Trials T0i: write blocks the answer passed through are delivered to the stand-ins now, after this
+        // answer; one that fails twice (or finds no stand-in) sends the case to a person.
+        if s.completed.dropFirst(passedFrom).contains(where: { r.write($0) != nil }) {
+            var run = CaseRun(engine: self, recipe: recipeJSON, caseValue: c)
+            run.steps = steps
+            if let why = run.passWrites(r, since: passedFrom, state: s, after: "\(g).\(d)", hops: &hops) {
+                hops.append(.object(["id": .null, "from": .string(s.completed.last ?? g), "to": "end", "when": .null,
+                                     "after_step": .number(Double(run.steps.count)), "says": .string(why)]))
+                return run.caseValue.setting(["steps": .array(run.steps),
+                                              "path": .object(["hops": .array(hops), "at": .null, "rounds": .number(Double(s.round)),
+                                                               "state": (try? JSONEncoder().encode(s)).flatMap { try? JSONValue(data: $0) } ?? .null])])
+            }
+            c = run.caseValue.setting(["steps": .array(run.steps)])
+        }
         switch next {
         case .start:
-            // Stages after the gate run now, on a fresh context (what the earlier blocks computed is on the case).
+            // Stages after the gate run now, with the context the case had when it reached the gate (Trials T0i; the
+            // blocks' outputs are on the case too).
             var run = CaseRun(engine: self, recipe: recipeJSON, caseValue: c.setting(["state": "running"]))
-            run.steps = steps
+            run.steps = c["steps"]?.array ?? steps
+            if let id = c["id"]?.string, let ctx = caseContexts[id] { run.ctx = ctx }
             run.walk(r, state: s, hops: hops, next: next)
             c = run.caseValue.setting(["steps": .array(run.steps)])
             if ["running", "finished"].contains(c["state"]?.string ?? "") { c = c.setting(["state": .string(state)]) }
@@ -773,7 +796,7 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     func resetLocked() {
-        cases = []; work = []; audit = []; evalRuns = []; seen = []; seq = 0; outbox = [:]
+        cases = []; work = []; audit = []; evalRuns = []; seen = []; seq = 0; outbox = [:]; standInLog = []; caseContexts = [:]
         control = Self.defaultControl(project)
         slots = [:]
         recordings = Recordings(project: project)

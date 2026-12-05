@@ -73,10 +73,14 @@ final class RehearseOverlayTests: XCTestCase {
 
         r.toEnd()
         XCTAssertTrue(r.atEnd)
-        XCTAssertEqual(r.current?.tag, "person")
+        // Trials T0j: the last step is the tracker write a stand-in recorded, after the person's approval.
+        XCTAssertEqual(r.current?.tag, "stand-in")
+        XCTAssertEqual(r.current?.block, "tracker_task")
         XCTAssertEqual(m.states["review"], .lit)
-        XCTAssertEqual(m.states["finish"], .lit, "the approve wire leads to the finish line")
+        XCTAssertEqual(m.states["finish"], .lit, "the write's wire leads to the finish line")
         r.move(to: reh.steps.count - 2)
+        XCTAssertEqual(r.current?.tag, "person")
+        r.move(to: reh.steps.count - 3)
         XCTAssertEqual(m.states["review"], .wait, "the case waits at the gate")
         XCTAssertTrue(m.announcements.last?.hasPrefix("Step 10") ?? false, m.announcements.last ?? "")
     }

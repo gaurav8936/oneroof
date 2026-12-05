@@ -46,8 +46,9 @@ final class ProbeTests: XCTestCase {
         // Every check the expect form made, the probe form makes too, except the state before the people answer: no
         // probe states it, so the baseline holds it (D73).
         XCTAssertEqual(Set(b.expectations.map(\.id)).subtracting(a.expectations.map(\.id)), ["state"])
-        XCTAssertEqual(a.probes.map(\.status), [.held, .held, .held, .held, .held, .notCheckable])
-        XCTAssertEqual(a.notCheckable, ["writes to tracker 1× after review.on_approve: not checkable yet (stand-ins arrive in Trials T0i)"])
+        // Trials T0i/T0j: the tracker write is checkable on the stand-ins, and holds.
+        XCTAssertEqual(a.probes.map(\.status), [.held, .held, .held, .held, .held, .held])
+        XCTAssertEqual(a.notCheckable, [])
     }
 
     // MARK: routed_to
@@ -74,10 +75,16 @@ final class ProbeTests: XCTestCase {
     // MARK: writes
 
     func testWritesIsNotCheckableWithoutStandInsAndNeverAPass() throws {
+        // A target with no stand-ins (no write log): not a pass, not a failure, and no finding pretends it was checked.
+        let x = try ScenarioCodec.decodeExpect(.object(try ProbeCompiler.compile(Probe(kind: .writes, value: .object(["system": "tracker", "count": 1])))), nil)
+        let e = ScenarioEvidence(intake: .object([:]))
+        let nc = ScenarioRunner.checkLevels(x, NormalisedOutcome(e), e, rules: [], project: project, path: nil, budget: nil)
+        XCTAssertEqual(nc.findings.filter { $0.id == "writes" }, [])
+        XCTAssertEqual(nc.notCheckable, ["writes to tracker 1×: not checkable on this target (it has no stand-ins)"])
+        // On the emulator the stand-ins are there: a system nothing writes to is checkable, and breaks.
         let r = run(try story("  - writes: {system: tracker, count: 1, fields: {obligation: \"= OB-114\"}, after: review.on_approve}"))
-        XCTAssertEqual(r.probes.map(\.status), [.notCheckable], "not a pass, not a failure")
-        XCTAssertFalse(r.expectations.contains { $0.id == "writes" }, "no finding pretends it was checked")
-        XCTAssertEqual(r.notCheckable.count, 1)
+        XCTAssertEqual(r.probes.map(\.status), [.broke])
+        XCTAssertEqual(r.notCheckable, [])
         XCTAssertThrowsError(try story("  - writes: {count: 1}")) { e in
             XCTAssertTrue("\(e.localizedDescription)".contains("writes is {system, count, fields, after}"), e.localizedDescription)
         }

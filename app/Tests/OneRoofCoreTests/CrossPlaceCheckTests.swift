@@ -69,7 +69,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         XCTAssertTrue(acme.ok)
         // LAB-2646 fixed: the warrant writer answers by content (its docket pair), so Acme has no warning left.
         XCTAssertEqual(acme.problems.map { "\($0.check) \($0.severity.rawValue)" }, [], acme.text)
-        XCTAssertEqual(CrossPlaceChecks.ids, ["X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9", "X10"])
+        XCTAssertEqual(CrossPlaceChecks.ids, ["X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9", "X10", "X12"], "X12 joined in Trials T0i; X11 comes with the rig")
     }
 
     func testTheChecksShareF2sPlumbing() {
@@ -461,10 +461,10 @@ final class CrossPlaceCheckTests: XCTestCase {
         var out: [String] = [], err: [String] = []
         let cli = TrialsCLI(cwd: tmp, out: { out.append($0) }, err: { err.append($0) })
         XCTAssertEqual(cli.run(["check", "--project", Self.reference, "--json", "x.json"]), 0, err.joined())
-        XCTAssertTrue(out.joined().contains("acme-2015: cross-place checks X1–X10: clean, 0 warning(s)"), out.joined())
+        XCTAssertTrue(out.joined().contains("acme-2015: cross-place checks X1–X12: clean, 0 warning(s)"), out.joined())
         let j = try JSONValue(data: Data(contentsOf: URL(fileURLWithPath: tmp + "/x.json")))
         XCTAssertEqual(j["ok"], .bool(true))
-        XCTAssertEqual(j["checks"]?.array.count, 10)
+        XCTAssertEqual(j["checks"]?.array.count, 11)
 
         let p = try acmeCopy()
         try edit(p, "recipes/docket-change-to-action.yaml") { o in
@@ -491,8 +491,8 @@ final class CrossPlaceCheckTests: XCTestCase {
         let r = ProjectCheck.run(project: warned)
         XCTAssertTrue(r.ok)
         XCTAssertEqual(r.crossPlace.map(\.check), ["X5"])
-        XCTAssertTrue(r.text.contains("  cross-place (X1–X10): 0 problem(s), 1 warning(s)"), r.text)
-        XCTAssertEqual(r.json["cross_place_checks"]?.array.count, 10)
+        XCTAssertTrue(r.text.contains("  cross-place (X1–X12): 0 problem(s), 1 warning(s)"), r.text)
+        XCTAssertEqual(r.json["cross_place_checks"]?.array.count, 11)
         XCTAssertEqual(r.json["cross_place"]?.array.count, 1)
 
         let p = try acmeCopy()

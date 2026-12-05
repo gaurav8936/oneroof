@@ -40,9 +40,9 @@ final class ScenarioPathLevelTests: XCTestCase {
         XCTAssertEqual(r.outcome?.afterPeople?.answers, ["review: rev-acme-gc-reg approve"])
         XCTAssertEqual(r.outcome?.afterPeople?.state, "approved")
         XCTAssertEqual(r.outcome?.state, "needs_review", "the outcome's state is before the people answer")
-        XCTAssertEqual(r.outcome?.wires?.last, "review.on_approve")
+        XCTAssertEqual(r.outcome?.wires?.suffix(2), ["review.on_approve", "tracker_task>finish"], "Trials T0j: then the tracker write's own wire")
         XCTAssertEqual(r.outcome?.rounds, 1)
-        XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I5", "I6", "I7"])
+        XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"])
     }
 
     // MARK: Path: each assertion fails

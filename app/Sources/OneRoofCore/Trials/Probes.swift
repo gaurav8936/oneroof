@@ -85,15 +85,50 @@ public struct Probe: Equatable, Sendable {
     }
 }
 
-/// A write a stand-in system recorded (Trials T0i fills these; until then a run has none and `writes` is not checkable).
+/// A write a stand-in system recorded (Trials T0i, `StandIns.swift`: the emulator's walk delivers write blocks to the
+/// run's stand-ins; a target with none has no log, and `writes` is then not checkable).
 public struct StandInWrite: Equatable, Sendable {
+    /// What happened to the write (T0i): delivered, already there under its key, failed twice, or no stand-in.
+    public enum Status: String, Codable, Sendable { case written, duplicate, failed, blocked }
     public var system: String
     public var key: String
     public var fields: [String: JSONValue]
-    /// The event the write came after (`review.on_approve`), when known.
+    /// The event the write came after (`review.approve`), when known.
     public var after: String?
-    public init(system: String, key: String = "", fields: [String: JSONValue] = [:], after: String? = nil) {
+    /// The write block (T0i).
+    public var block: String
+    public var caseId: String?
+    public var status: Status
+    /// Outbox attempts (a `write_fails` fault makes it more than one).
+    public var attempts: Int
+    /// Fields whose `from` resolved to nothing.
+    public var missing: [String]
+    /// `{…}` parts of the key that resolved to nothing.
+    public var unresolvedKey: [String]
+    public init(system: String, key: String = "", fields: [String: JSONValue] = [:], after: String? = nil, block: String = "",
+                caseId: String? = nil, status: Status = .written, attempts: Int = 1, missing: [String] = [], unresolvedKey: [String] = []) {
         self.system = system; self.key = key; self.fields = fields; self.after = after
+        self.block = block; self.caseId = caseId; self.status = status; self.attempts = attempts; self.missing = missing; self.unresolvedKey = unresolvedKey
+    }
+
+    /// A record read back from `json` (a stored run).
+    public init?(json v: JSONValue) {
+        guard let sys = v["system"]?.string, let st = v["status"]?.string.flatMap(Status.init(rawValue:)) else { return nil }
+        let after: String? = v["after"]?.string
+        self.init(system: sys, key: v["key"]?.string ?? "", fields: v["fields"]?.object ?? [:], after: after, block: v["block"]?.string ?? "",
+                  caseId: v["case_id"]?.string, status: st, attempts: Int(v["attempts"]?.double ?? 1),
+                  missing: v["missing"]?.array.compactMap(\.string) ?? [], unresolvedKey: v["unresolved_key"]?.array.compactMap(\.string) ?? [])
+    }
+
+    /// The record as the trace and the JSON report show it.
+    public var json: JSONValue {
+        var o: [String: JSONValue] = ["system": .string(system), "key": .string(key), "fields": .object(fields), "status": .string(status.rawValue),
+                                      "attempts": .number(Double(attempts)), "block": .string(block)]
+        o["after"] = after.map { .string($0) } ?? .null
+        if let caseId { o["case_id"] = .string(caseId) }
+        if !missing.isEmpty { o["missing"] = .array(missing.map { .string($0) }) }
+        if !unresolvedKey.isEmpty { o["unresolved_key"] = .array(unresolvedKey.map { .string($0) }) }
+        return .object(o)
     }
 }
 
@@ -144,8 +179,10 @@ public struct WritesExpect: Equatable, Sendable {
 
     /// The writes that match this probe (system, `after`, every field).
     public func matching(_ log: [StandInWrite]) -> [StandInWrite] {
+        // Only delivered writes count (T0i); `review.on_approve` and `review.approve` name the same event.
         log.filter { w in
-            w.system == system && (after == nil || w.after == after) && fields.allSatisfy { Self.matches(w.fields[$0.key], $0.value) }
+            w.status == .written && w.system == system && (after == nil || StandIns.event(w.after) == StandIns.event(after))
+                && fields.allSatisfy { Self.matches(w.fields[$0.key], $0.value) }
         }
     }
 
@@ -188,7 +225,7 @@ public enum ProbeCompiler {
 
     /// Keys the lift leaves for the decoder: the `then:` items as written, and how the file was spelled.
     static let thenKey = "_then", spellingKey = "_spelling"
-    static let notYetWrites = "not checkable yet (stand-ins arrive in Trials T0i)"
+    static let notYetWrites = "not checkable on this target (it has no stand-ins)"
 
     // MARK: Lift (given / when / then → the keys the runner reads)
 

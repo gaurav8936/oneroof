@@ -71,7 +71,10 @@ public extension Rehearse {
 
         // Path: the recipe blocks in order, every wire that fired by id, each model step's mode and result.
         if r.reachesRecipe {
-            let recipeSteps = r.steps.filter { $0.phase == .recipe }
+            // The steps before the people: `passes` and `steps` read the run's trace up to the gate; a stage or write
+            // after a gate answer (Trials T0i) shows in the wires that fired instead.
+            let firstGate = r.steps.firstIndex { $0.phase == .gate } ?? r.steps.count
+            let recipeSteps = r.steps[..<firstGate].filter { $0.phase == .recipe }
             var path: [String: JSONValue] = [
                 "passes": .array(recipeSteps.map { .string($0.block) }),
                 "wires": .array(r.steps.flatMap(\.hops).filter(\.onGraph).map { .object(["id": .string($0.id)]) }),

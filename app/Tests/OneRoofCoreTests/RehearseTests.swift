@@ -79,7 +79,7 @@ final class RehearseTests: XCTestCase {
 
     func testR01LightsTheGuardsEscalatePathByCondition() throws {
         let r = try session().rehearse("r01")
-        XCTAssertEqual(r.steps.map(\.block), ["intake", "cutter", "shortlist", "matcher", "guard", "mapper", "checker", "interpreter", "router", "review", "review"])
+        XCTAssertEqual(r.steps.map(\.block), ["intake", "cutter", "shortlist", "matcher", "guard", "mapper", "checker", "interpreter", "router", "review", "review", "tracker_task"])
         let guardStep = try XCTUnwrap(r.steps.first { $0.block == "guard" })
         XCTAssertEqual(guardStep.result, "escalate")
         XCTAssertEqual(guardStep.tag, "real")
@@ -101,7 +101,12 @@ final class RehearseTests: XCTestCase {
         XCTAssertEqual(r.steps[10].tag, "person")
         XCTAssertEqual(r.steps[10].result, "approve")
         XCTAssertEqual(r.steps[10].hops.map(\.id), ["review.on_approve"])
-        XCTAssertTrue(r.litBlocks(through: 10).contains("finish"), "the approve wire leads to the finish line")
+        // Trials T0j: the approve wire leads to the tracker write (a stand-in records it), and its wire to the finish line.
+        XCTAssertEqual(r.steps[11].block, "tracker_task")
+        XCTAssertEqual(r.steps[11].tag, "stand-in")
+        XCTAssertEqual(r.steps[11].result, "written")
+        XCTAssertEqual(r.steps[11].hops.map(\.id), ["tracker_task>finish"])
+        XCTAssertTrue(r.litBlocks(through: 11).contains("finish"), "the write's wire leads to the finish line")
         XCTAssertTrue(r.notable?.hasPrefix("guard escalated") ?? false, r.notable ?? "")
         XCTAssertEqual(r.expected.source, "scenario")
         XCTAssertTrue(r.expected.wires.contains("guard>mapper"))

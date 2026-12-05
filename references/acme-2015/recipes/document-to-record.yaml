@@ -249,6 +249,16 @@
         "equals": "ok"
       },
       "says": "Every failing field is in a review queue: a person decides."
+    },
+    {
+      "id": "record_write>finish",
+      "from": "record_write",
+      "to": "finish",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "written: the case is done"
     }
   ],
   "gates": [
@@ -266,7 +276,7 @@
         "reject",
         "escalate"
       ],
-      "on_approve": "finish",
+      "on_approve": "record_write",
       "on_correct": "finish",
       "on_reject": "end",
       "on_escalate": "review",
@@ -274,6 +284,22 @@
         "after": "72h",
         "then": "remind"
       }
+    }
+  ],
+  "writes": [
+    {
+      "id": "record_write",
+      "system": "records",
+      "fields": {
+        "doc_type": "attachments.0.doc_type",
+        "document": "attachments.0.ref",
+        "fields": "record.fields",
+        "queue": "review.queue",
+        "reviewer": "review.reviewer_id"
+      },
+      "key": "{case.id}:records",
+      "after": "review.approve",
+      "says": "A signed-off document's record goes to Acme's system of record, once per case."
     }
   ],
   "finish_line": {

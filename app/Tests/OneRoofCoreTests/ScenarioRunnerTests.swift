@@ -21,11 +21,11 @@ final class ScenarioRunnerTests: XCTestCase {
         XCTAssertEqual(suite.passed, 14, suite.failures.joined(separator: "\n"))
         XCTAssertLessThan(seconds, 5, "§ 22.14 performance budget: the Acme suite all-mock under 5 s")
         for r in suite.runs {
-            XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I5", "I6", "I7"], r.scenario)
+            XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"], r.scenario)
             XCTAssertTrue(r.rules.allSatisfy(\.ok), r.line)
             XCTAssertFalse(r.expectations.isEmpty, "\(r.scenario) checks its outcome")
-            // Trials T0e: everything is checkable except r01's tracker `writes` probe, until the stand-ins of T0i.
-            XCTAssertTrue(r.notCheckable.allSatisfy { $0.hasSuffix("not checkable yet (stand-ins arrive in Trials T0i)") }, "\(r.scenario): \(r.notCheckable)")
+            // Trials T0i: with stand-ins, everything is checkable (r01's tracker `writes` probe included).
+            XCTAssertEqual(r.notCheckable, [], r.scenario)
         }
         // Routed cases ran their crew; refusals and persons stopped at intake.
         XCTAssertEqual(suite.run("r01-go166-rule-change")?.outcome?.review?.queue, "gc-reg")

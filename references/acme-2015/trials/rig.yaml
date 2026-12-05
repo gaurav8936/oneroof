@@ -210,10 +210,18 @@
   },
   "stand_ins": [
     {
-      "system": "tracker",
+      "system": "compliance-tracker",
       "records": "writes",
       "named_by": [
+        "recipes/docket-change-to-action.yaml",
         "trials/scenarios/r01-go166-rule-change.yaml"
+      ]
+    },
+    {
+      "system": "records",
+      "records": "writes",
+      "named_by": [
+        "recipes/document-to-record.yaml"
       ]
     }
   ],

@@ -388,6 +388,16 @@
         "equals": "ok"
       },
       "says": "A citation drifted or a high-risk frame: GC-Regulatory reviews first; otherwise the owner's reviewer."
+    },
+    {
+      "id": "tracker_task>finish",
+      "from": "tracker_task",
+      "to": "finish",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "written: the case is done"
     }
   ],
   "gates": [
@@ -405,7 +415,7 @@
         "reject",
         "escalate"
       ],
-      "on_approve": "finish",
+      "on_approve": "tracker_task",
       "on_correct": "finish",
       "on_reject": "end",
       "on_escalate": "review",
@@ -413,6 +423,23 @@
         "after": "72h",
         "then": "remind"
       }
+    }
+  ],
+  "writes": [
+    {
+      "id": "tracker_task",
+      "system": "compliance-tracker",
+      "fields": {
+        "obligations": "mapper.affected[].obligation.id",
+        "owners": "mapper.affected[].owner.id",
+        "queue": "review.queue",
+        "recommended_action": "warrant.recommended_action",
+        "reviewer": "review.reviewer_id",
+        "what_changed": "warrant.what_changed"
+      },
+      "key": "{case.id}:compliance-tracker",
+      "after": "review.approve",
+      "says": "An approved warrant becomes one task in Acme's compliance tracker, once per case."
     }
   ],
   "finish_line": {

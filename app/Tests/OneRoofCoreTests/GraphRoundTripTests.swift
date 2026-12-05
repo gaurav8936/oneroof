@@ -95,7 +95,8 @@ final class GraphRoundTripTests: XCTestCase {
         XCTAssertEqual(g.wire("matcher>review")?.when, .outputIn("result", ["escalate"]))
         XCTAssertNil(g.wire("checker>router"), "the lab always writes the warrant: the escalation is the router's choice of reviewer")
         XCTAssertEqual(g.wire("review.on_reject")?.to.block, "end")
-        XCTAssertEqual(g.wire("review.on_approve")?.to.block, "finish")
+        XCTAssertEqual(g.wire("review.on_approve")?.to.block, "tracker_task", "Trials T0j: approve writes the tracker task first")
+        XCTAssertEqual(g.wire("tracker_task>finish")?.to.block, "finish")
         XCTAssertEqual(g.wire("review.on_escalate")?.to.block, "review", "escalate asks again, of the root reviewer")
         XCTAssertEqual(g.block("guard")?.ports.output("changes")?.values, EngineParts.changeLabels)
         XCTAssertEqual(g.block("guard")?.ports.output("changes")?.origin, .declared)
@@ -197,7 +198,7 @@ final class GraphRoundTripTests: XCTestCase {
         for kept in ["\"use_case\": \"regulatory_dockets\"", "\"can_only\": \"escalate\"", "\"per_case_usd\": 0.05"] {
             XCTAssertTrue(text.contains(kept), kept)
         }
-        XCTAssertEqual(text.components(separatedBy: "\"output\": \"result\"").count - 1, 10, "every condition kept")
+        XCTAssertEqual(text.components(separatedBy: "\"output\": \"result\"").count - 1, 11, "every condition kept (10, and the tracker write's own)")
         XCTAssertTrue(isSubsequence(lines(original), of: lines(saved)), "nothing written before is lost or reordered")
         let back = try codec.graph(from: saved)
         XCTAssertEqual(back.blocks.filter { $0.typeRef?.part == .role }.map(\.id),

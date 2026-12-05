@@ -185,7 +185,8 @@ final class FormatV3Tests: XCTestCase {
     func testTheReviewGateIsReachedAndItsAnswersGoWhereTheLabSends() throws {
         let r = try RecipeV2.parse(try recipeText("docket-change-to-action.yaml"))
         let g = try XCTUnwrap(r.gate("review"))
-        XCTAssertEqual(g.target(of: "approve"), "finish")
+        XCTAssertEqual(g.target(of: "approve"), "tracker_task", "Trials T0j: approve writes the tracker task, then finishes")
+        XCTAssertEqual(r.write("tracker_task")?.system, "compliance-tracker")
         XCTAssertEqual(g.target(of: "correct"), "finish")
         XCTAssertEqual(g.target(of: "reject"), "end")
         XCTAssertEqual(g.target(of: "escalate"), "review")

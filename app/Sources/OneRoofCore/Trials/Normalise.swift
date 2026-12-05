@@ -92,6 +92,9 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
     /// Trials T0h: the people's time line on the virtual clock (`+72h review: reminded rev-acme-gc-reg`); nil when the
     /// clock never moved, so every outcome from before the clock reads the same.
     public var clock: [String]?
+    /// Trials T0i: what the stand-ins recorded, one line each (`StandIns.line`); nil when nothing was written, so every
+    /// outcome with no write reads as before.
+    public var writes: [String]?
 
     public struct AfterPeople: Codable, Equatable, Sendable {
         /// `<gate>: <who> <answer>`, in order.
@@ -102,7 +105,7 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case decision, intents, useCase = "use_case", recipe, reason, state, end, review, steps, citations, warrantHash = "warrant_hash", usd
-        case wires, rounds, afterPeople = "after_people", clock
+        case wires, rounds, afterPeople = "after_people", clock, writes
     }
 
     /// One clock event as a line: `+72h review: reminded rev-acme-gc-reg`.
@@ -162,6 +165,7 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
                                       state: a["state"]?.string, review: rv)
         }
         if e.waited > 0 { clock = e.clock.map(Self.clockLine) }
+        if let w = e.writes, !w.isEmpty { writes = w.map(StandIns.line) }
     }
 
     /// The baseline bytes: sorted keys, so equal outcomes are equal files.

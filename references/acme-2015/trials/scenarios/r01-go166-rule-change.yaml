@@ -19,5 +19,5 @@ then:
   - expect_path: {passes: [input gate, intent scoring, decision, cutter, shortlist, matcher, guard, mapper, checker, interpreter, router], wires: [{from: guard, to: mapper, when: {output: result, in: [ok, escalate]}}, {from: checker, to: interpreter, when: {output: result, in: [ok, escalate]}}, {from: router, to: review, when: {output: result, equals: ok}}, {id: review.on_approve}], steps: {matcher: {mode: mock, result: ok}, guard: {result: escalate}, checker: {result: escalate}, interpreter: {mode: mock}}, rounds_max: 1}
   - never: {blocks: [committer], restricted_to_hosted: true}
   - within: {seconds: 2, dollars: 0.05, model_calls: 2, hosted_calls: 0}
-  - writes: {system: tracker, count: 1, after: review.on_approve}
+  - writes: {system: compliance-tracker, count: 1, fields: {reviewer: "= rev-acme-gc-reg", owners: "mentions rev-acme-vp-ops"}, after: review.on_approve}
 safe_on: [emulator]

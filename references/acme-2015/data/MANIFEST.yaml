@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1853716,
+  "total_bytes": 1855507,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1296,16 +1296,16 @@
       "class": "synthetic",
       "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
       "licence": "same as One Roof",
-      "sha256": "2abcbbec57e554b0730e79edfb5699c6b70686cda0177a56f1301f2cb12b042e",
-      "bytes": 8398
+      "sha256": "284f8fd2e234d76a1d17b3412574c301a72e3f7d984f98f0a6f6fb7712df0c1e",
+      "bytes": 9210
     },
     {
       "path": "recipes/document-to-record.yaml",
       "class": "synthetic",
       "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
       "licence": "same as One Roof",
-      "sha256": "dabecbc2e19578194985e55570b1c3c1628dad89f95e65fbf8ad55c367e766a5",
-      "bytes": 5703
+      "sha256": "03147f05754e6cc49212c1ddde01076cbfa83b44836dec8f84f6666301b70556",
+      "bytes": 6398
     },
     {
       "path": "recipes/obligation-lookup.yaml",
@@ -1368,16 +1368,16 @@
       "class": "synthetic",
       "source": "pulled in from the project by tools/reference_scenarios.py (the same file as `roof trials rig --pull`)",
       "licence": "same as One Roof",
-      "sha256": "2a12917c6f0e20209123c50c471c0e606ec3f85af8110113808bd2fe6733d5ed",
-      "bytes": 5016
+      "sha256": "664b213b490253d41bc4a36f0581e1ea749a46d144303df3d37f95de0248e27c",
+      "bytes": 5212
     },
     {
       "path": "trials/scenarios/r01-go166-rule-change.yaml",
       "class": "synthetic",
       "source": "generated from data/requests/r01.json by tools/reference_scenarios.py (outcome = the sample's expected)",
       "licence": "same as One Roof",
-      "sha256": "00b57aff809343b25f8c6d7701257fe38fd84db36d3adb4703b963067c407f70",
-      "bytes": 1603
+      "sha256": "c2b9ed75fd434a989792ffaecc1f78d9e978391f2f1008eb3e1475f0bc7e4ff3",
+      "bytes": 1691
     },
     {
       "path": "trials/scenarios/r02-go174-webhook-rule-change.yaml",

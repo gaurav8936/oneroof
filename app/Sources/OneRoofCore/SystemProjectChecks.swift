@@ -177,10 +177,17 @@ public enum SystemProjectChecks {
             }
             let gates = Set((r["gates"]?.array ?? []).compactMap { $0["id"]?.string })
             let ends: Set<String> = ["finish", "end"]
+            // LAB-2683 / Trials T0j: request blocks start a recipe and write blocks are wired like stages.
+            let requestIds = Set((r["requests"]?.array ?? []).compactMap { $0["id"]?.string })
+            let writeIds = Set((r["writes"]?.array ?? []).compactMap { $0["id"]?.string })
             for t in r["transitions"]?.array ?? [] {
                 let from = t["from"]?.string ?? "", to = t["to"]?.string ?? ""
-                if !stageIds.contains(from) && !gates.contains(from) { bad.append("a transition starts at \(from), which is not a stage") }
-                if !stageIds.contains(to) && !gates.contains(to) && !ends.contains(to) { bad.append("a transition goes to \(to), which is not a stage, gate, finish or end") }
+                if !stageIds.contains(from) && !gates.contains(from) && !requestIds.contains(from) && !writeIds.contains(from) {
+                    bad.append("a transition starts at \(from), which is not a stage")
+                }
+                if !stageIds.contains(to) && !gates.contains(to) && !ends.contains(to) && !writeIds.contains(to) {
+                    bad.append("a transition goes to \(to), which is not a stage, gate, write, finish or end")
+                }
                 if t["when"] == nil || t["when"] == .null { bad.append("transition \(from) → \(to) has no condition (code decides transitions)") }
             }
             if let lead = r["lead"]?.string, !roles.contains(lead) { bad.append("the lead \(lead) is not a role") }

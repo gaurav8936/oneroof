@@ -44,24 +44,36 @@ public struct StoredEvidence: Codable, Equatable, Sendable {
     public var runError: String?
     public var afterPeople: JSONValue?
     public var answers: [JSONValue]
+    /// Trials T0i: the stand-ins' write log (`StandInWrite.json` each); nil = a target with no stand-ins.
+    public var writes: [JSONValue]?
 
-    enum CodingKeys: String, CodingKey { case intake, caseValue = "case", trace, runError = "run_error", afterPeople = "after_people", answers }
+    enum CodingKeys: String, CodingKey { case intake, caseValue = "case", trace, runError = "run_error", afterPeople = "after_people", answers, writes }
 
     /// The case after the people repeats the run's steps; they are stored once (`after_people.steps` is left out when
-    /// it equals `case.steps`, and put back on reading), which halves a run's file.
+    /// it equals `case.steps`, and put back on reading), which halves a run's file. Steps the people's answers added
+    /// after them (Trials T0i: a post-gate write) are kept as `after_people.steps_added`.
     public init(_ e: ScenarioEvidence) {
         intake = e.intake; caseValue = e.caseValue; trace = e.trace; runError = e.runError; answers = e.answers
-        if var a = e.afterPeople, case .object(var o) = a, o["steps"] != nil, o["steps"] == e.caseValue["steps"] {
-            o["steps"] = nil; a = .object(o); afterPeople = a
+        writes = e.writes?.map(\.json)
+        let mine = e.caseValue["steps"]?.array
+        if var a = e.afterPeople, case .object(var o) = a, let all = o["steps"]?.array, let mine, all.count >= mine.count, Array(all.prefix(mine.count)) == mine {
+            o["steps"] = nil
+            if all.count > mine.count { o["steps_added"] = .array(Array(all.dropFirst(mine.count))) }
+            a = .object(o); afterPeople = a
         } else { afterPeople = e.afterPeople }
     }
-    init(intake: JSONValue, caseValue: JSONValue, trace: [JSONValue], runError: String?, afterPeople: JSONValue?, answers: [JSONValue]) {
+    init(intake: JSONValue, caseValue: JSONValue, trace: [JSONValue], runError: String?, afterPeople: JSONValue?, answers: [JSONValue], writes: [JSONValue]? = nil) {
         self.intake = intake; self.caseValue = caseValue; self.trace = trace; self.runError = runError; self.afterPeople = afterPeople; self.answers = answers
+        self.writes = writes
     }
     public var evidence: ScenarioEvidence {
         var after = afterPeople
-        if case .object(var o)? = after, o["steps"] == nil, let steps = caseValue["steps"] { o["steps"] = steps; after = .object(o) }
-        return ScenarioEvidence(intake: intake, caseValue: caseValue, trace: trace, runError: runError, afterPeople: after, answers: answers)
+        if case .object(var o)? = after, o["steps"] == nil, let steps = caseValue["steps"]?.array {
+            o["steps"] = .array(steps + (o["steps_added"]?.array ?? [])); o["steps_added"] = nil; after = .object(o)
+        }
+        var e = ScenarioEvidence(intake: intake, caseValue: caseValue, trace: trace, runError: runError, afterPeople: after, answers: answers)
+        e.writes = writes?.compactMap(StandInWrite.init(json:))
+        return e
     }
 }
 
@@ -217,7 +229,8 @@ public struct StoredRun: Codable, Equatable, Sendable {
                 StoredEvidence(intake: JSONValue(any: e["intake"]), caseValue: JSONValue(any: e["case"]),
                                trace: (e["trace"] as? [Any] ?? []).map { JSONValue(any: $0) }, runError: e["run_error"] as? String,
                                afterPeople: e["after_people"].flatMap { $0 is NSNull ? nil : JSONValue(any: $0) },
-                               answers: (e["answers"] as? [Any] ?? []).map { JSONValue(any: $0) })
+                               answers: (e["answers"] as? [Any] ?? []).map { JSONValue(any: $0) },
+                               writes: (e["writes"] as? [Any]).map { $0.map { JSONValue(any: $0) } })
             })
             list[i]["evidence"] = nil
         }

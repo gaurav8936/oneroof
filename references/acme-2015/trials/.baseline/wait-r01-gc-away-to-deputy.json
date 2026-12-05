@@ -1,7 +1,7 @@
 {
-  "accepted_at" : "2026-12-05T03:45:56Z",
+  "accepted_at" : "2026-12-05T06:18:29Z",
   "accepted_by" : "roof trials accept",
-  "note" : "Trials T0h (LAB-2697): General Counsel is away; the review gate reminds at +72h, the deputy (the root reviewer, regaff) takes the case at +144h and approves at +146h. Built from sample r01; no new recording.",
+  "note" : "Trials T0j (LAB-2699): post-gate writes added. The approved case now writes once through the outbox to its stand-in (compliance-tracker for dockets, records for documents); the only differences are the write's own wire (tracker_task>finish / record_write>finish) and the new writes line. Where every case ends is unchanged.",
   "outcome" : {
     "after_people" : {
       "answers" : [
@@ -123,8 +123,12 @@
       "router>review",
       "review.timeout",
       "review.deputy",
-      "review.on_approve"
+      "review.on_approve",
+      "tracker_task>finish"
+    ],
+    "writes" : [
+      "compliance-tracker · tracker_task · after review.approve · key {case.id}:compliance-tracker · written · fields: obligations=sha256:6aca173517dd89e4, owners=[\"rev-acme-vp-ops\"], queue=regaff, recommended_action=sha256:7d5721e7865f6bdb, reviewer=rev-acme-regaff, what_changed=sha256:87c7da537c9684b2"
     ]
   },
-  "project_hash" : "sha256:eefd4b8170941d74e44a2ef7e372823700366695283f5d567ee905b267f65c3a"
+  "project_hash" : "sha256:abfcf6bf9f99c50437cbfca0f9a142ff1fd94e8a915c890565148c63be256310"
 }

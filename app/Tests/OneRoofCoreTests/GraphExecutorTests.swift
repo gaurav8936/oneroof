@@ -204,9 +204,12 @@ final class GraphExecutorTests: XCTestCase {
             let (e, c, _) = try run("r01", project: p)
             let d = e.call("POST", "/cases/\(c["id"]!.string!)/decision", .object(["decision": .string(answer), "reviewer": "rev-acme-gc-reg"]))
             XCTAssertEqual(d["state"]?.string, state, answer)
-            XCTAssertEqual(hops(d).last, last, answer)
+            // Trials T0j: approve goes on through the tracker write, whose own wire comes last.
+            let hs = hops(d)
+            XCTAssertEqual(answer == "approve" ? hs.dropLast().last : hs.last, last, answer)
+            if answer == "approve" { XCTAssertEqual(hs.last, "tracker_task>finish") }
             XCTAssertEqual(d["path"]?["at"]?.string, at, answer)
-            let hop = try XCTUnwrap(d["path"]?["hops"]?.array.last)
+            let hop = try XCTUnwrap(d["path"]?["hops"]?.array.last { $0["when"]?["gate_answer"] != nil })
             XCTAssertEqual(hop["when"]?["gate_answer"]?.string, answer)
         }
     }

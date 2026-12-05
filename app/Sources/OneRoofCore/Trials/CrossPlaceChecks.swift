@@ -18,6 +18,7 @@ public enum CrossPlaceChecks {
         X1RoutedIntentNamesARecipe(), X2RestrictedIntentEndsAtAPerson(), X3EveryModelIsPinnedInThePackage(),
         X4AgentTypeMatchesItsWire(), X5MockedRolesHaveRecordings(), X6EveryExamHasABar(), X7DataClassesFlow(),
         X8EveryGateAnswerHasAPathAndAPerson(), X9EveryFileMatchesItsSchema(), X10ScenariosNameThingsThatExist(),
+        X12EveryWriteHasAStandIn(),   // Trials T0i (StandIns.swift); X11 (pinned recipes) arrives with the rig
     ]
     public static var ids: [String] { standard.map(\.id) }
 

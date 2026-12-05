@@ -80,7 +80,8 @@ HAND = {
 
 # Trials T0e (LAB-2694): samples written as a story, `given:` / `when:` / `then:` with probes, in place of the
 # generated `request:` + `expect:`. r01 is the worked example: every check its H1 form made, said as probes; the
-# baseline holds the rest. `writes` is "not checkable yet" until the stand-ins of Trials T0i, never a pass.
+# baseline holds the rest. `writes` reads the stand-ins' write log (Trials T0i/T0j): the approved warrant becomes one
+# compliance-tracker task, signed off by General Counsel, for the owner the mapper found in Acme's register.
 PROBES = {
     "r01": """given:
   - request: {sample: r01}
@@ -93,7 +94,7 @@ then:
   - expect_path: {passes: [input gate, intent scoring, decision, cutter, shortlist, matcher, guard, mapper, checker, interpreter, router], wires: [{from: guard, to: mapper, when: {output: result, in: [ok, escalate]}}, {from: checker, to: interpreter, when: {output: result, in: [ok, escalate]}}, {from: router, to: review, when: {output: result, equals: ok}}, {id: review.on_approve}], steps: {matcher: {mode: mock, result: ok}, guard: {result: escalate}, checker: {result: escalate}, interpreter: {mode: mock}}, rounds_max: 1}
   - never: {blocks: [committer], restricted_to_hosted: true}
   - within: {seconds: 2, dollars: 0.05, model_calls: 2, hosted_calls: 0}
-  - writes: {system: tracker, count: 1, after: review.on_approve}""",
+  - writes: {system: compliance-tracker, count: 1, fields: {reviewer: "= rev-acme-gc-reg", owners: "mentions rev-acme-vp-ops"}, after: review.on_approve}""",
 }
 
 PROBES_HEADER = """# Generated from data/requests/{id}.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T0e,
@@ -360,6 +361,11 @@ def rig_json(ref: Path, stories: list[tuple[str, str]]) -> dict:
             m = re.match(r"^  - writes: \{system: ([\w.-]+)", line)
             if m:
                 named.setdefault(m.group(1), set()).add(rel)
+    # Trials T0i (LAB-2698): and every system a recipe's write block writes to (X12: every write has a stand-in).
+    for rp in sorted((ref / "recipes").glob("*.yaml")):
+        for w in json.loads(rp.read_text(encoding="utf-8")).get("writes") or []:
+            if w.get("system"):
+                named.setdefault(w["system"], set()).add(f"recipes/{rp.name}")
     out["stand_ins"] = [{"system": k, "records": "writes", "named_by": sorted(named[k])} for k in sorted(named)]
     profile = ref / "data/register/profile.json"
     today = json.loads(profile.read_text(encoding="utf-8")).get("eval_reference_date") if profile.exists() else None

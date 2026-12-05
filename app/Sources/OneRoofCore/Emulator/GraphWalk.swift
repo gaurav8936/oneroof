@@ -41,6 +41,9 @@ extension CaseRun {
     }
 
     mutating func walk(_ r: RecipeV2) {
+        // A fresh run: no outputs carried from an earlier run of this case, no context kept for a gate (Trials T0i).
+        caseValue = caseValue.setting(["outputs": .null])
+        if let id = caseValue["id"]?.string { engine.caseContexts[id] = nil }
         var s = RecipeRunState()
         walk(r, state: s, hops: [], next: Self.start(r, state: &s))
     }
@@ -85,10 +88,15 @@ extension CaseRun {
                 // Which wire fires: the first outgoing transition whose condition holds (what `after` takes).
                 let fired = TransitionEngine.overBudget(r, s) == nil
                     ? r.transitions.first { $0.from == stage && TransitionEngine.holds($0.when, from: stage, recipe: r, state: s) } : nil
+                let passedFrom = s.completed.count
                 next = TransitionEngine.after(r, state: &s, finished: stage)
                 if let t = fired { hops.append(hop(id: t.id, from: t.from, to: t.to, when: t.when, says: t.says, after: steps.count)) }
+                // Trials T0i: write blocks the transitions passed through go to the stand-ins now, after this stage.
+                if let why = passWrites(r, since: passedFrom + 1, state: s, after: stage, hops: &hops) { next = .end(why) }
             case .gate(let g):
                 arriveAtGate(g)
+                // Trials T0i: the case's working context waits with it, for the stages and writes after the gate.
+                if let id = caseValue["id"]?.string { engine.caseContexts[id] = ctx }
                 caseValue = caseValue.setting(["path": pathValue(hops, s, at: g)])
                 return
             case .finish:
@@ -139,10 +147,14 @@ extension CaseRun {
     mutating func record(_ r: RecipeV2, stage: String, result: String, steps mine: [JSONValue], into s: inout RecipeRunState) {
         s.outputs["\(stage).result"] = result
         let out = mine.last?["output"] ?? .null
+        var carried: [String: JSONValue] = [:]
         for name in r.stage(stage)?.outputs ?? [] where name != "result" {
             let v = answered[name] ?? out[name] ?? alias(name, stage: stage, output: out)
             if let v, let text = Self.outputText(v) { s.outputs["\(stage).\(name)"] = text }
+            if let v, v != .null { carried["\(stage).\(name)"] = v }
         }
+        // Trials T0i: the outputs as produced, on the case (a write's fields and a post-gate stage read them).
+        carry(carried)
         if let v = mine.last?["verdict"]?.string ?? out["verdict"]?.string { s.verdicts[stage] = v.uppercased() }
         s.dollars += mine.reduce(0) { $0 + ($1["cost_usd"]?.double ?? 0) }
         s.minutes += mine.reduce(0) { $0 + ($1["ms"]?.double ?? 0) } / 60_000

@@ -159,6 +159,8 @@ public struct ScenarioRunner: Sendable {
                 evidence.trace = try target.trace(case: cid)["steps"]?.array ?? []
                 peopleFindings += try answerGates(cid, target: target, script: script, evidence: &evidence, scenario: s.id)
             }
+            // Trials T0i: what the scenario's fresh stand-ins recorded (none for a case that never reached a write).
+            evidence.writes = a["case_id"]?.string.map { target.engine.standInWrites(case: $0) } ?? []
         } catch {
             return failed([ScenarioFinding(id: "request", ok: false, message: "the emulator refused the request: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"))])
         }

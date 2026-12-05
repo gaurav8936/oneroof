@@ -1,7 +1,7 @@
 {
-  "accepted_at" : "2026-12-04T23:46:24Z",
-  "accepted_by" : "roof scenarios accept",
-  "note" : "H1: paths enter the outcome",
+  "accepted_at" : "2026-12-05T06:18:29Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Trials T0j (LAB-2699): post-gate writes added. The approved case now writes once through the outbox to its stand-in (compliance-tracker for dockets, records for documents); the only differences are the write's own wire (tracker_task>finish / record_write>finish) and the new writes line. Where every case ends is unchanged.",
   "outcome" : {
     "after_people" : {
       "answers" : [
@@ -97,8 +97,12 @@
       "strong_reader>router",
       "router>review",
       "review.on_escalate",
-      "review.on_approve"
+      "review.on_approve",
+      "record_write>finish"
+    ],
+    "writes" : [
+      "records · record_write · after review.approve · key {case.id}:records · written · fields: doc_type=soc2, document=soc2-stale-0001, fields=sha256:5588866aa4387ab3, queue=regaff, reviewer=rev-acme-regaff"
     ]
   },
-  "project_hash" : "sha256:9d8bca217f8c868780c2770cc52d0f25cb64b27476b8b7d4cd4b32d18fbfa6b4"
+  "project_hash" : "sha256:abfcf6bf9f99c50437cbfca0f9a142ff1fd94e8a915c890565148c63be256310"
 }

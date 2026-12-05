@@ -345,6 +345,10 @@ public extension Rig {
         for (path, v) in p.files where TrialsLayout.storyLayout(path) == .trials {
             for sys in Self.writeSystems(v) { named[sys, default: []].insert(path) }
         }
+        // Trials T0i (LAB-2698): and every system a recipe's write block writes to (X12: every write has a stand-in).
+        for (path, v) in p.folder("recipes") {
+            for w in v["writes"]?.array ?? [] { if let sys = w["system"]?.string, !sys.isEmpty { named[sys, default: []].insert(path) } }
+        }
         rig.standIns = named.keys.sorted().map { StandIn(system: $0, records: "writes", namedBy: named[$0]!.sorted()) }
         // The clock: virtual, from the fixed start; today = the register profile's reference date when it has one.
         rig.clock = Clock(mode: "virtual", start: Clock.defaultStart, today: p.register("profile")?["eval_reference_date"]?.string)

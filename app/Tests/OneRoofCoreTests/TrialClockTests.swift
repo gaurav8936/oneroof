@@ -99,7 +99,7 @@ final class TrialClockTests: XCTestCase {
         XCTAssertEqual(r.result, .pass, r.line)
         XCTAssertEqual(r.outcome?.clock, ["+72h review: reminded rev-acme-gc-reg", "+144h review: deputy rev-acme-regaff for rev-acme-gc-reg",
                                           "+146h review: rev-acme-regaff approve"])
-        XCTAssertEqual(r.outcome?.wires.map { Array($0.suffix(3)) }, ["review.timeout", "review.deputy", "review.on_approve"])
+        XCTAssertEqual(r.outcome?.wires.map { Array($0.suffix(4)) }, ["review.timeout", "review.deputy", "review.on_approve", "tracker_task>finish"])
         XCTAssertEqual(r.outcome?.afterPeople?.review?.reviewer, "rev-acme-regaff")
         XCTAssertEqual(r.outcome?.state, "needs_review", "where the case waited before the people is unchanged")
         XCTAssertLessThan(r.seconds, 1, "six days of waiting in a fraction of a second")

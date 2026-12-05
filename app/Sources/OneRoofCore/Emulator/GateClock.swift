@@ -121,11 +121,15 @@ extension EmulatorEngine {
             return c.setting(["path": .object(path), "state": "timed_out", "error": .string("Nobody answered \(g) in \(after).")])
         case let stage:
             var s = (try? JSONDecoder().decode(RecipeRunState.self, from: JSONSerialization.data(withJSONObject: path["state"]?.any ?? [:]))) ?? RecipeRunState()
-            guard let next = TransitionEngine.timedOut(r, state: &s, gate: g, since: waitingSince(c0), now: t) else { return c0 }
+            let passedFrom = s.completed.count
+            guard var next = TransitionEngine.timedOut(r, state: &s, gate: g, since: waitingSince(c0), now: t) else { return c0 }
             hops.append(hop("\(g).timeout", to: stage, "nobody answered \(g) in \(after): on to \(stage)"))
             events.append(clockEvent(c, at: t, gate: g, event: "timeout", ["who": .string(who), "then": .string(stage)]))
             var run = CaseRun(engine: self, recipe: json, caseValue: c.setting(["state": "running"]))
             run.steps = steps
+            if let id = c["id"]?.string, let ctx = caseContexts[id] { run.ctx = ctx }
+            // Trials T0i: a timeout that leads into a write block delivers it to the stand-ins, after `<gate>.timeout`.
+            if let why = run.passWrites(r, since: passedFrom, state: s, after: "\(g).timeout", hops: &hops) { next = .end(why) }
             run.walk(r, state: s, hops: hops, next: next)
             c = run.caseValue.setting(["steps": .array(run.steps)])
             var p = c["path"]?.object ?? [:]

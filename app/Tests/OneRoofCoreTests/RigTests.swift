@@ -30,7 +30,7 @@ final class RigTests: XCTestCase {
         XCTAssertEqual(rig.places.package?.version, "2015.1")
         XCTAssertEqual(rig.sources.first?.requests.count, 12)
         XCTAssertEqual(rig.cast?.people.count, 12)
-        XCTAssertEqual(rig.standIns.map(\.system), ["tracker"])
+        XCTAssertEqual(rig.standIns.map(\.system), ["compliance-tracker", "records"], "Trials T0i/T0j: every recipe write system, and r01's probe")
         XCTAssertEqual(rig.clock, Rig.Clock(mode: "virtual", start: "2015-01-01T00:00:00Z", today: "2026-12-03"))
         XCTAssertTrue(Rig.invariantIds.allSatisfy { rig.isOn($0) })
     }
@@ -165,7 +165,7 @@ final class RigTests: XCTestCase {
         XCTAssertEqual(EmulatorTarget(project: project).engine.clock.now(), ISO8601DateFormatter().date(from: "2020-03-01T09:00:00Z"))
         let s = try XCTUnwrap(ScenarioCodec.load(project).scenarios.first { $0.id == "r03-obligation-lookup" })
         let r = ScenarioRunner(project: project, parallel: false).run(s)
-        XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I5", "I7"], "I6 is off in this rig")
+        XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I7"], "I6 is off in this rig (I4 joined in Trials T0i)")
         XCTAssertEqual(r.result, .pass)
     }
 }

@@ -300,7 +300,7 @@ def reference_recipes() -> dict:
         "router": {"by": "code", "agent": "field-review-router"}}
     lookup_roles = {"lookup": {"by": "code", "agent": "register-lookup"}, "router": {"by": "code", "agent": "reviewer-router"}}
     to_person = "No recording for this input: on_missing sends the case to a person."
-    return {
+    return {rid: with_post_gate_write(r, POST_GATE_WRITES.get(rid)) for rid, r in {
         "docket-change-to-action": R("docket-change-to-action", "pipeline", docket_roles, stages(docket_roles, chain, docket_io), [
             t("cutter", "shortlist", when_result("ok"), "cutter finished"),
             t("shortlist", "matcher", when_result("ok"), "shortlist finished"),
@@ -341,7 +341,44 @@ def reference_recipes() -> dict:
             # Its intents (reg_obligation_question, reg_filing_deadline) sit in the regulatory_dockets use case, so the
             # recipe does too (check X1, Scenarios H3); the controls' separate `regulatory_questions` switch is unused.
             {"per_case_usd": 0.0, "minutes": 1}, "regulatory_dockets"),
-    }
+    }.items()}
+
+
+# ── Post-gate writes (Trials T0j, LAB-2699) ──────────────────────────────────────────────────────────────────────────
+# What an approved case writes, through the outbox, to a stand-in (Trials T0i: never a real system, D84). Only the
+# answer `approve` writes: `correct` closes the review with a label in the lab (its corrected values are not on the
+# case), `reject` ends the case, `escalate` asks again. Fields are read from what the lab's own case holds, never
+# invented:
+#   docket-change-to-action → compliance-tracker: the obligations the mapper hit in Acme's register and their owners
+#     (acme-lab data/acme/obligations.json `id`, `owner`), the warrant's `what_changed` and `recommended_action`
+#     (acme-lab factory.py's 3-sentence warrant), and the queue and reviewer who signed it off (`review`).
+#   document-to-record → records: the record the lab's committer writes, `{fields: {name: value}}` (acme-lab
+#     factory.py `case["record"]`), with the document and its type from the request's attachment and the signer.
+#     The lab sends it to one of three mock targets by document type (data/acme/document_tenant.json integrations:
+#     tgt-contract-register, tgt-erp, tgt-vendor-risk); the reference keeps one `records` stand-in for all three.
+# The idempotency key is `<case id>:<target>`, as the lab's outbox keys a job (`idem_key job_id:target`).
+POST_GATE_WRITES = {
+    "docket-change-to-action": write_block(
+        "tracker_task", "compliance-tracker", "{case.id}:compliance-tracker", after="review.approve",
+        fields={"obligations": "mapper.affected[].obligation.id", "owners": "mapper.affected[].owner.id",
+                "what_changed": "warrant.what_changed", "recommended_action": "warrant.recommended_action",
+                "queue": "review.queue", "reviewer": "review.reviewer_id"},
+        says="An approved warrant becomes one task in Acme's compliance tracker, once per case."),
+    "document-to-record": write_block(
+        "record_write", "records", "{case.id}:records", after="review.approve",
+        fields={"document": "attachments.0.ref", "doc_type": "attachments.0.doc_type", "fields": "record.fields",
+                "queue": "review.queue", "reviewer": "review.reviewer_id"},
+        says="A signed-off document's record goes to Acme's system of record, once per case."),
+}
+
+
+def with_post_gate_write(recipe: dict, w: dict | None) -> dict:
+    """The recipe with its post-gate write: the gate's `on_approve` leads to the write, the write to the finish line."""
+    if not w:
+        return recipe
+    recipe["gates"][0]["on_approve"] = w["id"]
+    recipe["transitions"].append(t(w["id"], "finish", when_result("ok"), "written: the case is done"))
+    return with_ends(recipe, writes=[w])
 
 
 # ── Team registry (LAB-2605 · V2 F2): people, role cards and approval limits, migrated from the reviewers register ──

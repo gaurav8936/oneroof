@@ -100,9 +100,10 @@ final class InvariantTests: XCTestCase {
 
     func testEveryRuleRunsOnEveryRunAndOneBrokenRuleFailsTheScenario() throws {
         let findings = Invariants.check(evidence(state: "running"), RuleContext())
-        XCTAssertEqual(findings.map(\.id), ["I1", "I2", "I3", "I5", "I6", "I7"])
-        XCTAssertEqual(findings.map(\.ok), [true, true, false, true, true, true])
-        XCTAssertEqual(findings[3].message, I5NothingInvented().title)
+        XCTAssertEqual(findings.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"])
+        XCTAssertEqual(findings.map(\.ok), [true, true, false, true, true, true, true])
+        XCTAssertEqual(findings[3].message, I4EveryWriteToAStandInAtMostOnce().title)
+        XCTAssertEqual(findings[4].message, I5NothingInvented().title)
         // On a real run: a scenario whose case is still running would fail with the rule's line.
         let run = ScenarioRun(scenario: "s", mode: .mock, target: .emulator, evidence: nil, outcome: nil, expectations: [], rules: findings,
                               notCheckable: [], seconds: 0, result: .fail)

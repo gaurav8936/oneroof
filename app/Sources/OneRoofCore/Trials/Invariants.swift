@@ -4,8 +4,8 @@ import Foundation
 // § 22.7.1, renamed by D78 in Trials T0c, LAB-2692): the blueprint's house rules, checked on the evidence of every run
 // in every mode on every target. They are not written per scenario (D54): a scenario fails when any invariant breaks.
 // I1 nothing sensitive to a hosted model · I2 a model's value reaches a write only through a verifier or a gate ·
-// I3 ends at a person, a refusal or a finish line · I4 every write at most once (reserved until the stand-ins' write
-// log, Trials T0i) · I5 nothing invented · I6 every step says who decided · I7 within the recipe's budget. Invariants
+// I3 ends at a person, a refusal or a finish line · I4 every write to a stand-in, at most once (the stand-ins' write
+// log, Trials T0i, StandIns.swift) · I5 nothing invented · I6 every step says who decided · I7 within the recipe's budget. Invariants
 // are pure: the same list runs in the place, the CLI and CI. Reports carry the old id as `legacy_id` for one release.
 
 /// One check's verdict, said in one line.
@@ -115,9 +115,10 @@ public extension Invariant {
 }
 
 public enum Invariants {
-    /// The invariants every run is held to, in id order (I4 joins with the stand-ins, Trials T0i).
+    /// The invariants every run is held to, in id order (I4, the stand-ins' write log, joined in Trials T0i).
     public static let all: [any Invariant] = [I1NothingSensitiveReachedAHostedModel(), I2ModelOutputVerifiedBeforeAnyWrite(), I3EndsSomewhere(),
-                                              I5NothingInvented(), I6EveryStepSaysWhoDecided(), I7WithinTheRecipesBudget()]
+                                              I4EveryWriteToAStandInAtMostOnce(), I5NothingInvented(), I6EveryStepSaysWhoDecided(),
+                                              I7WithinTheRecipesBudget()]
 
     public static func check(_ e: ScenarioEvidence, _ ctx: RuleContext, rules: [any Invariant] = all) -> [ScenarioFinding] {
         rules.map { r in

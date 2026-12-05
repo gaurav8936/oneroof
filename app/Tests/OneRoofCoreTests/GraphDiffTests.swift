@@ -46,7 +46,8 @@ final class GraphDiffTests: XCTestCase {
         try text.write(to: Self.artifacts.appendingPathComponent("docket-format2-to-3.txt"), atomically: true, encoding: .utf8)
 
         // Blocks: the same blocks; every stage changed (typed ports, `result` declared last).
-        XCTAssertEqual(d.addedBlocks.map(\.id), [])
+        // Trials T0j (LAB-2699) added the post-gate write block since; everything else is the format change.
+        XCTAssertEqual(d.addedBlocks.map(\.id), ["tracker_task"])
         XCTAssertEqual(d.removedBlocks.map(\.id), [])
         let stages = ["cutter", "shortlist", "matcher", "guard", "mapper", "checker", "interpreter", "router"]
         XCTAssertEqual(Set(d.changedBlocks.map(\.id)), Set(stages), text)
@@ -56,7 +57,7 @@ final class GraphDiffTests: XCTestCase {
         // Wires: exactly the ones F0a's notes list.
         XCTAssertEqual(d.removedWires.map(\.id), ["checker>router"])
         XCTAssertEqual(Set(d.addedWires.map(\.id)), ["matcher>review", "interpreter>review", "router>review",
-                                                      "review.on_approve", "review.on_correct", "review.on_escalate"])
+                                                      "review.on_approve", "review.on_correct", "review.on_escalate", "tracker_task>finish"])
         let changed = Dictionary(uniqueKeysWithValues: d.changedWires.map { ($0.id, $0) })
         XCTAssertEqual(Set(changed.keys), ["cutter>shortlist", "shortlist>matcher", "matcher>guard", "guard>mapper", "mapper>checker",
                                            "checker>interpreter", "interpreter>router"], text)
@@ -76,12 +77,12 @@ final class GraphDiffTests: XCTestCase {
         XCTAssertTrue(text.contains("  + matcher."), text)
         XCTAssertTrue(text.contains("        - step: done\n        + result = ok"), text)
         XCTAssertTrue(text.contains("  + format: 3"), text)
-        XCTAssertTrue(d.summary.hasPrefix("8 blocks changed · 6 wires added · 1 wire removed · 7 wires changed"), d.summary)
+        XCTAssertTrue(d.summary.hasPrefix("1 block added · 8 blocks changed · 7 wires added · 1 wire removed · 7 wires changed"), d.summary)
 
         // The reverse diff mirrors it.
         let back = GraphDiff(from: new, to: old)
         XCTAssertEqual(back.addedWires.map(\.id), ["checker>router"])
-        XCTAssertEqual(back.removedWires.count, 6)
+        XCTAssertEqual(back.removedWires.count, 7)
         XCTAssertEqual(back.settings, [DiffField("format", "3", nil)])
     }
 
