@@ -90,7 +90,7 @@ final class Push {
         #else
         let sandbox = false        // TestFlight and the App Store use Apple's production push service
         #endif
-        for client in model.allClients {
+        for client in model.allClients where !client.pairing.isDemo {
             do {
                 try await client.register(device: token, sandbox: sandbox, liveActivityToken: liveActivityToken,
                                           needsYou: needsYou, finished: finished)

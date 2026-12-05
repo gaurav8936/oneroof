@@ -82,6 +82,15 @@ struct SessionsView: View {
                     chips.listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                         .listRowBackground(Color.clear)
                 }
+                if model.pairings.contains(where: \.isDemo) {   // LAB-2745
+                    Section {
+                        Button {
+                            model.unpair(DemoMac.pairing.name)
+                        } label: {
+                            Label("You're looking at a demo Mac. Pair your own Mac", systemImage: "info.circle")
+                        }
+                    }
+                }
                 if let error = model.error {
                     Section {
                         Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.orange).font(.callout)
@@ -344,7 +353,7 @@ struct SettingsView: View {
                 }
                 Section {
                     Button { pairing = true } label: { Label("Pair another Mac", systemImage: "plus.circle") }
-                } footer: { Text("On the other Mac: bash ~/Projects/labs/oneroof/bridge/pair.sh, then scan its code with the Camera.") }
+                } footer: { Text("On the other Mac: install the helper (gaurav8936.github.io/oneroof/iphone), run roof-phone pair, then scan its code with the Camera.") }
                 Section("Look") { LookPicker() }   // LAB-2686
                 AlertsSection()
                 if let error { Text(error).foregroundStyle(.orange).font(.caption) }

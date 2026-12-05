@@ -82,7 +82,7 @@ struct NewSessionView: View {
                 Section("Name (optional)") {
                     TextField("e.g. Fix the login bug", text: $label)
                 }
-                if !terminal {
+                if !terminal, model.hasLinear(client?.pairing.name) {   // LAB-2747: only where the helper has Linear
                     // LAB-2665: start from a Linear issue: the first message names it, the name defaults to its key.
                     Section {
                         if let issue {

@@ -98,6 +98,10 @@ struct Hello: Codable {
     let roofd: String?
     let sessions: Int?
     let hosts: [String]?   // LAB-2503: the Mac's addresses now (bridge 0.3.0+), Tailscale included
+    /// LAB-2747 (helper 0.6.0+): "roofd" with the One Roof Mac app, "standalone" without it; whether Linear is set up.
+    var backend: String?
+    var linear: Bool?
+    var withOneRoof: Bool { backend != "standalone" }
 }
 
 /// Where the Mac is and the token that lets this phone in.
@@ -105,6 +109,7 @@ struct Pairing: Codable, Equatable {
     var hosts: [String]          // "MacBook-Pro.local:3972", "192.168.1.133:3972" — tried in order
     var token: String
     var name: String
+    var isDemo: Bool { hosts == [DemoMac.host] }
 
     /// `oneroof://pair?hosts=a:3972,b:3972&token=…&name=…` (the QR from bridge/pair.sh).
     init?(url: URL) {
@@ -254,6 +259,9 @@ final class BridgeClient {
     }
 
     private func attempt<T: Decodable>(_ host: String, _ method: String, _ path: String, _ body: Data?, _ contentType: String) async throws -> T {
+        if host == DemoMac.host {   // LAB-2745: the built-in demo Mac answers from memory
+            return try JSONDecoder().decode(T.self, from: DemoMac.respond(method, path, body))
+        }
         guard let url = URL(string: "http://\(host)\(path)") else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.httpMethod = method

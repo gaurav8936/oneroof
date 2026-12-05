@@ -175,6 +175,12 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     private var everLive = false
 
     private func connect() {
+        if client.pairing.isDemo {   // LAB-2745: the demo Mac's screen, drawn locally; typing echoes
+            state = .live
+            everLive = true
+            enqueue(Data(DemoMac.terminalText(sessionId).utf8))
+            return
+        }
         state = .connecting
         requests = client.terminalRequests(sessionId, cols: size.0, rows: size.1)
         attemptIndex = 0
@@ -310,6 +316,10 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     func sendBytes(_ bytes: [UInt8]) {
+        if client.pairing.isDemo, !bytes.isEmpty {
+            enqueue(Data(bytes.flatMap { $0 == 0x0D ? [0x0D, 0x0A] : [$0] }))
+            return
+        }
         guard !bytes.isEmpty, let task else { return }
         let msg = ["type": "input", "data": Data(bytes).base64EncodedString()]
         guard let data = try? JSONSerialization.data(withJSONObject: msg), let s = String(data: data, encoding: .utf8) else { return }

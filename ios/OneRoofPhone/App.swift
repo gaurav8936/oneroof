@@ -25,6 +25,13 @@ final class AppModel {
     var error: String?
     /// Per Mac, when one of several is unreachable (the others still show).
     var macErrors: [String: String] = [:]
+    /// LAB-2747: what each Mac's helper said about itself (backend, Linear), by Mac name, learned once per launch.
+    var hellos: [String: Hello] = [:]
+    /// Linear features show only for a Mac whose helper has a Linear key (an older helper says nothing: shown, as before).
+    func hasLinear(_ mac: String?) -> Bool {
+        guard let h = hellos[mac ?? pairing?.name ?? ""] else { return !(pairing?.isDemo ?? false) }
+        return h.linear ?? (h.backend == nil)
+    }
     var macName: String?
     var loaded = false
     /// LAB-2676: while a session is open the list behind it refreshes every 10 s, not every 3 s.
@@ -91,8 +98,9 @@ final class AppModel {
         loaded = true
         for (i, c) in clients.enumerated() where !learnedHosts.contains(c.pairing.name) {   // LAB-2503, once per Mac per launch
             learnedHosts.insert(c.pairing.name)
-            if let hello = try? await c.hello(), let hosts = hello.hosts, pairings.indices.contains(i),
-               pairings[i].adding(hosts) != pairings[i] {
+            guard let hello = try? await c.hello() else { continue }
+            hellos[c.pairing.name] = hello
+            if let hosts = hello.hosts, pairings.indices.contains(i), pairings[i].adding(hosts) != pairings[i] {
                 pairings[i] = pairings[i].adding(hosts)
             }
         }
