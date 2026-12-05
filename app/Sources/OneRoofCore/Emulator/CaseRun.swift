@@ -16,6 +16,12 @@ struct CaseRun {
     var steps: [JSONValue] = []
     var ctx = Context()
     var stopped = false
+    /// The block (stage id) running now: every step it writes carries it as `block_id` (LAB-2614).
+    var block = ""
+    /// The outputs the running block's step declared beyond its JSON output (a command block's answer).
+    var answered: [String: JSONValue] = [:]
+    /// The run state's outputs so far (`<stage>.<output>`), handed to a command block.
+    var runOutputs: [String: String] = [:]
 
     struct Context {
         var docketRef: String?
@@ -43,11 +49,19 @@ struct CaseRun {
     var recipeId: String { recipe["id"]?.string ?? "" }
 
     mutating func execute() {
-        caseValue = caseValue.setting(["steps": .array([]), "warrant": .null, "review": .null, "state": "running"])
-        for (name, def) in SystemProject.orderedRoles(recipe) {
-            if stopped { break }
-            let kind = (def["kind"]?.string ?? name).replacingOccurrences(of: "-", with: "_")
-            run(kind: kind, role: name, def: def)
+        caseValue = caseValue.setting(["steps": .array([]), "warrant": .null, "review": .null, "state": "running", "path": .null])
+        engine.beginCase()
+        // LAB-2613 · F4a: a recipe with stages and transitions is walked by its transitions (TransitionEngine); an older
+        // recipe (a list of roles, no transitions) still runs its roles in order.
+        if let r = Self.graphRecipe(recipe) {
+            walk(r)
+        } else {
+            for (name, def) in SystemProject.orderedRoles(recipe) {
+                if stopped { break }
+                let kind = (def["kind"]?.string ?? name).replacingOccurrences(of: "-", with: "_")
+                block = name
+                run(kind: kind, role: name, def: def)
+            }
         }
         if caseValue["state"]?.string == "running" { caseValue = caseValue.setting(["state": "needs_review"]) }
         caseValue = caseValue.setting(["steps": .array(steps)])
@@ -61,10 +75,12 @@ struct CaseRun {
     mutating func step(_ role: String, kind: String, def: JSONValue, t0: Date, summary: String, input: JSONValue = .null,
                        output: JSONValue = .null, citations: [JSONValue] = [], decidedBy: String = "deterministic",
                        mode: String = "real", result: String = "ok", recordedFrom: JSONValue? = nil, cost: Double = 0) {
-        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        // A `slow` fault (run-only, § 22.8) adds its milliseconds to the block's step.
+        let ms = Int(Date().timeIntervalSince(t0) * 1000) + (engine.faults?.slowMs(at: block.isEmpty ? role : block, role: role) ?? 0)
         let model = def["model"]?.string ?? (mode == "real" ? "code" : "model")
         let agent = def["agent"]?.string ?? role
-        steps.append(.object(["n": .number(Double(steps.count + 1)), "role": .string(role), "kind": .string(kind), "agent": .string(agent),
+        steps.append(.object(["n": .number(Double(steps.count + 1)), "block_id": .string(block.isEmpty ? role : block),
+                              "role": .string(role), "kind": .string(kind), "agent": .string(agent),
                               "model": .string(model), "by": def["by"] ?? .string(mode == "real" ? "code" : "model"),
                               "output_summary": .string(summary), "citations": .array(citations),
                               "decided_by": .string(decidedBy), "mode": .string(mode), "cost_usd": .number(cost), "ms": .number(Double(ms)),
@@ -75,14 +91,14 @@ struct CaseRun {
     }
 
     /// A model role with no answer: its on_missing rule, said out loud. Returns true when the run stops here.
-    mutating func missing(_ role: String, kind: String, def: JSONValue, t0: Date, answer: ModelAnswer) -> Bool {
+    mutating func missing(_ role: String, kind: String, def: JSONValue, t0: Date, answer: ModelAnswer, label: String = "no recording") -> Bool {
         let why = answer.note ?? "no recording for this input"
-        switch engine.onMissing(role: agentId(role, def)) {
+        switch onMissing(role, def) {
         case .fallbackTemplate:
             return false
         case .escalate:
             step(role, kind: kind, def: def, t0: t0, summary: "\(why): sent to a person (on_missing: escalate)", output: answer.output,
-                 decidedBy: "no recording", mode: "no recording", result: "escalate")
+                 decidedBy: label, mode: label, result: "escalate")
             // A document goes to the person who owns its fields; anything else to the root reviewer.
             route(to: ctx.isDocument ? engine.register.reviewer(engine.register.queue(forDocType: ctx.docType)) : engine.register.reviewer(forCategory: nil),
                   escalated: true, items: [], reason: "\(role): \(why)")
@@ -90,7 +106,7 @@ struct CaseRun {
             return true
         case .fail:
             step(role, kind: kind, def: def, t0: t0, summary: "\(why): the step failed (on_missing: fail)", output: answer.output,
-                 decidedBy: "no recording", mode: "no recording", result: "failed")
+                 decidedBy: label, mode: label, result: "failed")
             caseValue = caseValue.setting(["state": "failed", "error": .string("\(role): \(why)")])
             stopped = true
             return true
@@ -123,7 +139,10 @@ struct CaseRun {
         case "rules": rules(role, def)
         case "committer": committer(role, def)
         case "router": router(role, def)
+        case "command": command(role, def)
         default:
+            // A designer-invented code part with a `command` runs on the plug-in slot contract (LAB-2615).
+            if def["command"] != nil { command(role, def); return }
             step(role, kind: kind, def: def, t0: Date(), summary: "no emulator part plays \(kind) yet: skipped", decidedBy: "skipped", mode: "skipped", result: "skipped")
         }
     }
@@ -180,7 +199,9 @@ struct CaseRun {
             switch ans.source {
             case .recording: mock += 1; if firstFrom == nil { firstFrom = ans.recordedFrom }
             case .slot: real += 1
-            case .none: if let e = ans.output["slot_error"]?.string { slotError = e }; return nil
+            case .none:
+                if let e = ans.output["slot_error"]?.string { slotError = e } else if ans.output["fault"] != nil { slotError = ans.note }
+                return nil
             }
             return PairScore(ans.output)
         }
@@ -194,7 +215,8 @@ struct CaseRun {
         step(role, kind: "matcher", def: def, t0: t0,
              summary: "\(res.scored) pair(s) scored (\(mode)); " + counts.keys.sorted().map { "\(counts[$0]!.double.map { Int($0) } ?? 0) \($0)" }.joined(separator: ", "),
              input: .object(["ref": .string("dockets/\(ctx.docketRef!)"), "pairs": .number(Double(res.scored + res.missing.count))]),
-             output: .object(["stats": res.stats, "changes": .number(Double(res.changes.count))]),
+             output: .object(["stats": res.stats, "changes": .number(Double(res.changes.count)),
+                              "pair_scores": .array(Self.distinct(res.changes.compactMap { $0["model_label"]?.string }).map { .string($0) })]),
              decidedBy: mode == "mock" ? "recording" : "model", mode: mode, recordedFrom: firstFrom)
     }
 
@@ -210,7 +232,8 @@ struct CaseRun {
              output: .object(["deltas": .array(flagged.map { .object(["old_address": $0["old_address"] ?? .null, "new_address": $0["new_address"] ?? .null,
                                                                       "model_label": $0["model_label"] ?? .null, "label": $0["label"] ?? .null,
                                                                       "guard": $0["guard"] ?? .null, "describe": $0["guard_summary"] ?? .null]) }),
-                              "overruled": .number(Double(overruled.count))]),
+                              "overruled": .number(Double(overruled.count)),
+                              "changes": .array(Self.distinct(changes.compactMap { $0["label"]?.string }).map { .string($0) })]),
              decidedBy: "rules", result: overruled.isEmpty ? "ok" : "escalate")
     }
 
@@ -308,7 +331,7 @@ struct CaseRun {
         var decided = "template (no recording)", mode = "real"
         if ans.source != .none, let t = ans.output["text"]?.string ?? ans.output["warrant"]?.string, !t.isEmpty {
             text = t; decided = ans.isMock ? "recording" : "model"; mode = ans.source.rawValue
-        } else if ans.source == .none, engine.onMissing(role: agentId(role, def)) != .fallbackTemplate {
+        } else if ans.source == .none, onMissing(role, def) != .fallbackTemplate {
             if missing(role, kind: "interpreter", def: def, t0: t0, answer: ans) { return }
         }
         let cites = Array(ctx.affected.flatMap { $0["citations"]?.array ?? [] }.prefix(8))
@@ -503,19 +526,41 @@ struct CaseRun {
         ctx.reviewItems = items
         step(role, kind: "rules", def: def, t0: t0,
              summary: "\(r.results.filter { $0["ok"]?.bool == true }.count)/\(r.results.count) rule(s) pass, floor \(String(format: "%.2f", r.floor)) · \(items.count) item(s) for review",
-             output: .object(["rules": .array(r.results), "floor": .number(r.floor), "review": .array(items)]))
+             output: .object(["rules": .array(r.results), "floor": .number(r.floor), "review": .array(items),
+                              // The fields a second reader would read (`failing`, the rules → strong_reader condition).
+                              "failing": .array(ctx.fields.filter { Self.needsReview($0) }.compactMap { $0["name"] })]))
     }
 
     mutating func committer(_ role: String, _ def: JSONValue) {
         let t0 = Date()
         let clean = ctx.reviewItems.isEmpty
         let auto = engine.controlSnapshot()["approval_limits"]?["auto_commit"]?.bool == true
-        let committed = clean && auto
+        var committed = clean && auto
+        var attempts: [JSONValue] = []
+        if committed {
+            // The outbox: one idempotency key per case and block; a failed write is retried once with the same key, and
+            // a key already written is never written again (§ 22.8 write_fails).
+            let key = "\(caseValue["id"]?.string ?? "")/\(block.isEmpty ? role : block)"
+            let w = engine.outboxWrite(key: key, at: block.isEmpty ? role : block, record: .object(["case_id": caseValue["id"] ?? .null, "recipe": .string(recipeId)]))
+            attempts = w.attempts
+            committed = w.written
+        }
+        let failedWrite = clean && auto && !committed
         step(role, kind: "committer", def: def, t0: t0,
-             summary: committed ? "committed to the outbox (emulated system of record)" : "not committed: " + (clean ? "a person must sign off" : "awaiting field review"),
-             result: committed ? "committed" : "held")
+             summary: committed ? "committed to the outbox (emulated system of record)" + (attempts.count > 1 ? " after \(attempts.count) attempts, same key" : "")
+                : failedWrite ? "the write failed twice with the same key: nothing written, sent to a person"
+                : "not committed: " + (clean ? "a person must sign off" : "awaiting field review"),
+             output: attempts.isEmpty ? .null : .object(["attempts": .array(attempts)]),
+             result: committed ? "committed" : failedWrite ? "escalate" : "held")
         if committed { caseValue = caseValue.setting(["state": "committed"]) }
+        if failedWrite { route(to: engine.register.reviewer(forCategory: nil), escalated: true, items: [], reason: "\(role): the write failed") }
         finishDocument(committed: committed)
+    }
+
+    static func distinct(_ xs: [String]) -> [String] {
+        var seen = Set<String>(), out: [String] = []
+        for x in xs where !seen.contains(x) { seen.insert(x); out.append(x) }
+        return out
     }
 
     mutating func finishDocument(committed: Bool) {

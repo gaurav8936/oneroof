@@ -12,7 +12,11 @@ import Security
 // Every slot answer is labelled real. With `record` on, it is also kept as a new recording so the run can be replayed.
 
 public struct Slot: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, CaseIterable, Sendable { case off, localFile = "local-file", hosted, command }
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        case off, localFile = "local-file", hosted, command
+        /// Run-only (LAB-2549, § 22.8): a scenario's fault answers for the role. Never saved, never set over HTTP.
+        case fault
+    }
 
     public var kind: Kind
     /// local-file: the model file.
@@ -30,6 +34,10 @@ public struct Slot: Codable, Equatable, Sendable {
     public var timeout: Double?
     /// Keep each real answer as a recording (off by default).
     public var record: Bool?
+    /// fault: the fault's kind (timeout, error, malformed, empty) and what it answers.
+    public var fault: String?
+    public var faultMessage: String?
+    public var faultText: String?
 
     public init(kind: Kind, path: String? = nil, runner: String? = nil, provider: String? = nil, keyName: String? = nil,
                 model: String? = nil, command: [String]? = nil, timeout: Double? = nil, record: Bool? = nil) {
@@ -61,6 +69,8 @@ public struct Slot: Codable, Equatable, Sendable {
             if !sensitive.isEmpty { out.append("this role sees \(sensitive.joined(separator: ", ")) data: a hosted model may not (use local-file or command)") }
         case .command:
             if (command ?? []).isEmpty { out.append("a command slot needs the executable") }
+        case .fault:
+            if fault == nil { out.append("a fault slot needs its fault") }
         }
         return out
     }
@@ -95,6 +105,24 @@ public final class SlotRunner: @unchecked Sendable {
         case .command: return runCommand(slot.command ?? [], stdin: request, timeout: slot.timeout ?? 60)
         case .hosted: return runHosted(slot, request: request, instructions: instructions)
         case .localFile: return runLocal(slot, request: request, instructions: instructions)
+        case .fault: return Self.runFault(slot)
+        }
+    }
+
+    // MARK: fault (run-only)
+
+    /// A fault slot's answer: it never waits, it says what a broken model would have done.
+    static func runFault(_ slot: Slot) -> Result<JSONValue, SlotError> {
+        switch slot.fault ?? "" {
+        case "timeout": return .failure(SlotError("did not answer in \(Int(slot.timeout ?? 60)) s (fault: timeout)"))
+        case "error": return .failure(SlotError((slot.faultMessage ?? "the model answered an error") + " (fault: error)"))
+        case "malformed":
+            switch answer(from: slot.faultText ?? "Sure! Here is my answer, in prose rather than JSON.") {
+            case .success(let v): return .success(v)
+            case .failure(let e): return .failure(SlotError(e.message + " (fault: malformed)"))
+            }
+        case "empty": return .success(.object([:]))
+        default: return .failure(SlotError("fault \(slot.fault ?? "?") does not answer for a model role"))
         }
     }
 

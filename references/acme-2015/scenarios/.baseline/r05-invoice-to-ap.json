@@ -1,8 +1,19 @@
 {
-  "accepted_at" : "2026-12-04T22:43:44Z",
-  "accepted_by" : "Scenarios H2 seed (LAB-2552)",
-  "note" : "seed: the Acme 2015 suite's all-mock outcomes on the 2.0.16 emulator, each matching its sample's expected answer (r05 with the Document Lab stub recording, LAB-2645)",
+  "accepted_at" : "2026-12-04T23:46:24Z",
+  "accepted_by" : "roof scenarios accept",
+  "note" : "H1: paths enter the outcome",
   "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-ap correct"
+      ],
+      "review" : {
+        "escalated" : false,
+        "queue" : "ap",
+        "reviewer" : "rev-acme-ap"
+      },
+      "state" : "corrected"
+    },
     "citations" : 0,
     "decision" : "route",
     "end" : "person",
@@ -16,6 +27,7 @@
       "queue" : "ap",
       "reviewer" : "rev-acme-ap"
     },
+    "rounds" : 1,
     "state" : "needs_review",
     "steps" : [
       {
@@ -62,12 +74,6 @@
         "result" : "ok"
       },
       {
-        "block" : "strong_reader",
-        "decided_by" : "skipped",
-        "mode" : "skipped",
-        "result" : "skipped"
-      },
-      {
         "block" : "router",
         "decided_by" : "deterministic",
         "mode" : "real",
@@ -76,7 +82,14 @@
     ],
     "usd" : 0,
     "use_case" : "document_processing",
-    "warrant_hash" : "sha256:301ba15c8a5600edb883f9223cc23b53a839ba81aecce262d7521aefb64eba2e"
+    "warrant_hash" : "sha256:301ba15c8a5600edb883f9223cc23b53a839ba81aecce262d7521aefb64eba2e",
+    "wires" : [
+      "fast_reader>prover",
+      "prover>rules",
+      "rules>router",
+      "router>review",
+      "review.on_correct"
+    ]
   },
-  "project_hash" : "sha256:b025e8ace4476d3d56021027bd7d646295556ba1e45591ac696afbd0b6ee577a"
+  "project_hash" : "sha256:9d8bca217f8c868780c2770cc52d0f25cb64b27476b8b7d4cd4b32d18fbfa6b4"
 }

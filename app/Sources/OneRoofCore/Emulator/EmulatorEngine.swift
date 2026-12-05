@@ -29,7 +29,16 @@ public final class EmulatorEngine: @unchecked Sendable {
     let gate: InputGate
     let scorer: IntentScorer
     let decider: IntakeDecider
-    let register: Register
+    var register: Register
+
+    /// A scenario's faults (LAB-2549): run-only, never saved, never set over HTTP. `setFaults` installs them.
+    public private(set) var faults: FaultPlan?
+    /// The block (stage id) the running case is in, so a fault `at` a block finds its model role.
+    var activeBlock: String?
+    /// Every plug-in or fault slot a model role called during the running case: {role, kind, provider} (R1, budget).
+    var slotCalls: [JSONValue] = []
+    /// The emulated outbox: idempotency key → the record written (§ 22.8 write_fails: no double write).
+    var outbox: [String: JSONValue] = [:]
 
     public static let version = "1"
 
@@ -56,6 +65,52 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     let documents: [String: JSONValue]
+
+    /// Install (or clear) a run's faults. A `register_miss` hides its records from the register for this engine only.
+    public func setFaults(_ plan: FaultPlan?) {
+        lock.lock(); defer { lock.unlock() }
+        faults = plan
+        register = Register(project: project)
+        if let plan { register = plan.apply(to: register) }
+    }
+
+    /// A case starts: forget the previous case's slot calls and block.
+    func beginCase() { slotCalls = []; activeBlock = nil }
+
+    /// A code part's command on the plug-in slot contract; the lock is released while it runs (LAB-2615).
+    func runCodeSlot(_ slot: Slot, role: String, input: JSONValue) -> Result<JSONValue, SlotError> {
+        if let f = faults?.modelFault(role: role, roleName: role, block: activeBlock), f.kind != .missingRecording {
+            slotCalls.append(.object(["role": .string(role), "kind": "fault", "fault": .string(f.kind.rawValue)]))
+            return SlotRunner.runFault(f.slot)
+        }
+        lock.unlock()
+        let r = slotRunner.run(slot, role: role, input: input)
+        lock.lock()
+        slotCalls.append(.object(["role": .string(role), "kind": "command"]))
+        return r
+    }
+
+    /// Write one record to the outbox under an idempotency key: a failed attempt is retried once with the same key; a key
+    /// already written is never written twice. Returns whether it is written and each attempt.
+    func outboxWrite(key: String, at block: String, record: JSONValue) -> (written: Bool, attempts: [JSONValue]) {
+        if outbox[key] != nil { return (true, [.object(["key": .string(key), "ok": true, "note": "already written: not written again"])]) }
+        var fails = faults?.writeFailures(at: block) ?? 0
+        var attempts: [JSONValue] = []
+        for _ in 0..<2 {
+            if fails > 0 {
+                fails -= 1
+                attempts.append(.object(["key": .string(key), "ok": false, "note": "the write failed (fault: write_fails)"]))
+                continue
+            }
+            outbox[key] = record
+            attempts.append(.object(["key": .string(key), "ok": true]))
+            return (true, attempts)
+        }
+        return (false, attempts)
+    }
+
+    /// The outbox's records (tests read it: one per key, never two).
+    public var outboxRecords: [String: JSONValue] { lock.lock(); defer { lock.unlock() }; return outbox }
 
     /// The project's control defaults, with every use case listed and the intent catalogue's threshold.
     static func defaultControl(_ p: SystemProject) -> JSONValue {
@@ -340,7 +395,8 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     func traceStep(_ name: String, input: JSONValue, output: JSONValue, mode: String, ms: Int, decidedBy: String? = nil) -> JSONValue {
-        .object(["step": .string(name), "input": input, "output": output, "mode": .string(mode),
+        .object(["step": .string(name), "block_id": .string("intake." + name.replacingOccurrences(of: "?", with: "").replacingOccurrences(of: " ", with: "_")),
+                 "input": input, "output": output, "mode": .string(mode),
                  "decided_by": .string(decidedBy ?? (mode == "real" ? "code" : mode)), "ms": .number(Double(ms))])
     }
 
@@ -384,6 +440,23 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     /// The same, with a key built from parts and an object `input_ref` to fall back on.
     func modelAnswer(role: String, key: String, refFields: [String: JSONValue] = [:], refString: String? = nil, payload: JSONValue) -> ModelAnswer {
+        // A scenario's fault on this role answers first (run-only, § 22.8).
+        if let f = faults?.modelFault(role: role, roleName: agentRoleName(role), block: activeBlock) {
+            if f.kind == .missingRecording {
+                return ModelAnswer(source: .none, output: .object(["recording": "none", "fault": "missing_recording"]), key: key, recordedFrom: nil,
+                                   note: "no recording for this input (fault: missing_recording hides it)")
+            }
+            slotCalls.append(.object(["role": .string(role), "kind": "fault", "fault": .string(f.kind.rawValue)]))
+            switch SlotRunner.runFault(f.slot) {
+            case .success(let out) where out == .object([:]):
+                return ModelAnswer(source: .none, output: .object(["recording": "none", "slot_error": "empty answer"]), key: key, recordedFrom: nil,
+                                   note: "the model answered nothing ({}) (fault: empty)")
+            case .success(let out):
+                return ModelAnswer(source: .slot, output: out, key: key, recordedFrom: nil, note: "fault · \(f.kind.rawValue)")
+            case .failure(let e):
+                return ModelAnswer(source: .none, output: .object(["recording": "none", "slot_error": .string(e.message)]), key: key, recordedFrom: nil, note: e.message)
+            }
+        }
         if let slot = slots[role] ?? slots[agentRoleName(role)], slot.kind != .off {
             let dcs = agent(for: role)?["permissions"]?["data_classes"]?.strings ?? []
             let instr = agent(for: role)?["instructions"]?.string.flatMap { p in project.text(p) ?? p }
@@ -391,7 +464,12 @@ public final class EmulatorEngine: @unchecked Sendable {
             lock.unlock()
             let r = slotRunner.run(slot, role: role, input: payload, instructions: instr, dataClasses: dcs)
             lock.lock()
+            slotCalls.append(.object(["role": .string(role), "kind": .string(slot.kind.rawValue), "provider": slot.provider.map { .string($0) } ?? .null]))
             switch r {
+            case .success(let out) where out == .object([:]):
+                // An empty answer is no answer: the role's on_missing decides, never an empty result used as one.
+                return ModelAnswer(source: .none, output: .object(["recording": "none", "slot_error": "empty answer"]), key: key, recordedFrom: nil,
+                                   note: "the model answered nothing ({})")
             case .success(let out):
                 if slot.record == true {
                     let rec = Recording(role: role, key: key, inputRef: refString, output: out,
@@ -453,7 +531,8 @@ public final class EmulatorEngine: @unchecked Sendable {
         c = run.caseValue
         let cost = (c["steps"]?.array ?? []).reduce(0.0) { $0 + ($1["cost_usd"]?.double ?? 0) }
         c = c.setting(["run": .object(["recipe": .string(rid), "ms": .number(Double(Int(Date().timeIntervalSince(t0) * 1000))), "mode": "emulator",
-                                       "cost_usd": .number(cost), "at": .number(Date().timeIntervalSince1970)])])
+                                       "cost_usd": .number(cost), "at": .number(Date().timeIntervalSince1970),
+                                       "slot_calls": .array(slotCalls)])])
         cases[i] = c
         addAudit("case_run", actor: actor, subject: c["id"]?.string ?? "", detail: .object(["recipe": .string(rid), "state": c["state"] ?? .null]))
         save()
@@ -475,16 +554,55 @@ public final class EmulatorEngine: @unchecked Sendable {
             rv = rv.setting(["status": .string(d == "escalate" ? "open" : "closed")])
             if d == "escalate" {
                 let root = register.reviewer(forCategory: nil)
-                rv = rv.setting(["queue": root["queue_slug"] ?? .null, "reviewer": root["name"] ?? .null, "escalated": .bool(true)])
+                rv = rv.setting(["queue": root["queue_slug"] ?? .null, "reviewer": root["name"] ?? .null, "reviewer_id": root["id"] ?? .null, "escalated": .bool(true)])
             }
             c = c.setting(["review": rv])
         }
+        c = continueAfterGate(c, answer: d, state: state)
         cases[i] = c
         addWork(["case_id": .string(id), "kind": "review.decision", "agent": .string("person:\(reviewer)"), "model": "human",
                  "result": .string(d), "cost_usd": 0, "ms": 0, "decided_by": "person"])
         addAudit("decision", actor: reviewer, subject: id, detail: .object(["decision": .string(d), "note": body["note"] ?? .string("")]))
         save()
         return .json(c)
+    }
+
+    /// LAB-2544 · SCN-H1b · A person answered the gate the case waits at: the recipe goes on through
+    /// `TransitionEngine.answer` (gap 2). The hop is recorded; a stage after the gate runs (a write, a notice); the
+    /// gate's `finish` and `end` close the walk; an answer that leads back to a gate (escalate) waits there again.
+    /// A case that is not waiting at a gate (an older recipe, a person decision at intake) keeps the answer's state only.
+    func continueAfterGate(_ c0: JSONValue, answer d: String, state: String) -> JSONValue {
+        guard let path = c0["path"], let g = path["at"]?.string, let rid = c0["recipe"]?.string,
+              let recipeJSON = project.recipes.first(where: { $0["id"]?.string == rid }), let r = CaseRun.graphRecipe(recipeJSON),
+              let gate = r.gate(g), gate.answers.contains(d) else { return c0 }
+        var s = (try? JSONDecoder().decode(RecipeRunState.self, from: JSONSerialization.data(withJSONObject: path["state"]?.any ?? [:]))) ?? RecipeRunState()
+        var hops = path["hops"]?.array ?? []
+        let next = TransitionEngine.answer(r, state: &s, gate: g, answer: d)
+        let target: String
+        let wid: String
+        if let to = gate.target(of: d) { target = to; wid = gate.on[d] != nil ? "\(g).on_\(d)" : "\(g).next" }
+        else if let t = r.transitions.first(where: { $0.from == g && TransitionEngine.holds($0.when, from: g, recipe: r, state: s) }) { target = t.to; wid = t.id }
+        else { target = "end"; wid = "\(g).on_\(d)" }
+        let steps = c0["steps"]?.array ?? []
+        hops.append(.object(["id": .string(wid), "from": .string(g), "to": .string(target), "when": .object(["gate_answer": .string(d)]),
+                             "after_step": .number(Double(steps.count)), "says": .string("\(recipeJSON["gates"]?.array.first { $0["id"]?.string == g }?["who"]?.string ?? gate.asks) answered \(d)")]))
+        var c = c0
+        switch next {
+        case .start:
+            // Stages after the gate run now, on a fresh context (what the earlier blocks computed is on the case).
+            var run = CaseRun(engine: self, recipe: recipeJSON, caseValue: c.setting(["state": "running"]))
+            run.steps = steps
+            run.walk(r, state: s, hops: hops, next: next)
+            c = run.caseValue.setting(["steps": .array(run.steps)])
+            if ["running", "finished"].contains(c["state"]?.string ?? "") { c = c.setting(["state": .string(state)]) }
+            return c
+        case .gate(let g2):
+            return c.setting(["path": .object(["hops": .array(hops), "at": .string(g2), "rounds": .number(Double(s.round)),
+                                                "state": (try? JSONEncoder().encode(s)).flatMap { try? JSONValue(data: $0) } ?? .null])])
+        case .finish, .end, .wait:
+            return c.setting(["path": .object(["hops": .array(hops), "at": .null, "rounds": .number(Double(s.round)),
+                                                "state": (try? JSONEncoder().encode(s)).flatMap { try? JSONValue(data: $0) } ?? .null])])
+        }
     }
 
     func addWork(_ fields: [String: JSONValue]) {
@@ -503,12 +621,14 @@ public final class EmulatorEngine: @unchecked Sendable {
     func trace(_ c: JSONValue) -> JSONValue {
         var steps = c["intake_trace"]?.array ?? []
         for s in c["steps"]?.array ?? [] {
-            steps.append(.object(["step": s["role"] ?? .null, "kind": s["kind"] ?? .null, "input": s["input"] ?? .null,
+            steps.append(.object(["step": s["role"] ?? .null, "block_id": s["block_id"] ?? s["role"] ?? .null, "kind": s["kind"] ?? .null, "input": s["input"] ?? .null,
                                   "output": s["output"] ?? .string(s["output_summary"]?.string ?? ""), "mode": s["mode"] ?? .string("real"),
                                   "decided_by": s["decided_by"] ?? .null, "ms": s["ms"] ?? .number(0), "result": s["result"] ?? .null,
                                   "recorded_from": s["recorded_from"] ?? .null]))
         }
-        return .object(["case_id": c["id"] ?? .null, "state": c["state"] ?? .null, "steps": .array(steps)])
+        // Every hop the case took ({id, from, to, when}), including gate answers (LAB-2537, gap 1).
+        return .object(["case_id": c["id"] ?? .null, "state": c["state"] ?? .null, "steps": .array(steps),
+                        "transitions": c["path"]?["hops"] ?? .array([]), "rounds": c["path"]?["rounds"] ?? .null])
     }
 
     // MARK: Exams
@@ -625,6 +745,7 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     func putSlot(_ role: String, _ body: JSONValue) -> Response {
         guard let slot = Slot(json: body.object.isEmpty ? .object(["kind": "off"]) : body) else { return .error(400, "a slot is {kind: off|local-file|hosted|command, …}") }
+        if slot.kind == .fault { return .error(400, "a fault slot is run-only: a scenario sets it, never PUT /emulator/slots") }
         let dcs = agent(for: role)?["permissions"]?["data_classes"]?.strings ?? []
         let p = slot.problems(dataClasses: dcs)
         if !p.isEmpty { return .error(422, p.joined(separator: "; ")) }
@@ -635,7 +756,7 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     func resetLocked() {
-        cases = []; work = []; audit = []; evalRuns = []; seen = []; seq = 0
+        cases = []; work = []; audit = []; evalRuns = []; seen = []; seq = 0; outbox = [:]
         control = Self.defaultControl(project)
         slots = [:]
         recordings = Recordings(project: project)
@@ -709,7 +830,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let state: JSONValue = .object(["cases": .array(cases), "work": .array(work), "audit": .array(audit), "eval_runs": .array(evalRuns),
                                         "control": control, "seen": .array(seen.sorted().map { .string($0) }), "seq": .number(Double(seq)),
-                                        "slots": .object(slots.mapValues(\.json))])
+                                        "slots": .object(slots.filter { $0.value.kind != .fault }.mapValues(\.json))])
         if let d = try? JSONSerialization.data(withJSONObject: state.any) {
             try? d.write(to: URL(fileURLWithPath: (dir as NSString).appendingPathComponent("state.json")), options: .atomic)
         }
@@ -725,7 +846,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         if let c = s["control"], c != .null { control = c }
         seen = Set(s["seen"]?.strings ?? [])
         seq = Int(s["seq"]?.double ?? 0)
-        for (role, v) in s["slots"]?.object ?? [:] { if let sl = Slot(json: v) { slots[role] = sl } }
+        for (role, v) in s["slots"]?.object ?? [:] { if let sl = Slot(json: v), sl.kind != .fault { slots[role] = sl } }
     }
 
     /// Where a project's emulator keeps its state: `<app support>/emulator-state/<project id>/`.

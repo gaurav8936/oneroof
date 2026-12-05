@@ -175,6 +175,24 @@ public enum Baselines {
         if was.citations != now.citations { out.append("citations: \(was.citations) → \(now.citations)") }
         if was.warrantHash != now.warrantHash { out.append("warrant text changed (\(short(was.warrantHash)) → \(short(now.warrantHash)))") }
         if was.usd != now.usd { out.append("usd: \(was.usd) → \(now.usd)") }
+        if was.wires != now.wires {
+            let a: String = was.wires?.joined(separator: ", ") ?? "none"
+            let b: String = now.wires?.joined(separator: ", ") ?? "none"
+            out.append("wires: \(a) → \(b)")
+        }
+        if was.rounds != now.rounds {
+            let a: String = was.rounds.map { String($0) } ?? "none", b: String = now.rounds.map { String($0) } ?? "none"
+            out.append("rounds: \(a) → \(b)")
+        }
+        if was.afterPeople != now.afterPeople {
+            func show(_ a: NormalisedOutcome.AfterPeople?) -> String {
+                guard let a else { return "nobody answered" }
+                let q: String = a.review?.queue.map { " (\($0))" } ?? ""
+                let st: String = a.state ?? "none"
+                return "\(a.answers.joined(separator: "; ")) ⇒ \(st)\(q)"
+            }
+            out.append("after people: \(show(was.afterPeople)) → \(show(now.afterPeople))")
+        }
         return out
     }
 

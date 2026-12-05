@@ -13,6 +13,8 @@ final class ScenarioDeterminismTests: XCTestCase {
         "intake.case_id", "intake.ms", "case.intake.case_id", "case.intake.ms",
         "case.id", "case.created_at", "case.run.ms", "case.run.at", "case.steps[].ms",
         "trace.case_id", "trace.steps[].ms",
+        // H1: the walk's run state keeps the minutes the steps took (their `ms`, summed) for the recipe's budget.
+        "case.path.state.minutes",
     ]
 
     static func samples(_ p: SystemProject) -> [Scenario] {
@@ -34,7 +36,7 @@ final class ScenarioDeterminismTests: XCTestCase {
     /// The value without the keys the audit found volatile (ids, timestamps, milliseconds).
     static func strip(_ v: JSONValue) -> JSONValue {
         switch v {
-        case .object(let o): return .object(o.filter { !["id", "case_id", "created_at", "at", "ms"].contains($0.key) }.mapValues(strip))
+        case .object(let o): return .object(o.filter { !["id", "case_id", "created_at", "at", "ms", "minutes"].contains($0.key) }.mapValues(strip))
         case .array(let a): return .array(a.map(strip))
         default: return v
         }

@@ -69,8 +69,13 @@ public struct ScenarioRunner: Sendable {
     /// Run scenarios side by side (each on its own engine). Off for timing one at a time.
     public var parallel: Bool
 
+    /// The people's default answers (`scenarios/cast.yaml`, D47) and what is wrong with the file.
+    public let cast: Cast
+    public let castProblems: [String]
+
     public init(project: SystemProject, mode: RunMode = .mock, parallel: Bool = true) {
         self.project = project; self.mode = mode; self.parallel = parallel
+        (cast, castProblems) = Cast.load(project)
     }
 
     /// Every scenario in the project's `scenarios/` folder.
@@ -78,6 +83,8 @@ public struct ScenarioRunner: Sendable {
         let loaded = ScenarioCodec.load(project)
         var s = run(loaded.scenarios)
         s.problems = loaded.problems
+        // A cast that names someone the register does not know is a problem of the suite (X10).
+        if !castProblems.isEmpty { s.problems[Cast.file] = castProblems.joined(separator: "; ") }
         return s
     }
 
@@ -103,17 +110,30 @@ public struct ScenarioRunner: Sendable {
             ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: nil, outcome: nil, expectations: [], rules: [],
                         notCheckable: [], seconds: Date().timeIntervalSince(t0), result: .skipped(why))
         }
+        func failed(_ findings: [ScenarioFinding]) -> ScenarioRun {
+            ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: nil, outcome: nil, expectations: findings, rules: [],
+                        notCheckable: [], seconds: Date().timeIntervalSince(t0), result: .fail)
+        }
         guard mode == .mock else { return skipped("only all-mock runs exist yet") }
         guard s.allows(mode) else { return skipped("not allowed in \(mode.rawValue) mode") }
         if let safe = s.safeOn, !safe.contains(.emulator) { return skipped("not safe on the emulator") }
-        if !(s.extra["faults"]?.array ?? []).isEmpty { return skipped("faults run from H1") }
         let req = Self.requestBody(s.request, project: project)
         guard let body = req.body else { return skipped(req.problem ?? "no request") }
         let sample = req.sample
 
+        // What the scenario script says, read before anything runs: a broken script fails, it never half-runs.
+        let script: Script
+        do { script = try Script(s, project: project) } catch {
+            return failed([ScenarioFinding(id: "scenario", ok: false, message: (error as? LocalizedError)?.errorDescription ?? "\(error)")])
+        }
+        // Faults run in mock and mixed only, on the emulator only (D59).
+        if !script.faults.isEmpty && mode == .real { return skipped("faults run in mock and mixed mode only") }
+
         let target = EmulatorTarget(project: project)
         var evidence: ScenarioEvidence
+        var peopleFindings = script.unknownPeople
         do {
+            if !script.faults.isEmpty { try target.setFaults(FaultPlan(script.faults)) }
             if let c = s.controls, !c.object.isEmpty { try target.setControl(c) }
             let a = try target.intake(body, sample: sample)
             evidence = ScenarioEvidence(intake: a)
@@ -123,20 +143,100 @@ public struct ScenarioRunner: Sendable {
                 }
                 evidence.caseValue = try target.caseValue(cid)
                 evidence.trace = try target.trace(case: cid)["steps"]?.array ?? []
+                peopleFindings += try answerGates(cid, target: target, script: script, evidence: &evidence)
             }
         } catch {
-            let f = ScenarioFinding(id: "request", ok: false, message: "the emulator refused the request: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"))
-            return ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: nil, outcome: nil, expectations: [f], rules: [],
-                               notCheckable: [], seconds: Date().timeIntervalSince(t0), result: .fail)
+            return failed([ScenarioFinding(id: "request", ok: false, message: "the emulator refused the request: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"))])
         }
 
         let outcome = NormalisedOutcome(evidence)
-        let exp = Self.checkOutcome(s.expect.outcome, outcome, evidence)
-        let ctx = RuleContext(mode: mode, slotRoles: [], expectedState: s.expect.outcome?.state)
+        var exp = Self.checkOutcome(s.expect.outcome, outcome, evidence)
+        exp += Self.checkAfterPeople(s.expect.outcome?.extra["after_people"], evidence)
+        exp += peopleFindings
+        if let p = script.path { exp += p.check(evidence) }
+        if let b = script.budget { exp += b.check(evidence) }
+        let ctx = RuleContext.of(project: project, recipe: evidence.intake["recipe"]?.string, useCase: evidence.intake["use_case"]?.string,
+                                 control: target.engine.call("GET", "/control"), mode: mode, expectedState: s.expect.outcome?.state)
         let rules = SystemRules.check(evidence, ctx)
         let ok = exp.allSatisfy(\.ok) && rules.allSatisfy(\.ok)
         return ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: evidence, outcome: outcome, expectations: exp, rules: rules,
-                           notCheckable: Self.notCheckable(s), seconds: Date().timeIntervalSince(t0), result: ok ? .pass : .fail)
+                           notCheckable: Self.notCheckable(s, script), seconds: Date().timeIntervalSince(t0), result: ok ? .pass : .fail)
+    }
+
+    /// A scenario's script beyond the outcome: path, budget, people, faults (H1).
+    struct Script {
+        var path: PathExpect?
+        var budget: BudgetExpect?
+        /// nil = the cast's defaults answer; [] = nobody answers.
+        var people: [ScriptedAnswer]?
+        var faults: [Fault] = []
+        var unknownPeople: [ScenarioFinding] = []
+
+        init(_ s: Scenario, project: SystemProject) throws {
+            if let p = s.expect.extra["path"], p != .null { path = try PathExpect.from(p) }
+            if let b = s.expect.extra["budget"], b != .null { budget = try BudgetExpect.from(b) }
+            if let pv = s.extra["people"], pv != .null {
+                guard case .array(let a) = pv else { throw Fault.Problem(message: "people must be a list of {who, at, answer}") }
+                people = try a.enumerated().map { try ScriptedAnswer.from($1, "people[\($0)]") }
+                let known = Cast.knownPeople(project)
+                for x in people! where !known.contains(x.who) {
+                    unknownPeople.append(ScenarioFinding(id: "people", ok: false, message: "people: \(x.who) is not in \(Cast.registerName(project))"))
+                }
+            }
+            if let fv = s.extra["faults"], fv != .null {
+                guard case .array(let a) = fv else { throw Fault.Problem(message: "faults must be a list of {at, kind, …}") }
+                faults = try a.map(Fault.from)
+            }
+        }
+    }
+
+    /// The people answer each gate the case waits at, in turn: the scenario's own `people` in order, else the cast's
+    /// default for the reviewer the case waits with. At most five answers (an escalation loop stops there).
+    func answerGates(_ cid: String, target: ScenarioTarget, script: Script, evidence e: inout ScenarioEvidence) throws -> [ScenarioFinding] {
+        var findings: [ScenarioFinding] = []
+        var current = e.caseValue
+        var used = Set<Int>()
+        for _ in 0..<5 {
+            guard let g = current["path"]?["at"]?.string else { break }
+            let waitsWith = current["review"]?["reviewer_id"]?.string
+            var a: ScriptedAnswer?
+            if let people = script.people {
+                if let i = people.indices.first(where: { !used.contains($0) && (people[$0].at == nil || people[$0].at == g) }) {
+                    used.insert(i); a = people[i]
+                    if let w = waitsWith, a!.who != w {
+                        findings.append(ScenarioFinding(id: "people", ok: false, message: "people: \(a!.who) answered at \(g), but the case waits with \(w)"))
+                    }
+                }
+            } else if let w = waitsWith, let d = cast.answer(for: w) {
+                a = ScriptedAnswer(who: w, at: g, answer: d.answer, note: d.note, corrections: d.corrections)
+            }
+            guard let answer = a else { break }
+            current = try target.decide(case: cid, answer)
+            e.answers.append(.object(["gate": .string(g), "who": .string(answer.who), "answer": .string(answer.answer)]))
+        }
+        if !e.answers.isEmpty { e.afterPeople = current }
+        for (i, p) in (script.people ?? []).enumerated() where !used.contains(i) {
+            findings.append(ScenarioFinding(id: "people", ok: false, message: "people: \(p.who) never answered at \(p.at ?? "a gate"): the case did not wait there"))
+        }
+        return findings
+    }
+
+    /// `after_people: {state, review: {queue, reviewer, escalated}}`: where the case stood after the people answered.
+    static func checkAfterPeople(_ v: JSONValue?, _ e: ScenarioEvidence) -> [ScenarioFinding] {
+        guard let v, case .object(let o) = v else { return [] }
+        var out: [ScenarioFinding] = []
+        let c = e.afterPeople
+        func add(_ id: String, _ got: String?, _ want: String) {
+            let ok = got == want
+            out.append(ScenarioFinding(id: "after_people.\(id)", ok: ok, message: "after the people, \(id) \(got ?? (c == nil ? "none (nobody answered)" : "none"))" + (ok ? "" : ", expected \(want)")))
+        }
+        if let s = o["state"]?.string { add("state", c?["state"]?.string, s) }
+        if let r = o["review"] {
+            if let q = r["queue"]?.string { add("review.queue", c?["review"]?["queue"]?.string, q) }
+            if let w = r["reviewer"]?.string { add("review.reviewer", c?["review"]?["reviewer_id"]?.string, w) }
+            if let x = r["escalated"]?.bool { add("review.escalated", c?["review"]?["escalated"]?.bool.map { String($0) }, String(x)) }
+        }
+        return out
     }
 
     /// The `POST /intake` body: a sample from `data/requests/` without its answer key (`expected`, `teaches`), with
@@ -186,13 +286,14 @@ public struct ScenarioRunner: Sendable {
         return out
     }
 
-    /// Written expectations this phase cannot check yet. Never reported as a pass.
-    static func notCheckable(_ s: Scenario) -> [String] {
+    /// Written expectations this version cannot check. Never reported as a pass.
+    static func notCheckable(_ s: Scenario, _ script: Script? = nil) -> [String] {
         var out: [String] = []
-        for k in (s.expect.outcome?.extra.keys.sorted() ?? []) { out.append("expect.outcome.\(k): not checkable yet (H1)") }
-        for k in (s.expect.outcome?.review?.extra.keys.sorted() ?? []) { out.append("expect.outcome.review.\(k): not checkable yet") }
-        for k in s.expect.extra.keys.sorted() { out.append("expect.\(k): not checkable yet (H1)") }
-        if !(s.extra["people"]?.array ?? []).isEmpty { out.append("people: scripted answers run from H1") }
+        for k in (s.expect.outcome?.extra.keys.sorted() ?? []) where k != "after_people" { out.append("expect.outcome.\(k): not checkable") }
+        for k in (s.expect.outcome?.review?.extra.keys.sorted() ?? []) { out.append("expect.outcome.review.\(k): not checkable") }
+        for k in s.expect.extra.keys.sorted() where !["path", "budget"].contains(k) { out.append("expect.\(k): not checkable") }
+        for k in script?.path?.unknown ?? [] { out.append("expect.path.\(k): not checkable") }
+        for k in script?.budget?.unknown ?? [] { out.append("expect.budget.\(k): not checkable") }
         return out
     }
 }

@@ -11,19 +11,20 @@ final class ScenarioRunnerTests: XCTestCase {
         project = try SystemProject.load(EmulatorScenarioTests.reference, readOnly: true)
     }
 
-    func testTheAcmeSuitePassesTwelveOfTwelveAllMockInUnderFiveSeconds() throws {
+    func testTheAcmeSuitePassesAllMockInUnderFiveSeconds() throws {
         let t0 = Date()
         let suite = ScenarioRunner(project: project).runAll()
         let seconds = Date().timeIntervalSince(t0)
         print("SCN-H0 Acme suite \(suite.passed)/\(suite.total) all-mock in \(String(format: "%.3f", seconds)) s (runner \(String(format: "%.3f", suite.seconds)) s)")
-        XCTAssertEqual(suite.total, 12)
-        XCTAssertEqual(suite.passed, 12, suite.failures.joined(separator: "\n"))
+        // The 12 samples, plus r01-matcher-times-out (H1, § 22.5.2).
+        XCTAssertEqual(suite.total, 13)
+        XCTAssertEqual(suite.passed, 13, suite.failures.joined(separator: "\n"))
         XCTAssertLessThan(seconds, 5, "§ 22.14 performance budget: the Acme suite all-mock under 5 s")
         for r in suite.runs {
-            XCTAssertEqual(r.rules.map(\.id), ["R3", "R5", "R6"], r.scenario)
+            XCTAssertEqual(r.rules.map(\.id), ["R1", "R2", "R3", "R4", "R5", "R6"], r.scenario)
             XCTAssertTrue(r.rules.allSatisfy(\.ok), r.line)
             XCTAssertFalse(r.expectations.isEmpty, "\(r.scenario) checks its outcome")
-            XCTAssertEqual(r.notCheckable, [], "the generated suite is outcome level only")
+            XCTAssertEqual(r.notCheckable, [], "every expectation in the suite is checkable")
         }
         // Routed cases ran their crew; refusals and persons stopped at intake.
         XCTAssertEqual(suite.run("r01-go166-rule-change")?.outcome?.review?.queue, "gc-reg")
@@ -62,7 +63,7 @@ final class ScenarioRunnerTests: XCTestCase {
     func testTwoRunsGiveByteIdenticalNormalisedOutcomes() throws {
         let a = ScenarioRunner(project: project).runAll()
         let b = ScenarioRunner(project: project, parallel: false).runAll()
-        XCTAssertEqual(a.runs.count, 12)
+        XCTAssertEqual(a.runs.count, 13)
         for r in a.runs {
             let other = try XCTUnwrap(b.run(r.scenario)?.outcome?.json)
             XCTAssertEqual(r.outcome?.json, other, "\(r.scenario): parallel and serial runs agree byte for byte")
@@ -105,7 +106,7 @@ final class ScenarioRunnerTests: XCTestCase {
         let realBefore = FileManager.default.contents(atPath: real)
 
         let suite = ScenarioRunner(project: project).runAll()
-        XCTAssertEqual(suite.passed, 12)
+        XCTAssertEqual(suite.passed, 13)
 
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: file)), before)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date, modified)
@@ -114,17 +115,18 @@ final class ScenarioRunnerTests: XCTestCase {
         XCTAssertNil(EmulatorTarget(project: project).engine.stateDir, "a scenario's engine has no state folder at all")
     }
 
-    func testWhatH0CannotCheckIsListedNeverPassedAndFaultsAreSkipped() throws {
+    func testTheDesignsR01ExampleIsCheckableNowAndOnlyItsOldWireFails() throws {
+        // The design's r01 (§ 22.5.2) was written before F0a: its `checker → router when escalate = true` wire was
+        // removed by the format v3 migration (the escalation travels with the case through the interpreter). Every other
+        // expectation of all three levels holds; that one wire is reported as not fired, never passed.
         let r01 = try ScenarioCodec.parse(ScenarioCodecTests.r01)
         let run = ScenarioRunner(project: project).run(r01)
-        XCTAssertEqual(run.notCheckable, ["expect.outcome.after_people: not checkable yet (H1)", "expect.budget: not checkable yet (H1)",
-                                          "expect.path: not checkable yet (H1)", "people: scripted answers run from H1"])
-        XCTAssertFalse(run.expectations.contains { $0.id.hasPrefix("path") || $0.id.hasPrefix("budget") }, "never reported as a pass")
-        XCTAssertEqual(run.result, .pass, "the outcome level of the design's r01 example holds on the emulator: \(run.line)")
+        XCTAssertEqual(run.notCheckable, [])
+        XCTAssertEqual(run.expectations.filter { !$0.ok }.map(\.message).count, 1, run.expectations.filter { !$0.ok }.map(\.message).joined(separator: "\n"))
+        XCTAssertTrue(run.line.hasPrefix("r01-go166-rule-change: wire checker → router when"), run.line)
+        XCTAssertTrue(run.expectations.contains { $0.id == "after_people.state" && $0.ok })
+        XCTAssertTrue(run.expectations.contains { $0.id.hasPrefix("budget.") && $0.ok })
 
-        var faulty = r01
-        faulty.extra["faults"] = .array([.object(["at": "matcher", "kind": "timeout"])])
-        XCTAssertEqual(ScenarioRunner(project: project).run(faulty).result, .skipped("faults run from H1"))
         var staging = r01
         staging.safeOn = [.staging]
         XCTAssertEqual(ScenarioRunner(project: project).run(staging).result, .skipped("not safe on the emulator"))
@@ -132,5 +134,9 @@ final class ScenarioRunnerTests: XCTestCase {
         var unknown = r01
         unknown.request = .sample("r99", overrides: [:])
         XCTAssertEqual(ScenarioRunner(project: project).run(unknown).result, .skipped("no sample request r99 in data/requests/"))
+        // An expectation key this version does not know is listed, never passed.
+        var extra = r01
+        extra.expect.extra["path"] = .object(["passes": .array(["cutter"]), "visits_twice": .array(["matcher"])])
+        XCTAssertEqual(ScenarioRunner(project: project).run(extra).notCheckable, ["expect.path.visits_twice: not checkable"])
     }
 }

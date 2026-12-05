@@ -1,0 +1,16 @@
+# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; design reference § 22.5.3,
+# D47). How each person answers by default when a scenario has no `people:` of its own; people are never invented
+# here, every id is a person in the team registry (data/register/reviewers.json in a project without one).
+people:
+  - {who: rev-acme-regaff, default: approve}
+  - {who: rev-acme-gc-reg, default: approve}
+  - {who: rev-acme-vp-rates, default: approve}
+  - {who: rev-acme-vp-asset, default: approve}
+  - {who: rev-acme-vp-ops, default: approve}
+  - {who: rev-acme-dir-compliance, default: approve}
+  - {who: rev-acme-env, default: approve}
+  - {who: rev-acme-ap, default: correct, note: "fixes the PO number"}
+  - {who: rev-acme-procurement, default: approve}
+  - {who: rev-acme-ciso, default: escalate, note: "a stale SOC 2 goes up before the vendor is renewed"}
+  - {who: rev-acme-controller, default: reject, note: "never changes bank details from an email"}
+  - {who: rev-acme-cro, default: approve}

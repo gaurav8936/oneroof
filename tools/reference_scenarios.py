@@ -33,6 +33,90 @@ SLUGS = {
     "r12": "filing-deadline-lookup",
 }
 
+# Scenarios H1 (LAB-2546..2549): the path, budget and people levels written by hand for a sample, appended to its
+# generated outcome. r01 is the design's full example (§ 22.5.2), on the format v3 recipe: the guard and the checker
+# escalate, both by condition, and the warrant is still written (the F0a migration removed `checker → router`).
+HAND = {
+    "r01": {
+        "people": """people:
+  - {who: rev-acme-gc-reg, at: review, answer: approve, note: "warrant reads right; both citations proved"}""",
+        "outcome": """    ends: person
+    state: needs_review
+    review: {queue: gc-reg, escalated: true}
+    after_people: {state: approved}""",
+        "expect": """  path:
+    passes: [input gate, intent scoring, decision, cutter, shortlist, matcher, guard, mapper, checker, interpreter, router]
+    wires:
+      - {from: guard, to: mapper, when: {output: result, in: [ok, escalate]}}
+      - {from: checker, to: interpreter, when: {output: result, in: [ok, escalate]}}
+      - {from: router, to: review, when: {output: result, equals: ok}}
+      - {id: review.on_approve}
+    avoids: [committer]
+    steps:
+      matcher: {mode: mock, result: ok}
+      guard: {result: escalate}
+      checker: {result: escalate}
+      interpreter: {mode: mock}
+    rounds_max: 1
+  budget:
+    usd_max: 0.05
+    seconds_max: 2
+    model_steps_max: 2
+    hosted_calls: 0""",
+    },
+}
+
+# Hand-written scenarios that are not one per sample (the fault scenarios, § 22.5.2 and § 22.8).
+EXTRA = {
+    "r01-matcher-times-out": """# Written by hand (Scenarios H1, LAB-2549; design reference § 22.5.2), kept by tools/reference_scenarios.py.
+id: r01-matcher-times-out
+title: "If the matcher times out, the case goes to a person, never on without it"
+tags: [fault, route]
+extends: r01-go166-rule-change
+faults:
+  - {at: matcher, kind: timeout, after_s: 30}
+people: []
+expect:
+  outcome: {decision: route, ends: person, state: needs_review, review: {queue: regaff, escalated: true}}
+  path:
+    passes: [cutter, shortlist, matcher]
+    wires:
+      - {from: matcher, to: review, when: {output: result, equals: escalate}}
+    avoids: [guard, interpreter, committer]
+    steps: {matcher: {result: escalate, mode: "no recording"}}
+  budget: {usd_max: 0.05, model_steps_max: 1, hosted_calls: 0}
+modes: [mock, mixed]
+safe_on: [emulator]
+""",
+}
+
+# How each person answers by default (scenarios/cast.yaml, D47). Everyone comes from data/register/reviewers.json.
+CAST_DEFAULTS = {
+    "rev-acme-ap": ("correct", "fixes the PO number"),
+    "rev-acme-controller": ("reject", "never changes bank details from an email"),
+    "rev-acme-ciso": ("escalate", "a stale SOC 2 goes up before the vendor is renewed"),
+}
+
+CAST_HEADER = """# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; design reference § 22.5.3,
+# D47). How each person answers by default when a scenario has no `people:` of its own; people are never invented
+# here, every id is a person in the team registry (data/register/reviewers.json in a project without one).
+"""
+
+
+def cast_yaml(ref: Path) -> str:
+    team = ref / "team.yaml"
+    if team.exists():
+        reviewers = json.loads(team.read_text(encoding="utf-8"))["people"]
+    else:
+        reviewers = json.loads((ref / "data/register/reviewers.json").read_text(encoding="utf-8"))["reviewers"]
+    lines = [CAST_HEADER.rstrip("\n"), "people:"]
+    for r in reviewers:
+        answer, note = CAST_DEFAULTS.get(r["id"], ("approve", None))
+        item = f"  - {{who: {r['id']}, default: {answer}" + (f", note: {q(note)}" if note else "") + "}"
+        lines.append(item)
+    return "\n".join(lines) + "\n"
+
+
 SOURCE = "generated from data/requests/{id}.json by tools/reference_scenarios.py (outcome = the sample's expected)"
 HEADER = """# Generated from data/requests/{id}.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
 # from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
@@ -85,8 +169,17 @@ def scenario_yaml(req: dict) -> str:
     ]
     # Where it must end, when the decision says it: a refusal, or a person. A routed case's end is its recipe's.
     end = {"refuse": "refusal", "person": "person"}.get(decision)
+    hand = HAND.get(rid, {})
     if end:
         lines.append(f"    ends: {end}")
+    if hand.get("outcome"):
+        lines.append(hand["outcome"])
+    if hand.get("expect"):
+        lines.append(hand["expect"])
+    if hand.get("people"):
+        # `people` sits before `expect` in reading order (ScenarioCodec.yaml).
+        i = lines.index("expect:")
+        lines[i:i] = [hand["people"]]
     lines.append(f"safe_on: {flow(safe)}")
     return "\n".join(lines) + "\n"
 
@@ -103,6 +196,17 @@ def write_scenarios(ref: Path, add=None) -> list[str]:
         rels.append(rel)
         if add:
             add(rel, "synthetic", SOURCE.format(id=req["id"]), "same as One Roof")
+    for sid, text in sorted(EXTRA.items()):
+        rel = f"scenarios/{sid}.yaml"
+        (ref / rel).write_text(text, encoding="utf-8")
+        rels.append(rel)
+        if add:
+            add(rel, "synthetic", "written by hand (Scenarios H1), kept by tools/reference_scenarios.py", "same as One Roof")
+    rel = "scenarios/cast.yaml"
+    (ref / rel).write_text(cast_yaml(ref), encoding="utf-8")
+    rels.append(rel)
+    if add:
+        add(rel, "synthetic", "generated from team.yaml by tools/reference_scenarios.py", "same as One Roof")
     return rels
 
 
@@ -114,7 +218,15 @@ def update_manifest(ref: Path, rels: list[str]) -> int:
     for rel in rels:
         b = (ref / rel).read_bytes()
         rid = Path(rel).stem.split("-")[0]
-        entry = by_path.get(rel) or {"path": rel, "class": "synthetic", "source": SOURCE.format(id=rid), "licence": "same as One Roof"}
+        if Path(rel).stem in EXTRA:
+            source = "written by hand (Scenarios H1), kept by tools/reference_scenarios.py"
+        elif rel == "scenarios/cast.yaml":
+            source = "generated from team.yaml by tools/reference_scenarios.py"
+        else:
+            source = SOURCE.format(id=rid)
+        entry = by_path.get(rel) or {"path": rel, "class": "synthetic", "source": source, "licence": "same as One Roof"}
+        if Path(rel).stem in EXTRA or rel == "scenarios/cast.yaml":
+            entry["source"] = source
         entry["sha256"], entry["bytes"] = hashlib.sha256(b).hexdigest(), len(b)
         by_path[rel] = entry
     # Scenario entries whose file is gone (a sample removed or renamed) leave the manifest too.

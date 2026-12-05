@@ -9,9 +9,34 @@ traces:
   source: {kind: sample, ref: data/requests/r01.json}
 request:
   sample: r01
+people:
+  - {who: rev-acme-gc-reg, at: review, answer: approve, note: "warrant reads right; both citations proved"}
 expect:
   outcome:
     decision: route
     intents_present: [reg_change_assess]
     recipe: docket-change-to-action
+    ends: person
+    state: needs_review
+    review: {queue: gc-reg, escalated: true}
+    after_people: {state: approved}
+  path:
+    passes: [input gate, intent scoring, decision, cutter, shortlist, matcher, guard, mapper, checker, interpreter, router]
+    wires:
+      - {from: guard, to: mapper, when: {output: result, in: [ok, escalate]}}
+      - {from: checker, to: interpreter, when: {output: result, in: [ok, escalate]}}
+      - {from: router, to: review, when: {output: result, equals: ok}}
+      - {id: review.on_approve}
+    avoids: [committer]
+    steps:
+      matcher: {mode: mock, result: ok}
+      guard: {result: escalate}
+      checker: {result: escalate}
+      interpreter: {mode: mock}
+    rounds_max: 1
+  budget:
+    usd_max: 0.05
+    seconds_max: 2
+    model_steps_max: 2
+    hosted_calls: 0
 safe_on: [emulator]

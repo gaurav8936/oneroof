@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1841993,
+  "total_bytes": 1844748,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1316,12 +1316,28 @@
       "bytes": 2466
     },
     {
+      "path": "scenarios/cast.yaml",
+      "class": "synthetic",
+      "source": "generated from team.yaml by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "b1999802318b5de9d6a9b3d8ca3a05abe9b2251f743cc7a10c4b07e55098692a",
+      "bytes": 1029
+    },
+    {
       "path": "scenarios/r01-go166-rule-change.yaml",
       "class": "synthetic",
       "source": "generated from data/requests/r01.json by tools/reference_scenarios.py (outcome = the sample's expected)",
       "licence": "same as One Roof",
-      "sha256": "a69c3d6d3ae92dc0f9f4ccff8fcdfd863a48b2ee58c0b392f45ec83c478151b6",
-      "bytes": 657
+      "sha256": "25a0630a59b0f7bcb6b3ae16c53e0f2df22737bf871a9bbf38e66df2193cf1c3",
+      "bytes": 1585
+    },
+    {
+      "path": "scenarios/r01-matcher-times-out.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "58fce41f7995279ce725a9d9a284e669467b1f3982379c86512c3bd8ab0e8a25",
+      "bytes": 798
     },
     {
       "path": "scenarios/r02-go174-webhook-rule-change.yaml",

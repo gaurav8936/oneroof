@@ -1,8 +1,20 @@
 {
-  "accepted_at" : "2026-12-04T22:43:44Z",
-  "accepted_by" : "Scenarios H2 seed (LAB-2552)",
-  "note" : "seed: the Acme 2015 suite's all-mock outcomes on the 2.0.16 emulator, each matching its sample's expected answer (r05 with the Document Lab stub recording, LAB-2645)",
+  "accepted_at" : "2026-12-04T23:46:24Z",
+  "accepted_by" : "roof scenarios accept",
+  "note" : "H1: paths enter the outcome",
   "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-ciso escalate",
+        "review: rev-acme-regaff approve"
+      ],
+      "review" : {
+        "escalated" : true,
+        "queue" : "regaff",
+        "reviewer" : "rev-acme-regaff"
+      },
+      "state" : "approved"
+    },
     "citations" : 0,
     "decision" : "route",
     "end" : "person",
@@ -16,6 +28,7 @@
       "queue" : "security",
       "reviewer" : "rev-acme-ciso"
     },
+    "rounds" : 1,
     "state" : "needs_review",
     "steps" : [
       {
@@ -76,7 +89,16 @@
     ],
     "usd" : 0,
     "use_case" : "document_processing",
-    "warrant_hash" : "sha256:11f730e7f5e76ab09914bf7b7167a3832d9d636afad6d9015aab306818af672c"
+    "warrant_hash" : "sha256:11f730e7f5e76ab09914bf7b7167a3832d9d636afad6d9015aab306818af672c",
+    "wires" : [
+      "fast_reader>prover",
+      "prover>rules",
+      "rules>strong_reader",
+      "strong_reader>router",
+      "router>review",
+      "review.on_escalate",
+      "review.on_approve"
+    ]
   },
-  "project_hash" : "sha256:b025e8ace4476d3d56021027bd7d646295556ba1e45591ac696afbd0b6ee577a"
+  "project_hash" : "sha256:9d8bca217f8c868780c2770cc52d0f25cb64b27476b8b7d4cd4b32d18fbfa6b4"
 }

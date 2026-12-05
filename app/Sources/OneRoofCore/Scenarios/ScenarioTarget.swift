@@ -21,6 +21,10 @@ public protocol ScenarioTarget: AnyObject {
     func run(case id: String) throws -> JSONValue
     func caseValue(_ id: String) throws -> JSONValue
     func trace(case id: String) throws -> JSONValue
+    /// `POST /cases/{id}/decision`: a scripted person answers the gate the case waits at (H1).
+    func decide(case id: String, _ a: ScriptedAnswer) throws -> JSONValue
+    /// A run's faults (mock and mixed on the emulator only, D59). A target that cannot take faults throws.
+    func setFaults(_ plan: FaultPlan?) throws
 }
 
 public final class EmulatorTarget: ScenarioTarget {
@@ -50,4 +54,12 @@ public final class EmulatorTarget: ScenarioTarget {
     public func run(case id: String) throws -> JSONValue { try call("POST", "/cases/\(id)/run") }
     public func caseValue(_ id: String) throws -> JSONValue { try call("GET", "/cases/\(id)") }
     public func trace(case id: String) throws -> JSONValue { try call("GET", "/emulator/trace/\(id)") }
+
+    public func decide(case id: String, _ a: ScriptedAnswer) throws -> JSONValue {
+        var body: [String: JSONValue] = ["decision": .string(a.answer), "reviewer": .string(a.who), "note": .string(a.note ?? "")]
+        if let c = a.corrections { body["corrections"] = c }
+        return try call("POST", "/cases/\(id)/decision", .object(body))
+    }
+
+    public func setFaults(_ plan: FaultPlan?) throws { engine.setFaults(plan) }
 }

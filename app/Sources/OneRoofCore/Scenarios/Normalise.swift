@@ -17,10 +17,30 @@ public struct ScenarioEvidence: Equatable, Sendable {
     public var trace: [JSONValue]
     /// The run call's error, when the target refused to run a routed case.
     public var runError: String?
+    /// The case after the scripted people answered (H1); nil when nobody answered.
+    public var afterPeople: JSONValue?
+    /// Each scripted answer given, in order: {gate, who, answer}.
+    public var answers: [JSONValue] = []
 
-    public init(intake: JSONValue, caseValue: JSONValue = .null, trace: [JSONValue] = [], runError: String? = nil) {
+    public init(intake: JSONValue, caseValue: JSONValue = .null, trace: [JSONValue] = [], runError: String? = nil,
+                afterPeople: JSONValue? = nil, answers: [JSONValue] = []) {
         self.intake = intake; self.caseValue = caseValue; self.trace = trace; self.runError = runError
+        self.afterPeople = afterPeople; self.answers = answers
     }
+
+    /// The case as it stands last: after the people, else after the run.
+    public var finalCase: JSONValue { afterPeople ?? caseValue }
+    /// Every wire that fired, in order, including gate answers: {id, from, to, when}.
+    public var hops: [JSONValue] { finalCase["path"]?["hops"]?.array ?? [] }
+    public var rounds: Int? { finalCase["path"]?["rounds"]?.double.map { Int($0) } }
+    /// Dollars the run spent.
+    public var usd: Double { caseValue["run"]?["cost_usd"]?.double ?? 0 }
+    /// Seconds the crew's steps took (a `slow` fault's milliseconds included); intake steps are fixed at 0.
+    public var seconds: Double { (finalCase["steps"]?.array ?? []).reduce(0) { $0 + ($1["ms"]?.double ?? 0) } / 1000 }
+    /// Steps a model played (a language or small model, by its role's `by`).
+    public var modelSteps: Int { caseSteps.filter { R5NothingInvented.modelBy.contains($0["by"]?.string ?? "") }.count }
+    /// Calls to a hosted model slot.
+    public var hostedCalls: Int { (caseValue["run"]?["slot_calls"]?.array ?? []).filter { $0["kind"]?.string == "hosted" }.count }
 
     /// The case's own steps (with `by`, `recorded_from`, `output_summary`), without the intake's.
     public var caseSteps: [JSONValue] { caseValue["steps"]?.array ?? [] }
@@ -55,14 +75,28 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
     public var citations: Int
     public var warrantHash: String?
     public var usd: Double
+    /// H1: the wires that fired, in order (`<from>><to>` ids, gate answers as `<gate>.on_<answer>`); nil when the case
+    /// never ran a recipe by its transitions.
+    public var wires: [String]?
+    public var rounds: Int?
+    /// H1: what the scripted people answered and where the case stood after them; nil when nobody answered.
+    public var afterPeople: AfterPeople?
+
+    public struct AfterPeople: Codable, Equatable, Sendable {
+        /// `<gate>: <who> <answer>`, in order.
+        public var answers: [String]
+        public var state: String?
+        public var review: Review?
+    }
 
     enum CodingKeys: String, CodingKey {
         case decision, intents, useCase = "use_case", recipe, reason, state, end, review, steps, citations, warrantHash = "warrant_hash", usd
+        case wires, rounds, afterPeople = "after_people"
     }
 
     /// States where a case waits for a person, where it was refused, and where it reached its finish line (R3).
     public static let personStates: Set<String> = ["needs_review", "with_person", "escalated", "approved", "corrected", "rejected"]
-    public static let finishStates: Set<String> = ["committed"]
+    public static let finishStates: Set<String> = ["committed", "finished"]
 
     public static func end(ofState s: String?) -> String? {
         guard let s else { return nil }
@@ -92,6 +126,18 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
         warrantHash = c["warrant"]?["text"]?.string.map { "sha256:" + sha256Hex(Data($0.utf8)) }
         // Rounded to a micro-dollar so a float sum's last bit never reads as a change.
         usd = ((c["run"]?["cost_usd"]?.double ?? 0) * 1_000_000).rounded() / 1_000_000
+        if let hops = e.finalCase["path"]?["hops"]?.array {
+            wires = hops.map { h in h["id"]?.string ?? "\(h["from"]?.string ?? "?")>\(h["to"]?.string ?? "?")" }
+            rounds = e.rounds
+        }
+        if let a = e.afterPeople, !e.answers.isEmpty {
+            var rv: Review?
+            if let r = a["review"], r != .null {
+                rv = Review(queue: r["queue"]?.string, reviewer: r["reviewer_id"]?.string ?? r["reviewer"]?.string, escalated: r["escalated"]?.bool ?? false)
+            }
+            afterPeople = AfterPeople(answers: e.answers.map { "\($0["gate"]?.string ?? "?"): \($0["who"]?.string ?? "?") \($0["answer"]?.string ?? "?")" },
+                                      state: a["state"]?.string, review: rv)
+        }
     }
 
     /// The baseline bytes: sorted keys, so equal outcomes are equal files.
