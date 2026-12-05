@@ -34,7 +34,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
-VERSION = "0.5.1"
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import standalone  # noqa: E402  (LAB-2749: the built-in backend, installed next to this file)
+
+VERSION = "0.6.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -43,6 +46,8 @@ STORE = os.environ.get("ROOF_STORE") or os.path.join(SUPPORT, "sessions.sqlite")
 PHONE_SEATS = os.path.join(SUPPORT, "bridge", "phone-seats.json")
 CONTROL = os.path.join(ROOFD_DIR, "roofd.sock")
 TOKEN_PATH = os.path.join(HOME, ".config/oneroof/bridge-token")
+HELPER_DIR = os.environ.get("ROOF_HELPER_DIR") or os.path.join(SUPPORT, "bridge")
+BACKEND_MODE = (os.environ.get("ROOF_BACKEND") or "auto").strip().lower()   # auto | roofd | standalone
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 # Keys the phone can press: what a terminal sends for each.
@@ -104,32 +109,133 @@ class RoofdError(Exception):
     pass
 
 
+class RoofdBackend:
+    """One Roof's daemon: one request on roofd's control socket, a JSON line out, a JSON line back."""
+    name = "roofd"
+
+    def __init__(self):
+        self._up = [0.0, False]
+
+    def up(self):
+        """roofd answers on its socket (cached 1 s: /health and every call ask)."""
+        if time.time() - self._up[0] < 1.0:
+            return self._up[1]
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(0.5)
+        try:
+            s.connect(CONTROL)
+            ok = True
+        except OSError:
+            ok = False
+        finally:
+            s.close()
+        self._up[:] = [time.time(), ok]
+        return ok
+
+    def session_sock(self, sid):
+        return os.path.join(ROOFD_DIR, sid + ".sock")
+
+    def call(self, method, params=None, timeout=8):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        try:
+            s.connect(CONTROL)
+        except OSError:
+            s.close()
+            self._up[:] = [time.time(), False]
+            raise RoofdError("roofd is not running on this Mac (open One Roof)")
+        try:
+            s.sendall(json.dumps({"method": method, "params": params or {}}).encode() + b"\n")
+            buf = b""
+            while not buf.endswith(b"\n"):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+        finally:
+            s.close()
+        try:
+            reply = json.loads(buf.decode("utf-8", "replace"))
+        except ValueError:
+            raise RoofdError("bad reply from roofd")
+        if isinstance(reply, dict) and reply.get("error"):
+            raise RoofdError(reply["error"])
+        return reply
+
+
+class StandaloneBackend:
+    """LAB-2749: the bridge's own sessions (standalone.Engine) when One Roof is not installed, or for roof-phone."""
+    name = "standalone"
+
+    def __init__(self, engine):
+        self.engine = engine
+
+    def has(self, sid):
+        return self.engine.has(sid)
+
+    def session_sock(self, sid):
+        return self.engine.session_sock(sid)
+
+    def call(self, method, params=None, timeout=8):
+        try:
+            return self.engine.call(method, params or {})
+        except standalone.StandaloneError as e:
+            raise RoofdError(str(e))
+
+
+ROOFD = RoofdBackend()
+STANDALONE = None   # a StandaloneBackend once main() starts it (never with ROOF_BACKEND=roofd)
+
+
+def _question_line(text):
+    """For the built-in backend's status: the question on screen when it shows a menu (LAB-2659's parser)."""
+    q = parse_question(text)
+    return (q["text"] or "Waiting for a choice") if q["choices"] else ""
+
+
+def start_standalone():
+    global STANDALONE
+    if STANDALONE is None:
+        eng = standalone.Engine(HELPER_DIR, VERSION, question_fn=_question_line, port=PORT,
+                                default_cwd=PROJECTS if os.path.isdir(PROJECTS) else HOME)
+        STANDALONE = StandaloneBackend(eng)
+    return STANDALONE
+
+
+def backend():
+    """"standalone" when forced or roofd is absent; else "roofd" (sessions roof-phone made still answer from the
+    built-in backend: they are merged into `list` and routed by id)."""
+    if BACKEND_MODE == "standalone" or (STANDALONE is not None and BACKEND_MODE != "roofd" and not ROOFD.up()):
+        return "standalone"
+    return "roofd"
+
+
+def _owner(method, params):
+    if STANDALONE is None:
+        return ROOFD
+    if backend() == "standalone":
+        return STANDALONE
+    sid = (params or {}).get("id")
+    if method != "create" and sid and STANDALONE.has(sid):
+        return STANDALONE
+    return ROOFD
+
+
 def roofd(method, params=None, timeout=8):
-    """One request on roofd's control socket: a JSON line out, a JSON line back."""
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(timeout)
-    try:
-        s.connect(CONTROL)
-    except OSError:
-        s.close()
-        raise RoofdError("roofd is not running on this Mac (open One Roof)")
-    try:
-        s.sendall(json.dumps({"method": method, "params": params or {}}).encode() + b"\n")
-        buf = b""
-        while not buf.endswith(b"\n"):
-            chunk = s.recv(65536)
-            if not chunk:
-                break
-            buf += chunk
-    finally:
-        s.close()
-    try:
-        reply = json.loads(buf.decode("utf-8", "replace"))
-    except ValueError:
-        raise RoofdError("bad reply from roofd")
-    if isinstance(reply, dict) and reply.get("error"):
-        raise RoofdError(reply["error"])
+    """roofd's control methods (hello, list, create, info, read, input, seen, signal, close), answered by the backend
+    that owns the session: every caller below stays backend-blind."""
+    owner = _owner(method, params)
+    reply = owner.call(method, params or {}, timeout)
+    if method == "list" and owner is ROOFD and STANDALONE is not None:
+        extra = STANDALONE.call("list").get("sessions") or []
+        if extra:
+            reply = dict(reply, sessions=list(reply.get("sessions") or []) + extra)
     return reply
+
+
+def session_sock(sid):
+    """The viewer socket of a session (roofd's holder, or the built-in backend's)."""
+    return _owner("info", {"id": sid}).session_sock(sid)
 
 
 def _out(argv):
@@ -447,6 +553,8 @@ def summary(info):
 
 def projects():
     """Folders under ~/Projects to start a session in: each domain and the git repos inside it."""
+    if not os.path.isdir(PROJECTS):   # LAB-2749: a Mac without the ~/Projects layout starts in the home folder
+        return [{"path": "~", "name": "Home"}]
     out = [{"path": "~/Projects", "name": "Projects"}]
     try:
         domains = sorted(d for d in os.listdir(PROJECTS) if not d.startswith("."))
@@ -468,11 +576,12 @@ def projects():
 
 
 def resolve_cwd(path):
-    """A start folder from the phone: only inside ~/Projects."""
-    p = os.path.realpath(os.path.expanduser(path or "~/Projects"))
-    root = os.path.realpath(PROJECTS)
+    """A start folder from the phone: only inside ~/Projects (inside the home folder when there is no ~/Projects)."""
+    has_projects = os.path.isdir(PROJECTS)
+    p = os.path.realpath(os.path.expanduser(path or ("~/Projects" if has_projects else "~")))
+    root = os.path.realpath(PROJECTS if has_projects else HOME)
     if p != root and not p.startswith(root + os.sep):
-        raise RoofdError("folder must be inside ~/Projects")
+        raise RoofdError("folder must be inside %s" % ("~/Projects" if has_projects else "your home folder"))
     if not os.path.isdir(p):
         raise RoofdError("no such folder")
     return p
@@ -968,7 +1077,8 @@ def context(sid):
         if k and k not in keys:
             keys.append(k)
     out = {"workstream": workstream, "objective": d.get("objective") or "", "team": d.get("ticketTeam") or "",
-           "project": None, "tickets": [{"key": k, "title": "", "status": None, "url": None} for k in keys], "linear": True}
+           "project": None, "tickets": [{"key": k, "title": "", "status": None, "url": None} for k in keys],
+           "linear": os.path.exists(LINEAR_KEY)}
     try:
         found = linear_issues(keys)
         out["tickets"] = [dict(found.get(k) or t) for k, t in zip(keys, out["tickets"])]
@@ -2273,7 +2383,7 @@ def terminal(ws, sid, cols, rows):
     """LAB-2405: attach to the session as a viewer (roofd's second-screen role) and pump bytes both ways.
     Holders older than the viewer role answer not_primary while the Mac shows the session: the app then falls back
     to the text view."""
-    path = os.path.join(ROOFD_DIR, sid + ".sock")
+    path = session_sock(sid)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         s.connect(path)
@@ -2397,7 +2507,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         parts = [p for p in url.path.split("/") if p]
         if parts == ["health"]:
-            return 200, {"ok": True, "name": "roof-bridge", "version": VERSION}
+            return 200, {"ok": True, "name": "roof-bridge", "version": VERSION, "backend": backend()}
         if not self.authorized():
             return 401, {"error": "not paired: scan the pairing code on the Mac"}
         if parts[:1] != ["api"]:
@@ -2406,8 +2516,11 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(url.query)
         if method == "GET" and parts == ["hello"]:
             h = roofd("hello")
+            be = backend()
             return 200, {"name": socket.gethostname().replace(".local", ""), "bridge": VERSION,
-                         "roofd": h.get("version"), "sessions": h.get("sessions"), "hosts": addresses()}
+                         "roofd": h.get("version") if be == "roofd" else None,
+                         "sessions": h.get("sessions"), "hosts": addresses(), "backend": be,
+                         "linear": os.path.exists(LINEAR_KEY)}   # LAB-2749: /api/issues can answer
         if method == "GET" and parts == ["sessions"]:
             rows = board()
             if (parse_qs(url.query).get("older") or ["0"])[0] != "1":   # day-old exited rows: counted, not sent
@@ -2433,6 +2546,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and parts == ["search"]:   # LAB-2664
             return 200, search((q.get("q") or [""])[0])
         if method == "GET" and parts == ["issues"]:   # LAB-2665
+            if backend() == "standalone" and not os.path.exists(LINEAR_KEY):   # LAB-2749: no One Roof, no Linear
+                return 200, {"issues": [], "linear": False, "message": "Linear is not set up on this Mac"}
             return 200, issues((q.get("project") or [""])[0], (q.get("q") or [""])[0])
         if method == "POST" and parts == ["preview"]:   # LAB-2666
             return 200, preview(self.body().get("port") or 0, self.headers.get("Host", ""))
@@ -2566,10 +2681,21 @@ def main():
     Handler.token = t
     global PORT, HOST
     PORT, HOST = a.port, a.host
+    if BACKEND_MODE != "roofd":   # LAB-2749: the built-in backend and roof-phone's control socket
+        eng = start_standalone().engine
+        if not eng.start_control():
+            log("helper: another helper already answers on %s; roof-phone talks to that one" % eng.control_path)
+
+        def stop(signum, _frame):   # launchd's SIGTERM: end the sessions and take the sockets down
+            eng.shutdown()
+            sys.exit(0)
+        import signal as _signal
+        _signal.signal(_signal.SIGTERM, stop)
     threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
-    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s)\n" % (VERSION, a.host, a.port, CONTROL))
+    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s)\n"
+                     % (VERSION, a.host, a.port, CONTROL, backend(), BACKEND_MODE))
     srv.serve_forever()
 
 

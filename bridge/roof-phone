@@ -1,0 +1,333 @@
+#!/usr/bin/python3
+"""roof-phone · LAB-2750 · run a terminal command so the One Roof iPhone app can see and drive it.
+
+No One Roof needed: the roof-bridge helper (bridge/install.sh, or `roof-phone serve`) holds the session; this terminal
+attaches to it, and the phone attaches to the same session over the bridge.
+
+    roof-phone run [--name N] [--cwd D] [cmd...]   start cmd (e.g. claude; none = your login shell) and attach to it
+    roof-phone ls                                  the helper's sessions
+    roof-phone attach [id]                         attach this terminal to a session (none = the most recent)
+    roof-phone pair [--port P] [--no-qr]           the pairing QR (qrencode) or link for the iPhone (holds the token)
+    roof-phone status                              is the helper running: version, backend, addresses, sessions
+    roof-phone serve [--port P]                    run the bridge in this terminal (when it is not installed)
+    roof-phone uninstall [--all]                   stop and remove the login item and the installed files
+                                                   (the token and the folder's data stay unless --all)
+
+Detach (leave the session running): Ctrl-\\ then d. Ctrl-\\ twice sends one Ctrl-\\ to the session.
+`run` always uses the bridge's built-in helper, also when One Roof is running: the phone lists those sessions next to
+One Roof's own (One Roof's Mac app does not show them).
+"""
+import argparse
+import base64
+import json
+import os
+import select
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import termios
+import tty
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import standalone  # noqa: E402
+
+DETACH_KEY = b"\x1c"   # Ctrl-\, then "d"
+
+
+def parse_args(argv):
+    ap = argparse.ArgumentParser(prog="roof-phone", description="Run a terminal command the One Roof iPhone app can drive.",
+                                 epilog="Detach from a session (it keeps running): Ctrl-\\ then d.")
+    sub = ap.add_subparsers(dest="cmd")
+    r = sub.add_parser("run", help="start a command and attach this terminal to it")
+    r.add_argument("--name", "-n", default="", help="the session's name on the phone")
+    r.add_argument("--cwd", "-C", default="", help="folder to start in (default: here)")
+    r.add_argument("--detached", "-d", action="store_true", help="start it, print its id, do not attach")
+    r.add_argument("command", nargs=argparse.REMAINDER, help="the command (default: your shell)")
+    sub.add_parser("ls", help="list the helper's sessions")
+    a = sub.add_parser("attach", help="attach this terminal to a session")
+    a.add_argument("id", nargs="?", default="", help="session id (default: the most recent)")
+    p = sub.add_parser("pair", help="show the pairing QR / link for the iPhone")
+    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--no-qr", action="store_true", help="the link only, no QR code")
+    sub.add_parser("status", help="is the helper running")
+    u = sub.add_parser("uninstall", help="stop and remove the login item and installed files")
+    u.add_argument("--all", action="store_true", help="also remove the token and the helper's data")
+    s = sub.add_parser("serve", help="run the bridge in this terminal")
+    s.add_argument("--port", type=int, default=int(os.environ.get("ROOF_BRIDGE_PORT", "3972")))
+    ns = ap.parse_args(argv)
+    if ns.cmd is None:
+        ap.print_help(sys.stderr)
+        raise SystemExit(2)
+    if ns.cmd == "run" and ns.command and ns.command[0] == "--":
+        ns.command = ns.command[1:]
+    return ns
+
+
+def run_params(ns, env=None, cwd=None, size=(80, 24)):
+    """The helper's create params for `roof-phone run`."""
+    env = dict(os.environ if env is None else env)
+    shell = env.get("SHELL") or "/bin/zsh"
+    argv = list(ns.command) or [shell, "-l"]
+    if len(argv) == 1 and " " in argv[0]:   # roof-phone run "claude --resume": one quoted string
+        argv = [shell, "-l", "-c", argv[0]]
+    return {"argv": argv, "cwd": os.path.abspath(os.path.expanduser(ns.cwd)) if ns.cwd else (cwd or os.getcwd()),
+            "label": ns.name, "env": env, "cols": size[0], "rows": size[1]}
+
+
+def term_size():
+    try:
+        sz = os.get_terminal_size(sys.stdout.fileno())
+        return sz.columns, sz.lines
+    except OSError:
+        return 80, 24
+
+
+class DetachFilter:
+    """Ctrl-\\ d detaches; Ctrl-\\ Ctrl-\\ sends one Ctrl-\\; Ctrl-\\ anything-else sends both."""
+
+    def __init__(self):
+        self.armed = False
+
+    def feed(self, data):
+        """(bytes to send, detach?)"""
+        out = bytearray()
+        for b in data:
+            ch = bytes([b])
+            if self.armed:
+                self.armed = False
+                if ch in (b"d", b"D"):
+                    return bytes(out), True
+                out += DETACH_KEY if ch == DETACH_KEY else DETACH_KEY + ch
+            elif ch == DETACH_KEY:
+                self.armed = True
+            else:
+                out += ch
+        return bytes(out), False
+
+
+def attach(info):
+    """Attach this terminal to a session's viewer socket until it exits (its exit status) or we detach (0)."""
+    path = info.get("sock")
+    if not path:
+        raise standalone.StandaloneError("that session is not the helper's (only roof-phone sessions can attach here)")
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(path)
+    cols, rows = term_size()
+    s.sendall(standalone.jframe(standalone.HELLO, {"proto": 1, "cols": cols, "rows": rows, "role": "primary",
+                                                   "redraw": True}))
+    stdin, stdout = sys.stdin.fileno(), sys.stdout.fileno()
+    is_tty = os.isatty(stdin)
+    saved = termios.tcgetattr(stdin) if is_tty else None
+    winch = [False]
+    old_winch = signal.signal(signal.SIGWINCH, lambda *_: winch.__setitem__(0, True))
+    filt, buf, status, detached = DetachFilter(), b"", None, False
+    stdin_open = True
+    try:
+        if is_tty:
+            tty.setraw(stdin)
+        while True:
+            if winch[0]:
+                winch[0] = False
+                c, r = term_size()
+                s.sendall(standalone.frame(standalone.RESIZE, struct.pack("!HH", c, r)))
+            try:
+                ready, _, _ = select.select([s] + ([stdin] if stdin_open else []), [], [], 0.5)
+            except InterruptedError:
+                continue
+            if stdin in ready:
+                data = os.read(stdin, 65536)
+                if not data:
+                    stdin_open = False   # piped input ran out: keep showing the session
+                    continue
+                send, detach = filt.feed(data) if is_tty else (data, False)
+                if send:
+                    s.sendall(standalone.frame(standalone.INPUT, send))
+                if detach:
+                    detached = True
+                    s.sendall(standalone.frame(standalone.DETACH))
+                    break
+            if s in ready:
+                chunk = s.recv(256 * 1024)
+                if not chunk:
+                    break
+                frames, buf = standalone.read_frames(buf + chunk)
+                for kind, payload in frames:
+                    if kind in (standalone.REDRAW, standalone.OUTPUT):
+                        os.write(stdout, payload)
+                    elif kind == standalone.EXIT:
+                        e = json.loads(payload or b"{}")
+                        status = 128 + e["signal"] if e.get("signal") else int(e.get("code") or 0)
+                    elif kind == standalone.ERROR:
+                        e = json.loads(payload or b"{}")
+                        raise standalone.StandaloneError(e.get("message") or e.get("code") or "error")
+                if status is not None:
+                    break
+    finally:
+        if saved is not None:
+            termios.tcsetattr(stdin, termios.TCSADRAIN, saved)
+        signal.signal(signal.SIGWINCH, old_winch)
+        s.close()
+    if detached:
+        sys.stderr.write("\r\n[roof-phone] detached from %s (still running): roof-phone attach %s\r\n"
+                         % (info["id"], info["id"]))
+        return 0
+    sys.stderr.write("\r\n[roof-phone] %s exited (%s)\r\n" % (info["id"], status if status is not None else "?"))
+    return status if status is not None else 1
+
+
+def cmd_ls():
+    rows = standalone.call("list").get("sessions") or []
+    if not rows:
+        print("no sessions (start one: roof-phone run claude)")
+        return 0
+    print("%-14s %-8s %-28s %s" % ("ID", "STATUS", "NAME", "COMMAND · FOLDER"))
+    home = os.path.expanduser("~")
+    for r in rows:
+        st = "exited" if r.get("exited") else r.get("status") or "?"
+        print("%-14s %-8s %-28s %s · %s" % (r["id"], st, (r.get("label") or "")[:28], (r.get("command") or "")[:40],
+                                            (r.get("cwd") or "").replace(home, "~", 1)))
+    return 0
+
+
+def pick_recent(rows):
+    """`attach` with no id: the newest running session, else the newest at all."""
+    live = [r for r in rows if not r.get("exited")]
+    pool = live or rows
+    return max(pool, key=lambda r: r.get("created") or 0) if pool else None
+
+
+def cmd_attach(ns):
+    sid = ns.id
+    if not sid:
+        r = pick_recent(standalone.call("list").get("sessions") or [])
+        if r is None:
+            raise standalone.StandaloneError("no sessions to attach to (start one: roof-phone run claude)")
+        sid = r["id"]
+    return attach(standalone.call("info", {"id": sid}))
+
+
+def cmd_status():
+    import roof_bridge as rb
+    path = standalone.helper_sock()
+    try:
+        h = standalone.call("hello", timeout=2)
+    except standalone.StandaloneError:
+        print("helper: not running (no answer on %s)" % path)
+        print("start it: bash bridge/install.sh (login item) or roof-phone serve (this terminal)")
+        return 1
+    port = int(h.get("port") or 0)
+    rb.PORT = port or 3972
+    health = {}
+    try:
+        import urllib.request
+        with urllib.request.urlopen("http://127.0.0.1:%d/health" % rb.PORT, timeout=2) as r:
+            health = json.loads(r.read().decode())
+    except Exception:
+        pass
+    sessions = standalone.call("list", timeout=3).get("sessions") or []
+    print("helper: running (pid %s) · %s" % (h.get("pid"), path))
+    print("bridge: %s on port %s · backend %s" % (health.get("version") or h.get("version") or "?", port or "?",
+                                                  health.get("backend") or "?"))
+    print("addresses: %s" % (", ".join(rb.addresses()) or "none found"))
+    print("sessions: %d running, %d exited" % (sum(1 for r in sessions if not r.get("exited")),
+                                               sum(1 for r in sessions if r.get("exited"))))
+    return 0
+
+
+LABEL = "io.github.gaurav8936.oneroof.bridge"
+
+
+def uninstall_plan(home, all_=False):
+    """(launchd label, files to remove, folders to remove) for `roof-phone uninstall`."""
+    dest = os.path.join(home, "Library/Application Support/One Roof/bridge")
+    files = [os.path.join(home, "Library/LaunchAgents/%s.plist" % LABEL), os.path.join(home, ".local/bin/roof-phone")]
+    files += [os.path.join(dest, f) for f in ("roof_bridge.py", "standalone.py", "roof-phone", "helper.sock",
+                                              "standalone-sessions.json", "bridge.log")]
+    dirs = []
+    if all_:
+        files.append(os.path.join(home, ".config/oneroof/bridge-token"))
+        dirs.append(dest)
+    return LABEL, files, dirs
+
+
+def cmd_uninstall(ns):
+    label, files, dirs = uninstall_plan(os.path.expanduser("~"), ns.all)
+    subprocess.run(["launchctl", "bootout", "gui/%d/%s" % (os.getuid(), label)], capture_output=True)
+    for f in files:
+        try:
+            os.unlink(f)
+            print("removed %s" % f)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print("could not remove %s: %s" % (f, e))
+    for d in dirs:
+        shutil.rmtree(d, ignore_errors=True)
+        print("removed %s" % d)
+    print("roof-bridge uninstalled%s" % ("" if ns.all else " (token and data kept: --all removes them)"))
+    return 0
+
+
+def pair_link(hosts, tok, name):
+    from urllib.parse import quote
+    return "oneroof://pair?hosts=%s&token=%s&name=%s" % (quote(",".join(hosts), safe=""), quote(tok, safe=""),
+                                                        quote(name, safe=""))
+
+
+def cmd_pair(ns):
+    import roof_bridge as rb
+    port = ns.port
+    if not port:
+        try:
+            port = int(standalone.call("hello", timeout=2).get("port") or 0)
+        except standalone.StandaloneError:
+            port = 0
+    rb.PORT = port or int(os.environ.get("ROOF_BRIDGE_PORT", "3972"))
+    hosts = rb.addresses()
+    name = rb._out(["scutil", "--get", "ComputerName"]) or socket.gethostname().split(".")[0]
+    link = pair_link(hosts, rb.token(), name)
+    print("Pair %s (%s)" % (name, ", ".join(hosts) or "no address found"))
+    print(link)
+    if not ns.no_qr:
+        if shutil.which("qrencode"):
+            subprocess.run(["qrencode", "-t", "ANSIUTF8", link])
+        else:
+            print("(for a QR code: brew install qrencode, then roof-phone pair again)")
+    print("Scan it (or open the link) on the iPhone: One Roof → Pair. The link holds the token: do not share it.")
+    return 0
+
+
+def main(argv=None):
+    ns = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        if ns.cmd == "ls":
+            return cmd_ls()
+        if ns.cmd == "pair":
+            return cmd_pair(ns)
+        if ns.cmd == "serve":
+            os.execv(sys.executable, [sys.executable, os.path.join(HERE, "roof_bridge.py"), "--port", str(ns.port)])
+        if ns.cmd == "attach":
+            return cmd_attach(ns)
+        if ns.cmd == "status":
+            return cmd_status()
+        if ns.cmd == "uninstall":
+            return cmd_uninstall(ns)
+        if ns.cmd == "run":
+            info = standalone.call("create", run_params(ns, size=term_size()), timeout=15)
+            if ns.detached:
+                print(info["id"])
+                return 0
+            sys.stderr.write("[roof-phone] %s · %s · detach: Ctrl-\\ then d\r\n" % (info["id"], info.get("label")))
+            return attach(info)
+    except standalone.StandaloneError as e:
+        sys.stderr.write("roof-phone: %s\n" % e)
+        return 1
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

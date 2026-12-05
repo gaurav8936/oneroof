@@ -55,3 +55,64 @@ A small HTTP and WebSocket front for roofd, so the One Roof iPhone app (`../ios/
 ### 0.5.1 · the conversation itself (LAB-2684, LAB-2685)
 
 `GET /api/sessions/<id>/conversation?m=<milestone>&around=2&compact=1` → `{agent, total, first, last, milestones: [{id, kind, title, at, text, items: [{id, kind, title, at, ok, text?}]}]}`: a window of turns around `m` with the prompt and replies in full. `compact=1` (default) leaves tool text out; the phone fetches a step with `/timeline/steps/<id>` when tapped.
+
+
+### 0.6.0 · Without One Roof (LAB-2749, LAB-2750)
+
+The bridge no longer needs One Roof. When roofd's socket (`$ROOFD_DIR/roofd.sock`) is missing or does not answer, or
+when `ROOF_BACKEND=standalone` is set, the bridge serves the same API from its own built-in backend
+(`standalone.py`, installed next to `roof_bridge.py`), so the iPhone app works unchanged.
+
+- **The seam.** Every caller still uses `roofd(method, params)`. It now goes to a backend: `RoofdBackend` (One Roof's
+  daemon, as before) or `StandaloneBackend` (`standalone.Engine`). Both answer roofd's methods (hello, list, create,
+  info, read, input, seen, signal, close) with the same JSON shapes (Holder.info()), and both give each session a viewer
+  socket that speaks roofd's holder frames. `terminal()` and the WebSocket pump did not change.
+- **Built-in sessions.** One pty per session (`pty.fork`, `TERM=xterm-256color`), running the command (default: the
+  login shell). A reader thread keeps a 512 KB scrollback ring, which a new viewer gets replayed, and a plain-text
+  screen for `read` (escapes stripped, last 2,000 lines). Status is `working` while output arrives and `idle` after
+  3 s of quiet. An agent session whose screen shows a menu is `blocked`, with the question (LAB-2659's parser). Every
+  attached viewer gets the live bytes, and input from any of them goes to the pty. Resize uses `TIOCSWINSZ`: an attached
+  terminal (`roof-phone`) sets the size, and the phone sets it only when no terminal is attached. Exited sessions stay
+  listed for an hour or until closed. Sessions live only while the helper runs. `standalone-sessions.json` in the
+  support folder records them.
+- **Backend modes.** `ROOF_BACKEND=auto` (the default) uses roofd when it answers, else the built-in backend.
+  `ROOF_BACKEND=standalone` always uses the built-in backend. `ROOF_BACKEND=roofd` never starts it (the 0.5 behaviour).
+  With roofd running, sessions started by `roof-phone` still come from the built-in backend: `list` merges them with
+  roofd's, and calls for their ids go to the built-in backend. One Roof's Mac app does not show them.
+- **What degrades.** `/health` and `/api/hello` report `backend: "roofd"|"standalone"`. `/api/hello` also reports
+  `linear: true|false`, which is true only when a Linear key is configured. In standalone mode `roofd` is null and
+  `sessions` is the built-in count. With no `sessions.sqlite` the board has only live rows. Seats fall back to the
+  default list. `/api/issues` returns `{issues: [], linear: false, message}` when there is no Linear key, and context
+  returns `linear: false`. Timeline and conversation work when the agent's own transcript can be found (Claude and
+  Codex, by folder and start time), and otherwise return empty. Without `~/Projects`, `/api/projects` offers the home
+  folder and new sessions may start anywhere inside it.
+- **Control socket.** `<support>/bridge/helper.sock` (0600) speaks roofd's control protocol, one JSON line out and one
+  back. Session viewer sockets are in `<support>/bridge/s/<id>.sock`. When those paths would pass macOS's 104-byte socket
+  limit, both move to `/tmp/roof-helper-<uid>-<hash>/`. `ROOF_HELPER_DIR` overrides the folder. If another helper
+  already answers on the socket, it is left alone. On SIGTERM the bridge ends its sessions and removes its sockets.
+
+#### roof-phone (the CLI)
+
+`install.sh` copies `roof-phone` next to the bridge and links it as `~/.local/bin/roof-phone`. It also copies
+`standalone.py`. The installer is path-agnostic: it needs only the three files beside it.
+
+```
+roof-phone run [--name N] [--cwd D] [-d] [cmd...]   start cmd (none = your login shell) and attach this terminal
+roof-phone ls                                       the helper's sessions
+roof-phone attach [id]                              attach (none = the most recent session)
+roof-phone pair [--port P] [--no-qr]                pairing QR (with qrencode) or the oneroof://pair link
+roof-phone status                                   helper running? version, backend, addresses, session count
+roof-phone serve [--port P]                         run the bridge in this terminal (not installed)
+roof-phone uninstall [--all]                        stop and remove the login item and the installed files;
+                                                    the token and data stay unless --all
+```
+
+- **Detach.** Press Ctrl-\ then d. The session keeps running, and `roof-phone attach` brings it back. Ctrl-\ twice
+  sends one Ctrl-\.
+- **Attaching.** `run` and `attach` put the terminal in raw mode and send its size at the start and on SIGWINCH. They
+  exit with the session's exit status, or 128 + the signal number. A quoted single argument (`roof-phone run "claude
+  --resume"`) runs through `$SHELL -l -c`. The session gets this terminal's environment.
+- **Always the helper.** `run` uses the built-in helper even when One Roof is running, so a Mac with only Claude in a
+  terminal can be driven from the phone.
+- **Pairing.** `pair` prints the link that `pair.sh` builds, with this Mac's addresses and the token. The link gives full
+  control of your sessions, so don't share it.
