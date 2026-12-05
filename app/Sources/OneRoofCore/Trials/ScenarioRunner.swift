@@ -79,6 +79,9 @@ public struct ScenarioRunner: Sendable {
     public let castProblems: [String]
     /// Trials T2a: the project's rig (`trials/rig.yaml`), nil when it has none.
     public var rig: Rig?
+    /// Trials T2g: who answers at a gate whose person is set to Pause and ask me or Record my answers (the app asks the
+    /// owner). nil, as in the CLI and CI, fails such a scenario with the reason: a run there never pauses.
+    public var asker: CastAsker?
 
     public init(project: SystemProject, mode: RunMode = .mock, parallel: Bool = true) {
         self.project = project; self.mode = mode; self.parallel = parallel
@@ -154,7 +157,7 @@ public struct ScenarioRunner: Sendable {
                 }
                 evidence.caseValue = try target.caseValue(cid)
                 evidence.trace = try target.trace(case: cid)["steps"]?.array ?? []
-                peopleFindings += try answerGates(cid, target: target, script: script, evidence: &evidence)
+                peopleFindings += try answerGates(cid, target: target, script: script, evidence: &evidence, scenario: s.id)
             }
         } catch {
             return failed([ScenarioFinding(id: "request", ok: false, message: "the emulator refused the request: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"))])
@@ -270,13 +273,15 @@ public struct ScenarioRunner: Sendable {
     /// Trials T0h: an answer takes its time on the virtual clock (`after`, the cast's `answers_after`); when the gate's
     /// timeout comes first it fires (a reminder, the deputy, the end or a stage) and the people go on from there. A
     /// person who answers `none` is away at that gate. At most five answers (an escalation loop stops there).
-    func answerGates(_ cid: String, target: ScenarioTarget, script: Script, evidence e: inout ScenarioEvidence) throws -> [ScenarioFinding] {
+    func answerGates(_ cid: String, target: ScenarioTarget, script: Script, evidence e: inout ScenarioEvidence, scenario: ScenarioID = "") throws -> [ScenarioFinding] {
         var findings: [ScenarioFinding] = []
         var current = e.caseValue
         var used = Set<Int>()
         var away = Set<String>()
         // The answer on its way: who gives it, at which gate, to which waiting reviewer, and how long it still takes.
         var pending: (gate: String, waiting: String?, answer: ScriptedAnswer, left: Double)?
+        // Trials T2g: who gave the pending answer (script, cast and its rule, owner), stored next to it for the Cast page.
+        var source: [String: JSONValue] = [:]
         var answered = 0, ticks = 0
         while answered < 5 && ticks < 20 {
             guard let g = current["path"]?["at"]?.string else { break }
@@ -284,6 +289,7 @@ public struct ScenarioRunner: Sendable {
             if let p = pending, p.gate != g || p.waiting != waitsWith { pending = nil }
             if pending == nil {
                 var a: ScriptedAnswer?
+                source = [:]
                 if let w = waitsWith, away.contains("\(w)@\(g)") {
                     a = ScriptedAnswer(who: w, at: g, answer: ScriptedAnswer.noAnswer)
                 } else if let people = script.people {
@@ -294,10 +300,26 @@ public struct ScenarioRunner: Sendable {
                             findings.append(ScenarioFinding(id: "people", ok: false, message: "people: \(a!.who) answered at \(g), but the case waits with \(w)"))
                         }
                         if a!.after == nil { a!.after = cast.member(a!.who)?.answersAfter }
+                        source = ["by": .string("script")]
+                    }
+                } else if let w = waitsWith, let m = cast.member(w), m.mode != .script, m.plays?.contains(g) ?? true {
+                    // Trials T2g: Pause and ask me / Record my answers: the owner answers, in the app only.
+                    if let asker {
+                        let q = CastQuestion(scenario: scenario, who: w, gate: g, mode: m.mode, caseValue: current, project: project)
+                        if var x = asker(q) {
+                            if x.after == nil { x.after = m.answersAfter }
+                            a = x; source = ["by": .string("owner")]
+                        } else {
+                            findings.append(ScenarioFinding(id: "cast", ok: false, message: "cast: nobody answered for \(w) at \(g): the paused run was stopped"))
+                        }
+                    } else {
+                        findings.append(ScenarioFinding(id: "cast", ok: false, message: CastMode.refusal(who: w, gate: g, mode: m.mode)))
                     }
                 } else if let w = waitsWith {
                     switch cast.decide(who: w, gate: g, caseValue: current) {
-                    case .answer(let x, _): a = x
+                    case .answer(let x, let i):
+                        a = x
+                        source = ["by": .string("cast"), "rule": .number(Double(i)), "rule_when": cast.member(w)?.rules[i].when.raw ?? .string("always")]
                     case .noMatch(let read):
                         findings.append(ScenarioFinding(id: "cast", ok: false, message: "cast: no rule of \(w) matches at \(g)" + (read.isEmpty ? "" : " (read: " + read.joined(separator: ", ") + ")")))
                     case .notPlaying(let plays):
@@ -322,7 +344,7 @@ public struct ScenarioRunner: Sendable {
             guard p.left.isFinite else { break }   // nobody answers and the gate waits for ever
             if p.left > 0 { try target.advanceClock(by: p.left) }
             current = try target.decide(case: cid, p.answer)
-            e.answers.append(.object(["gate": .string(g), "who": .string(p.answer.who), "answer": .string(p.answer.answer)]))
+            e.answers.append(.object(["gate": .string(g), "who": .string(p.answer.who), "answer": .string(p.answer.answer)].merging(source) { a, _ in a }))
             answered += 1
             pending = nil
         }

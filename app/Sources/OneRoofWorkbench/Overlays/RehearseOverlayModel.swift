@@ -130,6 +130,15 @@ public final class RehearseOverlayModel {
     /// The scenario's expectation: ghosted under the actual path.
     public var expectedBlocks: [BlockID] { rehearsal?.expected.blocks ?? [] }
     public var expectedWires: [WireID] { rehearsal?.expected.wires ?? [] }
+    /// LAB-2739: draw the actual path red after the divergence (Trials' Failure replayed). Off by default, so
+    /// Rehearse looks as it did.
+    public var redAfterDivergence = false
+    /// How many fired wires come before the divergence (the rest are "after it"); nil when there is none or the option
+    /// is off.
+    public var hopsBeforeDivergence: Int? {
+        guard redAfterDivergence, let r = rehearsal, let d = r.divergence else { return nil }
+        return r.steps.prefix(max(0, d.step - 1)).flatMap(\.hops).filter(\.onGraph).count
+    }
     /// The divergent block, once the cursor has reached it.
     public var divergentBlock: BlockID? {
         guard let d = rehearsal?.divergence, cursor >= d.step - 1 else { return nil }

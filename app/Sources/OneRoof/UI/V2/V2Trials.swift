@@ -31,6 +31,8 @@ final class TrialsCenter: ObservableObject {
         switch req.target {
         case .intake:
             PlaceBuildCenter.shared.intakeMode = .build
+            // LAB-2739: Intake Build opens at the block (F5's focus): the intent, the lane or the input gate.
+            if let b = req.block { PlaceBuildCenter.shared.intakeModel()?.focus(step: b, intent: req.intent, useCase: req.useCase) }
             window()?.v2Open(.intake)
         case .factory:
             guard let r = req.mapRequest else { return }

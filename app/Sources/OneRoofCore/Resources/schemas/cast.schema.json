@@ -75,6 +75,14 @@
             ],
             "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
           },
+          "mode": {
+            "enum": [
+              "script",
+              "pause",
+              "record"
+            ],
+            "description": "who answers: script (the rules, default), pause (Pause and ask me: the run stops at the gate in the app; the CLI and CI fail the scenario), record (Record my answers: the owner's answers in a paused run become rules)"
+          },
           "no_match": {
             "enum": [
               "fail"

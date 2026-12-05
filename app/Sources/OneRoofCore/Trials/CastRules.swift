@@ -172,6 +172,9 @@ public struct CastMember: Equatable, Sendable {
     public var answersAfter: Double?
     public var rules: [CastRule]
     public var note: String?
+    /// Trials T2g: who answers for this person: their rules (Script, the default), the owner at a paused run (Pause and
+    /// ask me), or the owner with the answers turned into rules (Record my answers). The CLI and CI never pause.
+    public var mode: CastMode = .script
 
     public static func from(_ v: JSONValue, _ key: String) throws -> CastMember {
         guard case .object(let o) = v, let who = o["who"]?.string, !who.isEmpty else { throw Fault.Problem(message: "\(key): each person is {who, rules} (or {who, default})") }
@@ -211,7 +214,14 @@ public struct CastMember: Equatable, Sendable {
         } else {
             throw Fault.Problem(message: "\(key): \(who) has no rules (and no default)")
         }
-        return CastMember(who: who, plays: plays, answersAfter: try time(o["answers_after"], key), rules: rules, note: o["note"]?.string)
+        var m = CastMember(who: who, plays: plays, answersAfter: try time(o["answers_after"], key), rules: rules, note: o["note"]?.string)
+        if let mv = o["mode"], mv != .null {
+            guard let s = mv.string, let mode = CastMode(rawValue: s) else {
+                throw Fault.Problem(message: "\(key): \(who)'s mode is one of " + CastMode.allCases.map(\.rawValue).joined(separator: ", "))
+            }
+            m.mode = mode
+        }
+        return m
     }
 }
 

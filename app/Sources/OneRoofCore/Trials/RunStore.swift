@@ -329,6 +329,7 @@ public struct RunStore: Sendable {
             let run = StoredRun(number: n, at: at, trigger: trigger, set: set, project: project, key: key, stamps: stamps, suite: suite, scenarios: scenarios)
             do {
                 try run.json.write(to: URL(fileURLWithPath: path(n)), options: .withoutOverwriting)
+                prune(project: project)   // LAB-2739: keep the newest N plus the runs baselines came from (RunStorePrune.swift)
                 return run
             } catch let e as NSError where e.domain == NSCocoaErrorDomain && e.code == NSFileWriteFileExistsError {
                 n += 1

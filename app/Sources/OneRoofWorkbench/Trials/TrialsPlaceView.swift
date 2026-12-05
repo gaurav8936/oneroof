@@ -30,6 +30,8 @@ public struct TrialsPlaceView: View {
                 case .overview: TrialsOverviewPage(model: model, snapshot: snapshot)
                 case .runs:
                     if model.replay != nil { FailureReplayPage(model: model, snapshot: snapshot) } else { TrialsRunsPage(model: model, snapshot: snapshot) }
+                case .cast:
+                    if let c = model.castPageModel { CastPage(model: c, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 default: TrialsComingPage(tab: model.tab)
                 }
             }
@@ -129,7 +131,7 @@ struct TrialsComingPage: View {
             Text("TRIALS · \(tab.title.uppercased())").wbFont(11, .bold).foregroundStyle(t.text2.color)
             Text("\(tab.title) comes in Trials \(tab.comes ?? "")").wbFont(22, .semibold).foregroundStyle(t.text.color)
             Text(tab.answers).wbFont(13).foregroundStyle(t.text2.color).frame(maxWidth: 640, alignment: .leading)
-            Text("Overview and Runs work now, from the stored runs (`roof trials run` stores one; `roof trials runs` lists them).")
+            Text("Overview, Runs and Cast work now, from the stored runs (`roof trials run` stores one; `roof trials runs` lists them).")
                 .wbFont(12).foregroundStyle(t.text3.color)
         }
         .padding(32)

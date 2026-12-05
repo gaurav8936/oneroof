@@ -83,15 +83,15 @@ final class TrialsPlaceViewTests: XCTestCase {
 
     func testTheShellHasTenTabsCheckBuildAndTheSentence() throws {
         XCTAssertEqual(TrialsTab.allCases.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
-        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .runs], "Overview and Runs are built in T1")
-        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T2", "T2", "T3", "T5", "T5", "T6", "T4"])
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .cast, .runs], "Overview and Runs are built in T1, Cast in T2g")
+        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T2", "T3", "T5", "T5", "T6", "T4"])
         XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .build }, [.rig, .scenarios, .cast, .suites, .faults])
         XCTAssertEqual(TrialsSentence.text, "Exams test parts · Trials test the whole · Rehearse runs one recipe")
         let m = TrialsPlaceModel(projectRoot: Self.reference, base: runs)
         var opened: [String] = []
         m.onPlace = { opened.append($0) }
         m.mode = .build
-        XCTAssertEqual(m.tab, .rig, "Build opens the Rig")
+        XCTAssertEqual(m.tab, .cast, "Build opens its first built tab: Cast while Rig and Scenarios are to come (T2g)")
         m.tab = .faults
         XCTAssertEqual(m.mode, .build)
         m.mode = .check
@@ -168,7 +168,8 @@ final class TrialsPlaceViewTests: XCTestCase {
         m.stepForward(); XCTAssertEqual(m.replayCursor, 3)
         m.stepBack(); m.stepBack(); XCTAssertEqual(m.replayCursor, 1)
         m.moveReplay(to: 2)
-        XCTAssertEqual(m.openTarget, TrialsOpenRequest(target: .intake, recipe: nil, block: "intake.intent_scoring", definition: nil))
+        XCTAssertEqual(m.openTarget, TrialsOpenRequest(target: .intake, recipe: nil, block: "intake.intent_scoring", definition: nil,
+                                                       intent: "reg_change_assess", useCase: "regulatory_dockets"), "LAB-2739: the near-miss intent and the lane")
         XCTAssertEqual(m.openLabel, "Open the intent recogniser in Intake")
         var asked: [TrialsOpenRequest] = []
         m.onOpen = { asked.append($0) }

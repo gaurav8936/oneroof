@@ -18,8 +18,8 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
     /// nil: built now; else the Trials phase that brings it.
     public var comes: String? {
         switch self {
-        case .overview, .runs: return nil
-        case .rig, .scenarios, .cast: return "T2"
+        case .overview, .runs, .cast: return nil
+        case .rig, .scenarios: return "T2"
         case .suites: return "T3"
         case .impact: return "T4"
         case .efficacy, .coverage: return "T5"
@@ -41,7 +41,10 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
         case .impact: return "What did this one change do to the whole system? Better, worse, changed or same per scenario, before you save."
         }
     }
-    public static func first(_ m: PlaceMode) -> TrialsTab { m == .check ? .overview : .rig }
+    /// Check opens the Overview; Build opens its first built tab (Cast while Rig and Scenarios are still to come, T2g).
+    public static func first(_ m: PlaceMode) -> TrialsTab {
+        m == .check ? .overview : allCases.first { $0.mode == .build && $0.comes == nil } ?? .rig
+    }
 }
 
 /// What "Open in its place" asks the host to open.
@@ -52,13 +55,16 @@ public struct TrialsOpenRequest: Equatable, Sendable {
     /// The recipe's own block id, or the intake step id (`intake.intent_scoring`).
     public var block: String?
     public var definition: URL?
+    /// LAB-2739: for Intake, the intent and use case the replay points at, so Intake Build selects them (F5's `focus`).
+    public var intent: String? = nil
+    public var useCase: String? = nil
 }
 
 @Observable
 public final class TrialsPlaceModel {
     public typealias ReplayShows = TrialReplay.Shows
 
-    public var tab: TrialsTab = .overview
+    public var tab: TrialsTab = .overview { didSet { if tab == .cast && castPageModel == nil { _ = castPage } } }
     /// Check | Build: switching jumps to the mode's first tab; a tab's mode is the mode (§ 1.3).
     public var mode: PlaceMode {
         get { tab.mode }
@@ -88,6 +94,8 @@ public final class TrialsPlaceModel {
     public private(set) var openMs: Double?
     public var acceptNote = ""
     public private(set) var acceptOutput: [String] = []
+    /// Trials T2g: the Cast page (made on first use, kept while the place is open).
+    public private(set) var castPageModel: CastPageModel?
 
     /// The host opens a block in Intake or the Factory (the app sets it).
     @ObservationIgnored public var onOpen: ((TrialsOpenRequest) -> Void)?
@@ -129,6 +137,7 @@ public final class TrialsPlaceModel {
         overview = ov
         heatMap = map.map { Self.heatCanvas($0, ov.heat) }
         if let r = replay, run.scenario(r.scenario) == nil { closeReplay() }
+        castPageModel?.runChanged(run)
     }
 
     /// The collapsed map as a read-only canvas, coloured by `heat`.
@@ -156,14 +165,20 @@ public final class TrialsPlaceModel {
     // MARK: Running
 
     /// Runs every scenario (or only `ids`) all-mock off the main thread, stores the run and opens it.
-    public func runAll(only ids: [ScenarioID]? = nil, trigger: String = "app · Run all", wait: Bool = false) {
+    /// Trials T2g: `cast` runs with the Cast page's rules (saved or not); `asker` lets a paused gate ask the owner (the
+    /// scenarios then run one at a time).
+    public func runAll(only ids: [ScenarioID]? = nil, trigger: String = "app · Run all", wait: Bool = false, cast: Cast? = nil, asker: CastAsker? = nil,
+                       done: (() -> Void)? = nil) {
         guard let p = project, let store, !isRunning else { return }
         isRunning = true
         message = ids == nil ? "Running every scenario…" : "Re-running \(ids!.count) failed scenario(s)…"
         let work = { [weak self] in
             let loaded = ScenarioCodec.load(p)
             let chosen = ids.map { want in loaded.scenarios.filter { want.contains($0.id) } } ?? loaded.scenarios
-            var suite = ScenarioRunner(project: p).run(chosen)
+            var runner = ScenarioRunner(project: p)
+            if let cast { runner.cast = cast }
+            if let asker { runner.asker = asker; runner.parallel = false }
+            var suite = runner.run(chosen)
             if ids == nil { suite.problems = loaded.problems }
             Baselines.compare(&suite, project: p)
             let stored = try? store.store(suite, project: p, scenarios: loaded.scenarios, trigger: trigger, set: ids.map { "only " + $0.joined(separator: ",") } ?? "all")
@@ -173,10 +188,21 @@ public final class TrialsPlaceModel {
                 self.runs = store.list()
                 if let s = stored { self.select(s.number); self.message = "Run #\(s.number): \(s.score) · \(s.failed) failed · \(s.changed) changed" }
                 else { self.message = "The run finished but could not be stored in \(store.folder)" }
+                done?()
             }
             if Thread.isMainThread { finish() } else { DispatchQueue.main.async(execute: finish) }
         }
         if wait { work() } else { DispatchQueue.global(qos: .userInitiated).async(execute: work) }
+    }
+
+    /// The Cast page for this project (made once).
+    public var castPage: CastPageModel? {
+        if let c = castPageModel { return c }
+        guard let p = project else { return nil }
+        let c = CastPageModel(project: p, run: run)
+        c.place = self
+        castPageModel = c
+        return c
     }
 
     public func rerunFailed(wait: Bool = false) {
@@ -215,6 +241,7 @@ public final class TrialsPlaceModel {
         wb.editor.structureLock = "A replay is read-only: open the block in its place to change it."
         let session = RehearseSession(project: p, recipe: "system-map", recipeFile: "", graph: g, blockers: [], all: [])
         let overlay = RehearseOverlayModel(session: session)
+        overlay.redAfterDivergence = true   // LAB-2739: the actual path turns red after the divergence (the handoff's look)
         overlay.workbench = wb
         wb.rehearse = overlay
         overlay.load(r.overlay(replayShows))
@@ -232,10 +259,25 @@ public final class TrialsPlaceModel {
     /// Where "Open in its place" goes for the divergence block: Intake for an intake step, the Factory for a recipe block.
     public var openTarget: TrialsOpenRequest? {
         guard let b = replay?.divergence?.block else { return nil }
-        if b.hasPrefix("intake.") { return TrialsOpenRequest(target: .intake, recipe: nil, block: b, definition: nil) }
+        if b.hasPrefix("intake.") {
+            return TrialsOpenRequest(target: .intake, recipe: nil, block: b, definition: nil, intent: replayIntent, useCase: replayUseCase)
+        }
         let (r, local) = SystemMap.split(b)
         guard let r else { return nil }
         return TrialsOpenRequest(target: .factory, recipe: r, block: local.hasPrefix("recipe:") ? nil : local, definition: map?.recipe(r)?.url)
+    }
+
+    /// The intent the recogniser got wrong: the scored intent nearest the threshold (the near miss), else the top one.
+    var replayIntent: String? {
+        guard let saw = replay?.saw, !saw.scores.isEmpty else { return nil }
+        if let th = saw.threshold { return saw.scores.min { abs($0.score - th) < abs($1.score - th) }?.intent }
+        return saw.scores.first?.intent
+    }
+
+    /// The use case the replayed case was routed to (the stored intake answer).
+    var replayUseCase: String? {
+        guard let r = replay else { return nil }
+        return run?.scenario(r.scenario)?.evidence?.intake["use_case"]?.string
     }
 
     public var openLabel: String {

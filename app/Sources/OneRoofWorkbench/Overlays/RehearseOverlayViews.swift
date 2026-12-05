@@ -148,13 +148,15 @@ struct RehearseWiresLayer: View {
                     let rect = CGRect(x: p.rect.x - 6, y: p.rect.y - 6, width: p.rect.width + 12, height: p.rect.height + 12)
                     ctx.stroke(Path(roundedRect: rect, cornerRadius: 14), with: .color(lit.opacity(0.6).color), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
                 }
+                let redFrom = r.hopsBeforeDivergence   // LAB-2739: nil unless the overlay asks for red after the divergence
                 for (i, h) in fired.enumerated() {
                     guard let c = model.scene.curves[h.id] else { continue }
                     let newest = i == fired.count - 1
                     let p = path(c)
-                    ctx.stroke(p, with: .color(lit.opacity(newest ? 0.35 : 0.2).color), style: StrokeStyle(lineWidth: newest ? 11 : 8, lineCap: .round))
-                    ctx.stroke(p, with: .color(lit.color), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
-                    arrow(&ctx, c, lit)
+                    let ink = redFrom.map { i >= $0 } == true ? (t.ring(.error) ?? lit) : lit
+                    ctx.stroke(p, with: .color(ink.opacity(newest ? 0.35 : 0.2).color), style: StrokeStyle(lineWidth: newest ? 11 : 8, lineCap: .round))
+                    ctx.stroke(p, with: .color(ink.color), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+                    arrow(&ctx, c, ink)
                 }
             }
             .allowsHitTesting(false)

@@ -103,6 +103,29 @@ public final class IntakeBuildModel {
 
     public var selected: IntakeCard? { selectedCard.flatMap { board.card($0) } }
 
+    /// LAB-2739 · Trials' "Open in Intake": open at the block a failure replay stood on. The input gate opens the Input
+    /// gate tab; the recogniser and the intent steps open the Contract board at the intent (`intent`); the decision, the
+    /// allow-list, a refusal or a person open the board at the case's lane (`useCase`). Unknown ids leave the board as is.
+    /// Returns what it selected, for the message.
+    @discardableResult
+    public func focus(step: String, intent: String? = nil, useCase: String? = nil) -> String? {
+        switch step {
+        case "intake.input_gate":
+            tab = .gate
+            return "the input gate"
+        case "intake.intent_scoring", "intake.classify", "intake.refinement", "intake.schema":
+            tab = .board
+            if let i = intent, board.card(i) != nil { select(card: i); return "intent \(i)" }
+            if let u = useCase, board.lanes.contains(where: { $0.id == u }) { select(lane: u); return "use case \(u)" }
+            return nil
+        default:
+            tab = .board
+            if let u = useCase, board.lanes.contains(where: { $0.id == u }) { select(lane: u); return "use case \(u)" }
+            if let i = intent, board.card(i) != nil { select(card: i); return "intent \(i)" }
+            return nil
+        }
+    }
+
     public func select(card id: String) { selectedCard = id; selectedLane = nil }
     public func select(lane id: String) { selectedLane = id; selectedCard = nil }
 
