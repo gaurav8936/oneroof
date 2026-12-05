@@ -9,7 +9,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "202612050940"
+    CURRENT_PROJECT_VERSION: "202612051308"
     DEVELOPMENT_TEAM: NP93NS36XB
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
@@ -29,6 +29,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ios
         PRODUCT_NAME: One Roof
+        TARGETED_DEVICE_FAMILY: "1"   # LAB-2790: iPhone only (xcodegen's target default is 1,2; no iPad layout yet, P6)
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_FILE: OneRoofPhone/Resources/Info.plist
