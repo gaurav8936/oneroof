@@ -103,6 +103,7 @@ roof-phone attach [id]                              attach (none = the most rece
 roof-phone pair [--port P] [--no-qr]                pairing QR (with qrencode) or the oneroof://pair link
 roof-phone status                                   helper running? version, backend, addresses, session count
 roof-phone serve [--port P]                         run the bridge in this terminal (not installed)
+roof-phone shell-init [zsh|bash]                    print the opt-in shell hook (0.7.0, see below)
 roof-phone uninstall [--all]                        stop and remove the login item and the installed files;
                                                     the token and data stay unless --all
 ```
@@ -116,3 +117,63 @@ roof-phone uninstall [--all]                        stop and remove the login it
   terminal can be driven from the phone.
 - **Pairing.** `pair` prints the link that `pair.sh` builds, with this Mac's addresses and the token. The link gives full
   control of your sessions, so don't share it.
+
+### 0.7.0 · Any terminal (LAB-2751, LAB-2773, LAB-2774, LAB-2775, LAB-2752)
+
+The phone now lists every terminal on the Mac, not only One Roof's and roof-phone's sessions: tmux sessions,
+Terminal.app tabs and iTerm2 sessions join the same list, and every per-session route works on them by id.
+
+- **One list, with a badge (T7).** Every row and `GET /api/sessions/:id` carries `source`: `oneroof` · `roof-phone`
+  (the built-in helper) · `tmux` · `terminal` · `iterm`, and `stream: true|false`, true when a real byte stream exists
+  (the terminal WebSocket works). `live` on a board row keeps its meaning (open, so openable on the phone); a tab is
+  `live: true, stream: false`. Ids: `tmux:<server>:<session>` (`tmux:<server>:~<n>` when the name has characters a URL
+  would mangle) and `tab:terminal:<window id>:<tab index>`, `tab:iterm:<session id>`. Calls are routed by prefix
+  (`roofd()` → `SourceBackend`), whatever the backend mode, so they also work next to One Roof.
+- **tmux (T3, `tmuxsrc.py`).** Found on PATH or in /opt/homebrew/bin, /usr/local/bin (launchd's PATH is thin). Lists
+  the default server's sessions (`ROOF_TMUX_SERVERS=default,other` adds `-L` servers; `ROOF_TMUX=0` turns tmux off),
+  one `list-panes -a` per server, cached 2 s; each session is its active window's active pane. Read: `capture-pane -p -J
+  -S -<n>`. Input: `send-keys -l` for text, `send-keys -H` for control bytes (Enter, Esc, arrows, Ctrl-C). Status:
+  `working` when the window had output in the last 3 s (or an agent's screen changed), `blocked` when an agent's screen
+  shows a menu (LAB-2659's parser). Interrupt sends Ctrl-C. **Close only detaches**: the bridge's viewers end and the
+  user's tmux session is never killed. **Live**: a second tmux client on a pty, `attach-session -t $n -f ignore-size`,
+  framed like roofd's viewer socket over a socketpair. Nothing is typed into that client: keys go through send-keys into
+  the pane, so they never reach tmux's key bindings (no prefix key from the phone). `read-only` is not used because tmux
+  then refuses send-keys from outside ("client is read-only"). With ignore-size, the phone never resizes the window while
+  the user has a client attached; with no other client attached, tmux sizes the window to the phone until the user
+  attaches again.
+- **Terminal.app and iTerm2 tabs (T5, `tabs.py`).** Through `osascript` with a 5 s timeout, one listing per running app
+  every 2 s at most. An app is asked only while its process runs (`pgrep`), and the scripts begin with `if application
+  … is not running then return`, so listing never launches anything. Terminal: window id, tab index, `tty`,
+  `custom title`, `processes`, `busy`, `contents`. Read is `contents` (visible) up to 60 lines, else `history`. iTerm2:
+  session `id`, `name`, `tty`, `is processing`, `contents`. The agent comes from the processes on the tab's tty (ps), its
+  folder from `lsof`. No byte stream: `stream: false`, and the terminal WebSocket answers at once with `{"type":
+  "error", "code": "no_stream"}` (the phone polls `/screen`). **Typing**: iTerm2 `write text … newline false` types the
+  text as is (Enter included). Terminal.app has only `do script`, which always submits a whole line, so the bridge holds
+  text until Enter arrives (or 1 s passes) and sends it as one line. Ctrl-C (key or interrupt) is SIGINT to the tab's
+  foreground process group. Esc, arrows and Shift-Tab cannot reach a Terminal.app tab. Close never closes a tab. Tabs
+  that only show a tmux client or `roof-phone attach` are left out (they are listed under their own source).
+  **Permission**: macOS asks once ("… wants to control Terminal"); until that is allowed, osascript fails with -1743 (or
+  blocks on the dialog and times out). Then there are no tabs, `/api/hello` says `permissions: {"terminalTabs":
+  "needs-permission"}`, and the bridge leaves that app alone for 30 s before asking again. `ROOF_TABS=0` turns tabs
+  off, and `ROOF_TAB_APPS=terminal` limits the apps.
+- **Shell hook (T6, opt in).** `roof-phone shell-init [zsh|bash]` prints a snippet. Add `eval "$(roof-phone
+  shell-init)"` to `~/.zshrc` yourself (the bridge never edits rc files). Every new interactive terminal then runs inside
+  a helper session (`roof-phone run --hook`), live on the phone. The hook skips a shell that is already a helper session
+  (`ROOF_PHONE_SESSION`, set by the built-in backend), a One Roof session (`ONEROOF_SESSION`, `ROOF_SESSION`), tmux or
+  screen (`TMUX`, `STY`), SSH, Emacs, a shell with no tty, a non-interactive shell, or `ROOF_PHONE_OFF=1`. When the helper
+  is not running, `run --hook` exits 75 with no output and the plain shell carries on. Detaching (Ctrl-\ d) exits 76, and
+  the plain shell carries on there too. When the session's shell exits, the outer shell exits with it, so the tab closes
+  as usual.
+- **Agent extras without One Roof (T4).** For tmux panes, tabs and built-in shells where an agent was started by hand,
+  the bridge names the agent from the processes on the tty or under the session's pid (`claude`, `codex` also when
+  node runs it, `kimi`, `gemini`, …), with its start time and folder. `find_transcript` then uses the agent's start
+  (`agentStarted`) instead of the session's. With no One Roof record, it also accepts the newest transcript written
+  since the agent started (Claude `~/.claude*/projects/<cwd>/`, Codex `~/.codex*/sessions/…` with the same cwd), so
+  timeline, conversation and question work for these sessions. A built-in shell running an agent becomes `blocked` when
+  the agent shows a menu.
+- **`/api/hello`** adds `sources` (what this Mac offers right now, e.g. `["oneroof", "roof-phone", "tmux",
+  "terminal"]`) and `permissions: {terminalTabs: ok | needs-permission | not-running | off}`.
+- **Files.** `procs.py` (one `ps` of the terminal processes, cached 2 s; `lsof` for folders), `tmuxsrc.py` and `tabs.py`
+  sit next to `roof_bridge.py`. `install.sh` copies them, and `roof-phone uninstall` removes them. Tests:
+  `tests/test_sources.py` uses fakes for tmux, osascript and ps, plus real-tmux tests on a private `-L` socket (skipped
+  without tmux).

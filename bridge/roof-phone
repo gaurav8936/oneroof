@@ -12,6 +12,8 @@ attaches to it, and the phone attaches to the same session over the bridge.
     roof-phone serve [--port P]                    run the bridge in this terminal (when it is not installed)
     roof-phone uninstall [--all]                   stop and remove the login item and the installed files
                                                    (the token and the folder's data stay unless --all)
+    roof-phone shell-init [zsh|bash]               print the opt-in shell hook (LAB-2774): add
+                                                   eval "$(roof-phone shell-init)" to ~/.zshrc yourself
 
 Detach (leave the session running): Ctrl-\\ then d. Ctrl-\\ twice sends one Ctrl-\\ to the session.
 `run` always uses the bridge's built-in helper, also when One Roof is running: the phone lists those sessions next to
@@ -46,6 +48,7 @@ def parse_args(argv):
     r.add_argument("--name", "-n", default="", help="the session's name on the phone")
     r.add_argument("--cwd", "-C", default="", help="folder to start in (default: here)")
     r.add_argument("--detached", "-d", action="store_true", help="start it, print its id, do not attach")
+    r.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)   # the shell hook: exit 75 / 76, silently
     r.add_argument("command", nargs=argparse.REMAINDER, help="the command (default: your shell)")
     sub.add_parser("ls", help="list the helper's sessions")
     a = sub.add_parser("attach", help="attach this terminal to a session")
@@ -54,6 +57,8 @@ def parse_args(argv):
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--no-qr", action="store_true", help="the link only, no QR code")
     sub.add_parser("status", help="is the helper running")
+    si = sub.add_parser("shell-init", help="print the opt-in shell hook for ~/.zshrc or ~/.bashrc")
+    si.add_argument("shell", nargs="?", default="", choices=["", "zsh", "bash"], help="zsh (default from $SHELL) or bash")
     u = sub.add_parser("uninstall", help="stop and remove the login item and installed files")
     u.add_argument("--all", action="store_true", help="also remove the token and the helper's data")
     s = sub.add_parser("serve", help="run the bridge in this terminal")
@@ -109,7 +114,47 @@ class DetachFilter:
         return bytes(out), False
 
 
-def attach(info):
+HOOK_NO_HELPER, HOOK_DETACHED = 75, 76   # `run --hook`: the shell hook carries on with the plain shell
+
+
+def shell_init(shell, exe):
+    """The opt-in hook (LAB-2774): an interactive terminal runs inside a helper session (live on the phone), unless it
+    already is one (ROOF_PHONE_SESSION), is a One Roof session (ONEROOF_SESSION / ROOF_SESSION), runs in tmux or
+    screen, over SSH, in Emacs, without a tty, or ROOF_PHONE_OFF=1. If the helper is not running, or you detach
+    (Ctrl-\\ d), the plain shell carries on silently; when the session's shell exits, so does this one."""
+    import shlex
+    q = shlex.quote(exe)
+    return """# roof-phone shell hook (LAB-2774) for %(shell)s: new terminals become roof-phone sessions, live on the iPhone.
+# Turn off for one terminal: ROOF_PHONE_OFF=1. Remove: delete the eval line from your rc file.
+if [ -z "${ROOF_PHONE_SESSION:-}" ] && [ -z "${ONEROOF_SESSION:-}" ] && [ -z "${ROOF_SESSION:-}" ] \\
+  && [ -z "${TMUX:-}" ] && [ -z "${STY:-}" ] && [ -z "${INSIDE_EMACS:-}" ] \\
+  && [ -z "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" ] && [ "${ROOF_PHONE_OFF:-0}" != 1 ] \\
+  && [ -t 0 ] && [ -t 1 ] && [ -x %(q)s ]; then
+  case $- in *i*)
+    %(q)s run --hook
+    __roof_phone_rc=$?
+    case $__roof_phone_rc in %(no)d|%(det)d) unset __roof_phone_rc ;; *) exit $__roof_phone_rc ;; esac
+  ;; esac
+fi
+""" % {"shell": shell, "q": q, "no": HOOK_NO_HELPER, "det": HOOK_DETACHED}
+
+
+def cmd_run_hook(ns):
+    """`run --hook`: start the user's shell in the helper and attach; 75 at once (no output) when the helper is not
+    running, 76 on detach, else the session's exit status."""
+    try:
+        standalone.call("hello", timeout=1)
+        env = dict(os.environ, ROOF_PHONE_HOOK="1")
+        info = standalone.call("create", run_params(ns, env=env, size=term_size()), timeout=5)
+    except (standalone.StandaloneError, OSError):
+        return HOOK_NO_HELPER
+    try:
+        return attach(info, detached_code=HOOK_DETACHED, quiet=True)
+    except (standalone.StandaloneError, OSError):
+        return HOOK_NO_HELPER
+
+
+def attach(info, detached_code=0, quiet=False):
     """Attach this terminal to a session's viewer socket until it exits (its exit status) or we detach (0)."""
     path = info.get("sock")
     if not path:
@@ -174,8 +219,9 @@ def attach(info):
     if detached:
         sys.stderr.write("\r\n[roof-phone] detached from %s (still running): roof-phone attach %s\r\n"
                          % (info["id"], info["id"]))
-        return 0
-    sys.stderr.write("\r\n[roof-phone] %s exited (%s)\r\n" % (info["id"], status if status is not None else "?"))
+        return detached_code
+    if not quiet:
+        sys.stderr.write("\r\n[roof-phone] %s exited (%s)\r\n" % (info["id"], status if status is not None else "?"))
     return status if status is not None else 1
 
 
@@ -245,7 +291,8 @@ def uninstall_plan(home, all_=False):
     """(launchd label, files to remove, folders to remove) for `roof-phone uninstall`."""
     dest = os.path.join(home, "Library/Application Support/One Roof/bridge")
     files = [os.path.join(home, "Library/LaunchAgents/%s.plist" % LABEL), os.path.join(home, ".local/bin/roof-phone")]
-    files += [os.path.join(dest, f) for f in ("roof_bridge.py", "standalone.py", "roof-phone", "helper.sock",
+    files += [os.path.join(dest, f) for f in ("roof_bridge.py", "standalone.py", "procs.py", "tmuxsrc.py", "tabs.py",
+                                              "roof-phone", "helper.sock",
                                               "standalone-sessions.json", "bridge.log")]
     dirs = []
     if all_:
@@ -316,6 +363,12 @@ def main(argv=None):
             return cmd_status()
         if ns.cmd == "uninstall":
             return cmd_uninstall(ns)
+        if ns.cmd == "shell-init":
+            shell = ns.shell or ("bash" if os.path.basename(os.environ.get("SHELL") or "") == "bash" else "zsh")
+            sys.stdout.write(shell_init(shell, os.path.join(HERE, "roof-phone")))
+            return 0
+        if ns.cmd == "run" and ns.hook:
+            return cmd_run_hook(ns)
         if ns.cmd == "run":
             info = standalone.call("create", run_params(ns, size=term_size()), timeout=15)
             if ns.detached:

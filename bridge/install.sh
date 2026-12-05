@@ -3,7 +3,8 @@
 # Copies roof_bridge.py, standalone.py (LAB-2749: the built-in backend for Macs without One Roof) and roof-phone
 # (LAB-2750) to ~/Library/Application Support/One Roof/bridge/ (never runs from a git checkout), links roof-phone into
 # ~/.local/bin, writes the agent, (re)starts it and checks /health. Idempotent: run it again after changing the files.
-# Path-agnostic: it only needs the three files next to itself, so a downloaded copy installs the same way.
+# 0.7.0 also copies procs.py, tmuxsrc.py and tabs.py (tmux sessions, Terminal/iTerm2 tabs: LAB-2751, LAB-2773).
+# Path-agnostic: it only needs these files next to itself, so a downloaded copy installs the same way.
 #   bash bridge/install.sh            install or update
 #   bash bridge/install.sh --remove   stop and remove (roof-phone uninstall does the same)
 set -euo pipefail
@@ -23,7 +24,7 @@ fi
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
-for f in roof_bridge.py standalone.py roof-phone; do
+for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roof-phone; do
   [ -f "$SRC/$f" ] || { echo "missing $SRC/$f" >&2; exit 1; }
   cp "$SRC/$f" "$DEST/$f"
 done

@@ -573,6 +573,7 @@ class Engine:
         env["TERM"] = "xterm-256color"
         env.setdefault("COLORTERM", "truecolor")
         env["ROOF_SESSION"] = sid
+        env["ROOF_PHONE_SESSION"] = sid   # LAB-2774: the shell hook does not re-enter a helper session
         shell = env.get("SHELL") or "/bin/zsh"
         argv = p.get("argv")
         if argv:

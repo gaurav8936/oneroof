@@ -32,12 +32,15 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
-from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
+from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import standalone  # noqa: E402  (LAB-2749: the built-in backend, installed next to this file)
+import procs  # noqa: E402  (LAB-2751/2773: processes on terminals)
+import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
+import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -48,7 +51,7 @@ CONTROL = os.path.join(ROOFD_DIR, "roofd.sock")
 TOKEN_PATH = os.path.join(HOME, ".config/oneroof/bridge-token")
 HELPER_DIR = os.environ.get("ROOF_HELPER_DIR") or os.path.join(SUPPORT, "bridge")
 BACKEND_MODE = (os.environ.get("ROOF_BACKEND") or "auto").strip().lower()   # auto | roofd | standalone
-ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+ID_RE = re.compile(r"^[A-Za-z0-9_.:~-]{1,120}$")   # 0.7.0: also tmux:<server>:<name> and tab:<app>:… ids
 
 # Keys the phone can press: what a terminal sends for each.
 KEYS = {
@@ -183,8 +186,57 @@ class StandaloneBackend:
             raise RoofdError(str(e))
 
 
+class SourceBackend:
+    """LAB-2751 / LAB-2773: tmux sessions and Terminal/iTerm2 tabs, behind roofd's methods (errors as RoofdError)."""
+
+    def __init__(self, impl, errors):
+        self.impl, self.errors = impl, errors
+        self.name = impl.name
+
+    def has(self, sid):
+        return self.impl.has(sid)
+
+    def session_sock(self, sid):
+        return None
+
+    def call(self, method, params=None, timeout=8):
+        try:
+            return self.impl.call(method, params or {})
+        except self.errors as e:
+            raise RoofdError(str(e))
+
+    def open_viewer(self, sid):
+        if not hasattr(self.impl, "open_viewer"):
+            raise RoofdError("no_stream")
+        try:
+            return self.impl.open_viewer(sid)
+        except self.errors as e:
+            raise RoofdError(str(e))
+
+
 ROOFD = RoofdBackend()
 STANDALONE = None   # a StandaloneBackend once main() starts it (never with ROOF_BACKEND=roofd)
+TMUX = None         # 0.7.0: SourceBackend(TmuxBackend) unless ROOF_TMUX=0
+TABS = None         # 0.7.0: SourceBackend(TabsBackend) unless ROOF_TABS=0
+PROCS = procs.Procs()
+SOURCES = {"tmux:": "TMUX", "tab:": "TABS"}
+
+
+def source_backends():
+    return [b for b in (TMUX, TABS) if b is not None]
+
+
+def start_sources():
+    """tmux (when the tool is found) and Terminal/iTerm2 tabs: on unless ROOF_TMUX=0 / ROOF_TABS=0."""
+    global TMUX, TABS
+    if TMUX is None and os.environ.get("ROOF_TMUX", "1") != "0":
+        servers = [x.strip() for x in (os.environ.get("ROOF_TMUX_SERVERS") or "default").split(",") if x.strip()]
+        impl = tmuxsrc.TmuxBackend(servers, procs=PROCS, question_fn=_question_line)
+        if impl.available():
+            TMUX = SourceBackend(impl, tmuxsrc.TmuxError)
+    if TABS is None and os.environ.get("ROOF_TABS", "1") != "0":
+        apps = [x.strip() for x in (os.environ.get("ROOF_TAB_APPS") or "terminal,iterm").split(",") if x.strip()]
+        TABS = SourceBackend(tabs.TabsBackend(procs=PROCS, question_fn=_question_line, apps=apps), tabs.TabsError)
 
 
 def _question_line(text):
@@ -211,6 +263,13 @@ def backend():
 
 
 def _owner(method, params):
+    sid = str((params or {}).get("id") or "")
+    for prefix, name in SOURCES.items():   # 0.7.0: tmux:… and tab:… ids belong to their source, whatever the mode
+        if sid.startswith(prefix):
+            b = globals()[name]
+            if b is None:
+                raise RoofdError("%s sessions are off on this Mac" % prefix.rstrip(":"))
+            return b
     if STANDALONE is None:
         return ROOFD
     if backend() == "standalone":
@@ -226,16 +285,105 @@ def roofd(method, params=None, timeout=8):
     that owns the session: every caller below stays backend-blind."""
     owner = _owner(method, params)
     reply = owner.call(method, params or {}, timeout)
-    if method == "list" and owner is ROOFD and STANDALONE is not None:
-        extra = STANDALONE.call("list").get("sessions") or []
+    if owner is STANDALONE and STANDALONE is not None and method in ("list", "info"):
+        reply = enrich_builtin(reply)
+    if method == "list":
+        extra = []
+        if owner is ROOFD and STANDALONE is not None:
+            extra += enrich_builtin(STANDALONE.call("list")).get("sessions") or []
+        for b in source_backends():   # 0.7.0: tmux sessions and terminal tabs join the one list
+            try:
+                extra += b.call("list").get("sessions") or []
+            except RoofdError as e:
+                log("list: %s: %s" % (b.name, e))
         if extra:
             reply = dict(reply, sessions=list(reply.get("sessions") or []) + extra)
+    return reply
+
+
+def enrich_builtin(reply):
+    """LAB-2752: a built-in shell session where the user started an agent by hand: name the agent (from its process),
+    when it started and its folder, so status, questions and the transcript extras work as for an agent session."""
+    rows = reply.get("sessions") if isinstance(reply, dict) and "sessions" in reply else None
+    for info in (rows if rows is not None else [reply]):
+        if not isinstance(info, dict) or info.get("exited") or not info.get("pid"):
+            continue
+        if info.get("agent"):
+            continue
+        agent, apid, started = PROCS.agent_under(info["pid"])
+        if not agent:
+            continue
+        info.update({"agent": agent, "kind": agent, "agentStarted": started, "agentDetected": True})
+        cwd = PROCS.cwd_of(apid)
+        if cwd:
+            info["work"] = cwd
+        if info.get("status") == "idle" and STANDALONE is not None:
+            try:
+                q = _question_line(STANDALONE.call("read", {"id": info["id"], "lines": 60}).get("text", ""))
+            except RoofdError:
+                q = ""
+            if q:
+                info["status"], info["question"] = "blocked", q
     return reply
 
 
 def session_sock(sid):
     """The viewer socket of a session (roofd's holder, or the built-in backend's)."""
     return _owner("info", {"id": sid}).session_sock(sid)
+
+
+def open_viewer(sid):
+    """A connected viewer socket for the session: roofd's or the helper's socket file, or a tmux mirror (0.7.0).
+    RoofdError("no_stream") for a source with no byte stream (Terminal/iTerm2 tabs)."""
+    owner = _owner("info", {"id": sid})
+    if isinstance(owner, SourceBackend):
+        return owner.open_viewer(sid)
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(owner.session_sock(sid))
+    except OSError:
+        s.close()
+        raise RoofdError("session not running")
+    return s
+
+
+def sources_available():
+    """/api/hello (0.7.0): the session sources this Mac offers right now."""
+    out = []
+    if BACKEND_MODE != "standalone" and ROOFD.up():
+        out.append("oneroof")
+    if STANDALONE is not None:
+        out.append("roof-phone")
+    if TMUX is not None:
+        out.append("tmux")
+    if TABS is not None:
+        try:
+            TABS.impl._rows()   # cached 2 s; sets each app's state
+        except Exception:
+            pass
+        out += TABS.impl.sources()
+    return out
+
+
+def permissions():
+    """/api/hello (0.7.0): {"terminalTabs": ok | needs-permission | not-running | off | …}."""
+    if TABS is None:
+        return {"terminalTabs": "off"}
+    return {"terminalTabs": TABS.impl.permission()}
+
+
+def source_of(info):
+    """T7 (LAB-2775): where a session comes from: oneroof | roof-phone | tmux | terminal | iterm."""
+    if info.get("source"):
+        return info["source"]
+    if info.get("backend") == "standalone":
+        return "roof-phone"
+    sid = str(info.get("id") or "")
+    if sid.startswith("tmux:"):
+        return "tmux"
+    if sid.startswith("tab:"):
+        return sid.split(":")[1] if sid.count(":") >= 2 else "terminal"
+    return "oneroof"
 
 
 def _out(argv):
@@ -516,7 +664,8 @@ def board():
             base = {"id": rid or "store-" + (d.get("id") or "")[:8].lower(), "label": d.get("name") or "Session",
                     "title": "", "agent": d.get("agent") if d.get("agent") != "shell" else None, "status": "exited",
                     "question": "", "cwd": (d.get("repoPath") or "").replace(HOME, "~", 1), "active": None,
-                    "created": _iso(d.get("createdAt")), "attached": False, "exited": True, "fromPhone": False}
+                    "created": _iso(d.get("createdAt")), "attached": False, "exited": True, "fromPhone": False,
+                    "source": "oneroof", "stream": False}
         out.append(row(base, d, r))
     for rid, r in live.items():
         if rid in seen:
@@ -548,6 +697,9 @@ def summary(info):
         "question": info.get("question") or "", "cwd": cwd.replace(HOME, "~", 1) if cwd else "",
         "active": info.get("active"), "created": info.get("created"), "attached": bool(info.get("attached")),
         "exited": exited is not None, "fromPhone": str(info.get("id", "")).startswith("phone-"),
+        # 0.7.0 (LAB-2775): the badge, and whether a real byte stream exists (false: poll /screen; `live` on the board
+        # row still means "open and openable")
+        "source": source_of(info), "stream": bool(info.get("stream", True)) and exited is None,
     }
 
 
@@ -1790,7 +1942,9 @@ def find_transcript(sid):
     d = _saved_for(sid) or {}
     info = _live_info(sid) if not d or not d.get("conversationPath") else None
     agent = d.get("agent") or (info or {}).get("agent") or ""
-    launched = _iso(d.get("launchedAt")) or (info or {}).get("created")
+    # 0.7.0 (LAB-2752): a tmux pane, a terminal tab or a built-in shell knows when its agent process started
+    launched = _iso(d.get("launchedAt")) or (info or {}).get("agentStarted") or (info or {}).get("created")
+    loose = not d   # no One Roof record: also accept the newest transcript written since the agent started
     p = d.get("conversationPath") or ""
     if p and os.path.isfile(p):
         return agent, p, launched
@@ -1820,12 +1974,15 @@ def find_transcript(sid):
                         continue
                     if -30 <= dt <= 900 and (best is None or dt < best[0]):
                         best = (dt, q)
+        if best is None and loose:
+            best = _newest_since([os.path.join(c, "projects", name) for c in dirs], launched,
+                                 lambda f: f.endswith(".jsonl"))
         return agent, best[1] if best else None, launched
     if agent == "codex":
         cwd = os.path.realpath(os.path.expanduser(d.get("repoPath") or _info_cwd(info) or ""))
         if not cwd or not launched:
             return agent, None, launched
-        best = None
+        best = lb = None
         for c in _config_dirs("codex", number):
             for day in (launched - 86400, launched, launched + 86400):
                 folder = os.path.join(c, "sessions", time.strftime("%Y/%m/%d", time.localtime(day)))
@@ -1839,8 +1996,34 @@ def find_transcript(sid):
                     dt = (_ts(meta.get("timestamp")) or 0) - launched
                     if -30 <= dt <= 900 and (best is None or dt < best[0]):
                         best = (dt, q)
+                    elif loose and dt < -30:   # started earlier (a resume) but still being written: a candidate
+                        try:
+                            if os.path.getmtime(q) >= launched - 30 and (lb is None or os.path.getmtime(q) > lb[0]):
+                                lb = (os.path.getmtime(q), q)
+                        except OSError:
+                            pass
+        if best is None and loose and lb:
+            best = lb
         return agent, best[1] if best else None, launched
     return agent, None, launched
+
+
+def _newest_since(folders, since, ok):
+    """(mtime, path) of the newest file in folders written at or after since (minus 30 s), else None: the transcript
+    an agent started by hand is writing (it may have been created long after the launch, or before it on a resume)."""
+    best = None
+    for folder in folders:
+        for f in _listdir(folder):
+            if not ok(f):
+                continue
+            q = os.path.join(folder, f)
+            try:
+                m = os.path.getmtime(q)
+            except OSError:
+                continue
+            if m >= since - 30 and (best is None or m > best[0]):
+                best = (m, q)
+    return best
 
 
 def _listdir(p):
@@ -2383,12 +2566,15 @@ def terminal(ws, sid, cols, rows):
     """LAB-2405: attach to the session as a viewer (roofd's second-screen role) and pump bytes both ways.
     Holders older than the viewer role answer not_primary while the Mac shows the session: the app then falls back
     to the text view."""
-    path = session_sock(sid)
-    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        s.connect(path)
-    except OSError:
-        ws.send_json({"type": "error", "code": "no_session", "message": "session not running"})
+        s = open_viewer(sid)
+    except RoofdError as e:
+        if str(e) == "no_stream":   # 0.7.0: a Terminal/iTerm2 tab: the phone polls /screen instead
+            ws.send_json({"type": "error", "code": "no_stream",
+                          "message": "no live view for this tab: its text is read every second"})
+        else:
+            ws.send_json({"type": "error", "code": "no_session", "message": str(e) or "session not running"})
+        ws.close()
         return
     hello = {"proto": 1, "cols": cols, "rows": rows, "role": "viewer", "redraw": True, "history": 2000}
     s.sendall(frame(1, json.dumps(hello).encode()))
@@ -2505,7 +2691,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def route(self, method):
         url = urlparse(self.path)
-        parts = [p for p in url.path.split("/") if p]
+        parts = [unquote(p) for p in url.path.split("/") if p]   # 0.7.0: ids may arrive as tmux%3A…
         if parts == ["health"]:
             return 200, {"ok": True, "name": "roof-bridge", "version": VERSION, "backend": backend()}
         if not self.authorized():
@@ -2520,7 +2706,8 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"name": socket.gethostname().replace(".local", ""), "bridge": VERSION,
                          "roofd": h.get("version") if be == "roofd" else None,
                          "sessions": h.get("sessions"), "hosts": addresses(), "backend": be,
-                         "linear": os.path.exists(LINEAR_KEY)}   # LAB-2749: /api/issues can answer
+                         "linear": os.path.exists(LINEAR_KEY),   # LAB-2749: /api/issues can answer
+                         "sources": sources_available(), "permissions": permissions()}   # 0.7.0
         if method == "GET" and parts == ["sessions"]:
             rows = board()
             if (parse_qs(url.query).get("older") or ["0"])[0] != "1":   # day-old exited rows: counted, not sent
@@ -2644,7 +2831,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def upgrade(self):
         url = urlparse(self.path)
-        parts = [p for p in url.path.split("/") if p]
+        parts = [unquote(p) for p in url.path.split("/") if p]   # 0.7.0: ids may arrive as tmux%3A…
         q = parse_qs(url.query)
         if not self.authorized():
             return self.reply(401, {"error": "not paired"})
@@ -2681,6 +2868,7 @@ def main():
     Handler.token = t
     global PORT, HOST
     PORT, HOST = a.port, a.host
+    start_sources()   # 0.7.0: tmux sessions and Terminal/iTerm2 tabs (LAB-2751, LAB-2773)
     if BACKEND_MODE != "roofd":   # LAB-2749: the built-in backend and roof-phone's control socket
         eng = start_standalone().engine
         if not eng.start_control():
@@ -2694,8 +2882,9 @@ def main():
     threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
-    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s)\n"
-                     % (VERSION, a.host, a.port, CONTROL, backend(), BACKEND_MODE))
+    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s)\n"
+                     % (VERSION, a.host, a.port, CONTROL, backend(), BACKEND_MODE, "on" if TMUX else "off",
+                        "on" if TABS else "off"))
     srv.serve_forever()
 
 
