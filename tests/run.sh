@@ -150,6 +150,13 @@ check "roof scenarios passes the exit code through (3 = over budget)" test "$scn
 check "roof scenarios passes the arguments through" grep -q "ARGS run --mode mock" "$SANDBOX/scn.log"
 check "roof help lists scenarios" sh -c "'$ROOF' | grep -q 'roof scenarios <command>'"
 
+echo "== check (roof check forwards to oneroof-check; the checks themselves are tested by swift test)"
+printf '#!/usr/bin/env bash\necho "ARGS $*"\nexit 1\n' > "$SANDBOX/fakebin/oneroof-check"; chmod +x "$SANDBOX/fakebin/oneroof-check"
+ONEROOF_CHECK_BIN="$SANDBOX/fakebin/oneroof-check" "$ROOF" check acme-2015 --json > "$SANDBOX/chk.log" 2>&1; chk=$?
+check "roof check passes the exit code through (1 = errors)" test "$chk" -eq 1
+check "roof check passes the arguments through" grep -q "ARGS acme-2015 --json" "$SANDBOX/chk.log"
+check "roof help lists check" sh -c "'$ROOF' | grep -q 'roof check <project>'"
+
 echo ""
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

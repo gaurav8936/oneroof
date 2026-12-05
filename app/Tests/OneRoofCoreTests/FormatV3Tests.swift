@@ -107,16 +107,20 @@ final class FormatV3Tests: XCTestCase {
         }
     }
 
-    /// The migration leaves no problem in the transitions, gates or reachability. What is left are the builder
-    /// rules (`sources`, the lead plays the first stage, finish result qa / pr / report) that system recipes never met
-    /// (they were there before F0a; system projects are checked by `SystemProjectChecks.checkRecipes`).
+    /// The migration leaves no problem in the transitions, gates or reachability. The three builder rules F0a left
+    /// (`sources: intake`, the lead plays the first stage, finish result qa / pr / report) no longer apply to a system
+    /// recipe since V2 F2 (LAB-2603): a system recipe's work comes from Intake and ends in a review.
     func testAcme2015RecipesHaveNoTransitionGateOrReachabilityProblems() throws {
-        let builderRules = ["work cannot come from intake", "does not play the first stage", "result must be qa, pr or report"]
         for f in GraphRoundTripTests.recipeFiles {
             let r = try RecipeV2.parse(try String(contentsOf: f, encoding: .utf8))
-            XCTAssertEqual(r.problems.filter { p in !builderRules.contains { p.contains($0) } }, [], f.lastPathComponent)
-            XCTAssertEqual(r.problems.count, 3, "\(f.lastPathComponent): \(r.problems)")
+            XCTAssertEqual(r.problems, [], f.lastPathComponent)
         }
+        // The builder rules still hold for a system recipe where they make sense: it must end with a person or a record.
+        var r = try RecipeV2.parse(try String(contentsOf: GraphRoundTripTests.recipeFiles[0], encoding: .utf8))
+        r.finishResult = "qa"
+        XCTAssertTrue(r.problems.contains { $0.contains("result must be review, record, report") }, "\(r.problems)")
+        r.finishResult = "review"; r.sources = ["fax"]
+        XCTAssertTrue(r.problems.contains { $0.hasPrefix("work cannot come from fax (one of intake, linear") }, "\(r.problems)")
     }
 
     /// Check C9's rule on the migrated files: where a stage's transitions read an output with declared values, every

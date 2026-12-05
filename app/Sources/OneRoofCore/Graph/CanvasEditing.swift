@@ -413,41 +413,8 @@ public extension GraphEditor {
     }
 }
 
-// MARK: - Problems (F2 feeds this; part 2 ships the protocol and a stub)
-
-/// One problem on the canvas: what F2's checks will report (§ 8: an id, a sentence, where it shows).
-public struct CanvasProblem: Identifiable, Equatable, Sendable {
-    public enum Severity: String, Sendable { case error, warning }
-    public let id: String
-    public let check: String
-    public let message: String
-    public let blocks: [BlockID]
-    public let wires: [WireID]
-    public let severity: Severity
-    public init(id: String, check: String, message: String, blocks: [BlockID] = [], wires: [WireID] = [], severity: Severity = .error) {
-        self.id = id; self.check = check; self.message = message; self.blocks = blocks; self.wires = wires; self.severity = severity
-    }
-}
-
-/// Where the canvas gets its problems. F2 provides the real one (C1–C17); until then `NoProblems`, and tests inject
-/// `FixedProblems`.
-public protocol CanvasProblemSource {
-    func problems(in g: Graph) -> [CanvasProblem]
-}
-
-public struct NoProblems: CanvasProblemSource {
-    public init() {}
-    public func problems(in g: Graph) -> [CanvasProblem] { [] }
-}
-
-/// A fixed list, kept only while what it points at still exists.
-public struct FixedProblems: CanvasProblemSource {
-    public var list: [CanvasProblem]
-    public init(_ list: [CanvasProblem]) { self.list = list }
-    public func problems(in g: Graph) -> [CanvasProblem] {
-        list.filter { p in p.blocks.allSatisfy { g.block($0) != nil } && p.wires.allSatisfy { g.wire($0) != nil } }
-    }
-}
+// MARK: - Problems: F2's `CanvasProblem` and `CanvasProblemsSource` (OneRoofCore/Checks/CanvasCheck.swift); a test
+// injects a fixed list as a check (`FixedProblems`).
 
 // MARK: - ⌘K: find a block to add
 

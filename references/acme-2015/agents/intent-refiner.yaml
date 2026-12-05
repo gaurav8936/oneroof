@@ -41,6 +41,7 @@
       }
     ]
   },
+  "exam": "intents",
   "emulator": {
     "mock": "recordings/intent-refiner.jsonl",
     "on_missing": "keep-rules-score",

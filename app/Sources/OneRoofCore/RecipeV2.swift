@@ -342,6 +342,11 @@ public struct RecipeV2: Equatable, Sendable, Identifiable {
     public static let readableFormats = 2...3
     public static let maxParallel = AgentRecipe.maxParallelLanes
     public static let knownSources = ["linear", "typed-ask", "slack", "inbox", "automation"]
+    /// Where a system recipe's work comes from (V2 F2): the system's own Intake, or any builder source when the
+    /// Factory rehearses it.
+    public static let systemSources = ["intake"] + knownSources
+    /// How a system recipe's finish line ends (V2 F2): in a person's review, as a record, or as a report.
+    public static let systemResults = ["review", "record", "report"]
 
     public var id: String
     public var name: String
@@ -454,7 +459,10 @@ extension RecipeV2 {
         if name.trimmingCharacters(in: .whitespaces).isEmpty { out.append("no name") }
         if version < 1 { out.append("version must be 1 or more") }
         if !Self.readableFormats.contains(format) { out.append("recipe format \(format) cannot be read (this One Roof reads \(Self.readableFormats.lowerBound)–\(Self.readableFormats.upperBound))") }
-        for s in sources where !Self.knownSources.contains(s) { out.append("work cannot come from \(s) (one of \(Self.knownSources.joined(separator: ", ")))") }
+        // LAB-2603 · V2 F2: a system recipe's work comes from Intake, its lead is who an escalation reaches (not the first
+        // stage's player) and every case ends in a review; the builder rules below never applied to it.
+        let sourcesAllowed = kind == .system ? Self.systemSources : Self.knownSources
+        for s in sources where !sourcesAllowed.contains(s) { out.append("work cannot come from \(s) (one of \(sourcesAllowed.joined(separator: ", ")))") }
 
         // Roles
         if roles.isEmpty { out.append("no roles") }
@@ -479,7 +487,7 @@ extension RecipeV2 {
         }
         if let lead {
             if role(lead) == nil { out.append("the lead \(lead) is not a role") }
-            else if let first = entryStages.first, stage(first)?.role != lead {
+            else if kind == .builder, let first = entryStages.first, stage(first)?.role != lead {
                 out.append("the lead \(lead) does not play the first stage (\(first))")
             }
         }
@@ -564,7 +572,9 @@ extension RecipeV2 {
 
         // Finish line, budget, record
         if kind == .builder && finishCheck.trimmingCharacters(in: .whitespaces).isEmpty { out.append("no finish line check") }
-        if !["qa", "pr", "report"].contains(finishResult) { out.append("result must be qa, pr or report") }
+        if kind == .system {
+            if !Self.systemResults.contains(finishResult) { out.append("result must be \(Self.systemResults.joined(separator: ", ")) (a system recipe ends with a person or a record)") }
+        } else if !["qa", "pr", "report"].contains(finishResult) { out.append("result must be qa, pr or report") }
         if Self.seconds(finishTimeout) == nil || Self.seconds(finishTimeout)! <= 0 { out.append("the finish line's timeout cannot be read (e.g. 15m)") }
         if let f = finishOnFail, stage(f) == nil { out.append("on a failed finish line the work goes to \(f), which is not a stage") }
         if budget.minutes <= 0 { out.append("budget needs minutes") }

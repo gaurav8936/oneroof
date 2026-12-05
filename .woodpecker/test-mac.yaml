@@ -47,6 +47,17 @@ steps:
     commands:
       - cd app && swift run oneroof-scenarios run --project ../references/acme-2015 --mode mock --junit ../scenarios-junit.xml --json ../scenarios.json --verdict ../scenarios.verdict
 
+  # LAB-2604 (V2 F2): the canvas checks (R0, C1–C17) on Acme 2015, the list the canvas run bar runs (`oneroof-check`,
+  # OneRoofCore only). Exit 1 = an error (warnings pass). After `scenarios` so it reuses that build; the JSON stays in
+  # the workspace for the run's log.
+  - name: checks
+    image: bash
+    depends_on: [scenarios]
+    when:
+      - status: [success, failure]
+    commands:
+      - cd app && swift run oneroof-check ../references/acme-2015 --json > ../checks.json; s=$$?; cat ../checks.json; exit $$s
+
   # roofd (LAB-283): RoofVT built from Ghostty v1.3.1's ghostty-vt with zig 0.15, its Zig tests, then the Swift suite
   # with the roofd targets (RoofdTests run a real daemon in a temp folder; stop-test-roofd.sh stops any left over). Ghostty's source is cached on the Mac
   # (one clone, reused); the libghostty app build is not needed. Was the GitHub Actions `roofd` job.

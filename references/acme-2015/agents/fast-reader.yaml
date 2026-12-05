@@ -43,6 +43,7 @@
       }
     ]
   },
+  "exam": "documents",
   "emulator": {
     "mock": "recordings/fast-reader.jsonl",
     "on_missing": "escalate"

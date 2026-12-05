@@ -48,6 +48,7 @@
       }
     ]
   },
+  "exam": "dockets",
   "emulator": {
     "mock": "recordings/warrant-writer.jsonl",
     "on_missing": "fallback-template"

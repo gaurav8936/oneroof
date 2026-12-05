@@ -46,6 +46,7 @@
       }
     ]
   },
+  "exam": "dockets",
   "emulator": {
     "mock": "recordings/matcher.jsonl",
     "on_missing": "escalate"

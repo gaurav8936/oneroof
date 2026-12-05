@@ -255,7 +255,9 @@ public enum SystemProjectChecks {
     /// Every check, grouped by place.
     public static func checkAll(_ project: String) -> [(place: String, findings: [ProjectFinding])] {
         [("Project", checkLayout(project)), ("Intake", checkIntake(project)), ("Factory", checkRecipes(project)),
-         ("Agents", checkAgents(project)), ("Evals", checkEvals(project)), ("Ship", checkPackage(project))]
+         ("Agents", checkAgents(project)), ("Evals", checkEvals(project)), ("Ship", checkPackage(project)),
+         // LAB-2604 · V2 F2: the canvas checks (R0, C1–C17), the same list the canvas run bar and `oneroof-check` run.
+         ("Checks", checkCanvas(project))]
     }
 
     // MARK: Copy a reference to a new project (§ 5.2)

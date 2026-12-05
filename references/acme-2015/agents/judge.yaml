@@ -51,6 +51,7 @@
       }
     ]
   },
+  "exam": "dockets",
   "emulator": {
     "mock": "recordings/judge.jsonl",
     "on_missing": "escalate",

@@ -59,7 +59,7 @@ public struct BlockSearchState: Equatable {
 }
 
 @Observable
-public final class WorkbenchModel {
+public final class WorkbenchModel: CanvasProblemsSource {
     @ObservationIgnored public let editor: GraphEditor
     public private(set) var graph: Graph
     public private(set) var layout: GraphLayout
@@ -102,9 +102,15 @@ public final class WorkbenchModel {
     /// Where the definition lives; nil for a preview that saves nothing.
     @ObservationIgnored public var definitionURL: URL?
 
-    // Problems (F2 feeds this through the protocol)
-    @ObservationIgnored public var problemSource: CanvasProblemSource = NoProblems() { didSet { refreshProblems(announce: false) } }
-    public private(set) var problems: [CanvasProblem] = []
+    // Problems (F2): the canvas checks' problems (sorted, errors first), what the run bar, the badges and the Problems
+    // rotor read (`CanvasProblemsSource`). Recomputed off the main actor 30 ms after each edit (WorkbenchChecks.swift).
+    public internal(set) var problems: [CanvasProblem] = []
+    /// The checks this workbench runs (`CanvasChecks.standard`; a test or preview may set `[FixedProblems(…)]`).
+    @ObservationIgnored public var checks: [any CanvasCheck] = CanvasChecks.standard { didSet { checkNow(announce: false) } }
+    /// What the checks read besides the graph (the project's registry, team, controls …).
+    @ObservationIgnored public internal(set) var checkContext = CheckContext()
+    @ObservationIgnored var checkTask: Task<Void, Never>?
+    @ObservationIgnored var checkGeneration = 0
     /// Everything announced to VoiceOver, newest last (kept for tests and the help line; 20 at most).
     public private(set) var announcements: [String] = []
 
@@ -131,6 +137,7 @@ public final class WorkbenchModel {
         speech = GraphSpeech(graph)
         self.title = title; self.kindTag = kindTag; self.version = version; self.savedTo = savedTo; self.palette = palette
         editor.onChange = { [weak self] in self?.refresh() }
+        problems = CanvasChecks.run(graph, checkContext, checks: checks)
     }
 
     /// The editor's undo stack: the window hands it to the Edit menu (`WorkbenchUndoBridge`).
@@ -155,13 +162,13 @@ public final class WorkbenchModel {
             if yamlDraft == yamlBase { yamlDraft = text }
             yamlBase = text
         }
-        refreshProblems(announce: true)
+        scheduleChecks()
     }
 
     // MARK: Problems and announcements
 
-    func refreshProblems(announce: Bool) {
-        let next = problemSource.problems(in: graph)
+    /// Publishes the checks' problems; a new one is announced (§ 14).
+    func publish(_ next: [CanvasProblem], announce: Bool) {
         let old = Set(problems.map(\.id))
         problems = next
         guard announce else { return }
@@ -638,6 +645,7 @@ public enum WorkbenchPreview {
         let m = WorkbenchModel(graph: g, layout: l, title: name, kindTag: "SYSTEM CREW", version: "\(versionText(g)) · preview",
                                savedTo: "preview · nothing is saved")
         m.original = data
+        m.useChecks(CheckContext.load(project: reference))
         return m
     }
 }

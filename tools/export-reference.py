@@ -180,12 +180,22 @@ def part_ports(aid: str) -> dict:
                        + [{"name": "result", "type": "result", "values": results}]}
 
 
+# Outputs no later stage reads, kept on the case record on purpose (check C7: every output is read or explicitly
+# dropped). The mapper keeps the changes it could not map (its rule: unmapped changes are kept); the checker's escalation
+# flag travels with the case to the router's choice of reviewer.
+RECORDED_ONLY = {"obligation-mapper": ["unmapped"], "citation-checker": ["escalate"]}
+
+
 def typed_stage(sid: str, agent_id: str, inputs: list[str], outputs: list[str]) -> dict:
     """A stage whose ports are typed by its engine part; `result` is always its last output."""
     ports = part_ports(agent_id)
     by = {p["name"]: p for p in ports["inputs"]}
     outs = {p["name"]: p for p in ports["outputs"]}
-    return {"id": sid, "role": sid, "inputs": [by[n] for n in inputs], "outputs": [outs[n] for n in outputs + ["result"]]}
+    stage = {"id": sid, "role": sid, "inputs": [by[n] for n in inputs], "outputs": [outs[n] for n in outputs + ["result"]]}
+    recorded = [n for n in RECORDED_ONLY.get(agent_id, []) if n in outputs]
+    if recorded:
+        stage["recorded_only"] = recorded
+    return stage
 
 
 def when_result(*values: str) -> dict:
@@ -276,6 +286,63 @@ def reference_recipes() -> dict:
     }
 
 
+# ── Team registry (LAB-2605 · V2 F2): people, role cards and approval limits, migrated from the reviewers register ──
+# The register (data/register/reviewers.json) stays as the engine reads it; team.yaml is the same people as a team, and
+# `TeamRegistry.reviewersRegister` in One Roof rebuilds the register from it exactly (TeamRegistryTests).
+TEAM_FORMAT = 1
+ROLE_CARDS = [  # (id, register role, name, says)
+    ("regulatory-root", "root_router", "Root reviewer",
+     "Takes what no owner covers and every escalation that reaches the top of the chain."),
+    ("obligation-owner", "obligation_owner", "Obligation owner",
+     "Owns a category of obligations; reviews the warrants for changes that land on it."),
+    ("field-owner", "field_owner", "Field owner",
+     "Owns a document type's fields; reviews the fields that fail a floor. Approves up to the customer's limit."),
+    ("escalation", "escalation", "Escalation reviewer",
+     "Takes escalations (high-risk frames, duplicates, qualified opinions); the end of an escalation chain."),
+]
+# The review gate's `asks` in every reference recipe; C8 resolves it to this card.
+OWNING_REVIEWER = ("owning-reviewer", "Owning reviewer", ["the owning reviewer"],
+                   "Whoever the reviewer router picks for the case: the owner of the obligation or field, else the root reviewer.")
+# Which model agent each exam (evals/sets/<id>.yaml) examines (check C12: an agent has an exam before Ship).
+AGENT_EXAMS = {"intent-refiner": "intents", "matcher": "dockets", "warrant-writer": "dockets", "judge": "dockets",
+               "fast-reader": "documents", "strong-reader": "documents"}
+
+
+def reference_team(reviewers: list[dict], approval_limits: dict) -> dict:
+    """team.yaml: every reviewer as a person, grouped into role cards by their register role; the field owners carry
+    the customer's approval limit (numbers only; a role card may never exceed the customer's controls, check C16)."""
+    limits = {k: v for k, v in approval_limits.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    cards = []
+    for cid, reg, name, says in ROLE_CARDS:
+        card = {"id": cid, "name": name, "says": says, "people": [r["id"] for r in reviewers if r["role"] == reg],
+                "register_role": reg}
+        if cid == "field-owner" and limits:
+            card["approval_limits"] = limits
+        cards.append(card)
+    oid, oname, aliases, osays = OWNING_REVIEWER
+    cards.append({"id": oid, "name": oname, "aliases": aliases, "says": osays,
+                  "people": [r["id"] for r in reviewers if r["role"] in ("root_router", "obligation_owner", "field_owner")]})
+    reg_card = {reg: cid for cid, reg, _, _ in ROLE_CARDS}
+    people = [{"id": r["id"], "name": r["name"], "role": reg_card[r["role"]], "queue": r["queue_slug"],
+               "escalates_to": r["escalation_target_id"],
+               "covers": {"categories": r["covers_categories"], "doc_types": r["covers_doc_types"], "reasons": r["covers_reasons"]}}
+              for r in reviewers]
+    return {"team": REFERENCE, "format": TEAM_FORMAT,
+            "note": "People, role cards and approval limits (fictitious roles, not real people). Migrated from "
+                    "data/register/reviewers.json, which the engine still reads; One Roof rebuilds that register from this file.",
+            "roles": cards, "people": people}
+
+
+def write_team(out: Path) -> str:
+    reviewers = json.loads((out / "data/register/reviewers.json").read_text(encoding="utf-8"))["reviewers"]
+    ctl = json.loads((out / "intake/controls.defaults.yaml").read_text(encoding="utf-8"))
+    write_json(out / "team.yaml", reference_team(reviewers, ctl.get("approval_limits", {})))
+    return "team.yaml"
+
+
+TEAM_SOURCE = "written for the reference from data/register/reviewers.json (tools/export-reference.py reference_team)"
+
+
 def refresh_recipes_and_agents(out: Path) -> None:
     """Rewrite the recipe and agent files of an existing export (the format-3 parts of the reference are written from
     the tables above, not captured from the labs) and refresh their manifest entries."""
@@ -286,8 +353,15 @@ def refresh_recipes_and_agents(out: Path) -> None:
         write_json(out / f"recipes/{rid}.yaml", r); rels.append(f"recipes/{rid}.yaml")
     for g in reference_agents():
         write_json(out / f"agents/{g['id']}.yaml", g); rels.append(f"agents/{g['id']}.yaml")
+    rels.append(write_team(out))
     total = update_manifest(out, rels)
-    print(f"rewrote {len(rels)} recipe and agent files under {out}; manifest total {total} bytes")
+    mp = out / "data/MANIFEST.yaml"
+    m = json.loads(mp.read_text(encoding="utf-8"))
+    for f in m["files"]:
+        if f["path"] == "team.yaml":
+            f["source"] = TEAM_SOURCE
+    mp.write_text(json.dumps(m, ensure_ascii=False, sort_keys=False, indent=2) + "\n", encoding="utf-8")
+    print(f"rewrote {len(rels)} recipe, agent and team files under {out}; manifest total {total} bytes")
 
 
 def reference_agents() -> list[dict]:
@@ -299,6 +373,7 @@ def reference_agents() -> list[dict]:
         return {"id": aid, "type": PART_PORTS[aid][0], "model": model, "serving": serving, "harness": harness, "tools_context": tools,
                 "instructions": instructions, "permissions": {"writes": writes, "reads": reads, "data_classes": dc},
                 "ports": part_ports(aid),
+                **({"exam": AGENT_EXAMS[aid]} if aid in AGENT_EXAMS else {}),
                 "emulator": emu}
     return [
         agent("intent-refiner", "qwen3-1.7b-class", "inference-server", "labs-core-classifier", ["intent catalogue"],
@@ -648,6 +723,7 @@ def main() -> None:
     for f in ("reviewers.json", "profile.json", "vendors.json"):
         shutil.copy(acme / "data/acme" / f, out / "data/register" / f)
         add(f"data/register/{f}", "synthetic", f"acme-lab data/acme/{f}", "same as One Roof")
+    add(write_team(out), "synthetic", TEAM_SOURCE, "same as One Roof")
     for gid, f, _ in DOCKETS:
         src = acme / "data/dockets" / f
         real = not f.startswith("SYN-")

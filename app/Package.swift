@@ -37,6 +37,15 @@ let package = Package(
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 
+        // LAB-2604 · V2 F2: `oneroof-check <project> [--json]`, the canvas checks (R0, C1–C17) headless for CI and the
+        // Harness. Its own executable (lane B owns `oneroof-scenarios` and `bin/roof`); OneRoofCore only, so it builds in CI.
+        .executableTarget(
+            name: "oneroof-check",
+            dependencies: ["OneRoofCore"],
+            path: "Sources/oneroof-check",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
         // LAB-ONEROOF-STUDIO V2 F1: the block-and-wire workbench (SwiftUI, no Ghostty), so its views build and are
         // snapshot-tested in CI too. The app links it.
         .target(

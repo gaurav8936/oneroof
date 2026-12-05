@@ -12,6 +12,7 @@
 #   roof swarm run|merge|clean ...  parallel tasks in git worktrees with file claims (tools/fanout.py)
 #   roof eval <command> ...         run any model on any benchmark (Inspect AI); `roof eval help` lists the commands
 #   roof scenarios <command> ...    the system test, headless: run/check/impact/accept/draft/estimate (`roof scenarios help`)
+#   roof check <project> [--json]   the canvas checks (R0, C1–C17) on a system project, headless; exit 1 = errors
 set -euo pipefail
 ROOF_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/common.sh
@@ -249,5 +250,17 @@ case "${1:-help}" in
     if [ -n "$bin" ]; then exec "$bin" "$@"; fi
     command -v swift >/dev/null 2>&1 || { echo "roof scenarios: no oneroof-scenarios build and no swift to build one (set ONEROOF_SCENARIOS_BIN)" >&2; exit 2; }
     exec swift run --package-path "$ROOF_HOME/app" oneroof-scenarios "$@" ;;
-  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+  check) shift
+    # LAB-2604 · V2 F2 · the canvas checks, headless (OneRoofCore only): ONEROOF_CHECK_BIN, else the newest build in this
+    # checkout, else build and run it with SwiftPM. Exit codes pass through: 0 clean (warnings allowed) · 1 errors · 2 usage.
+    bin="${ONEROOF_CHECK_BIN:-}"
+    if [ -z "$bin" ]; then
+      for c in "$ROOF_HOME/app/.build/release/oneroof-check" "$ROOF_HOME/app/.build/debug/oneroof-check"; do
+        [ -x "$c" ] && { [ -z "$bin" ] || [ "$c" -nt "$bin" ]; } && bin="$c"
+      done
+    fi
+    if [ -n "$bin" ]; then exec "$bin" "$@"; fi
+    command -v swift >/dev/null 2>&1 || { echo "roof check: no oneroof-check build and no swift to build one (set ONEROOF_CHECK_BIN)" >&2; exit 2; }
+    exec swift run --package-path "$ROOF_HOME/app" oneroof-check "$@" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

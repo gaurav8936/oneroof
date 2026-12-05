@@ -234,7 +234,7 @@ final class WorkbenchPart2Tests: XCTestCase {
         let m = try docket()
         let p1 = CanvasProblem(id: "C1:checker", check: "C1", message: "The checker is the maker.", blocks: ["checker"])
         let p2 = CanvasProblem(id: "C5:w", check: "C5", message: "A model's value reaches a write unverified.", wires: ["guard>mapper"])
-        m.problemSource = FixedProblems([p1, p2])
+        m.checks = [FixedProblems([p1, p2])]
         XCTAssertEqual(m.problems.count, 2)
         XCTAssertEqual(m.state(of: "checker"), .error)
         XCTAssertTrue(m.problemWires.contains("guard>mapper"))
@@ -246,9 +246,10 @@ final class WorkbenchPart2Tests: XCTestCase {
         XCTAssertEqual(WorkbenchA11y.problemRotor(m).map(\.target), ["checker", "guard>mapper"])
         XCTAssertEqual(WorkbenchA11y.wireRotor(m).map(\.id), m.graph.wires.map(\.id))
         // A new problem appearing after an edit is announced.
-        m.problemSource = FixedProblems([p1, p2, CanvasProblem(id: "C10:x", check: "C10", message: "guard-2 reaches no finish.", blocks: ["guard-2"])])
+        m.checks = [FixedProblems([p1, p2, CanvasProblem(id: "C10:x", check: "C10", message: "guard-2 reaches no finish.", blocks: ["guard-2"])])]
         m.selection = .wire("guard>mapper")
         m.openSearch(); m.search?.query = "guard"; m.commitSearch()
+        m.checkNow()   // F2: after an edit checks run on a 30 ms debounce off the main actor; check now, as the debounce would
         XCTAssertTrue(m.announcements.contains("New problem: guard-2 reaches no finish."), "\(m.announcements)")
     }
 
@@ -352,8 +353,8 @@ final class WorkbenchPart2Tests: XCTestCase {
             m.selection = .blocks(["router", "interpreter"]); m.frameSelection(.zone, dataClass: .restricted)
             _ = m.dropFiles([URL(fileURLWithPath: "/tmp/m/matcher-v5.onnx")], atScreen: m.toScreen(m.scene.placed("matcher")!.rect.mid))
             m.notes["guard"] = "numbers only"
-            m.problemSource = FixedProblems([CanvasProblem(id: "C1", check: "C1", message: "The checker is the maker.", blocks: ["checker"]),
-                                             CanvasProblem(id: "C5", check: "C5", message: "Unverified to a write.", wires: ["guard>mapper"])])
+            m.checks = [FixedProblems([CanvasProblem(id: "C1", check: "C1", message: "The checker is the maker.", blocks: ["checker"]),
+                                             CanvasProblem(id: "C5", check: "C5", message: "Unverified to a write.", wires: ["guard>mapper"])])]
             m.selection = .blocks(["matcher", "guard"])
             m.marquee = CanvasNavigation.bounds(of: ["matcher", "guard"], in: m.scene)!.insetBy(-12)
             m.viewport = CGSize(width: 1440 - 232 - 300 - 2, height: 900 - 46 - 30 - 44 - 1)
@@ -376,7 +377,7 @@ final class WorkbenchPart2Tests: XCTestCase {
             let g = WorkbenchSnapshotTests.synthetic()
             let big = WorkbenchModel(graph: g, layout: TidyLayout().layout(g))
             big.viewport = CGSize(width: 1200, height: 720)
-            big.problemSource = FixedProblems([CanvasProblem(id: "x", check: "C10", message: "orphan", blocks: ["b120"])])
+            big.checks = [FixedProblems([CanvasProblem(id: "x", check: "C10", message: "orphan", blocks: ["b120"])])]
             big.actualSize(); big.zoom = 0.25
             try snap.render(WorkbenchCanvas(model: big, interactive: false).environment(\.wbTheme, theme.tokens), CGSize(width: 1200, height: 720), "part2-lod-bars-25-\(tag)")
             big.zoom = 0.4

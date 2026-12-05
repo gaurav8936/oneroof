@@ -297,16 +297,20 @@ struct InspectorView: View {
 struct RunBarView: View {
     @Bindable var model: WorkbenchModel
     @Environment(\.wbTheme) private var t
+    @State private var showProblems = false
 
     var body: some View {
-        let n = model.problems.count
-        let errors = model.problems.contains { $0.severity == .error }
         HStack(spacing: 14) {
-            Button { model.selectNextProblem() } label: {
-                Text(n == 0 ? "● Ready · 0 problems" : "● \(n) problem\(n == 1 ? "" : "s") · ⌘' next").wbFont(12.5, .semibold).foregroundStyle(t.runBarInk.color)
+            // F2: the canvas checks' count; click for the list and its fixes (⌘' selects the next problem).
+            Button { showProblems.toggle() } label: {
+                Text(CanvasChecks.summary(model.problems)).wbFont(12.5, .semibold).foregroundStyle(t.runBarInk.color)
             }
-            .disabled(n == 0)
-            .accessibilityLabel(n == 0 ? "Ready, no problems" : "\(n) problems. Select the next one")
+            .accessibilityLabel(CanvasChecks.summary(model.problems).dropFirst(2))
+            .accessibilityIdentifier("runbar.problems")
+            .popover(isPresented: $showProblems) { ProblemsList(model: model).environment(\.wbTheme, t) }
+            if model.safeFixCount > 0 {
+                Button("Fix all safe") { model.fixAllSafe() }.accessibilityIdentifier("runbar.fixAllSafe")
+            }
             Text("saved: \(model.savedTo)").wbFont(12).foregroundStyle(t.runBarInk.color.opacity(0.8))
             Text("↶ \(model.undoSteps) steps of undo").wbFont(12).foregroundStyle(t.runBarInk.color.opacity(0.8))
             Spacer()
@@ -316,7 +320,7 @@ struct RunBarView: View {
         .buttonStyle(.plain)
         .foregroundStyle(t.runBarInk.color)
         .padding(.horizontal, 16).frame(height: 44)
-        .background((n == 0 ? t.runBarReady : errors ? t.runBarProblems : t.runBarWarnings).color)
+        .background(model.runBarColour(t).color)
     }
 }
 

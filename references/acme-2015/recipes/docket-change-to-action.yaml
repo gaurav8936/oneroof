@@ -186,6 +186,9 @@
             "ok"
           ]
         }
+      ],
+      "recorded_only": [
+        "unmapped"
       ]
     },
     {
@@ -218,6 +221,9 @@
             "escalate"
           ]
         }
+      ],
+      "recorded_only": [
+        "escalate"
       ]
     },
     {
