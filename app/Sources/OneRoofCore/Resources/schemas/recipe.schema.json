@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "oneroof:recipe@1",
-  "title": "A recipe (format 3: blocks are stages, wires are transitions)",
+  "title": "A recipe (format 3: blocks are stages, wires are transitions; request and write blocks)",
   "x-oneroof-files": [
     "recipes/*.yaml",
     "recipes/*.yml",
@@ -89,6 +89,98 @@
           ]
         }
       }
+    },
+    "portList": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "$ref": "#/$defs/port"
+          }
+        ]
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "id",
+        "from"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from": {
+          "enum": [
+            "intake",
+            "linear",
+            "typed-ask",
+            "slack",
+            "inbox",
+            "automation",
+            "schedule",
+            "webhook",
+            "email",
+            "upload"
+          ]
+        },
+        "use_case": {
+          "type": "string"
+        },
+        "outputs": {
+          "$ref": "#/$defs/portList"
+        },
+        "says": {
+          "type": "string"
+        }
+      }
+    },
+    "write": {
+      "type": "object",
+      "required": [
+        "id",
+        "system",
+        "key"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "system": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inputs": {
+          "$ref": "#/$defs/portList"
+        },
+        "outputs": {
+          "$ref": "#/$defs/portList"
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1
+        },
+        "says": {
+          "type": "string"
+        }
+      }
     }
   },
   "type": "object",
@@ -139,6 +231,12 @@
       "type": "array",
       "items": {
         "type": "string"
+      }
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/request"
       }
     },
     "roles": {
@@ -262,6 +360,12 @@
             }
           }
         }
+      }
+    },
+    "writes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/write"
       }
     },
     "finish_line": {

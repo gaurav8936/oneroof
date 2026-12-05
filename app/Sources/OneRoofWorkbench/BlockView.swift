@@ -239,9 +239,15 @@ struct BlockView: View {
     private func moveGesture(_ id: BlockID) -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .named(WorkbenchCanvas.space))
             .onChanged { v in
+                let d = CGSize(width: v.translation.width / model.zoom, height: v.translation.height / model.zoom)
+                // LAB-2683: a collapsed frame's block drags the whole frame (its members move when the drag ends).
+                if let f = FrameCollapse.frame(ofProxy: id) {
+                    if model.selection != .frame(f) { model.selection = .frame(f) }
+                    model.dragOffset = [id: d]
+                    return
+                }
                 // Dragging one of several selected blocks moves them all; any other block is selected alone.
                 if !model.selection.blockIds.contains(id) { model.selection = .block(id) }
-                let d = CGSize(width: v.translation.width / model.zoom, height: v.translation.height / model.zoom)
                 for b in model.selection.blockIds { model.dragOffset[b] = d }
             }
             .onEnded { _ in model.commitMove(id) }

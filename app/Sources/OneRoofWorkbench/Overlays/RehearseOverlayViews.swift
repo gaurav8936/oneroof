@@ -199,7 +199,7 @@ struct RehearseChipsLayer: View {
                             .padding(.horizontal, 7).padding(.vertical, 2)
                             .background(lit.color, in: Capsule())
                             .fixedSize()
-                            .position(model.toScreen(c.midpoint))
+                            .position(model.toScreen(model.scene.chipPoint(h.id, text: Self.chipText(h)) ?? c.midpoint))   // LAB-2687
                     }
                 }
                 ForEach(reh.steps.prefix(r.cursor + 1).filter { $0.phase == .recipe && $0.tag != "real" }, id: \.n) { s in

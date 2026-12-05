@@ -31,9 +31,11 @@ public struct CrossPlaceFacts: Sendable {
         }
         public func stageRole(_ s: JSONValue) -> String? { s["role"]?.string ?? s["id"]?.string }
         public func agent(of s: JSONValue) -> String? { stageRole(s).flatMap { role($0)?["agent"]?.string } }
-        /// Block names a scenario may use for this recipe: stage ids, role names, gate ids.
+        /// Block names a scenario may use for this recipe: stage ids, role names, gate ids, and (LAB-2683) request and
+        /// write block ids.
         public var blockNames: Set<String> {
-            Set(stages.compactMap { $0["id"]?.string } + roleNames + gates.compactMap { $0["id"]?.string })
+            Set(stages.compactMap { $0["id"]?.string } + roleNames + gates.compactMap { $0["id"]?.string }
+                + ((json["requests"]?.array ?? []) + (json["writes"]?.array ?? [])).compactMap { $0["id"]?.string })
         }
         /// Wire ids: transition ids (`from>to` when the file names none) and gate answers (`<gate>.on_<answer>`).
         public var wireIds: Set<String> {

@@ -214,6 +214,62 @@ REVIEW_GATE = {"id": "review", "asks": "the owning reviewer", "shows": ["warrant
                "timeout": {"after": "72h", "then": "remind"}}
 
 
+# ── Request and write blocks (LAB-2683 · V2 F3+): their file form, so Trials T0j can give Acme its post-gate writes ──
+# A request block says what starts a recipe; a write block is an outbox write to a system (a stand-in or connector),
+# with the record's fields mapped from the case, an idempotency key and the event it happens after. Ports left out
+# take the defaults One Roof reads (`EndBlockPorts`): a request gives `request`; a write takes `record` and gives
+# `result` (ok). Acme has none yet: T0j adds them with the stand-ins.
+REQUEST_SOURCES = ["intake", "linear", "typed-ask", "slack", "inbox", "automation", "schedule", "webhook", "email", "upload"]
+
+
+def request_block(rid: str = "request", frm: str = "intake", outputs: list | None = None, says: str | None = None) -> dict:
+    assert frm in REQUEST_SOURCES, frm
+    b = {"id": rid, "from": frm}
+    if outputs is not None:
+        b["outputs"] = outputs
+    if says:
+        b["says"] = says
+    return b
+
+
+def write_block(wid: str, system: str, key: str, fields: dict | None = None, after: str | None = None,
+                inputs: list | None = None, outputs: list | None = None, says: str | None = None) -> dict:
+    """A write entry in the codec's key order (id, system, inputs, outputs, fields, key, after, says)."""
+    assert system and key, "a write names its system and an idempotency key"
+    b = {"id": wid, "system": system}
+    if inputs is not None:
+        b["inputs"] = inputs
+    if outputs is not None:
+        b["outputs"] = outputs
+    if fields:
+        b["fields"] = dict(sorted(fields.items()))
+    b["key"] = key
+    if after:
+        b["after"] = after
+    if says:
+        b["says"] = says
+    return b
+
+
+def with_ends(recipe: dict, requests: list | None = None, writes: list | None = None) -> dict:
+    """The recipe with `requests` after `sources` and `writes` after `gates` (the codec's order), so One Roof saves the
+    same bytes back. With neither, the recipe is returned unchanged."""
+    if not requests and not writes:
+        return recipe
+    out = {}
+    for k, v in recipe.items():
+        out[k] = v
+        if k == "sources" and requests:
+            out["requests"] = requests
+        if k == "gates" and writes:
+            out["writes"] = writes
+    if requests and "requests" not in out:
+        out["requests"] = requests
+    if writes and "writes" not in out:
+        out["writes"] = writes
+    return out
+
+
 def reference_recipes() -> dict:
     """The three system recipes, in recipe format 3. Conditions say what the lab does (conformance/cases.json): every
     step runs in order and a case stops only when a part says so; a part with no recording and `on_missing: escalate`

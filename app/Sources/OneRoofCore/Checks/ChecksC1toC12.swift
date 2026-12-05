@@ -174,7 +174,7 @@ public struct C5LMValueReachesAWriteOnlyThroughAVerifier: CanvasCheck {
     public let id = "C5"
     public let title = "A language model's value reaches a write only through a verifier"
     public init() {}
-    static let verifierTypes: Set<String> = ["verifier", "field-check", "checker", "judge"]
+    static let verifierTypes: Set<String> = EndBlockPorts.verifierTypes
 
     public func run(_ g: Graph, _ ctx: CheckContext) -> [CanvasProblem] {
         let f = GraphFacts(g)
@@ -412,7 +412,8 @@ public struct C10EveryBlockIsReachable: CanvasCheck {
         let f = GraphFacts(g)
         let blocks = f.checked(ctx)
         guard blocks.contains(where: { $0.typeRef?.part == .role }) else { return [] }
-        let fromRequest = f.reach(from: f.entries)
+        // LAB-2683: a request block is where the request enters, so it and what it feeds are reached.
+        let fromRequest = f.reach(from: f.entries + blocks.filter { $0.typeRef?.part == .data }.map(\.id))
         let finishes = blocks.filter { $0.kind == .finish }.map(\.id)
         let toFinish = f.reach(from: finishes, forward: false)
         var out: [CanvasProblem] = []

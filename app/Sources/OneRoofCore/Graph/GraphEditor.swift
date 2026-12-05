@@ -15,13 +15,77 @@ public struct BlockTemplate: Codable, Equatable, Hashable, Sendable, Identifiabl
     public var part: TypeRef.Part
     public var inputs: [String]
     public var outputs: [String]
-    public init(id: String, kind: BlockKind, label: String, sub: String? = nil, part: TypeRef.Part = .role, inputs: [String] = [], outputs: [String] = []) {
+    /// LAB-2683 · Palette › Patterns: a pattern (`PalettePatterns`) adds several blocks in a pattern frame, not one block.
+    public var pattern: String?
+    /// LAB-2683 · Palette › Models: the registry model the new block's role plays.
+    public var model: String?
+    /// LAB-2683 · Palette › Data and ends: where a request block's work comes from (`from`).
+    public var from: String?
+    public init(id: String, kind: BlockKind, label: String, sub: String? = nil, part: TypeRef.Part = .role, inputs: [String] = [], outputs: [String] = [],
+                pattern: String? = nil, model: String? = nil, from: String? = nil) {
         self.id = id; self.kind = kind; self.label = label; self.sub = sub; self.part = part; self.inputs = inputs; self.outputs = outputs
+        self.pattern = pattern; self.model = model; self.from = from
     }
 
-    /// The block this template makes, under `id`.
+    /// The block this template makes, under `id`. A write block starts with a stand-in system and an idempotency key,
+    /// a request block with where its work comes from, and both take `EndBlockPorts`' declared types for the default
+    /// port names (LAB-2683), so they save in their minimal file form.
     public func block(id: BlockID) -> Block {
-        Block(id: id, kind: kind, typeRef: TypeRef(part, part == .role ? id : label, inputs: inputs, outputs: outputs), label: label, sub: sub)
+        var t = TypeRef(part, part == .role ? id : label, inputs: inputs, outputs: outputs)
+        var props: [String: JSONValue] = [:]
+        func declare(_ d: [NamedPortDecl], _ names: [String], into decls: inout [String: PortDecl]) {
+            if names == d.map(\.name) { for p in d { decls[p.name] = p.decl } }
+        }
+        switch part {
+        case .write:
+            t.name = id
+            declare(EndBlockPorts.writeInputs, inputs, into: &t.inputDecls)
+            declare(EndBlockPorts.writeOutputs, outputs, into: &t.outputDecls)
+            props = ["system": .string(GraphEditor.defaultWriteSystem), "key": .string("{case.id}:\(id)")]
+        case .data:
+            t.name = id
+            declare(EndBlockPorts.requestOutputs, outputs, into: &t.outputDecls)
+            props = ["from": .string(from ?? "intake")]
+        default: break
+        }
+        return Block(id: id, kind: kind, typeRef: t, label: label, sub: sub, properties: props)
+    }
+
+    /// The role a template's block needs so the recipe stays valid: one for a block a registry model plays (Palette ›
+    /// Models). Other role templates add none, as before.
+    public func role(for id: BlockID) -> GraphRole? {
+        guard part == .role, let model else { return nil }
+        return GraphRole(id: id, by: kind == .small ? "small-model" : "model", model: model)
+    }
+
+    /// The Designer's palette for a system or builder recipe (Appendix A): Patterns · Who plays a role · Engine parts ·
+    /// Models (the project registry's pins) · Data and ends (request, schedule, write, finish line). The F1 preview
+    /// keeps `recipePalette`.
+    public static func designerPalette(models: [ModelEntry] = []) -> [(section: String, items: [BlockTemplate])] {
+        let who = recipePalette[0].items.filter { [.code, .small, .lm, .agent, .person, .gate].contains($0.kind) }
+        let modelItems = models.filter { $0.kind != "code" }.map { m -> BlockTemplate in
+            let small = m.kind == "classic"
+            let pin = m.versions.last.map { "pinned \($0)" } ?? "pinned by id"
+            return BlockTemplate(id: "model.\(m.id)", kind: small ? .small : .lm, label: m.id, sub: "\(small ? "small trained model" : "language model") · \(pin)",
+                                 inputs: small ? ["pairs"] : ["document"], outputs: small ? ["changes"] : ["fields"], model: m.id)
+        }
+        return [
+            ("Patterns", PalettePatterns.all.map { p in
+                BlockTemplate(id: "pattern.\(p.id)", kind: p.kind, label: p.title, sub: p.line, part: .role, pattern: p.id)
+            }),
+            ("Who plays a role", who),
+            recipePalette[1],
+            ("Models", modelItems),
+            ("Data and ends", [
+                BlockTemplate(id: "request", kind: .data, label: "Request", sub: "what starts the recipe · from intake", part: .data,
+                              outputs: EndBlockPorts.requestOutputs.map(\.name), from: "intake"),
+                BlockTemplate(id: "schedule", kind: .data, label: "Schedule", sub: "a timer starts it", part: .data,
+                              outputs: EndBlockPorts.requestOutputs.map(\.name), from: "schedule"),
+                BlockTemplate(id: "write", kind: .write, label: "Write", sub: "to a system, through the outbox", part: .write,
+                              inputs: EndBlockPorts.writeInputs.map(\.name), outputs: EndBlockPorts.writeOutputs.map(\.name)),
+                BlockTemplate(id: "finish", kind: .finish, label: "Finish line", sub: "a check that exits 0", part: .finish),
+            ]),
+        ]
     }
 
     /// The palette's "who plays a role" and engine-part sections for a recipe (Appendix A, recipe set).
@@ -34,7 +98,7 @@ public struct BlockTemplate: Codable, Equatable, Hashable, Sendable, Identifiabl
             BlockTemplate(id: "person", kind: .person, label: "Person", sub: "a review queue", inputs: ["warrant"], outputs: ["label"]),
             BlockTemplate(id: "gate", kind: .gate, label: "Gate", sub: "waits for a named person", part: .gate, outputs: ["approve", "reject"]),
             BlockTemplate(id: "data", kind: .data, label: "Data", sub: "an input or a store", part: .data, outputs: ["document"]),
-            BlockTemplate(id: "write", kind: .write, label: "Write", sub: "outbox, idempotent", part: .write, inputs: ["record"]),
+            BlockTemplate(id: "write", kind: .write, label: "Write", sub: "outbox, idempotent", part: .write, inputs: ["record"], outputs: ["result"]),
             BlockTemplate(id: "finish", kind: .finish, label: "Finish line", sub: "a check that exits 0", part: .finish),
         ]),
         ("Engine parts", [
@@ -195,6 +259,7 @@ public final class GraphEditor {
         try apply("Add \(t.label)") { g, l in
             let id = Self.freshId(t.part == .role ? t.id : t.label, in: g)
             g.blocks.append(t.block(id: id))
+            if let r = t.role(for: id), g.role(id) == nil { g.roles.append(r) }
             l.positions[id] = GraphPoint(x: CanvasMetrics.snap(p.x), y: CanvasMetrics.snap(p.y))
             return id
         }
@@ -269,6 +334,7 @@ public final class GraphEditor {
         return try apply("Insert \(t.label)") { g, l in
             let id = Self.freshId(t.part == .role ? t.id : t.label, in: g)
             g.blocks.append(t.block(id: id))
+            if let r = t.role(for: id), g.role(id) == nil { g.roles.append(r) }
             l.positions[id] = GraphPoint(x: CanvasMetrics.snap(p.x), y: CanvasMetrics.snap(p.y))
             let i = g.wires.firstIndex { $0.id == wireId }!
             var up = w

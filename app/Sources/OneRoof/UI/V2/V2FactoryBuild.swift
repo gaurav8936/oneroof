@@ -51,7 +51,12 @@ final class FactoryBuildCenter: ObservableObject {
 
     func open(_ card: LibraryCard) {
         guard let file = card.file else {
-            error = "\(card.id) is a builder recipe from your recipes folder: edit it in Check › Recipes for now."
+            // LAB-2683: a builder recipe from the recipes folder opens in the Designer (a built-in read-only).
+            do {
+                designer = attach(try WorkbenchModel.designer(builder: card.id))
+                tab = .designer; error = nil
+                DispatchQueue.main.async { [weak self] in self?.designer?.fit() }
+            } catch { self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
             return
         }
         do {

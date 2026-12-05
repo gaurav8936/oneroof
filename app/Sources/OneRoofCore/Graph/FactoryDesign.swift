@@ -108,6 +108,9 @@ public extension GraphEditor {
         try setBlockProperty(block, "timeout", t.isEmpty ? nil : .string(t), name: t.isEmpty ? "No timeout" : "Time out after \(t)")
     }
 
+    /// The system a newly filled write block names until the person picks one (Trials' records stand-in).
+    public static let defaultWriteSystem = "records"
+
     /// Fills an empty slot (a ghost) with a block of this kind that keeps the slot's ports, wires, frames and place,
     /// and the role that plays it (so the file stays valid: § 13.2). A model block takes `model` (from the registry).
     @discardableResult
@@ -132,9 +135,20 @@ public extension GraphEditor {
             t.name = id
             g.ghosts.removeAll { $0.id == slot }
             l.ghosts.removeAll { $0.id == slot }
-            g.blocks.append(Block(id: id, kind: BlockKind.of(by: by, builder: builder), typeRef: t, label: label,
-                                  sub: by == "code" ? nil : model, properties: ghost.properties))
-            if g.role(id) == nil {
+            if kind == .write {
+                // LAB-2683: a write slot filled as a write is the black write block (`writes:` in the file), with a
+                // stand-in system and an idempotency key to edit in the inspector; it has no role.
+                t.part = .write
+                var props = ghost.properties
+                if props["system"] == nil { props["system"] = .string(Self.defaultWriteSystem) }
+                if props["key"] == nil { props["key"] = .string("{case.id}:\(id)") }
+                g.blocks.append(Block(id: id, kind: .write, typeRef: t, label: label, sub: props["system"]?.string, properties: props))
+            } else {
+                t.part = .role
+                g.blocks.append(Block(id: id, kind: BlockKind.of(by: by, builder: builder), typeRef: t, label: label,
+                                      sub: by == "code" ? nil : model, properties: ghost.properties))
+            }
+            if kind != .write, g.role(id) == nil {
                 g.roles.append(GraphRole(id: id, by: by, model: [.small, .lm, .agent].contains(kind) ? model : nil,
                                          properties: label == "write" ? ["writes": .array([.string("outbox")])] : [:]))
             }

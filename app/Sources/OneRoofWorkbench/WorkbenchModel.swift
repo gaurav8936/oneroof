@@ -131,6 +131,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public var designer = false
     /// The reference project opens read-only: Save is refused with the reason.
     public var readOnly = false
+    /// Why it is read-only, when not the reference's reason (a built-in builder recipe, LAB-2683).
+    public var readOnlyReason: String?
     /// Frames drawn collapsed (D61). Per person (`.oneroof/view.json`), never an undo step.
     public var collapsed: Set<FrameID> = [] { didSet { if collapsed != oldValue { rebuildScene() } } }
     /// How Tidy lays this graph out (the Designer folds by D61).
@@ -149,7 +151,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public var kindTag: String
     public var version: String
     public var savedTo: String
-    public let palette: [(section: String, items: [BlockTemplate])]
+    /// The palette's sections; the Designer sets Appendix A's (`BlockTemplate.designerPalette`, LAB-2683).
+    public var palette: [(section: String, items: [BlockTemplate])]
 
     public static let minZoom = 0.25, maxZoom = 2.0
 
@@ -340,6 +343,12 @@ public final class WorkbenchModel: CanvasProblemsSource {
 
     /// A drag of `id` ended: move it, or every selected block when it is one of several.
     func commitMove(_ id: BlockID) {
+        if let f = FrameCollapse.frame(ofProxy: id) {
+            let d = dragOffset[id] ?? .zero
+            dragOffset = [:]
+            moveCollapsedFrame(f, dx: d.width, dy: d.height)
+            return
+        }
         let ids = selection.blockIds.contains(id) ? selection.blockIds : [id]
         var moves: [BlockID: GraphPoint] = [:]
         for b in ids { if let d = dragOffset[b], let p = layout.positions[b], abs(d.width) > 0.5 || abs(d.height) > 0.5 { moves[b] = GraphPoint(x: p.x + d.width, y: p.y + d.height) } }
@@ -347,6 +356,17 @@ public final class WorkbenchModel: CanvasProblemsSource {
         guard !moves.isEmpty else { return }
         let name = moves.count == 1 ? "Move \(graph.block(moves.keys.first!)?.label ?? moves.keys.first!)" : "Move \(moves.count) blocks"
         report(editor.moveBlocks(moves, name: name))
+    }
+
+    /// LAB-2683 · D61: a collapsed frame moves as one: every member (ghosts too) by the same offset, one undo step;
+    /// the frame goes with them and keeps its members.
+    public func moveCollapsedFrame(_ f: FrameID, dx: Double, dy: Double) {
+        guard let frame = graph.frame(f), abs(dx) > 0.5 || abs(dy) > 0.5 else { return }
+        var moves: [BlockID: GraphPoint] = [:]
+        for m in frame.members { if let p = layout.positions[m] { moves[m] = GraphPoint(x: p.x + dx, y: p.y + dy) } }
+        guard !moves.isEmpty else { return }
+        report(editor.moveBlocks(moves, name: "Move \(f.hasPrefix("group:") ? String(f.dropFirst(6)) : f)"))
+        announce("Moved the collapsed frame \(f)")
     }
 
     /// Say what frames a move changed; leaving a pattern frame is a warning (§ 7).
@@ -412,6 +432,7 @@ public final class WorkbenchModel: CanvasProblemsSource {
     @discardableResult
     public func drop(_ t: BlockTemplate, atScreen p: CGPoint) -> Bool {
         let g = toGraph(p)
+        if let pattern = t.pattern { return addPattern(pattern, at: GraphPoint(x: g.x - 75, y: g.y - CanvasMetrics.blockHeight / 2)) }
         let at = GraphPoint(x: g.x - CanvasMetrics.blockWidth(t.kind) / 2, y: g.y - CanvasMetrics.blockHeight / 2)
         let id: BlockID? = fail {
             if let slot = scene.blocks.first(where: { $0.isGhost && $0.rect.contains(g) }) {
@@ -443,6 +464,12 @@ public final class WorkbenchModel: CanvasProblemsSource {
 
     /// Clicking a palette item: add it after the selected block, wired when a port fits (one undo step), else in view.
     public func addFromPalette(_ t: BlockTemplate) {
+        if let pattern = t.pattern {
+            let v = visibleRect, b = scene.bounds
+            let at = v.contains(CanvasPoint(b.x, b.maxY + 48)) ? GraphPoint(x: b.x, y: b.maxY + 48) : GraphPoint(x: v.mid.x - 200, y: v.mid.y - 29)
+            addPattern(pattern, at: at)
+            return
+        }
         if let s = selection.block, graph.block(s) != nil {
             if let id = fail({ try editor.add(t, after: s) }) { selection = .block(id); announceAdded(id) }
         } else if let s = selection.block, scene.placed(s)?.isGhost == true {
@@ -452,6 +479,15 @@ public final class WorkbenchModel: CanvasProblemsSource {
             let at = v.contains(CanvasPoint(b.x, b.maxY + 48)) ? GraphPoint(x: b.x, y: b.maxY + 48) : GraphPoint(x: v.mid.x - 75, y: v.mid.y - 29)
             if let id = fail({ try editor.add(t, at: at, wiredFrom: nil) }) { selection = .block(id); announceAdded(id) }
         }
+    }
+
+    /// LAB-2683 · Palette › Patterns: the pattern's blocks in a pattern frame (one undo step); the frame is selected.
+    @discardableResult
+    public func addPattern(_ id: String, at p: GraphPoint) -> Bool {
+        guard let f = fail({ try editor.addPattern(id, at: p) }) else { return false }
+        selection = .frame(f)
+        announce("Added \(PalettePatterns.named(id)?.title ?? id): \(graph.frame(f)?.members.count ?? 0) blocks in a pattern frame")
+        return true
     }
 
     private func announceAdded(_ id: BlockID) {
@@ -488,7 +524,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
 
     public var searchResults: [BlockTemplate] {
         guard let s = search else { return [] }
-        return BlockSearch.results(s.query, in: palette, filter: s.filter)
+        // Patterns are several blocks: they drop from the palette, not from the one-block search (LAB-2683).
+        return BlockSearch.results(s.query, in: palette, filter: s.filter).filter { $0.pattern == nil }
     }
 
     public func moveSearch(_ d: Int) {
@@ -663,6 +700,65 @@ public final class WorkbenchUndoBridge: NSObject, NSWindowDelegate {
     public let model: WorkbenchModel
     public init(model: WorkbenchModel) { self.model = model }
     public func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { model.undoManager }
+}
+
+/// LAB-2683 · The main window's Edit › Undo / Redo reach the Designer through the window's undo manager. The main
+/// window's delegate is the app's, so this router stands in front of it: it answers `windowWillReturnUndoManager`
+/// with the shown workbench's stack and forwards every other delegate message to the app's delegate unchanged. While a
+/// text field or text view has the keyboard, the window's own stack answers (typing keeps its own undo, and the
+/// editor's stack, which opens its own groups, never takes a text edit).
+public final class WindowUndoRouter: NSObject, NSWindowDelegate {
+    private static var key = 0
+    public private(set) weak var original: NSWindowDelegate?
+    /// The workbench the window shows now (cleared when its view leaves the window).
+    public weak var model: WorkbenchModel?
+
+    init(original: NSWindowDelegate?) { self.original = original }
+
+    /// The router on `window`, installed in front of its delegate on first use (kept alive by the window).
+    @discardableResult
+    public static func install(on window: NSWindow) -> WindowUndoRouter {
+        if let r = window.delegate as? WindowUndoRouter { return r }
+        let r = WindowUndoRouter(original: window.delegate)
+        objc_setAssociatedObject(window, &key, r, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        window.delegate = r
+        return r
+    }
+
+    /// The undo manager the window uses now: the workbench's, unless text has the keyboard or none is shown.
+    public func undoManager(for window: NSWindow) -> UndoManager? {
+        if let m = model, !(window.firstResponder is NSText) { return m.undoManager }
+        return original?.windowWillReturnUndoManager?(window)
+    }
+
+    public func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undoManager(for: window) }
+
+    public override func responds(to s: Selector!) -> Bool { super.responds(to: s) || (original?.responds(to: s) ?? false) }
+    public override func forwardingTarget(for s: Selector!) -> Any? {
+        if let o = original, o.responds(to: s) { return o }
+        return super.forwardingTarget(for: s)
+    }
+}
+
+/// Puts a workbench's stack on the window that shows it (`WindowUndoRouter`), and takes it off when it leaves.
+struct WindowUndoAttachment: NSViewRepresentable {
+    let model: WorkbenchModel
+    final class Probe: NSView {
+        weak var model: WorkbenchModel?
+        weak var router: WindowUndoRouter?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let w = window { router = WindowUndoRouter.install(on: w); router?.model = model }
+            else if let r = router, r.model === model { r.model = nil }
+        }
+    }
+    func makeNSView(context: Context) -> Probe { let p = Probe(); p.model = model; return p }
+    func updateNSView(_ v: Probe, context: Context) {
+        guard v.model !== model else { return }
+        v.model = model
+        v.router?.model = model
+    }
+    static func dismantleNSView(_ v: Probe, coordinator: ()) { if let r = v.router, r.model === v.model { r.model = nil } }
 }
 
 /// The debug entry's graph: Acme 2015's docket recipe, loaded through `RecipeCodec` (F1 part 1; the Factory's Build

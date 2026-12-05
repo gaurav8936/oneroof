@@ -333,3 +333,31 @@ public struct CanvasScene: Sendable {
         return blocks.filter { $0.rect.intersects(v) }
     }
 }
+
+// MARK: - Condition chips clear of blocks (LAB-2687)
+
+public extension CanvasScene {
+    /// About how big a chip with `text` is on the canvas (11 pt semibold, 6–7 pt side padding).
+    static func chipSize(_ text: String) -> (width: Double, height: Double) { (Double(text.count) * 6.6 + 16, 18) }
+
+    /// Where a wire's condition chip goes: the curve's middle when the chip clears every block there (the usual case,
+    /// § 6.1), else the nearest point along the curve, then just above or below it, where it clears them. A short wire
+    /// between two blocks puts its chip over the gap, never over the next block. With no clear place, the middle.
+    func chipPoint(_ wire: WireID, text: String) -> CanvasPoint? {
+        guard let c = curves[wire] else { return nil }
+        let (w, h) = Self.chipSize(text)
+        let rects = blocks.map { $0.rect.insetBy(-2) }
+        func clear(_ p: CanvasPoint) -> Bool {
+            let r = CanvasRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h)
+            return !rects.contains { $0.intersects(r) }
+        }
+        let mid = c.midpoint
+        if clear(mid) { return mid }
+        for t in [0.4, 0.6, 0.3, 0.7, 0.2, 0.8] where clear(c.point(at: t)) { return c.point(at: t) }
+        for dy in [-(h + 4), h + 4, -(h * 2 + 8), h * 2 + 8, -(CanvasMetrics.blockHeight / 2 + h), CanvasMetrics.blockHeight / 2 + h] {
+            let p = CanvasPoint(mid.x, mid.y + dy)
+            if clear(p) { return p }
+        }
+        return mid
+    }
+}

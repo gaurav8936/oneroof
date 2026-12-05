@@ -111,7 +111,7 @@ struct WorkbenchCanvas: View {
                     .background(t.canvas.color, in: Capsule())
                     .overlay(Capsule().stroke((sel ? t.wireLive : back ? t.wireSendBack : t.separatorStrong).color, lineWidth: sel ? 1.5 : 1))
                     .fixedSize()
-                    .position(model.toScreen(c.midpoint))
+                    .position(model.toScreen(model.scene.chipPoint(id, text: text) ?? c.midpoint))   // LAB-2687: clear of blocks
                     .onTapGesture { if interactive { model.selection = .wire(id) } }
                     .accessibilityHidden(true)
             }

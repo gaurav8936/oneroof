@@ -169,7 +169,7 @@ struct PaletteView: View {
                     Text("drag onto the canvas").wbFont(11).foregroundStyle(t.text3.color)
                 }
                 .padding(.bottom, 4)
-                ForEach(model.palette, id: \.section) { section in
+                ForEach(model.palette.filter { !$0.items.isEmpty }, id: \.section) { section in
                     Text(section.section.uppercased()).wbFont(10.5, .bold).foregroundStyle(t.text2.color).padding(.top, 8)
                     ForEach(section.items) { item in row(item) }
                 }

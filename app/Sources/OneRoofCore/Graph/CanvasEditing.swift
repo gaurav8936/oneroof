@@ -234,6 +234,7 @@ public extension GraphEditor {
             let id = Self.freshId(t.part == .role ? t.id : t.label, in: g)
             let b = t.block(id: id)
             g.blocks.append(b)
+            if let r = t.role(for: id), g.role(id) == nil { g.roles.append(r) }   // LAB-2683: a Models palette block
             let q = GraphPoint(x: CanvasMetrics.snap(p.x), y: CanvasMetrics.snap(p.y))
             l.positions[id] = q
             let r = CanvasRect(x: q.x, y: q.y, width: CanvasMetrics.blockWidth(b.kind), height: CanvasMetrics.blockHeight)

@@ -246,3 +246,25 @@ public enum EngineParts {
         return all.first { $0.id == id }
     }
 }
+
+// MARK: - Request and write blocks (LAB-2683 · V2 F3+)
+
+/// The ports a request block and a write block declare when their file entry names none (§ 5.3: a request block gives
+/// a `request`; a write takes the `record` it writes and says how it ended). A file entry's own `inputs` / `outputs`
+/// replace these; an entry whose ports equal them is written without them, so the minimal form round-trips.
+public enum EndBlockPorts {
+    public static let requestOutputs = [NamedPortDecl("request", .request)]
+    public static let writeInputs = [NamedPortDecl("record", .record)]
+    /// A write's `result`: `ok` once the outbox holds it (it writes a key once). A `failed` write is the outbox's to
+    /// retry, never a wire, as a failed step is never wired (`EngineParts`); a file may declare more values to wire.
+    public static let writeOutputs = [NamedPortDecl("result", .result, values: ["ok"])]
+
+    /// Are these ports exactly the defaults (names, types and values)?
+    public static func isDefault(_ names: [String], _ decls: [String: PortDecl], _ d: [NamedPortDecl]) -> Bool {
+        names == d.map(\.name) && decls == Dictionary(uniqueKeysWithValues: d.map { ($0.name, $0.decl) })
+    }
+
+    /// The agent types (§ 9) a write may take a language model's value from only through a verifier: check C5 reads
+    /// this list (with gates and people), so one place names what counts as proving a value before it is written.
+    public static let verifierTypes: Set<String> = ["verifier", "field-check", "checker", "judge"]
+}

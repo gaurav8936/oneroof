@@ -15,9 +15,10 @@ import OneRoofCore
 
 extension WorkbenchModel {
     public enum DesignerError: Error, LocalizedError {
-        case readOnly, noFile
+        case readOnly, noFile, readOnlyBecause(String)
         public var errorDescription: String? {
             switch self {
+            case .readOnlyBecause(let why): return why
             case .readOnly: return "The reference opens read-only: copy it to a new project to save your changes."
             case .noFile: return "This recipe has no file to save to."
             }
@@ -47,6 +48,7 @@ extension WorkbenchModel {
         m.projectPath = project
         if let v = ViewStateStore.state(for: url) { m.apply(v) } else { m.collapsed = D61.defaultCollapsed(g) }
         m.useChecks(CheckContext.load(project: project))
+        m.palette = BlockTemplate.designerPalette(models: m.checkContext.registry.models)
         m.savedRevision = m.editor.revision
         return m
     }
@@ -62,6 +64,22 @@ extension WorkbenchModel {
         return m
     }
 
+    /// A builder recipe from the person's recipes folder in the Designer (LAB-2683): its file when it has one (saved
+    /// back through the codec, untouched bytes kept), else a built-in, read-only, with the reason on Save.
+    public static func designer(builder id: String, folder: URL = AgentRecipes.folder) throws -> WorkbenchModel {
+        if let url = RecipesV2.fileURL(for: id, in: folder) { return try designer(recipe: url) }
+        guard let r = RecipesV2.builtIn.first(where: { $0.id == id }) else { throw DesignerError.noFile }
+        let g = try RecipeCodec().graph(from: Data(r.json.utf8))
+        let options = TidyLayout.Options.d61(for: g)
+        let m = WorkbenchModel(graph: g, layout: TidyLayout(options).layout(g), title: id, kindTag: kindTag(g), version: versionLine(g),
+                               savedTo: "built in · read-only")
+        m.designer = true; m.readOnly = true; m.tidyOptions = options
+        m.readOnlyReason = "\(id) is built into One Roof: save a copy in Check › Recipes to change it."
+        m.palette = BlockTemplate.designerPalette()
+        m.savedRevision = m.editor.revision
+        return m
+    }
+
     /// A new recipe in `project/recipes/`: from a type (§ 10) or empty (§ 11.3), not saved yet.
     public static func newRecipe(_ type: RecipeType?, project: String, readOnly: Bool = false) throws -> WorkbenchModel {
         let id = FactoryLibrary.freshId(type.map { "new-\($0.id)" } ?? "untitled-recipe", project: project)
@@ -73,6 +91,7 @@ extension WorkbenchModel {
         m.original = nil
         m.designer = true; m.readOnly = readOnly; m.tidyOptions = options; m.projectPath = project
         m.useChecks(CheckContext.load(project: project))
+        m.palette = BlockTemplate.designerPalette(models: m.checkContext.registry.models)
         m.savedRevision = -1
         return m
     }
@@ -95,7 +114,7 @@ extension WorkbenchModel {
 
     /// Why Save is off, or nil.
     public var saveRefusal: String? {
-        if readOnly { return DesignerError.readOnly.errorDescription }
+        if readOnly { return readOnlyReason ?? DesignerError.readOnly.errorDescription }
         if definitionURL == nil { return DesignerError.noFile.errorDescription }
         return nil
     }
@@ -103,7 +122,7 @@ extension WorkbenchModel {
     /// Writes the recipe file (only when its bytes change: untouched parts keep every byte) and its sidecars:
     /// `layout.json` (positions, frames, ghosts and their wires; no zoom), `notes.json`, this person's `view.json`.
     public func save() throws {
-        if readOnly { throw DesignerError.readOnly }
+        if readOnly { throw readOnlyReason.map(DesignerError.readOnlyBecause) ?? DesignerError.readOnly }
         guard let url = definitionURL else { throw DesignerError.noFile }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try codec.file(from: graph, preserving: original)
@@ -146,6 +165,13 @@ extension WorkbenchModel {
     public func setChunk(_ f: FrameID, chunk: Int, overlap: Int) { fail { try editor.setChunk(f, chunk: chunk, overlap: overlap) } }
     public func setSetting(_ key: String, _ v: JSONValue?) { fail { try editor.setSetting(key, v) }; if key == "kind" { kindTag = Self.kindTag(graph) } }
     public func setFinish(_ key: String, _ v: String) { fail { try editor.setFinish(key, v) } }
+    // LAB-2683: request and write blocks, retrieval settings.
+    public func setRetrieval(_ b: BlockID, _ s: RetrievalSettings) { fail { try editor.setRetrieval(b, s) } }
+    public func setWriteSystem(_ b: BlockID, _ s: String) { fail { try editor.setWriteSystem(b, s) } }
+    public func setWriteKey(_ b: BlockID, _ k: String) { fail { try editor.setWriteKey(b, k) } }
+    public func setWriteAfter(_ b: BlockID, _ a: String?) { fail { try editor.setWriteAfter(b, a) } }
+    public func setWriteField(_ b: BlockID, _ name: String, from: String?) { fail { try editor.setWriteField(b, name, from: from) } }
+    public func setRequestFrom(_ b: BlockID, _ from: String) { fail { try editor.setRequestFrom(b, from) } }
 
     /// Collapse or open a frame (D61): a view change, not an edit.
     public func toggleCollapsed(_ f: FrameID) {
@@ -172,7 +198,7 @@ extension WorkbenchModel {
 
     /// Where a wire can be sent: every block that takes work (not the source itself), plus finish and end.
     func targets(excluding: BlockID) -> [BlockID] {
-        var out = graph.blocks.filter { $0.id != excluding && ($0.typeRef?.part == .role || $0.kind == .gate) }.map(\.id)
+        var out = graph.blocks.filter { $0.id != excluding && ($0.typeRef?.part == .role || $0.kind == .gate || $0.typeRef?.part == .write) }.map(\.id)
         for t in ["finish", "end"] where !out.contains(t) { out.append(t) }
         return out
     }
@@ -323,6 +349,8 @@ struct DesignerInspector: View {
                 SlotInspector(model: model, slot: ghost, interactive: interactive)
             } else if let b = model.graph.block(id) {
                 if b.kind == .gate { ReviewQueueInspector(model: model, gate: b, interactive: interactive) }
+                else if b.typeRef?.part == .write { WriteInspector(model: model, block: b, interactive: interactive) }
+                else if b.typeRef?.part == .data { RequestInspector(model: model, block: b, interactive: interactive) }
                 else { BlockInspector(model: model, block: b, interactive: interactive) }
             }
         case .wire(let id):
@@ -434,6 +462,7 @@ struct BlockInspector: View {
                     Text("From train/datasets.yaml").wbFont(11.5).foregroundStyle(t.text2.color)
                 }
             }
+            if RetrievalSettings.isRetrieval(block, in: model.graph) { RetrievalBox(model: model, block: block, interactive: interactive) }
             ChecksBox(problems: problems, passing: passingLine)
             badges
             notes
@@ -829,6 +858,140 @@ struct ReviewQueueInspector: View {
     }
 }
 
+// MARK: Retrieval settings (build plan F3 row; gap analysis row 24)
+
+struct RetrievalBox: View {
+    @Bindable var model: WorkbenchModel
+    let block: Block
+    var interactive = true
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        let s = RetrievalSettings.of(block)
+        InspectorBox(title: "Retrieval") {
+            Text("Method").wbFont(12.5).foregroundStyle(t.text2.color)
+            HStack(spacing: 6) {
+                ForEach(RetrievalSettings.Method.allCases, id: \.self) { m in
+                    ValueChip(value: m.label, on: s.method == m, interactive: interactive) {
+                        var n = s; n.method = m; model.setRetrieval(block.id, n)
+                    }
+                }
+            }
+            HStack {
+                Text("Top k").wbFont(12.5).foregroundStyle(t.text2.color)
+                Spacer()
+                SmallButton(title: "−", interactive: interactive) { var n = s; n.k = max(RetrievalSettings.kRange.lowerBound, s.k - 1); model.setRetrieval(block.id, n) }
+                Text("\(s.k)").wbFont(12.5, .semibold, mono: true).foregroundStyle(t.text.color).frame(minWidth: 34)
+                SmallButton(title: "+", interactive: interactive) { var n = s; n.k = min(RetrievalSettings.kRange.upperBound, s.k + 1); model.setRetrieval(block.id, n) }
+            }
+            HStack {
+                Text("Index").wbFont(12.5).foregroundStyle(t.text2.color)
+                Spacer()
+                FieldBox(text: s.index ?? "", placeholder: "the provisions it is given", mono: true, interactive: interactive) { v in
+                    var n = s; n.index = v.trimmingCharacters(in: .whitespaces).isEmpty ? nil : v; model.setRetrieval(block.id, n)
+                }
+                .frame(width: 170)
+            }
+            Text(s.method == .bm25 ? "Keyword search: exact, free, no index to build." : "Needs an index of embeddings; a vector search's misses are not exact.")
+                .wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+// MARK: Request and write blocks (LAB-2683: design reference V2 § 5.1, § 13.2)
+
+struct RequestInspector: View {
+    @Bindable var model: WorkbenchModel
+    let block: Block
+    var interactive = true
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        let from = block.properties["from"]?.string ?? "intake"
+        VStack(alignment: .leading, spacing: 12) {
+            InspectorHeader(title: "REQUEST", tag: "data", tagTint: t.block(.data).border)
+            Text(block.label).wbFont(20, .semibold).foregroundStyle(t.text.color)
+            Text("What starts the recipe. In the file: requests[] (\(block.id)).").wbFont(12.5).foregroundStyle(t.text2.color)
+            Text("Comes from").wbFont(12.5, .semibold).foregroundStyle(t.text.color)
+            ChoiceBox(title: from, options: RecipeV2.requestSources.map { Option(id: $0, label: $0) }, interactive: interactive) {
+                model.setRequestFrom(block.id, $0)
+            }
+            InspectorRow(key: "Out", value: block.ports.outputs.map(\.type.rawValue).joined(separator: " · "))
+            ChecksBox(problems: model.problems.filter { $0.blocks.contains(block.id) }, passing: "it leads to the first step")
+            SmallButton(title: "Remove", destructive: true, interactive: interactive) { model.selection = .block(block.id); model.deleteSelection() }
+        }
+    }
+}
+
+struct WriteInspector: View {
+    @Bindable var model: WorkbenchModel
+    let block: Block
+    var interactive = true
+    @Environment(\.wbTheme) private var t
+    @State private var newField = ""
+    @State private var newSource = ""
+
+    var body: some View {
+        let fields: [(String, String)] = {
+            guard case .object(let o)? = block.properties["fields"] else { return [] }
+            return o.keys.sorted().map { ($0, o[$0]?.string ?? "") }
+        }()
+        let after = block.properties["after"]?.string
+        let implied = GraphEditor.impliedAfter(block.id, in: model.graph)
+        VStack(alignment: .leading, spacing: 12) {
+            InspectorHeader(title: "WRITE", tag: "through the outbox", tagTint: t.block(.write).border)
+            Text(block.label).wbFont(20, .semibold).foregroundStyle(t.text.color)
+            labelled("System") {
+                FieldBox(text: block.properties["system"]?.string ?? "", placeholder: "a stand-in or connector id", mono: true, interactive: interactive) {
+                    model.setWriteSystem(block.id, $0)
+                }
+            }
+            labelled("Idempotency key") {
+                FieldBox(text: block.properties["key"]?.string ?? "", placeholder: "{case.id}:\(block.id)", mono: true, interactive: interactive) {
+                    model.setWriteKey(block.id, $0)
+                }
+            }
+            labelled("After") {
+                ChoiceBox(title: after ?? (implied.map { "whenever reached (the wire says \($0))" } ?? "whenever reached"),
+                          options: [Option(id: "", label: "whenever reached")] + GraphEditor.writeEvents(in: model.graph).map { Option(id: $0, label: $0) },
+                          interactive: interactive) { model.setWriteAfter(block.id, $0.isEmpty ? nil : $0) }
+            }
+            InspectorBox(title: "Fields, from the case") {
+                if fields.isEmpty { Text("No fields yet: the write sends the record it takes.").wbFont(12).foregroundStyle(t.text3.color) }
+                ForEach(fields, id: \.0) { f in
+                    HStack {
+                        Text(f.0).wbFont(12.5, .semibold, mono: true).foregroundStyle(t.text.color)
+                        Text("←").wbFont(12).foregroundStyle(t.text2.color)
+                        Text(f.1).wbFont(12.5, mono: true).foregroundStyle(t.text.color).lineLimit(1)
+                        Spacer()
+                        SmallButton(title: "✕", interactive: interactive) { model.setWriteField(block.id, f.0, from: nil) }
+                    }
+                }
+                if interactive {
+                    HStack(spacing: 6) {
+                        TextField("field", text: $newField).textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                        TextField("from, e.g. warrant.title", text: $newSource).textFieldStyle(.roundedBorder).font(.system(size: 12, design: .monospaced))
+                        SmallButton(title: "Add") { model.setWriteField(block.id, newField, from: newSource); newField = ""; newSource = "" }
+                    }
+                }
+            }
+            InspectorRow(key: "In", value: block.ports.inputs.map(\.type.rawValue).joined(separator: " · "))
+            Text("C5: a language model's value reaches a write only through a verifier, a gate or a person.")
+                .wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+            ChecksBox(problems: model.problems.filter { $0.blocks.contains(block.id) || $0.wires.contains { w in model.graph.wire(w)?.to.block == block.id } },
+                      passing: "C5 finds no unverified model value here")
+            SmallButton(title: "Remove", destructive: true, interactive: interactive) { model.selection = .block(block.id); model.deleteSelection() }
+        }
+    }
+
+    private func labelled<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).wbFont(12.5, .semibold).foregroundStyle(t.text.color)
+            c()
+        }
+    }
+}
+
 // MARK: Slot (a ghost)
 
 struct SlotInspector: View {
@@ -846,6 +1009,9 @@ struct SlotInspector: View {
             InspectorRow(key: "Gives", value: slot.ports.outputs.map(\.type.rawValue).joined(separator: " · "))
             Text("Fill it with").wbFont(12.5, .semibold).foregroundStyle(t.text.color)
             VStack(alignment: .leading, spacing: 6) {
+                if slot.kind == .write || slot.typeRef?.part == .write {
+                    SmallButton(title: "Write · to a system, through the outbox", primary: true, interactive: interactive) { model.fillSlot(slot.id, as: .write) }
+                }
                 SmallButton(title: "Code step · exact, free", interactive: interactive) { model.fillSlot(slot.id, as: .code) }
                 if let m = model(kind: "classic") {
                     SmallButton(title: "Small trained model · \(m)", interactive: interactive) { model.fillSlot(slot.id, as: .small, model: m) }
@@ -1118,8 +1284,8 @@ struct DesignerRunBar: View {
                     .help(ready.isEmpty ? "Rehearse the saved recipe on the emulator (⌘R)" : "Fill or remove the open slots first.")
                     .accessibilityIdentifier("runbar.rehearse")
             }
-            Button("Undo") { model.undo() }.keyboardShortcut("z", modifiers: .command).disabled(!model.canUndo).opacity(0).frame(width: 0)
-            Button("Redo") { model.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!model.canRedo).opacity(0).frame(width: 0)
+            // LAB-2683: ⌘Z / ⇧⌘Z are the Edit menu's, through the window's undo manager (`WindowUndoRouter`).
+            WindowUndoAttachment(model: model).frame(width: 0, height: 0)
             runButton(model.isDirty && model.original == nil ? "Save draft" : "Save", primary: true, enabled: model.saveRefusal == nil && model.isDirty) { model.saveFromRunBar() }
                 .keyboardShortcut("s", modifiers: .command)
                 .help(model.saveRefusal ?? "Save the recipe file and its layout (⌘S)")

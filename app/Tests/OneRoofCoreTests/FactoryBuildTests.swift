@@ -125,7 +125,9 @@ final class FactoryBuildTests: XCTestCase {
         let r = try RecipeV2.parse(String(decoding: saved, as: UTF8.self))
         XCTAssertEqual(r.stages.map(\.id), ["reader", "field_check", "write"])
         XCTAssertEqual(r.problems, [])
-        XCTAssertEqual(r.transitions.map(\.id), ["reader>field_check", "field_check>write", "write>finish"])
+        // LAB-2683: the empty recipe starts from a request block, so its wire into the reader is written too.
+        XCTAssertEqual(r.transitions.map(\.id), ["request>reader", "reader>field_check", "field_check>write", "write>finish"])
+        XCTAssertEqual(r.requests.map(\.id), ["request"])
     }
 
     // MARK: Wire inspector and C9 (LAB-2609)

@@ -88,8 +88,10 @@ public enum RecipeTypes {
 
     // MARK: The empty recipe (§ 11.3, canvas "empty recipe")
 
-    /// A new recipe with no stages: three ghost slots (a reader, a check, a write), wired, and a finish line, inside a
-    /// budget frame. Ghosts and their wires live in the layout sidecar until they are filled (§ 13.2).
+    /// A new recipe with no stages: the request block (from Intake), three ghost slots (a reader, a check, a write),
+    /// wired, and a finish line, inside a budget frame. Ghosts and their wires live in the layout sidecar until they are
+    /// filled (§ 13.2). LAB-2683: the request is a real block (`requests:` in the file) and the write slot is a write
+    /// block's slot, so filling it gives the black write block.
     public static func empty(id: String, name: String? = nil) -> Graph {
         var g = Graph()
         g.settings = ["recipe": .string(id), "format": .number(Double(RecipeV2.formatVersion)), "name": .string(name ?? id),
@@ -105,14 +107,22 @@ public enum RecipeTypes {
         g.ghosts = [
             ghost("reader", .lm, "drop a reader", "reads the document", ins: [("document", .document)], outs: [("fields", .fields)]),
             ghost("field_check", .code, "drop a check", "checks its fields", ins: [("fields", .fields)], outs: [("record", .record)]),
-            ghost("write", .code, "drop a write", "where it lands", ins: [("record", .record)], outs: [("written", .record)]),
         ]
-        g.blocks = [Block(id: "finish", kind: .finish, typeRef: TypeRef(.finish, "finish"), label: "Finish line", sub: "record_schema_check",
+        let write = Block(id: "write", kind: .write, typeRef: TypeRef(.write, "write", inputs: EndBlockPorts.writeInputs.map(\.name),
+                                                                       outputs: EndBlockPorts.writeOutputs.map(\.name),
+                                                                       inputDecls: Dictionary(uniqueKeysWithValues: EndBlockPorts.writeInputs.map { ($0.name, $0.decl) }),
+                                                                       outputDecls: Dictionary(uniqueKeysWithValues: EndBlockPorts.writeOutputs.map { ($0.name, $0.decl) })),
+                          label: "drop a write", sub: "where it lands")
+        g.ghosts.append(write)
+        let request = Block(id: "request", kind: .data, typeRef: TypeRef(.data, "request", outputs: ["request"], outputDecls: ["request": PortDecl(.request)]),
+                            label: "request", sub: "from intake", properties: ["from": .string("intake")])
+        g.blocks = [request, Block(id: "finish", kind: .finish, typeRef: TypeRef(.finish, "finish"), label: "Finish line", sub: "record_schema_check",
                           properties: ["check": .string("record_schema_check"), "result": .string("record")])]
         g.wires = [
+            GraphWire(id: "request>reader", from: PortRef("request", "request"), to: PortRef("reader", "document")),
             GraphWire(id: "reader>field_check", from: PortRef("reader", "fields"), to: PortRef("field_check", "fields")),
             GraphWire(id: "field_check>write", from: PortRef("field_check", "record"), to: PortRef("write", "record")),
-            GraphWire(id: "write>finish", from: PortRef("write", "written"), to: PortRef("finish", "in")),
+            GraphWire(id: "write>finish", from: PortRef("write", "result"), to: PortRef("finish", "in")),
         ]
         g.frames = [GraphFrame(id: "budget", kind: .budget, members: ["reader", "field_check", "write", "finish"],
                                budget: Budget(["minutes": .number(4), "per_case_usd": .number(0.03), "rounds": .number(1)]))]
@@ -126,7 +136,7 @@ public enum RecipeTypes {
         if !g.ghosts.isEmpty { out.append("\(g.ghosts.count) open slot\(g.ghosts.count == 1 ? "" : "s")") }
         let stages = g.blocks.filter { $0.typeRef?.part == .role }
         if stages.isEmpty { out.append("no stages yet") }
-        let writes = stages.contains { b in
+        let writes = g.blocks.contains { $0.typeRef?.part == .write } || stages.contains { b in
             b.kind == .write || b.ports.outputs.contains { [.record, .queue].contains($0.type) }
                 || g.role(b.typeRef?.name ?? "")?.properties["writes"] != nil
         }

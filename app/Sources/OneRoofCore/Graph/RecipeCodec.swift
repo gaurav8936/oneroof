@@ -10,6 +10,8 @@ import Foundation
 //   a transition to `end`       → the `end` block (written nowhere: it only exists while a wire goes to it)
 //   pattern, groups[]           → pattern frames; budget → the budget frame
 //   roles                       → `Graph.roles`; everything else → `Graph.settings`
+//   requests[] (LAB-2683)       → request blocks (tab shape, part `data`): what starts the recipe
+//   writes[] (LAB-2683)         → write blocks (black, part `write`): system, fields, key, after
 //
 // Writing goes the other way and lays the result over the original file (`DocTree.merge`), so keys, order, comments
 // and the lines nobody changed stay as written. An unchanged graph gives the original bytes back.
@@ -169,12 +171,17 @@ public struct RecipeCodec: GraphCodec {
     // MARK: Vocabulary (§ 9.2 and the keys the runtime reads)
 
     static let topOrder = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "pattern_stages", "use_case", "data_class",
-                           "lead", "sources", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
+                           "lead", "sources", "requests", "roles", "stages", "groups", "transitions", "gates", "writes", "finish_line", "budget", "record", "rehearse"]
     static let knownTop: Set<String> = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "pattern_stages", "data_class",
-                                        "lead", "sources", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
-    static let canvasTop: Set<String> = ["pattern", "pattern_stages", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget"]
+                                        "lead", "sources", "requests", "roles", "stages", "groups", "transitions", "gates", "writes", "finish_line", "budget",
+                                        "record", "rehearse"]
+    static let canvasTop: Set<String> = ["pattern", "pattern_stages", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget",
+                                         "requests", "writes"]
+    // LAB-2683: request and write block entries.
+    static let requestOrder = ["id", "from", "use_case", "outputs", "says"]
+    static let writeOrder = ["id", "system", "inputs", "outputs", "fields", "key", "after", "says"]
     static let roleOrder = ["id", "role", "by", "agent", "model", "does", "writes", "independent_of"]
-    static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out", "recorded_only", "retries", "timeout"]
+    static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out", "recorded_only", "retries", "timeout", "retrieval"]
     static let transitionOrder = ["id", "from", "to", "when", "says"]
     static let portOrder = ["name", "type", "values"]
     static let gateOrder = ["id", "asks", "who", "shows", "answers", "next"]
@@ -365,6 +372,31 @@ public struct RecipeCodec: GraphCodec {
             g.blocks.append(Block(id: "end", kind: .finish, typeRef: TypeRef(.end, "end"), label: "End"))
         }
 
+        // Request and write blocks (LAB-2683). Requests go first (they start the recipe), writes after the gates.
+        var requestBlocks: [Block] = []
+        for (i, it) in (root["requests"]?.items ?? []).enumerated() {
+            guard let rid = it["id"]?.scalarValue?.string else { throw GraphCodecError.notARecipe("request \(i + 1) has no id") }
+            let d = EndBlockPorts.requestOutputs
+            let names = it["outputs"].map(strings) ?? d.map(\.name)
+            let decls = it["outputs"].map(portDecls) ?? Dictionary(uniqueKeysWithValues: d.map { ($0.name, $0.decl) })
+            unknown(it.entries, Set(requestOrder), "requests.\(rid).")
+            requestBlocks.append(Block(id: rid, kind: .data, typeRef: TypeRef(.data, rid, outputs: names, outputDecls: decls),
+                                       label: rid.replacingOccurrences(of: "_", with: " "),
+                                       sub: it["from"]?.scalarValue?.string.map { "from \($0)" }, properties: json(it.entries, except: ["id", "outputs"])))
+        }
+        g.blocks.insert(contentsOf: requestBlocks, at: 0)
+        for (i, it) in (root["writes"]?.items ?? []).enumerated() {
+            guard let wid = it["id"]?.scalarValue?.string else { throw GraphCodecError.notARecipe("write \(i + 1) has no id") }
+            let di = EndBlockPorts.writeInputs, dout = EndBlockPorts.writeOutputs
+            let t = TypeRef(.write, wid, inputs: it["inputs"].map(strings) ?? di.map(\.name), outputs: it["outputs"].map(strings) ?? dout.map(\.name),
+                            inputDecls: it["inputs"].map(portDecls) ?? Dictionary(uniqueKeysWithValues: di.map { ($0.name, $0.decl) }),
+                            outputDecls: it["outputs"].map(portDecls) ?? Dictionary(uniqueKeysWithValues: dout.map { ($0.name, $0.decl) }))
+            unknown(it.entries, Set(writeOrder), "writes.\(wid).")
+            let at = g.blocks.firstIndex { $0.kind == .finish } ?? g.blocks.endIndex
+            g.blocks.insert(Block(id: wid, kind: .write, typeRef: t, label: wid.replacingOccurrences(of: "_", with: " "),
+                                  sub: it["system"]?.scalarValue?.string, properties: json(it.entries, except: ["id", "inputs", "outputs"])), at: at)
+        }
+
         // Ports and send-backs.
         let order = Dictionary(stageIds.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
         var gatePos: [String: Int] = [:]
@@ -519,6 +551,32 @@ public struct RecipeCodec: GraphCodec {
                     v["timeout"] = .map([DocEntry("then", .string(w.to.block))], flow: true)
                 }
                 return .map(ordered(v, gateOrder + answerKeys.filter { !gateOrder.contains($0) }))
+            })
+        }
+
+        // Request and write blocks (LAB-2683): ports left out when they are the defaults, so a minimal entry stays minimal.
+        let requests = g.blocks.filter { $0.typeRef?.part == .data }
+        if !requests.isEmpty {
+            top["requests"] = .list(requests.map { b in
+                var v = nodes(b.properties)
+                v["id"] = .string(b.id)
+                if v["from"] == nil { v["from"] = .string("intake") }
+                if let t = b.typeRef, !EndBlockPorts.isDefault(t.outputs, t.outputDecls, EndBlockPorts.requestOutputs) {
+                    v["outputs"] = portList(t.outputs, t.outputDecls)
+                }
+                return .map(ordered(v, requestOrder))
+            })
+        }
+        let writes = g.blocks.filter { $0.typeRef?.part == .write }
+        if !writes.isEmpty {
+            top["writes"] = .list(writes.map { b in
+                var v = nodes(b.properties)
+                v["id"] = .string(b.id)
+                if let t = b.typeRef {
+                    if !EndBlockPorts.isDefault(t.inputs, t.inputDecls, EndBlockPorts.writeInputs) { v["inputs"] = portList(t.inputs, t.inputDecls) }
+                    if !EndBlockPorts.isDefault(t.outputs, t.outputDecls, EndBlockPorts.writeOutputs) { v["outputs"] = portList(t.outputs, t.outputDecls) }
+                }
+                return .map(ordered(v, writeOrder))
             })
         }
 

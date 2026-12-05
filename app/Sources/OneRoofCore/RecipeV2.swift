@@ -78,7 +78,18 @@ public struct RecipeGroupV2: Equatable, Sendable {
     public var stages: [String]
     /// The role that coordinates the group.
     public var role: String?
-    public init(id: String, stages: [String], role: String? = nil) { self.id = id; self.stages = stages; self.role = role }
+    /// The group's other keys, kept so a save never drops them (LAB-2673: a part link `part` / `part_prefix`, an async
+    /// lane's `async`, the group's `budget`).
+    public var extra: [String: JSONValue]
+    public init(id: String, stages: [String], role: String? = nil, extra: [String: JSONValue] = [:]) {
+        self.id = id; self.stages = stages; self.role = role; self.extra = extra
+    }
+
+    static func extra(_ v: JSONValue) -> [String: JSONValue] {
+        guard case .object(var o) = v else { return [:] }
+        for k in ["id", "stages", "role"] { o[k] = nil }
+        return o
+    }
 }
 
 /// A transition's condition, decided by code (§ 6.2; the full grammar since format v3, LAB-2586). Every part that is
@@ -332,6 +343,82 @@ public struct RecipeGateV2: Equatable, Sendable {
     }
 }
 
+// LAB-2683 · V2 F3+ · Request and write blocks get a file form (format 3, additive: a file without them reads and
+// writes exactly as before). Design reference V2 § 5.1 (request block, black write block), § 13.2 ("write block = an
+// outbox write with an idempotency key"); Trials plan T0i/T0j (stand-ins record each write's system, fields, key and
+// the event it came after).
+//
+//     "requests": [{"id": "request", "from": "intake", "outputs": [{"name": "request", "type": "request"}]}]
+//     "writes":   [{"id": "tracker_task", "system": "compliance-tracker",
+//                   "inputs": [{"name": "warrant", "type": "warrant"}],
+//                   "fields": {"title": "warrant.title", "owner": "queue.owner"},
+//                   "key": "{case.id}:tracker", "after": "review.approve"}]
+//
+// Both are wired like any block: a transition `{from: request, to: cutter}`, a gate's `on_approve: tracker_task`, a
+// transition `{from: tracker_task, to: finish}`. A request with no `outputs` gives `request` (type request); a write
+// with no `inputs` takes `record` (type record) and with no `outputs` gives `result` (values `ok`), so a minimal entry
+// is `{id, from}` / `{id, system, key}`.
+
+/// What starts a recipe (a request block, tab-shaped on the canvas).
+public struct RecipeRequestV2: Equatable, Sendable {
+    public var id: String
+    /// Where the work arrives from (`RecipeV2.requestSources`).
+    public var from: String
+    public var outputs: [String]
+    public var outputDecls: [String: PortDecl]
+    public var says: String?
+
+    public init(id: String, from: String = "intake", outputs: [String]? = nil, outputDecls: [String: PortDecl]? = nil, says: String? = nil) {
+        self.id = id; self.from = from; self.says = says
+        let d = EndBlockPorts.requestOutputs
+        self.outputs = outputs ?? d.map(\.name)
+        self.outputDecls = outputDecls ?? (outputs == nil ? Dictionary(uniqueKeysWithValues: d.map { ($0.name, $0.decl) }) : [:])
+    }
+}
+
+/// One field a write sends: its name in the system and where its value comes from in the case (`warrant.title`).
+public struct RecipeWriteField: Equatable, Sendable {
+    public var name: String
+    public var from: String
+    public init(_ name: String, _ from: String) { self.name = name; self.from = from }
+}
+
+/// A write to a system, through the outbox (the black write block). `key` makes it idempotent: the outbox writes a
+/// key once, so a retry or a replay never writes twice (Trials I4).
+public struct RecipeWriteV2: Equatable, Sendable {
+    public var id: String
+    /// The stand-in or connector id the write goes to (`compliance-tracker`, `records`).
+    public var system: String
+    public var inputs: [String]
+    public var inputDecls: [String: PortDecl]
+    public var outputs: [String]
+    public var outputDecls: [String: PortDecl]
+    /// The record's fields, mapped from the case, in file order.
+    public var fields: [RecipeWriteField]
+    /// The idempotency key (a template over the case, e.g. `{case.id}:tracker`).
+    public var key: String
+    /// The event the write happens after: `<gate>.<answer>` (e.g. `review.approve`) or a stage id. nil = whenever the
+    /// run reaches it.
+    public var after: String?
+    public var says: String?
+
+    public init(id: String, system: String, inputs: [String]? = nil, inputDecls: [String: PortDecl]? = nil, outputs: [String]? = nil,
+                outputDecls: [String: PortDecl]? = nil, fields: [RecipeWriteField] = [], key: String, after: String? = nil, says: String? = nil) {
+        self.id = id; self.system = system; self.fields = fields; self.key = key; self.after = after; self.says = says
+        let di = EndBlockPorts.writeInputs, dout = EndBlockPorts.writeOutputs
+        self.inputs = inputs ?? di.map(\.name)
+        self.inputDecls = inputDecls ?? (inputs == nil ? Dictionary(uniqueKeysWithValues: di.map { ($0.name, $0.decl) }) : [:])
+        self.outputs = outputs ?? dout.map(\.name)
+        self.outputDecls = outputDecls ?? (outputs == nil ? Dictionary(uniqueKeysWithValues: dout.map { ($0.name, $0.decl) }) : [:])
+    }
+
+    /// `after` split into the gate and its answer (nil when it names a stage, or nothing).
+    public var afterGateAnswer: (gate: String, answer: String)? {
+        guard let a = after, let dot = a.firstIndex(of: ".") else { return nil }
+        return (String(a[..<dot]), String(a[a.index(after: dot)...]))
+    }
+}
+
 public struct RecipeV2: Equatable, Sendable, Identifiable {
     public enum Kind: String, Sendable { case builder, system }
 
@@ -378,6 +465,12 @@ public struct RecipeV2: Equatable, Sendable, Identifiable {
     /// emulator · none
     public var rehearse: String?
     public var builtIn: Bool
+    /// LAB-2683: what starts the recipe (request blocks) and what it writes (write blocks); empty in files without them.
+    public var requests: [RecipeRequestV2] = []
+    public var writes: [RecipeWriteV2] = []
+
+    /// Where a request block's work may come from: the system sources, plus a timer and the inbound channels.
+    public static let requestSources = systemSources + ["schedule", "webhook", "email", "upload"]
 
     public init(id: String, name: String, summary: String = "", version: Int = 1, kind: Kind = .builder, pattern: RecipePattern? = nil,
                 lead: String? = nil, sources: [String] = ["linear", "typed-ask"], roles: [RecipeRoleV2], stages: [RecipeStageV2],
@@ -396,6 +489,8 @@ public struct RecipeV2: Equatable, Sendable, Identifiable {
     public func stage(_ id: String) -> RecipeStageV2? { stages.first { $0.id == id } }
     public func gate(_ id: String) -> RecipeGateV2? { gates.first { $0.id == id } }
     public func group(_ id: String) -> RecipeGroupV2? { groups.first { $0.id == id } }
+    public func request(_ id: String) -> RecipeRequestV2? { requests.first { $0.id == id } }
+    public func write(_ id: String) -> RecipeWriteV2? { writes.first { $0.id == id } }
 
     /// The role that plays a stage (its own, or its group's coordinator).
     public func player(of stage: RecipeStageV2) -> RecipeRoleV2? {
@@ -513,19 +608,21 @@ extension RecipeV2 {
         }
         let gateIds = gates.map(\.id)
         if !Set(stageIds).isDisjoint(with: gateIds) { out.append("a gate and a stage share a name") }
+        out += endBlockProblems(stageIds: stageIds, gateIds: gateIds)
 
         // Transitions
-        func isTarget(_ t: String) -> Bool { t == "finish" || t == "end" || stage(t) != nil || gate(t) != nil }
+        func isTarget(_ t: String) -> Bool { t == "finish" || t == "end" || stage(t) != nil || gate(t) != nil || write(t) != nil }
         let ids = transitions.map(\.id).filter { !$0.isEmpty }
         for d in Set(ids) where ids.filter({ $0 == d }).count > 1 { out.append("two transitions share the id \(d)") }
         let answers = Set(gates.flatMap(\.answers))
         for t in transitions {
             let fromGate = gate(t.from)
-            guard let from = stage(t.from) ?? fromGate.map({ RecipeStageV2(id: $0.id, outputs: $0.answers) }) else {
+            guard let from = stage(t.from) ?? fromGate.map({ RecipeStageV2(id: $0.id, outputs: $0.answers) }) ?? endBlockAsStage(t.from) else {
                 out.append("a transition starts at \(t.from), which is not a stage"); continue
             }
             let at = "the transition from \(t.from) to \(t.to)"
-            if !isTarget(t.to) { out.append("a transition from \(t.from) goes to \(t.to), which is not a stage, a gate, finish or end") }
+            if request(t.to) != nil { out.append("a transition from \(t.from) goes to \(t.to), a request: a request only starts the recipe") }
+            else if !isTarget(t.to) { out.append("a transition from \(t.from) goes to \(t.to), which is not a stage, a gate, a write, finish or end") }
             out += conditionProblems(t.when, at: at, from: from, answers: answers)
             if let toStage = stage(t.to), let fi = stageIds.firstIndex(of: t.from), let ti = stageIds.firstIndex(of: toStage.id), ti <= fi,
                t.when.roundsLeft != true {
@@ -558,8 +655,8 @@ extension RecipeV2 {
 
         // Reachability: from the entry stages through transitions and gate answers.
         if !stages.isEmpty {
-            var seen = Set<String>(), queue = entryStages
-            if queue.isEmpty { out.append("every stage has a transition into it; nothing can start") }
+            var seen = Set<String>(), queue = entryStages + requests.map(\.id)
+            if entryStages.isEmpty && requests.isEmpty { out.append("every stage has a transition into it; nothing can start") }
             while let n = queue.popLast() {
                 guard seen.insert(n).inserted else { continue }
                 for t in transitions where t.from == n { queue.append(t.to) }
@@ -567,6 +664,7 @@ extension RecipeV2 {
             }
             for s in stageIds where !seen.contains(s) { out.append("stage \(s) can never be reached") }
             for g in gateIds where !seen.contains(g) && transitions.contains(where: { $0.to == g }) { out.append("gate \(g) can never be reached") }
+            for w in writes where !seen.contains(w.id) { out.append("write \(w.id) can never be reached") }
             if !seen.contains("finish") && finishOnFail == nil { out.append("no path reaches the finish") }
         }
 
@@ -588,6 +686,55 @@ extension RecipeV2 {
     }
 
     public var canRun: Bool { problems.isEmpty }
+
+    /// A request or write read as a stage, for the transitions that leave it (its outputs, their declared values).
+    func endBlockAsStage(_ id: String) -> RecipeStageV2? {
+        if let r = request(id) { return RecipeStageV2(id: r.id, outputs: r.outputs, outputDecls: r.outputDecls) }
+        if let w = write(id) { return RecipeStageV2(id: w.id, inputs: w.inputs, outputs: w.outputs, inputDecls: w.inputDecls, outputDecls: w.outputDecls) }
+        return nil
+    }
+
+    /// LAB-2683: what is wrong with the request and write blocks (ids, sources, systems, keys, `after`, ports).
+    func endBlockProblems(stageIds: [String], gateIds: [String]) -> [String] {
+        var out: [String] = []
+        let taken = Set(stageIds + gateIds + ["finish", "end"])
+        let ids = requests.map(\.id) + writes.map(\.id)
+        for d in Set(ids) where ids.filter({ $0 == d }).count > 1 { out.append("two request or write blocks share the name \(d)") }
+        for id in ids {
+            if !Self.validStageId(id.replacingOccurrences(of: "-", with: "_")) {
+                out.append("block id \"\(id)\": lower-case letters, digits, _ and - (starting with a letter)")
+            }
+            if taken.contains(id) { out.append("\(id) is a request or write and also a stage, a gate, finish or end; rename one") }
+        }
+        for r in requests {
+            if !Self.requestSources.contains(r.from) { out.append("request \(r.id): work cannot come from \(r.from) (one of \(Self.requestSources.joined(separator: ", ")))") }
+            if !transitions.contains(where: { $0.from == r.id }) { out.append("request \(r.id) leads nowhere (add a transition from it to the first stage)") }
+            for (n, d) in r.outputDecls.sorted(by: { $0.key < $1.key }) where !d.type.isRegistered {
+                out.append("request \(r.id): port \(n) is declared as \(d.type), which is not a port type")
+            }
+        }
+        for w in writes {
+            if w.system.trimmingCharacters(in: .whitespaces).isEmpty { out.append("write \(w.id) names no system (a stand-in or connector id)") }
+            if w.key.trimmingCharacters(in: .whitespaces).isEmpty {
+                out.append("write \(w.id) has no idempotency key (key), so a retry could write twice")
+            }
+            for f in w.fields where f.name.trimmingCharacters(in: .whitespaces).isEmpty || f.from.trimmingCharacters(in: .whitespaces).isEmpty {
+                out.append("write \(w.id): every field needs a name and where its value comes from")
+            }
+            if let a = w.after {
+                if let (g, ans) = w.afterGateAnswer {
+                    if let gate = gate(g) {
+                        if !gate.answers.contains(ans) { out.append("write \(w.id) comes after \(a), but \(g) has no answer \(ans) (\(gate.answers.joined(separator: ", ")))") }
+                    } else { out.append("write \(w.id) comes after \(a), but \(g) is not a gate") }
+                } else if stage(a) == nil { out.append("write \(w.id) comes after \(a), which is not a stage or a gate's answer (gate.answer)") }
+            }
+            if !transitions.contains(where: { $0.from == w.id }) { out.append("write \(w.id) leads nowhere (add a transition from it to finish or end)") }
+            for (n, d) in (w.inputDecls.sorted(by: { $0.key < $1.key }) + w.outputDecls.sorted(by: { $0.key < $1.key })) where !d.type.isRegistered {
+                out.append("write \(w.id): port \(n) is declared as \(d.type), which is not a port type")
+            }
+        }
+        return out
+    }
 
     /// What is wrong with one condition (and its sub-conditions), read against the stage (or gate) it leaves.
     func conditionProblems(_ c: TransitionCondition, at: String, from: RecipeStageV2, answers: Set<String>) -> [String] {
@@ -776,7 +923,7 @@ public enum TransitionEngine {
             if let v = s.verdicts[stage], v.uppercased() == "FAIL" {
                 return .end("\(stage) said FAIL: " + (s.reasons[stage] ?? []).joined(separator: "; "))
             }
-            return .end("No transition from \(stage) applies (its outputs: \(r.stage(stage)?.outputs.joined(separator: ", ") ?? "none")).")
+            return .end("No transition from \(stage) applies (its outputs: \((r.stage(stage)?.outputs ?? r.write(stage)?.outputs)?.joined(separator: ", ") ?? "none")).")
         }
         return go(r, state: &s, to: t.to, from: stage, says: t.says)
     }
@@ -821,6 +968,12 @@ public enum TransitionEngine {
             return .end([says ?? "Ended at \(from).", why].filter { !$0.isEmpty }.joined(separator: " "))
         default:
             if r.gate(to) != nil { return .gate(to) }
+            // LAB-2683: a write block is not a step a part plays: the run hands it to the outbox (Trials' stand-ins record
+            // it) and goes on along its own transitions; its `result` reads ok.
+            if r.write(to) != nil {
+                s.outputs["\(to).result"] = "ok"
+                return after(r, state: &s, finished: to)
+            }
             guard let st = r.stage(to) else { return .end("\(to) is not a stage.") }
             if s.completed.contains(to) && !st.waitsFor.contains(from) && s.times(to) >= s.round {
                 // Sent back: a new round.
@@ -1039,9 +1192,9 @@ extension RecipeV2 {
         var groups: [RecipeGroupV2] = []
         if let gv = t["groups"] {
             if case .object(let o) = gv {
-                groups = o.keys.sorted().map { RecipeGroupV2(id: $0, stages: strings(o[$0]!["stages"]), role: o[$0]!["role"]?.string) }
+                groups = o.keys.sorted().map { RecipeGroupV2(id: $0, stages: strings(o[$0]!["stages"]), role: o[$0]!["role"]?.string, extra: RecipeGroupV2.extra(o[$0]!)) }
             } else {
-                groups = gv.array.compactMap { v in v["id"]?.string.map { RecipeGroupV2(id: $0, stages: strings(v["stages"]), role: v["role"]?.string) } }
+                groups = gv.array.compactMap { v in v["id"]?.string.map { RecipeGroupV2(id: $0, stages: strings(v["stages"]), role: v["role"]?.string, extra: RecipeGroupV2.extra(v)) } }
             }
         }
         let transitions = (t["transitions"]?.array ?? []).compactMap { v -> RecipeTransitionV2? in
@@ -1059,7 +1212,7 @@ extension RecipeV2 {
         let f = t["finish_line"], b = t["budget"], rec = t["record"]
         let budget = RecipeBudget(minutes: Int(b?["minutes"]?.double ?? 60), dollars: b?["dollars"]?.double ?? 10,
                                   rounds: Int(b?["rounds"]?.double ?? 1), maxParallel: Int((b?["parallel"] ?? b?["max_parallel"])?.double ?? 1))
-        return RecipeV2(id: id, name: t["name"]?.string ?? id, summary: t["summary"]?.string ?? "", version: Int(t["version"]?.double ?? 1),
+        var recipe = RecipeV2(id: id, name: t["name"]?.string ?? id, summary: t["summary"]?.string ?? "", version: Int(t["version"]?.double ?? 1),
                         kind: Kind(rawValue: t["kind"]?.string ?? "builder") ?? .builder,
                         pattern: t["pattern"]?.string.flatMap(RecipePattern.init(fileName:)), lead: t["lead"]?.string,
                         sources: t["sources"] == nil ? ["linear", "typed-ask"] : strings(t["sources"]),
@@ -1068,6 +1221,26 @@ extension RecipeV2 {
                         finishResult: f?["result"]?.string ?? "qa", finishOnFail: f?["on_fail"]?.string,
                         budget: budget, recordTo: rec?["to"]?.string ?? "agents", handoff: rec?["handoff"]?.string ?? "required",
                         rehearse: t["rehearse"]?.string, format: format)
+        // LAB-2683: request and write blocks (absent keys = none; ports default as `EndBlockPorts` says).
+        recipe.requests = (t["requests"]?.array ?? []).compactMap { v -> RecipeRequestV2? in
+            guard let rid = v["id"]?.string else { return nil }
+            return RecipeRequestV2(id: rid, from: v["from"]?.string ?? "intake", outputs: v["outputs"].map(strings),
+                                   outputDecls: v["outputs"].map(portDecls), says: v["says"]?.string)
+        }
+        recipe.writes = (t["writes"]?.array ?? []).compactMap { v -> RecipeWriteV2? in
+            guard let wid = v["id"]?.string else { return nil }
+            return RecipeWriteV2(id: wid, system: v["system"]?.string ?? "", inputs: v["inputs"].map(strings), inputDecls: v["inputs"].map(portDecls),
+                                 outputs: v["outputs"].map(strings), outputDecls: v["outputs"].map(portDecls),
+                                 fields: writeFields(v["fields"]), key: v["key"]?.string ?? "", after: v["after"]?.string, says: v["says"]?.string)
+        }
+        return recipe
+    }
+
+    /// A write's `fields`: a map `{name: source}` (in file order where the reader kept it), or a list of `{name, from}`.
+    static func writeFields(_ v: JSONValue?) -> [RecipeWriteField] {
+        guard let v else { return [] }
+        if case .object(let o) = v { return o.keys.sorted().map { RecipeWriteField($0, o[$0]?.string ?? "") } }
+        return v.array.compactMap { f in f["name"]?.string.map { RecipeWriteField($0, f["from"]?.string ?? "") } }
     }
 
     /// The recipe as a JSON tree in the file format (keys as in § 9.2).
@@ -1102,12 +1275,33 @@ extension RecipeV2 {
         return obj([("recipe", .string(id)), ("format", .number(Double(Self.formatVersion))), ("name", .string(name)), ("summary", summary.isEmpty ? nil : .string(summary)),
                     ("version", .number(Double(version))), ("kind", .string(kind.rawValue)), ("pattern", s(pattern?.fileName)),
                     ("lead", s(lead)), ("sources", arr(sources)), ("roles", .object(roleObj)), ("stages", stagesT),
-                    ("groups", groups.isEmpty ? nil : .object(Dictionary(uniqueKeysWithValues: groups.map { ($0.id, obj([("stages", arr($0.stages)), ("role", s($0.role))])) }))),
+                    ("groups", groups.isEmpty ? nil : .object(Dictionary(uniqueKeysWithValues: groups.map { g in (g.id, obj([("stages", arr(g.stages)), ("role", s(g.role))] + g.extra.sorted { $0.key < $1.key }.map { ($0.key, Optional($0.value)) })) }))),
                     ("transitions", transT), ("gates", gates.isEmpty ? nil : gatesT),
                     ("finish_line", obj([("check", .string(finishCheck)), ("timeout", .string(finishTimeout)), ("result", .string(finishResult)), ("on_fail", s(finishOnFail))])),
                     ("budget", obj([("minutes", .number(Double(budget.minutes))), ("dollars", .number(budget.dollars)),
                                     ("rounds", .number(Double(budget.rounds))), ("parallel", .number(Double(budget.maxParallel)))])),
-                    ("record", obj([("to", .string(recordTo)), ("handoff", .string(handoff))])), ("rehearse", s(rehearse))])
+                    ("record", obj([("to", .string(recordTo)), ("handoff", .string(handoff))])), ("rehearse", s(rehearse)),
+                    ("requests", requests.isEmpty ? nil : .array(requests.map(Self.requestTree))),
+                    ("writes", writes.isEmpty ? nil : .array(writes.map(Self.writeTree)))])
+    }
+
+    /// A request block as the file writes it; default ports are left out.
+    static func requestTree(_ r: RecipeRequestV2) -> JSONValue {
+        var o: [String: JSONValue] = ["id": .string(r.id), "from": .string(r.from)]
+        if !EndBlockPorts.isDefault(r.outputs, r.outputDecls, EndBlockPorts.requestOutputs) { o["outputs"] = portList(r.outputs, r.outputDecls) }
+        if let x = r.says { o["says"] = .string(x) }
+        return .object(o)
+    }
+
+    /// A write block as the file writes it; default ports are left out.
+    static func writeTree(_ w: RecipeWriteV2) -> JSONValue {
+        var o: [String: JSONValue] = ["id": .string(w.id), "system": .string(w.system), "key": .string(w.key)]
+        if !EndBlockPorts.isDefault(w.inputs, w.inputDecls, EndBlockPorts.writeInputs) { o["inputs"] = portList(w.inputs, w.inputDecls) }
+        if !EndBlockPorts.isDefault(w.outputs, w.outputDecls, EndBlockPorts.writeOutputs) { o["outputs"] = portList(w.outputs, w.outputDecls) }
+        if !w.fields.isEmpty { o["fields"] = .object(Dictionary(w.fields.map { ($0.name, JSONValue.string($0.from)) }, uniquingKeysWith: { a, _ in a })) }
+        if let x = w.after { o["after"] = .string(x) }
+        if let x = w.says { o["says"] = .string(x) }
+        return .object(o)
     }
 
     /// Pretty JSON with sorted keys: the file you save in the recipes folder.
@@ -1404,6 +1598,17 @@ public enum RecipesV2 {
             } catch { skipped.append("\(f.lastPathComponent): \(error.localizedDescription)") }
         }
         return Loaded(recipes: out, skipped: skipped)
+    }
+
+    /// The file in the recipes folder that holds your v2 recipe `id` (nil for a built-in or no such file): the Factory's
+    /// Designer opens builder recipes from it (LAB-2683).
+    public static func fileURL(for id: String, in dir: URL = AgentRecipes.folder) -> URL? {
+        let files = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+            .filter { ["json", "yaml", "yml"].contains($0.pathExtension) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return files.first { f in
+            guard let text = try? String(contentsOf: f, encoding: .utf8), RecipeV2.isV2(text) else { return false }
+            return (try? RecipeV2.parse(text))?.id == id
+        }
     }
 
     /// Every recipe as v2: the v2 library plus each v1 recipe converted (for one Factory list).

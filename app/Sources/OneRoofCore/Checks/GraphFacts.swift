@@ -61,10 +61,13 @@ struct GraphFacts {
         return ctx.controls?.dataClass(useCase: uc)
     }
 
-    /// Where the request enters: role blocks no other block feeds (a send-back does not count), else the first one.
+    /// Where the request enters: role blocks no other block feeds (a send-back does not count; nor does a request
+    /// block, LAB-2683, which is where the request comes from), else the first one.
     var entries: [BlockID] {
         let roleBlocks = g.blocks.filter { $0.typeRef?.part == .role }
-        let e = roleBlocks.filter { b in !(incoming[b.id] ?? []).contains { !$0.isSendBack && $0.from.block != b.id } }.map(\.id)
+        let e = roleBlocks.filter { b in
+            !(incoming[b.id] ?? []).contains { !$0.isSendBack && $0.from.block != b.id && blocks[$0.from.block]?.typeRef?.part != .data }
+        }.map(\.id)
         return e.isEmpty ? Array(roleBlocks.prefix(1).map(\.id)) : e
     }
 
