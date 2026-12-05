@@ -32,6 +32,7 @@ public struct TrialsPlaceView: View {
                     if model.replay != nil { FailureReplayPage(model: model, snapshot: snapshot) } else { TrialsRunsPage(model: model, snapshot: snapshot) }
                 case .cast:
                     if let c = model.castPageModel { CastPage(model: c, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
+                case .rig: RigWorkbenchPage(trials: model, snapshot: snapshot)
                 default: TrialsComingPage(tab: model.tab)
                 }
             }

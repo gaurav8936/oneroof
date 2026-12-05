@@ -69,7 +69,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         XCTAssertTrue(acme.ok)
         // LAB-2646 fixed: the warrant writer answers by content (its docket pair), so Acme has no warning left.
         XCTAssertEqual(acme.problems.map { "\($0.check) \($0.severity.rawValue)" }, [], acme.text)
-        XCTAssertEqual(CrossPlaceChecks.ids, ["X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9", "X10", "X12"], "X12 joined in Trials T0i; X11 comes with the rig")
+        XCTAssertEqual(CrossPlaceChecks.ids, ["X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9", "X10", "X11", "X12"])
     }
 
     func testTheChecksShareF2sPlumbing() {
@@ -464,7 +464,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         XCTAssertTrue(out.joined().contains("acme-2015: cross-place checks X1–X12: clean, 0 warning(s)"), out.joined())
         let j = try JSONValue(data: Data(contentsOf: URL(fileURLWithPath: tmp + "/x.json")))
         XCTAssertEqual(j["ok"], .bool(true))
-        XCTAssertEqual(j["checks"]?.array.count, 11)
+        XCTAssertEqual(j["checks"]?.array.count, 12)
 
         let p = try acmeCopy()
         try edit(p, "recipes/docket-change-to-action.yaml") { o in
@@ -492,7 +492,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         XCTAssertTrue(r.ok)
         XCTAssertEqual(r.crossPlace.map(\.check), ["X5"])
         XCTAssertTrue(r.text.contains("  cross-place (X1–X12): 0 problem(s), 1 warning(s)"), r.text)
-        XCTAssertEqual(r.json["cross_place_checks"]?.array.count, 11)
+        XCTAssertEqual(r.json["cross_place_checks"]?.array.count, 12)
         XCTAssertEqual(r.json["cross_place"]?.array.count, 1)
 
         let p = try acmeCopy()

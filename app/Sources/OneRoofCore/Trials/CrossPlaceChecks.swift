@@ -12,13 +12,14 @@ import Foundation
 /// A cross-place check (§ 22.7.2): a `CanvasCheck` that reads the project's files through `CheckContext.crossPlace`.
 public protocol CrossPlaceCheck: CanvasCheck {}
 
-/// The ten, in order.
+/// The cross-place checks, in order (X1–X10; X11 since Trials T2d).
 public enum CrossPlaceChecks {
     public static let standard: [any CanvasCheck] = [
         X1RoutedIntentNamesARecipe(), X2RestrictedIntentEndsAtAPerson(), X3EveryModelIsPinnedInThePackage(),
         X4AgentTypeMatchesItsWire(), X5MockedRolesHaveRecordings(), X6EveryExamHasABar(), X7DataClassesFlow(),
         X8EveryGateAnswerHasAPathAndAPerson(), X9EveryFileMatchesItsSchema(), X10ScenariosNameThingsThatExist(),
-        X12EveryWriteHasAStandIn(),   // Trials T0i (StandIns.swift); X11 (pinned recipes) arrives with the rig
+        X11RecipesInTheRigArePinned(),   // Trials T2d (LAB-2708), CrossPlaceX11.swift
+        X12EveryWriteHasAStandIn(),   // Trials T0i (StandIns.swift)
     ]
     public static var ids: [String] { standard.map(\.id) }
 

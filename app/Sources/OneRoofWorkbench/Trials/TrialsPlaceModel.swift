@@ -18,8 +18,8 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
     /// nil: built now; else the Trials phase that brings it.
     public var comes: String? {
         switch self {
-        case .overview, .runs, .cast: return nil
-        case .rig, .scenarios: return "T2"
+        case .overview, .runs, .cast, .rig: return nil
+        case .scenarios: return "T2"
         case .suites: return "T3"
         case .impact: return "T4"
         case .efficacy, .coverage: return "T5"
@@ -64,7 +64,7 @@ public struct TrialsOpenRequest: Equatable, Sendable {
 public final class TrialsPlaceModel {
     public typealias ReplayShows = TrialReplay.Shows
 
-    public var tab: TrialsTab = .overview { didSet { if tab == .cast && castPageModel == nil { _ = castPage } } }
+    public var tab: TrialsTab = .overview { didSet { if tab == .cast && castPageModel == nil { _ = castPage }; if tab == .rig { openRig() } } }
     /// Check | Build: switching jumps to the mode's first tab; a tab's mode is the mode (§ 1.3).
     public var mode: PlaceMode {
         get { tab.mode }
@@ -93,6 +93,8 @@ public final class TrialsPlaceModel {
     /// Milliseconds the last open took (project, map, stored run, overview, coloured map).
     public private(set) var openMs: Double?
     public var acceptNote = ""
+    /// Trials T2b (LAB-2706): the Rig tab's model, built the first time the tab opens (RigWorkbenchModel.swift).
+    public private(set) var rig: RigWorkbenchModel?
     public private(set) var acceptOutput: [String] = []
     /// Trials T2g: the Cast page (made on first use, kept while the place is open).
     public private(set) var castPageModel: CastPageModel?
@@ -123,7 +125,7 @@ public final class TrialsPlaceModel {
             return
         }
         runs = store?.list() ?? []
-        if let n = runs.first?.number { select(n) } else { run = nil; overview = nil; heatMap = nil }
+        if let n = runs.first?.number { select(n) } else { run = nil; overview = nil; heatMap = nil; rig?.load(project: project, run: nil, map: map) }
         openMs = Date().timeIntervalSince(t0) * 1000
     }
 
@@ -138,6 +140,15 @@ public final class TrialsPlaceModel {
         heatMap = map.map { Self.heatCanvas($0, ov.heat) }
         if let r = replay, run.scenario(r.scenario) == nil { closeReplay() }
         castPageModel?.runChanged(run)
+        rig?.load(project: project, run: run, map: map)
+    }
+
+    /// Builds the Rig tab's board (once; a new stored run or a reload rebuilds it).
+    public func openRig() {
+        guard rig?.board == nil else { return }
+        let m = rig ?? RigWorkbenchModel(projectRoot: projectRoot)
+        rig = m
+        m.load(project: project, run: run, map: map)
     }
 
     /// The collapsed map as a read-only canvas, coloured by `heat`.

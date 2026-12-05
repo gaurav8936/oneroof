@@ -83,23 +83,23 @@ final class TrialsPlaceViewTests: XCTestCase {
 
     func testTheShellHasTenTabsCheckBuildAndTheSentence() throws {
         XCTAssertEqual(TrialsTab.allCases.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
-        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .cast, .runs], "Overview and Runs are built in T1, Cast in T2g")
-        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T2", "T3", "T5", "T5", "T6", "T4"])
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .runs], "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g")
+        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T3", "T5", "T5", "T6", "T4"])
         XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .build }, [.rig, .scenarios, .cast, .suites, .faults])
         XCTAssertEqual(TrialsSentence.text, "Exams test parts · Trials test the whole · Rehearse runs one recipe")
         let m = TrialsPlaceModel(projectRoot: Self.reference, base: runs)
         var opened: [String] = []
         m.onPlace = { opened.append($0) }
         m.mode = .build
-        XCTAssertEqual(m.tab, .cast, "Build opens its first built tab: Cast while Rig and Scenarios are to come (T2g)")
+        XCTAssertEqual(m.tab, .rig, "Build opens its first built tab: the Rig since T2b")
         m.tab = .faults
         XCTAssertEqual(m.mode, .build)
         m.mode = .check
         XCTAssertEqual(m.tab, .overview)
         m.onPlace?("evals")
         XCTAssertEqual(opened, ["evals"])
-        m.tab = .rig
-        try render(page(m, .daylight), "trials-0-rig-comes-in-t2-light")
+        m.tab = .scenarios
+        try render(page(m, .daylight), "trials-0-scenarios-comes-in-t2-light")
     }
 
     // MARK: T1b · the Overview, T1c · Runs, Failure replayed

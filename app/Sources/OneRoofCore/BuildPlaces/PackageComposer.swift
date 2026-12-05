@@ -75,6 +75,8 @@ public struct PackageComposer: Equatable, Sendable {
     /// The recipe files as they are now, by recipe id.
     public var recipeFiles: [String: Data]
     public var promotions: [String]
+    /// Trials T2d (LAB-2708): X11's findings on the rig (a draft or unpinned recipe), which the package gate refuses.
+    public var rigRefusals: [String] = []
 
     // MARK: Reading a project
 
@@ -130,9 +132,11 @@ public struct PackageComposer: Equatable, Sendable {
         let secrets = C14SecretsNeverInPinnedParts().runProject(ctx).map(\.message)
         let previous = PackageSnapshot.newest(project: project)
         let promos = (read("package/promotions.json")?["promotions"]?.array ?? []).filter { $0["version"]?.string == manifest["version"]?.string }.compactMap { $0["to"]?.string }
-        return PackageComposer(name: manifest["name"]?.string ?? (project as NSString).lastPathComponent, version: manifest["version"]?.string ?? "0.1.0",
+        var composer = PackageComposer(name: manifest["name"]?.string ?? (project as NSString).lastPathComponent, version: manifest["version"]?.string ?? "0.1.0",
                                parts: parts, bars: bars, evidence: evidence, manifest: manifest, presentContract: present, secretProblems: secrets,
                                modelsNamed: named, previous: previous, recipeFiles: recipeFiles, promotions: promos)
+        composer.rigRefusals = X11RecipesInTheRigArePinned.shipRefusals(project: project)
+        return composer
     }
 
     // MARK: Gate one: the exam bar (real mode only)
@@ -175,6 +179,7 @@ public struct PackageComposer: Equatable, Sendable {
         if !unpinnedModels.isEmpty { why.append("not pinned in the package: " + unpinnedModels.joined(separator: ", ")) }
         let missing = Self.contractFiles.filter { !presentContract.contains($0) }
         if !missing.isEmpty { why.append("contract incomplete: missing " + missing.joined(separator: ", ")) }
+        why += rigRefusals.map { "X11: \($0)" }
         let passes = ["no secrets", "every image and model pinned", "\(presentContract.count) of \(Self.contractFiles.count) contract files present"]
         return GateResult(ok: why.isEmpty, reasons: why, passes: why.isEmpty ? passes : [])
     }
