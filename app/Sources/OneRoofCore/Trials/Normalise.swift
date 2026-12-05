@@ -24,6 +24,9 @@ public struct ScenarioEvidence: Equatable, Sendable {
     /// Trials T0e/T0i: what the stand-in systems recorded. nil = no stand-ins (until Trials T0i): `writes` probes are
     /// then not checkable, never a pass.
     public var writes: [StandInWrite]? = nil
+    /// Trials T0m: each follow-up's `POST /intake` answer, in order (the second request of the story on); [] for a
+    /// one-request story.
+    public var followUps: [JSONValue] = []
 
     public init(intake: JSONValue, caseValue: JSONValue = .null, trace: [JSONValue] = [], runError: String? = nil,
                 afterPeople: JSONValue? = nil, answers: [JSONValue] = []) {
@@ -95,6 +98,9 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
     /// Trials T0i: what the stand-ins recorded, one line each (`StandIns.line`); nil when nothing was written, so every
     /// outcome with no write reads as before.
     public var writes: [String]?
+    /// Trials T0m: each follow-up's intake answer, one line each (`FollowUpLine.line`); nil for a one-request story, so
+    /// every older outcome reads the same.
+    public var followUps: [String]?
 
     public struct AfterPeople: Codable, Equatable, Sendable {
         /// `<gate>: <who> <answer>`, in order.
@@ -105,7 +111,7 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case decision, intents, useCase = "use_case", recipe, reason, state, end, review, steps, citations, warrantHash = "warrant_hash", usd
-        case wires, rounds, afterPeople = "after_people", clock, writes
+        case wires, rounds, afterPeople = "after_people", clock, writes, followUps = "follow_ups"
     }
 
     /// One clock event as a line: `+72h review: reminded rev-acme-gc-reg`.
@@ -166,6 +172,13 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
         }
         if e.waited > 0 { clock = e.clock.map(Self.clockLine) }
         if let w = e.writes, !w.isEmpty { writes = w.map(StandIns.line) }
+        if !e.followUps.isEmpty {
+            let thread = e.finalCase["follow_ups"]?.array ?? []
+            followUps = e.followUps.map { a in
+                let n = a["follow_up"]?.double
+                return FollowUpLine.line(a, elapsed: thread.first { $0["n"]?.double == n }?["elapsed"]?.double)
+            }
+        }
     }
 
     /// The baseline bytes: sorted keys, so equal outcomes are equal files.

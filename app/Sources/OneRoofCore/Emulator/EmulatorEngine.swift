@@ -330,6 +330,10 @@ public final class EmulatorEngine: @unchecked Sendable {
         if req.channel == "upload" && (body["attachments"]?.array ?? []).isEmpty { shape.append("an upload needs a file") }
         if body["channel"]?.string == "eval" { shape.removeAll { $0.hasPrefix("channel must be") } }
         if !shape.isEmpty { return .error(422, shape.joined(separator: "; ")) }
+        // Trials T0m: a follow-up names the case it belongs to, which must exist.
+        if let f = body["follow_up_of"], f != .null {
+            guard let fid = f.string, cases.contains(where: { $0["id"]?.string == fid }) else { return .error(404, "follow_up_of: no case \(f.text)") }
+        }
         return .json(runIntake(body, actor: body["sender"]?.string ?? body["channel"]?.string ?? "rest"))
     }
 
@@ -343,6 +347,14 @@ public final class EmulatorEngine: @unchecked Sendable {
             return a.setting(["content_b64": .string(d.base64EncodedString()), "filename": a["filename"] ?? .string(((documentPath(a) ?? "upload.pdf") as NSString).lastPathComponent)])
         }
         var safety = gate.check(text: text, attachments: attachments, seen: seen)
+        // LAB-2717 · Trials T0m · `seen` also keeps each request's fingerprint (what it asks: text and attachment refs).
+        // Only a follow-up on a case reads it back: the same request again is a duplicate, flagged for the person who
+        // holds the case. A first request is never judged by it, so the person's own emulator behaves as before.
+        let followOf = body["follow_up_of"]?.string
+        let fingerprint = Self.requestFingerprint(text: text, attachments: body["attachments"]?.array ?? [])
+        let duplicateRequest = followOf != nil && seen.contains(fingerprint)
+        if followOf != nil { safety = InputGate.withRequestDuplicate(safety, duplicate: duplicateRequest) }
+        seen.insert(fingerprint)
         // V2 F5: the input gate strip's order, modes and custom checks (Intake Build), when a replay installs them.
         if let f = inputGateFilter { safety = f(safety, body.setting(["attachments": .array(attachments)])) }
         for d in safety["documents"]?.array ?? [] { if let h = d["sha256"]?.string { seen.insert(h) } }
@@ -385,7 +397,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         steps.append(traceStep("decision", input: .array(d.present.map { .string($0) }), output: .object(["decision": .string(d.decision), "recipe": d.recipe.map { .string($0) } ?? .null]), mode: "real", ms: 0))
         let cid = newId("case")
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
-        let result: JSONValue = .object([
+        var result: JSONValue = .object([
             "case_id": .string(cid), "input_safety": safety,
             "intents": .array(finalScores.map { .object(["id": .string($0.0), "score": .number($0.1), "present": .bool($0.1 >= thr)]) }),
             "intents_present": .array(d.present.map { .string($0) }), "decision": .string(d.decision),
@@ -395,8 +407,23 @@ public final class EmulatorEngine: @unchecked Sendable {
             "hits": .object(hits.mapValues { .array($0.map { .string($0) }) }), "refinement": refinement, "ms": .number(Double(ms)),
             "mode": "emulator",
         ])
-        let state = ["route": "routed", "person": "with_person", "refuse": "refused"][d.decision] ?? "routed"
         let clean = atts.map { a -> JSONValue in guard case .object(var o) = a else { return a }; o["content_b64"] = nil; return .object(o) }
+        if let f = followOf, let i = cases.firstIndex(where: { $0["id"]?.string == f }) {
+            // Trials T0m: a follow-up joins the case it names. It has its own intake answer, but it never opens a second
+            // case, never starts a second walk and never writes: the case stays where it is, with its thread grown.
+            var thread = cases[i]["follow_ups"]?.array ?? []
+            let n = thread.count + 2
+            result = result.setting(["case_id": .string(f), "follow_up": .number(Double(n)), "duplicate": .bool(duplicateRequest)])
+            thread.append(.object(["n": .number(Double(n)), "at": .number(clock.now().timeIntervalSince1970), "elapsed": .number(clock.elapsed),
+                                   "channel": body["channel"] ?? .string("rest"), "sender": body["sender"] ?? .null, "text": .string(text),
+                                   "attachments": .array(clean), "intake": result, "intake_trace": .array(steps)]))
+            cases[i] = cases[i].setting(["follow_ups": .array(thread)])
+            addAudit("follow_up", actor: actor, subject: f, detail: .object(["n": .number(Double(n)), "decision": .string(d.decision),
+                                                                            "duplicate": .bool(duplicateRequest), "reason": result["reason"] ?? .null]))
+            save()
+            return result
+        }
+        let state = ["route": "routed", "person": "with_person", "refuse": "refused"][d.decision] ?? "routed"
         let c: JSONValue = .object(["id": .string(cid), "created_at": .number(Date().timeIntervalSince1970), "channel": body["channel"] ?? .string("rest"),
                                     "sender": body["sender"] ?? .null, "text": .string(text), "attachments": .array(clean), "intake": result,
                                     "use_case": d.useCase.map { .string($0) } ?? .null, "recipe": d.recipe.map { .string($0) } ?? .null,
@@ -412,6 +439,15 @@ public final class EmulatorEngine: @unchecked Sendable {
                                                                        "use_case": d.useCase.map { .string($0) } ?? .null, "reason": result["reason"] ?? .null]))
         save()
         return result
+    }
+
+    /// LAB-2717 · Trials T0m · What a request asks, as one `seen` key: its words (case and spacing folded) and the
+    /// attachments it names (kind and ref or path, in order). Who sent it and by which channel do not count: the same
+    /// request resent by another route is still the same request. Prefixed `request:` so it never meets a file's hash.
+    public static func requestFingerprint(text: String, attachments: [JSONValue]) -> String {
+        let words = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let names = attachments.map { a in "\(a["kind"]?.string ?? "")=\(a["ref"]?.string ?? a["path"]?.string ?? a["filename"]?.string ?? "")" }
+        return "request:" + sha256Hex(Data((words + "\n" + names.joined(separator: "\n")).utf8))
     }
 
     func traceStep(_ name: String, input: JSONValue, output: JSONValue, mode: String, ms: Int, decidedBy: String? = nil) -> JSONValue {

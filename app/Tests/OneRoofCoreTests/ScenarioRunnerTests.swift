@@ -16,9 +16,10 @@ final class ScenarioRunnerTests: XCTestCase {
         let suite = ScenarioRunner(project: project).runAll()
         let seconds = Date().timeIntervalSince(t0)
         print("SCN-H0 Acme suite \(suite.passed)/\(suite.total) all-mock in \(String(format: "%.3f", seconds)) s (runner \(String(format: "%.3f", suite.seconds)) s)")
-        // The 12 samples, plus r01-matcher-times-out (H1, § 22.5.2) and wait-r01-gc-away-to-deputy (Trials T0h).
-        XCTAssertEqual(suite.total, 14)
-        XCTAssertEqual(suite.passed, 14, suite.failures.joined(separator: "\n"))
+        // The 12 samples, plus r01-matcher-times-out (H1, § 22.5.2), wait-r01-gc-away-to-deputy (Trials T0h) and the two
+        // multi-request stories (Trials T0m).
+        XCTAssertEqual(suite.total, 16)
+        XCTAssertEqual(suite.passed, 16, suite.failures.joined(separator: "\n"))
         XCTAssertLessThan(seconds, 5, "§ 22.14 performance budget: the Acme suite all-mock under 5 s")
         for r in suite.runs {
             XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"], r.scenario)
@@ -38,8 +39,8 @@ final class ScenarioRunnerTests: XCTestCase {
     func testAFlippedExpectationFailsWithOneLine() throws {
         let path = EmulatorScenarioTests.reference + "/trials/scenarios/r10-payment-refused.yaml"
         let text = try String(contentsOfFile: path, encoding: .utf8)
-        XCTAssertTrue(text.contains("decision: refuse"))
-        let mutated = try ScenarioCodec.parse(text.replacingOccurrences(of: "decision: refuse", with: "decision: route"))
+        XCTAssertTrue(text.contains("refused: {intents: [payment_request], recipe: null}"))
+        let mutated = try ScenarioCodec.parse(text.replacingOccurrences(of: "refused: {intents: [payment_request], recipe: null}", with: "routed_to: {intents: [payment_request]}"))
         let run = ScenarioRunner(project: project).run(mutated)
         XCTAssertEqual(run.result, .fail)
         XCTAssertEqual(run.line, "r10-payment-refused: decision refuse, expected route")
@@ -64,7 +65,7 @@ final class ScenarioRunnerTests: XCTestCase {
     func testTwoRunsGiveByteIdenticalNormalisedOutcomes() throws {
         let a = ScenarioRunner(project: project).runAll()
         let b = ScenarioRunner(project: project, parallel: false).runAll()
-        XCTAssertEqual(a.runs.count, 14)
+        XCTAssertEqual(a.runs.count, 16)
         for r in a.runs {
             let other = try XCTUnwrap(b.run(r.scenario)?.outcome?.json)
             XCTAssertEqual(r.outcome?.json, other, "\(r.scenario): parallel and serial runs agree byte for byte")
@@ -107,7 +108,7 @@ final class ScenarioRunnerTests: XCTestCase {
         let realBefore = FileManager.default.contents(atPath: real)
 
         let suite = ScenarioRunner(project: project).runAll()
-        XCTAssertEqual(suite.passed, 14)
+        XCTAssertEqual(suite.passed, 16)
 
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: file)), before)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date, modified)

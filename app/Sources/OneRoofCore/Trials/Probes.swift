@@ -3,9 +3,11 @@ import Foundation
 // LAB-2694 · Trials T0e · Given / When / Then and probes (D73; design 08_trials § 7). A scenario may be written as a
 // story:
 //
-//   given:  [{request: {sample: r01}}]           the request (a list; more than one request is Trials T0m)
+//   given:  [{request: {sample: r01}}, …]        the request; more requests are follow-ups on the same case (Trials
+//                                                T0m): [{request, after, note}], a request by sample, eval item or inline
 //   when:   {people: […], faults: […], controls: {…}}
-//   then:   [{routed_to: …}, {asks: …}, {writes: …}, {never: …}, {within: …}, {tap: …}, {expect_path: …}]
+//   then:   [{routed_to: …}, {asks: …}, {writes: …}, {never: …}, {within: …}, {tap: …}, {expect_path: …},
+//            {to_person: …}, {refused: …}, {follow_up: …}]
 //
 // Probes are the authoring language; the expectation levels are how they are checked. Each probe compiles to the
 // existing outcome, path and budget entries (plus two small levels of its own: `never` and `taps`), so the runner, the
@@ -14,9 +16,17 @@ import Foundation
 //
 //   routed_to: {intent | intents, recipe: id[@version]}   → outcome.decision route, intents_include / intents_present,
 //                                                            recipe, recipe_version
-//   asks: <gate> | {gate, queue, reviewer, escalated, after_people}
-//                                                          → path.reaches [gate], outcome.ends person, outcome.review,
+//   asks: <gate> | {gate, state, queue, reviewer, escalated, after_people}
+//                                                          → path.reaches [gate], outcome.ends person, outcome.state
+//                                                            (the state while it waits, Trials T2h), outcome.review,
 //                                                            outcome.after_people
+//   to_person: {intent | intents, recipe, reason}          → outcome.decision person, ends person: intake hands the whole
+//                                                            request to a person (Trials T2h)
+//   refused: {intent | intents, recipe, reason}            → outcome.decision refuse, ends refusal (Trials T2h); `recipe:
+//                                                            null` = refused before any recipe
+//   follow_up: {n, decision, intents, recipe, duplicate, reason} (or a list)
+//                                                          → outcome.follow_ups: the n-th request of the story joined
+//                                                            the first one's case, with this intake answer (Trials T0m)
 //   writes: {system, count, fields, after} (or a list)     → outcome.writes (read from the stand-ins' write log;
 //                                                            "not checkable yet" until the stand-ins of Trials T0i)
 //   never: <block> | [blocks] | {blocks, restricted_to_hosted, writes}
@@ -33,6 +43,10 @@ import Foundation
 public struct Probe: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
         case routedTo = "routed_to", asks, writes, never, within, tap, expectPath = "expect_path"
+        /// Trials T2h: the intake's other two answers, as probes (a story that never reaches a recipe).
+        case toPerson = "to_person", refused
+        /// Trials T0m: a follow-up request in a multi-request story.
+        case followUp = "follow_up"
     }
     public var kind: Kind
     /// The probe's value as written (`{system: tracker, count: 1}` for `writes: {…}`).
@@ -64,7 +78,7 @@ public struct Probe: Equatable, Sendable {
     /// probes on it, as it replaces the parent's `expect:` level).
     public var level: String {
         switch kind {
-        case .routedTo, .asks, .writes: return "outcome"
+        case .routedTo, .asks, .writes, .toPerson, .refused, .followUp: return "outcome"
         case .expectPath: return "path"
         case .within: return "budget"
         case .tap: return "taps"
@@ -224,7 +238,7 @@ public enum ProbeCompiler {
     }
 
     /// Keys the lift leaves for the decoder: the `then:` items as written, and how the file was spelled.
-    static let thenKey = "_then", spellingKey = "_spelling"
+    static let thenKey = "_then", spellingKey = "_spelling", givenMoreKey = "_given_more"
     static let notYetWrites = "not checkable on this target (it has no stand-ins)"
 
     // MARK: Lift (given / when / then → the keys the runner reads)
@@ -243,8 +257,10 @@ public enum ProbeCompiler {
             guard case .object(let fo) = first, let req = fo["request"] else { throw Problem("given: each item is {request: {sample: <id>} or {channel, sender, text, attachments}}") }
             if o["request"] != nil { throw Problem("the request is written twice (request: and given:)") }
             o["request"] = req
-            // A follow-up on the same case (`given:` with more than one request) is Trials T0m: kept, and skipped.
-            if items.count > 1 { o["_given_more"] = .array(Array(items.dropFirst())) }
+            // Trials T0m: the requests after the first are follow-ups on the same case, kept as written (the runner
+            // reads them through `Scenario.followUps`); their shape is checked here, so a broken one fails the load.
+            for (i, x) in items.enumerated() where i > 0 { _ = try FollowUp.from(x, "given[\(i)]") }
+            if items.count > 1 { o[givenMoreKey] = .array(Array(items.dropFirst())) }
             spelling["given"] = .bool(true)
         }
         if let w = o.removeValue(forKey: "when"), w != .null {
@@ -293,31 +309,55 @@ public enum ProbeCompiler {
             default: throw Problem("\(key): \(k) must be text or a list of text")
             }
         }
-        switch p.kind {
-        case .routedTo:
-            var out: [String: JSONValue] = ["decision": "route"]
+        /// The intake's answer as outcome entries: `intent` (among), `intents` (exactly), `recipe` (id[@version], or null
+        /// when `nullRecipe`), `reason` (the intake's reason says it).
+        func intakeAnswer(_ name: String, decision: String, ends: String?, nullRecipe: Bool, extra: Set<String> = []) throws -> [String: JSONValue] {
+            var out: [String: JSONValue] = ["decision": .string(decision)]
+            if let e = ends { out["ends"] = .string(e) }
             let o: [String: JSONValue]
             if case .string(let r) = v { o = ["recipe": .string(r)] } else { o = try map() }
-            let known: Set<String> = ["intent", "intents", "recipe"]
-            if let bad = o.keys.first(where: { !known.contains($0) }) { throw Problem("\(key): routed_to has no \(bad) (intent, intents, recipe)") }
-            let inc = try strs(o["intent"], "routed_to.intent")
+            let known: Set<String> = Set(["intent", "intents", "recipe"] + (name == "routed_to" ? [] : ["reason"])).union(extra)
+            if let bad = o.keys.first(where: { !known.contains($0) }) { throw Problem("\(key): \(name) has no \(bad) (" + known.sorted().joined(separator: ", ") + ")") }
+            let inc = try strs(o["intent"], "\(name).intent")
             if !inc.isEmpty { out["intents_include"] = .array(inc.map { .string($0) }) }
-            if o["intents"] != nil { out["intents_present"] = .array(try strs(o["intents"], "routed_to.intents").map { .string($0) }) }
+            if o["intents"] != nil { out["intents_present"] = .array(try strs(o["intents"], "\(name).intents").map { .string($0) }) }
             if let r = o["recipe"] {
-                guard let rs = r.string, !rs.isEmpty else { throw Problem("\(key): routed_to.recipe must be a recipe id (id or id@version)") }
-                let parts = rs.split(separator: "@", maxSplits: 1).map(String.init)
-                out["recipe"] = .string(parts[0])
-                if parts.count == 2 {
-                    guard let n = Int(parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "v"))) else { throw Problem("\(key): routed_to.recipe \(rs): the version after @ must be a number") }
-                    out["recipe_version"] = .number(Double(n))
+                if r == .null && nullRecipe {
+                    out["recipe"] = .null
+                } else {
+                    guard let rs = r.string, !rs.isEmpty else { throw Problem("\(key): \(name).recipe must be a recipe id (id or id@version)" + (nullRecipe ? ", or null" : "")) }
+                    let parts = rs.split(separator: "@", maxSplits: 1).map(String.init)
+                    out["recipe"] = .string(parts[0])
+                    if parts.count == 2 {
+                        guard let n = Int(parts[1].trimmingCharacters(in: CharacterSet(charactersIn: "v"))) else { throw Problem("\(key): \(name).recipe \(rs): the version after @ must be a number") }
+                        out["recipe_version"] = .number(Double(n))
+                    }
                 }
             }
-            return ["outcome": .object(out)]
+            if let r = o["reason"], r != .null {
+                guard let rs = r.string, !rs.isEmpty else { throw Problem("\(key): \(name).reason must be text the reason says") }
+                out["reason_contains"] = .string(rs)
+            }
+            return out
+        }
+        switch p.kind {
+        case .routedTo:
+            return ["outcome": .object(try intakeAnswer("routed_to", decision: "route", ends: nil, nullRecipe: false))]
+        case .toPerson:
+            return ["outcome": .object(try intakeAnswer("to_person", decision: "person", ends: "person", nullRecipe: true))]
+        case .refused:
+            return ["outcome": .object(try intakeAnswer("refused", decision: "refuse", ends: "refusal", nullRecipe: true))]
+        case .followUp:
+            let items: [JSONValue]
+            if case .array(let a) = v { items = a } else { items = [v] }
+            guard !items.isEmpty else { throw Problem("\(key): follow_up says nothing") }
+            for (i, x) in items.enumerated() { _ = try FollowUpExpect.from(x, "\(key).follow_up[\(i)]") }
+            return ["outcome": .object(["follow_ups": .array(items)])]
         case .asks:
             var o: [String: JSONValue]
             if case .string(let g) = v { o = ["gate": .string(g)] } else { o = try map() }
-            let known: Set<String> = ["gate", "queue", "reviewer", "escalated", "after_people"]
-            if let bad = o.keys.first(where: { !known.contains($0) }) { throw Problem("\(key): asks has no \(bad) (gate, queue, reviewer, escalated, after_people)") }
+            let known: Set<String> = ["gate", "state", "queue", "reviewer", "escalated", "after_people"]
+            if let bad = o.keys.first(where: { !known.contains($0) }) { throw Problem("\(key): asks has no \(bad) (gate, state, queue, reviewer, escalated, after_people)") }
             guard var g = o["gate"]?.string, !g.isEmpty else { throw Problem("\(key): asks names a gate (asks: review)") }
             if g.hasPrefix("gate.") { g = String(g.dropFirst(5)) }
             var out: [String: JSONValue] = ["ends": "person"]
@@ -325,6 +365,10 @@ public enum ProbeCompiler {
             for k in ["queue", "reviewer", "escalated"] { if let x = o[k], x != .null { rv[k] = x } }
             if !rv.isEmpty { out["review"] = .object(rv) }
             if let a = o["after_people"], a != .null { out["after_people"] = a }
+            if let st = o["state"], st != .null {
+                guard let ss = st.string, !ss.isEmpty else { throw Problem("\(key): asks.state must be a case state (needs_review)") }
+                out["state"] = .string(ss)
+            }
             return ["outcome": .object(out), "path": .object(["reaches": .array([.string(g)])])]
         case .writes:
             let items: [JSONValue]
@@ -392,7 +436,7 @@ public enum ProbeCompiler {
     // MARK: Merge compiled entries into an expectation
 
     /// Lists that add up when two probes (or `expect:` and a probe) both write them.
-    static let additive: Set<String> = ["writes", "intents_include", "wires", "avoids", "reaches", "taps"]
+    static let additive: Set<String> = ["writes", "intents_include", "wires", "avoids", "reaches", "taps", "follow_ups"]
 
     /// `b`'s levels merged into `a`'s. Lists in `additive` concatenate, maps merge key by key, and the same key with two
     /// different values is a problem (one scenario cannot expect two decisions).

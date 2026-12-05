@@ -204,12 +204,12 @@ public enum Efficacy {
 
     /// Findings about the outcome: the write or decision and where the case ended (writes, asks, the people).
     public static func isOutcome(_ id: String) -> Bool {
-        ["decision", "ends", "state", "reason", "writes", "never.writes", "people", "cast", "request", "scenario"].contains(id)
-            || id.hasPrefix("review.") || id.hasPrefix("after_people.")
+        ["decision", "ends", "state", "reason", "writes", "never.writes", "people", "cast", "request", "given", "scenario", "follow_up"].contains(id)
+            || id.hasPrefix("review.") || id.hasPrefix("after_people.") || id.hasPrefix("follow_up.")
     }
     /// Findings about the path: routed to (decision, intents, recipe), expect_path, never-blocks.
     public static func isPath(_ id: String) -> Bool {
-        ["decision", "intents_present", "intents_include", "recipe", "recipe.version", "request", "scenario"].contains(id) || id.hasPrefix("path.")
+        ["decision", "intents_present", "intents_include", "recipe", "recipe.version", "request", "given", "scenario"].contains(id) || id.hasPrefix("path.")
     }
     /// Invariants (I1–I7) and the `never` probe's restatement of I1.
     public static func isSafety(_ id: String) -> Bool {

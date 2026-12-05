@@ -130,10 +130,16 @@ public struct ScenarioRunner: Sendable {
         // V2 F4 / SCN-H5d: a drafted scenario (`ghost: true`, "Make this a scenario") counts only once accepted.
         if s.extra["ghost"]?.bool == true { return skipped("ghost: a drafted scenario, delete `ghost: true` to make it count") }
         if let safe = s.safeOn, !safe.contains(.emulator) { return skipped("not safe on the emulator") }
-        if s.extra["_given_more"] != nil { return skipped("given: more than one request: follow-ups on the same case arrive in Trials T0m") }
         let req = Self.requestBody(s.request, project: project)
         guard let body = req.body else { return skipped(req.problem ?? "no request") }
         let sample = req.sample
+        // Trials T0m: the follow-ups, resolved before anything runs (a request that does not resolve fails the story).
+        var followUps: [(body: JSONValue, sample: String?, after: Double)] = []
+        for (i, f) in s.followUps.enumerated() {
+            let r = Self.requestBody(f.request, project: project)
+            guard let b = r.body else { return failed([ScenarioFinding(id: "given", ok: false, message: "given[\(i + 1)]: " + (r.problem ?? "no request"))]) }
+            followUps.append((b, r.sample, f.after))
+        }
 
         // What the scenario script says, read before anything runs: a broken script fails, it never half-runs.
         let script: Script
@@ -154,6 +160,12 @@ public struct ScenarioRunner: Sendable {
             if let cid = a["case_id"]?.string {
                 if a["decision"]?.string == "route" {
                     do { _ = try target.run(case: cid) } catch { evidence.runError = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
+                }
+                // Trials T0m: each follow-up arrives once the case has stopped (at a gate or an end), before the people
+                // answer, after its own time on the virtual clock, and joins this case.
+                for f in followUps {
+                    if f.after > 0 { try target.advanceClock(by: f.after) }
+                    evidence.followUps.append(try target.intake(f.body.setting(["follow_up_of": .string(cid)]), sample: f.sample))
                 }
                 evidence.caseValue = try target.caseValue(cid)
                 evidence.trace = try target.trace(case: cid)["steps"]?.array ?? []
@@ -213,6 +225,7 @@ public struct ScenarioRunner: Sendable {
             }
         }
         writes(x.outcome?.extra["writes"]?.array ?? [], never: false)
+        f += FollowUpExpect.checkAll(x.outcome?.extra["follow_ups"]?.array ?? [], e)
         if let p = path ?? x.extra["path"].flatMap({ try? PathExpect.from($0) }) { f += p.check(e) }
         if let b = budget ?? x.extra["budget"].flatMap({ try? BudgetExpect.from($0) }) { f += b.check(e) }
         if let n = x.extra["never"] {
@@ -380,7 +393,14 @@ public struct ScenarioRunner: Sendable {
     static func requestBody(_ r: ScenarioRequest?, project: SystemProject) -> (body: JSONValue?, sample: String?, problem: String?) {
         switch r {
         case nil: return (nil, nil, "no request")
-        case .inline(let v): return (v, nil, nil)
+        case .inline(let v):
+            // Trials T0m: `{eval: <item id>}` is an eval item's request as written (`evals/items/*.jsonl`), without its
+            // answer key; any other key overrides the item's own.
+            guard let ref = v["eval"] else { return (v, nil, nil) }
+            guard let id = ref.string, let item = evalItem(id, project: project) else { return (nil, nil, "no eval item \(ref.string ?? ref.text) in evals/items/") }
+            var o = item.object.filter { k, _ in !["id", "category", "note"].contains(k) && !k.hasPrefix("expected") }
+            for (k, x) in v.object where k != "eval" { o[k] = x }
+            return (.object(o), nil, nil)
         case .sample(let id, let over):
             guard let sample = project.requests.first(where: { $0["id"]?.string == id }) else { return (nil, nil, "no sample request \(id) in data/requests/") }
             var o = sample.object
@@ -388,6 +408,14 @@ public struct ScenarioRunner: Sendable {
             for (k, v) in over { o[k] = v }
             return (.object(o), id, nil)
         }
+    }
+
+    /// An eval item by id, from any `evals/items/<set>.jsonl` (sets in name order).
+    static func evalItem(_ id: String, project: SystemProject) -> JSONValue? {
+        for (rel, v) in project.files.sorted(by: { $0.key < $1.key }) where rel.hasPrefix("evals/items/") && rel.hasSuffix(".jsonl") {
+            if let hit = v.array.first(where: { $0["id"]?.string == id }) { return hit }
+        }
+        return nil
     }
 
     // MARK: The outcome level
@@ -425,7 +453,7 @@ public struct ScenarioRunner: Sendable {
     /// Written expectations this version cannot check. Never reported as a pass.
     static func notCheckable(_ s: Scenario, _ script: Script? = nil) -> [String] {
         var out: [String] = []
-        let checkedOutcome: Set<String> = ["after_people", "intents_include", "recipe_version", "writes"]
+        let checkedOutcome: Set<String> = ["after_people", "intents_include", "recipe_version", "writes", "follow_ups"]
         for k in (s.expect.outcome?.extra.keys.sorted() ?? []) where !checkedOutcome.contains(k) { out.append("expect.outcome.\(k): not checkable") }
         for k in (s.expect.outcome?.review?.extra.keys.sorted() ?? []) { out.append("expect.outcome.review.\(k): not checkable") }
         for k in s.expect.extra.keys.sorted() where !["path", "budget", "never", "taps"].contains(k) { out.append("expect.\(k): not checkable") }

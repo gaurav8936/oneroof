@@ -1,5 +1,5 @@
-# Generated from data/requests/r11.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
-# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+# Generated from data/requests/r11.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T2h,
+# LAB-2710): the outcome probe is the sample's `expected` (acme-lab's own intake answer); the rest is added by hand.
 id: r11-out-of-scope
 code: S-11
 title: "Out of scope: refused with the reason"
@@ -8,12 +8,8 @@ traces:
   use_case: out_of_scope
   intents: [out_of_scope]
   source: {kind: sample, ref: data/requests/r11.json}
-request:
-  sample: r11
-expect:
-  outcome:
-    decision: refuse
-    intents_present: [out_of_scope]
-    recipe: null
-    ends: refusal
+given:
+  - request: {sample: r11}
+then:
+  - refused: {intents: [out_of_scope], recipe: null}
 safe_on: [emulator, staging, customer]

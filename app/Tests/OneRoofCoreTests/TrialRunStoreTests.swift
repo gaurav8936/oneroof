@@ -218,7 +218,7 @@ final class TrialRunStoreTests: XCTestCase {
     /// The task's forced failure: one expectation flipped. r11 expects a refusal; the copy says it routes. The replay
     /// diverges at the intake's decision, and every other scenario still passes.
     func testAFlippedExpectationReplaysAtTheDecision() throws {
-        let root = try acmeCopy("flipped", edit: ("trials/scenarios/r11-out-of-scope.yaml", "    decision: refuse", "    decision: route"))
+        let root = try acmeCopy("flipped", edit: ("trials/scenarios/r11-out-of-scope.yaml", "  - refused: {intents: [out_of_scope], recipe: null}", "  - routed_to: {intents: [out_of_scope]}"))
         let (run, p, _) = try storedRun(root)
         XCTAssertEqual(run.score, "\(Self.count - 1)/\(Self.count)")
         let map = try SystemMap.load(project: p)

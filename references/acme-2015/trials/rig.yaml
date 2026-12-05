@@ -214,7 +214,8 @@
       "records": "writes",
       "named_by": [
         "recipes/docket-change-to-action.yaml",
-        "trials/scenarios/r01-go166-rule-change.yaml"
+        "trials/scenarios/r01-go166-rule-change.yaml",
+        "trials/scenarios/thread-r01-resubmitted-duplicate.yaml"
       ]
     },
     {

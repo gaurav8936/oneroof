@@ -218,13 +218,13 @@ public enum Coverage {
                                           detail: by.isEmpty ? "a wire · 0 scenarios" : "a wire · \(by.count) scenario\(by.count == 1 ? "" : "s")"))
         }
 
-        // Intents: one scenario routes to it, and one near miss does not.
+        // Intents: one scenario routes to it, and one near miss does not. Trials T0m: every request of a multi-request
+        // story counts (its follow-ups went through the same intake).
         var intentItems: [CoverageItem] = []
         for i in project.intents.compactMap({ $0["id"]?.string }) {
-            let routes = counted.filter { ($0.evidence?.intake["intents_present"]?.array ?? []).contains(.string(i)) }.map(\.id)
+            let routes = counted.filter { s in intakeAnswers(s).contains { $0.present.contains(i) } }.map(\.id)
             let near = counted.filter { s in
-                let present = (s.evidence?.intake["intents_present"]?.array ?? []).compactMap(\.string)
-                return !present.contains(i) && scores(s).contains { $0.intent == i && $0.score > 0 }
+                intakeAnswers(s).contains { a in !a.present.contains(i) && a.scores.contains { $0.intent == i && $0.score > 0 } }
             }.map(\.id)
             let ok = !routes.isEmpty && !near.isEmpty
             let d = (routes.isEmpty ? "no scenario routes to it" : "routed by " + routes.prefix(2).map(label).joined(separator: ", "))
@@ -295,6 +295,20 @@ public enum Coverage {
             return a.item.id < b.item.id
         }
         return CoverageReport(runs: runs.map(\.number), sets: runs.map(\.set), scenarios: counted.map(\.id), counters: counters, heat: heat, gaps: gaps)
+    }
+
+    /// Trials T0m: every intake answer of a story, the first request's then each follow-up's: the intents present and
+    /// the recogniser's top five scores (what the intent-scoring step shows).
+    static func intakeAnswers(_ s: StoredScenario) -> [(present: [String], scores: [(intent: String, score: Double)])] {
+        var out = [((s.evidence?.intake["intents_present"]?.array ?? []).compactMap(\.string), scores(s))]
+        for f in s.evidence?.followUps ?? [] {
+            let sc: [(intent: String, score: Double)] = f["intents"]?.array.prefix(5).compactMap { v in
+                guard let i = v["id"]?.string, let x = v["score"]?.double else { return nil }
+                return (i, x)
+            } ?? []
+            out.append(((f["intents_present"]?.array ?? []).compactMap(\.string), sc))
+        }
+        return out
     }
 
     /// The recogniser's scores in a stored case.

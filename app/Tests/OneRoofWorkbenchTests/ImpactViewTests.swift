@@ -130,7 +130,8 @@ final class ImpactViewTests: XCTestCase {
         let p = try XCTUnwrap(panel.preview)
         XCTAssertLessThanOrEqual(p.rows.count, 10)
         XCTAssertLessThanOrEqual(secs, 2.0, "the panel's line ≤ 2 s after the edit (debounce aside)")
-        XCTAssertTrue(Set(p.selected.keys).isSubset(of: ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy", "r01-matcher-times-out"]))
+        XCTAssertTrue(Set(p.selected.keys).isSubset(of: ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy", "r01-matcher-times-out",
+                                                                 "thread-r01-resubmitted-duplicate"]))
         XCTAssertGreaterThan(p.count(.worse) + p.count(.changed), 0, panel.line)
         XCTAssertTrue(panel.line.contains("scenario"), panel.line)
         XCTAssertNotNil(ImpactHandOffs.get(root), "the panel hands its change to the Impact page")

@@ -56,7 +56,13 @@ final class SuitesTests: XCTestCase {
         let m = s.allMembers(scenarios: scen, folders: TrialSuites.storyFolders(p))
         XCTAssertEqual(m["smoke"]?.count, 12, "the 12 samples")
         XCTAssertTrue(m["smoke"]!.allSatisfy { $0.hasPrefix("r") && !$0.contains("matcher-times-out") })
-        XCTAssertEqual(m["regression"]?.count, 13, "every story in trials/scenarios/")
+        // Every story in trials/scenarios/, counted off the folder (15 since Trials T0m: the 12 samples, the clock story
+        // and the two multi-request stories); the multi-request stories are not samples, so not in Smoke.
+        let inFolder = try FileManager.default.contentsOfDirectory(atPath: Self.reference + "/trials/scenarios").filter { $0.hasSuffix(".yaml") }.count
+        XCTAssertEqual(inFolder, 15)
+        XCTAssertEqual(m["regression"]?.count, inFolder, "every story in trials/scenarios/")
+        XCTAssertTrue(m["regression"]!.contains("thread-r01-resubmitted-duplicate") && m["regression"]!.contains("thread-r09-bank-change-follow-up"))
+        XCTAssertFalse(m["smoke"]!.contains { $0.hasPrefix("thread-") })
         XCTAssertFalse(m["regression"]!.contains("r01-matcher-times-out"))
         XCTAssertEqual(m["faults"], ["r01-matcher-times-out"])
         XCTAssertEqual(m["ship-gate"], m["regression"], "the Ship gate is Regression, in real mode")
@@ -149,7 +155,8 @@ final class SuitesTests: XCTestCase {
         let p = try acmeCopy()
         let r = cli(["run", "--project", p, "--set", "smoke"])
         XCTAssertEqual(r.code, 0, r.all)
-        XCTAssertTrue(r.out.first?.contains("12 of 14 scenario(s)") ?? false, r.all)
+        let total = ScenarioCodec.load(try SystemProject.load(p)).scenarios.count
+        XCTAssertTrue(r.out.first?.contains("12 of \(total) scenario(s)") ?? false, r.all)
         let store = RunStore(project: try SystemProject.load(p), base: runs)
         let run = try XCTUnwrap(store.latest())
         XCTAssertEqual(run.set, "smoke")
@@ -177,6 +184,9 @@ final class SuitesTests: XCTestCase {
     // MARK: Crossing the change (until T4)
 
     /// One stored run of everything, then the crossing for a change.
+    /// Every story Acme ships (16 since Trials T0m), counted off its trials folders.
+    func acmeStoryCount() throws -> Int { ScenarioCodec.load(try SystemProject.load(Self.reference)).scenarios.count }
+
     func crossing(_ files: [String]) throws -> [ScenarioID: String] {
         let p = try acmeCopy()
         let project = try SystemProject.load(p)
@@ -199,13 +209,13 @@ final class SuitesTests: XCTestCase {
 
     func testAnIntakeEditCrossesEveryStoryThatPassesIntake() throws {
         let sel = try crossing(["intake/controls.defaults.yaml"])
-        XCTAssertEqual(sel.count, 14, "every Acme story passes the intake steps")
+        XCTAssertEqual(sel.count, try acmeStoryCount(), "every Acme story passes the intake steps")
         // T4's whole-file diff counts the intake controls file as read by every run.
     }
 
     func testQuietFilesCrossNothingAndUnknownFilesCrossEverything() throws {
         XCTAssertEqual(try crossing(["evals/runs.yaml", "recipes/docket-change-to-action.layout.json", "trials/suites.yaml", "README.md"]), [:])
-        XCTAssertEqual(try crossing(["models.yaml"]).count, 14)
+        XCTAssertEqual(try crossing(["models.yaml"]).count, try acmeStoryCount())
     }
 
     func testADownstreamBlockIsCrossedThroughTheWalk() throws {
@@ -221,7 +231,7 @@ final class SuitesTests: XCTestCase {
         let scen = ScenarioCodec.load(project).scenarios
         let store = RunStore(project: project, base: runs)   // no stored run at all
         let sel = Crossing.select(TrialChange(files: ["recipes/obligation-lookup.yaml"]), project: project, scenarios: scen, paths: Crossing.paths(store))
-        XCTAssertEqual(sel.count, 14)
+        XCTAssertEqual(sel.count, scen.count)
         XCTAssertTrue(sel.values.allSatisfy { $0.hasPrefix("never passed") }, "\(sel)")
         XCTAssertEqual(Crossing.select(TrialChange(files: ["evals/runs.yaml"]), project: project, scenarios: scen, paths: Crossing.paths(store)), [:], "a change that reads nothing selects nothing")
     }

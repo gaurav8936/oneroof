@@ -22,12 +22,12 @@ final class FidelityTests: XCTestCase {
 
         XCTAssertEqual(f.slots.map(\.agent), ["fast-reader", "intent-refiner", "judge", "matcher", "strong-reader", "warrant-writer"], "the rig's model slots, in its order")
         // By hand from the run's case steps (fault story F-01 left out: its matcher miss is the point of the story):
-        // fast-reader answered r04, r05, r06 from content-keyed recordings; the matcher r01, r02 and the deputy story;
-        // the warrant writer r01, r02 and the deputy story, by the docket's content (LAB-2646 fixed); the strong reader
+        // fast-reader answered r04, r05, r06 from content-keyed recordings; the matcher r01, r02, the deputy story and r01
+        // resubmitted (Trials T0m); the warrant writer the same four, by the docket's content (LAB-2646 fixed); the strong reader
         // r04 from a recording and r06 with none (on_missing: escalate).
         XCTAssertEqual(f.slot("fast-reader")?.text, "3/3 high")
-        XCTAssertEqual(f.slot("matcher")?.text, "3/3 high")
-        XCTAssertEqual(f.slot("warrant-writer")?.text, "3/3 high", "content-keyed by docket since LAB-2646: high, no longer request-keyed")
+        XCTAssertEqual(f.slot("matcher")?.text, "4/4 high")
+        XCTAssertEqual(f.slot("warrant-writer")?.text, "4/4 high", "content-keyed by docket since LAB-2646: high, no longer request-keyed")
         let sr = try XCTUnwrap(f.slot("strong-reader"))
         XCTAssertEqual([sr.calls, sr.high, sr.low, sr.zero], [2, 1, 0, 1])
         XCTAssertEqual(sr.level, "mixed")

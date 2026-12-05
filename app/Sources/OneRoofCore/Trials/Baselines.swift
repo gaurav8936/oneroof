@@ -208,6 +208,10 @@ public enum Baselines {
         if was.clock != now.clock {
             out.append("clock: \(was.clock?.joined(separator: "; ") ?? "never moved") → \(now.clock?.joined(separator: "; ") ?? "never moved")")
         }
+        // Trials T0m: the follow-ups' answers.
+        if was.followUps != now.followUps {
+            out.append("follow-ups: \(was.followUps?.joined(separator: "; ") ?? "none") → \(now.followUps?.joined(separator: "; ") ?? "none")")
+        }
         return out
     }
 

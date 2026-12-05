@@ -46,8 +46,10 @@ public struct StoredEvidence: Codable, Equatable, Sendable {
     public var answers: [JSONValue]
     /// Trials T0i: the stand-ins' write log (`StandInWrite.json` each); nil = a target with no stand-ins.
     public var writes: [JSONValue]?
+    /// Trials T0m: each follow-up's intake answer (nil for a one-request story, so older runs read the same).
+    public var followUps: [JSONValue]?
 
-    enum CodingKeys: String, CodingKey { case intake, caseValue = "case", trace, runError = "run_error", afterPeople = "after_people", answers, writes }
+    enum CodingKeys: String, CodingKey { case intake, caseValue = "case", trace, runError = "run_error", afterPeople = "after_people", answers, writes, followUps = "follow_ups" }
 
     /// The case after the people repeats the run's steps; they are stored once (`after_people.steps` is left out when
     /// it equals `case.steps`, and put back on reading), which halves a run's file. Steps the people's answers added
@@ -55,6 +57,7 @@ public struct StoredEvidence: Codable, Equatable, Sendable {
     public init(_ e: ScenarioEvidence) {
         intake = e.intake; caseValue = e.caseValue; trace = e.trace; runError = e.runError; answers = e.answers
         writes = e.writes?.map(\.json)
+        followUps = e.followUps.isEmpty ? nil : e.followUps
         let mine = e.caseValue["steps"]?.array
         if var a = e.afterPeople, case .object(var o) = a, let all = o["steps"]?.array, let mine, all.count >= mine.count, Array(all.prefix(mine.count)) == mine {
             o["steps"] = nil
@@ -62,9 +65,10 @@ public struct StoredEvidence: Codable, Equatable, Sendable {
             a = .object(o); afterPeople = a
         } else { afterPeople = e.afterPeople }
     }
-    init(intake: JSONValue, caseValue: JSONValue, trace: [JSONValue], runError: String?, afterPeople: JSONValue?, answers: [JSONValue], writes: [JSONValue]? = nil) {
+    init(intake: JSONValue, caseValue: JSONValue, trace: [JSONValue], runError: String?, afterPeople: JSONValue?, answers: [JSONValue], writes: [JSONValue]? = nil,
+         followUps: [JSONValue]? = nil) {
         self.intake = intake; self.caseValue = caseValue; self.trace = trace; self.runError = runError; self.afterPeople = afterPeople; self.answers = answers
-        self.writes = writes
+        self.writes = writes; self.followUps = followUps
     }
     public var evidence: ScenarioEvidence {
         var after = afterPeople
@@ -73,6 +77,7 @@ public struct StoredEvidence: Codable, Equatable, Sendable {
         }
         var e = ScenarioEvidence(intake: intake, caseValue: caseValue, trace: trace, runError: runError, afterPeople: after, answers: answers)
         e.writes = writes?.compactMap(StandInWrite.init(json:))
+        e.followUps = followUps ?? []
         return e
     }
 }
@@ -230,7 +235,8 @@ public struct StoredRun: Codable, Equatable, Sendable {
                                trace: (e["trace"] as? [Any] ?? []).map { JSONValue(any: $0) }, runError: e["run_error"] as? String,
                                afterPeople: e["after_people"].flatMap { $0 is NSNull ? nil : JSONValue(any: $0) },
                                answers: (e["answers"] as? [Any] ?? []).map { JSONValue(any: $0) },
-                               writes: (e["writes"] as? [Any]).map { $0.map { JSONValue(any: $0) } })
+                               writes: (e["writes"] as? [Any]).map { $0.map { JSONValue(any: $0) } },
+                               followUps: (e["follow_ups"] as? [Any]).map { $0.map { JSONValue(any: $0) } })
             })
             list[i]["evidence"] = nil
         }
@@ -308,10 +314,17 @@ public struct RunStore: Sendable {
         do { return try StoredRun.decode(d) } catch { throw RunStoreError("run #\(n) does not read: \(error.localizedDescription)") }
     }
 
-    public func latest() -> StoredRun? { numbers().reversed().lazy.compactMap { try? self.load($0) }.first }
+    public func latest() -> StoredRun? { firstReadable(numbers().reversed()) }
 
     /// The run before `n` that reads.
-    public func previous(_ n: Int) -> StoredRun? { numbers().filter { $0 < n }.reversed().lazy.compactMap { try? self.load($0) }.first }
+    public func previous(_ n: Int) -> StoredRun? { firstReadable(numbers().filter { $0 < n }.reversed()) }
+
+    /// The first of `numbers` that reads. A plain loop: `lazy.compactMap { … }.first` decodes the winning run twice
+    /// (the lazy filter's startIndex runs the closure, and the subscript runs it again), about 40 ms on Acme's 16.
+    func firstReadable<S: Sequence>(_ numbers: S) -> StoredRun? where S.Element == Int {
+        for n in numbers { if let r = try? load(n) { return r } }
+        return nil
+    }
 
     /// Newest first, read without decoding the evidence (a cheap pass over the top-level keys).
     public func list(limit: Int? = nil) -> [StoredRunSummary] {

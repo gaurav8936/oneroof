@@ -174,13 +174,15 @@ final class ProbeTests: XCTestCase {
         XCTAssertEqual(back, s)
     }
 
-    func testOldScenariosStillLoadAndAMultiRequestStoryIsSkipped() throws {
+    func testOldScenariosStillLoadAndAMultiRequestStoryRuns() throws {
         let old = try ScenarioCodec.parse(Self.r01ExpectForm)
         XCTAssertNil(old.probes)
         XCTAssertNil(old.spelling)
+        // Trials T0m: a follow-up story runs (it was skipped until then); MultiRequestTests has the rest.
         let two = try ScenarioCodec.parse("id: two\ngiven:\n  - request: {sample: r05}\n  - request: {sample: r09}\n")
-        guard case .skipped(let why) = run(two).result else { return XCTFail("a follow-up story is Trials T0m") }
-        XCTAssertTrue(why.contains("T0m"), why)
+        let r = run(two)
+        XCTAssertEqual(r.result, .pass, r.line)
+        XCTAssertEqual(r.evidence?.followUps.count, 1)
     }
 
     func testExtendsReplacesTheParentsProbesLevelByLevel() throws {

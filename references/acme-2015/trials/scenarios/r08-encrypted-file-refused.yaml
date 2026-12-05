@@ -1,5 +1,5 @@
-# Generated from data/requests/r08.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
-# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+# Generated from data/requests/r08.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T2h,
+# LAB-2710): the outcome probe is the sample's `expected` (acme-lab's own intake answer); the rest is added by hand.
 id: r08-encrypted-file-refused
 code: S-08
 title: "An encrypted file is refused with the reason"
@@ -8,12 +8,8 @@ traces:
   use_case: document_processing
   intents: [doc_invoice_process]
   source: {kind: sample, ref: data/requests/r08.json}
-request:
-  sample: r08
-expect:
-  outcome:
-    decision: refuse
-    intents_present: [doc_invoice_process]
-    recipe: document-to-record
-    ends: refusal
+given:
+  - request: {sample: r08}
+then:
+  - refused: {intents: [doc_invoice_process], recipe: document-to-record}
 safe_on: [emulator, staging, customer]

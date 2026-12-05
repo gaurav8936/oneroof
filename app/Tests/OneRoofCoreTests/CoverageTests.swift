@@ -45,7 +45,7 @@ final class CoverageTests: XCTestCase {
 
     func testCountersMatchAHandCountOfAcmesRun() throws {
         let (c, run, _, map) = try coverage(try writableCopy())
-        XCTAssertEqual(c.scenarios.count, 14)
+        XCTAssertEqual(c.scenarios.count, 16)
         XCTAssertEqual(c.runs, [run.number])
 
         // By hand from run #1's JSON (each scenario's intake trace, decision, recipe, hops and answers; see the notes):
@@ -56,10 +56,11 @@ final class CoverageTests: XCTestCase {
                                                   "obligation-lookup/review:approve"])
         XCTAssertEqual(c.counter(.gateAnswers).text, "5/12", "3 recipes × 4 answers (approve, correct, reject, escalate)")
         // Cast rules the cast's own rule answered (`by: cast`): vp-asset (r02), dir-compliance (r03, r12), ciso and regaff
-        // (r04), ap (r05), procurement (r06). gc-reg and regaff in r01 and the deputy story are scripted, so they do not count.
-        XCTAssertEqual(covered(c, .castRules), ["rev-acme-vp-asset#0", "rev-acme-dir-compliance#0", "rev-acme-ciso#0", "rev-acme-regaff#0",
-                                                "rev-acme-ap#0", "rev-acme-procurement#0"])
-        XCTAssertEqual(c.counter(.castRules).text, "6/13", "13 rules in trials/cast.yaml (gc-reg has two)")
+        // (r04), ap (r05), procurement (r06), and since Trials T0m gc-reg's first rule (r01 resubmitted, unscripted).
+        // gc-reg and regaff in r01 and the deputy story are scripted, so they do not count.
+        XCTAssertEqual(Set(covered(c, .castRules)), ["rev-acme-vp-asset#0", "rev-acme-dir-compliance#0", "rev-acme-ciso#0", "rev-acme-regaff#0",
+                                                     "rev-acme-ap#0", "rev-acme-procurement#0", "rev-acme-gc-reg#0"])
+        XCTAssertEqual(c.counter(.castRules).text, "7/13", "13 rules in trials/cast.yaml (gc-reg has two)")
         // Intents: routed and near-missed. r03 near-misses reg_change_assess (0.82); r01 scores reg_obligation_question
         // 0.5 and reg_filing_deadline 0.4 without them; doc_invoice_process is present in r05 and near in r04/r06.
         XCTAssertEqual(covered(c, .intents), ["reg_change_assess", "reg_obligation_question", "reg_filing_deadline", "doc_invoice_process"])
@@ -72,7 +73,7 @@ final class CoverageTests: XCTestCase {
         XCTAssertEqual(uncovered(c, .blocks), ["intake.refinement", "docket-change-to-action/end", "document-to-record/end", "obligation-lookup/end"])
         XCTAssertEqual(c.counter(.blocks).total, map.graph().blocks.count)
         XCTAssertEqual(c.counter(.blocks).text, "30/34")
-        XCTAssertEqual(c.heat["docket-change-to-action/tracker_task"]?.scenarios, ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy"])
+        XCTAssertEqual(c.heat["docket-change-to-action/tracker_task"]?.scenarios, ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy"])
         XCTAssertEqual(c.heat["document-to-record/record_write"]?.scenarios, ["r04-soc2-stale-review", "r06-contract-review"])
         XCTAssertEqual(map.graph().blocks.filter { $0.kind == .write }.map(\.id).sorted(), ["docket-change-to-action/tracker_task", "document-to-record/record_write"])
         // Wires: the 12 never crossed are the refinement's two, each recipe's escalate-to-review branches out of a model
@@ -86,10 +87,10 @@ final class CoverageTests: XCTestCase {
         XCTAssertEqual(c.counter(.wires).text, "33/45")
         XCTAssertTrue(covered(c, .wires).isSuperset(of: ["docket-change-to-action/tracker_task>finish", "document-to-record/record_write>finish"]))
 
-        // Heat: the docket matcher is crossed by r01, F-01, r02 and the deputy story; the request by all 14.
+        // Heat: the docket matcher is crossed by r01, F-01, r02, r01 resubmitted and the deputy story; the request by all 16.
         XCTAssertEqual(c.heat["docket-change-to-action/matcher"]?.scenarios, ["r01-go166-rule-change", "r01-matcher-times-out",
-                                                                             "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy"])
-        XCTAssertEqual(c.heat["intake.schema"]?.count, 14)
+                                                                             "r02-go174-webhook-rule-change", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy"])
+        XCTAssertEqual(c.heat["intake.schema"]?.count, 16)
         XCTAssertEqual(c.heat["intake.schema"]?.level, 3)
         XCTAssertEqual(c.heat["intake.refinement"]?.level, 0)
         XCTAssertEqual(c.wiresLine, "73% of wires")
@@ -102,7 +103,7 @@ final class CoverageTests: XCTestCase {
         XCTAssertEqual(c.gaps.map(\.tier), c.gaps.map(\.tier).sorted(), "tiers never go back up")
         XCTAssertEqual(c.gaps.first?.id, "gate_answers:docket-change-to-action/review:correct")
         let tier1 = c.gaps.filter { $0.tier == 1 }, tier2 = c.gaps.filter { $0.tier == 2 }, tier3 = c.gaps.filter { $0.tier == 3 }
-        XCTAssertEqual(tier1.map(\.item.kind), Array(repeating: .gateAnswers, count: 7) + Array(repeating: .castRules, count: 7) + Array(repeating: .wires, count: 3))
+        XCTAssertEqual(tier1.map(\.item.kind), Array(repeating: .gateAnswers, count: 7) + Array(repeating: .castRules, count: 6) + Array(repeating: .wires, count: 3))
         XCTAssertEqual(Set(tier1.filter { $0.item.kind == .wires }.map(\.item.id)),
                        ["docket-change-to-action/interpreter>review", "document-to-record/fast_reader>review", "document-to-record/strong_reader>review"],
                        "escalate branches into a person's gate")
@@ -112,7 +113,7 @@ final class CoverageTests: XCTestCase {
         XCTAssertTrue(tier3.contains { $0.item.id == "intake.refinement" })
         XCTAssertEqual(c.gaps.last?.item.kind, .intents)
         XCTAssertFalse(c.gaps.contains { $0.item.id.hasSuffix("review.on_reject") }, "a gate answer's wire is not listed twice")
-        XCTAssertEqual(c.gaps.count, 35)
+        XCTAssertEqual(c.gaps.count, 34)
         // Each gap carries its drafted scenario in one line.
         let gc = try XCTUnwrap(c.gaps.first { $0.item.id == "docket-change-to-action/review:reject" })
         XCTAssertEqual(gc.draftLine, "Draft: S-01 with rev-acme-gc-reg answering reject at review")
@@ -157,11 +158,13 @@ final class CoverageTests: XCTestCase {
         XCTAssertTrue(c2.counter(.blocks).items.first { $0.id == "docket-change-to-action/end" }!.covered, "reject reaches `end`")
         let e = Efficacy.build(run: run2, scenarios: ScenarioCodec.load(p3).scenarios)
         XCTAssertEqual(e.synthetic?.scenarios, ["gap-docket-change-to-action-review-reject"])
-        XCTAssertEqual(e.main.measure(.rightOutcome).n, 13)
+        XCTAssertEqual(e.main.measure(.rightOutcome).n, 15)
     }
 
     func testDraftingACastRuleGapLetsTheCastAnswerAndMovesRuleCoverageByOne() throws {
         let root = try writableCopy()
+        // Since Trials T0m the resubmitted-r01 story uses General Counsel's first rule; without it the rule is a gap again.
+        try FileManager.default.removeItem(atPath: root + "/trials/scenarios/thread-r01-resubmitted-duplicate.yaml")
         let (c, _, p, map) = try coverage(root)
         let gap = try XCTUnwrap(c.gaps.first { $0.item.id == "rev-acme-gc-reg#0" })
         let plan = try XCTUnwrap(gap.plan)
@@ -211,8 +214,8 @@ final class CoverageTests: XCTestCase {
     /// D83: coverage changes nothing about a run's result; the report has no verdict, only counts and gaps.
     func testCoverageIsNeverABar() throws {
         let (c, run, _, _) = try coverage(try writableCopy())
-        XCTAssertTrue(run.ok, "35 gaps and the run still passes 14/14")
+        XCTAssertTrue(run.ok, "34 gaps and the run still passes 16/16")
         XCTAssertFalse(c.gaps.isEmpty)
-        XCTAssertTrue(c.footLine.hasPrefix("35 gaps · the riskiest: review → correct (docket-change-to-action)"), c.footLine)
+        XCTAssertTrue(c.footLine.hasPrefix("34 gaps · the riskiest: review → correct (docket-change-to-action)"), c.footLine)
     }
 }

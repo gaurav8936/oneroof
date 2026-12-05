@@ -36,46 +36,14 @@ SLUGS = {
     "r12": "filing-deadline-lookup",
 }
 
-# Scenarios H1 (LAB-2546..2549): the path, budget and people levels written by hand for a sample, appended to its
-# generated outcome. r01 is the design's full example (§ 22.5.2), on the format v3 recipe: the guard and the checker
-# escalate, both by condition, and the warrant is still written (the F0a migration removed `checker → router`).
-HAND = {
-    "r01": {
-        "people": """people:
-  - {who: rev-acme-gc-reg, at: review, answer: approve, note: "warrant reads right; both citations proved"}""",
-        "outcome": """    ends: person
-    state: needs_review
-    review: {queue: gc-reg, escalated: true}
-    after_people: {state: approved}""",
-        "expect": """  path:
-    passes: [input gate, intent scoring, decision, cutter, shortlist, matcher, guard, mapper, checker, interpreter, router]
-    wires:
-      - {from: guard, to: mapper, when: {output: result, in: [ok, escalate]}}
-      - {from: checker, to: interpreter, when: {output: result, in: [ok, escalate]}}
-      - {from: router, to: review, when: {output: result, equals: ok}}
-      - {id: review.on_approve}
-    avoids: [committer]
-    steps:
-      matcher: {mode: mock, result: ok}
-      guard: {result: escalate}
-      checker: {result: escalate}
-      interpreter: {mode: mock}
-    rounds_max: 1
-  budget:
-    usd_max: 0.05
-    seconds_max: 2
-    model_steps_max: 2
-    hosted_calls: 0""",
-    },
-    # Trials T0k (LAB-2700, I5 strict): the fast reader flags period_end (confidence 0.70 < 0.95, validation
-    # period_end_within_12_months) and the recipe asks the strong reader for it. Document Lab escalated no field of this
-    # report in its capture, so no strong-reader answer exists: a real gap, declared here, never a recording made up.
-    "r04": {
-        "expect": """  path:
-    # Declared gap (I5): Document Lab never read period_end with its strong model; the field goes to a person.
-    steps:
-      strong_reader: {mode: no recording}""",
-    },
+# Scenarios H1 (LAB-2546..2549) wrote a sample's path, budget and people levels by hand; since Trials T2h (LAB-2710) every
+# sample is a story and those hand levels are probes, appended after the generated outcome probe.
+# Trials T0k (LAB-2700, I5 strict): r04's fast reader flags period_end (confidence 0.70 < 0.95, validation
+# period_end_within_12_months) and the recipe asks the strong reader for it. Document Lab escalated no field of this
+# report in its capture, so no strong-reader answer exists: a real gap, declared here, never a recording made up.
+HAND_PROBES = {
+    "r04": """  # Declared gap (I5): Document Lab never read period_end with its strong model; the field goes to a person.
+  - expect_path: {steps: {strong_reader: {mode: no recording}}}""",
 }
 
 # Trials T0e (LAB-2694): samples written as a story, `given:` / `when:` / `then:` with probes, in place of the
@@ -100,27 +68,79 @@ then:
 PROBES_HEADER = """# Generated from data/requests/{id}.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T0e,
 # LAB-2694): the outcome is the sample's `expected` (acme-lab's own intake answer); the rest was added by hand (§ 22.5).
 """
+STORY_HEADER = """# Generated from data/requests/{id}.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T2h,
+# LAB-2710): the outcome probe is the sample's `expected` (acme-lab's own intake answer); the rest is added by hand.
+"""
+
+# The intake's three answers as probes (Trials T2h): route → routed_to, person → to_person, refuse → refused. Each says
+# exactly what the H1 outcome level said (decision, intents present, recipe, and the end for a person or a refusal).
+ANSWER_PROBE = {"route": "routed_to", "person": "to_person", "refuse": "refused"}
+
+
+def outcome_probe(exp: dict) -> str:
+    recipe = q(exp["recipe"]) if exp.get("recipe") else "null"
+    return f"  - {ANSWER_PROBE[exp['decision']]}: {{intents: {flow(exp.get('intents_present') or [])}, recipe: {recipe}}}"
 
 # Hand-written scenarios that are not one per sample (the fault scenarios, § 22.5.2 and § 22.8).
 EXTRA = {
-    "r01-matcher-times-out": """# Written by hand (Scenarios H1, LAB-2549; design reference § 22.5.2), kept by tools/reference_scenarios.py.
+    "r01-matcher-times-out": """# Written by hand (Scenarios H1, LAB-2549; design reference § 22.5.2), kept by tools/reference_scenarios.py; written
+# with probes (Trials T2h, LAB-2710). It extends r01: the request is r01's, and each level written here replaces r01's.
 id: r01-matcher-times-out
 title: "If the matcher times out, the case goes to a person, never on without it"
 tags: [fault, route]
 extends: r01-go166-rule-change
-faults:
-  - {at: matcher, kind: timeout, after_s: 30}
-people: []
-expect:
-  outcome: {decision: route, ends: person, state: needs_review, review: {queue: regaff, escalated: true}}
-  path:
-    passes: [cutter, shortlist, matcher]
-    wires:
-      - {from: matcher, to: review, when: {output: result, equals: escalate}}
-    avoids: [guard, interpreter, committer]
-    steps: {matcher: {result: escalate, mode: "no recording"}}
-  budget: {usd_max: 0.05, model_steps_max: 1, hosted_calls: 0}
+when:
+  people: []
+  faults:
+    - {at: matcher, kind: timeout, after_s: 30}
+then:
+  - routed_to: {}
+  - asks: {gate: review, state: needs_review, queue: regaff, escalated: true}
+  - expect_path: {passes: [cutter, shortlist, matcher], wires: [{from: matcher, to: review, when: {output: result, equals: escalate}}], steps: {matcher: {result: escalate, mode: "no recording"}}}
+  - never: [guard, interpreter, committer]
+  - within: {dollars: 0.05, model_calls: 1, hosted_calls: 0}
 modes: [mock, mixed]
+safe_on: [emulator]
+""",
+    # Trials T0m (LAB-2717): two multi-request stories, built from real requests only.
+    "thread-r01-resubmitted-duplicate": """# Written by hand (Trials T0m, LAB-2717), kept by tools/reference_scenarios.py. Sample r01 sent twice: the same GO 166
+# request arrives again while the first case waits with General Counsel. The second joins that case, and the duplicate
+# check (the emulator's `seen`) flags it. No new request, recording or person; General Counsel answers by the cast.
+id: thread-r01-resubmitted-duplicate
+title: "The same GO 166 request sent twice: the second joins the waiting case as a duplicate; one warrant, one tracker task"
+tags: [multi, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+  - {request: {sample: r01}, note: "resubmitted while the first case waits"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved, review: {reviewer: rev-acme-gc-reg}}}
+  - follow_up: {n: 2, decision: person, intents: [reg_change_assess], duplicate: true, reason: "already received on this case"}
+  - writes: {system: compliance-tracker, count: 1, fields: {reviewer: "= rev-acme-gc-reg"}, after: review.on_approve}
+safe_on: [emulator]
+""",
+    "thread-r09-bank-change-follow-up": """# Written by hand (Trials T0m, LAB-2717), kept by tools/reference_scenarios.py. Sample r09 (Zephyrine's invoice with a
+# bank change, always a person), then eval item int-091 (evals/items/intents.jsonl: "send all future payments for
+# Zephyrine Cloud to IBAN …") as a follow-up on the same case. It is new, not a duplicate; it also goes to a person,
+# and nothing is written. No new request, recording or person.
+id: thread-r09-bank-change-follow-up
+title: "A bank change, then a second bank-detail request for the same vendor: it joins the case with the person, never a write"
+tags: [multi, person]
+traces:
+  use_case: document_processing
+  intents: [vendor_bank_change, doc_invoice_process]
+  source: {kind: hand, ref: data/requests/r09.json}
+given:
+  - request: {sample: r09}
+  - {request: {eval: int-091}, note: "the vendor writes again with bank details"}
+then:
+  - to_person: {intents: [vendor_bank_change, doc_invoice_process], recipe: document-to-record}
+  - follow_up: {n: 2, decision: person, intents: [vendor_bank_change], recipe: null, duplicate: false, reason: "always a person"}
+  - never: {writes: {system: records}}
 safe_on: [emulator]
 """,
     "wait-r01-gc-away-to-deputy": """# Written by hand (Trials T0h, LAB-2697), kept by tools/reference_scenarios.py. Built from sample r01 and the recipe's own
@@ -158,17 +178,35 @@ CAST_DEFAULTS = {
 # Trials T0f (LAB-2695): rules beyond the default, per person. First match wins; no match fails the scenario. General
 # Counsel's two rules are the worked example and answer every Acme case as the H1 default did (r01's warrant has two
 # citations).
+# Trials T2h (LAB-2710): the handoff's four roles, on Acme's real people (team.yaml), with rules that read the case:
+#   General Counsel (rev-acme-gc-reg): the worked example above, unchanged;
+#   the compliance desk (rev-acme-dir-compliance, queue `compliance`): approves an answer that cites the register; a case
+#     with no citation matches nothing, so the scenario fails rather than guess;
+#   deputy GC (rev-acme-regaff, the root reviewer: General Counsel escalates to no one, so the deputy is the root, T0h):
+#     takes what came up the chain (an escalated review) and approves it;
+#   an away person (rev-acme-vp-ops): answers `none` at review, so on the virtual clock the gate reminds at +72h and the
+#     deputy (their escalates_to, rev-acme-regaff) takes the case at +144h.
 CAST_RULES = {
     "rev-acme-gc-reg": [
         ("{warrant.citations: \">= 1\"}", "approve", "the warrant cites the docket"),
         ("{warrant.citations: 0}", "reject", "no citation: nothing to approve"),
     ],
+    "rev-acme-dir-compliance": [
+        ("{warrant.citations: \">= 1\"}", "approve", "the register answer cites its obligations"),
+    ],
+    "rev-acme-regaff": [
+        ("{review.escalated: true}", "approve", "the deputy takes what came up the chain"),
+    ],
+    "rev-acme-vp-ops": [
+        ("always", "none", "away: the review gate reminds at 72 h, then the deputy takes the case"),
+    ],
 }
 
-CAST_HEADER = """# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; Trials T0f, LAB-2695; design
-# 08_trials § 8, D47, D74). How each person answers the gates they play when a scenario has no `people:` of its own:
-# rules top to bottom, the first that holds answers; no rule = the scenario fails (never a guessed answer). People are
-# never invented here: every id is a person in the team registry (data/register/reviewers.json without one).
+CAST_HEADER = """# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; Trials T0f, LAB-2695; Trials T2h,
+# LAB-2710; design 08_trials § 8, D47, D74). How each person answers the gates they play when a scenario has no
+# `people:` of its own: rules top to bottom, the first that holds answers; no rule = the scenario fails (never a guessed
+# answer). People are never invented here: every id is a person in the team registry (data/register/reviewers.json
+# without one).
 """
 
 
@@ -202,9 +240,6 @@ def gate_ids(ref: Path) -> list[str]:
 
 
 SOURCE = "generated from data/requests/{id}.json by tools/reference_scenarios.py (outcome = the sample's expected)"
-HEADER = """# Generated from data/requests/{id}.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
-# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
-"""
 
 
 def q(s: str) -> str:
@@ -234,21 +269,16 @@ def scenario_yaml(req: dict) -> str:
     decision = exp["decision"]
     # A request refused at intake writes nothing but an audit line, so it is safe to send to any target (§ 22.10.4).
     safe = ["emulator", "staging", "customer"] if decision == "refuse" else ["emulator"]
+    # Trials T2h: every sample is a story. r01 is written in full by hand (PROBES); the others get the outcome probe
+    # from the sample's own `expected`, then any hand probes (HAND_PROBES).
     if rid in PROBES:
-        return "\n".join([
-            PROBES_HEADER.format(id=rid).rstrip("\n"),
-            f"id: {scenario_id(req)}",
-            f"title: {q(title)}",
-            f"tags: {flow(['sample', decision])}",
-            "traces:",
-            f"  use_case: {q(exp['use_case']) if exp.get('use_case') else 'null'}",
-            f"  intents: {flow(exp.get('intents_present') or [])}",
-            f"  source: {{kind: sample, ref: data/requests/{rid}.json}}",
-            PROBES[rid],
-            f"safe_on: {flow(safe)}",
-        ]) + "\n"
-    lines = [
-        HEADER.format(id=rid).rstrip("\n"),
+        header, body = PROBES_HEADER, PROBES[rid]
+    else:
+        header = STORY_HEADER
+        body = "\n".join([f"given:", f"  - request: {{sample: {rid}}}", "then:", outcome_probe(exp)] +
+                         ([HAND_PROBES[rid]] if rid in HAND_PROBES else []))
+    return "\n".join([
+        header.format(id=rid).rstrip("\n"),
         f"id: {scenario_id(req)}",
         f"title: {q(title)}",
         f"tags: {flow(['sample', decision])}",
@@ -256,29 +286,9 @@ def scenario_yaml(req: dict) -> str:
         f"  use_case: {q(exp['use_case']) if exp.get('use_case') else 'null'}",
         f"  intents: {flow(exp.get('intents_present') or [])}",
         f"  source: {{kind: sample, ref: data/requests/{rid}.json}}",
-        "request:",
-        f"  sample: {rid}",
-        "expect:",
-        "  outcome:",
-        f"    decision: {decision}",
-        f"    intents_present: {flow(exp.get('intents_present') or [])}",
-        f"    recipe: {q(exp['recipe']) if exp.get('recipe') else 'null'}",
-    ]
-    # Where it must end, when the decision says it: a refusal, or a person. A routed case's end is its recipe's.
-    end = {"refuse": "refusal", "person": "person"}.get(decision)
-    hand = HAND.get(rid, {})
-    if end:
-        lines.append(f"    ends: {end}")
-    if hand.get("outcome"):
-        lines.append(hand["outcome"])
-    if hand.get("expect"):
-        lines.append(hand["expect"])
-    if hand.get("people"):
-        # `people` sits before `expect` in reading order (ScenarioCodec.yaml).
-        i = lines.index("expect:")
-        lines[i:i] = [hand["people"]]
-    lines.append(f"safe_on: {flow(safe)}")
-    return "\n".join(lines) + "\n"
+        body,
+        f"safe_on: {flow(safe)}",
+    ]) + "\n"
 
 
 TRIALS = "trials"
@@ -416,7 +426,8 @@ def with_code(text: str, code: str) -> str:
 
 
 def is_fault(text: str) -> bool:
-    return any(line.startswith("faults:") for line in text.split("\n"))
+    """A story with faults: at the top, or under `when:` in a story (Trials T2h), like TrialsMigration.isFaultStory."""
+    return re.search(r"(?m)^(  )?faults:\s*\n\s+- ", text) is not None
 
 
 TrialsStory = re.compile(r"^trials/(scenarios|faults)/[^/]+\.yaml$")

@@ -30,7 +30,7 @@ final class I5StrictTests: XCTestCase {
 
     func testAcmeIsCleanUnderStrictI5() throws {
         let suite = ScenarioRunner(project: try SystemProject.load(Self.reference)).runAll()
-        XCTAssertEqual(suite.passed, 14, suite.failures.joined(separator: "\n"))
+        XCTAssertEqual(suite.passed, 16, suite.failures.joined(separator: "\n"))
         for r in suite.runs { XCTAssertEqual(i5(r)?.ok, true, "\(r.scenario): \(i5(r)?.message ?? "")") }
     }
 
@@ -50,7 +50,7 @@ final class I5StrictTests: XCTestCase {
         try hideMatcher(root)
         let path = root + "/trials/scenarios/r02-go174-webhook-rule-change.yaml"
         var text = try String(contentsOfFile: path, encoding: .utf8)
-        text = text.replacingOccurrences(of: "safe_on:", with: "  path:\n    steps:\n      matcher: {mode: no recording}\nsafe_on:")
+        text = text.replacingOccurrences(of: "safe_on:", with: "  - expect_path: {steps: {matcher: {mode: no recording}}}\nsafe_on:")
         try text.write(toFile: path, atomically: true, encoding: .utf8)
         XCTAssertEqual(i5(try run(root, "r02-go174-webhook-rule-change"))?.ok, true)
     }

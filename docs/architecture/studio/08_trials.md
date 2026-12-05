@@ -344,12 +344,19 @@ then:
 | `within: {seconds, dollars, model_calls}` | `budget` | none |
 | `tap: <block>.output` | a recorded value in the run; no finding | small |
 | `expect_path: [...]` | `path.passes` + `path.wires` | none |
+| `to_person: {intents, recipe, reason}` | `outcome.decision: person`, `ends: person` (intake hands the request to a person) | Trials T2h |
+| `refused: {intents, recipe, reason}` | `outcome.decision: refuse`, `ends: refusal`; `recipe: null` = refused before any recipe | Trials T2h |
+| `follow_up: {n, decision, intents, recipe, duplicate, reason}` | `outcome.follow_ups`: request n joined the first one's case with this answer | Trials T0m |
 
 A probe that cannot be checked yet (for example `writes` before stand-ins exist) is reported **not checkable yet**,
 never a pass.
 
-**Multi-request stories** (`given:` a list; a follow-up on the same case with the `seen` duplicate check in play) come
-in Trials T0m.
+**Multi-request stories** (Trials T0m): `given:` is a list, and every request after the first is a follow-up
+(`{request, after, note}`; a request by `sample`, by `eval` item, or inline). The first request runs to where it stops;
+each follow-up then joins that case (its own intake answer, never a second case, walk or write), and the people answer
+after them. The input gate's `seen` duplicate check runs on each follow-up: the same file again, and the same request
+again (`seen` keeps each request's fingerprint; only a follow-up is judged by it). Acme's two:
+`thread-r01-resubmitted-duplicate` and `thread-r09-bank-change-follow-up`.
 
 ---
 

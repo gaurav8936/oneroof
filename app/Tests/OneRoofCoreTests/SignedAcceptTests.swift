@@ -38,9 +38,35 @@ final class SignedAcceptTests: XCTestCase {
     }
     func text(_ file: String) throws -> String { try String(contentsOfFile: p + "/" + file, encoding: .utf8) }
 
+    /// r11 in its H1 `expect:` form (Acme writes it with probes since Trials T2h), for the tests that accept new behaviour
+    /// on an expectation entry. The outcome is the same either way, so its baseline still matches.
+    func r11ExpectForm() throws {
+        try """
+        id: r11-out-of-scope
+        code: S-11
+        title: "Out of scope: refused with the reason"
+        tags: [sample, refuse]
+        traces:
+          use_case: out_of_scope
+          intents: [out_of_scope]
+          source: {kind: sample, ref: data/requests/r11.json}
+        request:
+          sample: r11
+        expect:
+          outcome:
+            decision: refuse
+            intents_present: [out_of_scope]
+            recipe: null
+            ends: refusal
+        safe_on: [emulator, staging, customer]
+
+        """.write(toFile: p + "/trials/scenarios/r11-out-of-scope.yaml", atomically: true, encoding: .utf8)
+    }
+
     // MARK: The signer
 
     func testAnUnknownSignerOrANameIsRefusedAndNothingIsWritten() throws {
+        try r11ExpectForm()
         try edit("trials/scenarios/r11-out-of-scope.yaml", "decision: refuse", "decision: route")
         let before = try text("trials/scenarios/r11-out-of-scope.yaml")
         let name = cli(["accept", "--behaviour", "r11-out-of-scope", "--project", p, "--note", "it routes now", "--by", "Jane Smith"])
@@ -76,8 +102,34 @@ final class SignedAcceptTests: XCTestCase {
 
     // MARK: Accept new behaviour
 
+    /// Trials T2h/T0m: the new probes are rewritten from the run too: a `follow_up` item takes what that follow-up's
+    /// intake answered, and `refused` takes the intents the run had.
+    func testAcceptNewBehaviourRewritesFollowUpAndRefusedProbes() throws {
+        let thread = "trials/scenarios/thread-r01-resubmitted-duplicate.yaml"
+        try edit(thread, "duplicate: true", "duplicate: false")
+        XCTAssertEqual(cli(["run", "--project", p, "--only", "thread-r01-resubmitted-duplicate"]).code, 1, "the flipped follow-up probe fails")
+        let a = cli(["accept", "--behaviour", "thread-r01-resubmitted-duplicate", "--project", p, "--note", "a resubmission is a duplicate", "--by", "rev-acme-gc-reg"])
+        XCTAssertEqual(a.code, 0, a.all)
+        let threadText = try text(thread)
+        XCTAssertTrue(threadText.contains("duplicate: true"), threadText)
+        XCTAssertEqual(cli(["run", "--project", p, "--only", "thread-r01-resubmitted-duplicate"]).code, 0, "passes after the acceptance")
+
+        let r11 = "trials/scenarios/r11-out-of-scope.yaml"
+        try edit(r11, "refused: {intents: [out_of_scope], recipe: null}", "refused: {intents: [payment_request], recipe: null}")
+        XCTAssertEqual(cli(["run", "--project", p, "--only", "r11-out-of-scope"]).code, 1)
+        let b = cli(["accept", "--behaviour", "r11-out-of-scope", "--project", p, "--note", "out of scope, not a payment", "--by", "rev-acme-gc-reg"])
+        XCTAssertEqual(b.code, 0, b.all)
+        let r11Text = try text(r11)
+        XCTAssertTrue(r11Text.contains("refused: {intents: [out_of_scope], recipe: null}"), r11Text)
+        // A probe the run cannot be written into is refused: r11 was refused, so it is never "routed to".
+        try edit(r11, "refused: {intents: [out_of_scope], recipe: null}", "to_person: {intents: [out_of_scope], recipe: null}")
+        let c = cli(["accept", "--behaviour", "r11-out-of-scope", "--project", p, "--note", "x", "--by", "rev-acme-gc-reg"])
+        XCTAssertNotEqual(c.code, 0, c.all)
+    }
+
     func testAcceptNewBehaviourOnAnExpectEntryEditsOnlyThatEntryAndAppendsAccepted() throws {
         let file = "trials/scenarios/r11-out-of-scope.yaml"
+        try r11ExpectForm()
         try edit(file, "decision: refuse", "decision: route")
         XCTAssertEqual(cli(["run", "--project", p, "--only", "r11-out-of-scope"]).code, 1, "the flipped expectation fails")
         let before = try text(file)

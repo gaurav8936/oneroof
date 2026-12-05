@@ -286,6 +286,13 @@ public struct ImpactPlanner {
         for s in scenarios {
             if named.contains(s.id) { out[s.id] = "its own file changed"; continue }
             if case .sample(let sid, _)? = s.request, samples.contains(sid) { out[s.id] = "sends sample \(sid)"; continue }
+            // Trials T0m: a follow-up's request counts too (a sample, or an eval item as `eval:<id>`).
+            if let why = s.followUps.lazy.compactMap({ f -> String? in
+                switch f.request {
+                case .sample(let sid, _): return samples.contains(sid) ? "a follow-up sends sample \(sid)" : nil
+                case .inline(let v): return v["eval"]?.string.flatMap { samples.contains("eval:" + $0) ? "a follow-up sends eval item \($0)" : nil }
+                }
+            }).first { out[s.id] = why; continue }
             guard let path = paths.paths[s.id] else { out[s.id] = "never passed: always selected"; continue }
             if diff.everything { out[s.id] = "a file every run reads changed"; continue }
             if let b = path.blocks.sorted().first(where: seeds.contains) { out[s.id] = "passes \(b), which changed"; continue }

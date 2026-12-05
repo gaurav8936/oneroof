@@ -100,6 +100,17 @@ public struct InputGate: Sendable {
                         "decision": .string(decision), "documents": .array(documents), "via": .string("emulator")])
     }
 
+    /// LAB-2717 · Trials T0m · The gate's answer for a follow-up on a case, with the request-level duplicate check added:
+    /// `duplicate` warns "already received on this case (same request)" when the engine's `seen` holds the request's
+    /// fingerprint, else passes ("new"). A warning sends the follow-up to a person, as any other flag does.
+    public static func withRequestDuplicate(_ safety: JSONValue, duplicate: Bool) -> JSONValue {
+        let c: JSONValue = .object(["name": "duplicate", "status": .string(duplicate ? "warn" : "pass"),
+                                    "detail": .string(duplicate ? "already received on this case (same request)" : "new")])
+        var decision = safety["decision"]?.string ?? "accept"
+        if duplicate && decision == "accept" { decision = "review" }
+        return safety.setting(["checks": .array((safety["checks"]?.array ?? []) + [c]), "decision": .string(decision)])
+    }
+
     func check(_ name: String, _ status: String, _ detail: String) -> JSONValue {
         .object(["name": .string(name), "status": .string(status), "detail": .string(detail)])
     }

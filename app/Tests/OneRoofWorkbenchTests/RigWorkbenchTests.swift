@@ -235,7 +235,8 @@ final class RigWorkbenchTests: XCTestCase {
         // Independently: the stored scenarios whose intake routed to the recipe.
         let expected = run.scenarios.filter { $0.evidence?.intake["decision"]?.string == "route" && $0.evidence?.intake["recipe"]?.string == "docket-change-to-action" }.map(\.id)
         XCTAssertEqual(c.scenarios, expected)
-        XCTAssertEqual(Set(c.scenarios), ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy", "r01-matcher-times-out"])
+        XCTAssertEqual(Set(c.scenarios), ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy", "r01-matcher-times-out",
+                                          "thread-r01-resubmitted-duplicate"])
         XCTAssertEqual(c.scenariosFrom, "run #1")
         XCTAssertEqual(c.total, run.total)
         XCTAssertEqual(c.title, "Intake contract → docket-change-to-action")
@@ -335,9 +336,12 @@ final class RigWorkbenchTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: rigValue, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: rigPath))
         let b = try board(root)
         let x12 = b.problems.filter { $0.check == "X12" }
-        XCTAssertEqual(x12.count, 1, "\(b.problems.map(\.message))")
+        // The recipe's write, and (Trials T0m) the r09 follow-up story's `never: {writes: {system: records}}` probe, which
+        // needs a stand-in to be checked at all.
+        XCTAssertEqual(x12.count, 2, "\(b.problems.map(\.message))")
+        XCTAssertTrue(x12.contains { $0.message.hasPrefix("thread-r09-bank-change-follow-up expects writes to records, which has no stand-in") }, "\(x12.map(\.message))")
         XCTAssertNotNil(b.block("standin:records"), "the recipe's write still shows the system on the rig")
-        XCTAssertEqual(b.blockProblems["standin:records"]?.map(\.check), ["X12"])
+        XCTAssertEqual(Set(b.blockProblems["standin:records"]?.map(\.check) ?? []), ["X12"])
         XCTAssertNil(b.blockProblems["standin:compliance-tracker"], "the stand-in that exists is not marked")
         XCTAssertEqual(b.blockProblems["place:recipe:document-to-record"]?.map(\.check), ["X12"])
         XCTAssertEqual(b.wireProblems["place:recipe:document-to-record>standin:records"]?.map(\.check), ["X12"])

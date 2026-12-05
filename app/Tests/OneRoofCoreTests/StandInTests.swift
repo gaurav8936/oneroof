@@ -243,7 +243,7 @@ final class StandInTests: XCTestCase {
         let s = ScenarioRunner(project: project).run(try ScenarioCodec.load(project).scenarios)
         for r in s.runs { XCTAssertEqual(rule(r, "I4")?.ok, true, "\(r.scenario): \(rule(r, "I4")?.message ?? "no I4")") }
         XCTAssertEqual(s.runs.filter { !($0.evidence?.writes ?? []).isEmpty }.map(\.scenario).sorted(),
-                       ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "r04-soc2-stale-review", "r06-contract-review", "wait-r01-gc-away-to-deputy"])
+                       ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "r04-soc2-stale-review", "r06-contract-review", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy"])
         XCTAssertEqual(Invariants.all.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"])
     }
 
@@ -313,10 +313,11 @@ final class StandInTests: XCTestCase {
         let root = try makeCopy()
         try write(root, "trials/rig.yaml", "{\"rig\": 1, \"stand_ins\": [{\"system\": \"records\", \"records\": \"writes\"}]}\n")
         let ps = CrossPlaceChecks.run(project: root).problems.filter { $0.check == "X12" }
-        XCTAssertEqual(ps.count, 2, ps.map(\.message).joined(separator: "\n"))
+        XCTAssertEqual(ps.count, 3, ps.map(\.message).joined(separator: "\n"))
         XCTAssertEqual(ps.first?.message, "docket-change-to-action's write tracker_task goes to compliance-tracker, which has no stand-in in the rig (stand-ins: records): a trial would never deliver it")
         XCTAssertEqual(ps.first?.fixes.first?.safe, true)
         XCTAssertTrue(ps.contains { $0.message.hasPrefix("r01-go166-rule-change expects writes to compliance-tracker, which has no stand-in") })
+        XCTAssertTrue(ps.contains { $0.message.hasPrefix("thread-r01-resubmitted-duplicate expects writes to compliance-tracker, which has no stand-in") })
         // A probe naming a system nothing writes, with no rig.
         let root2 = try makeCopy()
         let r01 = root2 + "/trials/scenarios/r01-go166-rule-change.yaml"

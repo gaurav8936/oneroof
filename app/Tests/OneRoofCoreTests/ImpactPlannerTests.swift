@@ -14,7 +14,8 @@ final class ImpactPlannerTests: XCTestCase {
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
-    static let docket: Set<String> = ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy", "r01-matcher-times-out"]
+    static let docket: Set<String> = ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy", "r01-matcher-times-out",
+                                      "thread-r01-resubmitted-duplicate"]
 
     var tmp = ""
     var runs = ""
@@ -74,7 +75,7 @@ final class ImpactPlannerTests: XCTestCase {
         XCTAssertTrue(same.isEmpty)
         let note = ProjectDiff(before: ImpactSnapshot(project: p), after: ImpactSnapshot.overlay(p, pending: [f: p.files[f]!.setting(["note": "tightened"])]))
         XCTAssertTrue(note.isQuiet)
-        let evals = p.files.keys.first { $0.hasPrefix("evals/") }!
+        let evals = "evals/items/dockets.jsonl"   // no story sends an item of it (Trials T0m: one sends int-091 from intents.jsonl)
         XCTAssertTrue(ProjectDiff(before: ImpactSnapshot(project: p), after: ImpactSnapshot.overlay(p, pending: [evals: .object(["x": 1])])).isQuiet)
 
         // An intent's own dial reads by the intent's id; a cast rule by the person; a package pin by the model.
@@ -142,7 +143,7 @@ final class ImpactPlannerTests: XCTestCase {
         let sel = ImpactPlanner.select(diff, walked: ["docket-change-to-action/guard"], scenarios: all, paths: paths)
         XCTAssertEqual(sel.count, all.count)
         XCTAssertEqual(Set(sel.values), ["never passed: always selected"])
-        let evals = p.files.keys.first { $0.hasPrefix("evals/") }!
+        let evals = "evals/items/dockets.jsonl"   // no story sends an item of it (Trials T0m: one sends int-091 from intents.jsonl)
         let quiet = ProjectDiff(before: ImpactSnapshot(project: p), after: ImpactSnapshot.overlay(p, pending: [evals: .object(["x": 1])]))
         XCTAssertTrue(ImpactPlanner.select(quiet, walked: [], scenarios: all, paths: paths).isEmpty)
         let r = try XCTUnwrap(ImpactPlanner().preview(saved: p, pending: [evals: .object(["x": 1])]))

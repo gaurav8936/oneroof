@@ -91,11 +91,12 @@ public struct TrialsMigration: Sendable {
         return out.sorted()
     }
 
-    /// A story with a non-empty `faults:` list.
+    /// A story with a non-empty `faults:` list (at the top, or under `when:` in a story, Trials T2h).
     static func isFaultStory(_ path: String, ext: String) -> Bool {
         guard let d = FileManager.default.contents(atPath: path) else { return false }
         guard let v = try? SystemProject.parseFile(d, ext: ext) else { return false }
         if case .array(let a)? = v["faults"] { return !a.isEmpty }
+        if case .array(let a)? = v["when"]?["faults"] { return !a.isEmpty }
         return false
     }
 

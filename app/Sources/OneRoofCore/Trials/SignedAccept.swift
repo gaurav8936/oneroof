@@ -270,6 +270,7 @@ public enum SignedAccept {
             if m["queue"] != nil { m["queue"] = o.review?.queue.map { .string($0) } ?? .null }
             if m["reviewer"] != nil { m["reviewer"] = o.review?.reviewer.map { .string($0) } ?? .null }
             if m["escalated"] != nil { m["escalated"] = o.review.map { .bool($0.escalated) } ?? .null }
+            if m["state"] != nil { m["state"] = o.state.map { .string($0) } ?? .null }   // Trials T2h
             if case .object(var ap)? = m["after_people"] {
                 guard let a = o.afterPeople else { m["after_people"] = nil; return .object(m) }
                 if ap["state"] != nil { ap["state"] = a.state.map { .string($0) } ?? .null }
@@ -318,6 +319,38 @@ public enum SignedAccept {
                 return kept.isEmpty ? .null : .array(kept.map { .string($0) })
             }
             return derivePath(v, o, e)
+        case .toPerson, .refused:
+            // Trials T2h: the intake's other two answers, rewritten like routed_to; a run that answered differently
+            // cannot be written into this probe.
+            guard o.decision == (kind == .toPerson ? "person" : "refuse") else { return nil }
+            if case .string = v { return o.recipe.map { .string($0) } ?? .object(["recipe": .null]) }
+            guard case .object(var m) = v else { return nil }
+            if m["intents"] != nil { m["intents"] = .array(o.intents.map { .string($0) }) }
+            if let i = m["intent"]?.string, !o.intents.contains(i) { m["intent"] = o.intents.first.map { .string($0) } ?? .null }
+            if m["recipe"] != nil { m["recipe"] = o.recipe.map { .string($0) } ?? .null }
+            if let r = m["reason"]?.string, !(o.reason ?? "").localizedCaseInsensitiveContains(r) { m["reason"] = nil }
+            return .object(m)
+        case .followUp:
+            // Trials T0m: each follow-up item takes what that follow-up's intake answered.
+            guard let e else { return nil }
+            func one(_ item: JSONValue, _ i: Int) -> JSONValue? {
+                guard case .object(var m) = item else { return nil }
+                let n = m["n"]?.double.map { Int($0) } ?? i + 2
+                guard let a = e.followUps.first(where: { Int($0["follow_up"]?.double ?? 0) == n }) else { return nil }
+                let got = (a["intents_present"]?.array ?? []).compactMap(\.string).sorted()
+                if m["decision"] != nil { m["decision"] = a["decision"] ?? .null }
+                if m["intents"] != nil { m["intents"] = .array(got.map { .string($0) }) }
+                if let x = m["intent"]?.string, !got.contains(x) { m["intent"] = got.first.map { .string($0) } ?? .null }
+                if m["recipe"] != nil { m["recipe"] = a["recipe"] ?? .null }
+                if m["duplicate"] != nil { m["duplicate"] = .bool(a["duplicate"]?.bool ?? false) }
+                if let r = m["reason"]?.string, !(a["reason"]?.string ?? "").localizedCaseInsensitiveContains(r) { m["reason"] = nil }
+                return .object(m)
+            }
+            if case .array(let items) = v {
+                let out = items.enumerated().map { one($1, $0) }
+                return out.contains { $0 == nil } ? nil : .array(out.compactMap { $0 })
+            }
+            return one(v, 0)
         case .writes:
             guard let log = e?.writes, let w = try? WritesExpect.from(v, "writes") else { return nil }
             let n = w.matching(log).count

@@ -24,7 +24,7 @@ final class ScenarioBaselineTests: XCTestCase {
     func testTheReferenceHasABaselinePerScenarioAndTheyAllMatch() throws {
         let project = try SystemProject.load(EmulatorScenarioTests.reference, readOnly: true)
         let ids = ScenarioCodec.load(project).scenarios.map(\.id)
-        XCTAssertEqual(ids.count, 14)
+        XCTAssertEqual(ids.count, 16)
         for id in ids {
             let b = try XCTUnwrap(try Baselines.load(project, id), "\(id) has a seeded baseline")
             XCTAssertFalse(b.note.isEmpty)
@@ -33,7 +33,7 @@ final class ScenarioBaselineTests: XCTestCase {
         }
         var suite = ScenarioRunner(project: project).runAll()
         Baselines.compare(&suite, project: project)
-        XCTAssertEqual(suite.passed, 14, suite.failures.joined(separator: "\n"))
+        XCTAssertEqual(suite.passed, 16, suite.failures.joined(separator: "\n"))
         XCTAssertEqual(Set(suite.runs.map(\.baseline)), [.same])
         // LAB-2645: r05's reader now answers from Document Lab's stub recording, as the lab's golden case does.
         let r05 = try XCTUnwrap(suite.run("r05-invoice-to-ap")?.outcome)
@@ -57,14 +57,16 @@ final class ScenarioBaselineTests: XCTestCase {
         XCTAssertEqual(cli(["run", "--project", ".", "--verdict", verdict], out: &out, err: &err), 1, (out + err).joined(separator: "\n"))
         let v = try XCTUnwrap(Verdict.parse(try String(contentsOfFile: verdict, encoding: .utf8)))
         XCTAssertFalse(v.pass)
-        // r01 and the Trials T0h clock story (the same request) read that recording; nothing else does.
-        XCTAssertEqual(v.reasons.count, 2, "only the two r01 stories read that recording")
+        // r01, the Trials T0m resubmission story and the Trials T0h clock story (the same request) read that recording;
+        // nothing else does.
+        XCTAssertEqual(v.reasons.count, 3, "only the three r01 stories read that recording")
         XCTAssertTrue(v.reasons[0].hasPrefix("r01-go166-rule-change: changed: warrant text changed ("), v.reasons[0])
-        XCTAssertTrue(v.reasons[1].hasPrefix("wait-r01-gc-away-to-deputy: changed: warrant text changed ("), v.reasons[1])
-        XCTAssertTrue(out.contains { $0.contains("Acme 2015 scenarios 12/14") }, out.joined(separator: "\n"))
+        XCTAssertTrue(v.reasons[1].hasPrefix("thread-r01-resubmitted-duplicate: changed: warrant text changed ("), v.reasons[1])
+        XCTAssertTrue(v.reasons[2].hasPrefix("wait-r01-gc-away-to-deputy: changed: warrant text changed ("), v.reasons[2])
+        XCTAssertTrue(out.contains { $0.contains("Acme 2015 scenarios 13/16") }, out.joined(separator: "\n"))
 
         let before = try Data(contentsOf: URL(fileURLWithPath: tmp + "/trials/.baseline/r02-go174-webhook-rule-change.json"))
-        XCTAssertEqual(cli(["accept", "r01-go166-rule-change", "wait-r01-gc-away-to-deputy", "--project", tmp, "--note", "the warrant writer's new wording is right", "--by", "rev-acme-gc-reg"], out: &out, err: &err), 0,
+        XCTAssertEqual(cli(["accept", "r01-go166-rule-change", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy", "--project", tmp, "--note", "the warrant writer's new wording is right", "--by", "rev-acme-gc-reg"], out: &out, err: &err), 0,
                        (out + err).joined(separator: "\n"))
         let b = try XCTUnwrap(try Baselines.load(try SystemProject.load(tmp), "r01-go166-rule-change"))
         XCTAssertEqual(b.note, "the warrant writer's new wording is right")
@@ -78,7 +80,7 @@ final class ScenarioBaselineTests: XCTestCase {
     func testAFailedRunCannotBeAcceptedAndANoteIsRequired() throws {
         let path = tmp + "/trials/scenarios/r10-payment-refused.yaml"
         let text = try String(contentsOfFile: path, encoding: .utf8)
-        try text.replacingOccurrences(of: "decision: refuse", with: "decision: route").write(toFile: path, atomically: true, encoding: .utf8)
+        try text.replacingOccurrences(of: "refused: {intents: [payment_request], recipe: null}", with: "routed_to: {intents: [payment_request]}").write(toFile: path, atomically: true, encoding: .utf8)
         let baseline = tmp + "/trials/.baseline/r10-payment-refused.json"
         let before = try Data(contentsOf: URL(fileURLWithPath: baseline))
         var out: [String] = [], err: [String] = []

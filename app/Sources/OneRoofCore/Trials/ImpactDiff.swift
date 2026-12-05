@@ -180,6 +180,15 @@ public enum ImpactParts {
     /// Files every run reads in full: a change reaches every scenario.
     static let everythingStems: Set<String> = ["models", "system", "trials/rig"]
 
+    /// Trials T0m: the eval item ids the project's stories send as follow-ups (`given:` items with `request: {eval: id}`).
+    static func evalItemsSent(_ p: SystemProject) -> Set<String> {
+        var out = Set<String>()
+        for (rel, v) in p.files where TrialsLayout.storyLayout(rel) != nil {
+            for item in v["given"]?.array ?? [] { if let id = item["request"]?["eval"]?.string { out.insert(id) } }
+        }
+        return out
+    }
+
     /// Which kind of file this is, for the parts it holds.
     static func isQuiet(_ f: String) -> Bool {
         quietFiles.contains(f) || quietPrefixes.contains(where: f.hasPrefix) || f.hasSuffix(".md") || f.hasSuffix(".layout.json")
@@ -190,6 +199,20 @@ public enum ImpactParts {
     public static func parts(file f: String, before b: SystemProject, after a: SystemProject) -> [ImpactPart] {
         let bv = b.files[f], av = a.files[f]
         let stem = (f as NSString).deletingPathExtension
+        // Trials T0m: an eval item a story's follow-up sends (`request: {eval: <id>}`) is read by a trial run; the rest of
+        // evals/ stays quiet.
+        if f.hasPrefix("evals/items/"), f.hasSuffix(".jsonl") {
+            let used = evalItemsSent(a).union(evalItemsSent(b))
+            func items(_ v: JSONValue?) -> [String: JSONValue] {
+                Dictionary((v?.array ?? []).compactMap { x in x["id"]?.string.map { ($0, x) } }, uniquingKeysWith: { x, _ in x })
+            }
+            let was = items(bv), now = items(av)
+            let changed = Set(was.keys).union(now.keys).filter { was[$0] != now[$0] && used.contains($0) }.sorted()
+            if !changed.isEmpty {
+                return [ImpactPart(kind: .sample, file: f, name: "eval item" + (changed.count == 1 ? " " : "s ") + changed.joined(separator: ", "),
+                                   before: bv.map(short), after: av.map(short), samples: changed.map { "eval:" + $0 })]
+            }
+        }
         if isQuiet(f) { return [ImpactPart(kind: .quiet, file: f, name: f, before: nil, after: nil)] }
         if everythingStems.contains(stem) || f.hasPrefix("data/register/") && !f.hasSuffix("reviewers.json") {
             return [ImpactPart(kind: .everything, file: f, name: "the whole file", before: bv.map(short), after: av.map(short))].withFields(f, bv, av, kind: .everything)
