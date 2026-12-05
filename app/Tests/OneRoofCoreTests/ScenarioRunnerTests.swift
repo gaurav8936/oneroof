@@ -21,7 +21,7 @@ final class ScenarioRunnerTests: XCTestCase {
         XCTAssertEqual(suite.passed, 13, suite.failures.joined(separator: "\n"))
         XCTAssertLessThan(seconds, 5, "§ 22.14 performance budget: the Acme suite all-mock under 5 s")
         for r in suite.runs {
-            XCTAssertEqual(r.rules.map(\.id), ["R1", "R2", "R3", "R4", "R5", "R6"], r.scenario)
+            XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I5", "I6", "I7"], r.scenario)
             XCTAssertTrue(r.rules.allSatisfy(\.ok), r.line)
             XCTAssertFalse(r.expectations.isEmpty, "\(r.scenario) checks its outcome")
             XCTAssertEqual(r.notCheckable, [], "every expectation in the suite is checkable")
@@ -35,7 +35,7 @@ final class ScenarioRunnerTests: XCTestCase {
     }
 
     func testAFlippedExpectationFailsWithOneLine() throws {
-        let path = EmulatorScenarioTests.reference + "/scenarios/r10-payment-refused.yaml"
+        let path = EmulatorScenarioTests.reference + "/trials/scenarios/r10-payment-refused.yaml"
         let text = try String(contentsOfFile: path, encoding: .utf8)
         XCTAssertTrue(text.contains("decision: refuse"))
         let mutated = try ScenarioCodec.parse(text.replacingOccurrences(of: "decision: refuse", with: "decision: route"))

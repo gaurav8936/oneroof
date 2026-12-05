@@ -1,8 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "oneroof:cast@1",
-  "title": "Scenarios › The cast: how each person answers by default (D47)",
+  "title": "Trials › The cast: how each person answers by default (D47; trials/cast.yaml, old: scenarios/cast.yaml)",
   "x-oneroof-files": [
+    "trials/cast.yaml",
+    "trials/cast.yml",
+    "trials/cast.json",
     "scenarios/cast.yaml",
     "scenarios/cast.yml",
     "scenarios/cast.json"

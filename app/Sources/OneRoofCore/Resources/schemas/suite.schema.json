@@ -1,8 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "oneroof:suite@1",
-  "title": "Scenarios › The suite: budgets per mode, real-mode runs, on-save policy, Ship and smoke lists",
+  "title": "Trials › Trial sets: budgets per mode, real-mode runs, on-save policy, Ship and smoke lists (trials/suites.yaml; old: scenarios/suite.yaml)",
   "x-oneroof-files": [
+    "trials/suites.yaml",
+    "trials/suites.yml",
+    "trials/suites.json",
     "scenarios/suite.yaml",
     "scenarios/suite.yml",
     "scenarios/suite.json"

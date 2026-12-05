@@ -2,7 +2,7 @@ import XCTest
 @testable import OneRoofCore
 
 /// LAB-2522 / LAB-2565 / LAB-2616 / LAB-2617 · V2 F4 · Rehearse's core (`RehearseSession.rehearse`), the
-/// `oneroof-scenarios rehearse` command and "Make this a scenario" (SCN-H5d) on Acme 2015: every scenario rehearses and
+/// `oneroof-trials rehearse` command and "Make this a scenario" (SCN-H5d) on Acme 2015: every scenario rehearses and
 /// matches; r01 lights the guard's escalate path by its condition; `r01-matcher-times-out` shows the fault; ghosts and
 /// error problems refuse; a divergence is found at the right block; a draft is a ghost the suite skips and that passes
 /// once accepted.
@@ -32,7 +32,7 @@ final class RehearseTests: XCTestCase {
 
     func cli(_ args: [String]) -> (code: Int32, out: String, err: String) {
         var o: [String] = [], e: [String] = []
-        let code = ScenariosCLI(cwd: tmp, out: { o.append($0) }, err: { e.append($0) }).run(args)
+        let code = TrialsCLI(cwd: tmp, out: { o.append($0) }, err: { e.append($0) }).run(args)
         return (code, o.joined(separator: "\n"), e.joined(separator: "\n"))
     }
 
@@ -187,7 +187,7 @@ final class RehearseTests: XCTestCase {
         let bad = try session(root: p)
         XCTAssertFalse(bad.blockers.isEmpty)
         let c = cli(["rehearse", "docket-change-to-action", "--sample", "r01", "--project", p, "--json"])
-        XCTAssertEqual(c.code, ScenariosCLI.refusedExit, c.out + c.err)
+        XCTAssertEqual(c.code, TrialsCLI.refusedExit, c.out + c.err)
         let rr = try Rehearsal.decode(Data(c.out.utf8))
         XCTAssertEqual(rr.refused, bad.blockers)
     }
@@ -219,7 +219,7 @@ final class RehearseTests: XCTestCase {
         XCTAssertEqual(cli(["rehearse", "docket-change-to-action", "--project", Self.reference]).code, 2, "no sample")
         XCTAssertEqual(cli(["rehearse", "no-such-recipe", "--sample", "r01", "--project", Self.reference]).code, 2)
         XCTAssertEqual(cli(["rehearse", "docket-change-to-action", "--sample", "r99", "--project", Self.reference]).code, 2)
-        XCTAssertTrue(ScenariosCLI.usage.contains("rehearse RECIPE"))
+        XCTAssertTrue(TrialsCLI.usage.contains("rehearse RECIPE"))
     }
 
     // MARK: Make this a scenario (H5d)
@@ -261,7 +261,7 @@ final class RehearseTests: XCTestCase {
         let p = try writableCopy()
         let c = cli(["rehearse", "docket-change-to-action", "--sample", "r01", "--draft", "--write", "--project", p])
         XCTAssertEqual(c.code, 0, c.err)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: p + "/scenarios/r01-go166-rule-change-rehearsed.yaml"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: p + "/trials/scenarios/r01-go166-rule-change-rehearsed.yaml"))
         // The suite now has 14 files: 13 pass, the ghost is skipped, exit stays 0.
         let run = cli(["run", "--project", p])
         XCTAssertEqual(run.code, 0, run.out + run.err)

@@ -6,7 +6,7 @@ import AppKit
 
 /// LAB-2522 / LAB-2616 / LAB-2617 · V2 F4 · The Rehearse overlay on the workbench: its chips are the scenarios touching
 /// the recipe; stepping lights the actual path block by block and the fired wire with its condition; the divergent
-/// block turns red; ghosts refuse; the overlay's step model equals `oneroof-scenarios rehearse --json` for all 13 Acme
+/// block turns red; ghosts refuse; the overlay's step model equals `oneroof-trials rehearse --json` for all 13 Acme
 /// scenarios; snapshots at three moments in light and dark go to `app/build/test-artifacts/workbench/` (gitignored).
 @MainActor
 final class RehearseOverlayTests: XCTestCase {
@@ -21,7 +21,7 @@ final class RehearseOverlayTests: XCTestCase {
 
     func cliJSON(_ args: [String]) -> (code: Int32, out: String) {
         var o: [String] = []
-        let code = ScenariosCLI(out: { o.append($0) }, err: { _ in }).run(args)
+        let code = TrialsCLI(out: { o.append($0) }, err: { _ in }).run(args)
         return (code, o.joined(separator: "\n"))
     }
 
@@ -161,7 +161,7 @@ final class RehearseOverlayTests: XCTestCase {
         let m = try workbench()
         let r = try XCTUnwrap(m.startRehearse(pick: "r01"))
         let d = try XCTUnwrap(r.makeScenario())
-        XCTAssertEqual(d.file, "scenarios/r01-go166-rule-change-rehearsed.yaml")
+        XCTAssertEqual(d.file, "trials/scenarios/r01-go166-rule-change-rehearsed.yaml")
         XCTAssertTrue(r.draftMessage?.contains("read-only") ?? false, r.draftMessage ?? "")
         XCTAssertFalse(FileManager.default.fileExists(atPath: Self.reference + "/" + d.file), "the reference is never written")
     }

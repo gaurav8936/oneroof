@@ -1,6 +1,7 @@
 # § 22. Scenarios: the system test (NEW)
 
-**Status:** PROPOSAL for design-reference-v2 (2026-12-04) · slots in after § 21 · **Project:** LAB-ONEROOF-STUDIO ·
+**Status:** SUPERSEDED (2026-12-04) by `docs/architecture/studio/08_trials.md` (Trials, D70–D89); kept as the record of
+phases H0–H3 · was PROPOSAL for design-reference-v2 (2026-12-04) · slots in after § 21 · **Project:** LAB-ONEROOF-STUDIO ·
 decisions D45–D60 · build phases H0–H8 run next to F0–F8 · working name was "Harness" (D45 explains the change)
 
 > **One line:** Every place proves its own part. **Scenarios** proves the *whole system*: a scenario is a request, the

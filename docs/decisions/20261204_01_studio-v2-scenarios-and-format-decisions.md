@@ -4,6 +4,10 @@
 
 > **One line:** The owner accepted every recommendation from the 4 Dec V2 research and the Scenarios design: the system test is called Scenarios, runs tiered, uses a shared cast; § 18's seven questions are answered; recipe files stay JSON in `.yaml` with notes in a sidecar.
 
+> **Superseded in part (2026-12-04)** by `20261204_02_trials-decisions.md`: D45 → D70 (the place is Trials, the group
+> SANDBOX); D46's Ship part ("real required at Ship") → D77; D49's "no rates or intervals" → D80; D53's "path by
+> majority" → D77 (all 3 runs agree). System rules R1–R6 are now invariants I1–I7 (D78). The rest stands.
+
 Accepted by the owner on 2026-12-04 ("go with the recommendations"). Detail and reasons: `docs/projects/lab-oneroof-studio-v2/` (02 Scenarios design, 04 gap analysis, 06 build plan).
 
 ## Scenarios (the system test) — D45–D60

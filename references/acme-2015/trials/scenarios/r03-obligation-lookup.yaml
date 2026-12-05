@@ -1,0 +1,18 @@
+# Generated from data/requests/r03.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
+# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+id: r03-obligation-lookup
+code: S-03
+title: "A lookup in the register: code only"
+tags: [sample, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_obligation_question]
+  source: {kind: sample, ref: data/requests/r03.json}
+request:
+  sample: r03
+expect:
+  outcome:
+    decision: route
+    intents_present: [reg_obligation_question]
+    recipe: obligation-lookup
+safe_on: [emulator]

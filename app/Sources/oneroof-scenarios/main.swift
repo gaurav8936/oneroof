@@ -1,7 +1,8 @@
-// LAB-2550 · SCN-H2a · `oneroof-scenarios`: the headless Scenarios runner (design § 22.10, D56). OneRoofCore only (no
-// Ghostty, no AppKit), so CI and Factory checker steps build and run it without the app. Everything lives in
-// `ScenariosCLI` so the unit tests exercise exactly this code; `bin/roof scenarios` forwards here.
+// Trials T0c (LAB-2692, D88) · `oneroof-scenarios`: the old name of `oneroof-trials`, kept as a thin forwarder until
+// Trials M3 so scripts and CI steps written before the rename keep working. The same `TrialsCLI`, under the old name.
 import Foundation
 import OneRoofCore
 
-exit(ScenariosCLI().run(Array(CommandLine.arguments.dropFirst())))
+var cli = TrialsCLI()
+cli.program = "oneroof-scenarios"
+exit(cli.run(Array(CommandLine.arguments.dropFirst())))

@@ -4,7 +4,10 @@
   "title": "A layout sidecar: positions, frame rectangles, ghosts, canvas-only frames (D67)",
   "x-oneroof-files": [
     "recipes/*.layout.json",
-    "scenarios/*.layout.json"
+    "scenarios/*.layout.json",
+    "trials/*.layout.json",
+    "trials/scenarios/*.layout.json",
+    "trials/faults/*.layout.json"
   ],
   "$defs": {
     "point": {

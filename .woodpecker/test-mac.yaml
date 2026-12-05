@@ -34,25 +34,25 @@ steps:
       - export CI_WS="$$PWD" && trap 'bash "$$CI_WS/app/scripts/stop-test-roofd.sh" "$$CI_WS"' EXIT
       - cd app && swift --version && swift test
 
-  # LAB-2553 (Scenarios H2): the Acme 2015 system test, all-mock, headless: `oneroof-scenarios` (OneRoofCore only, no
-  # libghostty). Exit 1 = a scenario failed, or its outcome changed against scenarios/.baseline (accept a right change
-  # with `roof scenarios accept <id> --note "why"`); 3 = over budget. After `swift` so it reuses that build, but it runs
-  # even when the unit tests fail, so a red suite still shows which stories broke. JUnit, JSON and verdict stay in the
-  # workspace for the run's log.
-  - name: scenarios
+  # LAB-2553 (Scenarios H2), renamed in Trials T0c (LAB-2692): the Acme 2015 trials, all-mock, headless: `oneroof-trials`
+  # (OneRoofCore only, no libghostty). Exit 1 = a scenario failed, or its outcome changed against its baseline (accept
+  # a right change with `roof trials accept <id> --note "why"`); 3 = over budget. After `swift` so it reuses that build,
+  # but it runs even when the unit tests fail, so a red suite still shows which stories broke. JUnit, JSON and verdict
+  # stay in the workspace for the run's log.
+  - name: trials
     image: bash
     depends_on: [swift]
     when:
       - status: [success, failure]
     commands:
-      - cd app && swift run oneroof-scenarios run --project ../references/acme-2015 --mode mock --junit ../scenarios-junit.xml --json ../scenarios.json --verdict ../scenarios.verdict
+      - cd app && swift run oneroof-trials run --project ../references/acme-2015 --mode mock --junit ../trials-junit.xml --json ../trials.json --verdict ../trials.verdict
 
   # LAB-2604 (V2 F2): the canvas checks (R0, C1–C17) on Acme 2015, the list the canvas run bar runs (`oneroof-check`,
-  # OneRoofCore only). Exit 1 = an error (warnings pass). After `scenarios` so it reuses that build; the JSON stays in
+  # OneRoofCore only). Exit 1 = an error (warnings pass). After `trials` so it reuses that build; the JSON stays in
   # the workspace for the run's log.
   - name: checks
     image: bash
-    depends_on: [scenarios]
+    depends_on: [trials]
     when:
       - status: [success, failure]
     commands:

@@ -16,7 +16,7 @@ final class ScenarioBaselineTests: XCTestCase {
 
     func cli(_ args: [String], out: inout [String], err: inout [String]) -> Int32 {
         var o: [String] = [], e: [String] = []
-        let code = ScenariosCLI(cwd: tmp, out: { o.append($0) }, err: { e.append($0) }).run(args)
+        let code = TrialsCLI(cwd: tmp, out: { o.append($0) }, err: { e.append($0) }).run(args)
         out = o; err = e
         return code
     }
@@ -61,23 +61,23 @@ final class ScenarioBaselineTests: XCTestCase {
         XCTAssertTrue(v.reasons[0].hasPrefix("r01-go166-rule-change: changed: warrant text changed ("), v.reasons[0])
         XCTAssertTrue(out.contains { $0.contains("Acme 2015 scenarios 12/13") }, out.joined(separator: "\n"))
 
-        let before = try Data(contentsOf: URL(fileURLWithPath: tmp + "/scenarios/.baseline/r02-go174-webhook-rule-change.json"))
+        let before = try Data(contentsOf: URL(fileURLWithPath: tmp + "/trials/.baseline/r02-go174-webhook-rule-change.json"))
         XCTAssertEqual(cli(["accept", "r01-go166-rule-change", "--project", tmp, "--note", "the warrant writer's new wording is right"], out: &out, err: &err), 0,
                        (out + err).joined(separator: "\n"))
         let b = try XCTUnwrap(try Baselines.load(try SystemProject.load(tmp), "r01-go166-rule-change"))
         XCTAssertEqual(b.note, "the warrant writer's new wording is right")
-        XCTAssertEqual(b.acceptedBy, "roof scenarios accept")
-        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/scenarios/.baseline/r02-go174-webhook-rule-change.json")), before,
+        XCTAssertEqual(b.acceptedBy, "roof trials accept")
+        XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/trials/.baseline/r02-go174-webhook-rule-change.json")), before,
                        "accepting one scenario leaves the others' baselines alone")
         XCTAssertEqual(cli(["run", "--project", tmp, "--verdict", verdict], out: &out, err: &err), 0, (out + err).joined(separator: "\n"))
         XCTAssertEqual(Verdict.parse(try String(contentsOfFile: verdict, encoding: .utf8)), Verdict(pass: true, reasons: []))
     }
 
     func testAFailedRunCannotBeAcceptedAndANoteIsRequired() throws {
-        let path = tmp + "/scenarios/r10-payment-refused.yaml"
+        let path = tmp + "/trials/scenarios/r10-payment-refused.yaml"
         let text = try String(contentsOfFile: path, encoding: .utf8)
         try text.replacingOccurrences(of: "decision: refuse", with: "decision: route").write(toFile: path, atomically: true, encoding: .utf8)
-        let baseline = tmp + "/scenarios/.baseline/r10-payment-refused.json"
+        let baseline = tmp + "/trials/.baseline/r10-payment-refused.json"
         let before = try Data(contentsOf: URL(fileURLWithPath: baseline))
         var out: [String] = [], err: [String] = []
         XCTAssertEqual(cli(["accept", "r10-payment-refused", "--project", tmp, "--note", "try"], out: &out, err: &err), 1)
@@ -92,7 +92,7 @@ final class ScenarioBaselineTests: XCTestCase {
     }
 
     func testAScenarioWithoutABaselinePassesAndSaysSo() throws {
-        try FileManager.default.removeItem(atPath: tmp + "/scenarios/.baseline/r11-out-of-scope.json")
+        try FileManager.default.removeItem(atPath: tmp + "/trials/.baseline/r11-out-of-scope.json")
         var out: [String] = [], err: [String] = []
         let json = tmp + "/out/s.json"
         XCTAssertEqual(cli(["run", "--project", tmp, "--json", json], out: &out, err: &err), 0)
@@ -102,10 +102,10 @@ final class ScenarioBaselineTests: XCTestCase {
     }
 
     func testAnUnreadableBaselineIsAProblemNeverAPass() throws {
-        try "not json".write(toFile: tmp + "/scenarios/.baseline/r11-out-of-scope.json", atomically: true, encoding: .utf8)
+        try "not json".write(toFile: tmp + "/trials/.baseline/r11-out-of-scope.json", atomically: true, encoding: .utf8)
         var out: [String] = [], err: [String] = []
         XCTAssertEqual(cli(["run", "--project", tmp], out: &out, err: &err), 1)
-        XCTAssertTrue(out.contains { $0.hasPrefix("  scenarios/.baseline/r11-out-of-scope.json: ") }, out.joined(separator: "\n"))
+        XCTAssertTrue(out.contains { $0.hasPrefix("  trials/.baseline/r11-out-of-scope.json: ") }, out.joined(separator: "\n"))
     }
 
     func testTheOutcomeDiffNamesTheFirstDivergenceInCaseOrder() throws {
@@ -137,7 +137,7 @@ final class ScenarioBaselineTests: XCTestCase {
     }
 
     func testAcceptingAnUnchangedOutcomeKeepsTheFileAndAReadOnlyProjectRefuses() throws {
-        let p = tmp + "/scenarios/.baseline/r03-obligation-lookup.json"
+        let p = tmp + "/trials/.baseline/r03-obligation-lookup.json"
         let before = try Data(contentsOf: URL(fileURLWithPath: p))
         var out: [String] = [], err: [String] = []
         XCTAssertEqual(cli(["accept", "r03-obligation-lookup", "--project", tmp, "--note", "same again"], out: &out, err: &err), 0)

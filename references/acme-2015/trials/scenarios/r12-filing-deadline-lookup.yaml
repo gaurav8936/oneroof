@@ -1,0 +1,18 @@
+# Generated from data/requests/r12.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
+# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+id: r12-filing-deadline-lookup
+code: S-12
+title: "A deadline question answered from the register"
+tags: [sample, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_filing_deadline]
+  source: {kind: sample, ref: data/requests/r12.json}
+request:
+  sample: r12
+expect:
+  outcome:
+    decision: route
+    intents_present: [reg_filing_deadline]
+    recipe: obligation-lookup
+safe_on: [emulator]

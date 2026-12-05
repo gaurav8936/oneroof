@@ -14,7 +14,8 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: (hasGhostty ? [.executable(name: "OneRoof", targets: ["OneRoof"])] : [])
         + (hasRoofVT ? [.executable(name: "roofd", targets: ["roofd"])] : [])
-        + [.executable(name: "oneroof-scenarios", targets: ["oneroof-scenarios"])],
+        + [.executable(name: "oneroof-trials", targets: ["oneroof-trials"]),
+           .executable(name: "oneroof-scenarios", targets: ["oneroof-scenarios"])],
     targets: (hasGhostty ? appTargets : []) + (hasRoofVT ? roofdTargets : []) + [
         // Pure Swift: sessions, roofd client, account probe, store, grouping, schedules, themes. Unit-tested.
         .target(
@@ -26,8 +27,14 @@ let package = Package(
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
 
-        // LAB-ONEROOF-STUDIO Scenarios H2: the headless Scenarios runner (`roof scenarios`), OneRoofCore only, so it
-        // builds and runs in CI without libghostty.
+        // LAB-ONEROOF-STUDIO Scenarios H2, renamed in Trials T0c (D88): the headless Trials runner (`roof trials`),
+        // OneRoofCore only, so it builds and runs in CI without libghostty.
+        .executableTarget(
+            name: "oneroof-trials",
+            dependencies: ["OneRoofCore"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // The old name, a thin forwarder to the same TrialsCLI until Trials M3 (D88).
         .executableTarget(
             name: "oneroof-scenarios",
             dependencies: ["OneRoofCore"],
@@ -41,7 +48,7 @@ let package = Package(
         ),
 
         // LAB-2604 · V2 F2: `oneroof-check <project> [--json]`, the canvas checks (R0, C1–C17) headless for CI and the
-        // Harness. Its own executable (lane B owns `oneroof-scenarios` and `bin/roof`); OneRoofCore only, so it builds in CI.
+        // Harness. Its own executable (`oneroof-trials` and `bin/roof` are the Trials runner's); OneRoofCore only, so it builds in CI.
         .executableTarget(
             name: "oneroof-check",
             dependencies: ["OneRoofCore"],

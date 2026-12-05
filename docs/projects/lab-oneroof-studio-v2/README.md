@@ -16,3 +16,6 @@ The V2 design reference itself lives with the owner's design handoff (`design/ha
 
 **Numbering to fix when this lands in the design reference:** the Scenarios draft uses D45–D60 and the gap analysis proposes D45–D51 for the § 18 answers; renumber the § 18 answers to D61–D67. Canvas checks C1–C17 vs test categories C1–C8 clash (LAB-2536).
 **Correction:** the GO 166 docket where the guard overrules the matcher is sample r01, not 03 (LAB-2579).
+**Trials (4 Dec):** the Scenarios work continues as One Roof Trials in LAB-ONEROOF-TRIALS. Its plan is in
+`docs/projects/lab-oneroof-trials/`, its design reference in `docs/architecture/studio/08_trials.md` (which supersedes
+`20261204_02`), and its decisions D70–D89 in `docs/decisions/20261204_02_trials-decisions.md`.

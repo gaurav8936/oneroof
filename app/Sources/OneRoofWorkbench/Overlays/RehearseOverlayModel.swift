@@ -4,7 +4,7 @@ import OneRoofCore
 
 // LAB-2522 / LAB-2616 · V2 F4 · The Rehearse overlay's state (design reference V2 § 12.1, D34: an overlay on the same
 // canvas). It holds one `RehearseSession` (the recipe, its scenarios as chips, the blockers) and the rehearsal being
-// stepped. Every rehearsal comes from `RehearseSession.rehearse`, the function `roof scenarios rehearse` calls, so the
+// stepped. Every rehearsal comes from `RehearseSession.rehearse`, the function `roof trials rehearse` calls, so the
 // overlay's step model and the CLI's JSON are one value (`RehearseOverlayTests`).
 //
 // What it writes to the workbench: `states` (dim, lit, wait, error) and `tokens` (the sample number on the current
@@ -163,7 +163,7 @@ public final class RehearseOverlayModel {
 
     // MARK: Make this a scenario (H5d)
 
-    /// Drafts a ghost scenario from the current rehearsal and saves it into the project's `scenarios/` folder when the
+    /// Drafts a ghost scenario from the current rehearsal and saves it into the project's `trials/scenarios/` folder when the
     /// project is writable; a reference keeps the draft here to copy (`draft.yaml`).
     @discardableResult
     public func makeScenario(write: Bool = true) -> ScenarioDraft? {

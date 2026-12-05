@@ -35,7 +35,7 @@ public final class EmulatorEngine: @unchecked Sendable {
     public private(set) var faults: FaultPlan?
     /// The block (stage id) the running case is in, so a fault `at` a block finds its model role.
     var activeBlock: String?
-    /// Every plug-in or fault slot a model role called during the running case: {role, kind, provider} (R1, budget).
+    /// Every plug-in or fault slot a model role called during the running case: {role, kind, provider} (I1, budget).
     var slotCalls: [JSONValue] = []
     /// The emulated outbox: idempotency key → the record written (§ 22.8 write_fails: no double write).
     var outbox: [String: JSONValue] = [:]

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Generate a reference's first scenario suite from its sample requests (LAB-2542 · SCN-H0c, design reference § 22.5).
+"""Generate a reference's first trials from its sample requests (LAB-2542 · SCN-H0c; `trials/` layout since Trials T0d).
 
     python3 tools/reference_scenarios.py [--ref references/acme-2015]
 
-One `scenarios/<id>.yaml` per `data/requests/rNN.json`, at the outcome level only: the request by sample id and the
+One `trials/scenarios/<id>.yaml` per `data/requests/rNN.json`, at the outcome level only: the request by sample id and the
 sample's own `expected` (decision, intents, recipe; the use case goes to `traces`). The path and budget levels are added
-by hand. Then `data/MANIFEST.yaml` gets an entry per scenario (hash, size, class synthetic) and its total, so the
-reference's manifest check stays green.
+by hand. Hand-written fault stories go to `trials/faults/`, the cast to `trials/cast.yaml`. Every story gets a short
+`code:` right after its `id:` (S-01… for scenarios, F-01… for faults, in file order), the same line `roof trials
+migrate` writes, so a migrated reference and a fresh export agree byte for byte (LAB-2693). Then `data/MANIFEST.yaml`
+gets an entry per file (hash, size, class synthetic) and its total, so the reference's manifest check stays green.
 
 `tools/export-reference.py` calls `write_scenarios` too, so a fresh export keeps the suite. Standard library only.
 """
@@ -90,7 +92,7 @@ safe_on: [emulator]
 """,
 }
 
-# How each person answers by default (scenarios/cast.yaml, D47). Everyone comes from data/register/reviewers.json.
+# How each person answers by default (trials/cast.yaml, D47). Everyone comes from data/register/reviewers.json.
 CAST_DEFAULTS = {
     "rev-acme-ap": ("correct", "fixes the PO number"),
     "rev-acme-controller": ("reject", "never changes bank details from an email"),
@@ -184,29 +186,52 @@ def scenario_yaml(req: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+TRIALS = "trials"
+EXTRA_SOURCE = "written by hand (Scenarios H1), kept by tools/reference_scenarios.py"
+CAST_SOURCE = "generated from team.yaml by tools/reference_scenarios.py"
+
+
+def with_code(text: str, code: str) -> str:
+    """The story with `code: <code>` right after its top-level `id:` line: what `roof trials migrate` writes."""
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.startswith("id:"):
+            lines.insert(i + 1, f"code: {code}")
+            return "\n".join(lines)
+    raise ValueError("a story with no id: line")
+
+
+def is_fault(text: str) -> bool:
+    return any(line.startswith("faults:") for line in text.split("\n"))
+
+
 def write_scenarios(ref: Path, add=None) -> list[str]:
-    """Write scenarios/<id>.yaml for every sample request; `add(rel, class, source, licence)` lists each one."""
-    out = ref / "scenarios"
-    out.mkdir(parents=True, exist_ok=True)
+    """Write trials/scenarios/<id>.yaml for every sample request, the hand-written fault stories into trials/faults/,
+    and trials/cast.yaml; `add(rel, class, source, licence)` lists each one."""
+    (ref / TRIALS / "scenarios").mkdir(parents=True, exist_ok=True)
     rels = []
+    # (rel, text, source): scenarios and faults, each numbered in file order like the migration does.
+    stories = []
     for p in sorted((ref / "data/requests").glob("*.json")):
         req = json.loads(p.read_text(encoding="utf-8"))
-        rel = f"scenarios/{scenario_id(req)}.yaml"
-        (ref / rel).write_text(scenario_yaml(req), encoding="utf-8")
-        rels.append(rel)
-        if add:
-            add(rel, "synthetic", SOURCE.format(id=req["id"]), "same as One Roof")
+        stories.append((f"{scenario_id(req)}.yaml", scenario_yaml(req), SOURCE.format(id=req["id"])))
     for sid, text in sorted(EXTRA.items()):
-        rel = f"scenarios/{sid}.yaml"
-        (ref / rel).write_text(text, encoding="utf-8")
-        rels.append(rel)
-        if add:
-            add(rel, "synthetic", "written by hand (Scenarios H1), kept by tools/reference_scenarios.py", "same as One Roof")
-    rel = "scenarios/cast.yaml"
+        stories.append((f"{sid}.yaml", text, EXTRA_SOURCE))
+    plain = sorted((s for s in stories if not is_fault(s[1])), key=lambda s: s[0])
+    faults = sorted((s for s in stories if is_fault(s[1])), key=lambda s: s[0])
+    for folder, prefix, group in (("scenarios", "S", plain), ("faults", "F", faults)):
+        for n, (name, text, source) in enumerate(group, 1):
+            rel = f"{TRIALS}/{folder}/{name}"
+            (ref / rel).parent.mkdir(parents=True, exist_ok=True)
+            (ref / rel).write_text(with_code(text, f"{prefix}-{n:02d}"), encoding="utf-8")
+            rels.append(rel)
+            if add:
+                add(rel, "synthetic", source, "same as One Roof")
+    rel = f"{TRIALS}/cast.yaml"
     (ref / rel).write_text(cast_yaml(ref), encoding="utf-8")
     rels.append(rel)
     if add:
-        add(rel, "synthetic", "generated from team.yaml by tools/reference_scenarios.py", "same as One Roof")
+        add(rel, "synthetic", CAST_SOURCE, "same as One Roof")
     return rels
 
 
@@ -218,19 +243,20 @@ def update_manifest(ref: Path, rels: list[str]) -> int:
     for rel in rels:
         b = (ref / rel).read_bytes()
         rid = Path(rel).stem.split("-")[0]
+        cast = Path(rel).name == "cast.yaml"
         if Path(rel).stem in EXTRA:
-            source = "written by hand (Scenarios H1), kept by tools/reference_scenarios.py"
-        elif rel == "scenarios/cast.yaml":
-            source = "generated from team.yaml by tools/reference_scenarios.py"
+            source = EXTRA_SOURCE
+        elif cast:
+            source = CAST_SOURCE
         else:
             source = SOURCE.format(id=rid)
         entry = by_path.get(rel) or {"path": rel, "class": "synthetic", "source": source, "licence": "same as One Roof"}
-        if Path(rel).stem in EXTRA or rel == "scenarios/cast.yaml":
+        if Path(rel).stem in EXTRA or cast:
             entry["source"] = source
         entry["sha256"], entry["bytes"] = hashlib.sha256(b).hexdigest(), len(b)
         by_path[rel] = entry
-    # Scenario entries whose file is gone (a sample removed or renamed) leave the manifest too.
-    files = [f for p, f in by_path.items() if not (p.startswith("scenarios/") and not (ref / p).exists())]
+    # Story entries whose file is gone (a sample removed or renamed, or the old scenarios/ layout) leave the manifest too.
+    files = [f for p, f in by_path.items() if not (p.startswith(("scenarios/", f"{TRIALS}/")) and not (ref / p).exists())]
     m["files"] = sorted(files, key=lambda f: f["path"])
     m["total_bytes"] = sum(f["bytes"] for f in m["files"])
     mp.write_text(json.dumps(m, ensure_ascii=False, sort_keys=False, indent=2) + "\n", encoding="utf-8")
@@ -244,7 +270,7 @@ def main() -> None:
     ref = Path(a.ref)
     rels = write_scenarios(ref)
     total = update_manifest(ref, rels)
-    print(f"wrote {len(rels)} scenarios under {ref / 'scenarios'}; manifest total {total} bytes ({total / 1e6:.2f} MB)")
+    print(f"wrote {len(rels)} files under {ref / TRIALS}; manifest total {total} bytes ({total / 1e6:.2f} MB)")
 
 
 if __name__ == "__main__":

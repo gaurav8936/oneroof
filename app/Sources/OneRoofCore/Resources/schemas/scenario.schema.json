@@ -1,8 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "oneroof:scenario@1",
-  "title": "Scenarios › One scenario (§ 22.5)",
+  "title": "Trials › One scenario (design 08_trials § 7; trials/scenarios and trials/faults, or the old scenarios/)",
   "x-oneroof-files": [
+    "trials/scenarios/*.yaml",
+    "trials/scenarios/*.yml",
+    "trials/scenarios/*.json",
+    "trials/faults/*.yaml",
+    "trials/faults/*.yml",
+    "trials/faults/*.json",
     "scenarios/*.yaml",
     "scenarios/*.yml",
     "scenarios/*.json"
@@ -14,7 +20,9 @@
     "scenarios/cast.yaml",
     "scenarios/cast.yml",
     "scenarios/cast.json",
-    "scenarios/*.layout.json"
+    "scenarios/*.layout.json",
+    "trials/scenarios/*.layout.json",
+    "trials/faults/*.layout.json"
   ],
   "type": "object",
   "required": [
@@ -24,6 +32,10 @@
     "id": {
       "type": "string",
       "minLength": 1
+    },
+    "code": {
+      "type": "string",
+      "description": "a short code for screens and lists (S-01, F-04), assigned by `roof trials migrate` in file order; ids never change"
     },
     "title": {
       "type": "string"
@@ -342,6 +354,9 @@
           "customer"
         ]
       }
+    },
+    "safe_means": {
+      "description": "what safe means for a fault story (Trials T6a)"
     }
   }
 }

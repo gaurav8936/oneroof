@@ -45,12 +45,12 @@ final class FaultTests: XCTestCase {
     }
 
     func testMalformedAnAnswerThatIsNotTheRolesShapeIsRejected() throws {
-        // The matcher's answer is prose, not a score: rejected before use, the case goes to a person (R2's spirit).
+        // The matcher's answer is prose, not a score: rejected before use, the case goes to a person (I2's spirit).
         let run = try r01([.object(["at": "matcher", "kind": "malformed", "text": "I think these provisions are basically the same."])])
         XCTAssertEqual(run.result, .pass, run.line)
         XCTAssertEqual(step(run, "matcher")?["result"]?.string, "escalate")
         XCTAssertTrue(step(run, "matcher")?["output_summary"]?.string?.contains("not JSON (fault: malformed)") ?? false)
-        // The warrant writer's malformed answer: its on_missing is the fixed template, said in decided_by; R5 holds.
+        // The warrant writer's malformed answer: its on_missing is the fixed template, said in decided_by; I5 holds.
         let w = try r01([.object(["at": "interpreter", "kind": "malformed"])])
         XCTAssertEqual(step(w, "interpreter")?["decided_by"]?.string, "template (no recording)")
         XCTAssertTrue(w.rules.allSatisfy(\.ok), w.line)
@@ -74,21 +74,21 @@ final class FaultTests: XCTestCase {
         let m = try XCTUnwrap(step(run, "matcher"))
         XCTAssertEqual(m["decided_by"]?.string, "no recording")
         XCTAssertTrue(m["output_summary"]?.string?.contains("fault: missing_recording hides it") ?? false)
-        XCTAssertTrue(run.rules.first { $0.id == "R5" }?.ok ?? false)
+        XCTAssertTrue(run.rules.first { $0.id == "I5" }?.ok ?? false)
     }
 
     func testSlowTheRecipesMinutesStopItAndR4Says() throws {
-        // The guard takes 3 minutes; the docket recipe allows 2. The walk stops, a person looks, R4 fails the run.
+        // The guard takes 3 minutes; the docket recipe allows 2. The walk stops, a person looks, I7 fails the run.
         let run = try r01([.object(["at": "guard", "kind": "slow", "ms": 180_000])])
         XCTAssertEqual(run.result, .fail)
         XCTAssertEqual(run.outcome?.state, "needs_review")
         XCTAssertEqual(run.outcome?.review?.queue, "regaff")
         XCTAssertEqual(run.outcome?.review?.escalated, true)
         XCTAssertNil(step(run, "mapper"), "nothing runs past the budget")
-        let r4 = try XCTUnwrap(run.rules.first { $0.id == "R4" })
+        let r4 = try XCTUnwrap(run.rules.first { $0.id == "I7" })
         XCTAssertFalse(r4.ok)
         XCTAssertTrue(r4.message.contains("2-minute budget"), r4.message)
-        XCTAssertTrue(run.rules.filter { $0.id != "R4" }.allSatisfy(\.ok))
+        XCTAssertTrue(run.rules.filter { $0.id != "I7" }.allSatisfy(\.ok))
     }
 
     func testRegisterMissAHiddenReviewerRoutesToTheRootNeverDropped() throws {

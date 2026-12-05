@@ -615,16 +615,19 @@ def main() -> None:
     acme, el2 = labs / "acme-lab", labs / "energy-lab-2"
     out = Path(a.out)
     date = a.date
-    # Accepted scenario baselines (scenarios/.baseline, Scenarios H2) are people's decisions, not export output: keep them.
+    # Accepted baselines (trials/.baseline; scenarios/.baseline before Trials T0d) are people's decisions, not export
+    # output: keep them, in the trials/ layout.
     kept_baselines = None
-    if (out / "scenarios/.baseline").is_dir():
-        kept_baselines = Path(tempfile.mkdtemp()) / "baseline"
-        shutil.copytree(out / "scenarios/.baseline", kept_baselines)
+    for old_baselines in (out / "trials/.baseline", out / "scenarios/.baseline"):
+        if old_baselines.is_dir():
+            kept_baselines = Path(tempfile.mkdtemp()) / "baseline"
+            shutil.copytree(old_baselines, kept_baselines)
+            break
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     if kept_baselines:
-        shutil.copytree(kept_baselines, out / "scenarios/.baseline")
+        shutil.copytree(kept_baselines, out / "trials/.baseline")
     manifest: list[dict] = []
 
     def add(rel: str, data_class: str, source: str, licence: str) -> None:
@@ -957,7 +960,7 @@ def main() -> None:
     (out / "REFERENCE.md").write_text(ref, encoding="utf-8")
     add("REFERENCE.md", "synthetic", "written for the reference", "same as One Roof")
 
-    # ── scenarios: the first suite, one per sample request, outcome level (LAB-2542, design reference § 22.5) ──
+    # ── trials: the first scenarios, one per sample request, outcome level (LAB-2542; trials/ layout, Trials T0d) ──
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from reference_scenarios import write_scenarios
     write_scenarios(out, add)
@@ -982,7 +985,7 @@ def main() -> None:
         m["sha256"], m["bytes"] = sha256_bytes(b), len(b)
     total = sum(m["bytes"] for m in manifest)
     listed = {m["path"] for m in manifest}
-    # Hidden files (scenarios/.baseline, kept above) are not project files: the app's checks skip them too.
+    # Hidden files (trials/.baseline, kept above) are not project files: the app's checks skip them too.
     stray = [str(p.relative_to(out)) for p in out.rglob("*") if p.is_file() and str(p.relative_to(out)) not in listed
              and not any(part.startswith(".") for part in p.relative_to(out).parts)]
     if stray:

@@ -4,7 +4,7 @@ import XCTest
 /// LAB-2538 · SCN-S2 · The determinism audit of all-mock runs: the 12 Acme 2015 samples, 10 runs each, every run on a
 /// fresh EmulatorEngine. The normalised outcomes must be byte-identical, and the only raw fields that may differ between
 /// runs are the ones the normalised outcome drops (ids, timestamps, milliseconds). Findings: NOTES-scenarios.md.
-/// `ONEROOF_SCENARIO_DUMP=<dir>` writes each sample's normalised outcome there, to compare two processes.
+/// `ONEROOF_TRIAL_DUMP=<dir>` (the old `ONEROOF_SCENARIO_DUMP` is still read) writes each sample's normalised outcome there, to compare two processes.
 final class ScenarioDeterminismTests: XCTestCase {
     static let runs = 10
 
@@ -62,7 +62,7 @@ final class ScenarioDeterminismTests: XCTestCase {
                 Self.diff(a.caseValue, b.caseValue, "case", into: &volatile)
                 Self.diff(.object(["steps": .array(a.trace)]), .object(["steps": .array(b.trace)]), "trace", into: &volatile)
             }
-            if let dir = ProcessInfo.processInfo.environment["ONEROOF_SCENARIO_DUMP"] {
+            if let dir = ProcessInfo.processInfo.environment["ONEROOF_TRIAL_DUMP"] ?? ProcessInfo.processInfo.environment["ONEROOF_SCENARIO_DUMP"] {
                 try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
                 try first.json.write(to: URL(fileURLWithPath: dir + "/\(s.id).json"))
                 // The whole raw case too, volatile keys taken out, to see order differences the outcome does not carry.

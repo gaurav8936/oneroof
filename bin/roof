@@ -11,7 +11,8 @@
 #   roof sync-skills <skills-dir>   link one skills folder into every agent's skills home
 #   roof swarm run|merge|clean ...  parallel tasks in git worktrees with file claims (tools/fanout.py)
 #   roof eval <command> ...         run any model on any benchmark (Inspect AI); `roof eval help` lists the commands
-#   roof scenarios <command> ...    the system test, headless: run/check/impact/accept/draft/estimate (`roof scenarios help`)
+#   roof trials <command> ...       Trials, the whole system end to end, headless: run/check/accept/migrate/rehearse (`roof trials help`)
+#   roof scenarios <command> ...    the old name of `roof trials`, kept for good
 #   roof check <project> [--json]   the canvas checks (R0, C1–C17) on a system project, headless; exit 1 = errors
 set -euo pipefail
 ROOF_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -238,18 +239,20 @@ case "${1:-help}" in
     engine="$ROOF_HOME/app/Resources/evals/roof_eval.py"
     [ -f "$engine" ] || engine="/Applications/One Roof.app/Contents/Resources/evals/roof_eval.py"
     exec python3 "$engine" "$@" ;;
-  scenarios) shift
-    # LAB-2550 · the headless Scenarios runner (OneRoofCore only). ONEROOF_SCENARIOS_BIN, else the newest build in this
-    # checkout, else build and run it with SwiftPM. Exit codes pass through: 0 pass · 1 failed/changed · 2 usage · 3 budget.
-    bin="${ONEROOF_SCENARIOS_BIN:-}"
+  trials|scenarios) shift
+    # LAB-2550 · Trials T0c (LAB-2692, D88) · the headless Trials runner (OneRoofCore only); `roof scenarios` is the old
+    # name, kept for good. ONEROOF_TRIALS_BIN (or the old ONEROOF_SCENARIOS_BIN), else the newest oneroof-trials build in
+    # this checkout, else build and run it with SwiftPM. Exit codes pass through: 0 pass · 1 failed/changed · 2 usage ·
+    # 3 budget · 4 refused.
+    bin="${ONEROOF_TRIALS_BIN:-${ONEROOF_SCENARIOS_BIN:-}}"
     if [ -z "$bin" ]; then
-      for c in "$ROOF_HOME/app/.build/release/oneroof-scenarios" "$ROOF_HOME/app/.build/debug/oneroof-scenarios"; do
+      for c in "$ROOF_HOME/app/.build/release/oneroof-trials" "$ROOF_HOME/app/.build/debug/oneroof-trials"; do
         [ -x "$c" ] && { [ -z "$bin" ] || [ "$c" -nt "$bin" ]; } && bin="$c"
       done
     fi
     if [ -n "$bin" ]; then exec "$bin" "$@"; fi
-    command -v swift >/dev/null 2>&1 || { echo "roof scenarios: no oneroof-scenarios build and no swift to build one (set ONEROOF_SCENARIOS_BIN)" >&2; exit 2; }
-    exec swift run --package-path "$ROOF_HOME/app" oneroof-scenarios "$@" ;;
+    command -v swift >/dev/null 2>&1 || { echo "roof trials: no oneroof-trials build and no swift to build one (set ONEROOF_TRIALS_BIN)" >&2; exit 2; }
+    exec swift run --package-path "$ROOF_HOME/app" oneroof-trials "$@" ;;
   check) shift
     # LAB-2604 · V2 F2 · the canvas checks, headless (OneRoofCore only): ONEROOF_CHECK_BIN, else the newest build in this
     # checkout, else build and run it with SwiftPM. Exit codes pass through: 0 clean (warnings allowed) · 1 errors · 2 usage.
@@ -262,5 +265,5 @@ case "${1:-help}" in
     if [ -n "$bin" ]; then exec "$bin" "$@"; fi
     command -v swift >/dev/null 2>&1 || { echo "roof check: no oneroof-check build and no swift to build one (set ONEROOF_CHECK_BIN)" >&2; exit 2; }
     exec swift run --package-path "$ROOF_HOME/app" oneroof-check "$@" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

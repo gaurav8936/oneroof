@@ -3,7 +3,7 @@ import XCTest
 
 /// LAB-2554 · LAB-2555 · LAB-2556 · LAB-2557 · Scenarios H3 · Every cross-place check passes on Acme 2015 and fails on a
 /// copy that breaks it, named after the check (`test_X4_interpreterInTheMatcherSlot_fails`), plus the schemas (X9), the
-/// CLI (`roof scenarios check`), the loader, `oneroof-check`'s cross-place section and the 50 ms budget.
+/// CLI (`roof trials check`), the loader, `oneroof-check`'s cross-place section and the 50 ms budget.
 final class CrossPlaceCheckTests: XCTestCase {
     static var reference: String { ReferenceManifestTests.reference }
     var tmp = ""
@@ -211,7 +211,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         XCTAssertTrue(messages(ps).contains("matcher has no recordings"), messages(ps))
         XCTAssertFalse(messages(ps).contains("r01-matcher-times-out"), "the faulted scenario declares its own miss")
         // A scenario with its own request (not a sample) is named in the LAB-2646 warning.
-        try write(p, "scenarios/inline-docket.yaml", """
+        try write(p, "trials/scenarios/inline-docket.yaml", """
         id: inline-docket
         request: {channel: rest, text: "Compare GO 166 2021 and 2022", attachments: [{kind: docket_pair, ref: CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166}]}
         expect:
@@ -283,7 +283,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         try edit(p, "recipes/obligation-lookup.yaml") { o in
             o["gates"] = (o["gates"] as! [[String: Any]]).map { g in var g = g; g["on_reject"] = nil; g["on_correct"] = "nowhere"; return g }
         }
-        try write(p, "scenarios/cast.yaml", "people:\n  - {who: rev-acme-cro, default: approve}\n")
+        try write(p, "trials/cast.yaml", "people:\n  - {who: rev-acme-cro, default: approve}\n")
         let ps = errors("X8", p)
         XCTAssertTrue(messages(ps).contains("obligation-lookup: gate review's answer reject has no path (no on_reject, no wire)"), messages(ps))
         XCTAssertTrue(messages(ps).contains("obligation-lookup: gate review's answer correct goes to nowhere, which is not a block, finish or end"))
@@ -300,9 +300,9 @@ final class CrossPlaceCheckTests: XCTestCase {
         let files = CrossPlaceFacts.exchangedFiles(Self.reference)
         XCTAssertEqual(files.filter { store.schema(for: $0) == nil }, ["intake/rules.json"])
         for (rel, name) in [("recipes/document-to-record.yaml", "recipe"), ("agents/matcher.yaml", "agent"), ("intake/intents.json", "intents"),
-                            ("team.yaml", "team"), ("scenarios/cast.yaml", "cast"), ("scenarios/r01-go166-rule-change.yaml", "scenario"),
+                            ("team.yaml", "team"), ("trials/cast.yaml", "cast"), ("trials/scenarios/r01-go166-rule-change.yaml", "scenario"),
                             ("models.yaml", "models"), ("package/manifest.yaml", "manifest"), ("recipes/x.layout.json", "layout"),
-                            ("recipes/x.notes.json", "notes"), ("scenarios/suite.yaml", "suite"), ("evals/items/dockets.jsonl", "eval-item")] {
+                            ("recipes/x.notes.json", "notes"), ("trials/suites.yaml", "suite"), ("evals/items/dockets.jsonl", "eval-item")] {
             XCTAssertEqual(store.schema(for: rel)?.name, name, rel)
         }
     }
@@ -336,7 +336,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         let g = try ProjectCheck.graph(p, "recipes/docket-change-to-action.yaml")
         try CanvasSidecars.writeLayout(g, TidyLayout().layout(g, existing: GraphLayout(), scope: .all), definition: url)
         try CanvasSidecars.writeNotes(["matcher": "trained in Train"], definition: url)
-        try write(p, "scenarios/suite.yaml", """
+        try write(p, "trials/suites.yaml", """
         budget:
           mock:  {seconds: 30}
           mixed: {usd: 0.50, seconds: 300}
@@ -350,11 +350,11 @@ final class CrossPlaceCheckTests: XCTestCase {
         XCTAssertEqual(problems("X10", p), [], "the smoke list names scenarios that exist")
         // Broken ones.
         try write(p, "recipes/docket-change-to-action.notes.json", "{\"matcher\": 3}\n")
-        try write(p, "scenarios/suite.yaml", "on_save: sometimes\nreal: {runs: 0}\nsmoke: [r99-nothing]\n")
+        try write(p, "trials/suites.yaml", "on_save: sometimes\nreal: {runs: 0}\nsmoke: [r99-nothing]\n")
         let m = messages(errors("X9", p))
         XCTAssertTrue(m.contains("recipes/docket-change-to-action.notes.json: matcher: must be string, found integer (schema notes)"), m)
-        XCTAssertTrue(m.contains("scenarios/suite.yaml: on_save: must be one of impacted, all, off, found sometimes (schema suite)"), m)
-        XCTAssertTrue(m.contains("scenarios/suite.yaml: real.runs: must be at least 1, found 0"), m)
+        XCTAssertTrue(m.contains("trials/suites.yaml: on_save: must be one of impacted, all, off, found sometimes (schema suite)"), m)
+        XCTAssertTrue(m.contains("trials/suites.yaml: real.runs: must be at least 1, found 0"), m)
         XCTAssertTrue(messages(errors("X10", p)).contains("the suite's smoke list names r99-nothing, which is not a scenario"))
     }
 
@@ -390,6 +390,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         XCTAssertEqual(s.validate(.array([])).map(\.description), ["(top): must be object, found array"])
         XCTAssertEqual(s.validate(.object([:])).map(\.description), ["(top): a is required"])
         XCTAssertTrue(SchemaStore.glob("scenarios/*.yaml", "scenarios/r01.yaml"))
+        XCTAssertTrue(SchemaStore.glob("trials/scenarios/*.yaml", "trials/scenarios/r01.yaml"))
         XCTAssertFalse(SchemaStore.glob("scenarios/*.yaml", "scenarios/.baseline/r01.yaml"))
         XCTAssertTrue(SchemaStore.glob("recipes/*.layout.json", "recipes/a.b.layout.json"))
         XCTAssertFalse(SchemaStore.glob("recipes/*.yaml", "recipes/a.layout.json"))
@@ -403,7 +404,7 @@ final class CrossPlaceCheckTests: XCTestCase {
 
     func test_X10_scenarioNamingThingsThatDoNotExist_fails() throws {
         let p = try acmeCopy()
-        try write(p, "scenarios/r13-made-up.yaml", """
+        try write(p, "trials/scenarios/r13-made-up.yaml", """
         id: r13-made-up
         traces: {use_case: weather, intents: [forecast]}
         request: {sample: r99}
@@ -421,7 +422,7 @@ final class CrossPlaceCheckTests: XCTestCase {
               - {id: review.on_vanish}
             steps: {sorcerer: {result: ok}}
         """)
-        try write(p, "scenarios/cast.yaml", "people:\n  - {who: rev-acme-gc-reg, default: approve}\n  - {who: rev-acme-phantom, default: approve}\n")
+        try write(p, "trials/cast.yaml", "people:\n  - {who: rev-acme-gc-reg, default: approve}\n  - {who: rev-acme-phantom, default: approve}\n")
         let m = messages(errors("X10", p))
         for want in ["r13-made-up: the sample r99 is not in data/requests/", "r13-made-up: the use case weather does not exist",
                      "r13-made-up: the intent forecast does not exist", "r13-made-up: the queue helpdesk is nobody's",
@@ -435,7 +436,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         XCTAssertFalse(m.contains("avoids committer"), "a write kind may be avoided although the recipe has none")
         XCTAssertFalse(m.contains("passes cutter"))
         // A scenario file that does not load is X10's too.
-        try write(p, "scenarios/r14-broken.yaml", "id: r14-broken\nexpect: [1, 2]\n")
+        try write(p, "trials/scenarios/r14-broken.yaml", "id: r14-broken\nexpect: [1, 2]\n")
         XCTAssertTrue(messages(errors("X10", p)).contains("does not load"))
     }
 
@@ -443,7 +444,7 @@ final class CrossPlaceCheckTests: XCTestCase {
 
     func testRoofScenariosCheckRunsTheTenAndExitsByErrors() throws {
         var out: [String] = [], err: [String] = []
-        let cli = ScenariosCLI(cwd: tmp, out: { out.append($0) }, err: { err.append($0) })
+        let cli = TrialsCLI(cwd: tmp, out: { out.append($0) }, err: { err.append($0) })
         XCTAssertEqual(cli.run(["check", "--project", Self.reference, "--json", "x.json"]), 0, err.joined())
         XCTAssertTrue(out.joined().contains("acme-2015: cross-place checks X1–X10: clean, 1 warning(s)"), out.joined())
         let j = try JSONValue(data: Data(contentsOf: URL(fileURLWithPath: tmp + "/x.json")))
@@ -489,7 +490,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("build/test-artifacts/scenarios")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? "roof scenarios check on Acme 2015 (in process, X1–X10 incl. loading): median \(String(format: "%.1f", median)) ms; runs \(times.map { String(format: "%.1f", $0) }.joined(separator: ", "))\n"
+        try? "roof trials check on Acme 2015 (in process, X1–X10 incl. loading): median \(String(format: "%.1f", median)) ms; runs \(times.map { String(format: "%.1f", $0) }.joined(separator: ", "))\n"
             .write(to: dir.appendingPathComponent("cross-place-perf.txt"), atomically: true, encoding: .utf8)
         XCTAssertLessThan(median, 50, "median \(median) ms over \(times)")
     }

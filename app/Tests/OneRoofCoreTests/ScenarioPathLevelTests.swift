@@ -42,7 +42,7 @@ final class ScenarioPathLevelTests: XCTestCase {
         XCTAssertEqual(r.outcome?.state, "needs_review", "the outcome's state is before the people answer")
         XCTAssertEqual(r.outcome?.wires?.last, "review.on_approve")
         XCTAssertEqual(r.outcome?.rounds, 1)
-        XCTAssertEqual(r.rules.map(\.id), ["R1", "R2", "R3", "R4", "R5", "R6"])
+        XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I5", "I6", "I7"])
     }
 
     // MARK: Path: each assertion fails
@@ -85,7 +85,7 @@ final class ScenarioPathLevelTests: XCTestCase {
         XCTAssertEqual(failing(budget: ["model_steps_max": 1]), ["2 model step(s), expected at most 1"])
         XCTAssertEqual(failing(budget: ["hosted_calls": 1]), ["0 hosted call(s), expected 1"])
         XCTAssertEqual(failing(budget: ["usd_max": -0.01]), ["spent $0.0000, expected at most $-0.0100"])
-        // A slow cutter (a fault) blows the seconds; the recipe's 2 minutes still hold, so R4 does not.
+        // A slow cutter (a fault) blows the seconds; the recipe's 2 minutes still hold, so I7 does not.
         XCTAssertEqual(failing(budget: ["seconds_max": 2], faults: .array([.object(["at": "cutter", "kind": "slow", "ms": 5000])])).first?.hasPrefix("took 5."), true)
     }
 
@@ -134,11 +134,11 @@ final class ScenarioPathLevelTests: XCTestCase {
         let tmp = NSTemporaryDirectory() + "cast-\(UUID().uuidString)"
         try FileManager.default.copyItem(atPath: EmulatorScenarioTests.reference, toPath: tmp)
         defer { try? FileManager.default.removeItem(atPath: tmp) }
-        let cast = tmp + "/scenarios/cast.yaml"
+        let cast = tmp + "/trials/cast.yaml"
         try (String(contentsOfFile: cast, encoding: .utf8) + "  - {who: rev-acme-ghost, default: approve}\n").write(toFile: cast, atomically: true, encoding: .utf8)
         let suite = ScenarioRunner(project: try SystemProject.load(tmp)).runAll()
-        XCTAssertEqual(suite.problems["scenarios/cast.yaml"], "rev-acme-ghost is not in team.yaml")
-        XCTAssertTrue(suite.failures.contains("scenarios/cast.yaml: rev-acme-ghost is not in team.yaml"))
+        XCTAssertEqual(suite.problems["trials/cast.yaml"], "rev-acme-ghost is not in team.yaml")
+        XCTAssertTrue(suite.failures.contains("trials/cast.yaml: rev-acme-ghost is not in team.yaml"))
         // People come from the team registry first (F2); a project without one falls back to the register.
         let team = try SystemProject.load(tmp)
         XCTAssertEqual(Cast.registerName(team), "team.yaml")
