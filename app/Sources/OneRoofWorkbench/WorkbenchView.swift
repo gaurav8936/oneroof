@@ -27,6 +27,7 @@ public struct WorkbenchView: View {
                         if model.viewMode == .yaml { YAMLView(model: model, interactive: !snapshot) }
                         else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
                     }
+                    .overlay { VersionsLayer(model: model, interactive: !snapshot) }   // V2 F9: compare, history, ⇧⌘K
                     if model.viewMode == .graph { helpLine }
                 }
                 Divider()
@@ -96,6 +97,7 @@ struct WorkbenchToolbar: View {
                 button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none)
                 button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
             }
+            VersionsToolbarItems(model: model, interactive: interactive)   // V2 F9
             graphYAML
         }
         .padding(.horizontal, 16).frame(height: 46)
@@ -156,6 +158,7 @@ struct PaletteView: View {
                     Text(section.section.uppercased()).wbFont(10.5, .bold).foregroundStyle(t.text2.color).padding(.top, 8)
                     ForEach(section.items) { item in row(item) }
                 }
+                PartsPaletteSection(model: model, interactive: interactive)   // V2 F9
             }
             .padding(12)
         }

@@ -43,6 +43,9 @@ enum WorkbenchPreviewWindow {
         guard let ref = referencePath() else { NSSound.beep(); return }
         let model: WorkbenchModel
         do { model = try WorkbenchPreview.acmeDocket(reference: ref) } catch { NSSound.beep(); return }
+        // V2 F9: History, parts and ⇧⌘K read the reference project (nothing is saved by the preview's canvas).
+        model.versions.projectRoot = URL(fileURLWithPath: ref)
+        model.versions.recipeURL = URL(fileURLWithPath: ref).appendingPathComponent(WorkbenchPreview.recipe)
         let theme: ThemeName = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .midnight : .daylight
         let host = NSHostingView(rootView: WorkbenchView(model: model, theme: theme))
         host.sizingOptions = []

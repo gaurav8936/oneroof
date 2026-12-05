@@ -117,6 +117,9 @@ public final class WorkbenchModel: CanvasProblemsSource {
     /// Notes per block (D64, `*.notes.json`).
     public var notes: [BlockID: String] = [:]
 
+    /// V2 F9: Compare with… / History, Parts, ⇧⌘K project search (`WorkbenchVersions.swift`).
+    @ObservationIgnored public let versions = WorkbenchVersions()
+
     public var title: String
     public var kindTag: String
     public var version: String

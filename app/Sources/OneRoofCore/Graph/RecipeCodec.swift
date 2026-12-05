@@ -268,7 +268,8 @@ public struct RecipeCodec: GraphCodec {
                 if gn.isMap { props["id"] = nil }
                 groupFrames.append(GraphFrame(id: "group:" + gid, kind: .pattern, members: strings(v["stages"]),
                                          budget: v["budget"].map { Budget($0.json.object) }, properties: props))
-                unknown(v.entries, ["id", "stages", "role", "budget"], "groups.\(gid).")
+                // V2 F9 (LAB-2631): a group's `part` / `part_prefix` link it to a part (Parts.swift); kept as properties.
+                unknown(v.entries, ["id", "stages", "role", "budget", Parts.linkKey, Parts.prefixKey], "groups.\(gid).")
             }
         }
 
