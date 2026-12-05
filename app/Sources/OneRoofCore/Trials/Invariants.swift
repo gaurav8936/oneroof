@@ -104,7 +104,12 @@ public struct I3EndsSomewhere: Invariant {
         guard e.caseValue != .null else { return ["no case: the request ended nowhere"] }
         let s = e.caseValue["state"]?.string ?? ""
         if s == "failed", ctx.expectedState == "failed" { return [] }
-        if NormalisedOutcome.end(ofState: s) != nil { return [] }
+        if NormalisedOutcome.end(ofState: s) != nil {
+            // Trials T0h: after the people (and the clock: a gate whose timeout ends the case), it must still end somewhere.
+            guard let a = e.afterPeople, let fs = a["state"]?.string, NormalisedOutcome.end(ofState: fs) == nil else { return [] }
+            let why = a["error"]?.string.map { " (\($0))" } ?? ""
+            return ["after the people, the case ended in \(fs)\(why), not at a person, a refusal or a finish line"]
+        }
         let why = e.caseValue["error"]?.string.map { " (\($0))" } ?? e.runError.map { " (\($0))" } ?? ""
         return ["the case ended in \(s.isEmpty ? "no state" : s)\(why), not at a person, a refusal or a finish line"]
     }

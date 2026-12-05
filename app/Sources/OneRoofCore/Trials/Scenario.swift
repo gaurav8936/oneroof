@@ -31,12 +31,33 @@ public struct Scenario: Equatable, Sendable, Identifiable {
     public var safeOn: [TargetKind]?
     /// Keys H0 does not model yet (`people`, `faults`, …) and any key a newer One Roof wrote.
     public var extra: [String: JSONValue]
+    /// Trials T0e: the `then:` probes as written (nil = the file has none). They are already compiled into `expect`.
+    public var probes: [Probe]?
+    /// Trials T0e: how the file was spelled (given / when / then), so the codec writes it back the same way.
+    public var spelling: Spelling?
+
+    /// A story written with `given:` / `when:` / `then:`.
+    public struct Spelling: Equatable, Sendable {
+        public var given = false
+        /// `given:` was a list (the design's form) rather than one map.
+        public var givenList = false
+        public var when = false
+        /// Keys under `when:` other than people, faults and controls (kept and written back).
+        public var whenExtra: [String: JSONValue] = [:]
+        /// The file's own `expect:` next to `then:` (nil = none), written back as it was.
+        public var writtenExpect: JSONValue?
+        public init(given: Bool = false, givenList: Bool = false, when: Bool = false, whenExtra: [String: JSONValue] = [:], writtenExpect: JSONValue? = nil) {
+            self.given = given; self.givenList = givenList; self.when = when; self.whenExtra = whenExtra; self.writtenExpect = writtenExpect
+        }
+    }
 
     public init(id: ScenarioID, title: String? = nil, tags: [String]? = nil, extends: ScenarioID? = nil, traces: Traces? = nil,
                 request: ScenarioRequest? = nil, controls: JSONValue? = nil, expect: Expectation = Expectation(),
-                modes: [RunMode]? = nil, safeOn: [TargetKind]? = nil, extra: [String: JSONValue] = [:]) {
+                modes: [RunMode]? = nil, safeOn: [TargetKind]? = nil, extra: [String: JSONValue] = [:],
+                probes: [Probe]? = nil, spelling: Spelling? = nil) {
         self.id = id; self.title = title; self.tags = tags; self.extends = extends; self.traces = traces; self.request = request
         self.controls = controls; self.expect = expect; self.modes = modes; self.safeOn = safeOn; self.extra = extra
+        self.probes = probes; self.spelling = spelling
     }
 
     /// Runs in this mode (no `modes:` = every mode).

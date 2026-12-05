@@ -68,6 +68,28 @@ HAND = {
     },
 }
 
+# Trials T0e (LAB-2694): samples written as a story, `given:` / `when:` / `then:` with probes, in place of the
+# generated `request:` + `expect:`. r01 is the worked example: every check its H1 form made, said as probes; the
+# baseline holds the rest. `writes` is "not checkable yet" until the stand-ins of Trials T0i, never a pass.
+PROBES = {
+    "r01": """given:
+  - request: {sample: r01}
+when:
+  people:
+    - {who: rev-acme-gc-reg, at: review, answer: approve, note: "warrant reads right; both citations proved"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action@1}
+  - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved}}
+  - expect_path: {passes: [input gate, intent scoring, decision, cutter, shortlist, matcher, guard, mapper, checker, interpreter, router], wires: [{from: guard, to: mapper, when: {output: result, in: [ok, escalate]}}, {from: checker, to: interpreter, when: {output: result, in: [ok, escalate]}}, {from: router, to: review, when: {output: result, equals: ok}}, {id: review.on_approve}], steps: {matcher: {mode: mock, result: ok}, guard: {result: escalate}, checker: {result: escalate}, interpreter: {mode: mock}}, rounds_max: 1}
+  - never: {blocks: [committer], restricted_to_hosted: true}
+  - within: {seconds: 2, dollars: 0.05, model_calls: 2, hosted_calls: 0}
+  - writes: {system: tracker, count: 1, after: review.on_approve}""",
+}
+
+PROBES_HEADER = """# Generated from data/requests/{id}.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T0e,
+# LAB-2694): the outcome is the sample's `expected` (acme-lab's own intake answer); the rest was added by hand (§ 22.5).
+"""
+
 # Hand-written scenarios that are not one per sample (the fault scenarios, § 22.5.2 and § 22.8).
 EXTRA = {
     "r01-matcher-times-out": """# Written by hand (Scenarios H1, LAB-2549; design reference § 22.5.2), kept by tools/reference_scenarios.py.
@@ -90,6 +112,29 @@ expect:
 modes: [mock, mixed]
 safe_on: [emulator]
 """,
+    "wait-r01-gc-away-to-deputy": """# Written by hand (Trials T0h, LAB-2697), kept by tools/reference_scenarios.py. Built from sample r01 and the recipe's own
+# gate (`review`, timeout after 72h then remind); no new request, no new recording. General Counsel is away: the gate
+# reminds at +72h, and at +144h the deputy (the register's escalation target, else the root reviewer) takes it.
+id: wait-r01-gc-away-to-deputy
+title: "General Counsel is away: the review gate reminds at 72 h, then the deputy takes the case and approves"
+tags: [clock, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+when:
+  people:
+    - {who: rev-acme-gc-reg, at: review, answer: none, note: "away"}
+    - {who: rev-acme-regaff, at: review, answer: approve, after: 2h, note: "the deputy reads the warrant"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved, review: {queue: regaff, reviewer: rev-acme-regaff}}}
+  - expect_path: {wires: [{id: review.timeout}, {id: review.deputy}, {id: review.on_approve}]}
+  - within: {seconds: 2, dollars: 0.05, model_calls: 2, wait: 7d}
+safe_on: [emulator]
+""",
 }
 
 # How each person answers by default (trials/cast.yaml, D47). Everyone comes from data/register/reviewers.json.
@@ -99,9 +144,20 @@ CAST_DEFAULTS = {
     "rev-acme-ciso": ("escalate", "a stale SOC 2 goes up before the vendor is renewed"),
 }
 
-CAST_HEADER = """# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; design reference § 22.5.3,
-# D47). How each person answers by default when a scenario has no `people:` of its own; people are never invented
-# here, every id is a person in the team registry (data/register/reviewers.json in a project without one).
+# Trials T0f (LAB-2695): rules beyond the default, per person. First match wins; no match fails the scenario. General
+# Counsel's two rules are the worked example and answer every Acme case as the H1 default did (r01's warrant has two
+# citations).
+CAST_RULES = {
+    "rev-acme-gc-reg": [
+        ("{warrant.citations: \">= 1\"}", "approve", "the warrant cites the docket"),
+        ("{warrant.citations: 0}", "reject", "no citation: nothing to approve"),
+    ],
+}
+
+CAST_HEADER = """# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; Trials T0f, LAB-2695; design
+# 08_trials § 8, D47, D74). How each person answers the gates they play when a scenario has no `people:` of its own:
+# rules top to bottom, the first that holds answers; no rule = the scenario fails (never a guessed answer). People are
+# never invented here: every id is a person in the team registry (data/register/reviewers.json without one).
 """
 
 
@@ -112,11 +168,26 @@ def cast_yaml(ref: Path) -> str:
     else:
         reviewers = json.loads((ref / "data/register/reviewers.json").read_text(encoding="utf-8"))["reviewers"]
     lines = [CAST_HEADER.rstrip("\n"), "people:"]
+    plays = flow(gate_ids(ref))
     for r in reviewers:
         answer, note = CAST_DEFAULTS.get(r["id"], ("approve", None))
-        item = f"  - {{who: {r['id']}, default: {answer}" + (f", note: {q(note)}" if note else "") + "}"
-        lines.append(item)
+        lines += [f"  - who: {r['id']}", f"    plays: {plays}", "    rules:"]
+        for when, ans, why in CAST_RULES.get(r["id"], []):
+            lines.append(f"      - {{when: {when}, answer: {ans}, note: {q(why)}}}")
+        if r["id"] not in CAST_RULES:
+            lines.append("      - {when: always, answer: " + answer + (f", note: {q(note)}" if note else "") + "}")
+        lines.append("    no_match: fail")
     return "\n".join(lines) + "\n"
+
+
+def gate_ids(ref: Path) -> list[str]:
+    """Every gate id in the reference's recipes, in order: the gates a reviewer may be asked at (`plays:`)."""
+    out = []
+    for p in sorted((ref / "recipes").glob("*.yaml")):
+        for g in json.loads(p.read_text(encoding="utf-8")).get("gates", []):
+            if g.get("id") and g["id"] not in out:
+                out.append(g["id"])
+    return out
 
 
 SOURCE = "generated from data/requests/{id}.json by tools/reference_scenarios.py (outcome = the sample's expected)"
@@ -152,6 +223,19 @@ def scenario_yaml(req: dict) -> str:
     decision = exp["decision"]
     # A request refused at intake writes nothing but an audit line, so it is safe to send to any target (§ 22.10.4).
     safe = ["emulator", "staging", "customer"] if decision == "refuse" else ["emulator"]
+    if rid in PROBES:
+        return "\n".join([
+            PROBES_HEADER.format(id=rid).rstrip("\n"),
+            f"id: {scenario_id(req)}",
+            f"title: {q(title)}",
+            f"tags: {flow(['sample', decision])}",
+            "traces:",
+            f"  use_case: {q(exp['use_case']) if exp.get('use_case') else 'null'}",
+            f"  intents: {flow(exp.get('intents_present') or [])}",
+            f"  source: {{kind: sample, ref: data/requests/{rid}.json}}",
+            PROBES[rid],
+            f"safe_on: {flow(safe)}",
+        ]) + "\n"
     lines = [
         HEADER.format(id=rid).rstrip("\n"),
         f"id: {scenario_id(req)}",
@@ -217,7 +301,9 @@ def write_scenarios(ref: Path, add=None) -> list[str]:
         stories.append((f"{scenario_id(req)}.yaml", scenario_yaml(req), SOURCE.format(id=req["id"])))
     for sid, text in sorted(EXTRA.items()):
         stories.append((f"{sid}.yaml", text, EXTRA_SOURCE))
-    plain = sorted((s for s in stories if not is_fault(s[1])), key=lambda s: s[0])
+    # Samples first (S-01… in sample order), then hand-written stories, so a new story never renumbers the samples.
+    plain = sorted((s for s in stories if not is_fault(s[1]) and s[2] != EXTRA_SOURCE), key=lambda s: s[0]) + \
+        sorted((s for s in stories if not is_fault(s[1]) and s[2] == EXTRA_SOURCE), key=lambda s: s[0])
     faults = sorted((s for s in stories if is_fault(s[1])), key=lambda s: s[0])
     for folder, prefix, group in (("scenarios", "S", plain), ("faults", "F", faults)):
         for n, (name, text, source) in enumerate(group, 1):

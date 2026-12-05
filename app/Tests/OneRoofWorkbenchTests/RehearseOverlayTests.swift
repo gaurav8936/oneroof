@@ -32,8 +32,8 @@ final class RehearseOverlayTests: XCTestCase {
         XCTAssertEqual(m.rehearseProjectRoot, Self.reference, "the project comes from the definition's folder")
         let r = try XCTUnwrap(m.startRehearse())
         XCTAssertTrue(m.isRehearsing)
-        XCTAssertEqual(r.chips.map(\.id), ["r01-go166-rule-change", "r01-matcher-times-out", "r02-go174-webhook-rule-change"])
-        XCTAssertEqual(r.chips.map(\.label), ["r01", "r01-matcher-times-out", "r02"])
+        XCTAssertEqual(r.chips.map(\.id), ["r01-go166-rule-change", "r01-matcher-times-out", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy"])
+        XCTAssertEqual(r.chips.map(\.label), ["r01", "r01-matcher-times-out", "r02", "wait-r01-gc-away-to-deputy"])
         XCTAssertEqual(r.selected, "r01-go166-rule-change")
         XCTAssertEqual(r.cursor, 0)
         // Step 1 is the request: every block dim, the token waits on the first block.
@@ -85,7 +85,7 @@ final class RehearseOverlayTests: XCTestCase {
         let m = try workbench()
         let r = try XCTUnwrap(m.startRehearse())
         r.runAll()
-        XCTAssertEqual(r.chips.map(\.matched), [true, true, true])
+        XCTAssertEqual(r.chips.map(\.matched), [true, true, true, true])
         r.pick("r01-matcher-times-out")
         r.toEnd()
         XCTAssertEqual(m.states["matcher"], .lit)
@@ -138,7 +138,7 @@ final class RehearseOverlayTests: XCTestCase {
     func testCLIJSONEqualsTheOverlaysStepModelForAllThirteen() throws {
         let sessions = try Self.recipes.map { try RehearseSession.open(projectRoot: Self.reference, recipe: $0) }
         let all = sessions[0].all
-        XCTAssertEqual(all.count, 13)
+        XCTAssertEqual(all.count, 14)
         var compared = 0
         for s in all {
             let recipe = sessions.first { $0.scenarios.contains { $0.id == s.id } }?.recipe ?? "docket-change-to-action"
@@ -152,7 +152,7 @@ final class RehearseOverlayTests: XCTestCase {
             XCTAssertEqual(cli.withoutTimings.json, overlay.withoutTimings.json, "\(s.id): byte-equal JSON")
             compared += 1
         }
-        XCTAssertEqual(compared, 13)
+        XCTAssertEqual(compared, 14)
     }
 
     // MARK: Make this a scenario

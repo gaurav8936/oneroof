@@ -202,6 +202,9 @@ public enum Baselines {
             }
             out.append("after people: \(show(was.afterPeople)) → \(show(now.afterPeople))")
         }
+        if was.clock != now.clock {
+            out.append("clock: \(was.clock?.joined(separator: "; ") ?? "never moved") → \(now.clock?.joined(separator: "; ") ?? "never moved")")
+        }
         return out
     }
 

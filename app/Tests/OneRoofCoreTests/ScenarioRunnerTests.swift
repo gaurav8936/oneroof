@@ -16,15 +16,16 @@ final class ScenarioRunnerTests: XCTestCase {
         let suite = ScenarioRunner(project: project).runAll()
         let seconds = Date().timeIntervalSince(t0)
         print("SCN-H0 Acme suite \(suite.passed)/\(suite.total) all-mock in \(String(format: "%.3f", seconds)) s (runner \(String(format: "%.3f", suite.seconds)) s)")
-        // The 12 samples, plus r01-matcher-times-out (H1, § 22.5.2).
-        XCTAssertEqual(suite.total, 13)
-        XCTAssertEqual(suite.passed, 13, suite.failures.joined(separator: "\n"))
+        // The 12 samples, plus r01-matcher-times-out (H1, § 22.5.2) and wait-r01-gc-away-to-deputy (Trials T0h).
+        XCTAssertEqual(suite.total, 14)
+        XCTAssertEqual(suite.passed, 14, suite.failures.joined(separator: "\n"))
         XCTAssertLessThan(seconds, 5, "§ 22.14 performance budget: the Acme suite all-mock under 5 s")
         for r in suite.runs {
             XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I5", "I6", "I7"], r.scenario)
             XCTAssertTrue(r.rules.allSatisfy(\.ok), r.line)
             XCTAssertFalse(r.expectations.isEmpty, "\(r.scenario) checks its outcome")
-            XCTAssertEqual(r.notCheckable, [], "every expectation in the suite is checkable")
+            // Trials T0e: everything is checkable except r01's tracker `writes` probe, until the stand-ins of T0i.
+            XCTAssertTrue(r.notCheckable.allSatisfy { $0.hasSuffix("not checkable yet (stand-ins arrive in Trials T0i)") }, "\(r.scenario): \(r.notCheckable)")
         }
         // Routed cases ran their crew; refusals and persons stopped at intake.
         XCTAssertEqual(suite.run("r01-go166-rule-change")?.outcome?.review?.queue, "gc-reg")
@@ -63,7 +64,7 @@ final class ScenarioRunnerTests: XCTestCase {
     func testTwoRunsGiveByteIdenticalNormalisedOutcomes() throws {
         let a = ScenarioRunner(project: project).runAll()
         let b = ScenarioRunner(project: project, parallel: false).runAll()
-        XCTAssertEqual(a.runs.count, 13)
+        XCTAssertEqual(a.runs.count, 14)
         for r in a.runs {
             let other = try XCTUnwrap(b.run(r.scenario)?.outcome?.json)
             XCTAssertEqual(r.outcome?.json, other, "\(r.scenario): parallel and serial runs agree byte for byte")
@@ -106,7 +107,7 @@ final class ScenarioRunnerTests: XCTestCase {
         let realBefore = FileManager.default.contents(atPath: real)
 
         let suite = ScenarioRunner(project: project).runAll()
-        XCTAssertEqual(suite.passed, 13)
+        XCTAssertEqual(suite.passed, 14)
 
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: file)), before)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file)[.modificationDate] as? Date, modified)

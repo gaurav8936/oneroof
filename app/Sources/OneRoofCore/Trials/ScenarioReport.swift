@@ -21,10 +21,14 @@ public struct ScenarioReport: Codable, Equatable, Sendable {
         public var notCheckable: [String]
         public var outcome: NormalisedOutcome?
         public var seconds: Double
+        /// Trials T0e: each probe's result (absent when the scenario has no `then:`).
+        public var probes: [ProbeResult]?
+        /// Trials T0e: the values the taps recorded (absent when there are none).
+        public var taps: [TapValue]?
 
         enum CodingKeys: String, CodingKey {
             case id, title, tags, result, line, skippedReason = "skipped_reason", baseline, diff, expectations, rules
-            case notCheckable = "not_checkable", outcome, seconds
+            case notCheckable = "not_checkable", outcome, seconds, probes, taps
         }
     }
 
@@ -90,7 +94,8 @@ public struct ScenarioReport: Codable, Equatable, Sendable {
             if case .skipped(let w) = r.result { why = w }
             return Item(id: r.scenario, title: byId[r.scenario]?.title, tags: byId[r.scenario]?.tags ?? [], result: r.result.label, line: r.line,
                         skippedReason: why, baseline: r.baseline.rawValue, diff: r.baselineDiff, expectations: r.expectations, rules: r.rules,
-                        notCheckable: r.notCheckable, outcome: r.outcome, seconds: (r.seconds * 1000).rounded() / 1000)
+                        notCheckable: r.notCheckable, outcome: r.outcome, seconds: (r.seconds * 1000).rounded() / 1000,
+                        probes: r.probes.isEmpty ? nil : r.probes, taps: r.taps.isEmpty ? nil : r.taps)
         }
     }
 

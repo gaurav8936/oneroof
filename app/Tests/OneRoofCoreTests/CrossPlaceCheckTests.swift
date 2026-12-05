@@ -198,7 +198,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         let rows = try String(contentsOfFile: p + "/data/recordings/warrant-writer.jsonl", encoding: .utf8).split(separator: "\n").filter { !$0.contains("\"r02\"") }
         try write(p, "data/recordings/warrant-writer.jsonl", rows.joined(separator: "\n") + "\n")
         let ps = errors("X5", p)
-        XCTAssertTrue(messages(ps).contains("intent-refiner has no recordings (data/recordings/intent-refiner.jsonl is empty), and 13 scenario(s) reach it"), messages(ps))
+        XCTAssertTrue(messages(ps).contains("intent-refiner has no recordings (data/recordings/intent-refiner.jsonl is empty), and 14 scenario(s) reach it"), messages(ps))
         XCTAssertTrue(messages(ps).contains("warrant-writer has no recording for request r02, which r02-go174-webhook-rule-change send(s)"), messages(ps))
         XCTAssertTrue(ps.allSatisfy { $0.fixes.map(\.title).contains("Record from a slot") })
     }

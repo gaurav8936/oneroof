@@ -14,6 +14,9 @@ public final class EmulatorEngine: @unchecked Sendable {
     public let startedAt = Date()
     public var port: Int?
     public let slotRunner = SlotRunner()
+    /// LAB-2697 · Trials T0h · The clock for people and schedules (gate waits, timeouts, answers). The wall clock here;
+    /// a Trials run gives its engine a `VirtualClock`. Steps keep measuring their own `ms` with `Date()`.
+    public var clock: any TrialClock = WallClock()
 
     private let lock = NSLock()
     var recordings: Recordings
@@ -76,6 +79,9 @@ public final class EmulatorEngine: @unchecked Sendable {
         register = Register(project: project)
         if let plan { register = plan.apply(to: register) }
     }
+
+    /// Run `f` holding the engine's lock (GateClock.swift, Trials T0h).
+    func withLock<T>(_ f: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try f() }
 
     /// A case starts: forget the previous case's slot calls and block.
     func beginCase() { slotCalls = []; activeBlock = nil }
@@ -536,7 +542,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         c = run.caseValue
         let cost = (c["steps"]?.array ?? []).reduce(0.0) { $0 + ($1["cost_usd"]?.double ?? 0) }
         c = c.setting(["run": .object(["recipe": .string(rid), "ms": .number(Double(Int(Date().timeIntervalSince(t0) * 1000))), "mode": "emulator",
-                                       "cost_usd": .number(cost), "at": .number(Date().timeIntervalSince1970),
+                                       "cost_usd": .number(cost), "at": .number(clock.now().timeIntervalSince1970),
                                        "slot_calls": .array(slotCalls)])])
         cases[i] = c
         addAudit("case_run", actor: actor, subject: c["id"]?.string ?? "", detail: .object(["recipe": .string(rid), "state": c["state"] ?? .null]))
@@ -553,7 +559,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         guard !reviewer.isEmpty else { return .error(400, "reviewer is required") }
         var c = cases[i]
         let entry: JSONValue = .object(["decision": .string(d), "reviewer": .string(reviewer), "note": body["note"] ?? .string(""),
-                                        "at": .number(Date().timeIntervalSince1970), "corrections": body["corrections"] ?? .null])
+                                        "at": .number(clock.now().timeIntervalSince1970), "corrections": body["corrections"] ?? .null])
         c = c.setting(["decisions": .array((c["decisions"]?.array ?? []) + [entry]), "state": .string(state)])
         if var rv = c["review"], rv != .null {
             rv = rv.setting(["status": .string(d == "escalate" ? "open" : "closed")])
@@ -564,6 +570,7 @@ public final class EmulatorEngine: @unchecked Sendable {
             c = c.setting(["review": rv])
         }
         c = continueAfterGate(c, answer: d, state: state)
+        c = clockAfterAnswer(was: cases[i], now: c, answer: d, reviewer: reviewer)
         cases[i] = c
         addWork(["case_id": .string(id), "kind": "review.decision", "agent": .string("person:\(reviewer)"), "model": "human",
                  "result": .string(d), "cost_usd": 0, "ms": 0, "decided_by": "person"])
@@ -633,7 +640,9 @@ public final class EmulatorEngine: @unchecked Sendable {
         }
         // Every hop the case took ({id, from, to, when}), including gate answers (LAB-2537, gap 1).
         return .object(["case_id": c["id"] ?? .null, "state": c["state"] ?? .null, "steps": .array(steps),
-                        "transitions": c["path"]?["hops"] ?? .array([]), "rounds": c["path"]?["rounds"] ?? .null])
+                        "transitions": c["path"]?["hops"] ?? .array([]), "rounds": c["path"]?["rounds"] ?? .null,
+                        // Trials T0h: what the clock did for the people (`+72h review: reminded …`); empty when it never moved.
+                        "clock": c["path"]?["clock"] ?? .array([])])
     }
 
     // MARK: Exams

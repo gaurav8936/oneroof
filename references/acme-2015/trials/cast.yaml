@@ -1,16 +1,66 @@
-# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; design reference § 22.5.3,
-# D47). How each person answers by default when a scenario has no `people:` of its own; people are never invented
-# here, every id is a person in the team registry (data/register/reviewers.json in a project without one).
+# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; Trials T0f, LAB-2695; design
+# 08_trials § 8, D47, D74). How each person answers the gates they play when a scenario has no `people:` of its own:
+# rules top to bottom, the first that holds answers; no rule = the scenario fails (never a guessed answer). People are
+# never invented here: every id is a person in the team registry (data/register/reviewers.json without one).
 people:
-  - {who: rev-acme-regaff, default: approve}
-  - {who: rev-acme-gc-reg, default: approve}
-  - {who: rev-acme-vp-rates, default: approve}
-  - {who: rev-acme-vp-asset, default: approve}
-  - {who: rev-acme-vp-ops, default: approve}
-  - {who: rev-acme-dir-compliance, default: approve}
-  - {who: rev-acme-env, default: approve}
-  - {who: rev-acme-ap, default: correct, note: "fixes the PO number"}
-  - {who: rev-acme-procurement, default: approve}
-  - {who: rev-acme-ciso, default: escalate, note: "a stale SOC 2 goes up before the vendor is renewed"}
-  - {who: rev-acme-controller, default: reject, note: "never changes bank details from an email"}
-  - {who: rev-acme-cro, default: approve}
+  - who: rev-acme-regaff
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-gc-reg
+    plays: [review]
+    rules:
+      - {when: {warrant.citations: ">= 1"}, answer: approve, note: "the warrant cites the docket"}
+      - {when: {warrant.citations: 0}, answer: reject, note: "no citation: nothing to approve"}
+    no_match: fail
+  - who: rev-acme-vp-rates
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-vp-asset
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-vp-ops
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-dir-compliance
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-env
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-ap
+    plays: [review]
+    rules:
+      - {when: always, answer: correct, note: "fixes the PO number"}
+    no_match: fail
+  - who: rev-acme-procurement
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-ciso
+    plays: [review]
+    rules:
+      - {when: always, answer: escalate, note: "a stale SOC 2 goes up before the vendor is renewed"}
+    no_match: fail
+  - who: rev-acme-controller
+    plays: [review]
+    rules:
+      - {when: always, answer: reject, note: "never changes bank details from an email"}
+    no_match: fail
+  - who: rev-acme-cro
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail

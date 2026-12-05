@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "oneroof:cast@1",
-  "title": "Trials › The cast: how each person answers by default (D47; trials/cast.yaml, old: scenarios/cast.yaml)",
+  "title": "Trials › The cast: how each person answers the gates they play (D47, D74; trials/cast.yaml, old: scenarios/cast.yaml)",
   "x-oneroof-files": [
     "trials/cast.yaml",
     "trials/cast.yml",
@@ -20,8 +20,19 @@
       "items": {
         "type": "object",
         "required": [
-          "who",
-          "default"
+          "who"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "default"
+            ]
+          },
+          {
+            "required": [
+              "rules"
+            ]
+          }
         ],
         "properties": {
           "who": {
@@ -33,11 +44,84 @@
               "approve",
               "correct",
               "reject",
-              "escalate"
-            ]
+              "escalate",
+              "none"
+            ],
+            "description": "the H1 form: one rule `when: always`"
           },
           "note": {
             "type": "string"
+          },
+          "plays": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            ],
+            "description": "the gates this person answers (absent = any gate)"
+          },
+          "answers_after": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+          },
+          "no_match": {
+            "enum": [
+              "fail"
+            ],
+            "description": "no rule matches = the scenario fails; Trials never guesses an answer"
+          },
+          "rules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "answer"
+              ],
+              "properties": {
+                "when": {
+                  "anyOf": [
+                    {
+                      "const": "always"
+                    },
+                    {
+                      "type": "object"
+                    }
+                  ]
+                },
+                "answer": {
+                  "enum": [
+                    "approve",
+                    "correct",
+                    "reject",
+                    "escalate",
+                    "none"
+                  ]
+                },
+                "answers_after": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "corrections": {}
+              }
+            }
           }
         }
       }

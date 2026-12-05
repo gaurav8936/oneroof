@@ -25,15 +25,20 @@ public protocol ScenarioTarget: AnyObject {
     func decide(case id: String, _ a: ScriptedAnswer) throws -> JSONValue
     /// A run's faults (mock and mixed on the emulator only, D59). A target that cannot take faults throws.
     func setFaults(_ plan: FaultPlan?) throws
+    /// Trials T0h: let `seconds` pass for the people (the virtual clock); gate timeouts that fall due fire.
+    func advanceClock(by seconds: Double) throws
+    /// Trials T0h: seconds until the gate the case waits at times out; nil when it waits for ever (or nowhere).
+    func timeoutLeft(case id: String) throws -> Double?
 }
 
 public final class EmulatorTarget: ScenarioTarget {
     public let engine: EmulatorEngine
     public var kind: TargetKind { .emulator }
 
-    /// A fresh engine on the project, in memory only.
+    /// A fresh engine on the project, in memory only, on a virtual clock (Trials T0h): people's time costs no wall time.
     public init(project: SystemProject) {
         engine = EmulatorEngine(project: project, stateDir: nil)
+        engine.clock = VirtualClock()
     }
 
     func call(_ method: String, _ path: String, _ body: JSONValue? = nil) throws -> JSONValue {
@@ -62,4 +67,6 @@ public final class EmulatorTarget: ScenarioTarget {
     }
 
     public func setFaults(_ plan: FaultPlan?) throws { engine.setFaults(plan) }
+    public func advanceClock(by seconds: Double) throws { engine.advanceClock(by: seconds) }
+    public func timeoutLeft(case id: String) throws -> Double? { engine.timeoutLeft(case: id) }
 }

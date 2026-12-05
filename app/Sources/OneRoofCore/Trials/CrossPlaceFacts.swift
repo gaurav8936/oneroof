@@ -39,6 +39,12 @@ public struct CrossPlaceFacts: Sendable {
         public var wireIds: Set<String> {
             var out = Set(transitions.compactMap { t in t["id"]?.string ?? t["from"]?.string.flatMap { f in t["to"]?.string.map { f + ">" + $0 } } })
             for g in gates { for a in g["answers"]?.array.compactMap(\.string) ?? [] { out.insert("\(g["id"]?.string ?? "").on_\(a)") } }
+            // Trials T0h: a gate with a timeout fires `<gate>.timeout`, and a reminding one hands over by `<gate>.deputy`.
+            for g in gates where g["timeout"]?["after"] != nil {
+                let id = g["id"]?.string ?? ""
+                out.insert("\(id).timeout")
+                if (g["timeout"]?["then"]?.string ?? "remind") == "remind" { out.insert("\(id).deputy") }
+            }
             return out
         }
     }

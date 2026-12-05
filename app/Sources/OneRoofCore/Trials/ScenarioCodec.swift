@@ -29,7 +29,7 @@ public enum ScenarioCodec {
 
     /// A scenario as YAML, keys in reading order (id, title, … expect, modes, safe_on), then any extra key by name.
     public static func yaml(_ s: Scenario) -> String {
-        let order = ["id", "title", "tags", "extends", "traces", "request", "controls", "people", "faults", "expect", "modes", "safe_on"]
+        let order = ["id", "code", "title", "tags", "extends", "traces", "given", "request", "when", "controls", "people", "faults", "then", "expect", "modes", "safe_on"]
         let o = encode(s).object
         var out = ""
         for k in order + o.keys.filter({ !order.contains($0) }).sorted() {
@@ -41,9 +41,22 @@ public enum ScenarioCodec {
 
     // MARK: Values
 
-    public static func decode(_ v: JSONValue, file: String? = nil) throws -> Scenario {
+    public static func decode(_ v0: JSONValue, file: String? = nil) throws -> Scenario {
+        guard case .object = v0 else { throw Problem(file: file, "a scenario is a map of keys (id, title, request, expect, …)") }
+        // Trials T0e: given / when / then lifted onto the keys below (`then:` compiled into `expect:`).
+        let v: JSONValue
+        do { v = try ProbeCompiler.lift(v0) } catch { throw Problem(file: file, (error as? LocalizedError)?.errorDescription ?? "\(error)") }
         guard case .object(var o) = v else { throw Problem(file: file, "a scenario is a map of keys (id, title, request, expect, …)") }
         func fail(_ m: String) -> Problem { Problem(file: file, m) }
+        var probes: [Probe]?
+        if let t = o.removeValue(forKey: ProbeCompiler.thenKey) {
+            do { probes = try t.array.enumerated().map { try Probe.from($1, "then[\($0)]") } } catch { throw fail((error as? LocalizedError)?.errorDescription ?? "\(error)") }
+        }
+        var spelling: Scenario.Spelling?
+        if let sp = o.removeValue(forKey: ProbeCompiler.spellingKey) {
+            spelling = Scenario.Spelling(given: sp["given"]?.bool ?? false, givenList: sp["given_list"]?.bool ?? false, when: sp["when"]?.bool ?? false,
+                                         whenExtra: sp["when_extra"]?.object ?? [:], writtenExpect: sp["expect"].flatMap { $0 == .null ? nil : $0 })
+        }
         guard let id = o.removeValue(forKey: "id")?.string, !id.isEmpty else { throw fail("no id") }
         let title = try string(o.removeValue(forKey: "title"), "title", file)
         let tags = try strings(o.removeValue(forKey: "tags"), "tags", file)
@@ -62,7 +75,7 @@ public enum ScenarioCodec {
             return r
         }
         return Scenario(id: id, title: title, tags: tags, extends: extends, traces: traces, request: request, controls: controls,
-                        expect: expect, modes: modes, safeOn: safeOn, extra: o)
+                        expect: expect, modes: modes, safeOn: safeOn, extra: o, probes: probes, spelling: spelling)
     }
 
     public static func encode(_ s: Scenario) -> JSONValue {
@@ -82,6 +95,23 @@ public enum ScenarioCodec {
         o["expect"] = encode(s.expect)
         if let m = s.modes { o["modes"] = .array(m.map { .string($0.rawValue) }) }
         if let t = s.safeOn { o["safe_on"] = .array(t.map { .string($0.rawValue) }) }
+        // Trials T0e: a story written with given / when / then is written back that way. The probes are the truth for
+        // `then:`; `expect:` is only what the file itself wrote next to them.
+        if let sp = s.spelling {
+            if sp.given, let r = o.removeValue(forKey: "request") {
+                let first: JSONValue = .object(["request": r])
+                o["given"] = sp.givenList ? .array([first] + (o.removeValue(forKey: "_given_more")?.array ?? [])) : first
+            }
+            if sp.when {
+                var w = sp.whenExtra
+                for k in ["people", "faults", "controls"] { if let x = o.removeValue(forKey: k) { w[k] = x } }
+                o["when"] = .object(w)
+            }
+        }
+        if let p = s.probes {
+            o["then"] = .array(p.map(\.json))
+            if let w = s.spelling?.writtenExpect { o["expect"] = w } else { o["expect"] = nil }
+        }
         return .object(o)
     }
 
@@ -212,16 +242,25 @@ public enum ScenarioCodec {
         return done
     }
 
-    /// The child over its parent: top-level keys replace; under `expect`, each level replaces.
+    /// The child over its parent: top-level keys replace; under `expect`, each level replaces. Trials T0e: both are
+    /// lifted first (given / when / then onto request, people, faults, controls and `expect`), and the parent's probes
+    /// on a level the child writes leave with that level; the child's probes are added.
     public static func merge(parent: JSONValue, child: JSONValue) -> JSONValue {
+        let parent = (try? ProbeCompiler.lift(parent)) ?? parent, child = (try? ProbeCompiler.lift(child)) ?? child
         var o = parent.object
+        let childLevels = Set(child["expect"]?.object.keys.map { $0 } ?? [])
         for (k, v) in child.object {
             if k == "expect", case .object(var pe)? = o[k], case .object(let ce) = v {
                 for (lk, lv) in ce { pe[lk] = lv }
                 o[k] = .object(pe)
+            } else if k == ProbeCompiler.thenKey {
+                continue
             } else {
                 o[k] = v
             }
+        }
+        if let t = ProbeCompiler.mergeThen(parent: parent[ProbeCompiler.thenKey], child: child[ProbeCompiler.thenKey], childLevels: childLevels) {
+            o[ProbeCompiler.thenKey] = t
         }
         return .object(o)
     }

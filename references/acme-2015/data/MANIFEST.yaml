@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1845406,
+  "total_bytes": 1847817,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1352,8 +1352,8 @@
       "class": "synthetic",
       "source": "generated from team.yaml by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "b1999802318b5de9d6a9b3d8ca3a05abe9b2251f743cc7a10c4b07e55098692a",
-      "bytes": 1029
+      "sha256": "2f49aafbfd574f1e6663d42a75474f6e1662f912fe956b117247c0868aeebc33",
+      "bytes": 2150
     },
     {
       "path": "trials/faults/r01-matcher-times-out.yaml",
@@ -1368,8 +1368,8 @@
       "class": "synthetic",
       "source": "generated from data/requests/r01.json by tools/reference_scenarios.py (outcome = the sample's expected)",
       "licence": "same as One Roof",
-      "sha256": "5ac4dcf28b4e7c67f3e54acdf7588d594e8f03af267379195b8ac7e9e81e64d3",
-      "bytes": 1596
+      "sha256": "00b57aff809343b25f8c6d7701257fe38fd84db36d3adb4703b963067c407f70",
+      "bytes": 1603
     },
     {
       "path": "trials/scenarios/r02-go174-webhook-rule-change.yaml",
@@ -1458,6 +1458,14 @@
       "licence": "same as One Roof",
       "sha256": "ee3b06b253d961f3ae161a1faae189c6ffd9bd25ee0d82f6c7dc4f37f6499434",
       "bytes": 631
+    },
+    {
+      "path": "trials/scenarios/wait-r01-gc-away-to-deputy.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "65650e3f3bbc56e5192f961bdbe4c8160e15647e8446cda22d045b8e0e6d3b36",
+      "bytes": 1283
     }
   ]
 }

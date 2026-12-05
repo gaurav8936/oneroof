@@ -82,6 +82,32 @@
         }
       }
     },
+    "given": {
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "request"
+            ],
+            "properties": {
+              "request": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "request"
+          ]
+        }
+      ],
+      "description": "the request (Trials T0e); a list of more than one is a follow-up story (Trials T0m)"
+    },
     "request": {
       "type": "object",
       "properties": {
@@ -109,6 +135,106 @@
     "controls": {
       "type": "object"
     },
+    "when": {
+      "type": "object",
+      "description": "people, faults, controls (Trials T0e)",
+      "properties": {
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "who",
+              "answer"
+            ],
+            "properties": {
+              "who": {
+                "type": "string",
+                "minLength": 1
+              },
+              "at": {
+                "type": "string"
+              },
+              "answer": {
+                "enum": [
+                  "approve",
+                  "correct",
+                  "reject",
+                  "escalate",
+                  "none"
+                ]
+              },
+              "note": {
+                "type": "string"
+              },
+              "after": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+              }
+            }
+          }
+        },
+        "faults": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "timeout",
+                  "error",
+                  "malformed",
+                  "empty",
+                  "missing_recording",
+                  "slow",
+                  "register_miss",
+                  "write_fails"
+                ]
+              },
+              "at": {
+                "type": "string"
+              },
+              "after_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "message": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "ms": {
+                "type": "number",
+                "minimum": 0
+              },
+              "times": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "file": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "controls": {
+          "type": "object"
+        }
+      }
+    },
     "people": {
       "type": "array",
       "items": {
@@ -130,11 +256,19 @@
               "approve",
               "correct",
               "reject",
-              "escalate"
+              "escalate",
+              "none"
             ]
           },
           "note": {
             "type": "string"
+          },
+          "after": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
           }
         }
       }
@@ -188,6 +322,200 @@
           },
           "mode": {
             "type": "string"
+          }
+        }
+      }
+    },
+    "then": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "one probe: routed_to · asks · writes · never · within · tap · expect_path (Trials T0e, design 08_trials § 7)",
+        "properties": {
+          "routed_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "intent": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "intents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "recipe": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "asks": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "required": [
+                  "gate"
+                ],
+                "properties": {
+                  "gate": {
+                    "type": "string"
+                  },
+                  "queue": {
+                    "type": "string"
+                  },
+                  "reviewer": {
+                    "type": "string"
+                  },
+                  "escalated": {
+                    "type": "boolean"
+                  },
+                  "after_people": {
+                    "type": "object"
+                  }
+                }
+              }
+            ]
+          },
+          "writes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "system"
+                ],
+                "properties": {
+                  "system": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "fields": {
+                    "type": "object"
+                  },
+                  "after": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          "never": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "blocks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "block": {
+                    "type": "string"
+                  },
+                  "restricted_to_hosted": {
+                    "type": "boolean"
+                  },
+                  "writes": {}
+                }
+              }
+            ]
+          },
+          "within": {
+            "type": "object",
+            "properties": {
+              "seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "dollars": {
+                "type": "number",
+                "minimum": 0
+              },
+              "model_calls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "hosted_calls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "wait": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+              }
+            }
+          },
+          "tap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "expect_path": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object"
+              }
+            ]
           }
         }
       }

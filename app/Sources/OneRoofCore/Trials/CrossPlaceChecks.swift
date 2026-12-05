@@ -586,11 +586,16 @@ public struct X8EveryGateAnswerHasAPathAndAPerson: CrossPlaceCheck {
     public func runProject(_ ctx: CheckContext) -> [CanvasProblem] {
         guard let f = ctx.crossPlace else { return [] }
         var out: [CanvasProblem] = []
-        let castPeople = Set((f.cast?["people"]?.array ?? []).compactMap { $0["who"]?.string })
+        // Trials T0f: a cast member with `plays:` answers only those gates.
+        let castEntries = f.cast?["people"]?.array ?? []
         for r in f.recipes {
             let blocks = r.blockNames
             for g in r.gates {
                 guard let gid = g["id"]?.string else { continue }
+                let castPeople = Set(castEntries.filter { p in
+                    guard let plays = p["plays"], plays != .null else { return true }
+                    return (plays.string.map { [$0] } ?? plays.array.compactMap(\.string)).contains(gid)
+                }.compactMap { $0["who"]?.string })
                 let at: [GraphRef] = [.file(r.file, key: "gates[id=\(gid)]"), .block(gid)]
                 for a in g["answers"]?.array.compactMap(\.string) ?? [] {
                     let viaWire = r.transitions.first { $0["from"]?.string == gid && $0["when"]?["gate_answer"]?.string == a }?["to"]?.string
@@ -759,8 +764,17 @@ public struct X10ScenariosNameThingsThatExist: CrossPlaceCheck {
             }
         }
         if let c = f.cast, let cf = f.castFile {
+            let allGates = Set(f.recipes.flatMap { $0.gates.compactMap { $0["id"]?.string } })
             for (i, p) in (c["people"]?.array ?? []).enumerated() {
                 if let w = p["who"]?.string, !people.isEmpty, !people.contains(w) { add(cf, "people[\(i)].who", "the cast names \(w), who is not on the team", Array(people)) }
+                // Trials T0f: the gates a person plays exist; the rules read (a rule that does not is a load problem of the run).
+                let plays = p["plays"].map { $0.string.map { [$0] } ?? $0.array.compactMap(\.string) } ?? []
+                for g in plays where !allGates.isEmpty && !allGates.contains(g) {
+                    add(cf, "people[\(i)].plays", "the cast says \(p["who"]?.string ?? "someone") plays \(g), which is not a gate of any recipe", Array(allGates))
+                }
+                do { _ = try CastMember.from(p, "people[\(i)]") } catch {
+                    add(cf, "people[\(i)].rules", "the cast entry does not read: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"), [])
+                }
             }
         }
         // Trials T0d: the old layout is read for one release, read-only; say how to move it (a warning, never an error).

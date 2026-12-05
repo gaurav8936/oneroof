@@ -219,7 +219,8 @@ final class NewSystemV2Tests: XCTestCase {
     func testAcmeIsUnchanged() {
         let run = trials(Self.reference)
         XCTAssertEqual(run.code, 0, run.out)
-        XCTAssertTrue(run.out.contains("13/13 · 0 failed · 0 changed"), run.out)
+        // 13 + the Trials T0h clock story (wait-r01-gc-away-to-deputy).
+        XCTAssertTrue(run.out.contains("14/14 · 0 failed · 0 changed"), run.out)
     }
 
     func testAnswersRoundTripThroughJSON() throws {

@@ -44,22 +44,22 @@ final class RehearseTests: XCTestCase {
     // MARK: Chips come from scenarios (D50)
 
     func testChipsAreTheScenariosTouchingTheRecipe() throws {
-        XCTAssertEqual(try session().scenarios.map(\.id), ["r01-go166-rule-change", "r01-matcher-times-out", "r02-go174-webhook-rule-change"])
+        XCTAssertEqual(try session().scenarios.map(\.id), ["r01-go166-rule-change", "r01-matcher-times-out", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy"])
         XCTAssertEqual(try session("obligation-lookup").scenarios.map(\.id), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
         XCTAssertEqual(try session("document-to-record").scenarios.map(\.id).count, 6)
         let s = try session()
-        XCTAssertEqual(s.scenarios.map(Rehearse.chip), ["r01", "r01-matcher-times-out", "r02"])
+        XCTAssertEqual(s.scenarios.map(Rehearse.chip), ["r01", "r01-matcher-times-out", "r02", "wait-r01-gc-away-to-deputy"])
         // LAB-2579: the GO 166 docket is r01 (the design's "03" chip was wrong); its chip says review (escalated).
         XCTAssertEqual(Rehearse.outcomeLabel(s.scenarios[0].expect.outcome), "review")
         XCTAssertEqual(s.scenario("r01")?.id, "r01-go166-rule-change", "a sample id finds the sample's own scenario")
     }
 
-    // MARK: All 13 rehearse
+    // MARK: All 14 rehearse (13 + the Trials T0h clock story)
 
     func testAllThirteenAcmeScenariosRehearseAndMatch() throws {
         let sessions = try ["docket-change-to-action", "obligation-lookup", "document-to-record"].map { try session($0) }
         let all = sessions[0].all
-        XCTAssertEqual(all.count, 13)
+        XCTAssertEqual(all.count, 14)
         for s in all {
             let ses = sessions.first { $0.recipe == Self.recipe(of: s, among: sessions) }!
             let r = try ses.rehearse(s.id)
@@ -262,10 +262,10 @@ final class RehearseTests: XCTestCase {
         let c = cli(["rehearse", "docket-change-to-action", "--sample", "r01", "--draft", "--write", "--project", p])
         XCTAssertEqual(c.code, 0, c.err)
         XCTAssertTrue(FileManager.default.fileExists(atPath: p + "/trials/scenarios/r01-go166-rule-change-rehearsed.yaml"))
-        // The suite now has 14 files: 13 pass, the ghost is skipped, exit stays 0.
+        // The suite now has 15 files: 14 pass, the ghost is skipped, exit stays 0.
         let run = cli(["run", "--project", p])
         XCTAssertEqual(run.code, 0, run.out + run.err)
-        XCTAssertTrue(run.out.contains("13/14") || run.out.contains("1 skipped"), run.out)
+        XCTAssertTrue(run.out.contains("14/15") || run.out.contains("1 skipped"), run.out)
         // The new draft takes the next free id.
         XCTAssertEqual(try session(root: p).draft("r01").scenario.id, "r01-go166-rule-change-rehearsed-2")
     }

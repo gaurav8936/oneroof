@@ -1,0 +1,130 @@
+{
+  "accepted_at" : "2026-12-05T03:45:56Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Trials T0h (LAB-2697): General Counsel is away; the review gate reminds at +72h, the deputy (the root reviewer, regaff) takes the case at +144h and approves at +146h. Built from sample r01; no new recording.",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-regaff approve"
+      ],
+      "review" : {
+        "escalated" : true,
+        "queue" : "regaff",
+        "reviewer" : "rev-acme-regaff"
+      },
+      "state" : "approved"
+    },
+    "citations" : 8,
+    "clock" : [
+      "+72h review: reminded rev-acme-gc-reg",
+      "+144h review: deputy rev-acme-regaff for rev-acme-gc-reg",
+      "+146h review: rev-acme-regaff approve"
+    ],
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : true,
+      "queue" : "gc-reg",
+      "reviewer" : "rev-acme-gc-reg"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "guard",
+        "decided_by" : "rules",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "mapper",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "interpreter",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:979b448ee4738f9a7b53f3fccb01395cebb8d27865ddc8c3f71bf913c3ee1eed",
+    "wires" : [
+      "cutter>shortlist",
+      "shortlist>matcher",
+      "matcher>guard",
+      "guard>mapper",
+      "mapper>checker",
+      "checker>interpreter",
+      "interpreter>router",
+      "router>review",
+      "review.timeout",
+      "review.deputy",
+      "review.on_approve"
+    ]
+  },
+  "project_hash" : "sha256:eefd4b8170941d74e44a2ef7e372823700366695283f5d567ee905b267f65c3a"
+}

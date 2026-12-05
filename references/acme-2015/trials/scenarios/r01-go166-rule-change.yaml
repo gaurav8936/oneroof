@@ -1,5 +1,5 @@
-# Generated from data/requests/r01.json by tools/reference_scenarios.py (LAB-2542). Outcome level only, copied
-# from the sample's `expected` (acme-lab's own intake answer); the path and budget levels are added by hand (§ 22.5).
+# Generated from data/requests/r01.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T0e,
+# LAB-2694): the outcome is the sample's `expected` (acme-lab's own intake answer); the rest was added by hand (§ 22.5).
 id: r01-go166-rule-change
 code: S-01
 title: "A rule change, end to end: cutter, shortlist, matcher, guard, mapper, checker, warrant"
@@ -8,36 +8,16 @@ traces:
   use_case: regulatory_dockets
   intents: [reg_change_assess]
   source: {kind: sample, ref: data/requests/r01.json}
-request:
-  sample: r01
-people:
-  - {who: rev-acme-gc-reg, at: review, answer: approve, note: "warrant reads right; both citations proved"}
-expect:
-  outcome:
-    decision: route
-    intents_present: [reg_change_assess]
-    recipe: docket-change-to-action
-    ends: person
-    state: needs_review
-    review: {queue: gc-reg, escalated: true}
-    after_people: {state: approved}
-  path:
-    passes: [input gate, intent scoring, decision, cutter, shortlist, matcher, guard, mapper, checker, interpreter, router]
-    wires:
-      - {from: guard, to: mapper, when: {output: result, in: [ok, escalate]}}
-      - {from: checker, to: interpreter, when: {output: result, in: [ok, escalate]}}
-      - {from: router, to: review, when: {output: result, equals: ok}}
-      - {id: review.on_approve}
-    avoids: [committer]
-    steps:
-      matcher: {mode: mock, result: ok}
-      guard: {result: escalate}
-      checker: {result: escalate}
-      interpreter: {mode: mock}
-    rounds_max: 1
-  budget:
-    usd_max: 0.05
-    seconds_max: 2
-    model_steps_max: 2
-    hosted_calls: 0
+given:
+  - request: {sample: r01}
+when:
+  people:
+    - {who: rev-acme-gc-reg, at: review, answer: approve, note: "warrant reads right; both citations proved"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action@1}
+  - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved}}
+  - expect_path: {passes: [input gate, intent scoring, decision, cutter, shortlist, matcher, guard, mapper, checker, interpreter, router], wires: [{from: guard, to: mapper, when: {output: result, in: [ok, escalate]}}, {from: checker, to: interpreter, when: {output: result, in: [ok, escalate]}}, {from: router, to: review, when: {output: result, equals: ok}}, {id: review.on_approve}], steps: {matcher: {mode: mock, result: ok}, guard: {result: escalate}, checker: {result: escalate}, interpreter: {mode: mock}}, rounds_max: 1}
+  - never: {blocks: [committer], restricted_to_hosted: true}
+  - within: {seconds: 2, dollars: 0.05, model_calls: 2, hosted_calls: 0}
+  - writes: {system: tracker, count: 1, after: review.on_approve}
 safe_on: [emulator]

@@ -380,7 +380,8 @@ public enum Rehearse {
         func faultAt(_ block: String, _ role: String?) -> String? { faults.first { $0.at == block || $0.at == role }?.kind }
         let finalCase = e.finalCase
         let runState = finalCase["path"]?["state"]
-        let allHops = e.hops
+        // Trials T0h: a gate's timeout and deputy hops are clock events on the gate, not wires: shown as gate steps below.
+        let allHops = e.hops.filter { $0["when"]?["timeout"] == nil }
 
         func hop(_ h: JSONValue, fromStep: RehearsalStep?) -> RehearsalHop {
             let from = h["from"]?.string ?? "?", to = h["to"]?.string ?? "?"
@@ -438,7 +439,23 @@ public enum Rehearse {
                                        decidedBy: nil, result: "waits", ms: 0, input: text(e.caseValue["review"]?["reason"]), output: line,
                                        fault: nil, who: who, hops: [], expected: nil, diverges: false))
             var answerHops = allHops.filter { $0["when"]?["gate_answer"] != nil }
-            for a in e.answers {
+            // The people and the clock in the order they happened: each reminder, deputy or timeout on the virtual clock
+            // is a gate step of its own (`+72h · reminded …`); each answer comes with its gate-answer wire.
+            var order: [JSONValue] = []
+            var answersLeft = e.answers[...]
+            for ev in e.clock {
+                if ev["event"]?.string == "answer" { if let a = answersLeft.popFirst() { order.append(a) } }
+                else { order.append(.object(["clock": ev])) }
+            }
+            order += answersLeft
+            for a in order {
+                if let ev = a["clock"] {
+                    let g3 = ev["gate"]?.string ?? gate
+                    steps.append(RehearsalStep(n: 0, phase: .gate, block: g3, name: NormalisedOutcome.clockLine(ev), tag: "clock", mode: "person",
+                                               decidedBy: "clock", result: ev["event"]?.string, ms: 0, input: "at \(g3)", output: "", fault: nil,
+                                               who: ev["who"]?.string, hops: [], expected: nil, diverges: false))
+                    continue
+                }
                 let g2 = a["gate"]?.string ?? gate, who = a["who"]?.string, ans = a["answer"]?.string
                 var st = RehearsalStep(n: 0, phase: .gate, block: g2, name: "\(who ?? "a person") \(ans ?? "answers")", tag: "person", mode: "person",
                                        decidedBy: "person", result: ans, ms: 0, input: "at \(g2)", output: "", fault: nil, who: who, hops: [],

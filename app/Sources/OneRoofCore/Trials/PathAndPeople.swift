@@ -32,21 +32,25 @@ public struct PathExpect: Equatable, Sendable {
     public var avoids: [String] = []
     public var steps: [(block: String, expect: StepExpect)] = []
     public var roundsMax: Int?
+    /// Trials T0e (`asks:`): gates (or blocks) the case must reach: a wire into it fired, or the case waited there.
+    public var reaches: [String] = []
     /// Keys this version does not know (reported as not checkable).
     public var unknown: [String] = []
 
     public static func == (a: PathExpect, b: PathExpect) -> Bool {
         a.passes == b.passes && a.wires == b.wires && a.avoids == b.avoids && a.roundsMax == b.roundsMax && a.unknown == b.unknown
+            && a.reaches == b.reaches
             && a.steps.map(\.block) == b.steps.map(\.block) && a.steps.map(\.expect) == b.steps.map(\.expect)
     }
 
-    static let keys: Set<String> = ["passes", "wires", "avoids", "steps", "rounds_max"]
+    static let keys: Set<String> = ["passes", "wires", "avoids", "steps", "rounds_max", "reaches"]
 
     public static func from(_ v: JSONValue) throws -> PathExpect {
         guard case .object(let o) = v else { throw Fault.Problem(message: "expect.path must be a map (passes, wires, avoids, steps, rounds_max)") }
         var p = PathExpect()
         p.passes = try names(o["passes"], "expect.path.passes")
         p.avoids = try names(o["avoids"], "expect.path.avoids")
+        p.reaches = try names(o["reaches"], "expect.path.reaches")
         for w in o["wires"]?.array ?? [] {
             guard case .object(let wo) = w else { throw Fault.Problem(message: "expect.path.wires: each wire is {from, to, when} or {id}") }
             let x = WireExpect(id: wo["id"]?.string, from: wo["from"]?.string, to: wo["to"]?.string, when: wo["when"].map { TransitionCondition.from($0) })
@@ -126,6 +130,12 @@ public struct PathExpect: Equatable, Sendable {
             let r = e.rounds ?? 1
             out.append(ScenarioFinding(id: "path.rounds_max", ok: r <= m, message: "rounds \(r)" + (r <= m ? "" : ", expected at most \(m)")))
         }
+        for g in reaches {
+            let waited = [e.caseValue, e.finalCase].contains { $0["path"]?["at"]?.string == g }
+            let hit = waited || hops.contains { $0["to"]?.string == g }
+            let ended = e.caseValue["state"]?.string ?? "none"
+            out.append(ScenarioFinding(id: "path.reaches", ok: hit, message: hit ? "the case reaches \(g)" : "the case never reaches \(g) (it ended \(ended))"))
+        }
         return out
     }
 }
@@ -135,9 +145,11 @@ public struct BudgetExpect: Equatable, Sendable {
     public var secondsMax: Double?
     public var modelStepsMax: Int?
     public var hostedCalls: Int?
+    /// Trials T0h (`within: {wait}`): people time on the virtual clock, in seconds.
+    public var waitMax: Double?
     public var unknown: [String] = []
 
-    static let keys: Set<String> = ["usd_max", "seconds_max", "model_steps_max", "hosted_calls"]
+    static let keys: Set<String> = ["usd_max", "seconds_max", "model_steps_max", "hosted_calls", "wait_max"]
 
     public static func from(_ v: JSONValue) throws -> BudgetExpect {
         guard case .object(let o) = v else { throw Fault.Problem(message: "expect.budget must be a map (usd_max, seconds_max, model_steps_max, hosted_calls)") }
@@ -147,7 +159,7 @@ public struct BudgetExpect: Equatable, Sendable {
             return d
         }
         return BudgetExpect(usdMax: try num("usd_max"), secondsMax: try num("seconds_max"), modelStepsMax: try num("model_steps_max").map { Int($0) },
-                            hostedCalls: try num("hosted_calls").map { Int($0) }, unknown: o.keys.filter { !keys.contains($0) }.sorted())
+                            hostedCalls: try num("hosted_calls").map { Int($0) }, waitMax: try num("wait_max"), unknown: o.keys.filter { !keys.contains($0) }.sorted())
     }
 
     public func check(_ e: ScenarioEvidence) -> [ScenarioFinding] {
@@ -168,6 +180,10 @@ public struct BudgetExpect: Equatable, Sendable {
             let n = e.hostedCalls
             out.append(ScenarioFinding(id: "budget.hosted_calls", ok: n == m, message: "\(n) hosted call(s)" + (n == m ? "" : ", expected \(m)")))
         }
+        if let m = waitMax {
+            let w = e.waited
+            out.append(ScenarioFinding(id: "budget.wait_max", ok: w <= m, message: "people time \(TrialTime.offset(w))" + (w <= m ? "" : ", expected at most \(TrialTime.offset(m))")))
+        }
         return out
     }
 }
@@ -181,63 +197,31 @@ public struct ScriptedAnswer: Equatable, Sendable {
     public var answer: String
     public var note: String?
     public var corrections: JSONValue?
+    /// Trials T0h: how long the person takes to answer, on the virtual clock (`after: 2h`); nil = the cast's
+    /// `answers_after`, else at once.
+    public var after: Double?
 
     public static let answers = ["approve", "correct", "reject", "escalate"]
+    /// Trials T0h: the person does not answer at this gate (away): the gate's clock runs to its timeout.
+    public static let noAnswer = "none"
+
+    public init(who: String, at: String? = nil, answer: String, note: String? = nil, corrections: JSONValue? = nil, after: Double? = nil) {
+        self.who = who; self.at = at; self.answer = answer; self.note = note; self.corrections = corrections; self.after = after
+    }
+
+    /// False for `none`: the person does not answer.
+    public var givesAnswer: Bool { answer != Self.noAnswer }
 
     public static func from(_ v: JSONValue, _ key: String) throws -> ScriptedAnswer {
         guard case .object(let o) = v, let who = o["who"]?.string, !who.isEmpty else { throw Fault.Problem(message: "\(key): each person is {who, at, answer}") }
-        guard let a = (o["answer"] ?? o["default"])?.string, answers.contains(a) else {
-            throw Fault.Problem(message: "\(key): \(who)'s answer must be one of " + answers.joined(separator: ", "))
+        guard let a = (o["answer"] ?? o["default"])?.string, answers.contains(a) || a == noAnswer else {
+            throw Fault.Problem(message: "\(key): \(who)'s answer must be one of " + (answers + [noAnswer]).joined(separator: ", "))
         }
-        return ScriptedAnswer(who: who, at: o["at"]?.string, answer: a, note: o["note"]?.string, corrections: o["corrections"])
-    }
-}
-
-/// `trials/cast.yaml` (the old layout: `scenarios/cast.yaml`): how each person answers by default. People come from the team registry (`team.yaml`, F2), or
-/// from the register (`data/register/reviewers.json`) in a project without one; nobody is invented.
-public struct Cast: Equatable, Sendable {
-    public var people: [ScriptedAnswer]
-    public static let file = "trials/cast.yaml"
-
-    /// The cast file this project uses (or would use): `trials/cast.yaml`, or `scenarios/cast.yaml` in the old layout.
-    public static func file(for p: SystemProject) -> String { TrialsLayout.cast(p)?.file ?? TrialsLayout.of(p).castStem + ".yaml" }
-
-    public init(people: [ScriptedAnswer] = []) { self.people = people }
-
-    public func answer(for who: String) -> ScriptedAnswer? { people.first { $0.who == who } }
-
-    /// The project's team registry (`team.yaml`), when it has one that reads.
-    static func team(_ p: SystemProject) -> TeamRegistry? {
-        p.files[TeamRegistry.file].flatMap { try? TeamRegistry.parse($0) }
-    }
-
-    /// Everyone the project knows: the team registry's people, else the register's reviewers (by id).
-    public static func knownPeople(_ p: SystemProject) -> Set<String> {
-        if let t = team(p) { return Set(t.people.map(\.id)) }
-        return Set((p.register("reviewers")?.array ?? []).compactMap { $0["id"]?.string })
-    }
-
-    /// Where people are listed, for messages.
-    public static func registerName(_ p: SystemProject) -> String {
-        team(p) != nil ? TeamRegistry.file : "data/register/reviewers.json"
-    }
-
-    /// The project's cast and what is wrong with it (an unknown person, a bad answer). No file = an empty cast.
-    public static func load(_ p: SystemProject) -> (cast: Cast, problems: [String]) {
-        guard let v = TrialsLayout.cast(p)?.value else {
-            let stem = TrialsLayout.of(p).castStem
-            if let msg = ["yaml", "yml", "json"].lazy.compactMap({ p.problems["\(stem).\($0)"] }).first { return (Cast(), [msg]) }
-            return (Cast(), [])
+        var after: Double?
+        if let x = o["after"], x != .null {
+            guard let s = TrialTime.seconds(x) else { throw Fault.Problem(message: "\(key): \(who)'s after must be a time (2h, 30m)") }
+            after = s
         }
-        var people: [ScriptedAnswer] = [], problems: [String] = []
-        let known = knownPeople(p)
-        for (i, m) in (v["people"]?.array ?? []).enumerated() {
-            do {
-                let a = try ScriptedAnswer.from(m, "people[\(i)]")
-                if !known.contains(a.who) { problems.append("\(a.who) is not in \(registerName(p))"); continue }
-                people.append(a)
-            } catch { problems.append((error as? LocalizedError)?.errorDescription ?? "\(error)") }
-        }
-        return (Cast(people: people), problems)
+        return ScriptedAnswer(who: who, at: o["at"]?.string, answer: a, note: o["note"]?.string, corrections: o["corrections"], after: after)
     }
 }

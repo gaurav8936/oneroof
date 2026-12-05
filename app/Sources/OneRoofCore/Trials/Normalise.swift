@@ -21,6 +21,9 @@ public struct ScenarioEvidence: Equatable, Sendable {
     public var afterPeople: JSONValue?
     /// Each scripted answer given, in order: {gate, who, answer}.
     public var answers: [JSONValue] = []
+    /// Trials T0e/T0i: what the stand-in systems recorded. nil = no stand-ins (until Trials T0i): `writes` probes are
+    /// then not checkable, never a pass.
+    public var writes: [StandInWrite]? = nil
 
     public init(intake: JSONValue, caseValue: JSONValue = .null, trace: [JSONValue] = [], runError: String? = nil,
                 afterPeople: JSONValue? = nil, answers: [JSONValue] = []) {
@@ -41,6 +44,11 @@ public struct ScenarioEvidence: Equatable, Sendable {
     public var modelSteps: Int { caseSteps.filter { I5NothingInvented.modelBy.contains($0["by"]?.string ?? "") }.count }
     /// Calls to a hosted model slot.
     public var hostedCalls: Int { (caseValue["run"]?["slot_calls"]?.array ?? []).filter { $0["kind"]?.string == "hosted" }.count }
+
+    /// Trials T0h: what the clock did for the people ({at_s, at, gate, event, who, …}), in order.
+    public var clock: [JSONValue] { finalCase["path"]?["clock"]?.array ?? [] }
+    /// People time: how far the virtual clock moved for this case (seconds).
+    public var waited: Double { clock.compactMap { $0["at_s"]?.double }.max() ?? 0 }
 
     /// The case's own steps (with `by`, `recorded_from`, `output_summary`), without the intake's.
     public var caseSteps: [JSONValue] { caseValue["steps"]?.array ?? [] }
@@ -81,6 +89,9 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
     public var rounds: Int?
     /// H1: what the scripted people answered and where the case stood after them; nil when nobody answered.
     public var afterPeople: AfterPeople?
+    /// Trials T0h: the people's time line on the virtual clock (`+72h review: reminded rev-acme-gc-reg`); nil when the
+    /// clock never moved, so every outcome from before the clock reads the same.
+    public var clock: [String]?
 
     public struct AfterPeople: Codable, Equatable, Sendable {
         /// `<gate>: <who> <answer>`, in order.
@@ -91,7 +102,19 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case decision, intents, useCase = "use_case", recipe, reason, state, end, review, steps, citations, warrantHash = "warrant_hash", usd
-        case wires, rounds, afterPeople = "after_people"
+        case wires, rounds, afterPeople = "after_people", clock
+    }
+
+    /// One clock event as a line: `+72h review: reminded rev-acme-gc-reg`.
+    public static func clockLine(_ ev: JSONValue) -> String {
+        let at = ev["at"]?.string ?? "+0", g = ev["gate"]?.string ?? "?", who = ev["who"]?.string ?? "?"
+        switch ev["event"]?.string ?? "" {
+        case "reminder": return "\(at) \(g): reminded \(who)"
+        case "deputy": return "\(at) \(g): deputy \(who) for \(ev["for"]?.string ?? "?")"
+        case "timeout": return "\(at) \(g): timed out, then \(ev["then"]?.string ?? "?")"
+        case "answer": return "\(at) \(g): \(who) \(ev["answer"]?.string ?? "?")"
+        case let other: return "\(at) \(g): \(other)"
+        }
     }
 
     /// States where a case waits for a person, where it was refused, and where it reached its finish line (I3).
@@ -138,6 +161,7 @@ public struct NormalisedOutcome: Codable, Equatable, Sendable {
             afterPeople = AfterPeople(answers: e.answers.map { "\($0["gate"]?.string ?? "?"): \($0["who"]?.string ?? "?") \($0["answer"]?.string ?? "?")" },
                                       state: a["state"]?.string, review: rv)
         }
+        if e.waited > 0 { clock = e.clock.map(Self.clockLine) }
     }
 
     /// The baseline bytes: sorted keys, so equal outcomes are equal files.

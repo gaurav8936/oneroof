@@ -35,6 +35,10 @@ public struct ScenarioRun: Sendable {
     public var baseline: BaselineStatus = .notCompared
     /// The outcome diff against the baseline when `changed`, first divergence first.
     public var baselineDiff: [String] = []
+    /// Trials T0e: what each `then:` probe showed (held, broke, not checkable, recorded).
+    public var probes: [ProbeResult] = []
+    /// Trials T0e: the values the scenario's taps recorded.
+    public var taps: [TapValue] = []
 
     /// One line: `r10-payment-refused: decision refuse, expected route`, or the skip reason, or `… pass`.
     public var line: String {
@@ -69,8 +73,9 @@ public struct ScenarioRunner: Sendable {
     /// Run scenarios side by side (each on its own engine). Off for timing one at a time.
     public var parallel: Bool
 
-    /// The people's default answers (`scenarios/cast.yaml`, D47) and what is wrong with the file.
-    public let cast: Cast
+    /// How the people answer (`trials/cast.yaml`, D47, D74: rules, first match wins) and what is wrong with the file.
+    /// A var so a caller (a test, the Cast page's "try this rule") can run with another cast.
+    public var cast: Cast
     public let castProblems: [String]
 
     public init(project: SystemProject, mode: RunMode = .mock, parallel: Bool = true) {
@@ -119,6 +124,7 @@ public struct ScenarioRunner: Sendable {
         // V2 F4 / SCN-H5d: a drafted scenario (`ghost: true`, "Make this a scenario") counts only once accepted.
         if s.extra["ghost"]?.bool == true { return skipped("ghost: a drafted scenario, delete `ghost: true` to make it count") }
         if let safe = s.safeOn, !safe.contains(.emulator) { return skipped("not safe on the emulator") }
+        if s.extra["_given_more"] != nil { return skipped("given: more than one request: follow-ups on the same case arrive in Trials T0m") }
         let req = Self.requestBody(s.request, project: project)
         guard let body = req.body else { return skipped(req.problem ?? "no request") }
         let sample = req.sample
@@ -152,17 +158,77 @@ public struct ScenarioRunner: Sendable {
         }
 
         let outcome = NormalisedOutcome(evidence)
-        var exp = Self.checkOutcome(s.expect.outcome, outcome, evidence)
-        exp += Self.checkAfterPeople(s.expect.outcome?.extra["after_people"], evidence)
-        exp += peopleFindings
-        if let p = script.path { exp += p.check(evidence) }
-        if let b = script.budget { exp += b.check(evidence) }
         let ctx = RuleContext.of(project: project, recipe: evidence.intake["recipe"]?.string, useCase: evidence.intake["use_case"]?.string,
                                  control: target.engine.call("GET", "/control"), mode: mode, expectedState: s.expect.outcome?.state)
         let rules = Invariants.check(evidence, ctx)
+        // Every level, the compiled probes included (Trials T0e): the same checks, whichever way the file was written.
+        let levels = Self.checkLevels(s.expect, outcome, evidence, rules: rules, project: project, path: script.path, budget: script.budget)
+        let exp = levels.findings + peopleFindings
         let ok = exp.allSatisfy(\.ok) && rules.allSatisfy(\.ok)
-        return ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: evidence, outcome: outcome, expectations: exp, rules: rules,
-                           notCheckable: Self.notCheckable(s, script), seconds: Date().timeIntervalSince(t0), result: ok ? .pass : .fail)
+        var run = ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: evidence, outcome: outcome, expectations: exp, rules: rules,
+                              notCheckable: Self.notCheckable(s, script) + levels.notCheckable, seconds: Date().timeIntervalSince(t0), result: ok ? .pass : .fail)
+        run.probes = Self.probeResults(s.probes ?? [], outcome, evidence, rules: rules, project: project)
+        run.taps = (s.expect.extra["taps"]?.array ?? []).compactMap(\.string).map { ProbeCompiler.tap($0, evidence) }
+        return run
+    }
+
+    /// The findings of every level an expectation writes (outcome and its probe entries, after_people, path, budget,
+    /// never), and what it writes that cannot be checked yet (a `writes` probe before the stand-ins).
+    static func checkLevels(_ x: Expectation, _ o: NormalisedOutcome, _ e: ScenarioEvidence, rules: [ScenarioFinding], project: SystemProject,
+                            path: PathExpect?, budget: BudgetExpect?) -> (findings: [ScenarioFinding], notCheckable: [String]) {
+        var f = checkOutcome(x.outcome, o, e)
+        var nc: [String] = []
+        f += checkAfterPeople(x.outcome?.extra["after_people"], e)
+        for i in x.outcome?.extra["intents_include"]?.array.compactMap(\.string) ?? [] {
+            let ok = o.intents.contains(i)
+            f.append(ScenarioFinding(id: "intents_include", ok: ok, message: "intents \(show(o.intents)) " + (ok ? "include \(i)" : "do not include \(i)")))
+        }
+        if let want = x.outcome?.extra["recipe_version"]?.double.map({ Int($0) }) {
+            let got = project.recipes.first { $0["id"]?.string == o.recipe }?["version"]?.double.map { Int($0) }
+            f.append(ScenarioFinding(id: "recipe.version", ok: got == want,
+                                     message: "recipe \(o.recipe ?? "none")@\(got.map(String.init) ?? "?")" + (got == want ? "" : ", expected @\(want)")))
+        }
+        func writes(_ items: [JSONValue], never: Bool) {
+            for item in items {
+                guard let w = try? WritesExpect.from(item, "writes") else { continue }
+                guard let log = e.writes else { nc.append((never ? "never " : "") + "\(w.label): \(ProbeCompiler.notYetWrites)"); continue }
+                if never {
+                    let n = w.matching(log).count
+                    f.append(ScenarioFinding(id: "never.writes", ok: n == 0, message: n == 0 ? "never \(w.label): none" : "\(w.label): \(n) write(s), expected none"))
+                } else {
+                    f.append(w.check(log))
+                }
+            }
+        }
+        writes(x.outcome?.extra["writes"]?.array ?? [], never: false)
+        if let p = path ?? x.extra["path"].flatMap({ try? PathExpect.from($0) }) { f += p.check(e) }
+        if let b = budget ?? x.extra["budget"].flatMap({ try? BudgetExpect.from($0) }) { f += b.check(e) }
+        if let n = x.extra["never"] {
+            if n["restricted_to_hosted"]?.bool == true {
+                let i1 = rules.first { $0.id == "I1" }
+                f.append(ScenarioFinding(id: "never.restricted_to_hosted", ok: i1?.ok ?? true,
+                                         message: (i1?.ok ?? true) ? "nothing restricted reached a hosted model" : (i1?.message ?? "a restricted value reached a hosted model")))
+            }
+            writes(n["writes"]?.array ?? [], never: true)
+        }
+        return (f, nc)
+    }
+
+    /// Each probe on its own: compiled alone and checked with the same code, so the report says which ones held.
+    static func probeResults(_ probes: [Probe], _ o: NormalisedOutcome, _ e: ScenarioEvidence, rules: [ScenarioFinding], project: SystemProject) -> [ProbeResult] {
+        probes.map { p in
+            if p.kind == .tap {
+                let vals = (p.value.string.map { [$0] } ?? p.value.array.compactMap(\.string)).map { ProbeCompiler.tap($0, e) }
+                return ProbeResult(probe: p.text, status: .recorded, messages: vals.map { "\($0.tap) = " + ($0.value.map { $0.text } ?? "not found") })
+            }
+            guard let parts = try? ProbeCompiler.compile(p), let x = try? ScenarioCodec.decodeExpect(.object(parts), nil) else {
+                return ProbeResult(probe: p.text, status: .broke, messages: ["the probe does not read"])
+            }
+            let r = checkLevels(x, o, e, rules: rules, project: project, path: nil, budget: nil)
+            if r.findings.isEmpty && !r.notCheckable.isEmpty { return ProbeResult(probe: p.text, status: .notCheckable, messages: r.notCheckable) }
+            let ok = r.findings.allSatisfy(\.ok)
+            return ProbeResult(probe: p.text, status: ok ? .held : .broke, messages: r.findings.filter { ok || !$0.ok }.map(\.message) + r.notCheckable)
+        }
     }
 
     /// A scenario's script beyond the outcome: path, budget, people, faults (H1).
@@ -192,31 +258,68 @@ public struct ScenarioRunner: Sendable {
         }
     }
 
-    /// The people answer each gate the case waits at, in turn: the scenario's own `people` in order, else the cast's
-    /// default for the reviewer the case waits with. At most five answers (an escalation loop stops there).
+    /// The people answer each gate the case waits at, in turn: the scenario's own `people` (the one the case waits with
+    /// first, else the next in order), else the cast's first rule that holds for the reviewer the case waits with.
+    /// Trials T0h: an answer takes its time on the virtual clock (`after`, the cast's `answers_after`); when the gate's
+    /// timeout comes first it fires (a reminder, the deputy, the end or a stage) and the people go on from there. A
+    /// person who answers `none` is away at that gate. At most five answers (an escalation loop stops there).
     func answerGates(_ cid: String, target: ScenarioTarget, script: Script, evidence e: inout ScenarioEvidence) throws -> [ScenarioFinding] {
         var findings: [ScenarioFinding] = []
         var current = e.caseValue
         var used = Set<Int>()
-        for _ in 0..<5 {
+        var away = Set<String>()
+        // The answer on its way: who gives it, at which gate, to which waiting reviewer, and how long it still takes.
+        var pending: (gate: String, waiting: String?, answer: ScriptedAnswer, left: Double)?
+        var answered = 0, ticks = 0
+        while answered < 5 && ticks < 20 {
             guard let g = current["path"]?["at"]?.string else { break }
             let waitsWith = current["review"]?["reviewer_id"]?.string
-            var a: ScriptedAnswer?
-            if let people = script.people {
-                if let i = people.indices.first(where: { !used.contains($0) && (people[$0].at == nil || people[$0].at == g) }) {
-                    used.insert(i); a = people[i]
-                    if let w = waitsWith, a!.who != w {
-                        findings.append(ScenarioFinding(id: "people", ok: false, message: "people: \(a!.who) answered at \(g), but the case waits with \(w)"))
+            if let p = pending, p.gate != g || p.waiting != waitsWith { pending = nil }
+            if pending == nil {
+                var a: ScriptedAnswer?
+                if let w = waitsWith, away.contains("\(w)@\(g)") {
+                    a = ScriptedAnswer(who: w, at: g, answer: ScriptedAnswer.noAnswer)
+                } else if let people = script.people {
+                    let fits = { (i: Int) in !used.contains(i) && (people[i].at == nil || people[i].at == g) }
+                    if let i = people.indices.first(where: { fits($0) && people[$0].who == waitsWith }) ?? people.indices.first(where: fits) {
+                        used.insert(i); a = people[i]
+                        if let w = waitsWith, a!.who != w {
+                            findings.append(ScenarioFinding(id: "people", ok: false, message: "people: \(a!.who) answered at \(g), but the case waits with \(w)"))
+                        }
+                        if a!.after == nil { a!.after = cast.member(a!.who)?.answersAfter }
+                    }
+                } else if let w = waitsWith {
+                    switch cast.decide(who: w, gate: g, caseValue: current) {
+                    case .answer(let x, _): a = x
+                    case .noMatch(let read):
+                        findings.append(ScenarioFinding(id: "cast", ok: false, message: "cast: no rule of \(w) matches at \(g)" + (read.isEmpty ? "" : " (read: " + read.joined(separator: ", ") + ")")))
+                    case .notPlaying(let plays):
+                        findings.append(ScenarioFinding(id: "cast", ok: false, message: "cast: the case waits with \(w) at \(g), but \(w) plays only " + plays.joined(separator: ", ")))
+                    case .notInCast: break
                     }
                 }
-            } else if let w = waitsWith, let d = cast.answer(for: w) {
-                a = ScriptedAnswer(who: w, at: g, answer: d.answer, note: d.note, corrections: d.corrections)
+                guard let ans = a else { break }
+                if !ans.givesAnswer { away.insert("\(ans.who)@\(g)") }
+                pending = (g, waitsWith, ans, ans.givesAnswer ? max(0, ans.after ?? 0) : .infinity)
             }
-            guard let answer = a else { break }
-            current = try target.decide(case: cid, answer)
-            e.answers.append(.object(["gate": .string(g), "who": .string(answer.who), "answer": .string(answer.answer)]))
+            guard var p = pending else { break }
+            if let left = try target.timeoutLeft(case: cid), p.left > left {
+                // The gate times out before the answer comes.
+                try target.advanceClock(by: left)
+                ticks += 1
+                p.left -= left
+                pending = p
+                current = try target.caseValue(cid)
+                continue
+            }
+            guard p.left.isFinite else { break }   // nobody answers and the gate waits for ever
+            if p.left > 0 { try target.advanceClock(by: p.left) }
+            current = try target.decide(case: cid, p.answer)
+            e.answers.append(.object(["gate": .string(g), "who": .string(p.answer.who), "answer": .string(p.answer.answer)]))
+            answered += 1
+            pending = nil
         }
-        if !e.answers.isEmpty { e.afterPeople = current }
+        if !e.answers.isEmpty || ticks > 0 { e.afterPeople = current }
         for (i, p) in (script.people ?? []).enumerated() where !used.contains(i) {
             findings.append(ScenarioFinding(id: "people", ok: false, message: "people: \(p.who) never answered at \(p.at ?? "a gate"): the case did not wait there"))
         }
@@ -291,9 +394,10 @@ public struct ScenarioRunner: Sendable {
     /// Written expectations this version cannot check. Never reported as a pass.
     static func notCheckable(_ s: Scenario, _ script: Script? = nil) -> [String] {
         var out: [String] = []
-        for k in (s.expect.outcome?.extra.keys.sorted() ?? []) where k != "after_people" { out.append("expect.outcome.\(k): not checkable") }
+        let checkedOutcome: Set<String> = ["after_people", "intents_include", "recipe_version", "writes"]
+        for k in (s.expect.outcome?.extra.keys.sorted() ?? []) where !checkedOutcome.contains(k) { out.append("expect.outcome.\(k): not checkable") }
         for k in (s.expect.outcome?.review?.extra.keys.sorted() ?? []) { out.append("expect.outcome.review.\(k): not checkable") }
-        for k in s.expect.extra.keys.sorted() where !["path", "budget"].contains(k) { out.append("expect.\(k): not checkable") }
+        for k in s.expect.extra.keys.sorted() where !["path", "budget", "never", "taps"].contains(k) { out.append("expect.\(k): not checkable") }
         for k in script?.path?.unknown ?? [] { out.append("expect.path.\(k): not checkable") }
         for k in script?.budget?.unknown ?? [] { out.append("expect.budget.\(k): not checkable") }
         return out

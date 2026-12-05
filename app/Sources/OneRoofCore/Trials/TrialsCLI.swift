@@ -232,6 +232,16 @@ public struct TrialsCLI {
             for r in suite.runs where r.result != .pass || o.flags.contains("--verbose") {
                 out("  \(r.line)")
                 if r.result == .changed { for d in r.baselineDiff.dropFirst() { out("      \(d)") } }
+                // Trials T0e/T0h: how the probes did, and the people's time line when the clock moved.
+                if !r.probes.isEmpty {
+                    let n = { (st: ProbeResult.Status) in r.probes.filter { $0.status == st }.count }
+                    var parts = ["\(n(.held)) of \(r.probes.count - n(.recorded)) probe(s) held"]
+                    if n(.broke) > 0 { parts.append("\(n(.broke)) broke") }
+                    if n(.notCheckable) > 0 { parts.append("\(n(.notCheckable)) not checkable yet") }
+                    if n(.recorded) > 0 { parts.append("\(n(.recorded)) tap(s)") }
+                    out("      probes: " + parts.joined(separator: " · "))
+                }
+                if let c = r.outcome?.clock { out("      clock: " + c.joined(separator: " · ")) }
             }
             for f in suite.problems.keys.sorted() { out("  \(f): \(suite.problems[f]!)") }
             for n in notes { out("  note: \(n)") }

@@ -115,7 +115,7 @@ final class ScenarioPathLevelTests: XCTestCase {
                                              .object(["who": "rev-acme-gc-reg", "at": "spec", "answer": "approve"])]))
         XCTAssertEqual(unused, ["people: rev-acme-gc-reg never answered at spec: the case did not wait there"])
         XCTAssertEqual(failing(people: .array([.object(["who": "rev-acme-gc-reg", "answer": "maybe"])])).first,
-                       "people[0]: rev-acme-gc-reg's answer must be one of approve, correct, reject, escalate")
+                       "people[0]: rev-acme-gc-reg's answer must be one of approve, correct, reject, escalate, none")
     }
 
     func testTheCastAnswersForTheReviewerTheCaseWaitsWith() throws {

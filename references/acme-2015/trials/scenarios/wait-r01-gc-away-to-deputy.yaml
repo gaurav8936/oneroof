@@ -1,0 +1,23 @@
+# Written by hand (Trials T0h, LAB-2697), kept by tools/reference_scenarios.py. Built from sample r01 and the recipe's own
+# gate (`review`, timeout after 72h then remind); no new request, no new recording. General Counsel is away: the gate
+# reminds at +72h, and at +144h the deputy (the register's escalation target, else the root reviewer) takes it.
+id: wait-r01-gc-away-to-deputy
+code: S-13
+title: "General Counsel is away: the review gate reminds at 72 h, then the deputy takes the case and approves"
+tags: [clock, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+when:
+  people:
+    - {who: rev-acme-gc-reg, at: review, answer: none, note: "away"}
+    - {who: rev-acme-regaff, at: review, answer: approve, after: 2h, note: "the deputy reads the warrant"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved, review: {queue: regaff, reviewer: rev-acme-regaff}}}
+  - expect_path: {wires: [{id: review.timeout}, {id: review.deputy}, {id: review.on_approve}]}
+  - within: {seconds: 2, dollars: 0.05, model_calls: 2, wait: 7d}
+safe_on: [emulator]
