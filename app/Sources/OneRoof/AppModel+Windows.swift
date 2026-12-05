@@ -148,7 +148,7 @@ extension AppModel {
 
     /// Rows matching a window's filter and count chip (name, caption, repo, workstream, ticket, stickers, agent, account).
     func visibleItems(in w: WindowState) -> [BoardItem] {
-        var list = items(in: w)
+        var list = kindItems(in: w, keep: w.selectedId)
         if let chip = w.statusFilter { list = list.filter { chip.matches($0) } }
         // LAB-1514: in the All list, history older than a day (nothing running, not pinned) leaves the window's live list.
         // It is still under the Exited chip and in View › Session Catalog; nothing is deleted.
@@ -161,6 +161,9 @@ extension AppModel {
                 .joined(separator: " ").lowercased().contains(q)
         }
     }
+
+    /// LAB-2517: a window's sessions of the kind it shows (agents by default, or plain terminals); what the chips count.
+    func kindItems(in w: WindowState, keep: String? = nil) -> [BoardItem] { KindFilter.shown(items(in: w), kind: w.kindFilter, keep: keep) }
 
     func groups(in w: WindowState) -> [BoardGroup] { Board.group(visibleItems(in: w), by: grouping) }
 }

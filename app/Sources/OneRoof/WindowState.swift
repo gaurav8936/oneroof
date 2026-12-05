@@ -75,6 +75,8 @@ final class WindowState: ObservableObject, Identifiable {
     @Published var actionLogQuery = ActionLogQuery() { didSet { if actionLogQuery != oldValue { saveJSON(actionLogQuery, "v2.actionLogQuery") } } }
     /// Count-chip filter in the Sessions panel.
     @Published var statusFilter: StatusChip?
+    /// LAB-2517: agent sessions (default) or plain terminals; the chips count this kind only.
+    @Published var kindFilter: KindFilter = .agents
     /// UI text scale, 0.85–1.3 in 0.05 steps (⌘+ ⌘− ⌘0), per window (S00.W.2).
     @Published var textScale: Double = 1
     /// v2 window (P1): the Focus ladder step, the layout and the place, per window, kept across relaunches.

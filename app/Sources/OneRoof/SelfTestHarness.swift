@@ -48,6 +48,11 @@ enum SelfTestHarness {
             "place": m.active.place.rawValue,
             "focusstep": "\(m.active.focusStep.rawValue)",
             "selected": m.selected?.session.name ?? "-",
+            // LAB-2517: the rows the list shows, the plain terminals and the agents among them (the selection aside: it always shows), the All chip's number.
+            "rows": "\(m.visibleItems(in: m.active).count)",
+            "rowterminals": "\(m.visibleItems(in: m.active).filter { $0.isPlainTerminal && $0.id != m.active.selectedId }.count)",
+            "rowagents": "\(m.visibleItems(in: m.active).filter { !$0.isPlainTerminal && $0.id != m.active.selectedId }.count)",
+            "chipall": "\(m.kindItems(in: m.active).count)",
             "decisions": "\(m.openDecisions.count)",
             "catalog": "\(m.catalogEntries().count)",
             "searchhits": "\(searchHits)",

@@ -214,16 +214,33 @@ private struct V2SessionList: View {
         .background(RoundedRectangle(cornerRadius: Radius.field, style: .continuous).fill(t.control.color))
     }
 
-    /// All 16 · Need you 0 · Active 7 · Exited 9 (selected chip filled).
+    /// All 16 · Need you 0 · Active 7 · Exited 9 (selected chip filled). LAB-2517: they count the kind shown (agent
+    /// sessions, or plain terminals while the Terminals chip is on), so a chip's number matches the rows under it.
     private var chips: some View {
-        let list = model.items(in: win)
+        let list = model.kindItems(in: win)
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 4) { chipButtons(list) }
+            HStack(spacing: 4) { chipButtons(list); terminalsChip }
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) { chipButtons(list, Array(StatusChip.allCases.prefix(3))) }
-                HStack(spacing: 4) { chipButtons(list, [.exited]) }
+                HStack(spacing: 4) { chipButtons(list, [.exited]); terminalsChip }
             }
         }
+    }
+
+    /// LAB-2517 · "Terminals 2": plain terminals (no agent in them) live here, out of the agent list and its counts.
+    private var terminalsChip: some View {
+        let n = KindFilter.count(model.items(in: win), .terminals)
+        let on = win.kindFilter == .terminals
+        return Button { win.kindFilter = on ? .agents : .terminals } label: {
+            Text("Terminals \(n)").ui(11, .semibold)
+                .foregroundStyle(on ? t.onAccent.color : t.text3.color)
+                .lineLimit(1).fixedSize()
+                .padding(.horizontal, 8).frame(height: 22)
+                .background(Capsule().fill(on ? t.accent.color : t.surface.color))
+        }
+        .buttonStyle(.plain)
+        .help(on ? "Showing plain terminals: click for the agent sessions" : "Plain terminals (no agent running in them), kept out of the agent list")
+        .accessibilityLabel("Terminals \(n)" + (on ? ", showing" : ""))
     }
 
     @ViewBuilder private func chipButtons(_ list: [BoardItem], _ chips: [StatusChip] = StatusChip.allCases) -> some View {
@@ -308,8 +325,11 @@ private struct V2SessionList: View {
         VStack(alignment: .leading, spacing: 6) {
             if win.statusFilter != nil || !win.filter.isEmpty {
                 Text("Nothing matches the filter").ui(13, .semibold).foregroundStyle(t.text.color)
-                Button("Show all \(model.items(in: win).count) sessions") { win.statusFilter = nil; win.filter = "" }
+                Button("Show all \(model.kindItems(in: win).count) sessions") { win.statusFilter = nil; win.filter = "" }
                     .buttonStyle(.link).ui(12)
+            } else if win.kindFilter == .terminals {
+                Text("No plain terminals in \(win.name)").ui(13, .semibold).foregroundStyle(t.text.color)
+                Button("Show the agent sessions") { win.kindFilter = .agents }.buttonStyle(.link).ui(12)
             } else {
                 Text("No sessions in \(win.name)").ui(13, .semibold).foregroundStyle(t.text.color)
                 Text("Press ⌘N for a new session. Agents you start in a One Roof terminal show up here too.")

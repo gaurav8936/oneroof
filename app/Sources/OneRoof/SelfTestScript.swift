@@ -194,6 +194,7 @@ enum SelfTestScript {
             delay = 1
         case "group": if let g = Grouping(rawValue: arg) { m.grouping = g } else { log(out, "  bad grouping") }
         case "chip": if let c = StatusChip(rawValue: arg) { app.main.win.statusFilter = c == .all ? nil : c }
+        case "kind": if let k = KindFilter(rawValue: arg) { app.main.win.kindFilter = k }   // LAB-2517: agents · terminals
         case "newsession":   // `newsession [agent]`: the sheet opens with that agent picked (LAB-1826: `newsession gemini`)
             NewSessionSheet.selfTestMark = SeatMark(rawValue: arg)
             app.main.newSession(); delay = 2

@@ -22,6 +22,15 @@ wait 1.5
 textcount OR4242MK = 1
 snap j2-window1-sessions
 
+## J2b · plain terminals stay out of the agent list (LAB-2517): the Terminals chip shows them, one click away
+kind agents
+expect rowterminals = 0
+kind terminals
+expect rowterminals >= 1
+expect rowagents = 0
+snap j2b-terminals-chip
+kind agents
+
 ## J3 · switch sessions
 selectindex 1
 mark selected

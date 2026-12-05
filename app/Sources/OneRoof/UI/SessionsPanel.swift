@@ -130,9 +130,9 @@ struct SessionsPanel: View {
         }
 
         private var chips: some View {
-            let list = model.items(in: win)
+            let list = model.kindItems(in: win)   // LAB-2517: the kind shown (agents, or plain terminals)
             // Two rows of two (LAB-515: All · Needs you · Active · Exited), every label in full at the panel's width.
-            return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 2), spacing: 5) {
+            return VStack(spacing: 5) { LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 2), spacing: 5) {
                 ForEach(StatusChip.allCases, id: \.self) { c in
                     let n = list.filter { c.matches($0) }.count
                     let on = (win.statusFilter ?? .all) == c
@@ -151,6 +151,12 @@ struct SessionsPanel: View {
                     .help(c.meaning)
                     .accessibilityLabel(c.label(n).replacingOccurrences(of: "\n", with: " ") + (on ? ", showing" : ""))
                 }
+            }
+                // LAB-2517: plain terminals are kept out of the list and the counts above; this shows them instead.
+                let terms = KindFilter.count(model.items(in: win), .terminals)
+                Toggle("Show \(terms) plain terminal\(terms == 1 ? "" : "s") instead", isOn: Binding(
+                    get: { win.kindFilter == .terminals }, set: { win.kindFilter = $0 ? .terminals : .agents }))
+                    .toggleStyle(.checkbox).ui(11.5).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
 
@@ -206,7 +212,7 @@ struct SessionsPanel: View {
                 if win.statusFilter != nil || !win.filter.isEmpty {
                     // The list is filtered, not empty: say so and offer the way back.
                     Text("Nothing matches the filter").ui(13, .semibold).foregroundStyle(t.text.color)
-                    Button("Show all \(model.items(in: win).count) sessions") { win.statusFilter = nil; win.filter = "" }
+                    Button("Show all \(model.kindItems(in: win).count) sessions") { win.statusFilter = nil; win.filter = "" }
                         .buttonStyle(.link).ui(12)
                 } else {
                     Text("No sessions in \(win.name)").ui(13, .semibold).foregroundStyle(t.text.color)

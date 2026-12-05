@@ -41,6 +41,24 @@ public struct BoardItem: Identifiable, Equatable, Sendable {
         return Workspace.isProjectsRoot(session.repoPath) ? nil : session.repoPath
     }
     public var repoLabel: String { repoPath.map { Workspace.repoLabel(for: $0) } ?? Workspace.rootLabel }
+    /// LAB-2517: a terminal with no agent in it now. A terminal running an agent the owner typed counts as that agent;
+    /// a run terminal belongs to the agent row it nests under.
+    public var isPlainTerminal: Bool { !session.agent.isAgent && !agentInTerminal && session.parentSessionId == nil }
+}
+
+/// LAB-2517 · which kind of session the list shows: agent sessions (the default) or plain terminals. Plain terminals
+/// sat between the agents in Active › Now and inflated the counts; they are one click away under the Terminals chip.
+public enum KindFilter: String, CaseIterable, Sendable {
+    case agents, terminals
+
+    public func matches(_ i: BoardItem) -> Bool { i.isPlainTerminal == (self == .terminals) }
+
+    /// The rows of this kind. `keep` (the selection) always shows: a terminal just opened must not vanish.
+    public static func shown(_ items: [BoardItem], kind: KindFilter, keep: String? = nil) -> [BoardItem] {
+        items.filter { kind.matches($0) || $0.id == keep }
+    }
+
+    public static func count(_ items: [BoardItem], _ kind: KindFilter) -> Int { items.filter(kind.matches).count }
 }
 
 /// How the sidebar groups rows — automatic, never drag-and-drop.
