@@ -146,3 +146,17 @@ low contrast in the landscape chart; no code; vague claims.
 8. **New sections:** "Any terminal, not just agents" and "Direct, relay, and why nothing in between can read it".
 
 Stays `status: draft`; the daily pass (LAB-2742) keeps it current; publish only on the owner's word.
+
+## 5 · Release roadmap (owner, 5 Dec: ship 1.0 as it stands, then tighten the design)
+
+| Release | What | Status | Linear |
+|---|---|---|---|
+| **1.0 · As it stands** | Everything built through iPhone 0.4.4 + helper 0.7.0: any terminal, one-tap answers, Face ID for risky answers, steer (snippets, diff comments, read-aloud), conversation rail, three looks, demo mode, public first run. **No alerts** (plain build, no push capability): the app doesn't ask for notification permission. | Built (1.0.0, 202612050940). Left: support/privacy/installer live on the public site (needs a push of `site/` + `bridge/` to main), screenshots from demo mode, listing in App Store Connect, Submit | LAB-2790, LAB-2746, LAB-2748 |
+| **1.1 · Keys and alerts** | Per-phone keys + sealed frames (S1), revoke (S2), audit log + Mac-side risky flag (S5), **alert server** for App Store users with content-free sealed alerts (S4) | S1/S2/S5 being built (helper 0.8.0); S4 waits on the owner | LAB-2776, 2777, 2778, 2780 |
+| **1.2 · Anywhere** | End-to-end encrypted **relay**, direct first (S3); pairing QR from the Mac without Terminal (P5) | Waits on the owner | LAB-2779, LAB-2784 |
+| **1.3 · Depth** | Session replay, iPad layout, read-only file viewer, Linux host | Later | (to file) |
+
+**Design to tighten before 1.1/1.2 are built** (one review doc, LAB-2791): the threat model (lost phone, hostile Wi-Fi,
+compromised relay, stolen APNs key), the handshake and frame format as one spec shared by the direct path and the relay,
+the relay's hosting (cluster, domain, rate limits, retention), the alert server's data (device token, kind, sealed text)
+and its failure behaviour, and what the App Store build claims at each release.
