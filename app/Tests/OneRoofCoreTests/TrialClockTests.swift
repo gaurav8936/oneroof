@@ -71,7 +71,7 @@ final class TrialClockTests: XCTestCase {
         let findings = try runner.answerGates(cid, target: target, script: script, evidence: &e)
         let wall = Date().timeIntervalSince(t0)
         XCTAssertEqual(findings, [])
-        XCTAssertLessThan(wall, 0.05, "two hours of a person's time in \(Int(wall * 1000)) ms of wall time")
+        PerfBudget.check(wall, le: 0.05, "two hours of a person's time in wall time (s)")
         let clock = try target.trace(case: cid)["clock"]?.array ?? []
         XCTAssertEqual(clock.map { $0["at"]?.string }, ["+2h"])
         XCTAssertEqual(clock.first?["event"], "answer")

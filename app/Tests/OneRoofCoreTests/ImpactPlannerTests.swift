@@ -262,8 +262,8 @@ final class ImpactPlannerTests: XCTestCase {
         let text = "Trials T4 impact preview, Acme 2015, guard change (debug build, under the shared build lock)\n" + lines.joined(separator: "\n") + "\n"
         try text.write(to: Self.artifacts.appendingPathComponent("t4-impact-preview.txt"), atomically: true, encoding: .utf8)
         print(text)
-        XCTAssertLessThanOrEqual(stored, 2.0)
-        XCTAssertLessThanOrEqual(fresh, 2.0)
+        PerfBudget.check(stored, le: 2.0, "impact preview, paths from stored runs (median of 5, s)")
+        PerfBudget.check(fresh, le: 2.0, "impact preview, paths from a fresh run (median of 5, s)")
     }
 
     // MARK: Sweep
@@ -283,13 +283,16 @@ final class ImpactPlannerTests: XCTestCase {
         XCTAssertEqual(s.columns.filter(\.isCurrent).map(\.value), [0.85])
         XCTAssertEqual(store.numbers().count, 6, "6 values give 6 stored runs")
         XCTAssertEqual(try store.load(store.numbers().last!).trigger, "sweep intent_threshold=0.95")
-        XCTAssertLessThanOrEqual(secs, 30)
+        PerfBudget.check(secs, le: 30, "sweep of 6 values with storing (s)")
         let cur = try XCTUnwrap(s.columns.first(where: \.isCurrent))
         XCTAssertEqual(cur.passed, cur.total)
         XCTAssertTrue(try XCTUnwrap(s.columns.first { $0.value == 0.8 }).worse.contains("r03-obligation-lookup"))
 
-        // Each column equals a hand run on a copy with the value written into the file.
-        let base = ScenarioRunner(project: p).run(ScenarioCodec.load(p).scenarios)
+        // Each column equals a hand run of the Regression set (suites.yaml; LAB-2759) on a copy with the value written
+        // into the file.
+        let reg = Set(ImpactSweep.regression(p, scenarios: ScenarioCodec.load(p).scenarios).scenarios.map(\.id))
+        XCTAssertEqual(s.set, "Regression set")
+        let base = ScenarioRunner(project: p).run(ScenarioCodec.load(p).scenarios.filter { reg.contains($0.id) })
         var table = ["value  right  worse  better  hand"]
         for c in s.columns {
             let copy = tmp + "/hand-\(c.value)"
@@ -298,7 +301,7 @@ final class ImpactPlannerTests: XCTestCase {
             let text = try String(contentsOfFile: f, encoding: .utf8)
             try text.replacingOccurrences(of: "\"intent_threshold\": 0.85", with: "\"intent_threshold\": \(JSONFieldDiff.num(c.value))").write(toFile: f, atomically: true, encoding: .utf8)
             let hp = try SystemProject.load(copy)
-            let hand = ScenarioRunner(project: hp).run(ScenarioCodec.load(hp).scenarios)
+            let hand = ScenarioRunner(project: hp).run(ScenarioCodec.load(hp).scenarios.filter { reg.contains($0.id) })
             XCTAssertEqual(c.passed, hand.runs.filter(ImpactPlanner.passing).count, "value \(c.value)")
             let worse = hand.runs.filter { ImpactPlanner.passing(base.run($0.scenario)!) && !ImpactPlanner.passing($0) }.map(\.scenario)
             let better = hand.runs.filter { !ImpactPlanner.passing(base.run($0.scenario)!) && ImpactPlanner.passing($0) }.map(\.scenario)

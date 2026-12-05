@@ -5,7 +5,12 @@ import Foundation
 //   green  every scenario of the latest stored run passed
 //   amber  `· 1 changed`: no failure, an outcome differs from its baseline
 //   red    a scenario failed (a Save-as-live check that held counts: it is the newest run)
-//   grey   `stale`: project files changed since that run and nothing re-runs on save (the on-save runner is T3c)
+//   grey   `stale`: project files changed since that run and nothing re-runs on save
+// LAB-2567 · Trials T3c: with the on-save runner on (the app's default), changed files never turn it grey: it keeps the
+// last run's colour and says `· checking` until the on-save run lands (debounce plus the run, about a second or two).
+// An on-save run re-runs only the crossing stories, so its file carries the other stories' last results (`onSave.carried`)
+// and the cross-place checks' errors (`onSave.checks`); the badge counts all of them, so `Trials 15/15` stays the whole
+// picture, and an X1–X12 error turns it red.
 // It links to the run. It is cheap by construction: it **reads** the newest stored run and never runs anything. A read
 // lists the run folder; the run file is parsed only when the newest number changes, and staleness looks at file dates
 // first and hashes only the files newer than the run (compared with the run's own stamps, so a file saved right after a
@@ -30,7 +35,7 @@ public final class TrialBadgeReader {
     public let root: String
     public let base: String
     var key: String?
-    var cached: (number: Int, summary: StoredRunSummary, files: [String: String])?
+    var cached: (number: Int, summary: StoredRunSummary, files: [String: String], onSave: OnSaveFacts?)?
     /// How long the last read took, in milliseconds (the badge's idle cost is measured from it).
     public private(set) var lastReadMs: Double = 0
 
@@ -66,10 +71,11 @@ public final class TrialBadgeReader {
                                      set: o["set"] as? String ?? "all", passed: o["passed"] as? Int ?? 0, failed: o["failed"] as? Int ?? 0,
                                      changed: o["changed"] as? Int ?? 0, skipped: o["skipped"] as? Int ?? 0, total: o["total"] as? Int ?? 0,
                                      commit: st?["commit"] as? String, unsaved: (st?["unsaved"] as? [Any])?.count ?? 0, seconds: o["seconds"] as? Double ?? 0)
-            cached = (newest, s, st?["files"] as? [String: String] ?? [:])
+            let facts = (o["onSave"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? JSONDecoder().decode(OnSaveFacts.self, from: $0) }
+            cached = (newest, s, st?["files"] as? [String: String] ?? [:], facts)
         }
         guard let c = cached else { return .none }
-        return Self.badge(c.summary, changed: onSave ? [] : changedSince(c.summary.date, files: c.files), now: now)
+        return Self.badge(c.summary, changed: changedSince(c.summary.date, files: c.files), now: now, onSave: onSave, facts: c.onSave)
     }
 
     /// The project's files and folders, listed once and listed again only when a folder's date moves (a file added,
@@ -129,13 +135,33 @@ public final class TrialBadgeReader {
     }
 
     /// The badge for a run summary and the files changed since it.
-    public static func badge(_ s: StoredRunSummary, changed: [String], now: Date = Date()) -> TrialBadge {
+    public static func badge(_ s0: StoredRunSummary, changed: [String], now: Date = Date(), onSave: Bool = false, facts: OnSaveFacts? = nil) -> TrialBadge {
+        var s = s0
+        var what = "run #\(s.number) · \(s.set) · \(s.trigger)"
+        var checkErrors = 0
+        if let f = facts {
+            // An on-save run: the stories it re-ran plus the others' last results, and the cross-place checks.
+            s.passed += f.carried.passed; s.failed += f.carried.failed; s.changed += f.carried.changed; s.total += f.carried.total
+            checkErrors = f.checks.errors
+            what += " (\(s0.total) crossing re-ran, \(f.carried.total) carried from earlier runs; X1–X12: \(f.checks.errors) error\(f.checks.errors == 1 ? "" : "s"))"
+        }
         let age = RunStore.age(s.date, now: now)
-        let what = "run #\(s.number) · \(s.set) · \(s.trigger)"
         if !changed.isEmpty {
+            if onSave {
+                var b = badge(s0, changed: [], now: now, facts: facts)
+                b.text = "Trials \(s.score) · checking"
+                b.help = "\(changed.count) file\(changed.count == 1 ? "" : "s") changed (\(changed.prefix(3).joined(separator: ", "))): the crossing stories re-run on save. Last: " + b.help
+                b.changedFiles = changed
+                return b
+            }
             return TrialBadge(tone: .grey, text: "Trials \(s.score) · stale", run: s.number,
                               help: "\(what), \(age). Since then \(changed.count) file\(changed.count == 1 ? "" : "s") changed (\(changed.prefix(3).joined(separator: ", "))) and nothing re-ran: run the trials again.",
                               changedFiles: changed)
+        }
+        if checkErrors > 0 && s.failed == 0 {
+            let lines = facts?.checks.lines.prefix(2).joined(separator: "; ") ?? ""
+            return TrialBadge(tone: .red, text: "Trials \(s.score) · \(checkErrors) check\(checkErrors == 1 ? "" : "s") failed", run: s.number,
+                              help: "\(what), \(age): a cross-place check found an error (\(lines)). Open the run, or Trials › Overview.")
         }
         if s.failed > 0 {
             return TrialBadge(tone: .red, text: "Trials \(s.score) · \(s.failed) failed", run: s.number,

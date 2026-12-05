@@ -97,7 +97,12 @@ final class TrialsBadgeCenter {
     func model(for path: String) -> TrialsBadgeModel? {
         guard !path.isEmpty else { return nil }
         if let m = models[path] { return m }
-        let m = TrialsBadgeModel(root: path)
+        // Trials T3c (LAB-2567): on-save running is on for every system project; each live save re-runs the crossing
+        // stories in the background, so the badge stays green, amber or red.
+        let runner = ["system.yaml", "system.yml", "system.json"].contains { FileManager.default.fileExists(atPath: (path as NSString).appendingPathComponent($0)) }
+            ? OnSaveRunner(root: path) : nil
+        if let runner { OnSaveRunners.shared.register(runner) }
+        let m = TrialsBadgeModel(root: path, onSave: runner)
         m.start()
         models[path] = m
         return m

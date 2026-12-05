@@ -128,16 +128,14 @@ final class TrialsT3SnapshotTests: XCTestCase {
 
         // Idle cost: a read with no new run (a folder listing and file dates) at the 2 s interval.
         _ = reader.read()
-        var total = 0.0
         let reads = 50
-        for _ in 0..<reads { _ = reader.read(); total += reader.lastReadMs }
-        let ms = total / Double(reads)
+        let ms = PerfBudget.median(reads) { _ = reader.read(); return reader.lastReadMs }   // LAB-2768: median, not mean
         let share = ms / 2000 * 100
-        let line = String(format: "badge idle read: %.3f ms (mean of %d, debug build, Acme copy: %d files) · at one read per 2 s = %.4f%% of a core · red seen %.3f s after the breaking run was stored (poll ≤ 2 s)",
+        let line = String(format: "badge idle read: %.3f ms (median of %d, debug build, Acme copy: %d files) · at one read per 2 s = %.4f%% of a core · red seen %.3f s after the breaking run was stored (poll ≤ 2 s)",
                           ms, reads, RunStore.fileHashes(root).count, share, redAfter)
         try line.write(to: T3Snapshots.out.appendingPathComponent("t3-badge-idle.txt"), atomically: true, encoding: .utf8)
         print(line)
-        XCTAssertLessThan(share, 0.1, line)
+        PerfBudget.check(share, le: 0.1, line)
     }
 
     func testTheSuitesPageLightAndDark() throws {

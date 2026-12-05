@@ -69,13 +69,20 @@ final class TrialsCLITests: XCTestCase {
         XCTAssertEqual(cli(["run", "--project", AcmeFacts.t5Reference, "--only", "nothing-like-this"]).code, 2)
     }
 
-    func testChangedRunsEverythingAndSaysSo() throws {
-        let r = cli(["run", "--project", AcmeFacts.t5Reference, "--changed", "recipes/document-to-record.yaml", "agents/matcher.yaml", "--json", "o.json"])
+    func testChangedRunsOnlyTheCrossingStoriesAndSaysSo() throws {
+        // Trials T3c (LAB-2567): --changed runs only the stories the change crosses (it used to run everything).
+        let files = ["recipes/document-to-record.yaml", "agents/matcher.yaml"]
+        let p = try SystemProject.load(AcmeFacts.t5Reference)
+        let all = ScenarioCodec.load(p).scenarios
+        let expected = Crossing.select(TrialChange(files: files), project: p, scenarios: all, paths: Crossing.paths(RunStore(project: p)))
+        let r = cli(["run", "--project", AcmeFacts.t5Reference, "--changed"] + files + ["--json", "o.json"])
         XCTAssertEqual(r.code, 0, r.all)
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/o.json")))
-        XCTAssertEqual(report.total, 16)
+        XCTAssertEqual(Set(report.scenarios.map(\.id)), Set(expected.keys))
+        XCTAssertLessThan(report.total, all.count, "fewer than every story")
+        XCTAssertGreaterThan(report.total, 0)
         XCTAssertEqual(report.notes.count, 1)
-        XCTAssertTrue(report.notes[0].contains("roof trials impact --changed"), report.notes[0])
+        XCTAssertTrue(report.notes[0].contains("\(expected.count) of \(all.count) scenario(s) cross the change"), report.notes[0])
     }
 
     // MARK: Exit 1

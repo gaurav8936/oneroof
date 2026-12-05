@@ -162,6 +162,22 @@ public struct TrialSuites: Equatable, Sendable {
     public func set(_ id: String) -> TrialSet? { sets.first { $0.id == id || $0.title?.lowercased() == id.lowercased() } }
     public var mustPassSets: [TrialSet] { sets.filter(\.holdsSaveAsLive) }
 
+    /// LAB-2763 · How many scenarios run at once: the set's `parallel`, else the defaults', else the core count minus one
+    /// (at least 1). `ScenarioRunner.limit` takes it.
+    public func concurrency(_ set: TrialSet? = nil) -> Int {
+        max(1, set?.parallel ?? defaults.parallel ?? Self.coresMinusOne)
+    }
+    public static var coresMinusOne: Int { max(1, ProcessInfo.processInfo.activeProcessorCount - 1) }
+
+    /// The cap for a project (nil when it has no readable `suites.yaml`: the runner keeps its default).
+    public static func concurrency(_ p: SystemProject, set: String? = nil) -> Int? {
+        guard let s = (try? load(p)) ?? nil else { return nil }
+        return s.concurrency(set.flatMap { s.set($0) })
+    }
+
+    /// Trials T3c: the sets an on-save run draws from (every save, or a save of a part they touch; all-mock only).
+    public var onSaveSets: [TrialSet] { sets.filter { ($0.trigger == .everySave || $0.trigger == .touchedSave) && $0.mode == .mock } }
+
     public struct Problem: Error, LocalizedError, Equatable {
         public var messages: [String]
         public init(_ m: [String]) { messages = m }

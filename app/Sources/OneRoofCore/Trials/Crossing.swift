@@ -8,8 +8,9 @@ import Foundation
 //   `ImpactPlanner.select` against each scenario's last passing stored path (`ImpactPaths.stored`). A scenario that
 //   never passed is always selected. The result keeps T3's shape: `[id: reason]`.
 //
-// The hold names whole files (a place hands over the bytes it would write), so `wholeFiles` is the right diff; T4's
-// part-level diff of two snapshots is what the Impact page and panel show.
+// `roof trials hold --changed` and `roof trials run --changed` name whole files, so `wholeFiles` is their diff. Since
+// LAB-2763 the hold in a place (which hands over the bytes it would write) and the on-save runner (which has the project
+// before and after) diff block by block (`TrialHold.blockDiff`, `ProjectDiff(before:after:)`) and pass that diff here.
 
 public struct TrialChange: Equatable, Sendable {
     /// Project-relative paths that changed (saved or about to be).
@@ -39,8 +40,9 @@ public enum Crossing {
         select(diff(change, project: p), project: p, scenarios: scenarios, paths: paths)
     }
 
-    public static func select(_ d: ProjectDiff, project p: SystemProject, scenarios: [Scenario], paths: ImpactPaths) -> [ScenarioID: String] {
-        let walked = ImpactPlanner.walk(d, before: p, after: p)
+    /// `after`: the changed side, when there is one (a block-level diff: an added block's wires are walked too).
+    public static func select(_ d: ProjectDiff, project p: SystemProject, after: SystemProject? = nil, scenarios: [Scenario], paths: ImpactPaths) -> [ScenarioID: String] {
+        let walked = ImpactPlanner.walk(d, before: p, after: after ?? p)
         return ImpactPlanner.select(d, walked: walked, scenarios: scenarios, paths: paths)
     }
 }

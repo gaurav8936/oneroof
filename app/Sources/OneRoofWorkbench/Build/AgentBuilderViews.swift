@@ -85,6 +85,7 @@ public final class AgentBuilderModel {
             builder = try AgentBuilder(project: builder.project, agent: agent)
             history = []; message = nil; messageIsRefusal = false; selectedSlot = .model
             refresh()
+            if saveAsLive != nil { openSavedDraft() }   // Trials T3c: a saved draft of this agent comes back
         } catch { message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsRefusal = true }
     }
 
@@ -152,6 +153,24 @@ public final class AgentBuilderModel {
 
     /// The run bar's Save and ⌘S: Save as live through the hold when there is one.
     public func saveFromRunBar() { if let h = saveAsLive { h.saveAsLive() } else { save() } }
+
+    /// LAB-2763 · Trials T3c: a draft saved earlier for this agent (`.oneroof/drafts/…`) opened as unsaved edits, one undo
+    /// step, the way the Factory offers its draft back. Returns the files it took.
+    @discardableResult
+    public func openSavedDraft() -> [String] {
+        let root = builder.project.root
+        var drafts: [String: Data] = [:]
+        for rel in builder.draftFiles { if let d = SaveDrafts.read(rel, project: root) { drafts[rel] = d } }
+        guard !drafts.isEmpty else { return [] }
+        var b = builder
+        let took = b.adoptDraft(drafts)
+        guard !took.isEmpty else { return [] }
+        history.append(builder)
+        builder = b
+        refresh()
+        message = "Opened the saved draft of " + took.joined(separator: ", ") + " (not live yet)"; messageIsRefusal = false
+        return took
+    }
 
     @discardableResult
     public func save() -> Bool {

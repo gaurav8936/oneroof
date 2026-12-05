@@ -4,6 +4,17 @@ import Foundation
 // of one numeric setting, each run through a per-run `controls:` override (the scenario's own `controls:` still wins:
 // it is the story's premise). Each value is one stored run (trigger `sweep KEY=v`, set `sweep`), so the columns can be
 // opened on the Runs page. "A direction, not a proof; prove it in Evals."
+//
+// LAB-2759 (Trials T3c lane): settings beyond `controls:` sweep too, through the project itself (an in-memory copy with
+// the value written into the file, as T4's preview does), not a per-run override:
+//   • `intents.<id>.threshold` (also `intent.<id>.threshold`, `intake.intents.<id>.threshold`): one intent's own dial
+//     in `intake/intents.json`, which the emulator's decider reads (`IntakeDecider.decide`: an intent's `threshold`
+//     replaces the project's); the current value is the intent's own, else the floor it inherits;
+//   • `FILE:key.path` (`agents/interpreter.yaml:confidence_floor`): any numeric setting in any project file. The sweep
+//     runs it honestly, but only settings the emulator reads can move a column; a row of identical columns is the
+//     sign that it does not (the line under the table says so).
+// The Regression set comes from `suites.yaml` (`TrialSuites`, the set with id `regression`); the old flat lookup
+// (`sets.regression`) never matched T3's list of sets and fell back to every story, faults included.
 
 public struct ImpactSweep: Sendable {
     public struct Column: Equatable, Sendable, Identifiable {
@@ -32,6 +43,8 @@ public struct ImpactSweep: Sendable {
     public var set: String
     public var columns: [Column]
     public var seconds: Double
+    /// LAB-2759: where the value goes (`controls` = a per-run override; else the file it is written into).
+    public var via: String = "controls"
     public static let caveat = "A direction, not a proof: differences of one scenario are inside the noise; prove it in Evals."
 
     /// The column with the most right, nearest the current value on a tie.
@@ -41,6 +54,9 @@ public struct ImpactSweep: Sendable {
     /// One line under the table: "Each column is the regression set re-run at that value, all-mock, 2.3 s in all. …"
     public var line: String {
         var s = "Each column is the \(set) re-run at that \(key), all-mock, \(String(format: "%.1f", seconds)) s in all."
+        if via != "controls", columns.count > 1, columns.allSatisfy({ $0.better.isEmpty && $0.worse.isEmpty && $0.changed.isEmpty }) {
+            s += " No column differs: the emulator may not read \(key) (\(via)), or no story is near it."
+        }
         if let b = best, let c = columns.first(where: \.isCurrent), b.value != c.value, b.passed > c.passed {
             let gets = b.better.prefix(2).joined(separator: ", ")
             s += " \(JSONFieldDiff.num(b.value)) gets \(gets.isEmpty ? "more" : gets) right" + (b.worse.isEmpty ? " without breaking another." : ", but breaks \(b.worse.prefix(2).joined(separator: ", ")).")
@@ -103,8 +119,75 @@ public struct ImpactSweep: Sendable {
         return (k, d)
     }
 
+    /// LAB-2759 · What a sweep key names: a control (per-run override) or a setting in a file (written into a copy).
+    public enum Setting: Equatable, Sendable {
+        case control(key: String)
+        /// `file`, the change to make for a value, shown as `label`.
+        case intentThreshold(intent: String)
+        case file(file: String, path: [String])
+
+        public var file: String? {
+            switch self {
+            case .control: return nil
+            case .intentThreshold: return "intake/intents.json"
+            case .file(let f, _): return f
+            }
+        }
+    }
+
+    /// The setting a raw key names, its display key and its current value.
+    public static func setting(_ raw: String, project p: SystemProject) throws -> (setting: Setting, key: String, current: Double) {
+        let k = raw.trimmingCharacters(in: .whitespaces)
+        if let colon = k.firstIndex(of: ":") {
+            let file = String(k[..<colon]), path = k[k.index(after: colon)...].split(separator: ".").map(String.init)
+            guard let v = p.files[file] else { throw SweepError("\(raw): the project has no file \(file)") }
+            guard !path.isEmpty, case .number(let d)? = path.reduce(Optional(v), { $0?[$1] }) else {
+                throw SweepError("\(raw): \(file) has no number at \(path.joined(separator: "."))")
+            }
+            return (.file(file: file, path: path), k, d)
+        }
+        let parts = k.split(separator: ".").map(String.init)
+        let tail = Array(parts.drop { $0 == "intake" })
+        if tail.count == 3, ["intents", "intent"].contains(tail[0]), tail[2] == "threshold" {
+            let id = tail[1]
+            guard let intent = intentList(p).first(where: { $0["id"]?.string == id }) else {
+                throw SweepError("\(raw): no intent \(id) in intake/intents.json (" + intentList(p).compactMap { $0["id"]?.string }.joined(separator: ", ") + ")")
+            }
+            let control = EmulatorEngine.defaultControl(p)
+            let thr = control["intent_threshold"]?.double ?? 0.85
+            let rthr = min(thr, control["restricted_threshold"]?.double ?? 0.6)
+            let restricted = intent["restricted"]?.bool == true || p.restrictions["restrictions"]?.array.contains { $0["intent"]?.string == id } == true
+            return (.intentThreshold(intent: id), "intents.\(id).threshold", intent["threshold"]?.double ?? (restricted ? rthr : thr))
+        }
+        let (key, cur) = try controlKey(k, project: p)
+        return (.control(key: key), key, cur)
+    }
+
+    static func intentList(_ p: SystemProject) -> [JSONValue] { p.files["intake/intents.json"]?["intents"]?.array ?? [] }
+
+    /// The project with a file setting at `v` (in memory; nothing written).
+    public static func project(_ p: SystemProject, _ s: Setting, _ v: Double) -> SystemProject {
+        var q = p
+        switch s {
+        case .control: return p
+        case .intentThreshold(let id):
+            guard case .object(var o)? = p.files["intake/intents.json"] else { return p }
+            o["intents"] = .array(intentList(p).map { $0["id"]?.string == id ? $0.setting(["threshold": .number(v)]) : $0 })
+            q.files["intake/intents.json"] = .object(o)
+        case .file(let f, let path):
+            q.files[f] = ImpactPlanner.set(p.files[f] ?? .object([:]), path: path, .number(v))
+            if ["system.yaml", "system.yml", "system.json"].contains(f) { q.system = q.files[f] ?? q.system }
+        }
+        return q
+    }
+
     /// The Regression set: `suites.yaml`'s `regression` set when T3's file names one, else every scenario.
     public static func regression(_ p: SystemProject, scenarios: [Scenario]) -> (name: String, scenarios: [Scenario]) {
+        if let suites = (try? TrialSuites.load(p)) ?? nil, let set = suites.set("regression") {
+            let ids = Set(suites.members(set.id, scenarios: scenarios, folders: TrialSuites.storyFolders(p)))
+            let picked = scenarios.filter { ids.contains($0.id) }
+            if !picked.isEmpty { return ("\(set.name) set", picked) }
+        }
         let suites = TrialsLayout.suites(p)?.value
         let set = suites?["sets"]?["regression"] ?? suites?["suites"]?["regression"] ?? suites?["regression"]
         if let s = set {
@@ -122,12 +205,24 @@ public struct ImpactSweep: Sendable {
     public static func run(project p: SystemProject, key raw: String, values: [Double], store: RunStore?, parallel: Bool = true,
                            progress: (Column) -> Void = { _ in }) throws -> ImpactSweep {
         let t0 = Date()
-        let (key, current) = try controlKey(raw, project: p)
+        let (setting, key, current) = try self.setting(raw, project: p)
         let loaded = ScenarioCodec.load(p)
         let (setName, scenarios) = regression(p, scenarios: loaded.scenarios)
-        let runner = ScenarioRunner(project: p, mode: .mock, parallel: parallel)
+        let limit = TrialSuites.concurrency(p, set: "regression")   // LAB-2763
         func suite(_ v: Double?) -> SuiteRun {
-            var s = runner.run(v.map { val in scenarios.map { ImpactPlanner.override($0, [key: .number(val)]) } } ?? scenarios)
+            var runner: ScenarioRunner
+            var list = scenarios
+            switch (setting, v) {
+            case (.control, let val?):
+                runner = ScenarioRunner(project: p, mode: .mock, parallel: parallel)
+                list = scenarios.map { ImpactPlanner.override($0, [key: .number(val)]) }
+            case (_, let val?):
+                runner = ScenarioRunner(project: project(p, setting, val), mode: .mock, parallel: parallel)
+            case (_, nil):
+                runner = ScenarioRunner(project: p, mode: .mock, parallel: parallel)
+            }
+            runner.limit = limit
+            var s = runner.run(list)
             Baselines.compare(&s, project: p)
             return s
         }
@@ -156,7 +251,9 @@ public struct ImpactSweep: Sendable {
             columns.append(col)
             progress(col)
         }
-        return ImpactSweep(key: key, current: current, set: setName, columns: columns, seconds: Date().timeIntervalSince(t0))
+        var out = ImpactSweep(key: key, current: current, set: setName, columns: columns, seconds: Date().timeIntervalSince(t0))
+        out.via = setting.file.map { "written into \($0)" } ?? "controls"
+        return out
     }
 
     /// The neighbouring values the page offers: six around the current value, one step apart (the step a twentieth of

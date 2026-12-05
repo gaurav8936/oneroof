@@ -41,7 +41,7 @@ final class PlaceBuildCenter: ObservableObject {
         let p = project.path
         guard !p.isEmpty else { return nil }
         if intakePath != p || intake == nil {
-            do { intake = try IntakeBuildModel(project: p, readOnly: project.readOnly); intake?.attachSaveAsLive(); error = nil }   // Trials T3e
+            do { intake = try IntakeBuildModel(project: p, readOnly: project.readOnly); intake?.attachSaveAsLive(); intake?.openSavedDrafts(); error = nil }   // Trials T3e; drafts back: T3c
             catch { intake = nil; self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
             intakePath = p
         }
@@ -58,7 +58,7 @@ final class PlaceBuildCenter: ObservableObject {
                 let ids = AgentBuilder.agents(sp)
                 let first = ids.first { id in sp.agents.first { $0["id"]?.string == id }?["type"]?.string == "interpreter" } ?? ids.first
                 guard let id = first else { agents = nil; error = "\(project.name) has no agents yet: add one in agents/"; agentsPath = p; return nil }
-                agents = AgentBuilderModel(builder: try AgentBuilder(project: sp, agent: id)); agents?.attachSaveAsLive(); error = nil   // Trials T3e
+                agents = AgentBuilderModel(builder: try AgentBuilder(project: sp, agent: id)); agents?.attachSaveAsLive(); agents?.openSavedDraft(); error = nil   // Trials T3e; draft back: T3c
             } catch { agents = nil; self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
             agentsPath = p
         }

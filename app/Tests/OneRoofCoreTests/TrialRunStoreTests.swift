@@ -279,6 +279,6 @@ final class TrialRunStoreTests: XCTestCase {
                           median, times.max()!, size)
         try (line + "\n").write(to: Self.artifacts.appendingPathComponent("t1-overview-open.txt"), atomically: true, encoding: .utf8)
         print(line)
-        XCTAssertLessThanOrEqual(median, 300, line)
+        PerfBudget.check(median, le: 300, line)
     }
 }

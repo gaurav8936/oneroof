@@ -115,7 +115,7 @@ final class TrialsPlaceViewTests: XCTestCase {
         let line = String(format: "Trials place open from stored run #2 (TrialsPlaceModel.load: project + map + run + overview + coloured map), 5 tries: median %.1f ms, max %.1f ms", median, times.max()!)
         try (line + "\n").write(to: Self.out.appendingPathComponent("t1-place-open.txt"), atomically: true, encoding: .utf8)
         print(line)
-        XCTAssertLessThanOrEqual(median, 300, line)
+        PerfBudget.check(median, le: 300, line)
 
         // The Overview: the banner names the change and what broke; the map is red at the recogniser.
         let o = try XCTUnwrap(m.overview)

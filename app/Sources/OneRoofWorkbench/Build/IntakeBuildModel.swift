@@ -240,6 +240,34 @@ public final class IntakeBuildModel {
     /// The run bar's Save and ⌘S: Save as live through the hold when there is one.
     public func saveFromRunBar() { if let h = saveAsLive { h.saveAsLive() } else { save() } }
 
+    /// LAB-2763 · Trials T3c: drafts saved earlier (`.oneroof/drafts/intake/…` and the gate file) opened as unsaved edits,
+    /// one undo step, the way the Factory offers its draft back. Returns the files it took (none: nothing changes).
+    @discardableResult
+    public func openSavedDrafts() -> [String] {
+        let root = board.project.root
+        let folder = (root as NSString).appendingPathComponent(SaveDrafts.folder)
+        var rels: [String] = []
+        if let en = FileManager.default.enumerator(atPath: (folder as NSString).appendingPathComponent("intake")) {
+            for case let r as String in en where !r.hasPrefix(".") { rels.append("intake/" + r) }
+        }
+        if SaveDrafts.read(InputGateStrip.file, project: root) != nil, !rels.contains(InputGateStrip.file) { rels.append(InputGateStrip.file) }
+        var took: [String] = []
+        var b = board, st = strip
+        for rel in rels.sorted() {
+            guard let d = SaveDrafts.read(rel, project: root), let v = try? ImpactSnapshot.parse(d, path: rel) else { continue }
+            if rel == InputGateStrip.file {
+                let s = InputGateStrip(json: v)
+                if s != st { st = s; took.append(rel) }
+            } else if b.adoptDraft(rel, v) { took.append(rel) }
+        }
+        guard !took.isEmpty else { return [] }
+        boardUndo.append(board); stripUndo.append(strip)
+        board = b; strip = st
+        rerun()
+        message = "Opened the saved draft of " + took.joined(separator: ", ") + " (not live yet)"; messageIsRefusal = false
+        return took
+    }
+
     /// Write the touched intake files and the gate file (order and formatting kept).
     @discardableResult
     public func save() -> Bool {

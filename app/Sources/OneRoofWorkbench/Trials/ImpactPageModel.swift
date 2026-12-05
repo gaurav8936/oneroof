@@ -153,6 +153,10 @@ public final class ImpactPageModel {
     /// The control the sweep moves: the numeric part's key when it is a control, else the intent threshold.
     public var sweepKey: String {
         if let n = numeric, n.part.file.hasPrefix("intake/controls.defaults") { return n.part.name }
+        // LAB-2759: one intent's own dial (`intents[reg_change_assess].threshold`) sweeps that dial.
+        if let n = numeric, n.part.file == "intake/intents.json", n.part.name.hasPrefix("intents["), n.part.name.hasSuffix("].threshold") {
+            return "intents." + n.part.name.dropFirst("intents[".count).dropLast("].threshold".count) + ".threshold"
+        }
         return "intent_threshold"
     }
 
@@ -215,7 +219,7 @@ public final class ImpactPageModel {
     public func runSweep(sync: Bool = false) {
         guard let p = project else { return }
         let key = sweepKey
-        let current = (try? ImpactSweep.controlKey(key, project: p))?.current ?? 0.85
+        let current = (try? ImpactSweep.setting(key, project: p))?.current ?? 0.85
         let values = ImpactSweep.neighbours(of: numeric?.after ?? current)
         let store = RunStore(project: p, base: storeBase)
         sweeping = true

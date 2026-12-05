@@ -560,6 +560,36 @@ public struct AgentBuilder: Sendable {
         return out
     }
 
+    /// LAB-2763 · Trials T3c: a saved draft (`.oneroof/drafts/…`, what `pendingChanges` wrote) taken as unsaved edits: the
+    /// agent file as edited (its version already raised when the prompt changed), recipe files a model pick touched,
+    /// and the prompt's own Markdown file. Returns the files it took (a draft equal to the saved file is left out).
+    public mutating func adoptDraft(_ drafts: [String: Data]) -> [String] {
+        var took: [String] = []
+        for (rel, data) in drafts.sorted(by: { $0.key < $1.key }) {
+            if rel == file {
+                guard let v = try? ImpactSnapshot.parse(data, path: rel), v != agent else { continue }
+                agent = v; took.append(rel)
+            } else if rel.hasPrefix("recipes/") {
+                // A recipe draft is this place's only alongside its agent file's draft (the Factory drafts recipes too).
+                guard drafts[file] != nil, uses.contains(where: { $0.file == rel }), let v = try? ImpactSnapshot.parse(data, path: rel), v != project.files[rel] else { continue }
+                recipeEdits[rel] = v; took.append(rel)
+            } else if rel == instructionsFile {
+                let text = String(decoding: data, as: UTF8.self)
+                guard text != project.text(rel) else { continue }
+                promptFileText = text; took.append(rel)
+            }
+        }
+        if !took.isEmpty { dirty = true }
+        return took
+    }
+
+    /// The files a draft of this agent may hold (the agent file, the recipes it plays in, its prompt file).
+    public var draftFiles: [String] {
+        var out = [file] + Array(Set(uses.map(\.file))).sorted()
+        if let f = instructionsFile { out.append(f) }
+        return out
+    }
+
     /// Write the agent file (a prompt edit makes a new version) and any recipe the model pick touched.
     @discardableResult
     public mutating func save() throws -> [String] {

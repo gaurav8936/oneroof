@@ -516,6 +516,6 @@ final class CrossPlaceCheckTests: XCTestCase {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? "roof trials check on Acme 2015 (in process, X1–X10 incl. loading): median \(String(format: "%.1f", median)) ms; runs \(times.map { String(format: "%.1f", $0) }.joined(separator: ", "))\n"
             .write(to: dir.appendingPathComponent("cross-place-perf.txt"), atomically: true, encoding: .utf8)
-        XCTAssertLessThan(median, 50, "median \(median) ms over \(times)")
+        PerfBudget.check(median, le: 50, "cross-place checks X1–X12 on Acme, median of 9 (ms) over \(times.map { Int($0) })")   // LAB-2768
     }
 }

@@ -67,6 +67,10 @@ public struct SuiteRun: Sendable {
     /// Scenario files that would not load (file → problem); each counts as not passed.
     public var problems: [String: String]
     public var seconds: Double
+    /// LAB-2763 · The most scenarios that ran at the same time (the `suites.yaml` `parallel` cap is proved with it).
+    public var peak: Int = 0
+    /// LAB-2567 · Trials T3c: the run stopped early because a newer save cancelled it (the runs are the ones that ended).
+    public var cancelled = false
 
     public var passed: Int { runs.filter { $0.result == .pass }.count }
     public var total: Int { runs.count + problems.count }
@@ -79,6 +83,9 @@ public struct ScenarioRunner: Sendable {
     public var mode: RunMode
     /// Run scenarios side by side (each on its own engine). Off for timing one at a time.
     public var parallel: Bool
+    /// LAB-2763 · At most this many scenarios at once (`suites.yaml` `parallel`, `TrialSuites.concurrency`). nil keeps the
+    /// old behaviour: one work item per scenario, as many at once as GCD gives (about the core count).
+    public var limit: Int?
 
     /// How the people answer (`trials/cast.yaml`, D47, D74: rules, first match wins) and what is wrong with the file.
     /// A var so a caller (a test, the Cast page's "try this rule") can run with another cast.
@@ -108,19 +115,42 @@ public struct ScenarioRunner: Sendable {
         return s
     }
 
-    public func run(_ scenarios: [Scenario]) -> SuiteRun {
+    public func run(_ scenarios: [Scenario]) -> SuiteRun { run(scenarios, cancelled: nil) }
+
+    /// The scenarios, side by side up to `limit` at once. `cancelled` is asked before each scenario starts (Trials T3c: a
+    /// newer save stops an on-save run between two scenarios; a scenario already running finishes).
+    public func run(_ scenarios: [Scenario], cancelled: (() -> Bool)?) -> SuiteRun {
         let t0 = Date()
-        var runs = [ScenarioRun?](repeating: nil, count: scenarios.count)
-        if parallel && scenarios.count > 1 {
-            let lock = NSLock()
-            DispatchQueue.concurrentPerform(iterations: scenarios.count) { i in
-                let r = run(scenarios[i])
-                lock.lock(); runs[i] = r; lock.unlock()
+        let n = scenarios.count
+        var runs = [ScenarioRun?](repeating: nil, count: n)
+        let lock = NSLock()
+        var active = 0, peak = 0, stopped = false
+        func one(_ i: Int) {
+            if let cancelled, cancelled() { lock.lock(); stopped = true; lock.unlock(); return }
+            lock.lock(); active += 1; peak = max(peak, active); lock.unlock()
+            let r = run(scenarios[i])
+            lock.lock(); runs[i] = r; active -= 1; lock.unlock()
+        }
+        let workers = parallel ? min(n, max(1, limit ?? n)) : 1
+        if workers > 1 && limit == nil {
+            DispatchQueue.concurrentPerform(iterations: n) { i in one(i) }
+        } else if workers > 1 {
+            // A fixed pool of `workers`, each taking the next scenario: never more than `limit` at once.
+            var next = 0
+            DispatchQueue.concurrentPerform(iterations: workers) { _ in
+                while true {
+                    lock.lock(); let i = next; next += 1; lock.unlock()
+                    guard i < n else { return }
+                    one(i)
+                }
             }
         } else {
-            for (i, s) in scenarios.enumerated() { runs[i] = run(s) }
+            for i in 0..<n { one(i) }
         }
-        return SuiteRun(mode: mode, target: .emulator, runs: runs.compactMap { $0 }, problems: [:], seconds: Date().timeIntervalSince(t0))
+        var s = SuiteRun(mode: mode, target: .emulator, runs: runs.compactMap { $0 }, problems: [:], seconds: Date().timeIntervalSince(t0))
+        s.peak = peak
+        s.cancelled = stopped
+        return s
     }
 
     /// One scenario on a fresh emulator.

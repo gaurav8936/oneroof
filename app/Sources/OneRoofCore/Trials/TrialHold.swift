@@ -73,12 +73,16 @@ public struct TrialHold {
         self.root = root; self.base = base; self.now = now
     }
 
-    /// The must-pass scenarios a change crosses, without running anything (also `roof trials hold --dry-run`).
-    public func select(_ change: TrialChange) -> (project: SystemProject?, suites: TrialSuites?, crossing: [ScenarioID: (why: String, sets: [String])], reach: [String], note: String?) {
+    /// The must-pass scenarios a change crosses, without running anything (also `roof trials hold --dry-run`). With only
+    /// file names (the CLI) every part of each file counts as changed; with the bytes a place would write (`changes`),
+    /// LAB-2763: the change is diffed block by block (`ProjectDiff(before:after:)`), so an edit to one gate of a recipe
+    /// selects only the stories that pass that gate or what follows it.
+    public func select(_ change: TrialChange, changes: [String: Data?]? = nil) -> (project: SystemProject?, suites: TrialSuites?, crossing: [ScenarioID: (why: String, sets: [String])], reach: [String], note: String?) {
         guard let p = try? SystemProject.load(root) else {
             return (nil, nil, [:], [], "not a system project: nothing to hold")
         }
-        let diff = Crossing.diff(change, project: p)
+        let block = changes.map { Self.blockDiff($0, project: p) }
+        let diff = block?.diff ?? Crossing.diff(change, project: p)
         let reach = Crossing.why(diff)
         let suites: TrialSuites?
         do { suites = try TrialSuites.load(p) } catch {
@@ -94,10 +98,28 @@ public struct TrialHold {
             for id in suites.members(set.id, scenarios: loaded.scenarios, folders: folders) { setsOf[id, default: []].append(set.name) }
         }
         let store = RunStore(project: p, base: base)
-        let crossing = Crossing.select(diff, project: p, scenarios: loaded.scenarios.filter { setsOf[$0.id] != nil }, paths: Crossing.paths(store))
+        let crossing = Crossing.select(diff, project: p, after: block?.after, scenarios: loaded.scenarios.filter { setsOf[$0.id] != nil }, paths: Crossing.paths(store))
         var out: [ScenarioID: (String, [String])] = [:]
         for (id, why) in crossing { out[id] = (why, setsOf[id] ?? []) }
         return (p, suites, out, reach, nil)
+    }
+
+    /// LAB-2763 · The change as parts: the saved project against the saved project with the place's bytes laid over it
+    /// (the same parsed values the hold's scratch copy loads, without copying first, so a change that crosses nothing
+    /// never pays for the copy). A file whose bytes do not parse, or that the loader does not read as data, counts whole.
+    public static func blockDiff(_ changes: [String: Data?], project p: SystemProject) -> (diff: ProjectDiff, after: SystemProject) {
+        var pending: [String: JSONValue] = [:], whole: [String] = []
+        for (rel, data) in changes {
+            let ext = (rel as NSString).pathExtension.lowercased()
+            guard ["json", "jsonl", "yaml", "yml"].contains(ext) else { whole.append(rel); continue }
+            guard let data else { pending[rel] = .null; continue }
+            if let v = try? ImpactSnapshot.parse(data, path: rel) { pending[rel] = v } else { whole.append(rel) }
+        }
+        let after = ImpactSnapshot.overlay(p, pending: pending)
+        let d = ProjectDiff(before: ImpactSnapshot(project: p, touched: Set(pending.keys)), after: after)
+        guard !whole.isEmpty else { return (d, after.project) }
+        let w = ProjectDiff.wholeFiles(whole, project: p)
+        return (ProjectDiff(files: Array(Set(d.files + w.files)).sorted(), parts: d.parts + w.parts), after.project)
     }
 
     /// Checks a change before it is saved as live: `changes` maps project-relative paths to their new bytes (nil = the
@@ -105,7 +127,7 @@ public struct TrialHold {
     public func evaluate(_ changes: [String: Data?], place: String) -> HoldVerdict {
         let files = changes.keys.sorted()
         let change = TrialChange(files: files)
-        let sel = select(change)
+        let sel = select(change, changes: changes)
         var v = HoldVerdict(state: .clear, place: place, files: files, reach: sel.reach, sets: [], crossing: [:], failing: [], changed: [], run: nil, message: "")
         guard let p = sel.project else { v.message = sel.note ?? ""; return v }
         if let note = sel.note { v.message = note; return v }
@@ -141,7 +163,9 @@ public struct TrialHold {
         }
         let loaded = ScenarioCodec.load(changed)
         let chosen = loaded.scenarios.filter { sel.crossing[$0.id] != nil }
-        var suite = ScenarioRunner(project: changed, mode: .mock).run(chosen)
+        var runner = ScenarioRunner(project: changed, mode: .mock)
+        runner.limit = sel.suites?.concurrency()   // LAB-2763: suites.yaml `parallel`
+        var suite = runner.run(chosen)
         Baselines.compare(&suite, project: changed)
 
         // Stored against the real project, with the stamps of the state it ran on (the change counted as unsaved).

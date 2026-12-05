@@ -417,6 +417,16 @@ public struct IntakeBoard: Sendable {
         return out
     }
 
+    /// LAB-2763 · Trials T3c: a saved draft of one intake file (`.oneroof/drafts/intake/…`) taken as an unsaved edit. A
+    /// draft equal to the file as saved changes nothing; returns whether it did.
+    @discardableResult
+    public mutating func adoptDraft(_ rel: String, _ value: JSONValue) -> Bool {
+        guard rel.hasPrefix("intake/"), files[rel] != value else { return false }
+        files[rel] = value
+        dirty.insert(rel)
+        return true
+    }
+
     /// Write the touched files into the project (order and formatting kept); the reference is refused.
     @discardableResult
     public mutating func save() throws -> [String] {

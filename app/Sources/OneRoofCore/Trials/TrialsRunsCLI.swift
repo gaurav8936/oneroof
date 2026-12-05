@@ -20,7 +20,8 @@ extension TrialsCLI {
     /// `run` stores every finished suite unless `--no-store`; a store that fails is a note, never a failed run.
     func storeRun(_ suite: SuiteRun, project: SystemProject, scenarios: [Scenario], options o: Options) -> String {
         guard !o.flags.contains("--no-store") else { return "not stored (--no-store)" }
-        let set = o.one("--store-set") ?? o.values["--only"].map { "only " + $0.joined(separator: ",") } ?? "all"
+        let set = o.one("--store-set") ?? o.values["--only"].map { "only " + $0.joined(separator: ",") }
+            ?? o.values["--changed"].map { "changed " + $0.joined(separator: ",") } ?? "all"
         do {
             let r = try runStore(project).store(suite, project: project, scenarios: scenarios, trigger: o.one("--trigger") ?? "roof trials run", set: set, at: now())
             return "stored as run #\(r.number) (`\(program) show \(r.number)`)"

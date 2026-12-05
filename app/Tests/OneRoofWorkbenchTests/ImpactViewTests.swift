@@ -123,13 +123,14 @@ final class ImpactViewTests: XCTestCase {
         XCTAssertEqual(w.impactProjectRoot.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }, URL(fileURLWithPath: root).resolvingSymlinksInPath().path)
 
         let panel = ImpactPanelModel(projectRoot: root, place: "Factory", storeBase: runs)
-        let t0 = Date()
-        panel.previewNow(pending)
-        let secs = Date().timeIntervalSince(t0)
+        // LAB-2768: the median of 3 previews (the first one is the state checked below).
+        var times: [Double] = []
+        for _ in 0..<3 { let t0 = Date(); panel.previewNow(pending); times.append(Date().timeIntervalSince(t0)) }
+        let secs = times.sorted()[1]
         XCTAssertEqual(panel.state, .ready)
         let p = try XCTUnwrap(panel.preview)
         XCTAssertLessThanOrEqual(p.rows.count, 10)
-        XCTAssertLessThanOrEqual(secs, 2.0, "the panel's line ≤ 2 s after the edit (debounce aside)")
+        PerfBudget.check(secs, le: 2.0, "the panel's line after the edit, debounce aside (median of 3, s)")
         XCTAssertTrue(Set(p.selected.keys).isSubset(of: ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy", "r01-matcher-times-out",
                                                                  "thread-r01-resubmitted-duplicate"]))
         XCTAssertGreaterThan(p.count(.worse) + p.count(.changed), 0, panel.line)

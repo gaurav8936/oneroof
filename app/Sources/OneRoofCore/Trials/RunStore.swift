@@ -188,6 +188,9 @@ public struct StoredRun: Codable, Equatable, Sendable {
     /// Scenario files that would not load (file → problem).
     public var problems: [String: String]
     public var scenarios: [StoredScenario]
+    /// LAB-2567 · Trials T3c: an on-save run's facts (what was saved, why each story ran, the other stories' last results,
+    /// the cross-place checks). Absent from every other run, so their files are unchanged.
+    public var onSave: OnSaveFacts? = nil
 
     public init(number: Int, at: Date, trigger: String, set: String, project: SystemProject, key: String, stamps: RunStamps, suite: SuiteRun, scenarios: [Scenario]) {
         self.number = number
@@ -353,13 +356,14 @@ public struct RunStore: Sendable {
     /// finish together never share one.
     @discardableResult
     public func store(_ suite: SuiteRun, project: SystemProject, scenarios: [Scenario], trigger: String, set: String = "all", at: Date = Date(),
-                      stamps given: RunStamps? = nil) throws -> StoredRun {
+                      stamps given: RunStamps? = nil, onSave: OnSaveFacts? = nil) throws -> StoredRun {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         // Trials T3e: a Save-as-live check runs on the change before it is saved, and passes the stamps of that state.
         let stamps = given ?? Self.stamps(project)
         var n = (numbers().last ?? 0) + 1
         for _ in 0..<50 {
-            let run = StoredRun(number: n, at: at, trigger: trigger, set: set, project: project, key: key, stamps: stamps, suite: suite, scenarios: scenarios)
+            var run = StoredRun(number: n, at: at, trigger: trigger, set: set, project: project, key: key, stamps: stamps, suite: suite, scenarios: scenarios)
+            run.onSave = onSave
             do {
                 try run.json.write(to: URL(fileURLWithPath: path(n)), options: .withoutOverwriting)
                 prune(project: project)   // LAB-2739: keep the newest N plus the runs baselines came from (RunStorePrune.swift)

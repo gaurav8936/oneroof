@@ -48,23 +48,45 @@ public struct TrialsBadgeView: View {
 
 /// Keeps one project's badge fresh: reads every `interval` seconds (cheap: a folder listing, the run file only when a new
 /// run appears, file dates for staleness). The app shares one per project.
+///
+/// Trials T3c (LAB-2567): with an on-save runner (`onSave`), changed files never turn the badge grey: it reads
+/// `· checking` while the crossing stories re-run, and refreshes the moment the runner stores the run. A file the badge
+/// sees changed that no place announced (an edit made in another editor) is handed to the runner too, once per change.
 @Observable
 public final class TrialsBadgeModel {
     public private(set) var badge: TrialBadge = .none
     @ObservationIgnored let reader: TrialBadgeReader
     @ObservationIgnored var timer: Timer?
     public let interval: TimeInterval
+    /// The project's on-save runner (nil: on-save running is off, and changed files show as stale).
+    @ObservationIgnored public private(set) var onSave: OnSaveRunner?
+    /// The changed files last handed to the runner (each new set once).
+    @ObservationIgnored var handed: Set<String> = []
 
-    public init(root: String, base: String = RunStore.defaultBase, interval: TimeInterval = 2) {
+    public init(root: String, base: String = RunStore.defaultBase, interval: TimeInterval = 2, onSave: OnSaveRunner? = nil) {
         reader = TrialBadgeReader(root: root, base: base)
         self.interval = interval
+        attach(onSave)
+    }
+
+    /// Turns on-save running on (or off with nil).
+    public func attach(_ runner: OnSaveRunner?) {
+        onSave = runner
+        runner?.onFinish = { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }
     }
 
     public var root: String { reader.root }
     public var lastReadMs: Double { reader.lastReadMs }
 
     public func refresh(now: Date = Date()) {
-        let b = reader.read(now: now)
+        let b = reader.read(now: now, onSave: onSave != nil)
+        if let r = onSave {
+            let changed = Set(b.changedFiles)
+            if changed.isEmpty { handed = [] } else if changed != handed {
+                handed = changed
+                r.saved(Array(changed), place: "files changed", ifNew: true)
+            }
+        }
         if b != badge { badge = b }
     }
 

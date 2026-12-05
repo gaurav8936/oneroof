@@ -13,6 +13,8 @@ import OneRoofCore
 //                                                "Re-run" (a passing re-run after a fix) or "Accept new behaviour"
 //                                                (signed with a team.yaml id and a note; each probe edit verified)
 //   Save draft  → `.oneroof/drafts/<file>` (`SaveDrafts`), never held, never run
+//   after a live save → `OnSaveRunners.shared.saved` (Trials T3c: the crossing stories re-run in the background, so the
+//                       header badge stays fresh)
 
 @Observable
 public final class SaveAsLiveModel {
@@ -129,6 +131,8 @@ public final class SaveAsLiveModel {
         do {
             try writeLive()
             SaveDrafts.remove(Array(ch.keys), project: projectRoot)
+            // Trials T3c: the on-save runner re-runs the crossing stories in the background (no-op without one).
+            OnSaveRunners.shared.saved(root: projectRoot, files: Array(ch.keys), place: place)
             let base = verdict?.state == .changed && !lines.isEmpty ? "Saved as live; " + lines.joined(separator: "; ") : "Saved as live"
             message = base + (verdict.map { $0.crossing.isEmpty ? "" : " · \($0.crossing.count) crossing scenario(s) checked" + ($0.run.map { " in run #\($0)" } ?? "") } ?? "")
             verdict = nil

@@ -22,7 +22,7 @@ final class ScenarioRunnerTests: XCTestCase {
         XCTAssertEqual(suite.total, AcmeFacts.total)
         XCTAssertEqual(suite.passed, AcmeFacts.passing, suite.failures.joined(separator: "\n"))
         XCTAssertEqual(Set(suite.runs.filter { $0.result != .pass }.map(\.scenario)), AcmeFacts.findings)
-        XCTAssertLessThan(seconds, 5, "§ 22.14 performance budget: the Acme suite all-mock under 5 s")
+        PerfBudget.check(seconds, le: 5, "§ 22.14 performance budget: the Acme suite all-mock (s)")
         for r in suite.runs {
             XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"], r.scenario)
             // F-03's I3 says "no owner" (LAB-2761); every other story holds every invariant.

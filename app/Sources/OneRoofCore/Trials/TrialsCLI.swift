@@ -194,10 +194,22 @@ public struct TrialsCLI {
             if !unknown.isEmpty { return usageError("run", "--only: no scenario has the id or tag \(unknown.joined(separator: ", "))") }
         }
         if let changed = o.values["--changed"] {
-            notes.append("--changed \(changed.joined(separator: " ")): run still runs every selected scenario; `roof trials impact --changed …` shows which ones the change crosses (Trials T4)")
+            // Trials T3c (LAB-2567): only the stories the change crosses (T4's planner over the named files, against each
+            // story's last passing stored path; a story that never passed always runs).
+            let files = changed.flatMap { $0.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) } }.filter { !$0.isEmpty }
+            if files.isEmpty { return usageError("run", "--changed needs one or more project-relative paths") }
+            let paths = Crossing.paths(runStore(project))
+            let crossing = Crossing.select(TrialChange(files: files), project: project, scenarios: selected, paths: paths)
+            let before = selected.count
+            selected = selected.filter { crossing[$0.id] != nil }
+            notes.append("--changed \(files.joined(separator: " ")): \(selected.count) of \(before) scenario(s) cross the change (paths from \(paths.source))")
+            if o.flags.contains("--verbose") {
+                for s in selected { notes.append("  \(s.id): \(crossing[s.id] ?? "")") }
+            }
         }
 
-        let runner = ScenarioRunner(project: project, mode: runMode)
+        var runner = ScenarioRunner(project: project, mode: runMode)
+        runner.limit = TrialSuites.concurrency(project, set: o.one("--store-set"))   // LAB-2763: suites.yaml `parallel`
         var suite: SuiteRun
         var budget: ScenarioReport.Budget?
         if budgetUSD != nil || budgetSeconds != nil {
