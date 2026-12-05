@@ -18,6 +18,8 @@ struct SessionsView: View {
     @State private var closing: RemoteSession?
     @State private var filter: ListFilter = .all
     @State private var query = ""                                    // LAB-2664
+    @AppStorage(Look.storageKey) private var lookName = Look.skyStudio.rawValue
+    private var look: Look { Look(rawValue: lookName) ?? .skyStudio }
     @State private var results: [(RemoteSession, SearchHit?)]?
 
     private var mine: [RemoteSession] { model.sessions.filter { ($0.shell) == (kind == .terminals) } }
@@ -106,8 +108,9 @@ struct SessionsView: View {
                             if s.openable {
                                 NavigationLink(value: s) { SessionRow(session: s) }
                                     .swipeActions { Button("Close", role: .destructive) { closing = s } }
+                                    .listRowBackground(look.surface)
                             } else {
-                                SessionRow(session: s)
+                                SessionRow(session: s).listRowBackground(look.surface)
                             }
                         }
                     } header: {
@@ -122,6 +125,8 @@ struct SessionsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)           // LAB-2686: the look's window colour behind the list
+            .background(look.window.ignoresSafeArea())
             .searchable(text: $query, prompt: kind == .terminals ? "Search terminals" : "Search sessions, captions, output")
             .task(id: query) {
                 // LAB-2664: the Mac searches names, projects, stickers, captions and live screens; 300 ms after typing.
@@ -340,6 +345,7 @@ struct SettingsView: View {
                 Section {
                     Button { pairing = true } label: { Label("Pair another Mac", systemImage: "plus.circle") }
                 } footer: { Text("On the other Mac: bash ~/Projects/labs/oneroof/bridge/pair.sh, then scan its code with the Camera.") }
+                Section("Look") { LookPicker() }   // LAB-2686
                 AlertsSection()
                 if let error { Text(error).foregroundStyle(.orange).font(.caption) }
                 Section {

@@ -11,6 +11,12 @@ The sessions on your Mac, on your phone. See them, start one and answer it. The 
   - `Commands.swift` + `CleanCommand.swift`: Select mode, clean copy, Run… · `SessionExtras.swift`: question card,
     changes, voice, preview · `Push.swift` + `LiveActivity.swift` + `../OneRoofWidgets/`: alerts and the Live Activity
 - Tests on the Mac, no simulator: `bash Tests/run.sh` (the command cleaner)
+- What 0.4.1 changes (needs bridge 0.5.1) — owner, 4 Dec:
+  - the map is just the right-edge rail: drag it for a blurred preview of a turn, let go to open the conversation
+    itself at that turn (prompts, replies, steps; more loads up and down) — no side or bottom panels (LAB-2684)
+  - Compact by default: code blocks, diffs and tool output fold to one line; "Show code" brings them back (LAB-2685)
+  - Settings › Look: the Mac's six looks (Sky Studio, Mint Garden, Lavender Dusk, Peach Paper, Daylight, Midnight)
+    set the list, rows, accent and terminal (LAB-2686)
 - What 0.4.0 adds (needs bridge 0.5.0; with 0.4.0 the new parts stay hidden) — LAB-ONEROOF-IPHONE:
   - smooth live terminal: scroll batched per frame with momentum, one resize per keyboard move, output batched, no
     white after the keyboard goes down, reconnects with the last screen kept (LAB-2676, LAB-2675, LAB-2662)

@@ -1,28 +1,22 @@
 import SwiftUI
+import UIKit
 
-// LAB-2677 · Conversation map (owner, 4 Dec): how long the conversation has been, and a way back to earlier steps.
-//   1. Always on: a thin progress rail on the right edge: start at the top, now at the bottom, a tick per prompt, a
-//      pulsing dot for where the agent is.
-//   2. On demand, left: Milestones, scrolling vertically: your prompts, with plans, commits, compactions and
-//      questions as heavier landmarks.
-//   3. On demand, bottom: the Steps inside the chosen milestone, scrolling horizontally, with a scrubber; a tap opens
-//      the step itself (command + output, edit, reply) with Run… and Ask about this.
-// Built on the Mac from the agent's own transcript (bridge /timeline); nothing leaves the Mac except to this phone.
+// LAB-2677 / LAB-2684 · The conversation map, simplified (owner, 4 Dec): only the timeline along the right edge. Drag
+// along it and a small blurred window shows what that point was; let go (or tap) and you are in the conversation
+// itself at that point: your prompt, the agent's replies, its steps, scrollable both ways. No side or bottom panels.
+// LAB-2685 · Compact by default: code blocks, diffs and tool output fold to one line; a toggle shows them.
 
 @MainActor @Observable
 final class MapModel {
     var timeline: Timeline?
     var unavailable = false
-    var open = false
-    var selected: String?
     private var lastFetch = Date.distantPast
 
     var milestones: [Timeline.Milestone] { timeline?.milestones ?? [] }
-    var current: Timeline.Milestone? { milestones.first { $0.id == selected } ?? milestones.last }
 
     func poll(client: BridgeClient, sessionId: String) async {
         while !Task.isCancelled {
-            if open || Date().timeIntervalSince(lastFetch) > 12 {
+            if Date().timeIntervalSince(lastFetch) > 10 {
                 lastFetch = Date()
                 do {
                     let t = try await client.timeline(sessionId)
@@ -32,7 +26,7 @@ final class MapModel {
                     unavailable = timeline == nil
                 }
             }
-            try? await Task.sleep(for: .seconds(open ? 3 : 4))
+            try? await Task.sleep(for: .seconds(4))
         }
     }
 
@@ -41,7 +35,15 @@ final class MapModel {
         let secs = t.elapsed ?? t.started.map { now.timeIntervalSince1970 - $0 } ?? 0
         let h = Int(secs) / 3600, m = Int(secs) % 3600 / 60
         let dur = h > 0 ? "\(h) h \(m) m" : "\(max(m, secs > 0 ? 1 : 0)) m"
-        return "\(dur) · \(t.turns ?? milestones.count) turns · \(t.steps ?? milestones.reduce(0) { $0 + $1.steps.count }) steps"
+        return "\(dur) · \(t.turns ?? milestones.count) turns"
+    }
+
+    /// Where each milestone sits between the session's start (0) and now (1).
+    func positions(now: Double = Date().timeIntervalSince1970) -> [Double] {
+        guard let t = timeline, !milestones.isEmpty else { return [] }
+        let start = t.started ?? milestones.first?.at ?? 0
+        let end = max(now, start + 1)
+        return milestones.map { m in max(0, min(1, ((m.at ?? start) - start) / (end - start))) }
     }
 
     static func icon(milestone kind: String) -> String {
@@ -50,7 +52,6 @@ final class MapModel {
         case "commit": return "checkmark.seal.fill"
         case "compact": return "archivebox"
         case "question": return "questionmark.bubble.fill"
-        case "test": return "checkmark.diamond"
         default: return "text.bubble"
         }
     }
@@ -64,6 +65,8 @@ final class MapModel {
         case "web": return "globe"
         case "agent": return "person.2"
         case "plan": return "list.bullet"
+        case "commit": return "checkmark.seal"
+        case "question": return "questionmark.bubble"
         case "reply": return "text.bubble"
         default: return "wrench.and.screwdriver"
         }
@@ -80,243 +83,403 @@ final class MapModel {
     }
 }
 
-/// 1 · The rail: always on, right edge.
+/// The right-edge timeline: a tick per turn and a dot for now. Drag along it for a preview; let go to jump there.
 struct ProgressRail: View {
     var map: MapModel
     let status: Color
-    let onTap: () -> Void
+    let onJump: (String) -> Void
+    @State private var scrubbing: Int?
 
     var body: some View {
         GeometryReader { g in
             let h = g.size.height
-            let ticks = positions()
-            ZStack(alignment: .top) {
-                Capsule().fill(Color.white.opacity(0.10)).frame(width: 4)
-                Capsule().fill(Color.teal.opacity(0.45)).frame(width: 4, height: max(6, h * CGFloat(ticks.last ?? 0)))
-                ForEach(Array(ticks.enumerated()), id: \.offset) { i, y in
-                    let kind = i < map.milestones.count ? map.milestones[i].kind : "prompt"
-                    Capsule().fill(kind == "prompt" ? Color.white.opacity(0.7) : MapModel.tint(milestone: kind))
-                        .frame(width: kind == "prompt" ? 8 : 11, height: kind == "prompt" ? 2 : 3)
-                        .offset(y: max(0, min(h - 3, h * CGFloat(y))))
+            let ticks = map.positions()
+            ZStack(alignment: .topTrailing) {
+                // the rail itself, 4 pt, at the far right
+                ZStack(alignment: .top) {
+                    Capsule().fill(Look.current.terminalFG.opacity(0.12)).frame(width: 4)
+                    ForEach(Array(ticks.enumerated()), id: \.offset) { i, y in
+                        let kind = map.milestones[i].kind
+                        Capsule().fill(scrubbing == i ? Color.accentColor : (kind == "prompt" ? Look.current.terminalFG.opacity(0.65) : MapModel.tint(milestone: kind)))
+                            .frame(width: scrubbing == i ? 14 : (kind == "prompt" ? 8 : 11), height: scrubbing == i ? 3 : 2)
+                            .offset(y: max(0, min(h - 3, h * CGFloat(y))))
+                    }
+                    Circle().fill(status).frame(width: 9, height: 9)
+                        .shadow(color: status.opacity(0.8), radius: 4)
+                        .offset(y: h - 9)
+                        .phaseAnimator([0.55, 1.0]) { v, p in v.opacity(p) } animation: { _ in .easeInOut(duration: 0.9) }
                 }
-                Circle().fill(status).frame(width: 9, height: 9)
-                    .shadow(color: status.opacity(0.8), radius: 4)
-                    .offset(y: h - 9)
-                    .phaseAnimator([0.55, 1.0]) { v, p in v.opacity(p) } animation: { _ in .easeInOut(duration: 0.9) }
+                .frame(width: 14, height: h)
+
+                // the preview window beside the finger
+                if let i = scrubbing, i < map.milestones.count {
+                    let m = map.milestones[i]
+                    PreviewBubble(milestone: m, index: i + 1, total: map.milestones.count)
+                        .frame(width: min(250, g.size.width * 0.7))
+                        .offset(x: -22, y: max(0, min(h - 96, h * CGFloat(ticks[i]) - 40)))
+                        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .trailing)))
+                        .allowsHitTesting(false)
+                }
             }
-            .frame(width: 14, height: h)
-            .contentShape(Rectangle().inset(by: -10))
-            .onTapGesture(perform: onTap)
+            .frame(width: g.size.width, height: h, alignment: .topTrailing)
         }
-        .frame(width: 14)
+        .frame(width: 280)
         .padding(.vertical, 6)
+        // Only the right-edge strip takes touches; the rest of the 280 pt is room for the bubble.
+        .overlay(alignment: .trailing) {
+            GeometryReader { g in
+                Color.clear.contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in pick(y: v.location.y, height: g.size.height) }
+                        .onEnded { _ in
+                            if let i = scrubbing, i < map.milestones.count { onJump(map.milestones[i].id) }
+                            withAnimation(.easeOut(duration: 0.15)) { scrubbing = nil }
+                        })
+            }
+            .frame(width: 30)
+            .padding(.vertical, 6)
+        }
         .accessibilityElement()
         .accessibilityLabel(map.elapsedText() ?? "Conversation")
+        .accessibilityHint("Drag to preview a turn, let go to read it.")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { onTap() }
+        .accessibilityAction { if let last = map.milestones.last { onJump(last.id) } }
     }
 
-    /// Where each milestone sits between the session's start (0) and now (1).
-    private func positions() -> [Double] {
-        guard let t = map.timeline, !map.milestones.isEmpty else { return [] }
-        let start = t.started ?? map.milestones.first?.at ?? 0
-        let now = max(Date().timeIntervalSince1970, start + 1)
-        return map.milestones.map { m in
-            guard let at = m.at else { return 0 }
-            return max(0, min(1, (at - start) / (now - start)))
+    /// The turn nearest the finger; a light tick each time it changes.
+    private func pick(y: CGFloat, height: CGFloat) {
+        let ticks = map.positions()
+        guard !ticks.isEmpty, height > 0 else { return }
+        let f = Double(max(0, min(1, y / height)))
+        let i = ticks.enumerated().min { abs($0.element - f) < abs($1.element - f) }?.offset ?? 0
+        if i != scrubbing {
+            UISelectionFeedbackGenerator().selectionChanged()
+            withAnimation(.easeOut(duration: 0.12)) { scrubbing = i }
         }
     }
 }
 
-/// 2 + 3 · The panel: Milestones on the left (vertical), Steps along the bottom (horizontal) with a scrubber.
-struct MapPanel: View {
-    @Environment(AppModel.self) private var model
-    var map: MapModel
-    let session: RemoteSession
-    let onAsk: (String) -> Void
-    @State private var reading: Timeline.Step?
-    @State private var scrub: Double = 0
+/// The small blurred window: which turn, what you asked, when, how much happened.
+struct PreviewBubble: View {
+    let milestone: Timeline.Milestone
+    let index: Int
+    let total: Int
 
     var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .bottomLeading) {
-                Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { close() }
-                milestonesColumn.frame(width: min(300, g.size.width * 0.72)).frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.bottom, 120)
-                    .transition(.move(edge: .leading))
-                stepsStrip.transition(.move(edge: .bottom))
-            }
-        }
-        .gesture(DragGesture(minimumDistance: 20).onEnded { v in if v.translation.width < -60 { close() } })
-        .sheet(item: $reading) { StepReader(session: session, step: $0, onAsk: onAsk) }
-    }
-
-    private func close() { withAnimation(.snappy) { map.open = false } }
-
-    private var milestonesColumn: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Milestones").font(.headline).foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: MapModel.icon(milestone: milestone.kind)).foregroundStyle(MapModel.tint(milestone: milestone.kind))
+                Text("Turn \(index) of \(total)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Button { close() } label: { Image(systemName: "xmark").foregroundStyle(.white.opacity(0.7)) }
+                if let at = milestone.at { Text(Date(timeIntervalSince1970: at), style: .time).font(.caption2).foregroundStyle(.secondary) }
             }
-            .padding(.horizontal, 12).padding(.top, 10)
-            if let e = map.elapsedText() {
-                Text(e).font(.caption).foregroundStyle(.white.opacity(0.6)).padding(.horizontal, 12).padding(.bottom, 6)
-            }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
-                        if map.milestones.isEmpty {
-                            Text(map.unavailable ? "No conversation record for this session." : "Loading…")
-                                .font(.caption).foregroundStyle(.white.opacity(0.6)).padding(12)
-                        }
-                        ForEach(Array(map.milestones.enumerated()), id: \.element.id) { i, m in
-                            milestoneCard(m, index: i + 1).id(m.id)
-                                .onTapGesture { withAnimation(.snappy) { map.selected = m.id; scrub = 0 } }
-                        }
-                    }
-                    .padding(10)
-                }
-                .onAppear { if let id = map.current?.id { proxy.scrollTo(id, anchor: .center) } }
-                .onChange(of: map.milestones.count) { if map.selected == nil, let id = map.milestones.last?.id { proxy.scrollTo(id, anchor: .bottom) } }
-            }
+            Text(milestone.title.isEmpty ? milestone.kind.capitalized : milestone.title)
+                .font(.callout).lineLimit(3)
+            Text("\(milestone.steps.count) steps" + (milestone.seconds.map { $0 >= 60 ? " · \(Int($0) / 60) m" : "" } ?? ""))
+                .font(.caption2).foregroundStyle(.secondary)
         }
-        .background(.ultraThinMaterial.opacity(0.95))
-        .background(Color(uiColor: LiveTerminalModel.background).opacity(0.85))
-        .clipShape(UnevenRoundedRectangle(bottomTrailingRadius: 14, topTrailingRadius: 14))
-    }
-
-    private func milestoneCard(_ m: Timeline.Milestone, index: Int) -> some View {
-        let heavy = m.kind != "prompt"
-        let isCurrent = m.id == map.current?.id
-        return HStack(alignment: .top, spacing: 8) {
-            ZStack {
-                Circle().fill(MapModel.tint(milestone: m.kind).opacity(heavy ? 0.9 : 0.25)).frame(width: 24, height: 24)
-                if heavy { Image(systemName: MapModel.icon(milestone: m.kind)).font(.caption2.bold()).foregroundStyle(.white) }
-                else { Text("\(index)").font(.caption2.bold()).foregroundStyle(.white) }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(m.title.isEmpty ? m.kind.capitalized : m.title)
-                    .font(heavy ? .callout.weight(.semibold) : .callout).foregroundStyle(.white).lineLimit(3)
-                HStack(spacing: 6) {
-                    if let at = m.at { Text(Date(timeIntervalSince1970: at), style: .time) }
-                    if let s = m.seconds, s >= 1 { Text("· " + Self.duration(s)) }
-                    Text("· \(m.steps.count) steps")
-                }
-                .font(.caption2).foregroundStyle(.white.opacity(0.55))
-            }
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(isCurrent ? Color.teal.opacity(0.28) : Color.white.opacity(heavy ? 0.10 : 0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(isCurrent ? Color.teal : .clear, lineWidth: 1))
-    }
-
-    private var stepsStrip: some View {
-        let steps = map.current?.steps ?? []
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(map.current.map { "Steps · \($0.title)" } ?? "Steps").font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.8)).lineLimit(1)
-                Spacer()
-                Text("\(steps.count)").font(.caption2).foregroundStyle(.white.opacity(0.5))
-            }
-            .padding(.horizontal, 12)
-            if steps.count > 1 {
-                Slider(value: $scrub, in: 0...Double(steps.count - 1), step: 1).tint(.teal).padding(.horizontal, 12)
-            }
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: 6) {
-                        ForEach(Array(steps.enumerated()), id: \.element.id) { i, s in
-                            Button { reading = s } label: { stepChip(s, highlighted: Int(scrub) == i && steps.count > 1) }
-                                .buttonStyle(.plain).id(s.id)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                }
-                .onChange(of: scrub) { if Int(scrub) < steps.count { withAnimation(.snappy) { proxy.scrollTo(steps[Int(scrub)].id, anchor: .center) } } }
-            }
-            .frame(height: 54)
-        }
-        .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
-        .background(Color(uiColor: LiveTerminalModel.background).opacity(0.85))
-    }
-
-    private func stepChip(_ s: Timeline.Step, highlighted: Bool) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: MapModel.icon(step: s.kind)).font(.caption)
-                .foregroundStyle(s.ok == false ? .red : .teal)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(s.title.isEmpty ? s.kind : s.title).font(.caption.monospaced()).foregroundStyle(.white).lineLimit(1)
-                if let at = s.at { Text(Date(timeIntervalSince1970: at), style: .time).font(.caption2).foregroundStyle(.white.opacity(0.5)) }
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .frame(maxWidth: 220, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9).fill(highlighted ? Color.teal.opacity(0.35) : Color.white.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(s.ok == false ? Color.red.opacity(0.6) : .clear))
-    }
-
-    static func duration(_ s: Double) -> String {
-        s >= 3600 ? "\(Int(s) / 3600) h \(Int(s) % 3600 / 60) m" : s >= 60 ? "\(Int(s) / 60) m" : "\(Int(s)) s"
+        .padding(10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
     }
 }
 
-/// A step itself: the command and its output, the edit, the reply. Run… for commands; Ask about this.
-struct StepReader: View {
+// MARK: - The conversation itself
+
+struct Conversation: Codable {
+    struct Item: Codable, Identifiable, Hashable {
+        let id: String
+        let kind: String
+        let title: String
+        let at: Double?
+        let ok: Bool?
+        var text: String?
+    }
+    struct Turn: Codable, Identifiable, Hashable {
+        let id: String
+        let kind: String
+        let title: String
+        let at: Double?
+        let text: String?
+        var items: [Item]
+    }
+    let agent: String?
+    var milestones: [Turn]
+    let total: Int
+    let first: Int?
+    let last: Int?
+}
+
+extension BridgeClient {
+    func conversation(_ id: String, around m: String, span: Int = 2, compact: Bool) async throws -> Conversation {
+        try await request("GET", "/api/sessions/\(id)/conversation?m=\(m)&around=\(span)&compact=\(compact ? 1 : 0)")
+    }
+}
+
+/// Jumped to from the rail: the real conversation, opened at that turn; more loads as you scroll up or down.
+struct ConversationView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let session: RemoteSession
-    let step: Timeline.Step
+    let start: String
     let onAsk: (String) -> Void
-    @State private var detail: StepDetail?
-    @State private var error: String?
-    @State private var run: RunRequest?
+    @AppStorage("compactConversation") private var compact = true
     @AppStorage("terminalTextSize") private var fontSize: Double = 13
+    @State private var turns: [Conversation.Turn] = []
+    @State private var total = 0
+    @State private var first = 0
+    @State private var last = -1
+    @State private var error: String?
+    @State private var loading = false
+    @State private var scrolledTo = false
 
     var body: some View {
-        NavigationStack {
+        ScrollViewReader { proxy in
             ScrollView {
-                Text(detail?.text ?? error ?? "Loading…")
-                    .font(.system(size: fontSize, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-            }
-            .background(Color(uiColor: LiveTerminalModel.background))
-            .navigationTitle(step.title.isEmpty ? step.kind.capitalized : step.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-                ToolbarItemGroup(placement: .bottomBar) {
-                    if step.kind == "command" || step.kind == "test" {
-                        Button { run = RunRequest(command: command, session: session) } label: { Label("Run…", systemImage: "play.fill") }
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if first > 0 {
+                        Button { Task { await loadEarlier() } } label: {
+                            Label(loading ? "Loading…" : "Earlier turns", systemImage: "arrow.up").font(.caption)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .onAppear { Task { await loadEarlier() } }
                     }
-                    Spacer()
-                    Button {
-                        onAsk("About step \(step.id) (\(step.kind) \(step.title)): ")
-                        dismiss()
-                    } label: { Label("Ask about this", systemImage: "bubble.left") }
-                    Button { UIPasteboard.general.string = detail?.text } label: { Image(systemName: "doc.on.doc") }
+                    ForEach(turns) { t in
+                        TurnView(turn: t, index: (Int(t.id.dropFirst()) ?? 0) + 1, session: session, compact: compact, fontSize: fontSize, onAsk: ask)
+                            .id(t.id)
+                    }
+                    if last >= 0 && last < total - 1 {
+                        Button { Task { await loadLater() } } label: {
+                            Label(loading ? "Loading…" : "Later turns", systemImage: "arrow.down").font(.caption)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .onAppear { Task { await loadLater() } }
+                    }
+                    if let error { Text(error).font(.caption).foregroundStyle(.orange) }
                 }
+                .padding(12)
             }
-            .sheet(item: $run) { RunSheet(request: $0) }
-            .task {
-                guard let c = model.client(for: session) else { return }
-                do { detail = try await c.step(session.id, step.id) } catch { self.error = error.localizedDescription }
+            .background(Look.current.terminalBG.ignoresSafeArea())
+            .onChange(of: turns.count) {
+                guard !scrolledTo, turns.contains(where: { $0.id == start }) else { return }
+                scrolledTo = true
+                DispatchQueue.main.async { proxy.scrollTo(start, anchor: .top) }
             }
         }
-        .presentationDetents([.medium, .large])
+        .navigationTitle(session.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Look.current.terminalBG, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(Look.current.terminalIsDark ? .dark : .light, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Toggle(isOn: Binding(get: { !compact }, set: { compact = !$0 })) {
+                    Label("Show code", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                .toggleStyle(.button)
+                .accessibilityLabel(compact ? "Show code" : "Hide code")
+            }
+            ToolbarItem(placement: .bottomBar) {
+                Button { dismiss() } label: { Label("Back to live", systemImage: "dot.radiowaves.left.and.right") }
+            }
+        }
+        .task { await loadAround(start) }
+        .onChange(of: compact) { Task { scrolledTo = false; await loadAround(turns.first?.id ?? start) } }
     }
 
-    /// The exact command from the transcript: the first block of the detail, before its output.
-    private var command: String {
-        guard let t = detail?.text else { return step.title }
-        let first = t.components(separatedBy: "\n\n").first ?? t
+    private func ask(_ text: String) { onAsk(text); dismiss() }
+
+    private func loadAround(_ m: String) async {
+        guard let c = model.client(for: session) else { return }
+        do {
+            let r = try await c.conversation(session.id, around: m, span: 2, compact: compact)
+            turns = r.milestones
+            total = r.total
+            first = r.first ?? 0
+            last = r.last ?? (r.milestones.count - 1)
+            error = r.milestones.isEmpty ? "No conversation record for this session." : nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func loadEarlier() async {
+        guard !loading, first > 0, let c = model.client(for: session) else { return }
+        loading = true
+        defer { loading = false }
+        if let r = try? await c.conversation(session.id, around: "m\(max(0, first - 3))", span: 2, compact: compact) {
+            let have = Set(turns.map(\.id))
+            turns = r.milestones.filter { !have.contains($0.id) } + turns
+            first = min(first, r.first ?? first)
+        }
+    }
+
+    private func loadLater() async {
+        guard !loading, last < total - 1, let c = model.client(for: session) else { return }
+        loading = true
+        defer { loading = false }
+        if let r = try? await c.conversation(session.id, around: "m\(last + 3)", span: 2, compact: compact) {
+            let have = Set(turns.map(\.id))
+            turns += r.milestones.filter { !have.contains($0.id) }
+            last = max(last, r.last ?? last)
+        }
+    }
+}
+
+/// One turn: your prompt, then what the agent did and said. Compact folds code and tool output to one line.
+struct TurnView: View {
+    @Environment(AppModel.self) private var model
+    let turn: Conversation.Turn
+    let index: Int
+    let session: RemoteSession
+    let compact: Bool
+    let fontSize: Double
+    let onAsk: (String) -> Void
+    @State private var open: Set<String> = []
+    @State private var details: [String: String] = [:]
+    @State private var run: RunRequest?
+
+    private var fg: Color { Look.current.terminalFG }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // the turn's head: your prompt (or the landmark)
+            HStack(alignment: .top, spacing: 8) {
+                ZStack {
+                    Circle().fill(MapModel.tint(milestone: turn.kind).opacity(turn.kind == "prompt" ? 0.3 : 0.9)).frame(width: 22, height: 22)
+                    if turn.kind == "prompt" { Text("\(index)").font(.caption2.bold()).foregroundStyle(fg) }
+                    else { Image(systemName: MapModel.icon(milestone: turn.kind)).font(.caption2.bold()).foregroundStyle(.white) }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let at = turn.at {
+                        Text(Date(timeIntervalSince1970: at), format: .dateTime.hour().minute()).font(.caption2).foregroundStyle(fg.opacity(0.5))
+                    }
+                    ProseText(text: (turn.text?.isEmpty == false ? turn.text! : turn.title), compact: compact, fontSize: fontSize + 1, color: fg)
+                        .fontWeight(turn.kind == "prompt" ? .semibold : .regular)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+
+            ForEach(turn.items) { item in itemView(item) }
+        }
+        .sheet(item: $run) { RunSheet(request: $0) }
+    }
+
+    @ViewBuilder
+    private func itemView(_ item: Conversation.Item) -> some View {
+        if item.kind == "reply" || item.kind == "question" {
+            ProseText(text: item.text ?? item.title, compact: compact, fontSize: fontSize, color: fg)
+                .padding(.leading, 30)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    if open.contains(item.id) { open.remove(item.id) } else { open.insert(item.id); load(item) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: MapModel.icon(step: item.kind)).font(.caption)
+                            .foregroundStyle(item.ok == false ? .red : .teal)
+                        Text(item.title.isEmpty ? item.kind : item.title).font(.caption.monospaced()).lineLimit(1)
+                            .foregroundStyle(fg.opacity(0.75))
+                        Spacer(minLength: 0)
+                        Image(systemName: open.contains(item.id) ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(fg.opacity(0.4))
+                    }
+                }
+                .buttonStyle(.plain)
+                if open.contains(item.id) || (!compact && (item.text?.isEmpty == false)) {
+                    let text = details[item.id] ?? item.text ?? "Loading…"
+                    Text(text)
+                        .font(.system(size: fontSize - 1, design: .monospaced))
+                        .foregroundStyle(fg.opacity(0.85))
+                        .textSelection(.enabled)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(fg.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                    HStack(spacing: 14) {
+                        if item.kind == "command" || item.kind == "test" {
+                            Button { run = RunRequest(command: command(text), session: session) } label: { Label("Run…", systemImage: "play.fill") }
+                        }
+                        Button { onAsk("About step \(item.id) (\(item.kind) \(item.title)): ") } label: { Label("Ask about this", systemImage: "bubble.left") }
+                    }
+                    .font(.caption)
+                }
+            }
+            .padding(.leading, 30)
+        }
+    }
+
+    private func load(_ item: Conversation.Item) {
+        guard details[item.id] == nil, item.text == nil, let c = model.client(for: session) else { return }
+        Task { if let d = try? await c.step(session.id, item.id) { details[item.id] = d.text } }
+    }
+
+    private func command(_ text: String) -> String {
+        let first = text.components(separatedBy: "\n\n").first ?? text
         return first.hasPrefix("$ ") ? String(first.dropFirst(2)) : first
+    }
+}
+
+/// The agent's prose. In Compact a fenced code block becomes one tappable line ("code · 24 lines"); prose stays whole.
+struct ProseText: View {
+    let text: String
+    let compact: Bool
+    let fontSize: Double
+    let color: Color
+    @State private var expanded: Set<Int> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(ProseText.split(text).enumerated()), id: \.offset) { i, part in
+                if part.code {
+                    if compact && !expanded.contains(i) {
+                        Button { expanded.insert(i) } label: {
+                            Label("code\(part.lang.isEmpty ? "" : " · \(part.lang)") · \(part.lines) lines", systemImage: "chevron.left.forwardslash.chevron.right")
+                                .font(.caption.monospaced())
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(color.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(color.opacity(0.7))
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(part.text).font(.system(size: fontSize - 1, design: .monospaced))
+                                .foregroundStyle(color.opacity(0.9)).textSelection(.enabled).padding(8)
+                        }
+                        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                } else if !part.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(LocalizedStringKey(part.text))
+                        .font(.system(size: fontSize))
+                        .foregroundStyle(color)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    struct Part { let text: String; let code: Bool; let lang: String; var lines: Int { text.components(separatedBy: "\n").count } }
+
+    /// Prose and ``` fenced blocks, in order.
+    static func split(_ s: String) -> [Part] {
+        var out: [Part] = []
+        var buf: [String] = []
+        var inCode = false
+        var lang = ""
+        for line in s.components(separatedBy: "\n") {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                if inCode {
+                    out.append(Part(text: buf.joined(separator: "\n"), code: true, lang: lang))
+                    buf = []; inCode = false
+                } else {
+                    if !buf.isEmpty { out.append(Part(text: buf.joined(separator: "\n"), code: false, lang: "")) }
+                    buf = []; inCode = true
+                    lang = line.trimmingCharacters(in: .whitespaces).dropFirst(3).trimmingCharacters(in: .whitespaces)
+                }
+            } else {
+                buf.append(line)
+            }
+        }
+        if !buf.isEmpty { out.append(Part(text: buf.joined(separator: "\n"), code: inCode, lang: inCode ? lang : "")) }
+        return out
     }
 }
