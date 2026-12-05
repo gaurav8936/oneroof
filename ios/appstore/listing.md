@@ -9,38 +9,35 @@ One Roof: Agents on Your Mac
 See and answer your AI agents
 
 ## Promotional text [170]
-Your coding agents keep working while you're away from the Mac. One Roof tells you when one needs you, and you answer with one tap. No account, no cloud server.
+Your coding agents keep working while you're away from the Mac. See which one needs you and answer it with one tap. No account, no cloud server.
 
 ## Keywords [100]
 claude,codex,ai agent,terminal,coding,remote,mac,developer,ssh,tmux,approve,cli,llm
 
 ## Description [4000]
-Coding agents like Claude Code and Codex run for an hour, then stop and wait for an answer. One Roof puts those sessions in your pocket.
+Coding agents like Claude Code and Codex run for an hour, then stop and wait for an answer. One Roof puts every terminal session on your Mac in your pocket: agents and plain shells alike.
 
-NEVER MISS A QUESTION
-• An alert the moment an agent needs you, sent by your own Mac
-• Answer with one tap: Yes, Yes and don't ask again, or tell it what to do
-• A Live Activity on the Lock Screen: "2 need you · 5 working"
+SEE WHO NEEDS YOU
+• Every session on your Mac in one list, the ones waiting for you on top
+• Answer an agent's question with one tap: Yes, Yes and don't ask again, or tell it what to do
+• Face ID before anything risky, like a command that deletes files
 
 REVIEW AND STEER
 • Watch any session live, scroll smoothly, type or speak a prompt
-• See what changed: the files and the diff
+• Saved commands and a key bar with Esc, Tab, Ctrl and arrows
+• See what changed: the files and the diff; long-press a line to tell the agent what to fix
 • A conversation rail on the right edge: slide to any earlier turn and jump straight to it
-• A compact view that hides code until you want it
-• Select a command and run it in a session, new or existing
+• A compact view that hides code until you want it; replies read aloud
 • Attach screenshots and photos to a prompt
 
-YOUR MAC, FROM ANYWHERE
+ANY TERMINAL
+• Sessions from the One Roof Mac app, tmux, Terminal and iTerm tabs, or anything you start with roof-phone run
 • Works on home Wi-Fi, and anywhere with Tailscale
 • Open the app a session is building, right on the phone
-• Pair more than one Mac and see one list
-• Search across every session
+• Pair more than one Mac and see one list; search across every session
 
 PRIVATE BY DESIGN
 Your iPhone talks only to a small helper you install on your own Mac. There is no account, no server of ours and no analytics.
-
-WORKS WITH OR WITHOUT THE ONE ROOF MAC APP
-With One Roof for Mac, every session and terminal shows up by itself. Without it, start any agent through the helper (roof-phone run claude) in your usual terminal, and see it on the phone.
 
 Setup takes a minute: install the helper with one command, scan a QR code. Or tap Try the demo to look around first.
 
@@ -71,7 +68,7 @@ in Info.plist (check it is set; add if not).
 
 ## Screenshots
 6.9-inch (1320×2868) and 6.5-inch (1284×2778), taken in Try the demo:
-1. List with "Fix the checkout tests · needs you" on top — caption "Know the moment an agent needs you"
+1. List with "Fix the checkout tests · needs you" on top — caption "See who needs you, at a glance"
 2. Question card with the three buttons — "Answer with one tap"
 3. Live terminal (Fix the checkout tests) — "Watch it work, live"
 4. Conversation rail with the preview bubble — "Jump to any turn"
@@ -85,7 +82,12 @@ installs on their Mac (https://gaurav8936.github.io/oneroof/iphone/); there is n
 To review without a Mac: on the first screen tap "Try the demo". It pairs with a built-in demo Mac (no network) with
 three sessions. Suggested path: open "Fix the checkout tests" → answer the question with "Yes" → ⋯ › Changes → tap a
 file for the diff → slide a finger along the right edge for the conversation rail and let go to jump to that turn →
-Settings › Look. Push alerts, starting new sessions and the dev-server preview need a real Mac and are disabled in the
-demo.
+Settings › Look. Starting new sessions and the dev-server preview need a real Mac and are disabled in the demo. This version
+sends no push notifications.
+
+Why NSAllowsArbitraryLoads: the app connects only to the helper on the user's own Mac, by its local network address
+(e.g. 192.168.1.20:3972, MacBook-Pro.local:3972) or its Tailscale address (100.x.y.z). These are private addresses
+with no public certificate, so App Transport Security can't apply; the app never loads web content from the internet
+(the dev-server preview shows the user's own Mac's local server).
 
 Sign-in: none required.

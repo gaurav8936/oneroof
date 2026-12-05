@@ -8,3 +8,6 @@ targets:
       path: OneRoofPhone/OneRoofPhone.entitlements
       properties:
         aps-environment: development   # the App Store/TestFlight export switches it to production
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PUSH_ENABLED   # LAB-2790: Alerts settings + permission prompt

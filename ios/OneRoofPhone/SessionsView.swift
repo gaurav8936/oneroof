@@ -366,7 +366,14 @@ struct SettingsView: View {
                     Button { pairing = true } label: { Label("Pair another Mac", systemImage: "plus.circle") }
                 } footer: { Text("On the other Mac: install the helper (gaurav8936.github.io/oneroof/iphone), run roof-phone pair, then scan its code with the Camera.") }
                 Section("Look") { LookPicker() }   // LAB-2686
-                AlertsSection()
+                if Push.available {
+                    AlertsSection()
+                } else {   // LAB-2790
+                    Section("Alerts") {
+                        Text("Alerts when a session needs you are coming in a later version. Until then, the list shows who needs you.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
                 if let error { Text(error).foregroundStyle(.orange).font(.caption) }
                 Section {
                     Text("One Roof for iPhone \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")

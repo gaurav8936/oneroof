@@ -67,6 +67,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 @MainActor @Observable
 final class Push {
     static let shared = Push()
+    /// LAB-2790: only the build with the Push Notifications capability (project-push.yml) can receive alerts. The plain
+    /// App Store build neither asks for notification permission nor shows the Alerts settings.
+    #if PUSH_ENABLED
+    static let available = true
+    #else
+    static let available = false
+    #endif
     var deviceToken: String?
     var lastError: String?
     var authorized = false
@@ -79,6 +86,7 @@ final class Push {
 
     /// Asks once (after pairing), then registers for remote notifications every launch.
     func start() async {
+        guard Self.available else { return }
         let c = UNUserNotificationCenter.current()
         let settings = await c.notificationSettings()
         if settings.authorizationStatus == .notDetermined {
