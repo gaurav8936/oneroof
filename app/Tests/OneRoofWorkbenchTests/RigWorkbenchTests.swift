@@ -10,7 +10,7 @@ import AppKit
 /// dark, go to `app/build/test-artifacts/trials/` (gitignored), next to T1's.
 @MainActor
 final class RigWorkbenchTests: XCTestCase {
-    static var reference: String { WorkbenchSnapshotTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }   // T2b's hand counts
     var tmp = ""
     var runs = ""
 

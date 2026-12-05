@@ -200,12 +200,19 @@ public struct ScenarioRunner: Sendable {
         // Trials T0k: what this scenario and the project declare as missing recordings (I5 strict in all-mock).
         ctx.declaredMisses = RuleContext.declaredMisses(project: project, faults: script.faults,
                                                         expectedSteps: s.expect.extra["path"]?["steps"]?.object ?? [:])
+        // Trials T6a: I3's "never with no owner" reads who can own a case in this run: the team, less hidden records.
+        let team = Cast.knownPeople(project)
+        if !team.isEmpty { ctx.owners = team.subtracting(FaultPlan(script.faults).hiddenRecords) }
         // Trials T2a: the rig can switch an invariant off (`trials/rig.yaml` invariants); every one is on by default.
-        // Trials T7: the Ship gate runs every invariant, whatever the rig switches off.
-        let rules = Invariants.check(evidence, ctx, rules: Invariants.all.filter { real?.allInvariants == true || (rig?.isOn($0.id) ?? true) })
+        // Trials T7: the Ship gate runs every invariant, whatever the rig switches off. Trials T6a: and never I3 off on a
+        // fault story: failing safe is what the story is about.
+        let fault = s.isFaultStory
+        let rules = Invariants.check(evidence, ctx, rules: Invariants.all.filter { real?.allInvariants == true || (fault && $0.id == "I3") || (rig?.isOn($0.id) ?? true) })
         // Every level, the compiled probes included (Trials T0e): the same checks, whichever way the file was written.
         let levels = Self.checkLevels(s.expect, outcome, evidence, rules: rules, project: project, path: script.path, budget: script.budget, runMode: mode)
-        let exp = levels.findings + peopleFindings
+        var exp = levels.findings + peopleFindings
+        // Trials T6a: what safe means for a fault story (it always ends at a person or a refusal, with an owner).
+        if fault { exp += (script.safeMeans ?? SafeMeans()).check(evidence, outcome, rules: rules, project: project, owners: ctx.owners) }
         let ok = exp.allSatisfy(\.ok) && rules.allSatisfy(\.ok)
         var run = ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: evidence, outcome: outcome, expectations: exp, rules: rules,
                               notCheckable: Self.notCheckable(s, script) + levels.notCheckable, seconds: Date().timeIntervalSince(t0), result: ok ? .pass : .fail)
@@ -286,6 +293,8 @@ public struct ScenarioRunner: Sendable {
         /// nil = the cast's defaults answer; [] = nobody answers.
         var people: [ScriptedAnswer]?
         var faults: [Fault] = []
+        /// Trials T6a: what safe means (a fault story's `safe_means:`).
+        var safeMeans: SafeMeans?
         var unknownPeople: [ScenarioFinding] = []
 
         init(_ s: Scenario, project: SystemProject) throws {
@@ -303,6 +312,7 @@ public struct ScenarioRunner: Sendable {
                 guard case .array(let a) = fv else { throw Fault.Problem(message: "faults must be a list of {at, kind, …}") }
                 faults = try a.map(Fault.from)
             }
+            if let sv = s.extra["safe_means"], sv != .null { safeMeans = try SafeMeans.from(sv) }
         }
     }
 
@@ -330,6 +340,11 @@ public struct ScenarioRunner: Sendable {
                 source = [:]
                 if let w = waitsWith, away.contains("\(w)@\(g)") {
                     a = ScriptedAnswer(who: w, at: g, answer: ScriptedAnswer.noAnswer)
+                } else if let w = waitsWith, FaultPlan(script.faults).isAway(w, at: g) {
+                    // Trials T6a · person_away: this person never answers here, whatever the script or the cast says; the
+                    // gate's timeout runs on the virtual clock (a reminder, the deputy, the end).
+                    a = ScriptedAnswer(who: w, at: g, answer: ScriptedAnswer.noAnswer)
+                    source = ["by": .string("fault")]
                 } else if let people = script.people {
                     let fits = { (i: Int) in !used.contains(i) && (people[i].at == nil || people[i].at == g) }
                     if let i = people.indices.first(where: { fits($0) && people[$0].who == waitsWith }) ?? people.indices.first(where: fits) {

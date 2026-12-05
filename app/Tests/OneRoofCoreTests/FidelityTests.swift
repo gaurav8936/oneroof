@@ -37,9 +37,10 @@ final class FidelityTests: XCTestCase {
         XCTAssertEqual(f.slot("warrant-writer")?.recordedFrom, ["recorded from template, not claude-haiku-4-5"])
         XCTAssertEqual(f.slot("fast-reader")?.recordedFrom, ["recorded from stub, not claude-haiku-4-5"])
         XCTAssertEqual(f.slot("matcher")?.recordedFrom, [])
-        // Never a gate: the strong reader is at 1 of 2 and the run still passes every scenario.
-        XCTAssertTrue(run.ok)
-        XCTAssertEqual(run.passed, run.total)
+        // Never a gate: the strong reader is at 1 of 2 and the run still passes every scenario (Trials T6d: but the three
+        // fault stories that are filed findings, which fail for their own reasons).
+        XCTAssertEqual(run.passed, run.total - AcmeFacts.findings.count)
+        XCTAssertEqual(Set(run.scenarios.filter { !$0.passed }.map(\.id)), AcmeFacts.findings)
     }
 
     func step(mode: String = "mock", decided: String = "recording", rf: JSONValue, output: JSONValue = .object([:])) -> JSONValue {

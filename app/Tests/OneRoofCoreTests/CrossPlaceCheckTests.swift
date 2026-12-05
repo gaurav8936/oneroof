@@ -210,8 +210,9 @@ final class CrossPlaceCheckTests: XCTestCase {
         let rows = try String(contentsOfFile: p + "/data/recordings/warrant-writer.jsonl", encoding: .utf8).split(separator: "\n").filter { !$0.contains("CPUC-GO174") }
         try write(p, "data/recordings/warrant-writer.jsonl", rows.joined(separator: "\n") + "\n")
         let ps = errors("X5", p)
-        XCTAssertTrue(messages(ps).contains("intent-refiner has no recordings (data/recordings/intent-refiner.jsonl is empty), and 16 scenario(s) reach it"), messages(ps))
-        XCTAssertTrue(messages(ps).contains("warrant-writer has no recording for docket CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174, which r02-go174-webhook-rule-change send(s)"), messages(ps))
+        XCTAssertTrue(messages(ps).contains("intent-refiner has no recordings (data/recordings/intent-refiner.jsonl is empty), and \(AcmeFacts.total) scenario(s) reach it"), messages(ps))
+        // Trials T6d: the two GO 174 fault stories send the same docket.
+        XCTAssertTrue(messages(ps).contains("warrant-writer has no recording for docket CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174, which r02-docket-poisoned, r02-go174-webhook-rule-change, unrecorded-matcher-pairs send(s)"), messages(ps))
         XCTAssertTrue(ps.allSatisfy { $0.fixes.map(\.title).contains("Record from a slot") })
     }
 

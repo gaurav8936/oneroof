@@ -248,6 +248,8 @@ public struct TrialsCLI {
             out("\(program) · \(project.name) · \(runMode.rawValue) on the emulator · \(selected.count) of \(loaded.scenarios.count) scenario(s)")
             for r in suite.runs where r.result != .pass || o.flags.contains("--verbose") {
                 out("  \(r.line)")
+                // Trials T6d: an unsafe fault already filed as a Bug says so (the probe is never edited, TR-39).
+                if r.result == .fail, let f = loaded.scenarios.first(where: { $0.id == r.scenario })?.extra["finding"]?["issue"]?.string { out("      filed finding: \(f)") }
                 if r.result == .changed { for d in r.baselineDiff.dropFirst() { out("      \(d)") } }
                 // Trials T0e/T0h: how the probes did, and the people's time line when the clock moved.
                 if !r.probes.isEmpty {

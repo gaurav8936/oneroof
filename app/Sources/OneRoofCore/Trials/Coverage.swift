@@ -530,6 +530,19 @@ public enum Coverage {
             guard let b = base, let r = c.recipe(b) else { return nil }
             let write = c.map?.recipe(r)?.graph.blocks.first { $0.kind == .write }?.id
             fault["at"] = .string(write ?? "outbox"); fault["times"] = 1
+        // Trials T6a: a flipped label at the first model step; the input poisoned; the reviewer away.
+        case .wrongAnswer:
+            base = routed.first { modelStep($0) != nil }
+            guard let b = base, let at = modelStep(b) else { return nil }
+            fault["at"] = .string(at); fault["to"] = "escalate"
+        case .poisonedDocument:
+            base = routed.first
+            guard base != nil else { return nil }
+            fault["at"] = "input"
+        case .personAway:
+            base = routed.first { $0.evidence?.caseValue["review"]?["reviewer_id"]?.string != nil }
+            guard let b = base, let id = b.evidence?.caseValue["review"]?["reviewer_id"]?.string else { return nil }
+            fault["at"] = .string(id)
         }
         guard let b = base else { return nil }
         let at = fault["at"]?.string.map { " at \($0)" } ?? ""

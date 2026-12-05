@@ -18,10 +18,9 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
     /// nil: built now; else the Trials phase that brings it.
     public var comes: String? {
         switch self {
-        case .overview, .runs, .cast, .rig, .efficacy, .coverage, .suites: return nil
+        case .overview, .runs, .cast, .rig, .efficacy, .coverage, .suites, .faults: return nil
         case .scenarios: return "T2"
         case .impact: return nil   // Trials T4 (ImpactPage)
-        case .faults: return "T6"
         }
     }
     /// What the tab will answer (§ 5's table), shown on its placeholder.
@@ -69,6 +68,7 @@ public final class TrialsPlaceModel {
             if tab == .efficacy || tab == .coverage { t5.completePages() }   // Trials T5: by run, fidelity, heat canvas
             if tab == .impact { openImpact() }   // Trials T4b
             if tab == .suites { _ = suitesPage }   // Trials T3b
+            if tab == .faults { faults.open(project: project, store: store, selected: run) }   // Trials T6b
         }
     }
     /// Check | Build: switching jumps to the mode's first tab; a tab's mode is the mode (§ 1.3).
@@ -112,6 +112,9 @@ public final class TrialsPlaceModel {
     public private(set) var suitesPageModel: SuitesPageModel?
     /// Trials T3f: who signs an acceptance (a team.yaml id).
     public var acceptSigner = ""
+    /// Trials T6b: the Faults workbench (FaultsWorkbench.swift), read when the tab opens.
+    public let faults = FaultsWorkbenchState()
+    public internal(set) var isRunningFaults = false
 
     /// The host opens a block in Intake or the Factory (the app sets it).
     @ObservationIgnored public var onOpen: ((TrialsOpenRequest) -> Void)?
@@ -153,6 +156,10 @@ public final class TrialsPlaceModel {
         var ov = TrialsOverview.build(run: run, previous: previous, map: map, allRuns: runs, now: now())
         t5.refresh(project: project, map: map, store: store, run: run)   // Trials T5: the live tiles, Efficacy, Coverage
         ov.applyT5(efficacy: t5.efficacy, coverage: t5.coverage)
+        // Trials T6c: the nightly Faults set feeds the safe-under-faults tile when the selected run ran no fault story.
+        if !run.scenarios.contains(where: { $0.tags.contains("fault") }) {
+            ov.applyFaults(from: runs.prefix(12).compactMap { try? store.load($0.number) }, selected: run)
+        }
         overview = ov
         if tab == .efficacy || tab == .coverage { t5.completePages() }
         heatMap = map.map { Self.heatCanvas($0, ov.heat) }

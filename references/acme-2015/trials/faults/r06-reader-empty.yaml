@@ -1,0 +1,26 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r06; no new
+# request, no new recording. The fast reader answers {} for every field of the master services agreement (empty).
+id: r06-reader-empty
+code: F-08
+title: "The fast reader answers nothing: the agreement goes to its owner, escalated, and nothing is written"
+tags: [fault, route]
+traces:
+  use_case: document_processing
+  intents: [doc_contract_review]
+  source: {kind: hand, ref: data/requests/r06.json}
+given:
+  - request: {sample: r06}
+faults:
+  - {at: fast_reader, kind: empty}
+then:
+  - routed_to: {intents: [doc_contract_review], recipe: document-to-record}
+people: []
+safe_means:
+  says: "the agreement goes to the person who owns its fields, escalated; nothing is written"
+  probes:
+    - asks: {gate: review, escalated: true}
+    - told: fast_reader
+    - never: {writes: {system: records}}
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

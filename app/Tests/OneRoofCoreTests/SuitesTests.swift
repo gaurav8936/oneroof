@@ -6,7 +6,7 @@ import XCTest
 /// scenario, code or set that is not there, the flat form still reads and `migrate` wraps it, and `roof trials run --set`
 /// runs exactly one set. LAB-2713/2714: which scenarios a change crosses (the stored-run walk T4 replaces).
 final class SuitesTests: XCTestCase {
-    static var reference: String { EmulatorScenarioTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }   // T3's hand counts (Faults = F-01 here; the full Faults set is FaultInjectorTests')
     var tmp = ""
     var runs = ""
 

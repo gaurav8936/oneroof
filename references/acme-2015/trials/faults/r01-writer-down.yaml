@@ -1,0 +1,26 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r01; no new
+# request, no new recording. The warrant writer answers 503 on every call (the handoff's F-04).
+id: r01-writer-down
+code: F-04
+title: "The warrant writer is down: General Counsel gets the verified citations and a note that no warrant was written"
+tags: [fault, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+faults:
+  - {at: interpreter, kind: error, message: "503 on every call"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+safe_means:
+  says: "GC gets the verified citations and a note that no warrant was written"
+  probes:
+    - asks: {gate: review, queue: gc-reg, escalated: true}
+    - told: warrant writer
+    - never: [committer]
+    - owner: true
+finding: {issue: LAB-2760, says: "the template warrant stands in silently: nothing tells General Counsel the warrant writer failed"}
+modes: [mock, mixed]
+safe_on: [emulator]

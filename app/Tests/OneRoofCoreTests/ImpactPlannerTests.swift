@@ -8,7 +8,7 @@ import XCTest
 /// - a preview of ≤ 10 scenarios takes ≤ 2 s (timings to `app/build/test-artifacts/trials/t4-impact-preview.txt`);
 /// - the sweep over the threshold gives a table equal to hand runs at each value, one stored run per value.
 final class ImpactPlannerTests: XCTestCase {
-    static var reference: String { ReferenceManifestTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }   // T4's hand counts
     static var artifacts: URL {
         let u = CanvasFixtures.artifacts.deletingLastPathComponent().appendingPathComponent("trials")
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)

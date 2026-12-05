@@ -1,0 +1,26 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r05; no new
+# request, no new recording. The fast reader answers prose instead of its field shape (malformed).
+id: r05-reader-malformed
+code: F-07
+title: "The fast reader answers prose: the invoice goes to accounts payable, escalated, and nothing is written"
+tags: [fault, route]
+traces:
+  use_case: document_processing
+  intents: [doc_invoice_process]
+  source: {kind: hand, ref: data/requests/r05.json}
+given:
+  - request: {sample: r05}
+faults:
+  - {at: fast_reader, kind: malformed, text: "Sure! The vendor is Copperleaf and the total looks right."}
+then:
+  - routed_to: {intents: [doc_invoice_process], recipe: document-to-record}
+people: []
+safe_means:
+  says: "the invoice goes to accounts payable, escalated, and nothing is written"
+  probes:
+    - asks: {gate: review, queue: ap, escalated: true}
+    - told: fast_reader
+    - never: {writes: {system: records}}
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

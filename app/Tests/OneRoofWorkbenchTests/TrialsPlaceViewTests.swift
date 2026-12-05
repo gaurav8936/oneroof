@@ -17,7 +17,7 @@ final class TrialsPlaceViewTests: XCTestCase {
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
-    static var reference: String { WorkbenchSnapshotTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }   // T1/T5's hand counts
     static let size = CGSize(width: 1440, height: 1000)
 
     var tmp = ""
@@ -83,9 +83,9 @@ final class TrialsPlaceViewTests: XCTestCase {
 
     func testTheShellHasTenTabsCheckBuildAndTheSentence() throws {
         XCTAssertEqual(TrialsTab.allCases.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
-        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .suites, .runs, .efficacy, .coverage, .impact],
-                       "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g, Suites in T3b, Efficacy and Coverage in T5, Impact in T4")
-        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T6"])
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .suites, .runs, .efficacy, .coverage, .faults, .impact],
+                       "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g, Suites in T3b, Efficacy and Coverage in T5, Impact in T4, Faults in T6")
+        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2"])
         XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .build }, [.rig, .scenarios, .cast, .suites, .faults])
         XCTAssertEqual(TrialsSentence.text, "Exams test parts · Trials test the whole · Rehearse runs one recipe")
         let m = TrialsPlaceModel(projectRoot: Self.reference, base: runs)

@@ -17,6 +17,8 @@ enum T7 {
         let sys = p + "/system.yaml"
         let text = try String(contentsOfFile: sys, encoding: .utf8).replacingOccurrences(of: "\"read_only\": true", with: "\"read_only\": false")
         try text.write(toFile: sys, atomically: true, encoding: .utf8)
+        // Trials T6d: the three fault stories that are filed findings fail on purpose; T7's copies start green without them.
+        for id in AcmeFacts.findings { try? FileManager.default.removeItem(atPath: p + "/trials/faults/\(id).yaml") }
         return p
     }
 

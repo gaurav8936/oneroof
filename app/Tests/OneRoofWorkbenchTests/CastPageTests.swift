@@ -10,7 +10,7 @@ import AppKit
 /// not script. Snapshots, light and dark, go to `app/build/test-artifacts/trials/` (gitignored).
 @MainActor
 final class CastPageTests: XCTestCase {
-    static var reference: String { WorkbenchSnapshotTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }   // T2g's hand counts
     static var out: URL { TrialsPlaceViewTests.out }
 
     var tmp = ""

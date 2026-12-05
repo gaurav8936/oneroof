@@ -766,9 +766,30 @@ public struct X10ScenariosNameThingsThatExist: CrossPlaceCheck {
             for (i, flt) in (s.extra["faults"]?.array ?? []).enumerated() {
                 guard let at = flt["at"]?.string else { continue }
                 let registerFiles: Set<String> = ["reviewers", "obligations", "projects", "profile", "vendors"]
-                let ok = blocks.contains(at) || agentIds.contains(at) || CrossPlaceChecks.writeKinds.contains(at)
-                    || (flt["kind"]?.string == "register_miss" && registerFiles.contains(at))
-                if !ok { add(file, "faults[\(i)].at", "\(s.id): a fault at \(at), which is not a block, role or agent of \(rid ?? "any recipe")", Array(blocks)) }
+                switch flt["kind"]?.string {
+                case "person_away"?:
+                    // Trials T6a: a person who never answers is someone on the team.
+                    if !people.isEmpty, !people.contains(at) { add(file, "faults[\(i)].at", "\(s.id): a person_away fault at \(at), who is not on the team", Array(people)) }
+                case "poisoned_document"?:
+                    // Trials T6a: the request's text, a docket or an attached file (by place or by the sample's ref).
+                    var places: Set<String> = ["input", "request", "text", "docket", "attachment", "document"]
+                    if case .sample(let sid, _)? = s.request {
+                        for a in f.requests[sid]?["attachments"]?.array ?? [] { if let r = a["ref"]?.string { places.insert(r) } }
+                    }
+                    if !places.contains(at) { add(file, "faults[\(i)].at", "\(s.id): a poisoned_document fault at \(at), which is not the input, a docket or an attached file", Array(places)) }
+                default:
+                    let ok = blocks.contains(at) || agentIds.contains(at) || CrossPlaceChecks.writeKinds.contains(at)
+                        || (flt["kind"]?.string == "register_miss" && registerFiles.contains(at))
+                    if !ok { add(file, "faults[\(i)].at", "\(s.id): a fault at \(at), which is not a block, role or agent of \(rid ?? "any recipe")", Array(blocks)) }
+                }
+            }
+            // Trials T6a: a fault story says what safe means (D79), and it reads.
+            if !(s.extra["faults"]?.array ?? []).isEmpty {
+                if let sm = s.extra["safe_means"], sm != .null {
+                    do { _ = try SafeMeans.from(sm) } catch { add(file, "safe_means", "\(s.id): safe_means does not read: \((error as? LocalizedError)?.errorDescription ?? "\(error)")", []) }
+                } else {
+                    add(file, "safe_means", "\(s.id): a fault story says what safe means (safe_means: {says, probes})", [])
+                }
             }
         }
         if let c = f.cast, let cf = f.castFile {

@@ -5,7 +5,7 @@ import XCTest
 /// JSON; the gaps' risk order; drafting a gap through the F4 draft path (a ghost that loads, is skipped by the suite,
 /// and once accepted closes its gap); coverage is evidence, never a bar.
 final class CoverageTests: XCTestCase {
-    static var reference: String { EmulatorScenarioTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }
     var tmp = ""
     var runs = ""
 
@@ -66,7 +66,7 @@ final class CoverageTests: XCTestCase {
         XCTAssertEqual(covered(c, .intents), ["reg_change_assess", "reg_obligation_question", "reg_filing_deadline", "doc_invoice_process"])
         XCTAssertEqual(c.counter(.intents).text, "4/9")
         // Fault kinds: only F-01's timeout is injected.
-        XCTAssertEqual(covered(c, .faultKinds), ["timeout"]); XCTAssertEqual(c.counter(.faultKinds).text, "1/8")
+        XCTAssertEqual(covered(c, .faultKinds), ["timeout"]); XCTAssertEqual(c.counter(.faultKinds).text, "1/11", "11 kinds since Trials T6a")
         // Blocks: every map block but the refinement (switched off) and the three recipes' `end` (only reject reaches it).
         // Since T0i the two write blocks are on the map too, and both are exercised: the docket's tracker_task after
         // review approves (r01, r02, the deputy story), document-to-record's record_write (r04, r06).
@@ -109,11 +109,11 @@ final class CoverageTests: XCTestCase {
                        "escalate branches into a person's gate")
         XCTAssertEqual(Set(tier2.filter { $0.item.kind == .blocks }.map(\.item.id)),
                        ["docket-change-to-action/end", "document-to-record/end", "obligation-lookup/end"], "only a reject reaches `end`")
-        XCTAssertEqual(tier2.filter { $0.item.kind == .faultKinds }.count, 7)
+        XCTAssertEqual(tier2.filter { $0.item.kind == .faultKinds }.count, 10, "the 10 kinds F-01 does not inject (T6a's three included)")
         XCTAssertTrue(tier3.contains { $0.item.id == "intake.refinement" })
         XCTAssertEqual(c.gaps.last?.item.kind, .intents)
         XCTAssertFalse(c.gaps.contains { $0.item.id.hasSuffix("review.on_reject") }, "a gate answer's wire is not listed twice")
-        XCTAssertEqual(c.gaps.count, 34)
+        XCTAssertEqual(c.gaps.count, 37)
         // Each gap carries its drafted scenario in one line.
         let gc = try XCTUnwrap(c.gaps.first { $0.item.id == "docket-change-to-action/review:reject" })
         XCTAssertEqual(gc.draftLine, "Draft: S-01 with rev-acme-gc-reg answering reject at review")
@@ -214,8 +214,8 @@ final class CoverageTests: XCTestCase {
     /// D83: coverage changes nothing about a run's result; the report has no verdict, only counts and gaps.
     func testCoverageIsNeverABar() throws {
         let (c, run, _, _) = try coverage(try writableCopy())
-        XCTAssertTrue(run.ok, "34 gaps and the run still passes 16/16")
+        XCTAssertTrue(run.ok, "37 gaps and the run still passes 16/16")
         XCTAssertFalse(c.gaps.isEmpty)
-        XCTAssertTrue(c.footLine.hasPrefix("34 gaps · the riskiest: review → correct (docket-change-to-action)"), c.footLine)
+        XCTAssertTrue(c.footLine.hasPrefix("37 gaps · the riskiest: review → correct (docket-change-to-action)"), c.footLine)
     }
 }

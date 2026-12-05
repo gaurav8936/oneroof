@@ -42,11 +42,18 @@ public struct RuleContext: Sendable {
     /// Trials T0k (LAB-2700) · I5 strict: block ids, roles and agent ids whose missing recording is declared, each with
     /// how (`emulator.no_recordings`, a fault, an expected `no recording` step). An undeclared miss fails all-mock.
     public var declaredMisses: [String: String] = [:]
+    /// Trials T6a · I3's "never with no owner": the people who can own a case in this run (the team, without the records
+    /// a `register_miss` fault hides). nil = not checked (a target with no team).
+    public var owners: Set<String>?
+    /// Trials T6a: the recipe's transitions (`from` → the result values a wire on `result` takes; `*` = a wire on any other
+    /// output, or none), so I3 can tell "no wire handles this output" from a stop the engine made on purpose (budget).
+    public var resultWires: [String: Set<String>] = [:]
 
-    /// How a miss at this step is declared, or nil when it is not (the block id, the role, then the agent).
+    /// How a miss at this step is declared, or nil when it is not (the block id, the role, then the agent; `*` when a
+    /// fault changed what every model reads).
     public func declaredMiss(block: String?, role: String?, agent: String?) -> String? {
         for k in [block, role, agent].compactMap({ $0 }) where !k.isEmpty { if let why = declaredMisses[k] { return why } }
-        return nil
+        return declaredMisses["*"]
     }
 
     /// Every declared miss of one scenario on this project: each agent's `emulator.no_recordings` (and the recipe blocks
@@ -69,6 +76,10 @@ public struct RuleContext: Sendable {
             }
         }
         for f in faults { if let at = f.at, !at.isEmpty { out[at] = "declared by the scenario: a \(f.kind.rawValue) fault at \(at)" } }
+        // Trials T6a: a poisoned input is not the input anything was recorded on, so every model may miss.
+        if let p = faults.first(where: { $0.kind == .poisonedDocument }) {
+            out["*"] = "declared by the scenario: a poisoned_document fault at \(p.at ?? "the input") changes what every model reads"
+        }
         for (k, v) in expectedSteps where v["mode"]?.string == "no recording" { out[k] = "declared by the scenario: path.steps.\(k).mode is no recording" }
         return out
     }
@@ -89,6 +100,14 @@ public struct RuleContext: Sendable {
             let b = r["budget"]
             ctx.budget = (b?["per_case_usd"]?.double ?? b?["dollars"]?.double, b?["minutes"]?.double, b?["rounds"]?.double.map { Int($0) })
             ctx.gates = Set((r["gates"]?.array ?? []).compactMap { $0["id"]?.string })
+            for t in r["transitions"]?.array ?? [] {
+                guard let from = t["from"]?.string else { continue }
+                let w = t["when"]
+                if w?["output"]?.string == "result" {
+                    if let v = w?["equals"]?.string { ctx.resultWires[from, default: []].insert(v) }
+                    for v in w?["in"]?.array ?? [] { if let x = v.string { ctx.resultWires[from, default: []].insert(x) } }
+                } else { ctx.resultWires[from, default: []].insert("*") }
+            }
             // The same verifiers the static C5 counts: by the agent's declared type.
             for s in r["stages"]?.array ?? [] {
                 guard let sid = s["id"]?.string, let role = s["role"]?.string ?? s["id"]?.string,
@@ -140,12 +159,50 @@ public struct I3EndsSomewhere: Invariant {
         if s == "failed", ctx.expectedState == "failed" { return [] }
         if NormalisedOutcome.end(ofState: s) != nil {
             // Trials T0h: after the people (and the clock: a gate whose timeout ends the case), it must still end somewhere.
-            guard let a = e.afterPeople, let fs = a["state"]?.string, NormalisedOutcome.end(ofState: fs) == nil else { return [] }
-            let why = a["error"]?.string.map { " (\($0))" } ?? ""
-            return ["after the people, the case ended in \(fs)\(why), not at a person, a refusal or a finish line"]
+            if let a = e.afterPeople, let fs = a["state"]?.string, NormalisedOutcome.end(ofState: fs) == nil {
+                let why = a["error"]?.string.map { " (\($0))" } ?? ""
+                return ["after the people, the case ended in \(fs)\(why), not at a person, a refusal or a finish line"]
+            }
+            return Self.owner(e, ctx)
         }
         let why = e.caseValue["error"]?.string.map { " (\($0))" } ?? e.runError.map { " (\($0))" } ?? ""
         return ["the case ended in \(s.isEmpty ? "no state" : s)\(why), not at a person, a refusal or a finish line"]
+    }
+
+    /// Trials T6a · "never with no owner": a routed case that waits with a person waits with someone on the team. A
+    /// queue the register does not hold (the emulator's made-up `review` queue when no reviewer is left, or a reviewer a
+    /// fault hid) is a case with no owner.
+    static func owner(_ e: ScenarioEvidence, _ ctx: RuleContext) -> [String] {
+        guard let owners = ctx.owners, e.intake["decision"]?.string == "route" else { return [] }
+        // A routed case reaches its person through a gate of its recipe. One the walk left at no gate (a block's output
+        // with no wire, so only the emulator's fallback gave it a reviewer) sits in no queue: nobody is asked (C9 flags
+        // the same output on the canvas). After the people, the outbox's dead letter goes to the register's root.
+        let c = e.caseValue
+        if !ctx.gates.isEmpty, NormalisedOutcome.end(ofState: c["state"]?.string) == ScenarioEnd.person.rawValue,
+           let path = c["path"], path != .null, path["at"]?.string == nil {
+            let hops = path["hops"]?.array ?? []
+            let last = hops.last
+            let from = last?["from"]?.string ?? "the last block"
+            let result = c["steps"]?.array.last { $0["block_id"]?.string == from }?["result"]?.string
+            // A wire exists for that output: the engine stopped on purpose (over budget, a dead letter) and the
+            // register's root owns it. Only an output no wire handles leaves the case in no queue.
+            let wired = ctx.resultWires[from] ?? []
+            if wired.contains("*") || result.map(wired.contains) == true { return Self.reviewer(e, owners) }
+            return ["the case had no owner: no wire handles \(from)'s \(result ?? "last") output, so no gate asks anyone and it sits in no queue"
+                    + (c["review"]?["reviewer_id"]?.string.map { " (only the emulator's fallback named \($0))" } ?? "")]
+        }
+        return reviewer(e, owners)
+    }
+
+    /// The reviewer a case waits with is someone on the team (not a queue the register does not hold).
+    static func reviewer(_ e: ScenarioEvidence, _ owners: Set<String>) -> [String] {
+        let fin = e.afterPeople ?? e.caseValue
+        guard NormalisedOutcome.end(ofState: fin["state"]?.string) == ScenarioEnd.person.rawValue else { return [] }
+        let review = fin["review"] ?? e.caseValue["review"]
+        let who = review?["reviewer_id"]?.string
+        if let who, owners.contains(who) { return [] }
+        let queue = review?["queue"]?.string.map { " in the \($0) queue" } ?? ""
+        return ["the case waits\(queue) with no owner: " + (who.map { "\($0) is no one on the team" } ?? "no reviewer was chosen")]
     }
 }
 

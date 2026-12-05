@@ -10,7 +10,7 @@ import AppKit
 /// scenarios; snapshots at three moments in light and dark go to `app/build/test-artifacts/workbench/` (gitignored).
 @MainActor
 final class RehearseOverlayTests: XCTestCase {
-    static var reference: String { WorkbenchSnapshotTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }
     static let recipes = ["docket-change-to-action", "obligation-lookup", "document-to-record"]
 
     func workbench(_ recipe: String = "docket-change-to-action") throws -> WorkbenchModel {

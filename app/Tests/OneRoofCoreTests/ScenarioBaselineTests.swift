@@ -9,7 +9,7 @@ final class ScenarioBaselineTests: XCTestCase {
 
     override func setUpWithError() throws {
         tmp = NSTemporaryDirectory() + "scn-baseline-\(UUID().uuidString)"
-        try FileManager.default.copyItem(atPath: EmulatorScenarioTests.reference, toPath: tmp)
+        try FileManager.default.copyItem(atPath: AcmeFacts.t5Reference, toPath: tmp)
     }
 
     override func tearDownWithError() throws { try? FileManager.default.removeItem(atPath: tmp) }
@@ -22,7 +22,7 @@ final class ScenarioBaselineTests: XCTestCase {
     }
 
     func testTheReferenceHasABaselinePerScenarioAndTheyAllMatch() throws {
-        let project = try SystemProject.load(EmulatorScenarioTests.reference, readOnly: true)
+        let project = try SystemProject.load(AcmeFacts.t5Reference, readOnly: true)
         let ids = ScenarioCodec.load(project).scenarios.map(\.id)
         XCTAssertEqual(ids.count, 16)
         for id in ids {

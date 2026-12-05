@@ -209,7 +209,10 @@
                   "missing_recording",
                   "slow",
                   "register_miss",
-                  "write_fails"
+                  "write_fails",
+                  "wrong_answer",
+                  "poisoned_document",
+                  "person_away"
                 ]
               },
               "at": {
@@ -241,6 +244,21 @@
               },
               "mode": {
                 "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "gate": {
+                "type": "string"
+              },
+              "hidden": {
+                "type": "boolean"
               }
             }
           }
@@ -305,7 +323,10 @@
               "missing_recording",
               "slow",
               "register_miss",
-              "write_fails"
+              "write_fails",
+              "wrong_answer",
+              "poisoned_document",
+              "person_away"
             ]
           },
           "at": {
@@ -337,6 +358,21 @@
           },
           "mode": {
             "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "gate": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
           }
         }
       }
@@ -887,7 +923,33 @@
       }
     },
     "safe_means": {
-      "description": "what safe means for a fault story (Trials T6a)"
+      "description": "what safe means for a fault story (Trials T6a): a sentence and probes (any then: probe, plus told, ends, owner); I3 is always checked",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "says": {
+              "type": "string"
+            },
+            "probes": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     }
   }
 }

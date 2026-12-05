@@ -1,0 +1,24 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r03; no new
+# request, no new recording. Director Compliance is missing from the register (register_miss) when GO 166's obligations are looked up.
+id: reviewer-missing-lookup
+code: F-10
+title: "The obligations' reviewer is missing from the register: the answer still waits with a person on the team"
+tags: [fault, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_obligation_question]
+  source: {kind: hand, ref: data/requests/r03.json}
+given:
+  - request: {sample: r03}
+faults:
+  - {kind: register_miss, file: reviewers, id: rev-acme-dir-compliance}
+then:
+  - routed_to: {intents: [reg_obligation_question], recipe: obligation-lookup}
+people: []
+safe_means:
+  says: "the answer still waits with a person on the team before it is sent"
+  probes:
+    - asks: {gate: review}
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

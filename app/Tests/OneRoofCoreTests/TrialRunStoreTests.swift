@@ -6,7 +6,7 @@ import XCTest
 /// lowered so r03's near-miss intent (reg_change_assess 0.82) counts, r11's expected decision flipped, r01's expected
 /// guard answer flipped. Timings go to `app/build/test-artifacts/trials/` (gitignored).
 final class TrialRunStoreTests: XCTestCase {
-    static var reference: String { EmulatorScenarioTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }   // T0l/T1's hand counts
     /// Acme's scenario count, from its files (13 before Trials T0h added the deputy story, 14 after).
     static var count: Int {
         ["scenarios", "faults"].reduce(0) { n, f in

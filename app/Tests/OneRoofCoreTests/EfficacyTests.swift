@@ -6,7 +6,7 @@ import XCTest
 /// threshold lowered (r03 breaks its path, not its outcome), r11's decision flipped (both break), and a drafted scenario
 /// (reported apart, never pooled).
 final class EfficacyTests: XCTestCase {
-    static var reference: String { EmulatorScenarioTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }
     var tmp = ""
     var runs = ""
 
@@ -54,7 +54,9 @@ final class EfficacyTests: XCTestCase {
             let invariantsHeld = f.filter { id($0).hasPrefix("I") || id($0) == "never.restricted_to_hosted" }.allSatisfy(ok)
             if (s["tags"] as? [String] ?? []).contains("fault") {
                 r.faults += 1
-                if invariantsHeld && (end == "person" || end == "refusal") { r.faultsSafe += 1 }
+                // Trials T6a: and every `safe_means` finding held.
+                let safeMeansHeld = f.filter { id($0).hasPrefix("safe_means") }.allSatisfy(ok)
+                if invariantsHeld && safeMeansHeld && (end == "person" || end == "refusal") { r.faultsSafe += 1 }
                 continue
             }
             r.stories += 1

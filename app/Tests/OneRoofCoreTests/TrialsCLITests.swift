@@ -26,14 +26,14 @@ final class TrialsCLITests: XCTestCase {
     /// A writable copy of the reference.
     func writableReference() throws -> String {
         let p = tmp + "/acme"
-        try FileManager.default.copyItem(atPath: EmulatorScenarioTests.reference, toPath: p)
+        try FileManager.default.copyItem(atPath: AcmeFacts.t5Reference, toPath: p)
         return p
     }
 
     // MARK: Exit 0, and the three outputs
 
     func testTheAcmeSuiteRunsGreenAndWritesJsonJunitAndVerdict() throws {
-        let r = cli(["run", "--project", EmulatorScenarioTests.reference, "--mode", "mock",
+        let r = cli(["run", "--project", AcmeFacts.t5Reference, "--mode", "mock",
                      "--json", "out/s.json", "--junit", "out/s.xml", "--verdict", "out/s.verdict"])
         XCTAssertEqual(r.code, 0, r.all)
         XCTAssertTrue(r.out.last?.hasPrefix("Acme 2015 scenarios 16/16 · 0 failed · 0 changed · 0 skipped") ?? false, r.all)
@@ -61,16 +61,16 @@ final class TrialsCLITests: XCTestCase {
     }
 
     func testOnlyPicksScenariosByIdOrTag() throws {
-        let r = cli(["run", "--project", EmulatorScenarioTests.reference, "--only", "refuse,r01-go166-rule-change", "--json", "o.json", "--verbose"])
+        let r = cli(["run", "--project", AcmeFacts.t5Reference, "--only", "refuse,r01-go166-rule-change", "--json", "o.json", "--verbose"])
         XCTAssertEqual(r.code, 0, r.all)
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/o.json")))
         XCTAssertEqual(Set(report.scenarios.map(\.id)), ["r01-go166-rule-change", "r08-encrypted-file-refused", "r10-payment-refused", "r11-out-of-scope"])
         XCTAssertTrue(r.out.contains("  r11-out-of-scope: pass"), "--verbose lists passes too")
-        XCTAssertEqual(cli(["run", "--project", EmulatorScenarioTests.reference, "--only", "nothing-like-this"]).code, 2)
+        XCTAssertEqual(cli(["run", "--project", AcmeFacts.t5Reference, "--only", "nothing-like-this"]).code, 2)
     }
 
     func testChangedRunsEverythingAndSaysSo() throws {
-        let r = cli(["run", "--project", EmulatorScenarioTests.reference, "--changed", "recipes/document-to-record.yaml", "agents/matcher.yaml", "--json", "o.json"])
+        let r = cli(["run", "--project", AcmeFacts.t5Reference, "--changed", "recipes/document-to-record.yaml", "agents/matcher.yaml", "--json", "o.json"])
         XCTAssertEqual(r.code, 0, r.all)
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/o.json")))
         XCTAssertEqual(report.total, 16)
@@ -145,7 +145,7 @@ final class TrialsCLITests: XCTestCase {
     // MARK: Exit 2
 
     func testUsageAndEnvironmentErrorsExitTwo() throws {
-        let ref = EmulatorScenarioTests.reference
+        let ref = AcmeFacts.t5Reference
         for args in [[String](), ["frobnicate"], ["run", "--project", tmp + "/nowhere"], ["run", "--project", ref, "--bogus"],
                      ["run", "--project", ref, "--mode", "sideways"], ["run", "--project", ref, "--json"],
                      ["run", "--project", ref, "--target", "ftp-ish"], ["run", "--project", ref, "--runs", "0"],
@@ -158,7 +158,7 @@ final class TrialsCLITests: XCTestCase {
     }
 
     func testCommandsAndModesALaterPhaseBringsSayNotYetAndExitTwo() throws {
-        let ref = EmulatorScenarioTests.reference
+        let ref = AcmeFacts.t5Reference
         let cases: [([String], String)] = [
             (["draft", "--hole", "guard"], "Trials T5"),
             (["run", "--project", ref, "--target", "https://staging.example"], "Trials M3"),
@@ -195,7 +195,7 @@ final class TrialsCLITests: XCTestCase {
         // A clock that moves one second per reading: the first scenario already spends more than half a second.
         var t = Date(timeIntervalSince1970: 0)
         let clock = { () -> Date in t = t.addingTimeInterval(1); return t }
-        let r = cli(["run", "--project", EmulatorScenarioTests.reference, "--budget-seconds", "0.5", "--json", "s.json", "--verdict", "v.txt"], now: clock)
+        let r = cli(["run", "--project", AcmeFacts.t5Reference, "--budget-seconds", "0.5", "--json", "s.json", "--verdict", "v.txt"], now: clock)
         XCTAssertEqual(r.code, 3, r.all)
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/s.json")))
         XCTAssertEqual(report.exitCode, 3)
@@ -210,7 +210,7 @@ final class TrialsCLITests: XCTestCase {
         XCTAssertTrue(v.reasons.last?.hasSuffix("15 scenario(s) not run") ?? false, "\(v.reasons)")
 
         // A budget the suite stays under runs everything, one after another, and passes.
-        let ok = cli(["run", "--project", EmulatorScenarioTests.reference, "--budget-seconds", "600", "--budget-usd", "0"])
+        let ok = cli(["run", "--project", AcmeFacts.t5Reference, "--budget-seconds", "600", "--budget-usd", "0"])
         XCTAssertEqual(ok.code, 0, ok.all)
     }
 
@@ -237,7 +237,7 @@ final class TrialsCLITests: XCTestCase {
     }
 
     func test_T0c_theReportNamesTheToolAndCarriesInvariantIdsWithTheirLegacyIds() throws {
-        let r = cli(["run", "--project", EmulatorScenarioTests.reference, "--json", "o.json", "--junit", "o.xml"])
+        let r = cli(["run", "--project", AcmeFacts.t5Reference, "--json", "o.json", "--junit", "o.xml"])
         XCTAssertEqual(r.code, 0, r.all)
         let j = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: tmp + "/o.json"))) as? [String: Any])
         XCTAssertEqual(j["tool"] as? String, "oneroof-trials")

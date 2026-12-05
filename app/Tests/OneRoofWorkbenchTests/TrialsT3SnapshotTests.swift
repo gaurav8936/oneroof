@@ -40,7 +40,7 @@ final class TrialsT3SnapshotTests: XCTestCase {
         tmp = FileManager.default.temporaryDirectory.appendingPathComponent("trials-t3-\(UUID().uuidString)").path
         runs = tmp + "/trial-runs"
         try FileManager.default.createDirectory(atPath: runs, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(atPath: WorkbenchSnapshotTests.reference, toPath: root)
+        try FileManager.default.copyItem(atPath: AcmeFacts.t5Reference, toPath: root)   // T3's hand counts
         try setFile("system.yaml", "\"read_only\": true", "\"read_only\": false")
     }
     override func tearDownWithError() throws { try? FileManager.default.removeItem(atPath: tmp) }

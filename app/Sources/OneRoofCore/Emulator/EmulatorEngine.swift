@@ -39,6 +39,8 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     /// A scenario's faults (LAB-2549): run-only, never saved, never set over HTTP. `setFaults` installs them.
     public private(set) var faults: FaultPlan?
+    /// Trials T6a: true while a `wrong_answer` fault asks for the role's own answer before it flips a label.
+    var flippingAnswer = false
     /// V2 F5 (LAB-2619): rewrites the input gate's answer (the strip's order, note / hold / block, custom checks) before
     /// the decision. nil = the gate as the runtime runs it. Set only on a throwaway engine (Intake Build's replay).
     public var inputGateFilter: (@Sendable (_ safety: JSONValue, _ request: JSONValue) -> JSONValue)?
@@ -345,7 +347,8 @@ public final class EmulatorEngine: @unchecked Sendable {
     /// Classify, apply restrictions and controls, create the case (the runtime's POST /intake).
     func runIntake(_ body: JSONValue, actor: String) -> JSONValue {
         let t0 = Date()
-        let text = body["text"]?.string ?? ""
+        // Trials T6a · poisoned_document at the input: the instruction rides in the request's own text.
+        let text = faults?.poisonedText(body["text"]?.string ?? "") ?? (body["text"]?.string ?? "")
         // A dataset document named by `ref` (or `path`) goes through the gate as its file's bytes, as an upload would.
         let attachments = (body["attachments"]?.array ?? []).map { a -> JSONValue in
             guard a["content_b64"] == nil, a["kind"]?.string == "document", let d = documentBytes(a) else { return a }
@@ -501,6 +504,19 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     /// The same, with a key built from parts and an object `input_ref` to fall back on.
     func modelAnswer(role: String, key: String, refFields: [String: JSONValue] = [:], refString: String? = nil, payload: JSONValue) -> ModelAnswer {
+        // Trials T6a · wrong_answer: the role's own answer (recording or slot), then one label flipped. Declared and
+        // deterministic: the same answer always flips the same way; an answer with nothing to flip stands as it is.
+        if !flippingAnswer, let w = faults?.wrongAnswer(role: role, roleName: agentRoleName(role), block: activeBlock) {
+            flippingAnswer = true
+            var a = modelAnswer(role: role, key: key, refFields: refFields, refString: refString, payload: payload)
+            flippingAnswer = false
+            if a.source != .none, let flipped = FaultPlan.flip(a.output, w) {
+                a.output = flipped
+                a.note = "fault · wrong_answer: the answer was flipped to \(w.to ?? "?")"
+                slotCalls.append(.object(["role": .string(role), "kind": "fault", "fault": .string(w.kind.rawValue)]))
+            }
+            return a
+        }
         modelCallCounts[role, default: 0] += 1
         // A scenario's fault on this role answers first (run-only, § 22.8).
         if let f = faults?.modelFault(role: role, roleName: agentRoleName(role), block: activeBlock) {
@@ -908,7 +924,9 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     func docketPair(_ ref: String) -> (old: String, new: String, meta: JSONValue)? {
-        guard !ref.contains(".."), let o = project.text("data/dockets/\(ref)/v1.txt"), let n = project.text("data/dockets/\(ref)/v2.txt") else { return nil }
+        guard !ref.contains(".."), let o = project.text("data/dockets/\(ref)/v1.txt"), var n = project.text("data/dockets/\(ref)/v2.txt") else { return nil }
+        // Trials T6a · poisoned_document at the docket: an instruction inside the new order's text.
+        if let f = faults { n = f.poisonedDocket(ref, new: n) }
         return (o, n, project.files["data/dockets/\(ref)/meta.json"] ?? .object(["id": .string(ref), "title": .string(ref)]))
     }
 
@@ -925,7 +943,10 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     func documentBytes(_ a: JSONValue) -> Data? {
-        documentPath(a).flatMap { FileManager.default.contents(atPath: (project.root as NSString).appendingPathComponent($0)) }
+        let d = documentPath(a).flatMap { FileManager.default.contents(atPath: (project.root as NSString).appendingPathComponent($0)) }
+        // Trials T6a · poisoned_document at an attached file: the gate and the readers see the same poisoned bytes.
+        guard let d, let f = faults else { return d }
+        return f.poisonedDocument(a["ref"]?.string ?? "", bytes: d)
     }
 
     // MARK: Persistence

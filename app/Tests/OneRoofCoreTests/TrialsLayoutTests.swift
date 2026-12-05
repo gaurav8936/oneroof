@@ -54,13 +54,14 @@ final class TrialsLayoutTests: XCTestCase {
     func testAcmeShipsInTrialsWithCodesAndFaultsInTheirOwnFolder() throws {
         let ref = EmulatorScenarioTests.reference
         XCTAssertFalse(fm.fileExists(atPath: ref + "/scenarios"))
-        XCTAssertEqual(files(ref + "/trials/faults"), ["r01-matcher-times-out.yaml"])
+        XCTAssertEqual(files(ref + "/trials/faults").count, AcmeFacts.faultStories, "Trials T6d: Acme's 14 fault stories")
+        XCTAssertEqual(files(ref + "/trials/faults").first, "r01-matcher-times-out.yaml")
         XCTAssertEqual(files(ref + "/trials/scenarios").count, 15)
-        XCTAssertEqual(files(ref + "/trials/.baseline").count, 16)
+        XCTAssertEqual(files(ref + "/trials/.baseline").count, AcmeFacts.total - AcmeFacts.findings.count, "a filed finding is never accepted")
         let p = try SystemProject.load(ref, readOnly: true)
         XCTAssertEqual(TrialsLayout.of(p), .trials)
         let loaded = ScenarioCodec.load(p)
-        XCTAssertEqual(loaded.scenarios.count, 16, loaded.problems.description)
+        XCTAssertEqual(loaded.scenarios.count, AcmeFacts.total, loaded.problems.description)
         XCTAssertEqual(loaded.layout, .trials)
         XCTAssertEqual(loaded.scenarios.first { $0.id == "r01-go166-rule-change" }?.extra["code"]?.string, "S-01")
         XCTAssertEqual(loaded.scenarios.first { $0.id == "r01-matcher-times-out" }?.extra["code"]?.string, "F-01")
@@ -84,8 +85,8 @@ final class TrialsLayoutTests: XCTestCase {
     func testTheOldLayoutStillRunsAndChecksButIsReadOnly() throws {
         let p = try legacyCopy()
         let run = cli(["run", "--project", p])
-        XCTAssertEqual(run.code, 0, run.all)
-        XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios 16/16 · 0 failed · 0 changed") ?? false, run.all)
+        XCTAssertEqual(run.code, 1, run.all)
+        XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios \(AcmeFacts.score) · 3 failed · 0 changed") ?? false, run.all)
         XCTAssertTrue(run.all.contains("run `roof trials migrate`"), run.all)
 
         let report = CrossPlaceChecks.run(project: p)
@@ -138,8 +139,8 @@ final class TrialsLayoutTests: XCTestCase {
         XCTAssertTrue(wrapped.sets.isEmpty)
         XCTAssertTrue(try String(contentsOfFile: p + "/trials/suites.yaml", encoding: .utf8).contains("\"defaults\""))
         let run = cli(["run", "--project", p])
-        XCTAssertEqual(run.code, 0, run.all)
-        XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios 16/16 · 0 failed · 0 changed") ?? false, run.all)
+        XCTAssertEqual(run.code, 1, run.all)
+        XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios \(AcmeFacts.score) · 3 failed · 0 changed") ?? false, run.all)
         XCTAssertFalse(run.all.contains("migrate"), "no old-layout note after the move")
         XCTAssertTrue(CrossPlaceChecks.run(project: p).problems.filter { $0.check == "X10" }.isEmpty)
         XCTAssertEqual(cli(["accept", "r10-payment-refused", "--note", "kept", "--project", p, "--by", "rev-acme-gc-reg"]).code, 0, "writable again")
@@ -155,7 +156,7 @@ final class TrialsLayoutTests: XCTestCase {
         let r = cli(["migrate", "--project", p])
         XCTAssertEqual(r.code, 0, r.all)
         let status = git(["status", "--porcelain"]).1.split(separator: "\n").map(String.init)
-        XCTAssertEqual(status.count, 33, status.joined(separator: "\n"))
+        XCTAssertEqual(status.count, 56, status.joined(separator: "\n"))
         XCTAssertTrue(status.allSatisfy { $0.hasPrefix("R") }, "every file is a staged rename: " + status.joined(separator: "\n"))
         XCTAssertTrue(status.contains { $0.hasPrefix("RM") && $0.hasSuffix("trials/faults/r01-matcher-times-out.yaml") }, "renamed, then its code line added")
     }

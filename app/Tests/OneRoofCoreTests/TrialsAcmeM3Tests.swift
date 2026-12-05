@@ -56,7 +56,9 @@ final class TrialsAcmeM3Tests: XCTestCase {
         let p = try SystemProject.load(T7.reference)
         var suite = ScenarioRunner(project: p).runAll()
         Baselines.compare(&suite, project: p)
-        XCTAssertEqual(suite.passed, suite.total, suite.failures.joined(separator: "\n"))
+        // Trials T6d: every story but the three filed findings (LAB-2760/2761/2762), which fail on purpose.
+        XCTAssertEqual(suite.passed, suite.total - AcmeFacts.findings.count, suite.failures.joined(separator: "\n"))
+        XCTAssertEqual(Set(suite.runs.filter { $0.result == .fail }.map(\.scenario)), AcmeFacts.findings)
         XCTAssertEqual(suite.runs.filter { $0.result == .changed }.count, 0)
     }
 

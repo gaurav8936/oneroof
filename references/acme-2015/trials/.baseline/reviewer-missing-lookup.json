@@ -1,0 +1,69 @@
+{
+  "accepted_at" : "2026-12-05T10:49:16Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Trials T6d (LAB-2728): Acme's fault stories. The outcome each fault story reached on its first all-mock run, with its safe_means held; accepted so a later change to where a fault ends shows as changed. Stories whose fault found an unsafe path (F-03, F-04, F-05) have no baseline: they are filed findings (LAB-2761, LAB-2760, LAB-2762), never accepted.",
+  "outcome" : {
+    "citations" : 5,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_obligation_question"
+    ],
+    "reason" : "routed to obligation-lookup (reg_obligation_question)",
+    "recipe" : "obligation-lookup",
+    "review" : {
+      "escalated" : false,
+      "queue" : "regaff",
+      "reviewer" : "rev-acme-regaff"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "lookup",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:021d59ebb89b238cfaec01824ba71818dd2178742ab871d7c9f7c3d38c2a7cb2",
+    "wires" : [
+      "lookup>router",
+      "router>review"
+    ]
+  },
+  "project_hash" : "sha256:5a5cfff9324b9b54efdc0e0a6976fa6e3dfaf506b3314dac56c262a8eb13838f"
+}

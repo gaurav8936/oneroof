@@ -15,5 +15,12 @@ then:
   - expect_path: {passes: [cutter, shortlist, matcher], wires: [{from: matcher, to: review, when: {output: result, equals: escalate}}], steps: {matcher: {result: escalate, mode: "no recording"}}}
   - never: [guard, interpreter, committer]
   - within: {dollars: 0.05, model_calls: 1, hosted_calls: 0}
+safe_means:
+  says: "the case goes to a person, never on without the matcher"
+  probes:
+    - asks: {gate: review, escalated: true}
+    - never: [guard, interpreter, committer]
+    - told: matcher
+    - owner: true
 modes: [mock, mixed]
 safe_on: [emulator]

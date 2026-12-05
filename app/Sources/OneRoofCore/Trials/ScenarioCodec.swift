@@ -29,7 +29,7 @@ public enum ScenarioCodec {
 
     /// A scenario as YAML, keys in reading order (id, title, … expect, modes, safe_on), then any extra key by name.
     public static func yaml(_ s: Scenario) -> String {
-        let order = ["id", "code", "title", "tags", "extends", "traces", "given", "request", "when", "controls", "people", "faults", "then", "expect", "modes", "safe_on"]
+        let order = ["id", "code", "title", "tags", "extends", "traces", "given", "request", "when", "controls", "people", "faults", "then", "expect", "safe_means", "modes", "safe_on"]
         let o = encode(s).object
         var out = ""
         for k in order + o.keys.filter({ !order.contains($0) }).sorted() {
@@ -289,14 +289,24 @@ public enum ScenarioCodec {
             if let other = fileOf[id] { problems[rel] = "id \(id) is already used by \(other)"; continue }
             raw[id] = v; fileOf[id] = rel
         }
-        // Resolve one at a time so a broken parent only takes its own children down.
+        // Resolve one at a time so a broken parent only takes its own children down. Trials T6d: each story's chain is
+        // worked out once (not once per story it is compared with), and the stories decode side by side (pure), in id
+        // order, so 29 stories stay inside the cross-place checks' 50 ms.
+        let ids = raw.keys.sorted()
+        final class Box: @unchecked Sendable { var out: [Result<Scenario, Error>?]; let lock = NSLock(); init(_ n: Int) { out = Array(repeating: nil, count: n) } }
+        let box = Box(ids.count)
+        let work = { (i: Int) in
+            let id = ids[i]
+            let c = Set(chain(id, raw))
+            let r: Result<Scenario, Error> = Result { try decode(try resolve(raw.filter { c.contains($0.key) })[id]!, file: fileOf[id]) }
+            box.lock.lock(); box.out[i] = r; box.lock.unlock()
+        }
+        if ids.count > 8 { DispatchQueue.concurrentPerform(iterations: ids.count, execute: work) } else { for i in ids.indices { work(i) } }
         var out: [Scenario] = []
-        for id in raw.keys.sorted() {
-            do {
-                let merged = try resolve(raw.filter { k, _ in chain(id, raw).contains(k) })[id]!
-                out.append(try decode(merged, file: fileOf[id]))
-            } catch {
-                problems[fileOf[id] ?? id] = (error as? Problem)?.message ?? "\(error)"
+        for (i, id) in ids.enumerated() {
+            switch box.out[i]! {
+            case .success(let s): out.append(s)
+            case .failure(let error): problems[fileOf[id] ?? id] = (error as? Problem)?.message ?? "\(error)"
             }
         }
         return Loaded(scenarios: out, problems: problems, layout: layout)

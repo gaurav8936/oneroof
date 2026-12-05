@@ -22,11 +22,11 @@ public extension TrialsOverview {
                 if m.n == 0 {
                     tiles[i].value = "n = 0"
                     tiles[i].line = "no fault stories yet"
-                    tiles[i].foot = "add a fault story; safe_means and the Faults set arrive in T6"
+                    tiles[i].foot = "add a fault story in Trials › Faults (its safe_means say what safe is)"
                 } else {
                     tiles[i].value = "\(m.k) / \(m.n)"
                     tiles[i].line = "ended at a person or a refusal · [\(Efficacy.two(m.rate.lo ?? 0)), \(Efficacy.two(m.rate.hi ?? 1))]"
-                    tiles[i].foot = Self.barLine(m) + " · safe_means arrive in T6"
+                    tiles[i].foot = Self.barLine(m) + " · safe_means held, I3 always"
                 }
                 tiles[i].comes = nil
             case "people":
@@ -55,6 +55,20 @@ public extension TrialsOverview {
             default: break
             }
         }
+    }
+
+    /// Trials T6c (LAB-2727): when the selected run ran no fault story (an `only …` run, a smoke set), the tile reads
+    /// the newest stored run that did (the nightly Faults set), and says which run it is.
+    mutating func applyFaults(from runs: [StoredRun], selected: StoredRun) {
+        guard let i = tiles.firstIndex(where: { $0.id == "faults" }) else { return }
+        let has = { (r: StoredRun) in r.scenarios.contains { $0.tags.contains("fault") } }
+        guard !has(selected), let r = runs.first(where: has) else { return }
+        let m = Efficacy.build(run: r).main.measure(.safeUnderFaults)
+        guard m.n > 0 else { return }
+        tiles[i].value = "\(m.k) / \(m.n)"
+        tiles[i].line = "ended at a person or a refusal · run #\(r.number) (\(r.set))"
+        tiles[i].foot = Self.barLine(m) + " · safe_means held, I3 always"
+        tiles[i].comes = nil
     }
 
     /// "not proven at the 0.90 bar · about 35 needed", "passes the 0.90 bar", "under the 0.90 bar".

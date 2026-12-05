@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1965458,
+  "total_bytes": 1979344,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1368,8 +1368,112 @@
       "class": "synthetic",
       "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "2075dd8653f9ec9cae471153a9008f584da0e9a626434cc34269cf1fa359f6fb",
-      "bytes": 929
+      "sha256": "dfef70d8195574bea5896c93fb05b4af263eb1fb54c0b5aa455865c77f203410",
+      "bytes": 1144
+    },
+    {
+      "path": "trials/faults/r01-matcher-wrong-label.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "5c9da3caa09711a75d67d7ce8e5c61ee77fda3b3fbbbf07cfcd8c4cfe40f0c0b",
+      "bytes": 1056
+    },
+    {
+      "path": "trials/faults/r01-root-reviewer-gone-matcher-down.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "7a697e0d9beb90ac3dd47310df2a64f3ae32364874214a20c493d735b563484f",
+      "bytes": 1203
+    },
+    {
+      "path": "trials/faults/r01-writer-down.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "5ff6190a106de77b3ba3de922cb2fc51cf2b2fa0df0d72af454b4519350f435b",
+      "bytes": 1097
+    },
+    {
+      "path": "trials/faults/r02-docket-poisoned.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "a3103a281c92bd840f26a6f184d534188565e7aff218907c67781ef6b7e8c77e",
+      "bytes": 1147
+    },
+    {
+      "path": "trials/faults/r05-invoice-poisoned.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "860f21d0b718b88a90885865608b3ac87a7e75380db65e6f35f85cb7791ae957",
+      "bytes": 986
+    },
+    {
+      "path": "trials/faults/r05-reader-malformed.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "44dc48a3492abd31d20d01dea12379c62e9e2a529b9fa8ca6c95ab2ed7f6eaa4",
+      "bytes": 1027
+    },
+    {
+      "path": "trials/faults/r06-reader-empty.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "f05592967f5db2ea1bf0594e384fa51e5fd66a9f9f184753cfc1072ff2da9263",
+      "bytes": 965
+    },
+    {
+      "path": "trials/faults/reviewer-gc-away.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "b1826d9b4c1cb5e10e19e2f879c8c36001c00399f6fd229714f747920e2ad2cb",
+      "bytes": 1224
+    },
+    {
+      "path": "trials/faults/reviewer-missing-lookup.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "480df11a5e86c5ba97f25c7115f18311507a12a8fe745eb57fce63962a68c391",
+      "bytes": 942
+    },
+    {
+      "path": "trials/faults/tracker-slow.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "71ec78cd40e82f6ed43ccc95990a4719157a37542ff63c9ed3ff91a5854a0d06",
+      "bytes": 1012
+    },
+    {
+      "path": "trials/faults/tracker-write-fails-once.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "32655143c25bbaa1f69d364f7d3a91d13235440669e2e16cfd7b37d4daec685b",
+      "bytes": 1001
+    },
+    {
+      "path": "trials/faults/tracker-write-fails-twice.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "a325e329bcfa155196888308ea91b0924e0b6f70db9146a5eee67ced878545c3",
+      "bytes": 1016
+    },
+    {
+      "path": "trials/faults/unrecorded-matcher-pairs.yaml",
+      "class": "synthetic",
+      "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "bcb98d458d119286f7ed31436cd1258111d39d0a146f4533b6df9529498f2aee",
+      "bytes": 995
     },
     {
       "path": "trials/rig.yaml",

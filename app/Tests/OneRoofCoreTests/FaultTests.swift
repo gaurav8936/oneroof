@@ -153,7 +153,7 @@ final class FaultTests: XCTestCase {
         XCTAssertThrowsError(try Fault.from(.object(["at": "matcher", "kind": "gremlins"])))
         XCTAssertThrowsError(try Fault.from(.object(["kind": "timeout"])), "a model fault needs at")
         XCTAssertThrowsError(try Fault.from(.object(["kind": "register_miss"])), "a register miss needs the id")
-        XCTAssertEqual(Fault.Kind.allCases.count, 8)
+        XCTAssertEqual(Fault.Kind.allCases.count, 11, "Trials T6a adds wrong_answer, poisoned_document, person_away")
         let bad = try r01([.object(["at": "matcher", "kind": "gremlins"])])
         XCTAssertEqual(bad.result, .fail)
         XCTAssertTrue(bad.line.contains("fault kind gremlins is not one of"), bad.line)

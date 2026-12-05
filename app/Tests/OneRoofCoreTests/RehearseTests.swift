@@ -7,7 +7,7 @@ import XCTest
 /// error problems refuse; a divergence is found at the right block; a draft is a ghost the suite skips and that passes
 /// once accepted.
 final class RehearseTests: XCTestCase {
-    static let reference = EmulatorScenarioTests.reference
+    static let reference = AcmeFacts.t5Reference   // the stories T5 rehearsed (Rehearse runs no faults)
     var tmp: String!
 
     override func setUpWithError() throws {

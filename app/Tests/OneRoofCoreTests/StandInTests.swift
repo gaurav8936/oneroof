@@ -243,7 +243,9 @@ final class StandInTests: XCTestCase {
         let s = ScenarioRunner(project: project).run(try ScenarioCodec.load(project).scenarios)
         for r in s.runs { XCTAssertEqual(rule(r, "I4")?.ok, true, "\(r.scenario): \(rule(r, "I4")?.message ?? "no I4")") }
         XCTAssertEqual(s.runs.filter { !($0.evidence?.writes ?? []).isEmpty }.map(\.scenario).sorted(),
-                       ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "r04-soc2-stale-review", "r06-contract-review", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy"])
+                       ["r01-go166-rule-change", "r01-matcher-wrong-label", "r01-writer-down", "r02-docket-poisoned", "r02-go174-webhook-rule-change",
+                        "r04-soc2-stale-review", "r06-contract-review", "reviewer-gc-away", "thread-r01-resubmitted-duplicate", "tracker-slow",
+                        "tracker-write-fails-once", "tracker-write-fails-twice", "wait-r01-gc-away-to-deputy"], "Trials T6d: the fault stories that reach the tracker's write too")
         XCTAssertEqual(Invariants.all.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"])
     }
 

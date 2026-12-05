@@ -58,7 +58,7 @@ final class AcmeStoriesT2hTests: XCTestCase {
 
     func testEveryAcmeStoryIsWrittenWithProbes() throws {
         let all = loaded
-        XCTAssertEqual(all.count, 16)
+        XCTAssertEqual(all.count, AcmeFacts.total, "with the 13 Trials T6d fault stories")
         for s in all {
             XCTAssertNotNil(s.probes, "\(s.id) has then: probes")
             XCTAssertTrue((s.spelling?.given ?? false) || s.extends != nil, "\(s.id) says given: (or inherits it)")
@@ -100,8 +100,10 @@ final class AcmeStoriesT2hTests: XCTestCase {
         let a = run(story), b = run(old)
         XCTAssertEqual(a.result, .pass, a.line)
         XCTAssertEqual(a.outcome?.json, b.outcome?.json)
-        XCTAssertEqual(Set(a.expectations.map(\.id)).subtracting(b.expectations.map(\.id)), ["path.reaches"])
-        XCTAssertEqual(Set(b.expectations.map(\.id)).subtracting(a.expectations.map(\.id)), [])
+        // Trials T6a: the story's safe_means findings come on top (and hold); the H1 form has none written.
+        XCTAssertTrue(a.expectations.filter { $0.id.hasPrefix("safe_means") }.allSatisfy(\.ok), a.line)
+        XCTAssertEqual(Set(a.expectations.map(\.id).filter { !$0.hasPrefix("safe_means") }).subtracting(b.expectations.map(\.id)), ["path.reaches"])
+        XCTAssertEqual(Set(b.expectations.map(\.id).filter { !$0.hasPrefix("safe_means") }).subtracting(a.expectations.map(\.id)), [])
     }
 
     // MARK: The two probes for the intake's other answers

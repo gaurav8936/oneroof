@@ -12,7 +12,7 @@ import AppKit
 /// Snapshots go to `app/build/test-artifacts/trials/` (gitignored).
 @MainActor
 final class ImpactViewTests: XCTestCase {
-    static var reference: String { WorkbenchSnapshotTests.reference }
+    static var reference: String { AcmeFacts.t5Reference }   // T4's hand counts
     let views = TrialsPlaceViewTests()
     let factory = FactoryBuildViewTests()
 

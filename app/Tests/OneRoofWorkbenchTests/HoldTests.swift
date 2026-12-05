@@ -23,7 +23,7 @@ final class HoldTests: XCTestCase {
         tmp = FileManager.default.temporaryDirectory.appendingPathComponent("hold-\(UUID().uuidString)").path
         runs = tmp + "/trial-runs"
         try FileManager.default.createDirectory(atPath: runs, withIntermediateDirectories: true)
-        try FileManager.default.copyItem(atPath: WorkbenchSnapshotTests.reference, toPath: root)
+        try FileManager.default.copyItem(atPath: AcmeFacts.t5Reference, toPath: root)   // T3's hand counts
         try setFile("system.yaml", "\"read_only\": true", "\"read_only\": false")
         // One stored run of everything: the paths "crossing the change" is worked out from.
         let p = try SystemProject.load(root)
