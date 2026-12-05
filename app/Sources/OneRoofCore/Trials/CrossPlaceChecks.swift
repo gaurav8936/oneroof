@@ -118,7 +118,7 @@ public enum CrossPlaceChecks {
             let a = r.agent, rec = f.recordings(r.mock)
             if let why = r.declared { return "\(a): declared, no recordings (\(why))" }
             switch rec.keying {
-            case .request, .document:
+            case .request, .document, .docket:
                 let need = Set(r.uses.compactMap(\.ref)), have = need.intersection(rec.refs)
                 return "\(a): \(have.count) of \(need.count) \(rec.keying.rawValue)s the scenarios send are recorded (\(rec.lines) recordings)"
             case .other: return "\(a): \(rec.lines) recordings, keyed by content; each input is checked by the run (I5)"
@@ -409,7 +409,8 @@ public struct X4AgentTypeMatchesItsWire: CrossPlaceCheck {
 /// X5 · Every mocked model role has recordings for the inputs the scenarios send (`Recordings.coverage`, read from the
 /// files: no run). A role that declares `emulator.no_recordings` is a declared gap, not a hole (LAB-2580), and so is a
 /// step a scenario expects as `no recording` or breaks with a fault. Recordings that answer only by request id are a
-/// warning (LAB-2646): their content keys never match, so a request that is not a sample gets the role's fallback.
+/// warning (LAB-2646): a request that is not a sample gets the role's fallback. Docket-keyed recordings (the warrant
+/// writer's since LAB-2646) answer by content: every sample's docket must be covered; inline requests are run-time (I5).
 public struct X5MockedRolesHaveRecordings: CrossPlaceCheck {
     public let id = "X5"
     public let title = "Every mocked model role has recordings for the inputs the scenarios send"
@@ -445,6 +446,11 @@ public struct X5MockedRolesHaveRecordings: CrossPlaceCheck {
                 let rec = f.recordings(a.json["emulator"]!["mock"]!.string ?? "")
                 if rec.keying == .document, !docs.isEmpty {
                     for d in docs { add(aid, Use(scenario: s.id, stage: sid, ref: d, inline: inline, declaredByScenario: byScenario)) }
+                } else if rec.keying == .docket {
+                    // LAB-2646: keyed by the docket pair's content; a sample names its docket, an inline request is
+                    // matched at run time (I5 holds it there).
+                    let docket = (sample?["attachments"]?.array ?? []).first { $0["kind"]?.string == "docket_pair" }?["ref"]?.string
+                    add(aid, Use(scenario: s.id, stage: sid, ref: docket, inline: inline || docket == nil, declaredByScenario: byScenario))
                 } else {
                     add(aid, Use(scenario: s.id, stage: sid, ref: sample?["id"]?.string, inline: inline, declaredByScenario: byScenario))
                 }
@@ -481,7 +487,7 @@ public struct X5MockedRolesHaveRecordings: CrossPlaceCheck {
                                          fixes: [recordFix(r.agent)], key: "request-keyed:\(r.agent)"))
             }
             // Escalation readers read only the fields the ladder could not prove: which ones is known only to a run.
-            guard rec.keying == .request || (rec.keying == .document && r.type != "escalation-reader") else { continue }
+            guard rec.keying == .request || rec.keying == .docket || (rec.keying == .document && r.type != "escalation-reader") else { continue }
             var missing: [String: [String]] = [:]
             for u in open where !u.inline { if let ref = u.ref, !rec.refs.contains(ref) { missing[ref, default: []].append(u.scenario) } }
             for ref in missing.keys.sorted() {

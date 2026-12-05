@@ -123,6 +123,9 @@ final class TrialsLayoutTests: XCTestCase {
         XCTAssertEqual(r.code, 0, r.all)
         XCTAssertFalse(fm.fileExists(atPath: p + "/scenarios"), "the emptied old folder is gone")
         XCTAssertTrue(fm.fileExists(atPath: p + "/trials/suites.yaml"))
+        // Trials T2a: an old project has no rig; Pull in from the project writes the one the exporter wrote.
+        XCTAssertFalse(fm.fileExists(atPath: p + "/" + Rig.file))
+        XCTAssertEqual(cli(["rig", "--project", p, "--pull", "--quiet"]).code, 0)
         let ref = EmulatorScenarioTests.reference
         for rel in files(ref + "/trials") {
             XCTAssertEqual(fm.contents(atPath: p + "/trials/" + rel), fm.contents(atPath: ref + "/trials/" + rel), "trials/\(rel) differs from the reference")

@@ -53,12 +53,13 @@ public struct CrossPlaceFacts: Sendable {
 
     /// One recordings file (`data/recordings/<role>.jsonl`), read only as far as the checks need.
     public struct RecordingFile: Sendable {
-        public enum Keying: String, Sendable { case request, document, other, empty }
+        /// `docket`: keyed by the content of the docket pair a role wrote about (LAB-2646, the warrant writer).
+        public enum Keying: String, Sendable { case request, document, docket, other, empty }
         public var file: String
         public var exists: Bool
         public var lines: Int
         public var keying: Keying
-        /// For request-keyed files: the request ids; for document-keyed: the document ids.
+        /// For request-keyed files: the request ids; for document-keyed: the document ids; for docket-keyed: the dockets.
         public var refs: Set<String>
     }
 
@@ -242,9 +243,10 @@ public struct CrossPlaceFacts: Sendable {
             return RecordingFile(file: rel, exists: true, lines: lines.count, keying: .empty, refs: [])
         }
         let ref = first["input_ref"]
-        let keying: RecordingFile.Keying = ref?["request"] != nil ? .request : ref?["document"] != nil ? .document : .other
+        let keying: RecordingFile.Keying = ref?["request"] != nil ? .request : ref?["document"] != nil ? .document
+            : ref?["docket"] != nil ? .docket : .other
         guard keying != .other else { return RecordingFile(file: rel, exists: true, lines: lines.count, keying: .other, refs: []) }
-        let field = keying == .request ? "request" : "document"
+        let field = keying.rawValue
         let refs = Set(lines.compactMap { (try? JSONValue(data: Data($0.utf8)))?["input_ref"]?[field]?.string })
         return RecordingFile(file: rel, exists: true, lines: lines.count, keying: keying, refs: refs)
     }

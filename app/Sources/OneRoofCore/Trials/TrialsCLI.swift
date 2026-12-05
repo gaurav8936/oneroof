@@ -23,6 +23,7 @@ public struct TrialsCLI {
       check    [--project DIR] [--json OUT]     cross-place checks X1–X10 on the files (no run)
       migrate  [--project DIR] [--dry-run] [--no-git]   move the old scenarios/ folder into trials/ (git mv)
     \(runsUsage)
+      rig      [--project DIR] [--pull [--dry-run] | --check]   the rig (trials/rig.yaml): show, pull in from the project, or check drift
       impact   --changed PATH…                  which scenarios a change touches     (not yet: H6)
       draft    --from-case CASE_ID | --hole BLOCK_OR_WIRE                            (not yet: H5)
       estimate --mode real                      dollars and time before spending     (not yet: H7)
@@ -61,6 +62,7 @@ public struct TrialsCLI {
         case "migrate": return migrateCommand(rest)
         case "runs": return runsCommand(rest)   // Trials T0l (TrialsRunsCLI.swift)
         case "show": return showCommand(rest)   // Trials T0l
+        case "rig": return rigCommand(rest)             // Trials T2a (RigCLI.swift)
         case "impact": return notYet("impact", "working out which scenarios a change touches arrives with impact (Trials T4); `run --changed` runs them all meanwhile")
         case "draft": return notYet("draft", "drafting a scenario from an example or a coverage gap arrives with coverage (Trials T5)")
         case "estimate": return notYet("estimate", "estimating a real run arrives with real mode itself (Trials T7)")

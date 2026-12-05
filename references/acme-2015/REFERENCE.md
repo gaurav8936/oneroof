@@ -35,7 +35,10 @@ something to run, and anyone can learn how an agent system fits together. Export
 - **fast-reader / strong-reader**: Document Lab's captured answers for the reference documents it holds, recorded
   in **stub mode** (`version: stub`). Key: `sha256(sha256(file bytes) + "|" + field name)`. Documents without a
   capture have no recording: the step escalates to a person, as the agent definition says (`on_missing`).
-- **warrant-writer**: the lab's template answer (stub mode); `on_missing: fallback-template`.
+- **warrant-writer**: the lab's template answer (stub mode). Key (LAB-2646): for a docket, the docket pair it was
+  written for, `sha256("docket|" + sha256(v1.txt) + "|" + sha256(v2.txt))`, so any request about that docket finds
+  it by content; for a lookup or document case, the lab's own facts (`sha256` of the normalised what/who/action).
+  `on_missing: fallback-template`.
 - **intent-refiner, judge**: none. The lab ran with these models off; a miss keeps the rules score (refiner) or
   escalates (judge). Plug in a real model to produce answers.
 

@@ -1,15 +1,15 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1847817,
+  "total_bytes": 1853716,
   "files": [
     {
       "path": "REFERENCE.md",
       "class": "synthetic",
       "source": "written for the reference",
       "licence": "same as One Roof",
-      "sha256": "3145508ef7d5f84d827c963aa98fbbc11028b4d2b0f234c7edea984c167a2d6b",
-      "bytes": 3742
+      "sha256": "2e3ed039b11c59874121e0203d7c20c2e79dd597f9860b808cccda75a5b56fd7",
+      "bytes": 4026
     },
     {
       "path": "agents/bm25-shortlist.yaml",
@@ -1032,8 +1032,8 @@
       "class": "synthetic",
       "source": "acme-lab stub-mode warrant (template)",
       "licence": "same as One Roof",
-      "sha256": "80909dceed2fe2c04f8a51d9fa0ccd737bdc17a2bc6feb5356b5738aadf96724",
-      "bytes": 4046
+      "sha256": "cbb55c480fa8580af6ac3baab3542a37c95fae6aa19657c24685652bca79d47d",
+      "bytes": 4473
     },
     {
       "path": "data/register/obligations.json",
@@ -1364,6 +1364,14 @@
       "bytes": 809
     },
     {
+      "path": "trials/rig.yaml",
+      "class": "synthetic",
+      "source": "pulled in from the project by tools/reference_scenarios.py (the same file as `roof trials rig --pull`)",
+      "licence": "same as One Roof",
+      "sha256": "2a12917c6f0e20209123c50c471c0e606ec3f85af8110113808bd2fe6733d5ed",
+      "bytes": 5016
+    },
+    {
       "path": "trials/scenarios/r01-go166-rule-change.yaml",
       "class": "synthetic",
       "source": "generated from data/requests/r01.json by tools/reference_scenarios.py (outcome = the sample's expected)",
@@ -1392,8 +1400,8 @@
       "class": "synthetic",
       "source": "generated from data/requests/r04.json by tools/reference_scenarios.py (outcome = the sample's expected)",
       "licence": "same as One Roof",
-      "sha256": "8c2c04246132e191b4cc1bdfe26450561b1b6851c5eb212b15f93ab41629b221",
-      "bytes": 649
+      "sha256": "a14679d069ba028c36ae74566b3210a7ec12a65cb22ac28c1d85b54db8a60f36",
+      "bytes": 821
     },
     {
       "path": "trials/scenarios/r05-invoice-to-ap.yaml",

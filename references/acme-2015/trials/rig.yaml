@@ -1,0 +1,234 @@
+{
+  "rig": 1,
+  "system": "acme-2015",
+  "places": {
+    "contract": {
+      "file": "intake/contract.json",
+      "use_cases": [
+        "regulatory_dockets",
+        "document_processing",
+        "restricted_finance",
+        "out_of_scope"
+      ],
+      "intents": [
+        "reg_change_assess",
+        "reg_obligation_question",
+        "reg_filing_deadline",
+        "doc_contract_review",
+        "doc_soc2_review",
+        "doc_invoice_process",
+        "vendor_bank_change",
+        "payment_request",
+        "out_of_scope"
+      ]
+    },
+    "recipes": [
+      {
+        "id": "docket-change-to-action",
+        "file": "recipes/docket-change-to-action.yaml",
+        "version": 1,
+        "use_case": "regulatory_dockets"
+      },
+      {
+        "id": "document-to-record",
+        "file": "recipes/document-to-record.yaml",
+        "version": 1,
+        "use_case": "document_processing"
+      },
+      {
+        "id": "obligation-lookup",
+        "file": "recipes/obligation-lookup.yaml",
+        "version": 1,
+        "use_case": "regulatory_dockets"
+      }
+    ],
+    "model_slots": [
+      {
+        "agent": "fast-reader",
+        "model": "claude-haiku-4-5",
+        "pin": "20251001",
+        "mock": "recordings/fast-reader.jsonl",
+        "on_missing": "escalate",
+        "plays": [
+          "document-to-record/fast_reader"
+        ]
+      },
+      {
+        "agent": "intent-refiner",
+        "model": "qwen3-1.7b-class",
+        "pin": "2015.1",
+        "mock": "recordings/intent-refiner.jsonl",
+        "on_missing": "keep-rules-score",
+        "no_recordings": "the lab ran with this model off; a miss keeps the rules score (by design, not a gap)",
+        "plays": [
+          "intake.refinement"
+        ]
+      },
+      {
+        "agent": "judge",
+        "model": "claude-sonnet-4-5",
+        "pin": "20250929",
+        "mock": "recordings/judge.jsonl",
+        "on_missing": "escalate",
+        "no_recordings": "the lab ran with this model off; a miss sends the case to a person (by design, not a gap)",
+        "plays": []
+      },
+      {
+        "agent": "matcher",
+        "model": "ed-minilm-l6-3way",
+        "pin": "int8-23MB",
+        "mock": "recordings/matcher.jsonl",
+        "on_missing": "escalate",
+        "plays": [
+          "docket-change-to-action/matcher"
+        ]
+      },
+      {
+        "agent": "strong-reader",
+        "model": "claude-sonnet-4-5",
+        "pin": "20250929",
+        "mock": "recordings/strong-reader.jsonl",
+        "on_missing": "escalate",
+        "plays": [
+          "document-to-record/strong_reader"
+        ]
+      },
+      {
+        "agent": "warrant-writer",
+        "model": "claude-haiku-4-5",
+        "pin": "20251001",
+        "mock": "recordings/warrant-writer.jsonl",
+        "on_missing": "fallback-template",
+        "plays": [
+          "docket-change-to-action/interpreter"
+        ]
+      }
+    ],
+    "package": {
+      "file": "package/manifest.yaml",
+      "name": "acme-2015",
+      "version": "2015.1"
+    }
+  },
+  "sources": [
+    {
+      "id": "samples",
+      "kind": "samples",
+      "from": "data/requests",
+      "requests": [
+        "r01",
+        "r02",
+        "r03",
+        "r04",
+        "r05",
+        "r06",
+        "r07",
+        "r08",
+        "r09",
+        "r10",
+        "r11",
+        "r12"
+      ]
+    }
+  ],
+  "cast": {
+    "file": "trials/cast.yaml",
+    "people": [
+      {
+        "who": "rev-acme-regaff",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-gc-reg",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-vp-rates",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-vp-asset",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-vp-ops",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-dir-compliance",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-env",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-ap",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-procurement",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-ciso",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-controller",
+        "plays": [
+          "review"
+        ]
+      },
+      {
+        "who": "rev-acme-cro",
+        "plays": [
+          "review"
+        ]
+      }
+    ]
+  },
+  "stand_ins": [
+    {
+      "system": "tracker",
+      "records": "writes",
+      "named_by": [
+        "trials/scenarios/r01-go166-rule-change.yaml"
+      ]
+    }
+  ],
+  "clock": {
+    "mode": "virtual",
+    "start": "2015-01-01T00:00:00Z",
+    "today": "2026-12-03"
+  },
+  "invariants": {
+    "I1": true,
+    "I2": true,
+    "I3": true,
+    "I4": true,
+    "I5": true,
+    "I6": true,
+    "I7": true
+  }
+}

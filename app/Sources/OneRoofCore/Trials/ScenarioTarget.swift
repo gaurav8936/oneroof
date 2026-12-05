@@ -15,8 +15,9 @@ public struct ScenarioTargetError: Error, LocalizedError, Equatable {
 public protocol ScenarioTarget: AnyObject {
     var kind: TargetKind { get }
     func setControl(_ c: JSONValue) throws
-    /// `POST /intake`. `sample` names the sample request this body came from (the emulator tags the case with it, as
-    /// its own seed does, so a recording keyed by request answers).
+    /// `POST /intake`. `sample` names the sample request this body came from. Since LAB-2646 the emulator target does
+    /// not tag the case with it: recordings answer by content (the warrant writer by its docket pair), so a sample and a
+    /// scenario's own words about the same docket get the same answer. A connected target may still use it.
     func intake(_ request: JSONValue, sample: String?) throws -> JSONValue
     func run(case id: String) throws -> JSONValue
     func caseValue(_ id: String) throws -> JSONValue
@@ -36,9 +37,12 @@ public final class EmulatorTarget: ScenarioTarget {
     public var kind: TargetKind { .emulator }
 
     /// A fresh engine on the project, in memory only, on a virtual clock (Trials T0h): people's time costs no wall time.
+    /// Trials T2a: the rig's clock sets where that time starts and the date parts read as today (`trials/rig.yaml`).
     public init(project: SystemProject) {
         engine = EmulatorEngine(project: project, stateDir: nil)
-        engine.clock = VirtualClock()
+        let rig = Rig.load(project)
+        engine.clock = VirtualClock(start: rig?.clock.startDate ?? VirtualClock.epoch)
+        engine.today = rig?.clock.todayDate
     }
 
     func call(_ method: String, _ path: String, _ body: JSONValue? = nil) throws -> JSONValue {
@@ -51,9 +55,7 @@ public final class EmulatorTarget: ScenarioTarget {
     public func setControl(_ c: JSONValue) throws { _ = try call("PUT", "/control", c) }
 
     public func intake(_ request: JSONValue, sample: String?) throws -> JSONValue {
-        let a = try call("POST", "/intake", request)
-        if let sample, let cid = a["case_id"]?.string { engine.tagRequest(cid, sample) }
-        return a
+        try call("POST", "/intake", request)
     }
 
     public func run(case id: String) throws -> JSONValue { try call("POST", "/cases/\(id)/run") }

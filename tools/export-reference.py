@@ -901,16 +901,29 @@ def main() -> None:
     write_jsonl(rec_dir / "strong-reader.jsonl", strong)
     add("data/recordings/fast-reader.jsonl", "synthetic", "document-lab captures (stub mode): acme-lab src/acme_lab/builtin, and tools/reference-captures for inv-copperleaf-0001", "same as One Roof")
     add("data/recordings/strong-reader.jsonl", "synthetic", "document-lab captures in acme-lab src/acme_lab/builtin (stub mode)", "same as One Roof")
+    # LAB-2646: content keys, never request ids. A warrant about a docket is keyed by the docket pair it was written
+    # for (`Recordings.docketKey`: sha256 of "docket|<sha256 v1>|<sha256 v2>"), so a sample and a scenario's own request
+    # about the same docket both find it. A warrant with no docket (a lookup's or a document's: the emulator's own code
+    # writes those, never the writer) keeps the lab's own input as its key (`Recordings.key` of what/who/action).
+    docket_of = {r["id"]: x["ref"] for r in REQUESTS for x in r["attachments"] if x["kind"] == "docket_pair"}
     warrants = []
     for r in acme_cap["requests"]:
         c = r.get("case") or {}
         w = c.get("warrant") if isinstance(c, dict) else None
         if w and w.get("text"):
-            warrants.append({"role": "warrant-writer", "key": "sha256:" + hashlib.sha256(
-                json.dumps({"what": w.get("what_changed"), "who": w.get("who_it_affects"), "action": w.get("recommended_action")},
-                           sort_keys=True).encode()).hexdigest(), "input_ref": {"request": r["id"]},
-                "output": {"text": w["text"]}, "recorded_from": {"lab": "acme-lab", "model": "template",
-                                                                 "version": "stub", "date": date}})
+            ref = docket_of.get(r["id"])
+            if ref:
+                o = sha256_bytes((out / "data/dockets" / ref / "v1.txt").read_bytes())
+                n = sha256_bytes((out / "data/dockets" / ref / "v2.txt").read_bytes())
+                key = "sha256:" + hashlib.sha256(f"docket|{o}|{n}".encode()).hexdigest()
+                input_ref = {"docket": ref, "old": "sha256:" + o, "new": "sha256:" + n}
+            else:
+                facts = "\n".join([w.get("what_changed") or "", w.get("who_it_affects") or "", w.get("recommended_action") or ""])
+                key = "sha256:" + hashlib.sha256(" ".join(facts.lower().split()).encode()).hexdigest()
+                input_ref = {"facts_of": r["id"]}
+            warrants.append({"role": "warrant-writer", "key": key, "input_ref": input_ref,
+                             "output": {"text": w["text"]}, "recorded_from": {"lab": "acme-lab", "model": "template",
+                                                                              "version": "stub", "date": date}})
     write_jsonl(rec_dir / "warrant-writer.jsonl", warrants)
     add("data/recordings/warrant-writer.jsonl", "synthetic", "acme-lab stub-mode warrant (template)", "same as One Roof")
     for role in ("intent-refiner", "judge"):
@@ -1086,7 +1099,10 @@ something to run, and anyone can learn how an agent system fits together. Export
 - **fast-reader / strong-reader**: Document Lab's captured answers for the reference documents it holds, recorded
   in **stub mode** (`version: stub`). Key: `sha256(sha256(file bytes) + "|" + field name)`. Documents without a
   capture have no recording: the step escalates to a person, as the agent definition says (`on_missing`).
-- **warrant-writer**: the lab's template answer (stub mode); `on_missing: fallback-template`.
+- **warrant-writer**: the lab's template answer (stub mode). Key (LAB-2646): for a docket, the docket pair it was
+  written for, `sha256("docket|" + sha256(v1.txt) + "|" + sha256(v2.txt))`, so any request about that docket finds
+  it by content; for a lookup or document case, the lab's own facts (`sha256` of the normalised what/who/action).
+  `on_missing: fallback-template`.
 - **intent-refiner, judge**: none. The lab ran with these models off; a miss keeps the rules score (refiner) or
   escalates (judge). Plug in a real model to produce answers.
 

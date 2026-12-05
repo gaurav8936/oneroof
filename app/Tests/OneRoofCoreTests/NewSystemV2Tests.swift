@@ -137,7 +137,7 @@ final class NewSystemV2Tests: XCTestCase {
         let pins = SystemProjectChecks.read(dst, "package/manifest.yaml")!["models"]!.object
         for m in models { XCTAssertNotNil(pins[m["id"]!.string!], "\(m["id"]!.string!) is pinned") }
 
-        // oneroof-check: no errors; the only warning is the reference's own X5 (LAB-2646).
+        // oneroof-check: no errors; any warning is an X5 one (Acme itself has none since LAB-2646).
         let report = ProjectCheck.run(project: dst)
         XCTAssertEqual(report.errors, 0, report.text)
         XCTAssertTrue((report.all + report.crossPlace).filter { $0.severity == .warning }.allSatisfy { $0.check == "X5" }, report.text)

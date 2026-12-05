@@ -77,10 +77,13 @@ public struct ScenarioRunner: Sendable {
     /// A var so a caller (a test, the Cast page's "try this rule") can run with another cast.
     public var cast: Cast
     public let castProblems: [String]
+    /// Trials T2a: the project's rig (`trials/rig.yaml`), nil when it has none.
+    public var rig: Rig?
 
     public init(project: SystemProject, mode: RunMode = .mock, parallel: Bool = true) {
         self.project = project; self.mode = mode; self.parallel = parallel
         (cast, castProblems) = Cast.load(project)
+        rig = Rig.load(project)
     }
 
     /// Every scenario in the project's `scenarios/` folder.
@@ -158,9 +161,13 @@ public struct ScenarioRunner: Sendable {
         }
 
         let outcome = NormalisedOutcome(evidence)
-        let ctx = RuleContext.of(project: project, recipe: evidence.intake["recipe"]?.string, useCase: evidence.intake["use_case"]?.string,
+        var ctx = RuleContext.of(project: project, recipe: evidence.intake["recipe"]?.string, useCase: evidence.intake["use_case"]?.string,
                                  control: target.engine.call("GET", "/control"), mode: mode, expectedState: s.expect.outcome?.state)
-        let rules = Invariants.check(evidence, ctx)
+        // Trials T0k: what this scenario and the project declare as missing recordings (I5 strict in all-mock).
+        ctx.declaredMisses = RuleContext.declaredMisses(project: project, faults: script.faults,
+                                                        expectedSteps: s.expect.extra["path"]?["steps"]?.object ?? [:])
+        // Trials T2a: the rig can switch an invariant off (`trials/rig.yaml` invariants); every one is on by default.
+        let rules = Invariants.check(evidence, ctx, rules: Invariants.all.filter { rig?.isOn($0.id) ?? true })
         // Every level, the compiled probes included (Trials T0e): the same checks, whichever way the file was written.
         let levels = Self.checkLevels(s.expect, outcome, evidence, rules: rules, project: project, path: script.path, budget: script.budget)
         let exp = levels.findings + peopleFindings

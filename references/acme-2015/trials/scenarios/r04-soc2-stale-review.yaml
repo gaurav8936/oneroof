@@ -15,4 +15,8 @@ expect:
     decision: route
     intents_present: [doc_soc2_review]
     recipe: document-to-record
+  path:
+    # Declared gap (I5): Document Lab never read period_end with its strong model; the field goes to a person.
+    steps:
+      strong_reader: {mode: no recording}
 safe_on: [emulator]

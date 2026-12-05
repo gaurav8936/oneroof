@@ -83,6 +83,14 @@ public struct Recordings: Sendable {
 
     public static func key(_ input: String) -> String { "sha256:" + sha256Hex(Data(normalise(input).utf8)) }
 
+    /// LAB-2646 · The content key of a docket pair: `sha256("docket|<sha256 of v1>|<sha256 of v2>")` over the two texts
+    /// as stored (UTF-8). A role that writes about a whole docket (the warrant writer) is recorded against it, so any
+    /// request about that docket (a sample, or a scenario's own words naming it) finds the recording by content.
+    /// `tools/export-reference.py` computes the same key from the files.
+    public static func docketKey(old: String, new: String) -> String {
+        "sha256:" + sha256Hex(Data("docket|\(sha256Hex(Data(old.utf8)))|\(sha256Hex(Data(new.utf8)))".utf8))
+    }
+
     /// The recording for `input` (or its readable `ref`), first by content hash, then by `input_ref`.
     public func find(role: String, input: String, ref: String? = nil) -> Recording? {
         let list = byRole[role] ?? []

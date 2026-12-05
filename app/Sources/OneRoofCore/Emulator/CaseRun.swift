@@ -323,10 +323,18 @@ struct CaseRun {
         let t0 = Date()
         let facts = DocketFlow.facts(ctx: ctx, changes: changes, customer: engine.decider.customer)
         let input = [facts.what, facts.who, facts.action].joined(separator: "\n")
+        // LAB-2646: by content first: the exact facts (what a plug-in slot records), then the docket pair the warrant is
+        // about (what the lab recorded); the request id is a documented fallback for request-keyed recordings only
+        // (the person's emulator after `POST /emulator/seed`; Trials never tags a case).
         var refFields: [String: JSONValue] = [:]
         if let r = caseValue["request"]?.string { refFields["request"] = .string(r) }
-        let ans = engine.modelAnswer(role: agentId(role, def), key: Recordings.key(input), refFields: refFields, refString: ctx.docketRef.map { "cases/\($0)" },
-                                     payload: .object(["what": .string(facts.what), "who": .string(facts.who), "action": .string(facts.action), "reasoning": .string(facts.reasoning)]))
+        let agent = agentId(role, def)
+        let payload: JSONValue = .object(["what": .string(facts.what), "who": .string(facts.who), "action": .string(facts.action), "reasoning": .string(facts.reasoning)])
+        var ans = engine.modelAnswer(role: agent, key: Recordings.key(input), payload: payload)
+        if ans.source == .none, ans.output["fault"] == nil, ans.output["slot_error"] == nil, !ctx.oldText.isEmpty {
+            ans = engine.modelAnswer(role: agent, key: Recordings.docketKey(old: ctx.oldText, new: ctx.newText), refFields: refFields,
+                                     refString: ctx.docketRef.map { "cases/\($0)" }, payload: payload)
+        }
         var text = "\(facts.what) \(facts.who) \(facts.action)"
         var decided = "template (no recording)", mode = "real"
         if ans.source != .none, let t = ans.output["text"]?.string ?? ans.output["warrant"]?.string, !t.isEmpty {
@@ -508,7 +516,7 @@ struct CaseRun {
 
     mutating func rules(_ role: String, _ def: JSONValue) {
         let t0 = Date()
-        let r = DocumentRules.apply(fields: ctx.fields, docType: ctx.docType, register: engine.register, control: engine.controlSnapshot())
+        let r = DocumentRules.apply(fields: ctx.fields, docType: ctx.docType, register: engine.register, control: engine.controlSnapshot(), now: engine.today ?? Date())
         var items = r.review
         for hit in caseValue["intake"]?["restrictions_hit"]?.array ?? [] where engine.decider.kind(hit["intent"]?.string ?? "") == "person" {
             items.append(.object(["field": .string("_" + (hit["intent"]?.string ?? "restricted")), "value": .null,

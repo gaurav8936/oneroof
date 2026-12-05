@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 
 # A short, readable id per sample: `r01-go166-rule-change`. A sample not listed gets `<id>-<decision>`.
@@ -65,6 +66,15 @@ HAND = {
     seconds_max: 2
     model_steps_max: 2
     hosted_calls: 0""",
+    },
+    # Trials T0k (LAB-2700, I5 strict): the fast reader flags period_end (confidence 0.70 < 0.95, validation
+    # period_end_within_12_months) and the recipe asks the strong reader for it. Document Lab escalated no field of this
+    # report in its capture, so no strong-reader answer exists: a real gap, declared here, never a recording made up.
+    "r04": {
+        "expect": """  path:
+    # Declared gap (I5): Document Lab never read period_end with its strong model; the field goes to a person.
+    steps:
+      strong_reader: {mode: no recording}""",
     },
 }
 
@@ -271,6 +281,93 @@ def scenario_yaml(req: dict) -> str:
 
 
 TRIALS = "trials"
+RIG_SOURCE = "pulled in from the project by tools/reference_scenarios.py (the same file as `roof trials rig --pull`)"
+INVARIANTS = ["I1", "I2", "I3", "I4", "I5", "I6", "I7"]
+CLOCK_START = "2015-01-01T00:00:00Z"   # VirtualClock.epoch: people's time in a run starts here
+
+
+def rig_json(ref: Path, stories: list[tuple[str, str]]) -> dict:
+    """Trials T2a (LAB-2705): `trials/rig.yaml` as "Pull in from the project" builds it (`Rig.pull` in
+    app/Sources/OneRoofCore/Trials/Rig.swift; keep the two in step, RigTests compares them byte for byte). What
+    surrounds the system map, places at their current versions: the contract, recipes, model slots and package; the
+    sample requests; who plays which gates; the stand-ins the stories expect writes to; the clock; I1-I7 on.
+    `stories` = (rel, text) of every story written."""
+    load = lambda rel: json.loads((ref / rel).read_text(encoding="utf-8"))  # noqa: E731
+    system = load("system.yaml")
+    places: dict = {}
+    if (ref / "intake/contract.json").exists():
+        c = load("intake/contract.json")
+        places["contract"] = {"file": "intake/contract.json", "use_cases": [u["id"] for u in c.get("use_cases", []) if "id" in u],
+                              "intents": [i["id"] for i in c.get("intents", []) if "id" in i]}
+    recipes = []
+    for f in sorted((ref / "recipes").iterdir()):
+        if not f.is_file() or f.name.endswith((".layout.json", ".notes.json")) or f.suffix not in (".yaml", ".yml", ".json"):
+            continue
+        r = json.loads(f.read_text(encoding="utf-8"))
+        if isinstance(r, dict) and ("stages" in r or "roles" in r):
+            recipes.append((f"recipes/{f.name}", r))
+    places["recipes"] = []
+    for rel, r in recipes:
+        e = {"id": r.get("id") or Path(rel).stem, "file": rel}
+        if isinstance(r.get("version"), (int, float)):
+            e["version"] = int(r["version"])
+        if r.get("use_case"):
+            e["use_case"] = r["use_case"]
+        places["recipes"].append(e)
+    manifest = load("package/manifest.yaml") if (ref / "package/manifest.yaml").exists() else {}
+    pins = manifest.get("models") or {}
+    plays: dict = {}
+    for rel, r in recipes:
+        rid = r.get("id") or Path(rel).stem
+        for st in r.get("stages") or []:
+            role = st.get("role") or st.get("id")
+            agent = ((r.get("roles") or {}).get(role) or {}).get("agent")
+            if st.get("id") and agent:
+                plays.setdefault(agent, []).append(f"{rid}/{st['id']}")
+    places["model_slots"] = []
+    for f in sorted((ref / "agents").glob("*")):
+        if f.suffix not in (".yaml", ".yml", ".json"):
+            continue
+        a = json.loads(f.read_text(encoding="utf-8"))
+        aid, em = a.get("id") or f.stem, a.get("emulator") or {}
+        if not isinstance(em.get("mock"), str) and not isinstance(em.get("no_recordings"), str):
+            continue
+        mine = plays.get(aid) or (["intake.refinement"] if a.get("type") == "intent-recogniser" else [])
+        e = {"agent": aid}
+        if a.get("model"):
+            e["model"] = a["model"]
+        e["pin"] = pins.get(a.get("model")) if a.get("model") else None
+        for k in ("mock", "on_missing"):
+            if isinstance(em.get(k), str):
+                e[k] = em[k]
+        if em.get("no_recordings"):
+            e["no_recordings"] = em["no_recordings"]
+        e["plays"] = mine
+        places["model_slots"].append(e)
+    if manifest:
+        places["package"] = {"file": "package/manifest.yaml", **{k: manifest[k] for k in ("name", "version") if isinstance(manifest.get(k), str)}}
+    out = {"rig": 1, "system": system.get("id"), "places": places}
+    reqs = [json.loads(p.read_text(encoding="utf-8")).get("id") or p.stem for p in sorted((ref / "data/requests").glob("*.json"))]
+    out["sources"] = [{"id": "samples", "kind": "samples", "from": "data/requests", "requests": reqs}] if reqs else []
+    team = ref / "team.yaml"
+    people = json.loads(team.read_text(encoding="utf-8"))["people"] if team.exists() else \
+        json.loads((ref / "data/register/reviewers.json").read_text(encoding="utf-8"))["reviewers"]
+    gates = gate_ids(ref)
+    out["cast"] = {"file": f"{TRIALS}/cast.yaml", "people": [{"who": r["id"], "plays": gates} for r in people]}
+    named: dict = {}
+    for rel, text in stories:
+        for line in text.split("\n"):
+            m = re.match(r"^  - writes: \{system: ([\w.-]+)", line)
+            if m:
+                named.setdefault(m.group(1), set()).add(rel)
+    out["stand_ins"] = [{"system": k, "records": "writes", "named_by": sorted(named[k])} for k in sorted(named)]
+    profile = ref / "data/register/profile.json"
+    today = json.loads(profile.read_text(encoding="utf-8")).get("eval_reference_date") if profile.exists() else None
+    out["clock"] = {"mode": "virtual", "start": CLOCK_START, "today": today}
+    out["invariants"] = {i: True for i in INVARIANTS}
+    return out
+
+
 EXTRA_SOURCE = "written by hand (Scenarios H1), kept by tools/reference_scenarios.py"
 CAST_SOURCE = "generated from team.yaml by tools/reference_scenarios.py"
 
@@ -287,6 +384,9 @@ def with_code(text: str, code: str) -> str:
 
 def is_fault(text: str) -> bool:
     return any(line.startswith("faults:") for line in text.split("\n"))
+
+
+TrialsStory = re.compile(r"^trials/(scenarios|faults)/[^/]+\.yaml$")
 
 
 def write_scenarios(ref: Path, add=None) -> list[str]:
@@ -318,6 +418,13 @@ def write_scenarios(ref: Path, add=None) -> list[str]:
     rels.append(rel)
     if add:
         add(rel, "synthetic", CAST_SOURCE, "same as One Roof")
+    # Trials T2a: the rig, pulled in from the project once everything it reads is written.
+    rel = f"{TRIALS}/rig.yaml"
+    written = [(r, (ref / r).read_text(encoding="utf-8")) for r in rels if TrialsStory.match(r)]
+    (ref / rel).write_text(json.dumps(rig_json(ref, written), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    rels.append(rel)
+    if add:
+        add(rel, "synthetic", RIG_SOURCE, "same as One Roof")
     return rels
 
 
@@ -330,14 +437,17 @@ def update_manifest(ref: Path, rels: list[str]) -> int:
         b = (ref / rel).read_bytes()
         rid = Path(rel).stem.split("-")[0]
         cast = Path(rel).name == "cast.yaml"
+        rig = Path(rel).name == "rig.yaml"
         if Path(rel).stem in EXTRA:
             source = EXTRA_SOURCE
+        elif rig:
+            source = RIG_SOURCE
         elif cast:
             source = CAST_SOURCE
         else:
             source = SOURCE.format(id=rid)
         entry = by_path.get(rel) or {"path": rel, "class": "synthetic", "source": source, "licence": "same as One Roof"}
-        if Path(rel).stem in EXTRA or cast:
+        if Path(rel).stem in EXTRA or cast or rig:
             entry["source"] = source
         entry["sha256"], entry["bytes"] = hashlib.sha256(b).hexdigest(), len(b)
         by_path[rel] = entry

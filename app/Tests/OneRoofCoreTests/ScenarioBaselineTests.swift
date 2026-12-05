@@ -46,7 +46,7 @@ final class ScenarioBaselineTests: XCTestCase {
         // The warrant writer's recorded answer for r01, one word different.
         let rec = tmp + "/data/recordings/warrant-writer.jsonl"
         let lines = try String(contentsOfFile: rec, encoding: .utf8).components(separatedBy: "\n")
-        let i = try XCTUnwrap(lines.firstIndex { $0.contains("\"request\": \"r01\"") })
+        let i = try XCTUnwrap(lines.firstIndex { $0.contains("\"docket\": \"CPUC-GO166-DOCUMENT") })   // r01's (LAB-2646: by docket)
         var edited = lines
         edited[i] = lines[i].replacingOccurrences(of: "\"text\": \"", with: "\"text\": \"Edited. ")
         XCTAssertNotEqual(edited[i], lines[i])

@@ -17,6 +17,9 @@ public final class EmulatorEngine: @unchecked Sendable {
     /// LAB-2697 · Trials T0h · The clock for people and schedules (gate waits, timeouts, answers). The wall clock here;
     /// a Trials run gives its engine a `VirtualClock`. Steps keep measuring their own `ms` with `Date()`.
     public var clock: any TrialClock = WallClock()
+    /// Trials T2a (LAB-2705): the calendar date parts read as today (a document rule's `max_age_days`), from the rig's
+    /// `clock.today`; nil = the real date (the person's own emulator).
+    public var today: Date?
 
     private let lock = NSLock()
     var recordings: Recordings
@@ -794,13 +797,6 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     public func reset() { lock.lock(); resetLocked(); lock.unlock() }
-
-    /// Mark a case with the sample request it came from, as `POST /emulator/seed` does (a recording keyed by request
-    /// then answers). Used by the Scenarios runner (LAB-2541).
-    func tagRequest(_ caseId: String, _ request: String) {
-        lock.lock(); defer { lock.unlock() }
-        if let i = caseIndex(caseId) { cases[i] = cases[i].setting(["request": .string(request)]) }
-    }
 
     // MARK: Data helpers
 

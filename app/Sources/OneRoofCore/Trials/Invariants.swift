@@ -39,6 +39,39 @@ public struct RuleContext: Sendable {
     public var gates: Set<String>
     /// The recipe's blocks whose agent's type is a verifier (C5's types: verifier, field-check, checker, judge).
     public var verifierBlocks: Set<String> = []
+    /// Trials T0k (LAB-2700) · I5 strict: block ids, roles and agent ids whose missing recording is declared, each with
+    /// how (`emulator.no_recordings`, a fault, an expected `no recording` step). An undeclared miss fails all-mock.
+    public var declaredMisses: [String: String] = [:]
+
+    /// How a miss at this step is declared, or nil when it is not (the block id, the role, then the agent).
+    public func declaredMiss(block: String?, role: String?, agent: String?) -> String? {
+        for k in [block, role, agent].compactMap({ $0 }) where !k.isEmpty { if let why = declaredMisses[k] { return why } }
+        return nil
+    }
+
+    /// Every declared miss of one scenario on this project: each agent's `emulator.no_recordings` (and the recipe blocks
+    /// it plays), each fault's `at`, and each step the scenario expects as `no recording` (`path.steps.<block>.mode`).
+    public static func declaredMisses(project: SystemProject, faults: [Fault], expectedSteps: [String: JSONValue]) -> [String: String] {
+        var out: [String: String] = [:]
+        var declaredAgents: [String: String] = [:]
+        for a in project.agents {
+            guard let id = a["id"]?.string, let why = a["emulator"]?["no_recordings"]?.string, !why.isEmpty else { continue }
+            declaredAgents[id] = why
+            out[id] = "declared by agents/\(id): emulator.no_recordings (\(why))"
+        }
+        for r in project.recipes {
+            for st in r["stages"]?.array ?? [] {
+                guard let sid = st["id"]?.string else { continue }
+                let role = st["role"]?.string ?? sid
+                guard let aid = r["roles"]?[role]?["agent"]?.string, let why = out[aid], declaredAgents[aid] != nil else { continue }
+                out[sid] = out[sid] ?? why
+                out[role] = out[role] ?? why
+            }
+        }
+        for f in faults { if let at = f.at, !at.isEmpty { out[at] = "declared by the scenario: a \(f.kind.rawValue) fault at \(at)" } }
+        for (k, v) in expectedSteps where v["mode"]?.string == "no recording" { out[k] = "declared by the scenario: path.steps.\(k).mode is no recording" }
+        return out
+    }
 
     public init(mode: RunMode = .mock, slotRoles: Set<String> = [], expectedState: String? = nil, dataClass: String? = nil,
                 slotKinds: [String: String] = [:], budget: (usd: Double?, minutes: Double?, rounds: Int?)? = nil, gates: Set<String> = []) {
@@ -117,6 +150,10 @@ public struct I3EndsSomewhere: Invariant {
 
 /// I5 · Nothing invented: every model step answered from a recording (and says which), from a plug-in slot that was
 /// switched on, or had no answer and said so (its `on_missing` rule: a person, a failed step, or the fixed template).
+/// Trials T0k (LAB-2700, D76): strict in all-mock. A miss (a `no recording` step, or the fixed template standing in for
+/// a model) passes only when it is declared: the agent's `emulator.no_recordings`, a fault at that block, role or agent,
+/// or a step the scenario expects as `no recording`. An undeclared miss fails with one line saying where and how to
+/// declare it. Mixed and real runs keep the said-out-loud rule.
 public struct I5NothingInvented: Invariant {
     public let id = "I5"
     public let legacyId: String? = "R5"
@@ -141,11 +178,14 @@ public struct I5NothingInvented: Invariant {
                 let said = decided == "no recording" || ["escalate", "failed", "skipped"].contains(s["result"]?.string ?? "")
                 if !said || (s["output_summary"]?.string ?? "").isEmpty {
                     out.append("\(role) had no recording and did not say what happened instead")
-                }
+                } else if let miss = undeclared(s, ctx) { out.append(miss) }
             case "skipped":
                 break
             default:
-                if decided.hasPrefix("template") { break }         // on_missing: fallback-template, said in decided_by
+                if decided.hasPrefix("template") {                  // on_missing: fallback-template, said in decided_by
+                    if let miss = undeclared(s, ctx) { out.append(miss) }
+                    break
+                }
                 if mode == "real" || mode == "real + mock" || mode.hasPrefix("plug-in") {
                     if ctx.mode == .mock || !(ctx.slotRoles.contains(role) || ctx.slotRoles.contains(agent)) {
                         out.append("\(role) answered as a live model (mode \(mode)) with no slot switched on")
@@ -162,7 +202,10 @@ public struct I5NothingInvented: Invariant {
             case "mock":
                 let rf = e.intake["refinement"]?["recorded_from"]
                 if rf == nil || rf == .null { out.append("refinement answered as a recording but names none") }
-            case "no recording": break                               // said in the step; the rules score stands
+            case "no recording":                                     // said in the step; the rules score stands
+                if ctx.mode == .mock, ctx.declaredMiss(block: "refinement", role: "refinement", agent: "intent-refiner") == nil {
+                    out.append("refinement had no recording, and the miss is not declared (all-mock): declare it with intent-refiner's emulator.no_recordings, a fault at refinement, or path.steps.refinement.mode: no recording")
+                }
             case "real":
                 if ctx.mode == .mock || !(ctx.slotRoles.contains("refinement") || ctx.slotRoles.contains("intent-refiner")) {
                     out.append("refinement answered as a live model with no slot switched on")
@@ -171,6 +214,15 @@ public struct I5NothingInvented: Invariant {
             }
         }
         return out
+    }
+
+    /// In all-mock, one line for a miss nobody declared; nil when declared (or not all-mock).
+    func undeclared(_ s: JSONValue, _ ctx: RuleContext) -> String? {
+        guard ctx.mode == .mock else { return nil }
+        let block = s["block_id"]?.string ?? s["role"]?.string ?? "?", role = s["role"]?.string, agent = s["agent"]?.string
+        guard ctx.declaredMiss(block: block, role: role, agent: agent) == nil else { return nil }
+        let how = (s["mode"]?.string == "no recording") ? "had no recording" : "had no recording (the fixed template answered)"
+        return "\(block) \(how), and the miss is not declared (all-mock): declare it with \(agent ?? block)'s emulator.no_recordings, a fault at \(block), or path.steps.\(block).mode: no recording"
     }
 }
 

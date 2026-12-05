@@ -47,6 +47,19 @@ final class CrossPlaceCheckTests: XCTestCase {
     func errors(_ check: String, _ project: String) -> [CanvasProblem] { problems(check, project).filter { $0.severity == .error } }
     func messages(_ ps: [CanvasProblem]) -> String { ps.map(\.message).joined(separator: "\n") }
 
+    /// The warrant writer's recordings as they were before LAB-2646: `input_ref: {request: rNN}` (a docket row gets the
+    /// sample that names its docket), for the request-keyed warning path.
+    func requestKeyedWarrants(_ p: String) throws {
+        let path = p + "/data/recordings/warrant-writer.jsonl"
+        let rows = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n").map { line -> String in
+            let s = String(line)
+            if s.contains("CPUC-GO166") { return s.replacingOccurrences(of: #""input_ref": {"docket""#, with: #""input_ref": {"request": "r01", "docket""#) }
+            if s.contains("CPUC-GO174") { return s.replacingOccurrences(of: #""input_ref": {"docket""#, with: #""input_ref": {"request": "r02", "docket""#) }
+            return s
+        }
+        try write(p, "data/recordings/warrant-writer.jsonl", rows.joined(separator: "\n") + "\n")
+    }
+
     lazy var acme = run(Self.reference)
 
     // MARK: Acme 2015
@@ -54,9 +67,8 @@ final class CrossPlaceCheckTests: XCTestCase {
     func testAcme2015IsCleanUnderEveryCrossPlaceCheck() {
         XCTAssertEqual(acme.errors, 0, acme.text)
         XCTAssertTrue(acme.ok)
-        // The one warning is LAB-2646: the warrant writer answers only by request id.
-        XCTAssertEqual(acme.problems.map { "\($0.check) \($0.severity.rawValue)" }, ["X5 warning"], acme.text)
-        XCTAssertTrue(acme.problems[0].message.contains("warrant-writer") && acme.problems[0].message.contains("LAB-2646"))
+        // LAB-2646 fixed: the warrant writer answers by content (its docket pair), so Acme has no warning left.
+        XCTAssertEqual(acme.problems.map { "\($0.check) \($0.severity.rawValue)" }, [], acme.text)
         XCTAssertEqual(CrossPlaceChecks.ids, ["X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8", "X9", "X10"])
     }
 
@@ -182,7 +194,7 @@ final class CrossPlaceCheckTests: XCTestCase {
 
     func test_X5_mockedRolesHaveRecordings_passes_declaredGapsAreNotHoles() throws {
         XCTAssertEqual(acme.problems.filter { $0.check == "X5" && $0.severity == .error }, [])
-        XCTAssertTrue(acme.coverage.contains("warrant-writer: 2 of 2 requests the scenarios send are recorded (7 recordings)"), "\(acme.coverage)")
+        XCTAssertTrue(acme.coverage.contains("warrant-writer: 2 of 2 dockets the scenarios send are recorded (7 recordings)"), "\(acme.coverage)")
         // LAB-2580's done-when: with llm_refinement on, the intent refiner (no recordings, declared) is a declared gap.
         let p = try acmeCopy()
         try edit(p, "intake/controls.defaults.yaml") { $0["llm_refinement"] = true }
@@ -195,11 +207,11 @@ final class CrossPlaceCheckTests: XCTestCase {
         let p = try acmeCopy()
         try edit(p, "intake/controls.defaults.yaml") { $0["llm_refinement"] = true }
         try edit(p, "agents/intent-refiner.yaml") { o in var e = o["emulator"] as! [String: Any]; e["no_recordings"] = nil; o["emulator"] = e }
-        let rows = try String(contentsOfFile: p + "/data/recordings/warrant-writer.jsonl", encoding: .utf8).split(separator: "\n").filter { !$0.contains("\"r02\"") }
+        let rows = try String(contentsOfFile: p + "/data/recordings/warrant-writer.jsonl", encoding: .utf8).split(separator: "\n").filter { !$0.contains("CPUC-GO174") }
         try write(p, "data/recordings/warrant-writer.jsonl", rows.joined(separator: "\n") + "\n")
         let ps = errors("X5", p)
         XCTAssertTrue(messages(ps).contains("intent-refiner has no recordings (data/recordings/intent-refiner.jsonl is empty), and 14 scenario(s) reach it"), messages(ps))
-        XCTAssertTrue(messages(ps).contains("warrant-writer has no recording for request r02, which r02-go174-webhook-rule-change send(s)"), messages(ps))
+        XCTAssertTrue(messages(ps).contains("warrant-writer has no recording for docket CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174, which r02-go174-webhook-rule-change send(s)"), messages(ps))
         XCTAssertTrue(ps.allSatisfy { $0.fixes.map(\.title).contains("Record from a slot") })
     }
 
@@ -210,16 +222,19 @@ final class CrossPlaceCheckTests: XCTestCase {
         let ps = errors("X5", p)
         XCTAssertTrue(messages(ps).contains("matcher has no recordings"), messages(ps))
         XCTAssertFalse(messages(ps).contains("r01-matcher-times-out"), "the faulted scenario declares its own miss")
-        // A scenario with its own request (not a sample) is named in the LAB-2646 warning.
+        // A scenario with its own request (not a sample): docket-keyed recordings (LAB-2646) give no warning.
         try write(p, "trials/scenarios/inline-docket.yaml", """
         id: inline-docket
         request: {channel: rest, text: "Compare GO 166 2021 and 2022", attachments: [{kind: docket_pair, ref: CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166}]}
         expect:
           outcome: {decision: route, recipe: docket-change-to-action}
         """)
+        XCTAssertEqual(problems("X5", p).filter { $0.severity == .warning }.count, 0)
+        // Recordings keyed only by request id still warn, and name that scenario.
+        try requestKeyedWarrants(p)
         let w = problems("X5", p).filter { $0.severity == .warning }
         XCTAssertEqual(w.count, 1)
-        XCTAssertTrue(w[0].message.contains("scenarios with their own request: inline-docket"), w[0].message)
+        XCTAssertTrue(w[0].message.contains("LAB-2646") && w[0].message.contains("scenarios with their own request: inline-docket"), w[0].message)
     }
 
     // MARK: X6
@@ -446,7 +461,7 @@ final class CrossPlaceCheckTests: XCTestCase {
         var out: [String] = [], err: [String] = []
         let cli = TrialsCLI(cwd: tmp, out: { out.append($0) }, err: { err.append($0) })
         XCTAssertEqual(cli.run(["check", "--project", Self.reference, "--json", "x.json"]), 0, err.joined())
-        XCTAssertTrue(out.joined().contains("acme-2015: cross-place checks X1–X10: clean, 1 warning(s)"), out.joined())
+        XCTAssertTrue(out.joined().contains("acme-2015: cross-place checks X1–X10: clean, 0 warning(s)"), out.joined())
         let j = try JSONValue(data: Data(contentsOf: URL(fileURLWithPath: tmp + "/x.json")))
         XCTAssertEqual(j["ok"], .bool(true))
         XCTAssertEqual(j["checks"]?.array.count, 10)
@@ -463,13 +478,17 @@ final class CrossPlaceCheckTests: XCTestCase {
     }
 
     func testTheLoaderAndOneroofCheckShowTheCrossPlaceSection() throws {
-        let places = SystemProjectChecks.checkAll(Self.reference)
+        // Acme has no cross-place warning since LAB-2646; a copy with request-keyed warrants shows the section's warning.
+        XCTAssertTrue(ProjectCheck.run(project: Self.reference).crossPlace.isEmpty)
+        let warned = try acmeCopy()
+        try requestKeyedWarrants(warned)
+        let places = SystemProjectChecks.checkAll(warned)
         let cross = try XCTUnwrap(places.first { $0.place == "Cross-place" })
         XCTAssertTrue(cross.findings.allSatisfy(\.ok), "\(cross.findings)")
         XCTAssertTrue(cross.findings.contains { $0.message.hasPrefix("X5 warning: warrant-writer") })
         XCTAssertFalse(try XCTUnwrap(places.first { $0.place == "Checks" }).findings.contains { $0.message.hasPrefix("X") }, "no duplicates in Checks")
 
-        let r = ProjectCheck.run(project: Self.reference)
+        let r = ProjectCheck.run(project: warned)
         XCTAssertTrue(r.ok)
         XCTAssertEqual(r.crossPlace.map(\.check), ["X5"])
         XCTAssertTrue(r.text.contains("  cross-place (X1–X10): 0 problem(s), 1 warning(s)"), r.text)

@@ -52,7 +52,13 @@ final class InvariantTests: XCTestCase {
             step("interpreter", by: "model", mode: "real", decidedBy: "template (no recording)"),
             step("judge", by: "model", mode: "skipped", decidedBy: "skipped", result: "skipped"),
         ]
-        XCTAssertEqual(problems(I5NothingInvented(), evidence(steps: honest)), [])
+        // Said out loud is enough in mixed mode; in all-mock (Trials T0k) each miss must also be declared.
+        XCTAssertEqual(problems(I5NothingInvented(), evidence(steps: honest), RuleContext(mode: .mixed)), [])
+        var declared = RuleContext(mode: .mock)
+        declared.declaredMisses = ["matcher": "a fault", "strong_reader": "expected step", "warrant-writer": "no_recordings"]
+        let honestDeclared = honest.map { s -> JSONValue in s["role"]?.string == "interpreter" ? s.setting(["agent": "warrant-writer"]) : s }
+        XCTAssertEqual(problems(I5NothingInvented(), evidence(steps: honestDeclared), declared), [])
+        XCTAssertEqual(problems(I5NothingInvented(), evidence(steps: honest)).count, 3, "three undeclared misses in all-mock")
         let slot = step("matcher", by: "small-model", mode: "real", decidedBy: "model")
         XCTAssertEqual(problems(I5NothingInvented(), evidence(steps: [slot]), RuleContext(mode: .mixed, slotRoles: ["matcher"])), [])
     }

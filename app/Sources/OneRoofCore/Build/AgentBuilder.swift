@@ -284,6 +284,8 @@ public struct AgentBuilder: Sendable {
             var sample = "?"
             if let req = ref["request"]?.string { sample = req }
             else if let doc = ref["document"]?.string { sample = ref["field"]?.string.map { "\(doc) · \($0)" } ?? doc }
+            else if let docket = ref["docket"]?.string { sample = docket }          // LAB-2646: keyed by its docket pair
+            else if let req = ref["facts_of"]?.string { sample = req }
             else if let k = r["key"]?.string { sample = String(k.suffix(8)) }
             let output: JSONValue = r["output"] ?? .null
             let out: String = output["text"]?.string ?? output.text

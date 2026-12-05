@@ -410,7 +410,7 @@ final class IntakeAgentsBuildTests: XCTestCase {
         XCTAssertTrue(w.modelCheck("qwen3-1.7b-class").problems.first?.contains("the customer's controls allow") == true)
         let cmp = w.compare("moonshot/kimi-k3")
         XCTAssertEqual(cmp.rows.count, 7)
-        XCTAssertEqual(cmp.rows.first?.sample, "r01")
+        XCTAssertEqual(cmp.rows.first?.sample, "CPUC-GO166-DOCUMENT__2021-07-28-166__2022-04-27-166", "LAB-2646: r01's warrant is keyed by its docket")
         XCTAssertTrue(cmp.rows.first?.current.hasPrefix("CPUC General Order 166") == true)
         XCTAssertTrue(cmp.rows.first?.candidate.hasPrefix("no recorded reply for moonshot/kimi-k3") == true)
         XCTAssertTrue(cmp.candidateCheck.passes)

@@ -11,7 +11,7 @@
 #   roof sync-skills <skills-dir>   link one skills folder into every agent's skills home
 #   roof swarm run|merge|clean ...  parallel tasks in git worktrees with file claims (tools/fanout.py)
 #   roof eval <command> ...         run any model on any benchmark (Inspect AI); `roof eval help` lists the commands
-#   roof trials <command> ...       Trials, the whole system end to end, headless: run/check/accept/migrate/rehearse (`roof trials help`)
+#   roof trials <command> ...       Trials, the whole system end to end, headless: run/check/accept/migrate/rehearse/rig (`roof trials help`)
 #   roof scenarios <command> ...    the old name of `roof trials`, kept for good
 #   roof check <project> [--json]   the canvas checks (R0, C1–C17) on a system project, headless; exit 1 = errors
 #   roof new-system --answers F [--out DIR]  New system headless: six answers → first graph; --out writes the project

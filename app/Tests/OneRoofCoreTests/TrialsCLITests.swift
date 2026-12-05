@@ -107,6 +107,16 @@ final class TrialsCLITests: XCTestCase {
         let kept = try String(contentsOfFile: rec, encoding: .utf8).components(separatedBy: "\n")
             .filter { !($0.contains("inv-copperleaf-0001") && $0.contains("\"field\": \"po_number\"")) }
         try kept.joined(separator: "\n").write(toFile: rec, atomically: true, encoding: .utf8)
+        // Trials T0k (I5 strict): the gap is declared on both readers (the field falls through to the strong reader,
+        // which has no recording for it either), so the scenario is changed, not failed.
+        for reader in ["fast-reader", "strong-reader"] {
+            let agent = p + "/agents/\(reader).yaml"
+            var a = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: agent))) as? [String: Any])
+            var em = a["emulator"] as? [String: Any] ?? [:]
+            em["no_recordings"] = "po_number on inv-copperleaf-0001 is not recorded (test)"
+            a["emulator"] = em
+            try JSONSerialization.data(withJSONObject: a, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: agent))
+        }
         let r = cli(["run", "--project", p, "--junit", "s.xml", "--json", "s.json"])
         XCTAssertEqual(r.code, 1, r.all)
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/s.json")))
