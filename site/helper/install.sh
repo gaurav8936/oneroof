@@ -20,10 +20,10 @@ fi
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 say "Downloading One Roof Helper ($REF)…"
-for f in install.sh roof_bridge.py standalone.py roof-phone; do
+for f in install.sh roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roof-phone; do
   curl -fsSL --retry 2 -o "$tmp/$f" "$BASE/$f" || { echo "Could not download $f from $BASE" >&2; exit 1; }
 done
-/usr/bin/python3 -m py_compile "$tmp/roof_bridge.py" "$tmp/standalone.py" || { echo "Downloaded files are damaged; try again." >&2; exit 1; }
+/usr/bin/python3 -m py_compile "$tmp/roof_bridge.py" "$tmp/standalone.py" "$tmp/procs.py" "$tmp/tmuxsrc.py" "$tmp/tabs.py" || { echo "Downloaded files are damaged; try again." >&2; exit 1; }
 chmod 755 "$tmp/roof-phone"
 
 bash "$tmp/install.sh"
