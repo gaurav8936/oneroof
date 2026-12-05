@@ -38,8 +38,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         view.nativeBackgroundColor = Self.background
         view.layer.backgroundColor = Self.background.cgColor
         view.backgroundColor = Self.background
-        view.keyboardAppearance = .dark
-        view.nativeForegroundColor = UIColor(white: 0.9, alpha: 1)
+        view.keyboardAppearance = Look.current.terminalIsDark ? .dark : .light
+        view.nativeForegroundColor = Look.current.terminalForeground   // LAB-2686
         view.optionAsMetaKey = true
         // A tap puts the keyboard up; it is never a mouse click sent to the agent (LAB-2512).
         view.allowMouseReporting = false
@@ -58,7 +58,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         }
     }
 
-    static let background = UIColor(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255, alpha: 1)
+    /// The look's terminal colour (LAB-2686): Graphite, Midnight or Daylight.
+    static var background: UIColor { Look.current.terminalBackground }
     private let path = NWPathMonitor()
     private var foreground: NSObjectProtocol?
 

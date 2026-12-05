@@ -50,3 +50,8 @@ A small HTTP and WebSocket front for roofd, so the One Roof iPhone app (`../ios/
   - Board rows gain `needsYou` (true even when pinned) and `elapsed` (seconds).
 - Tests: `python3 -m unittest discover -s bridge/tests` (fixtures are real screens, redacted).
 - Runbook: `../docs/runbooks/20261204_01_iphone-app-bridge-build-upload-and-away-from-home.md`
+
+
+### 0.5.1 · the conversation itself (LAB-2684, LAB-2685)
+
+`GET /api/sessions/<id>/conversation?m=<milestone>&around=2&compact=1` → `{agent, total, first, last, milestones: [{id, kind, title, at, text, items: [{id, kind, title, at, ok, text?}]}]}`: a window of turns around `m` with the prompt and replies in full. `compact=1` (default) leaves tool text out; the phone fetches a step with `/timeline/steps/<id>` when tapped.

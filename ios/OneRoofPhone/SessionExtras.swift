@@ -23,7 +23,7 @@ struct QuestionCard: View {
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
                         Text(q.text.isEmpty ? "\(session.agentName) is asking" : q.text)
-                            .font(.callout).lineLimit(4).foregroundStyle(.white)
+                            .font(.callout).lineLimit(4).foregroundStyle(Look.current.terminalFG)
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -161,11 +161,13 @@ struct DiffView: View {
     }
 
     private func color(_ l: String) -> Color {
-        if l.hasPrefix("+++") || l.hasPrefix("---") { return .white.opacity(0.6) }
-        if l.hasPrefix("+") { return Color(red: 0.55, green: 0.9, blue: 0.55) }
-        if l.hasPrefix("-") { return Color(red: 1, green: 0.55, blue: 0.55) }
-        if l.hasPrefix("@@") { return .cyan }
-        return .white.opacity(0.85)
+        let fg = Look.current.terminalFG
+        let dark = Look.current.terminalIsDark
+        if l.hasPrefix("+++") || l.hasPrefix("---") { return fg.opacity(0.6) }
+        if l.hasPrefix("+") { return dark ? Color(red: 0.55, green: 0.9, blue: 0.55) : Color(red: 0.1, green: 0.5, blue: 0.2) }
+        if l.hasPrefix("-") { return dark ? Color(red: 1, green: 0.55, blue: 0.55) : Color(red: 0.75, green: 0.15, blue: 0.12) }
+        if l.hasPrefix("@@") { return dark ? .cyan : .blue }
+        return fg.opacity(0.85)
     }
     private func bg(_ l: String) -> Color {
         if l.hasPrefix("+") && !l.hasPrefix("+++") { return .green.opacity(0.12) }

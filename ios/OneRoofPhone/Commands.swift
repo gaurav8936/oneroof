@@ -96,7 +96,7 @@ struct SelectableText: UIViewRepresentable {
         v.isSelectable = true
         v.alwaysBounceVertical = true
         v.backgroundColor = LiveTerminalModel.background
-        v.textColor = UIColor(white: 0.92, alpha: 1)
+        v.textColor = Look.current.terminalForeground
         v.tintColor = .systemTeal
         v.font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         v.textContainerInset = UIEdgeInsets(top: 10, left: 8, bottom: 30, right: 8)

@@ -25,6 +25,7 @@ struct SessionView: View {
     @State private var showChanges = false             // LAB-2661
     @State private var showPreview = false             // LAB-2666
     @State private var context: SessionContext?        // LAB-2665
+    @State private var jump: JumpTarget?               // LAB-2684: the turn picked on the rail
 
     private let keys: [(String, String?, [UInt8])] = [   // label, bridge key, bytes for the live terminal
         ("1", nil, [0x31]), ("2", nil, [0x32]), ("3", nil, [0x33]), ("⏎", "enter", [0x0D]), ("Esc", "esc", [0x1B]),
@@ -61,15 +62,9 @@ struct SessionView: View {
                 LiveTerminalView(model: live)
                     .background(Color(uiColor: LiveTerminalModel.background))
                     .overlay(alignment: .trailing) {
-                        ProgressRail(map: map, status: statusColor) { withAnimation(.snappy) { map.open = true } }
+                        // LAB-2684: drag the rail for a preview; let go to read that turn.
+                        ProgressRail(map: map, status: statusColor) { id in live.hideKeyboard(); jump = JumpTarget(id: id) }
                             .padding(.trailing, 2)
-                    }
-                    .overlay(alignment: .leading) {
-                        // LAB-2677: swipe in from the left edge for the milestones.
-                        Color.clear.frame(width: 18).contentShape(Rectangle())
-                            .gesture(DragGesture(minimumDistance: 12).onEnded { v in
-                                if v.translation.width > 40 { withAnimation(.snappy) { map.open = true } }
-                            })
                     }
                     .overlay(alignment: .bottomTrailing) {
                         // LAB-2513: one tap puts the keyboard away; a tap on the terminal brings it back.
@@ -82,12 +77,6 @@ struct SessionView: View {
                             }
                             .padding(.trailing, 22).padding(.bottom, 10)
                             .accessibilityLabel("Hide the keyboard")
-                        }
-                    }
-                    .overlay {
-                        if map.open {
-                            MapPanel(map: map, session: session) { ask($0) }
-                                .transition(.opacity)
                         }
                     }
                 AttachStrip(attach: attach)
@@ -108,9 +97,9 @@ struct SessionView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .sheet(isPresented: $showHistory) { HistorySheet(sessionId: session.id, title: session.displayName, fontSize: fontSize) }
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(isLive ? Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255) : Color(.systemBackground), for: .navigationBar)
+        .toolbarBackground(isLive ? Color(uiColor: LiveTerminalModel.background) : Color(.systemBackground), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(isLive ? .dark : nil, for: .navigationBar)
+        .toolbarColorScheme(isLive ? (Look.current.terminalIsDark ? .dark : .light) : nil, for: .navigationBar)
         .toolbar {
             // LAB-2665: the session's Linear issue under its name; a tap opens it.
             ToolbarItem(placement: .principal) {
@@ -125,7 +114,7 @@ struct SessionView: View {
                         Text(w).font(.caption2).foregroundStyle(.secondary)
                     }
                 }
-                .foregroundStyle(isLive ? .white : .primary)
+                .foregroundStyle(isLive ? Look.current.terminalFG : .primary)
             }
             if let live, isLive {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -148,8 +137,8 @@ struct SessionView: View {
                 Menu {
                     Section {
                         Button { openSelect() } label: { Label("Select text", systemImage: "selection.pin.in.out") }
-                        Button { live?.hideKeyboard(); withAnimation(.snappy) { map.open = true } } label: {
-                            Label("Conversation map", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                        Button { live?.hideKeyboard(); jump = JumpTarget(id: map.milestones.last?.id ?? "") } label: {
+                            Label("Conversation", systemImage: "text.bubble")
                         }
                         Button { live?.hideKeyboard(); showChanges = true } label: { Label("Changes", systemImage: "plusminus") }
                         Button { live?.hideKeyboard(); showPreview = true } label: { Label("Preview", systemImage: "safari") }
@@ -182,6 +171,7 @@ struct SessionView: View {
         }
         .sheet(isPresented: $showPreview) { PreviewList(session: session) }
         .navigationDestination(isPresented: $showChanges) { ChangesView(session: session) }
+        .navigationDestination(item: $jump) { j in ConversationView(session: session, start: j.id) { ask($0) } }
         .task(id: session.id) {
             if let c = model.client(for: session) { await map.poll(client: c, sessionId: session.id) }
         }
@@ -231,7 +221,6 @@ struct SessionView: View {
 
     /// "Ask about this" from the map: the reference goes into the prompt, the keyboard comes up for the rest.
     private func ask(_ prefix: String) {
-        withAnimation(.snappy) { map.open = false }
         if isLive, let live { live.sendText(prefix, submit: false); live.showKeyboard() } else { reply = prefix; replyFocused = true }
     }
 
@@ -333,6 +322,7 @@ struct SessionView: View {
 }
 
 struct SelectPayload: Identifiable { let id = UUID(); let text: String }
+struct JumpTarget: Identifiable, Hashable { let id: String }
 
 /// The session's output as plain text, up to 2000 lines (LAB-2512): scroll, select and copy anything, whatever the
 /// agent's screen mode.

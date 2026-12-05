@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -1795,22 +1795,8 @@ def tool_input_text(name, inp):
     return json.dumps(inp, indent=1, ensure_ascii=False)
 
 
-def step_detail(sid, step_id):
-    agent, path, _ = find_transcript(sid)
-    if not path:
-        raise KeyError(step_id)
-    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
-    with _tl_lock:
-        ref = tl.refs.get(step_id)
-        found = None
-        m = re.match(r"^m(\d+)(?:s(\d+))?$", step_id)
-        if m and int(m.group(1)) < len(tl.milestones):
-            ms = tl.milestones[int(m.group(1))]
-            found = ms if m.group(2) is None else (ms["steps"][int(m.group(2))] if int(m.group(2)) < len(ms["steps"]) else None)
-        if found is None:
-            raise KeyError(step_id)
-        found = dict(found)
-        found.pop("steps", None)
+def _ref_text(path, ref):
+    """The full text behind a timeline ref: a prompt, a reply, a tool call with its result, a Codex item."""
     text = ""
     if ref:
         o = _line_at(path, ref[1])
@@ -1845,8 +1831,58 @@ def step_detail(sid, step_id):
                                                               _cap(p.get("aggregated_output") or p.get("stdout") or ""))
             else:
                 text = json.dumps(p, indent=1, ensure_ascii=False)
-    found["text"] = _cap(text)
+    return _cap(text)
+
+
+def step_detail(sid, step_id):
+    agent, path, _ = find_transcript(sid)
+    if not path:
+        raise KeyError(step_id)
+    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    with _tl_lock:
+        ref = tl.refs.get(step_id)
+        found = None
+        m = re.match(r"^m(\d+)(?:s(\d+))?$", step_id)
+        if m and int(m.group(1)) < len(tl.milestones):
+            ms = tl.milestones[int(m.group(1))]
+            found = ms if m.group(2) is None else (ms["steps"][int(m.group(2))] if int(m.group(2)) < len(ms["steps"]) else None)
+        if found is None:
+            raise KeyError(step_id)
+        found = dict(found)
+        found.pop("steps", None)
+    found["text"] = _ref_text(path, ref)
     return found
+
+
+# ── LAB-2684 / LAB-2685 · the conversation itself, around a milestone ─────────────────────────────────────────────
+# The phone jumps from the rail to a turn and reads the real thing: your prompt and the agent's replies in full, its
+# tool steps in order. compact=1 leaves tool text out (the phone shows one line and fetches a step when tapped).
+
+def conversation(sid, mid, around=2, compact=True):
+    agent, path, launched = find_transcript(sid)
+    if not path:
+        return {"agent": agent, "milestones": [], "total": 0}
+    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    with _tl_lock:
+        total = len(tl.milestones)
+        m = re.match(r"^m(\d+)", mid or "")
+        centre = int(m.group(1)) if m else total - 1
+        lo, hi = max(0, centre - around), min(total, centre + around + 1)
+        picked = [(i, dict(tl.milestones[i]), list(tl.milestones[i]["steps"])) for i in range(lo, hi)]
+        refs = dict(tl.refs)
+    out = []
+    for i, ms, steps in picked:
+        ms.pop("steps", None)
+        ms["text"] = _ref_text(path, refs.get(ms["id"])) if refs.get(ms["id"]) else ms.get("title", "")
+        items = []
+        for st in steps:
+            it = dict(st)
+            if not compact or st["kind"] in ("reply", "question", "plan"):
+                it["text"] = _ref_text(path, refs.get(st["id"])) if refs.get(st["id"]) else ""
+            items.append(it)
+        ms["items"] = items
+        out.append(ms)
+    return {"agent": agent, "milestones": out, "total": total, "first": lo, "last": hi - 1}
 
 
 # ─────────────────────────────── LAB-2658 · push alerts sent by the Mac ───────────────────────────────
@@ -2449,6 +2485,10 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, context(sid)
             if method == "GET" and action == "ports":   # LAB-2666
                 return 200, ports(sid)
+            if method == "GET" and action == "conversation":   # LAB-2684
+                q = parse_qs(url.query)
+                around = max(0, min(int((q.get("around") or ["2"])[0]), 10))
+                return 200, conversation(sid, (q.get("m") or [""])[0], around, (q.get("compact") or ["1"])[0] != "0")
             if method == "GET" and action == "timeline":   # LAB-2677
                 if len(parts) == 5 and parts[3] == "steps":
                     try:
