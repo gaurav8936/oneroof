@@ -10,7 +10,8 @@ enum CentreView: String, CaseIterable, Codable {
     case history   // LAB-2044: the History place (was the Scroll layout page); LAB-2332: Trace, History its first tab
     case agents, factory, train, ship   // LAB-2332: the planned places
     case intake   // LAB-2452: planned (BUILD)
-    case emulator   // 2.0.16: the Emulator place (LEARN)
+    case emulator   // 2.0.16: the Emulator place (SANDBOX since Trials T1a)
+    case trials     // Trials T1a (LAB-2558): the Trials place (SANDBOX)
 
     var title: String {
         switch self {
@@ -31,6 +32,7 @@ enum CentreView: String, CaseIterable, Codable {
         case .history: return "Trace"   // LAB-2044; LAB-2332: Trace (History is its first tab)
         case .intake: return "Intake"
         case .emulator: return "Emulator"
+        case .trials: return "Trials"
         case .agents: return "Agents"
         case .factory: return "Factory"
         case .train: return "Train"
@@ -42,7 +44,7 @@ enum CentreView: String, CaseIterable, Codable {
     static let switcher: [CentreView] = [.workspace, .overview, .resources, .board, .decisions, .work, .learn]
 
     /// Fleet views fold the Sessions panel away (v0.1 rule); the Plan panel stays for details.
-    var foldsSessions: Bool { [.overview, .resources, .board, .decisions, .subagents, .work, .learn, .loops, .catalog, .evals, .history, .intake, .agents, .factory, .train, .ship, .emulator].contains(self) }
+    var foldsSessions: Bool { [.overview, .resources, .board, .decisions, .subagents, .work, .learn, .loops, .catalog, .evals, .history, .intake, .agents, .factory, .train, .ship, .emulator, .trials].contains(self) }
 }
 
 /// One main window = one workspace (WINDOW_SHELL §1): its own sessions, selection, centre view and text size. All

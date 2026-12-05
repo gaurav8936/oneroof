@@ -346,8 +346,9 @@ public enum Rehearse {
         return mode
     }
 
-    /// One scenario on the session's recipe.
-    public static func rehearse(_ scenario: Scenario, session: RehearseSession) -> Rehearsal {
+    /// One scenario on the session's recipe. Trials T1 (Failure replayed): `stored` is a run read back from a stored
+    /// trial run; the steps are built from it and nothing runs again.
+    public static func rehearse(_ scenario: Scenario, session: RehearseSession, run stored: ScenarioRun? = nil) -> Rehearsal {
         let g = session.graph, project = session.project
         let ghostScenario = scenario.extra["ghost"]?.bool == true
         var s = scenario
@@ -363,7 +364,7 @@ public enum Rehearse {
         r.expected = expectation(s, graph: g, project: project)
         guard session.blockers.isEmpty else { return r }
 
-        let run = ScenarioRunner(project: project, mode: .mock, parallel: false).run(s)
+        let run = stored ?? ScenarioRunner(project: project, mode: .mock, parallel: false).run(s)
         r.result = run.result.label
         if case .skipped(let why) = run.result { r.findings = [why]; return r }
         r.findings = (run.expectations + run.rules).filter { !$0.ok }.map { $0.id.hasPrefix("R") && $0.id.count <= 3 ? "\($0.id) \($0.message)" : $0.message }

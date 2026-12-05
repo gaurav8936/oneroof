@@ -16,12 +16,13 @@ public struct TrialsCLI {
 
       run      [--project DIR] [--mode mock|mixed|real] [--only id,tag,…] [--changed PATH…]
                [--target emulator|URL] [--token-env NAME] [--runs N] [--budget-usd X] [--budget-seconds S]
-               [--json OUT] [--junit OUT] [--verdict FILE] [--slots FILE] [--verbose]
+               [--json OUT] [--junit OUT] [--verdict FILE] [--slots FILE] [--verbose] [--trigger TEXT] [--no-store]
       accept   ID… | --all  --note "why" [--project DIR] [--by TEAM_ID]  write trials/.baseline/<id>.json
       rehearse RECIPE (--sample ID | --all | --list) [--project DIR] [--json] [--out FILE] [--draft [--write]]
                                                 the Rehearse overlay's step list, headless (exit 4 = refused)
       check    [--project DIR] [--json OUT]     cross-place checks X1–X10 on the files (no run)
       migrate  [--project DIR] [--dry-run] [--no-git]   move the old scenarios/ folder into trials/ (git mv)
+    \(runsUsage)
       impact   --changed PATH…                  which scenarios a change touches     (not yet: H6)
       draft    --from-case CASE_ID | --hole BLOCK_OR_WIRE                            (not yet: H5)
       estimate --mode real                      dollars and time before spending     (not yet: H7)
@@ -58,6 +59,8 @@ public struct TrialsCLI {
         case "rehearse": return rehearseCommand(rest)   // V2 F4 (RehearseCLI.swift)
         case "check": return checkCommand(rest)
         case "migrate": return migrateCommand(rest)
+        case "runs": return runsCommand(rest)   // Trials T0l (TrialsRunsCLI.swift)
+        case "show": return showCommand(rest)   // Trials T0l
         case "impact": return notYet("impact", "working out which scenarios a change touches arrives with impact (Trials T4); `run --changed` runs them all meanwhile")
         case "draft": return notYet("draft", "drafting a scenario from an example or a coverage gap arrives with coverage (Trials T5)")
         case "estimate": return notYet("estimate", "estimating a real run arrives with real mode itself (Trials T7)")
@@ -83,7 +86,7 @@ public struct TrialsCLI {
     static let valueOptions: Set<String> = ["--project", "--mode", "--only", "--target", "--token-env", "--runs", "--budget-usd",
                                             "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--note", "--by"]
     static let multiOptions: Set<String> = ["--changed"]
-    static let flagOptions: Set<String> = ["--verbose", "--all", "--quiet", "--dry-run", "--no-git"]
+    static let flagOptions: Set<String> = ["--verbose", "--all", "--quiet", "--dry-run", "--no-git", "--no-store"]
 
     /// `--key value`, `--key=value`, `--changed a b c` (until the next option), flags and positional words.
     static func parse(_ args: [String], allowed: Set<String>) throws -> Options {
@@ -135,7 +138,7 @@ public struct TrialsCLI {
         let o: Options
         do {
             o = try Self.parse(args, allowed: ["--project", "--mode", "--only", "--changed", "--target", "--token-env", "--runs", "--budget-usd",
-                                                "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--verbose", "--quiet"])
+                                                "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--verbose", "--quiet", "--trigger", "--no-store"])
         } catch let e as UsageError { return usageError("run", e.message) } catch { return usageError("run", "\(error)") }
         if let extra = o.positional.first { return usageError("run", "unexpected argument \(extra) (scenario ids go in --only)") }
 
@@ -212,6 +215,7 @@ public struct TrialsCLI {
         Baselines.compare(&suite, project: project)
 
         let code: Exit = budget?.over == true ? .overBudget : (suite.passed + suite.runs.filter { if case .skipped = $0.result { return true } else { return false } }.count == suite.total ? .pass : .failed)
+        let stored = storeRun(suite, project: project, scenarios: loaded.scenarios, options: o)   // Trials T0l
         let report = ScenarioReport(suite: suite, project: project, scenarios: loaded.scenarios, exitCode: code.rawValue, budget: budget, notes: notes)
 
         // Files first, so a reader of the exit code finds them written.
@@ -245,6 +249,7 @@ public struct TrialsCLI {
             }
             for f in suite.problems.keys.sorted() { out("  \(f): \(suite.problems[f]!)") }
             for n in notes { out("  note: \(n)") }
+            out("  \(stored)")
             let noBaseline = suite.runs.filter { $0.baseline == .none }.map(\.scenario)
             if !noBaseline.isEmpty { out("  no baseline yet (judged on expectations only): \(noBaseline.joined(separator: ", "))") }
             if let b = budget, b.over { out("  " + report.reasons.last!) }

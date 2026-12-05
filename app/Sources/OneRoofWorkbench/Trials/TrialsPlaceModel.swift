@@ -1,0 +1,279 @@
+import SwiftUI
+import Observation
+import OneRoofCore
+
+// LAB-2558 · LAB-2703 · LAB-2559 · LAB-2561 · Trials T1 · the Trials place's state (design 08_trials § 2, § 5.1, § 5.6,
+// § 5.7). One model per open project: the stored runs (T0l), the selected run, its Overview and run facts, the system
+// map coloured by that run (F7's map, every recipe collapsed), and a failure replayed on the map through F4's overlay
+// model (`RehearseOverlayModel.load(_:)` fed a `TrialReplay`'s steps in map ids). Nothing here runs a scenario except
+// Run all / Re-run failed, which store a new run the same way `roof trials run` does.
+
+/// The ten tabs in the handoff's order. Check: Overview, Runs, Efficacy, Coverage, Impact. Build: Rig, Scenarios, Cast,
+/// Suites, Faults (§ 1.3). Tabs a later phase brings say which.
+public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
+    case overview, rig, scenarios, cast, suites, runs, efficacy, coverage, faults, impact
+    public var id: String { rawValue }
+    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    public var mode: PlaceMode { [.rig, .scenarios, .cast, .suites, .faults].contains(self) ? .build : .check }
+    /// nil: built now; else the Trials phase that brings it.
+    public var comes: String? {
+        switch self {
+        case .overview, .runs: return nil
+        case .rig, .scenarios, .cast: return "T2"
+        case .suites: return "T3"
+        case .impact: return "T4"
+        case .efficacy, .coverage: return "T5"
+        case .faults: return "T6"
+        }
+    }
+    /// What the tab will answer (§ 5's table), shown on its placeholder.
+    public var answers: String {
+        switch self {
+        case .overview: return "Does the whole system still work, and how well?"
+        case .rig: return "What is the system under test, and do its parts fit? The system map as the canvas, with lanes for cast, stand-ins and sources, and X1–X12 on its wires."
+        case .scenarios: return "What story must the system handle? Given / When / Then, the expected path and its probes, Graph | Text with one undo."
+        case .cast: return "Who answers at each gate, and how? One card per person, rules that match top to bottom, timing on the virtual clock."
+        case .suites: return "Which scenarios run when, and what do they hold back? Columns of scenario cards and the trigger → set → hold graph."
+        case .runs: return "What happened in this run, and where did it fail?"
+        case .efficacy: return "How well does the system work, and how sure are we? Four kinds of right, each with n and a Wilson interval."
+        case .coverage: return "What does no scenario exercise? Blocks, wires, intents, gate answers, cast rules and fault kinds, with gaps to draft."
+        case .faults: return "Does the system fail safe? Drag a fault onto a block, say what safe means, read safe or unsafe."
+        case .impact: return "What did this one change do to the whole system? Better, worse, changed or same per scenario, before you save."
+        }
+    }
+    public static func first(_ m: PlaceMode) -> TrialsTab { m == .check ? .overview : .rig }
+}
+
+/// What "Open in its place" asks the host to open.
+public struct TrialsOpenRequest: Equatable, Sendable {
+    public enum Target: String, Sendable { case intake, factory }
+    public var target: Target
+    public var recipe: String?
+    /// The recipe's own block id, or the intake step id (`intake.intent_scoring`).
+    public var block: String?
+    public var definition: URL?
+}
+
+@Observable
+public final class TrialsPlaceModel {
+    public typealias ReplayShows = TrialReplay.Shows
+
+    public var tab: TrialsTab = .overview
+    /// Check | Build: switching jumps to the mode's first tab; a tab's mode is the mode (§ 1.3).
+    public var mode: PlaceMode {
+        get { tab.mode }
+        set { if newValue != tab.mode { tab = .first(newValue) } }
+    }
+
+    public let projectRoot: String
+    public private(set) var project: SystemProject?
+    public private(set) var map: SystemMap?
+    public private(set) var store: RunStore?
+    public private(set) var runs: [StoredRunSummary] = []
+    public private(set) var run: StoredRun?
+    public private(set) var previous: StoredRun?
+    public private(set) var overview: TrialsOverview?
+    /// The system map, recipes collapsed, coloured by the selected run (green passed, red failed here, a badge per block).
+    public private(set) var heatMap: WorkbenchModel?
+    public private(set) var replay: TrialReplay?
+    public private(set) var replayCanvas: WorkbenchModel?
+    public private(set) var replayShows: ReplayShows = .both
+    /// Path only (the blocks either path crossed) or the whole map.
+    public private(set) var replayWholeMap = false
+    /// Runs page: the outcome diff against the run before.
+    public var comparing = false
+    public var message: String?
+    public private(set) var isRunning = false
+    /// Milliseconds the last open took (project, map, stored run, overview, coloured map).
+    public private(set) var openMs: Double?
+    public var acceptNote = ""
+    public private(set) var acceptOutput: [String] = []
+
+    /// The host opens a block in Intake or the Factory (the app sets it).
+    @ObservationIgnored public var onOpen: ((TrialsOpenRequest) -> Void)?
+    /// The one sentence's links: "evals", "trials", "factory".
+    @ObservationIgnored public var onPlace: ((String) -> Void)?
+    @ObservationIgnored let base: String
+    @ObservationIgnored let now: () -> Date
+
+    public init(projectRoot: String, base: String = RunStore.defaultBase, now: @escaping () -> Date = Date.init) {
+        self.projectRoot = projectRoot; self.base = base; self.now = now
+    }
+
+    // MARK: Loading
+
+    /// Reads the project, its map and its stored runs, and opens the newest run.
+    public func load() {
+        let t0 = Date()
+        do {
+            let p = try SystemProject.load(projectRoot)
+            project = p
+            store = RunStore(project: p, base: base)
+            map = try? SystemMap.load(project: p)
+        } catch {
+            message = "No system project at \(projectRoot): " + ((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            return
+        }
+        runs = store?.list() ?? []
+        if let n = runs.first?.number { select(n) } else { run = nil; overview = nil; heatMap = nil }
+        openMs = Date().timeIntervalSince(t0) * 1000
+    }
+
+    /// Opens one stored run: its Overview, its facts and the map coloured by it.
+    public func select(_ n: Int) {
+        guard let store else { return }
+        do { run = try store.load(n) } catch { message = (error as? LocalizedError)?.errorDescription; return }
+        previous = store.previous(n)
+        guard let run else { return }
+        let ov = TrialsOverview.build(run: run, previous: previous, map: map, allRuns: runs, now: now())
+        overview = ov
+        heatMap = map.map { Self.heatCanvas($0, ov.heat) }
+        if let r = replay, run.scenario(r.scenario) == nil { closeReplay() }
+    }
+
+    /// The collapsed map as a read-only canvas, coloured by `heat`.
+    static func heatCanvas(_ map: SystemMap, _ heat: [String: BlockHeat]) -> WorkbenchModel {
+        let collapsed = Set(map.recipes.map(\.id))
+        let g = map.graph(collapsed: collapsed)
+        let wb = WorkbenchModel(graph: g, layout: map.layout(collapsed: collapsed, for: g), title: map.projectName, kindTag: "TRIALS",
+                                version: "last run", savedTo: "read-only", palette: [])
+        wb.checks = []
+        wb.editor.structureLock = "The Trials map is read-only: open a recipe in the Factory to change it."
+        var states: [BlockID: BlockState] = [:], tokens: [BlockID: String] = [:]
+        for b in g.blocks {
+            let h = heat[b.id]
+            states[b.id] = h?.state ?? .dim
+            if let n = h?.scenarios, n > 0 { tokens[b.id] = "\(n)" }
+        }
+        wb.states = states
+        wb.tokens = tokens
+        return wb
+    }
+
+    public var latest: StoredRunSummary? { runs.first }
+    public var failing: [StoredScenario] { run?.scenarios.filter { $0.failed || $0.result == "changed" } ?? [] }
+
+    // MARK: Running
+
+    /// Runs every scenario (or only `ids`) all-mock off the main thread, stores the run and opens it.
+    public func runAll(only ids: [ScenarioID]? = nil, trigger: String = "app · Run all", wait: Bool = false) {
+        guard let p = project, let store, !isRunning else { return }
+        isRunning = true
+        message = ids == nil ? "Running every scenario…" : "Re-running \(ids!.count) failed scenario(s)…"
+        let work = { [weak self] in
+            let loaded = ScenarioCodec.load(p)
+            let chosen = ids.map { want in loaded.scenarios.filter { want.contains($0.id) } } ?? loaded.scenarios
+            var suite = ScenarioRunner(project: p).run(chosen)
+            if ids == nil { suite.problems = loaded.problems }
+            Baselines.compare(&suite, project: p)
+            let stored = try? store.store(suite, project: p, scenarios: loaded.scenarios, trigger: trigger, set: ids.map { "only " + $0.joined(separator: ",") } ?? "all")
+            let finish = {
+                guard let self else { return }
+                self.isRunning = false
+                self.runs = store.list()
+                if let s = stored { self.select(s.number); self.message = "Run #\(s.number): \(s.score) · \(s.failed) failed · \(s.changed) changed" }
+                else { self.message = "The run finished but could not be stored in \(store.folder)" }
+            }
+            if Thread.isMainThread { finish() } else { DispatchQueue.main.async(execute: finish) }
+        }
+        if wait { work() } else { DispatchQueue.global(qos: .userInitiated).async(execute: work) }
+    }
+
+    public func rerunFailed(wait: Bool = false) {
+        let ids = failing.map(\.id)
+        guard !ids.isEmpty else { message = "Nothing failed in this run."; return }
+        runAll(only: ids, trigger: "app · Re-run failed", wait: wait)
+    }
+
+    // MARK: Failure replayed
+
+    /// Replays one scenario of the selected run on the map, standing on its divergence step.
+    public func openReplay(_ id: ScenarioID) {
+        guard let run, let p = project, let map else { return }
+        do {
+            let r = try TrialReplay.build(run: run, scenario: id, project: p, map: map)
+            replay = r
+            acceptNote = ""; acceptOutput = []
+            tab = .runs
+            buildReplayCanvas()
+        } catch { message = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
+    }
+
+    public func closeReplay() { replay = nil; replayCanvas = nil; replayShows = .both }
+
+    public func showReplay(_ s: ReplayShows) { replayShows = s; buildReplayCanvas() }
+    public func setReplayWholeMap(_ on: Bool) { replayWholeMap = on; buildReplayCanvas() }
+
+    func buildReplayCanvas() {
+        guard let r = replay, let map, let p = project else { return }
+        let full = map.graph()
+        let g: Graph, layout: GraphLayout
+        if replayWholeMap { g = full; layout = map.layout(for: full) } else { g = r.focus(full); layout = TidyLayout().layout(g) }
+        let wb = WorkbenchModel(graph: g, layout: layout, title: "\(r.scenario) · run #\(r.run)", kindTag: "REPLAY", version: "run #\(r.run)",
+                                savedTo: "read-only", palette: [])
+        wb.checks = []
+        wb.editor.structureLock = "A replay is read-only: open the block in its place to change it."
+        let session = RehearseSession(project: p, recipe: "system-map", recipeFile: "", graph: g, blockers: [], all: [])
+        let overlay = RehearseOverlayModel(session: session)
+        overlay.workbench = wb
+        wb.rehearse = overlay
+        overlay.load(r.overlay(replayShows))
+        if replayShows != .expected, let d = r.divergence { overlay.move(to: d.step - 1) } else { overlay.toEnd() }
+        replayCanvas = wb
+    }
+
+    public var replayCursor: Int { replayCanvas?.rehearse?.cursor ?? 0 }
+    public func stepForward() { replayCanvas?.rehearse?.stepForward() }
+    public func stepBack() { replayCanvas?.rehearse?.stepBack() }
+    public func moveReplay(to i: Int) { replayCanvas?.rehearse?.move(to: i) }
+
+    // MARK: The two ways out
+
+    /// Where "Open in its place" goes for the divergence block: Intake for an intake step, the Factory for a recipe block.
+    public var openTarget: TrialsOpenRequest? {
+        guard let b = replay?.divergence?.block else { return nil }
+        if b.hasPrefix("intake.") { return TrialsOpenRequest(target: .intake, recipe: nil, block: b, definition: nil) }
+        let (r, local) = SystemMap.split(b)
+        guard let r else { return nil }
+        return TrialsOpenRequest(target: .factory, recipe: r, block: local.hasPrefix("recipe:") ? nil : local, definition: map?.recipe(r)?.url)
+    }
+
+    public var openLabel: String {
+        guard let t = openTarget else { return "Open in its place" }
+        return t.target == .intake ? "Open \(TrialsOverview.blockName(t.block ?? "")) in Intake" : "Open \(t.block ?? t.recipe ?? "the recipe") in the Factory"
+    }
+
+    public func openInPlace() {
+        guard let t = openTarget else { message = "Nothing to open: this replay has no divergence."; return }
+        guard let onOpen else { message = "Open in its place: \(openLabel) (the app opens it)"; return }
+        onOpen(t)
+    }
+
+    /// "Accept new behaviour" through the existing `roof trials accept` (its note and its default `--by`). A signed
+    /// acceptance by a `team.yaml` id, and editing a broken probe, arrive in T3 (D89); today `accept` writes a baseline
+    /// for a scenario whose probes hold, and refuses one that fails, with the reason.
+    public func accept() {
+        guard let r = replay else { return }
+        let note = acceptNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !note.isEmpty else { acceptOutput = ["Write why the new behaviour is right first: a baseline says why its outcome is right."]; return }
+        var lines: [String] = []
+        let cli = TrialsCLI(cwd: projectRoot, out: { lines.append($0) }, err: { lines.append($0) })
+        let code = cli.run(["accept", r.scenario, "--project", projectRoot, "--note", note])
+        acceptOutput = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        message = code == 0 ? "Accepted \(r.scenario): baseline written (by the default signer; signatures by team id arrive in T3)" : "Not accepted: see the lines under the button"
+    }
+
+    /// The one-line headline the run bar shows on the Runs page.
+    public var runBarLine: String? {
+        guard let run else { return nil }
+        if run.ok && run.changed == 0 { return nil }
+        return "\(run.failed + run.changed) of \(run.total) not passing · Save as live holds arrive with trial sets in T3"
+    }
+}
+
+public extension TrialsOpenRequest {
+    /// The same request in F7's form, for the Factory's `openFromMap` (F3), when it names a recipe.
+    var mapRequest: SystemMapOpenRequest? {
+        recipe.map { SystemMapOpenRequest(recipe: $0, block: block, definition: definition) }
+    }
+}
