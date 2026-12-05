@@ -7,7 +7,23 @@ The sessions on your Mac, on your phone. See them, start one and answer it. The 
   - `Bridge.swift`: pairing, addresses, HTTP and WebSocket client
   - `LiveTerminal.swift`: the SwiftTerm live terminal
   - `SessionView.swift`, `SessionsView.swift`, `NewSessionView.swift`, `PairView.swift`, `App.swift`
-- What the app shows (0.3.2, needs bridge 0.4.0; an older bridge still works with the old list):
+  - `BridgeV5.swift`: the bridge 0.5.0 calls · `ConversationMap.swift`: rail, milestones, steps · `Attach.swift`: images
+  - `Commands.swift` + `CleanCommand.swift`: Select mode, clean copy, Run… · `SessionExtras.swift`: question card,
+    changes, voice, preview · `Push.swift` + `LiveActivity.swift` + `../OneRoofWidgets/`: alerts and the Live Activity
+- Tests on the Mac, no simulator: `bash Tests/run.sh` (the command cleaner)
+- What 0.4.0 adds (needs bridge 0.5.0; with 0.4.0 the new parts stay hidden) — LAB-ONEROOF-IPHONE:
+  - smooth live terminal: scroll batched per frame with momentum, one resize per keyboard move, output batched, no
+    white after the keyboard goes down, reconnects with the last screen kept (LAB-2676, LAB-2675, LAB-2662)
+  - conversation map: a rail on the right (a tick per prompt), swipe in from the left for Milestones, Steps along the
+    bottom with a scrubber, a tap opens a step with Run… and Ask about this (LAB-2677)
+  - 📎 attach photos, screenshots, files, camera or a pasted image: saved on the Mac, path typed into the session (LAB-2682)
+  - ⋯ → Select text: native selection; Copy cleans the text so it runs; Run… in a new terminal or an open one
+    (LAB-2679, LAB-2680, LAB-2681)
+  - one-tap answers to an agent's question, also Allow/Deny from the alert (LAB-2659); alerts when a session needs you
+    or finishes, sent by the Mac (LAB-2658; one-time key: `bash ../bridge/setup-push.sh`); Live Activity (LAB-2660)
+  - Changes (diffs), 🎤 voice recognised on the phone, Preview of a dev server, search, the session's Linear issue,
+    New session from an issue, several Macs (LAB-2661, 2663, 2666, 2664, 2665, 2667)
+- What 0.3.2 brought (needs bridge 0.4.0; an older bridge still works with the old list):
   - two tabs: **Sessions** (agents) and **Terminals** (shells) (LAB-2515)
   - each list is the Mac's own: filter chips All · Need you · Active · Exited; Needs you, Pinned, Active by tier
     (Now · Parked · Shipped), Next, Planned, Exited; rows with the seat badge (C1, C2, CX, AG, >_), caption, stickers and

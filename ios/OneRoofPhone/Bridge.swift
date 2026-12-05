@@ -32,8 +32,13 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var isShell: Bool?
     var live: Bool?
     var place: String?
+    /// LAB-2667: which paired Mac the row came from (set on the phone, not by the bridge).
+    var mac: String?
 
-    var needsYou: Bool { group == "needsYou" || (group == nil && (status == "blocked" || !question.isEmpty)) }
+    /// Bridge 0.5.0 sends the Mac's own flag (true for a pinned row that needs you too); `wantsYou` falls back for
+    /// older bridges.
+    var needsYou: Bool?
+    var wantsYou: Bool { needsYou ?? (group == "needsYou" || (group == nil && (status == "blocked" || !question.isEmpty))) }
     var shell: Bool { isShell ?? (agent == nil) }
     var displayName: String { name ?? label }
     var openable: Bool { live ?? !exited }
@@ -140,6 +145,29 @@ enum Keychain {
     static let service = "io.github.gaurav8936.oneroof.ios"
     static let fallbackKey = "pairing.fallback"
 
+    /// LAB-2667: every paired Mac, in order (the first is the default for New session).
+    static func saveAll(_ ps: [Pairing]) {
+        guard let data = try? JSONEncoder().encode(ps) else { return }
+        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                   kSecAttrAccount as String: "pairings"]
+        SecItemDelete(base as CFDictionary)
+        var add = base
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        if SecItemAdd(add as CFDictionary, nil) != errSecSuccess { UserDefaults.standard.set(data, forKey: fallbackKey + "s") }
+        save(ps.first)   // older builds read the single pairing
+    }
+
+    static func loadAll() -> [Pairing] {
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecAttrAccount as String: "pairings", kSecReturnData as String: true,
+                                kSecMatchLimit as String: kSecMatchLimitOne]
+        var out: CFTypeRef?
+        let data = SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : UserDefaults.standard.data(forKey: fallbackKey + "s")
+        if let data, let ps = try? JSONDecoder().decode([Pairing].self, from: data), !ps.isEmpty { return ps }
+        return load().map { [$0] } ?? []
+    }
+
     static func save(_ p: Pairing?) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                    kSecAttrAccount as String: "pairing"]
@@ -175,6 +203,7 @@ final class BridgeClient {
     let pairing: Pairing
     private var preferred: String?
     private let session: URLSession
+    var host: String? { preferred ?? pairing.hosts.first }
 
     init(pairing: Pairing) {
         self.pairing = pairing
@@ -191,19 +220,24 @@ final class BridgeClient {
 
     /// The address that answered last first; if it does not answer, every other address at once and the first that
     /// answers wins (LAB-2503: on cellular the home addresses only time out, so trying them one by one took 12 s+).
-    private func request<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> T {
-        let bodyData = try body.map { try JSONSerialization.data(withJSONObject: $0) }
+    func request<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> T {
+        try await request(method, path, data: try body.map { try JSONSerialization.data(withJSONObject: $0) })
+    }
+
+    /// `contentType` other than JSON: a raw body (image uploads, LAB-2682).
+    func request<T: Decodable>(_ method: String, _ path: String, data bodyData: Data?, contentType: String = "application/json") async throws -> T {
+        let ct = contentType
         let order = hostsInOrder()
         var lastError: Error = BridgeError(message: "Can't reach \(pairing.name)")
         if let first = order.first, preferred != nil {
-            do { return try await attempt(first, method, path, bodyData) }
+            do { return try await attempt(first, method, path, bodyData, ct) }
             catch let e as BridgeError { throw e }   // the Mac answered: don't try the next address
             catch { lastError = error }
         }
         let rest = preferred != nil ? Array(order.dropFirst()) : order
         if !rest.isEmpty {
             let result: Result<T, Error>? = await withTaskGroup(of: Result<T, Error>.self) { group in
-                for host in rest { group.addTask { do { return .success(try await self.attempt(host, method, path, bodyData)) } catch { return .failure(error) } } }
+                for host in rest { group.addTask { do { return .success(try await self.attempt(host, method, path, bodyData, ct)) } catch { return .failure(error) } } }
                 var answered: Result<T, Error>?
                 for await r in group {
                     switch r {
@@ -219,14 +253,15 @@ final class BridgeClient {
         throw BridgeError(message: "Can't reach \(pairing.name). At home: is the Mac awake? Away: is Tailscale on, on this iPhone and the Mac? (\(lastError.localizedDescription))")
     }
 
-    private func attempt<T: Decodable>(_ host: String, _ method: String, _ path: String, _ body: Data?) async throws -> T {
+    private func attempt<T: Decodable>(_ host: String, _ method: String, _ path: String, _ body: Data?, _ contentType: String) async throws -> T {
         guard let url = URL(string: "http://\(host)\(path)") else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
         if let body {
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue(contentType, forHTTPHeaderField: "Content-Type")
             req.httpBody = body
+            if body.count > 1_000_000 { req.timeoutInterval = 60 }   // an image over cellular
         }
         let (data, resp) = try await session.data(for: req)
         preferred = host

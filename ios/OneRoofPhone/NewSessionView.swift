@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// Start a session on the Mac: which seat, which folder, and (optionally) the first message. The seats are the Mac's
@@ -20,6 +21,15 @@ struct NewSessionView: View {
     @State private var label = ""
     @State private var starting = false
     @State private var error: String?
+    @State private var macIndex = 0                        // LAB-2667
+    @State private var issueQuery = ""                     // LAB-2665
+    @State private var issues: [Ticket] = []
+    @State private var issue: Ticket?
+    @State private var photoItems: [PhotosPickerItem] = [] // LAB-2682
+    @State private var images: [Data] = []
+    @State private var attach = AttachModel()
+
+    private var client: BridgeClient? { model.clients.indices.contains(macIndex) ? model.clients[macIndex] : model.client }
 
     private var filtered: [Project] {
         search.isEmpty ? projects : projects.filter { $0.name.localizedCaseInsensitiveContains(search) }
@@ -28,6 +38,14 @@ struct NewSessionView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if model.multiMac {
+                    Section("Mac") {
+                        Picker("Mac", selection: $macIndex) {
+                            ForEach(Array(model.pairings.enumerated()), id: \.offset) { i, p in Text(p.name).tag(i) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
                 if !terminal {
                     Section("Seat") {
                         if seats.isEmpty {   // a 0.3 bridge has no seat list
@@ -65,9 +83,51 @@ struct NewSessionView: View {
                     TextField("e.g. Fix the login bug", text: $label)
                 }
                 if !terminal {
-                    Section("First message (optional)") {
-                        TextField("What should it do?", text: $prompt, axis: .vertical).lineLimit(3...8)
+                    // LAB-2665: start from a Linear issue: the first message names it, the name defaults to its key.
+                    Section {
+                        if let issue {
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(issue.key).font(.caption.monospaced().bold())
+                                    Text(issue.title).font(.callout).lineLimit(2)
+                                }
+                                Spacer()
+                                Button { self.issue = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                            }
+                        } else {
+                            TextField("Search issues (e.g. LAB-2658 or push)", text: $issueQuery)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            ForEach(issues.prefix(8)) { t in
+                                Button { issue = t; if label.isEmpty { label = t.key } } label: {
+                                    VStack(alignment: .leading) {
+                                        Text("\(t.key) · \(t.status ?? "")").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        Text(t.title).font(.callout).foregroundStyle(.primary).lineLimit(2)
+                                    }
+                                }
+                            }
+                        }
+                    } header: { Text("From a Linear issue (optional)") }
+                    .task(id: issueQuery) {
+                        let q = issueQuery.trimmingCharacters(in: .whitespaces)
+                        guard q.count >= 2, let c = client else { issues = []; return }
+                        try? await Task.sleep(for: .milliseconds(300))
+                        if !Task.isCancelled, let r = try? await c.issues(project: nil, query: q) { issues = r }
                     }
+                    Section {
+                        TextField("What should it do?", text: $prompt, axis: .vertical).lineLimit(3...8)
+                        PhotosPicker(selection: $photoItems, maxSelectionCount: 6, matching: .images) {
+                            Label(images.isEmpty ? "Attach screenshots" : "\(images.count) image\(images.count == 1 ? "" : "s") attached",
+                                  systemImage: "paperclip")
+                        }
+                        .onChange(of: photoItems) {
+                            let items = photoItems
+                            Task {
+                                var out: [Data] = []
+                                for i in items { if let d = try? await i.loadTransferable(type: Data.self) { out.append(d) } }
+                                images = out
+                            }
+                        }
+                    } header: { Text("First message (optional)") }
                 }
                 Section("Folder") {
                     TextField("Search folders", text: $search)
@@ -101,8 +161,8 @@ struct NewSessionView: View {
                     .padding(6).frame(maxWidth: .infinity).background(.bar)
             }
             .task {
-                do { projects = try await model.client?.projects() ?? [] } catch { self.error = error.localizedDescription }
-                if let list = try? await model.client?.seats() {
+                do { projects = try await client?.projects() ?? [] } catch { self.error = error.localizedDescription }
+                if let list = try? await client?.seats() {
                     seats = list
                     seat = list.first { $0.id == lastSeat && !$0.isShell } ?? list.first { !$0.isShell }
                 }
@@ -111,17 +171,26 @@ struct NewSessionView: View {
     }
 
     private func start() {
-        guard let c = model.client else { return }
+        guard let c = client else { return }
         starting = true
         Task {
             do {
                 let s: RemoteSession
                 if terminal {
                     s = try await c.start(seat: seats.isEmpty ? nil : "Terminal", agent: "shell", cwd: folder, prompt: "", label: label)
+                } else if images.isEmpty {
+                    s = try await c.start(seat: seat?.id, agent: seat?.agent ?? agent, cwd: folder, prompt: prompt, label: label, issue: issue?.key)
                 } else {
-                    s = try await c.start(seat: seat?.id, agent: seat?.agent ?? agent, cwd: folder, prompt: prompt, label: label)
+                    // LAB-2682: images go with the first message: start, attach (paths typed in), then the words + Enter.
+                    s = try await c.start(seat: seat?.id, agent: seat?.agent ?? agent, cwd: folder, prompt: "", label: label, issue: nil)
+                    try? await Task.sleep(for: .seconds(3))          // the agent's first screen
+                    await attach.send(images, to: s.id, client: c, typePath: true)
+                    let words = [issue.map { "Work on \($0.key): \($0.title)" }, prompt.isEmpty ? nil : prompt].compactMap { $0 }.joined(separator: "\n\n")
+                    try await c.send(s.id, text: words, submit: true)
                 }
-                onStart(s)
+                var started = s
+                started.mac = c.pairing.name
+                onStart(started)
             } catch {
                 self.error = error.localizedDescription
             }

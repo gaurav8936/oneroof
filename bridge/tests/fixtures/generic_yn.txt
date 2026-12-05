@@ -1,0 +1,4 @@
+$ brew upgrade claude-code
+==> Upgrading 1 outdated package:
+claude-code 2.1.286 -> 2.1.287
+Proceed with the upgrade? [Y/n]

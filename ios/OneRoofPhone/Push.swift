@@ -1,0 +1,133 @@
+import SwiftUI
+import UIKit
+import UserNotifications
+
+// LAB-2658 · Alerts when a session needs you or finishes, sent by the Mac itself to Apple's push service (no server
+// of ours). The phone registers its device token with the bridge; a tap opens that session; Allow / Deny on a
+// two-choice question answers it from the Lock Screen (LAB-2659), never "always".
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    @MainActor static var model: AppModel?
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        let c = UNUserNotificationCenter.current()
+        c.delegate = self
+        let allow = UNNotificationAction(identifier: "ALLOW", title: "Allow once", options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: "DENY", title: "Deny", options: [.destructive, .authenticationRequired])
+        let open = UNNotificationAction(identifier: "OPEN", title: "Open", options: [.foreground])
+        c.setNotificationCategories([
+            UNNotificationCategory(identifier: "QUESTION", actions: [allow, deny, open], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "QUESTION_OPEN", actions: [open], intentIdentifiers: []),
+        ])
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        Task { @MainActor in
+            Push.shared.deviceToken = hex
+            await Push.shared.registerWithMacs()
+        }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { @MainActor in Push.shared.lastError = error.localizedDescription }
+    }
+
+    /// In front: no banner for the session already on screen.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions {
+        let sid = n.request.content.userInfo["sid"] as? String
+        let showing = await MainActor.run { Push.shared.onScreen }
+        return sid != nil && sid == showing ? [] : [.banner, .sound, .list]
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        guard let sid = r.notification.request.content.userInfo["sid"] as? String else { return }
+        switch r.actionIdentifier {
+        case "ALLOW", "DENY":
+            await MainActor.run { _ = Push.shared }   // keep the model alive
+            guard let client = await MainActor.run(body: { Self.model?.client }) else { return }
+            guard let q = try? await client.question(sid) else { return }
+            let pick: Question.Choice? = r.actionIdentifier == "ALLOW"
+                ? q.choices.first { $0.safe == true }
+                : q.choices.first { $0.label.lowercased().hasPrefix("no") || $0.label.lowercased().contains("deny") }
+            if let pick { try? await client.answer(sid, pick) }
+        default:
+            await MainActor.run { Self.model?.openSessionId = sid }
+        }
+    }
+}
+
+@MainActor @Observable
+final class Push {
+    static let shared = Push()
+    var deviceToken: String?
+    var lastError: String?
+    var authorized = false
+    var macState: PushState?
+    var onScreen: String?          // the session open on the phone right now
+    var liveActivityToken: String? // LAB-2660
+
+    @ObservationIgnored @AppStorage("pushNeedsYou") var needsYou = true
+    @ObservationIgnored @AppStorage("pushFinished") var finished = true
+
+    /// Asks once (after pairing), then registers for remote notifications every launch.
+    func start() async {
+        let c = UNUserNotificationCenter.current()
+        let settings = await c.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            authorized = (try? await c.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        } else {
+            authorized = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+        }
+        if authorized { UIApplication.shared.registerForRemoteNotifications() }
+    }
+
+    func registerWithMacs() async {
+        guard let token = deviceToken, let model = AppDelegate.model else { return }
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false        // TestFlight and the App Store use Apple's production push service
+        #endif
+        for client in model.allClients {
+            do {
+                try await client.register(device: token, sandbox: sandbox, liveActivityToken: liveActivityToken,
+                                          needsYou: needsYou, finished: finished)
+                macState = try? await client.pushState()
+                lastError = nil
+            } catch {
+                lastError = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// Settings › Alerts.
+struct AlertsSection: View {
+    @State private var push = Push.shared
+    @AppStorage("pushNeedsYou") private var needsYou = true
+    @AppStorage("pushFinished") private var finished = true
+
+    var body: some View {
+        Section {
+            Toggle("When a session needs you", isOn: $needsYou)
+            Toggle("When a session finishes", isOn: $finished)
+            if !push.authorized {
+                Button("Allow notifications") {
+                    if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                }
+            }
+            if let s = push.macState {
+                LabeledContent("Mac sends alerts", value: s.enabled ? "Yes" : "Not yet")
+                if !s.enabled, let r = s.reason { Text(r).font(.caption).foregroundStyle(.secondary) }
+            }
+            if let e = push.lastError { Text(e).font(.caption).foregroundStyle(.orange) }
+        } header: { Text("Alerts") } footer: {
+            Text("Your Mac sends these straight to Apple's push service. Nothing goes through a server of ours.")
+        }
+        .onChange(of: needsYou) { Task { await push.registerWithMacs() } }
+        .onChange(of: finished) { Task { await push.registerWithMacs() } }
+        .task { await push.start() }
+    }
+}

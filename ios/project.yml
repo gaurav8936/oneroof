@@ -8,8 +8,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.3.2"
-    CURRENT_PROJECT_VERSION: "202612041030"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "202612041704"
     DEVELOPMENT_TEAM: NP93NS36XB
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
@@ -21,8 +21,10 @@ targets:
     platform: iOS
     sources:
       - path: OneRoofPhone
+      - path: Shared
     dependencies:
       - package: SwiftTerm
+      - target: OneRoofWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ios
@@ -31,6 +33,28 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_FILE: OneRoofPhone/Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+  # LAB-2660 · the Live Activity (Lock Screen + Dynamic Island).
+  OneRoofWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: OneRoofWidgets
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ios.widgets
+        PRODUCT_NAME: OneRoofWidgets
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: OneRoofWidgets/Info.plist
+        SKIP_INSTALL: YES
+    info:
+      path: OneRoofWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: One Roof
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 schemes:
   OneRoofPhone:
     build:

@@ -18,4 +18,35 @@ A small HTTP and WebSocket front for roofd, so the One Roof iPhone app (`../ios/
   - `/api/projects`
   - `/api/sessions/:id/{screen,input,interrupt,close}`
   - `GET /api/sessions/:id/terminal`: a WebSocket, attached to the session as roofd's viewer
+- 0.5.0 routes (all need the token; JSON unless noted):
+  - Push alerts (LAB-2658): `POST /api/devices` `{token, env: sandbox|production, name?, liveActivityToken?, kinds?:
+    {needsYou, finished}}` → `{ok, devices}`; `POST /api/devices/remove` `{token}`; `GET /api/push` → `{enabled, reason?,
+    devices}`. Devices live in `bridge/devices.json` (0600). Push needs `~/.config/oneroof/apns.env` (`APNS_KEY_ID`,
+    `APNS_KEY_PATH` to the .p8, optional `APNS_TEAM_ID`, `APNS_TOPIC`); without it push is off and says why. A watcher
+    thread diffs the board every 2 s: needs-you → "<name> needs you" (category `QUESTION`, `{sid, choices}`), Working →
+    idle → "<name> finished"; a Live Activity token gets `{needs, working, top}` updates and `end` after 60 s idle. The
+    JWT is signed with `openssl` and sent with `curl --http2 -K -` (secrets on stdin, never argv); one log line per push.
+  - `GET /api/sessions/:id/question` (LAB-2659) → `{text, choices: [{label, text, key?, safe, freeText?}]}`; send a
+    choice with `POST …/input {text, key}`. Claude/Kimi/Antigravity menus answer with the digit (Kimi adds Enter), Codex
+    with its own key (`y`, `p`, `esc`), `(y/n)` prompts with y/n + Enter. `safe` only for plain yes/no/once.
+  - `GET /api/sessions/:id/changes` (LAB-2661) → `{repo, branch, files: [{path, status, added, removed}]}`;
+    `GET …/changes/file?path=` → `{path, diff, binary, truncated}` (vs HEAD, untracked as all-added, 200 KB cap, 400 for
+    a path outside the repo). Read only (`GIT_OPTIONAL_LOCKS=0`).
+  - `GET /api/search?q=` (LAB-2664) → `{results: [<board row> + {hit: {where: name|workstream|tag|caption|screen, snippet}}]}`.
+  - `GET /api/sessions/:id/context` (LAB-2665) → `{workstream, objective, team, project?, tickets: [{key, title, status,
+    project, url}], linear}`; `GET /api/issues?project=&q=` → `{issues: […]}` (open issues, 30 max). `POST /api/sessions`
+    also takes `issue` ("Work on KEY: title" leads the prompt, label defaults to the key) and `workstream` (kept as
+    `ws:<id>` in phone-seats.json). The Linear key never leaves the Mac; answers are cached 60 s.
+  - `GET /api/sessions/:id/ports` (LAB-2666) → `[{port, command, pid}]`; `POST /api/preview {port}` → `{url, port,
+    target, idleMinutes}`: a proxy on 3980–3999 to `127.0.0.1:<port>` (HTTP and WebSocket). The URL's `?k=` is traded
+    for an HttpOnly `orpk` cookie on first visit; closes after 30 min idle.
+  - `GET /api/sessions/:id/timeline[?since=<id>]` (LAB-2677) → `{agent, started, elapsed, turns, steps, last,
+    milestones: [{id, kind, title, at, seconds, steps: [{id, kind, title, at, ok}]}]}` from the Claude or Codex
+    transcript. `since` sends only what follows (the milestone holding it comes back `partial` with its newer and
+    still-pending steps). `GET …/timeline/steps/<id>` → `{id, kind, title, at, ok, text}` (a milestone id gives the prompt).
+  - `POST /api/sessions/:id/attach[?type=1]` (LAB-2682): the raw image as the body (`image/png|jpeg|heic|gif`, 20 MB
+    max) → `{path, bytes, typed}`, saved to `~/Library/Caches/OneRoof/pastes/phone-<stamp>-<n>.<ext>` (HEIC → PNG);
+    `type=1` types the path and a space into the session (no Enter).
+  - Board rows gain `needsYou` (true even when pinned) and `elapsed` (seconds).
+- Tests: `python3 -m unittest discover -s bridge/tests` (fixtures are real screens, redacted).
 - Runbook: `../docs/runbooks/20261204_01_iphone-app-bridge-build-upload-and-away-from-home.md`

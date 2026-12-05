@@ -1,0 +1,10 @@
+# LAB-2658 · The same app with the Push Notifications capability (alerts sent by the Mac). Signing it needs the Apple
+# account that only Xcode's window has, so build it with: bash ios/archive-with-push.sh (opens Xcode → Product → Archive).
+include:
+  - project.yml
+targets:
+  OneRoofPhone:
+    entitlements:
+      path: OneRoofPhone/OneRoofPhone.entitlements
+      properties:
+        aps-environment: development   # the App Store/TestFlight export switches it to production

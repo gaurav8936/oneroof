@@ -72,6 +72,11 @@ Each item is built so the Mac does the work and nothing new sits in the cloud. R
 | R2 · LAB-2659 | **One-tap approvals** | roofd already knows a session needs you; the bridge reads the prompt and returns its choices per agent (Claude 1/2/3, Codex y/n…); the phone shows buttons that send the right keys. Also from the push alert (notification actions). | M |
 | R3 · LAB-2660 | **Live Activity + Lock Screen widget** | "2 need you · 5 working" on the Lock Screen and Dynamic Island, updated by the same Mac-sent pushes. | M |
 
+| R14 · LAB-2681 | **Run a command from a session** (owner, 4 Dec) | Pick a command (Select mode, a detected line, or a map step) → run it in a new terminal in the session's folder, or an open one; cleaned so it runs. | S |
+| R15 · LAB-2682 | **Attach images and screenshots** (owner, 4 Dec) | The image goes to the Mac's pasted-images folder; its path is typed into the session, as the Mac app does. | S |
+
+**Defects fixed in the same round (owner, 4 Dec):** screen turns white when the keyboard hides (LAB-2675) · jerky movement (LAB-2676) · selecting text is hard (LAB-2679) · copied commands paste broken (LAB-2680).
+
 ### M2 · Review and steer
 
 | # | Feature | The local way | Effort |
@@ -79,6 +84,7 @@ Each item is built so the Mac does the work and nothing new sits in the cloud. R
 | R4 · LAB-2661 | **Changes: diff review per session** | The bridge runs `git diff` in the session's repo on the Mac; the phone shows changed files and hunks, read-only first; "Send to session" for a comment. | M |
 | R5 · LAB-2662 | **Instant resume** | Keep the WebSocket's last screen; on reconnect, redraw only what changed (roofd snapshot), so a network switch is invisible. | S |
 | R6 · LAB-2663 | **Voice prompt** | On-device speech (iOS Speech framework, no cloud): hold to talk, review, send to the session. | S |
+| R13 · LAB-2677 | **Conversation map** (owner, 4 Dec) | Always-on progress rail (a tick per prompt, a dot for now); swipe in for Milestones (vertical) and the Steps of one milestone along the bottom (horizontal, with a scrubber); a tap opens the step. Built on the Mac from the agent's own transcript. Mac version: LAB-2678. | M |
 | R7 · LAB-2664 | **Search and history** | Search across sessions' captions and output kept on the Mac. | S |
 
 ### M3 · Your Mac, from anywhere: the edge we already have

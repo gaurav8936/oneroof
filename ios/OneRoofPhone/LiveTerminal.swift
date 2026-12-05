@@ -1,3 +1,4 @@
+import Network
 import SwiftTerm
 import SwiftUI
 import UIKit
@@ -9,6 +10,7 @@ import UIKit
 enum LiveState: Equatable {
     case connecting
     case live
+    case reconnecting          // LAB-2662: the link dropped; the last screen stays up while it comes back
     case unsupported(String)   // a holder from before the viewer role: the text view takes over
     case ended
     case failed(String)
@@ -31,7 +33,12 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
                             font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
         super.init()
         view.terminalDelegate = self
-        view.nativeBackgroundColor = UIColor(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255, alpha: 1)
+        // LAB-2675: SwiftTerm paints the default background with its layer, set once at setup from its own default;
+        // our colour must go there too, or a taller view (keyboard down) shows the old colour (white).
+        view.nativeBackgroundColor = Self.background
+        view.layer.backgroundColor = Self.background.cgColor
+        view.backgroundColor = Self.background
+        view.keyboardAppearance = .dark
         view.nativeForegroundColor = UIColor(white: 0.9, alpha: 1)
         view.optionAsMetaKey = true
         // A tap puts the keyboard up; it is never a mouse click sent to the agent (LAB-2512).
@@ -39,14 +46,38 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         let pan = UIPanGestureRecognizer(target: self, action: #selector(scrollPan(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
+        // LAB-2662: come back at once when the network changes or the app returns to the front.
+        path.pathUpdateHandler = { [weak self] p in
+            guard p.status == .satisfied else { return }
+            Task { @MainActor in self?.reconnectNowIfDown() }
+        }
+        path.start(queue: .main)
+        foreground = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                                                            object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.reconnectNowIfDown() }
+        }
     }
 
-    // MARK: scrolling (LAB-2512)
+    static let background = UIColor(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255, alpha: 1)
+    private let path = NWPathMonitor()
+    private var foreground: NSObjectProtocol?
+
+    // MARK: scrolling (LAB-2512, smooth: LAB-2676)
     // Codex and Claude (no-flicker) draw on the alternate screen, which has no scrollback on the phone, so a drag
     // there is turned into what the Mac's scroll wheel sends: wheel events when the agent asked for the mouse, else
     // arrow keys (as Terminal.app does). On the normal screen SwiftTerm scrolls its own history.
+    // Smoothness: the finger only adds to `pending` (in wheel ticks); a display link sends at most a few ticks per
+    // frame, and after the finger lifts the release velocity keeps feeding ticks and decays, like iOS scrolling.
 
-    private var scrollCarry: CGFloat = 0
+    private var pending: CGFloat = 0          // wheel ticks owed (+ = earlier output)
+    private var momentum: CGFloat = 0         // points per second after the finger lifts
+    private var lastPoint: CGPoint = .zero
+    private var link: CADisplayLink?
+    private var lastTick: CFTimeInterval = 0
+    /// One wheel tick per this much finger travel: the agents scroll a few lines per tick, so a tick per line of
+    /// travel ran ahead of the finger.
+    private var tickDistance: CGFloat { max(view.font.lineHeight * 2, 16) }
+    private(set) var ticksSent = 0            // measured for LAB-2676
 
     nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
@@ -59,22 +90,51 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     @objc private func scrollPan(_ g: UIPanGestureRecognizer) {
+        lastPoint = g.location(in: view)
         switch g.state {
         case .began:
-            scrollCarry = 0
+            momentum = 0
+            pending = 0
+            startLink()
         case .changed:
-            scrollCarry += g.translation(in: view).y
+            pending += g.translation(in: view).y / tickDistance
             g.setTranslation(.zero, in: view)
-            let step = max(view.font.lineHeight, 8)
-            var n = 0
-            while abs(scrollCarry) >= step && n < 40 {
-                let up = scrollCarry > 0   // the finger moves down: earlier output comes into view
-                scrollCarry += up ? -step : step
-                wheel(up: up, at: g.location(in: view))
-                n += 1
-            }
+        case .ended:
+            let v = g.velocity(in: view).y
+            momentum = abs(v) > 200 ? max(-4000, min(4000, v)) : 0
         default:
-            break
+            momentum = 0
+        }
+    }
+
+    private func startLink() {
+        guard link == nil else { return }
+        let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        l.add(to: .main, forMode: .common)
+        link = l
+        lastTick = 0
+    }
+
+    @objc private func tick(_ l: CADisplayLink) {
+        let dt = lastTick == 0 ? 1.0 / 60 : min(0.05, l.timestamp - lastTick)
+        lastTick = l.timestamp
+        if momentum != 0 {
+            pending += momentum * CGFloat(dt) / tickDistance
+            momentum *= pow(0.92, CGFloat(dt * 60))        // about iOS's normal deceleration
+            if abs(momentum) < 60 { momentum = 0 }
+        }
+        var n = 0
+        while abs(pending) >= 1 && n < 3 {                     // at most 3 ticks a frame: no flood, no stall
+            let up = pending > 0                               // the finger moves down: earlier output comes into view
+            pending += up ? -1 : 1
+            wheel(up: up, at: lastPoint)
+            n += 1
+        }
+        if momentum == 0 && abs(pending) < 1, let g = view.gestureRecognizers?.first(where: { $0.delegate === self }),
+           g.state != .changed && g.state != .began {
+            l.invalidate()
+            link = nil
         }
     }
 
@@ -84,6 +144,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             let col = min(max(0, Int(p.x / max(1, view.bounds.width / CGFloat(t.cols)))), t.cols - 1)
             let row = min(max(0, Int(p.y / max(1, view.bounds.height / CGFloat(t.rows)))), t.rows - 1)
             t.sendEvent(buttonFlags: up ? 64 : 65, x: col, y: row)
+            ticksSent += 1
         } else {
             let k: UInt8 = up ? 0x41 : 0x42
             sendBytes(t.applicationCursor ? [0x1B, 0x4F, k] : [0x1B, 0x5B, k])
@@ -137,7 +198,31 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             open(requests[attemptIndex])
             return
         }
+        // LAB-2662: once it has been live, a drop keeps the last screen up and retries (0.5 s, 1 s, 2 s … 8 s).
+        if everLive, !stopped, state == .live || state == .reconnecting {
+            state = .reconnecting
+            task = nil
+            let delay = min(8, 0.5 * pow(2, Double(retries)))
+            retries += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.reconnectNowIfDown() }
+            return
+        }
         if state == .connecting || state == .live { state = .failed(e.localizedDescription) }
+    }
+
+    private var retries = 0
+    private var stopped = false
+    private var resetOnNextData = false
+
+    /// Reattach straight away (network back, app in front, or the retry timer). The holder sends a full redraw on
+    /// attach; a terminal reset goes in front of it in the same feed, so the screen swaps in one frame, never blank.
+    func reconnectNowIfDown() {
+        guard everLive, !stopped, state == .reconnecting else { return }
+        task?.cancel(with: .goingAway, reason: nil)
+        resetOnNextData = true
+        requests = client.terminalRequests(sessionId, cols: size.0, rows: size.1)
+        attemptIndex = 0
+        if let r = requests.first { open(r) }
     }
 
     /// The text size changes in place: SwiftTerm re-measures, and the new cols × rows go to the session.
@@ -146,8 +231,36 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     func stop() {
+        stopped = true
+        link?.invalidate()
+        link = nil
+        path.cancel()
+        if let foreground { NotificationCenter.default.removeObserver(foreground) }
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
+    }
+
+    // MARK: output, batched per run-loop turn (LAB-2676): a burst of messages becomes one feed and one redraw.
+    private var outBuffer: [UInt8] = []
+    private var feedScheduled = false
+    private(set) var feeds = 0
+
+    private func enqueue(_ d: Data) {
+        if resetOnNextData {
+            resetOnNextData = false
+            outBuffer.append(contentsOf: [0x1B, 0x63])     // RIS, then the holder's redraw
+        }
+        outBuffer.append(contentsOf: d)
+        guard !feedScheduled else { return }
+        feedScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.feedScheduled = false
+            let bytes = self.outBuffer
+            self.outBuffer.removeAll(keepingCapacity: true)
+            self.feeds += 1
+            self.view.feed(byteArray: bytes[...])
+        }
     }
 
     private func receive() {
@@ -161,8 +274,9 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
                     return
                 case .success(.data(let d)):
                     self.everLive = true
+                    self.retries = 0
                     if self.state != .live { self.state = .live }
-                    self.view.feed(byteArray: ArraySlice([UInt8](d)))
+                    self.enqueue(d)
                 case .success(.string(let s)):
                     self.control(s)
                 @unknown default:
@@ -178,6 +292,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         switch j["type"] as? String {
         case "welcome", "redrawn":
             everLive = true
+            retries = 0
             state = .live
         case "exit":
             state = .ended
@@ -237,11 +352,25 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         Task { @MainActor in
             guard newCols > 10, newRows > 4 else { return }
             if !self.started { self.startIfReady(); return }
-            guard (newCols, newRows) != self.size, let task = self.task else { return }
-            self.size = (newCols, newRows)
-            let msg = "{\"type\":\"resize\",\"cols\":\(newCols),\"rows\":\(newRows)}"
-            task.send(.string(msg)) { _ in }
+            self.scheduleResize(newCols, newRows)
         }
+    }
+
+    // LAB-2676: the keyboard animation resizes the view several times; only the size it settles on goes to the Mac,
+    // so the agent redraws once.
+    private var resizeWork: DispatchWorkItem?
+    private(set) var resizesSent = 0
+
+    private func scheduleResize(_ cols: Int, _ rows: Int) {
+        resizeWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, (cols, rows) != self.size, let task = self.task else { return }
+            self.size = (cols, rows)
+            self.resizesSent += 1
+            task.send(.string("{\"type\":\"resize\",\"cols\":\(cols),\"rows\":\(rows)}")) { _ in }
+        }
+        resizeWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)
     }
 
     nonisolated func setTerminalTitle(source: TerminalView, title: String) {}

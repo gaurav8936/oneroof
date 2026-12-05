@@ -1,0 +1,40 @@
+  ━━━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━━━━━━  ━━━━━━━━━  ━━━━━━━━━━━━━━━━━━━━━━━━━━
+   92d6a0f, 5d46d19    Acme Lab           Preserve source data and release engine repair       LAB-2484 / LAB-2487    Shipped    Yes
+  ──────────────────  ─────────────────  ───────────────────────────────────────────────────  ─────────────────────  ─────────  ──────────────────────────
+   a84d163, c4a1a25    Hypothesys app     Lab 5 evidence and walkthroughs, frontend release    LAB-2448 / CMN-1807    Shipped    Yes
+  ──────────────────  ─────────────────  ───────────────────────────────────────────────────  ─────────────────────  ─────────  ──────────────────────────
+   23ef30b             _common            Shared Focus 7 handoff                               ZIB-1907               Saved      Yes, confirmed on origin
+  ──────────────────  ─────────────────  ───────────────────────────────────────────────────  ─────────────────────  ─────────  ──────────────────────────
+   7fa79f7             Hypothesys app     App copy of the handoff                              ZIB-1907               Saved      Local
+  ──────────────────  ─────────────────  ───────────────────────────────────────────────────  ─────────────────────  ─────────  ──────────────────────────
+   39fea1b             Hypothesys docs    Release verification trace                           LAB-2448               Saved      Local
+
+  ## §5 · Handoff
+
+  Focus 7 opening message · Continuation thread (codex://threads/01a2422b-e575-7772-93c4-0b92556ba84e)
+
+  ## §6 · Close summary
+
+  Sent to your Slack self-DM with the same 19/24 score.
+
+  ### Last Call self-audit
+
+  ☑ Linear checked and release status reconciled
+  ☑ Project update posted
+  ☑ Sweep run before and after fixes
+  ☑ All 24 checklist items scored
+  ☐ All auto-fixable documentation and recap items closed
+  ☑ Handoff written, verified, and passed to the new thread
+  ☐ Commit snapshot and recap both verified. Snapshot verified, recap open.
+  ☑ Session commits × Linear table included
+  ☑ Score counted from the checklist
+  ☑ Close summary sent with the same score
+  ☐ All session commits pushed. Two closeout commits remain local.
+
+  Worked for 11m 53s • 1:07 PM
+
+
+› Ask Codex to do anything
+
+  GPT-6.2-Sol default · ~/Projects · Review Lab5 BuildOut
+  ← for agents · ? for shortcuts                                                                                                                  ⚠ 3 warnings · f2 to view

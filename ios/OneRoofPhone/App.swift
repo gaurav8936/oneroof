@@ -4,66 +4,119 @@ import SwiftUI
 
 @Observable
 final class AppModel {
-    var pairing: Pairing? {
-        didSet { Keychain.save(pairing); client = pairing.map(BridgeClient.init) }
+    /// LAB-2667: every paired Mac. `pairing` / `client` are the first (default) one.
+    var pairings: [Pairing] = [] {
+        didSet {
+            Keychain.saveAll(pairings)
+            clients = pairings.map(BridgeClient.init)
+        }
     }
-    private(set) var client: BridgeClient?
+    private(set) var clients: [BridgeClient] = []
+    var pairing: Pairing? {
+        get { pairings.first }
+        set { if let newValue { if pairings.isEmpty { pairings = [newValue] } else { pairings[0] = newValue } } else { pairings = [] } }
+    }
+    var client: BridgeClient? { clients.first }
+    var allClients: [BridgeClient] { clients }
     var sessions: [RemoteSession] = []
     var older: BridgeClient.Older?
     /// Set while a list shows its Exited chip: the poll then fetches the day-old rows too.
     var includeOlder = false
     var error: String?
+    /// Per Mac, when one of several is unreachable (the others still show).
+    var macErrors: [String: String] = [:]
     var macName: String?
     var loaded = false
-    private var learnedHosts = false
+    /// LAB-2676: while a session is open the list behind it refreshes every 10 s, not every 3 s.
+    var openSessions = 0
+    /// LAB-2658: an alert was tapped: the list opens this session.
+    var openSessionId: String?
+    private var learnedHosts: Set<String> = []
 
     init() {
-        var p = Keychain.load()
+        var ps = Keychain.loadAll()
         // Tests and the simulator: `-OneRoofPair oneroof://pair?…` pairs at launch (no tap on the open-link prompt).
         if let s = UserDefaults.standard.string(forKey: "OneRoofPair"), let url = URL(string: s), let q = Pairing(url: url) {
-            p = q
-            Keychain.save(q)
+            ps = [q] + ps.filter { $0.name != q.name }
+            Keychain.saveAll(ps)
         }
-        pairing = p
-        client = p.map(BridgeClient.init)
+        pairings = ps
+        clients = ps.map(BridgeClient.init)
+    }
+
+    var multiMac: Bool { pairings.count > 1 }
+
+    /// The client for the Mac a session lives on.
+    func client(for s: RemoteSession) -> BridgeClient? {
+        guard multiMac, let mac = s.mac else { return client }
+        return clients.first { $0.pairing.name == mac } ?? client
+    }
+
+    func client(forId id: String) -> BridgeClient? {
+        sessions.first { $0.id == id }.map { client(for: $0) } ?? client
     }
 
     @MainActor
     func refresh() async {
-        guard let client else { return }
-        do {
-            if !learnedHosts, let hello = try? await client.hello() {   // LAB-2503, once per launch
-                learnedHosts = true
-                if let hosts = hello.hosts, let p = pairing, p.adding(hosts) != p { pairing = p.adding(hosts) }
+        guard !clients.isEmpty else { return }
+        let older = includeOlder
+        let results: [(Int, Result<([RemoteSession], BridgeClient.Older?), Error>)] = await withTaskGroup(of: (Int, Result<([RemoteSession], BridgeClient.Older?), Error>).self) { g in
+            for (i, c) in clients.enumerated() {
+                g.addTask {
+                    do { return (i, .success(try await c.sessions(older: older))) } catch { return (i, .failure(error)) }
+                }
             }
-            let (list, older) = try await client.sessions(older: includeOlder)
-            sessions = list
-            self.older = older
-            error = nil
-            loaded = true
-        } catch {
-            self.error = error.localizedDescription
-            loaded = true
+            var out: [(Int, Result<([RemoteSession], BridgeClient.Older?), Error>)] = []
+            for await r in g { out.append(r) }
+            return out.sorted { $0.0 < $1.0 }
+        }
+        var merged: [RemoteSession] = []
+        var olderTotal: BridgeClient.Older?
+        var errs: [String: String] = [:]
+        for (i, r) in results {
+            let name = pairings.indices.contains(i) ? pairings[i].name : "Mac"
+            switch r {
+            case .success(let (list, o)):
+                merged += list.map { var s = $0; s.mac = name; return s }
+                if let o { olderTotal = BridgeClient.Older(sessions: (olderTotal?.sessions ?? 0) + o.sessions, terminals: (olderTotal?.terminals ?? 0) + o.terminals) }
+            case .failure(let e):
+                errs[name] = e.localizedDescription
+            }
+        }
+        if merged != sessions { sessions = merged }        // LAB-2676: no re-render when nothing changed
+        if olderTotal?.sessions != self.older?.sessions || olderTotal?.terminals != self.older?.terminals { self.older = olderTotal }
+        macErrors = errs
+        error = errs.count == clients.count ? errs.values.first : nil
+        RoofLiveActivity.sync(merged, mac: multiMac ? "\(pairings.count) Macs" : pairing?.name ?? "Mac")   // LAB-2660
+        loaded = true
+        for (i, c) in clients.enumerated() where !learnedHosts.contains(c.pairing.name) {   // LAB-2503, once per Mac per launch
+            learnedHosts.insert(c.pairing.name)
+            if let hello = try? await c.hello(), let hosts = hello.hosts, pairings.indices.contains(i),
+               pairings[i].adding(hosts) != pairings[i] {
+                pairings[i] = pairings[i].adding(hosts)
+            }
         }
     }
 
+    /// A pairing link: a Mac already paired (same name) is replaced, a new one is added (LAB-2667).
     func pair(_ url: URL) -> Bool {
         guard let p = Pairing(url: url) else { return false }
-        pairing = p
-        sessions = []
+        if let i = pairings.firstIndex(where: { $0.name == p.name }) { pairings[i] = p } else { pairings.append(p) }
         loaded = false
+        Task { await Push.shared.registerWithMacs() }
         return true
     }
 
-    func unpair() {
-        pairing = nil
-        sessions = []
+    func unpair(_ name: String? = nil) {
+        if let name { pairings.removeAll { $0.name == name } } else { pairings = [] }
+        sessions = sessions.filter { $0.mac != name && name != nil }
         loaded = false
     }
 }
 
 @main
 struct OneRoofPhoneApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
     @AppStorage("tab") private var tab: ListKind = .sessions
 
@@ -77,22 +130,26 @@ struct OneRoofPhoneApp: App {
                     TabView(selection: $tab) {
                         SessionsView(kind: .sessions)
                             .tabItem { Label("Sessions", systemImage: "rectangle.stack") }
-                            .badge(model.sessions.filter { !$0.shell && $0.needsYou }.count)
+                            .badge(model.sessions.filter { !$0.shell && $0.wantsYou }.count)
                             .tag(ListKind.sessions)
                         SessionsView(kind: .terminals)
                             .tabItem { Label("Terminals", systemImage: "apple.terminal") }
                             .tag(ListKind.terminals)
                     }
+                    .task { AppDelegate.model = model; await Push.shared.start() }
                     .task {
                         while !Task.isCancelled {
                             await model.refresh()
-                            try? await Task.sleep(for: .seconds(3))
+                            try? await Task.sleep(for: .seconds(model.openSessions > 0 ? 10 : 3))
                         }
                     }
                 }
             }
             .environment(model)
-            .onOpenURL { url in _ = model.pair(url) }
+            .onOpenURL { url in
+                // oneroof://session/<id> opens a session (alerts, Live Activity); oneroof://pair?… pairs a Mac.
+                if url.host == "session", let id = url.pathComponents.dropFirst().first { model.openSessionId = id } else { _ = model.pair(url) }
+            }
         }
     }
 }

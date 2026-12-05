@@ -18,6 +18,13 @@ struct SessionView: View {
     @FocusState private var replyFocused: Bool
     @State private var keyboardUp = false
     @State private var showHistory = false
+    @State private var attach = AttachModel()          // LAB-2682
+    @State private var map = MapModel()                // LAB-2677
+    @State private var selectText: String?             // LAB-2679
+    @State private var showVoice = false               // LAB-2663
+    @State private var showChanges = false             // LAB-2661
+    @State private var showPreview = false             // LAB-2666
+    @State private var context: SessionContext?        // LAB-2665
 
     private let keys: [(String, String?, [UInt8])] = [   // label, bridge key, bytes for the live terminal
         ("1", nil, [0x31]), ("2", nil, [0x32]), ("3", nil, [0x33]), ("⏎", "enter", [0x0D]), ("Esc", "esc", [0x1B]),
@@ -28,14 +35,14 @@ struct SessionView: View {
     private var isLive: Bool {
         guard let live else { return false }
         switch live.state {
-        case .connecting, .live, .ended: return true
+        case .connecting, .live, .reconnecting, .ended: return true
         default: return false
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if !isLive && session.needsYou && !session.question.isEmpty {
+            if !isLive && session.wantsYou && !session.question.isEmpty {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
                     Text(session.question).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
@@ -50,8 +57,20 @@ struct SessionView: View {
                 Text(error).font(.caption).foregroundStyle(.orange).padding(6).frame(maxWidth: .infinity, alignment: .leading)
             }
             if let live, isLive {
+                QuestionCard(session: session)
                 LiveTerminalView(model: live)
-                    .background(Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255))
+                    .background(Color(uiColor: LiveTerminalModel.background))
+                    .overlay(alignment: .trailing) {
+                        ProgressRail(map: map, status: statusColor) { withAnimation(.snappy) { map.open = true } }
+                            .padding(.trailing, 2)
+                    }
+                    .overlay(alignment: .leading) {
+                        // LAB-2677: swipe in from the left edge for the milestones.
+                        Color.clear.frame(width: 18).contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 12).onEnded { v in
+                                if v.translation.width > 40 { withAnimation(.snappy) { map.open = true } }
+                            })
+                    }
                     .overlay(alignment: .bottomTrailing) {
                         // LAB-2513: one tap puts the keyboard away; a tap on the terminal brings it back.
                         if keyboardUp {
@@ -61,17 +80,29 @@ struct SessionView: View {
                                     .padding(10)
                                     .background(.ultraThinMaterial, in: Circle())
                             }
-                            .padding(10)
+                            .padding(.trailing, 22).padding(.bottom, 10)
                             .accessibilityLabel("Hide the keyboard")
                         }
                     }
+                    .overlay {
+                        if map.open {
+                            MapPanel(map: map, session: session) { ask($0) }
+                                .transition(.opacity)
+                        }
+                    }
+                AttachStrip(attach: attach)
             } else {
+                QuestionCard(session: session)
                 textScreen
+                AttachStrip(attach: attach)
                 keyBar
                 replyBar
             }
         }
-        .background(isLive ? Color(red: 0x1d / 255, green: 0x1f / 255, blue: 0x21 / 255) : Color(.systemBackground))
+        // LAB-2675: the dark reaches every edge (safe areas, where the keyboard was), and the tab bar stays away so
+        // nothing light pops in when the keyboard goes down.
+        .background((isLive ? Color(uiColor: LiveTerminalModel.background) : Color(.systemBackground)).ignoresSafeArea())
+        .toolbar(.hidden, for: .tabBar)
         .navigationTitle(session.displayName)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
@@ -81,6 +112,21 @@ struct SessionView: View {
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(isLive ? .dark : nil, for: .navigationBar)
         .toolbar {
+            // LAB-2665: the session's Linear issue under its name; a tap opens it.
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 0) {
+                    Text(session.displayName).font(.headline).lineLimit(1)
+                    if let t = context?.tickets.first {
+                        Button { if let u = t.url.flatMap(URL.init(string:)) { UIApplication.shared.open(u) } } label: {
+                            Text("\(t.key) · \(t.title)").font(.caption2).lineLimit(1)
+                        }
+                        .foregroundStyle(.teal)
+                    } else if let w = context?.workstream ?? session.workstream {
+                        Text(w).font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                .foregroundStyle(isLive ? .white : .primary)
+            }
             if let live, isLive {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -89,39 +135,69 @@ struct SessionView: View {
                     .accessibilityLabel(keyboardUp ? "Hide the keyboard" : "Show the keyboard")
                 }
             }
+            if !session.exited {
+                ToolbarItem(placement: .topBarTrailing) {
+                    AttachButton(sessionId: session.id, attach: attach)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { live?.hideKeyboard(); showVoice = true } label: { Image(systemName: "mic") }
+                        .accessibilityLabel("Speak")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Section("Text size: \(Int(fontSize)) pt") {
+                    Section {
+                        Button { openSelect() } label: { Label("Select text", systemImage: "selection.pin.in.out") }
+                        Button { live?.hideKeyboard(); withAnimation(.snappy) { map.open = true } } label: {
+                            Label("Conversation map", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                        }
+                        Button { live?.hideKeyboard(); showChanges = true } label: { Label("Changes", systemImage: "plusminus") }
+                        Button { live?.hideKeyboard(); showPreview = true } label: { Label("Preview", systemImage: "safari") }
+                        Button { live?.hideKeyboard(); showHistory = true } label: { Label("History as text", systemImage: "text.alignleft") }
+                    }
+                    Menu {
                         Button { setSize(fontSize + 1) } label: { Label("Larger", systemImage: "plus.magnifyingglass") }
                         Button { setSize(fontSize - 1) } label: { Label("Smaller", systemImage: "minus.magnifyingglass") }
-                    }
-                    Section {
                         ForEach([11.0, 13.0, 15.0, 17.0], id: \.self) { v in
                             Button { setSize(v) } label: {
                                 if v == fontSize { Label("\(Int(v)) pt", systemImage: "checkmark") } else { Text("\(Int(v)) pt") }
                             }
                         }
-                    }
-                } label: { Image(systemName: "textformat.size") }
-                .accessibilityLabel("Text size")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
+                    } label: { Label("Text size: \(Int(fontSize)) pt", systemImage: "textformat.size") }
                     if !isLive { Toggle(isOn: $follow) { Label("Follow output", systemImage: "arrow.down.to.line") } }
-                    Button { live?.hideKeyboard(); showHistory = true } label: { Label("History as text", systemImage: "text.alignleft") }
-                    Button { act { try await $0.interrupt(session.id) } } label: { Label("Interrupt (Ctrl-C)", systemImage: "stop.circle") }
-                    Button(role: .destructive) { confirmClose = true } label: { Label("Close session", systemImage: "xmark.circle") }
+                    Section {
+                        Button { act { try await $0.interrupt(session.id) } } label: { Label("Interrupt (Ctrl-C)", systemImage: "stop.circle") }
+                        Button(role: .destructive) { confirmClose = true } label: { Label("Close session", systemImage: "xmark.circle") }
+                    }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
+        .sheet(item: Binding(get: { selectText.map { SelectPayload(text: $0) } }, set: { if $0 == nil { selectText = nil } })) { p in
+            SelectSheet(text: p.text, session: session, fontSize: fontSize)
+        }
+        .sheet(isPresented: $showVoice) {
+            VoiceSheet { said in
+                if isLive, let live { live.sendText(said, submit: true) } else { act { try await $0.send(session.id, text: said, submit: true) } }
+            }
+        }
+        .sheet(isPresented: $showPreview) { PreviewList(session: session) }
+        .navigationDestination(isPresented: $showChanges) { ChangesView(session: session) }
+        .task(id: session.id) {
+            if let c = model.client(for: session) { await map.poll(client: c, sessionId: session.id) }
+        }
+        .task(id: session.id) { context = try? await model.client(for: session)?.context(session.id) }
         .confirmationDialog("Close this session on your Mac?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Close session", role: .destructive) {
                 act { try await $0.close(session.id) }
                 dismiss()
             }
         }
-        .onAppear { startLive() }
-        .onDisappear { live?.stop() }
+        .onAppear { startLive(); model.openSessions += 1; Push.shared.onScreen = session.id }
+        .onDisappear {
+            live?.stop()
+            model.openSessions -= 1
+            if Push.shared.onScreen == session.id { Push.shared.onScreen = nil }
+        }
         .task {
             while !Task.isCancelled {
                 await load()
@@ -136,12 +212,31 @@ struct SessionView: View {
         case .unsupported(let m): return m
         case .failed(let m): return "Live view unavailable (\(m)); showing text."
         case .ended: return "The session's program has ended."
+        case .reconnecting: return "Reconnecting…"
         default: return nil
         }
     }
 
+    private var statusColor: Color {
+        if session.wantsYou { return .orange }
+        if session.exited { return .gray }
+        return session.status == "working" ? .blue : .gray
+    }
+
+    /// LAB-2679: the phone's own terminal buffer (wrapped rows joined) when live, else the screen text.
+    private func openSelect() {
+        live?.hideKeyboard()
+        if let live, isLive { selectText = TerminalText.snapshot(live.view.getTerminal()) } else { selectText = text }
+    }
+
+    /// "Ask about this" from the map: the reference goes into the prompt, the keyboard comes up for the rest.
+    private func ask(_ prefix: String) {
+        withAnimation(.snappy) { map.open = false }
+        if isLive, let live { live.sendText(prefix, submit: false); live.showKeyboard() } else { reply = prefix; replyFocused = true }
+    }
+
     private func startLive() {
-        guard live == nil, let c = model.client, !session.exited else { return }
+        guard live == nil, let c = model.client(for: session), !session.exited else { return }
         live = LiveTerminalModel(client: c, sessionId: session.id, fontSize: fontSize)
     }
 
@@ -210,14 +305,16 @@ struct SessionView: View {
     }
 
     private func load() async {
-        guard let c = model.client else { return }
+        guard let c = model.client(for: session) else { return }
         do {
+            // LAB-2676: state changes only when something did, so SwiftUI doesn't re-render the screen every poll.
             if isLive {
-                session = try await c.screen(session.id, lines: 1).session   // the question and status only
+                let s = try await c.screen(session.id, lines: 1).session   // the question and status only
+                if s != session { session = s }
             } else {
                 let s = try await c.screen(session.id)
                 if s.text != text { text = s.text }
-                session = s.session
+                if s.session != session { session = s.session }
             }
             error = nil
         } catch {
@@ -226,7 +323,7 @@ struct SessionView: View {
     }
 
     private func act(_ f: @escaping (BridgeClient) async throws -> Void) {
-        guard let c = model.client else { return }
+        guard let c = model.client(for: session) else { return }
         Task {
             do { try await f(c); error = nil } catch { self.error = error.localizedDescription }
             try? await Task.sleep(for: .milliseconds(300))
@@ -234,6 +331,8 @@ struct SessionView: View {
         }
     }
 }
+
+struct SelectPayload: Identifiable { let id = UUID(); let text: String }
 
 /// The session's output as plain text, up to 2000 lines (LAB-2512): scroll, select and copy anything, whatever the
 /// agent's screen mode.
@@ -272,7 +371,7 @@ struct HistorySheet: View {
                 }
             }
             .task {
-                do { text = try await model.client?.screen(sessionId, lines: 2000).text ?? "" }
+                do { text = try await model.client(forId: sessionId)?.screen(sessionId, lines: 2000).text ?? "" }
                 catch { self.error = error.localizedDescription }
             }
         }

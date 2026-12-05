@@ -4,6 +4,9 @@ import SwiftUI
 /// otherwise paste the pairing link or type the address and token.
 struct PairView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    /// From Settings: pair another Mac (LAB-2667); the first one stays.
+    var adding = false
     @State private var link = ""
     @State private var host = ""
     @State private var token = ""
@@ -28,7 +31,7 @@ struct PairView: View {
                     TextField("oneroof://pair?…", text: $link, axis: .vertical)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Pair") {
-                        if let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), model.pair(url) { return }
+                        if let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), model.pair(url) { if adding { dismiss() }; return }
                         message = "That isn't a One Roof pairing link."
                     }.disabled(link.isEmpty)
                 }
@@ -38,7 +41,9 @@ struct PairView: View {
                     SecureField("Token", text: $token)
                     Button("Connect") {
                         let h = host.trimmingCharacters(in: .whitespaces)
-                        model.pairing = Pairing(hosts: [h.contains(":") ? h : h + ":3972"], token: token.trimmingCharacters(in: .whitespaces), name: "Mac")
+                        let p = Pairing(hosts: [h.contains(":") ? h : h + ":3972"], token: token.trimmingCharacters(in: .whitespaces),
+                                        name: adding ? h.components(separatedBy: ":").first ?? h : "Mac")
+                        if adding { model.pairings.append(p); dismiss() } else { model.pairing = p }
                     }.disabled(host.isEmpty || token.isEmpty)
                 }
                 if let message {

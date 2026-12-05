@@ -40,10 +40,22 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to attach to a session on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>One Roof connects to the One Roof running on your Mac to show and answer your sessions.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Speak an instruction to a session; speech is recognised on this iPhone.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turns what you say into text on this iPhone (nothing is sent to a cloud).</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
