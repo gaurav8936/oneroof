@@ -42,6 +42,7 @@ final class FaultsWorkbenchTests: XCTestCase {
         XCTAssertEqual(b.rows.first?.code, "F-01")
         let unsafe = b.rows.filter { $0.verdict == .unsafe }
         XCTAssertTrue(unsafe.allSatisfy { $0.finding != nil }, "every unsafe fault is a filed finding: " + unsafe.map(\.code).joined(separator: ", "))
+        XCTAssertEqual(unsafe.map(\.code), [], "LAB-2760/2761/2762 fixed: every fault story is safe")
         XCTAssertEqual(b.safe + unsafe.count, 14, "every story ran")
 
         // Efficacy's safe-under-faults counts the same stories as safe.

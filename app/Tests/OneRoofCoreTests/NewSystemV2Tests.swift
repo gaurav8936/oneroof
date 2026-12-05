@@ -219,9 +219,9 @@ final class NewSystemV2Tests: XCTestCase {
     func testAcmeIsUnchanged() {
         let run = trials(Self.reference)
         // 13 + the Trials T0h clock story + the two Trials T0m multi-request stories, and the 13 Trials T6d fault stories;
-        // the three filed findings fail on purpose, nothing changed.
-        XCTAssertEqual(run.code, 1, run.out)
-        XCTAssertTrue(run.out.contains("\(AcmeFacts.score) · 3 failed · 0 changed"), run.out)
+        // every story passes (the three T6 findings, LAB-2760/2761/2762, are fixed), nothing changed.
+        XCTAssertEqual(run.code, AcmeFacts.findings.isEmpty ? 0 : 1, run.out)
+        XCTAssertTrue(run.out.contains("\(AcmeFacts.score) · \(AcmeFacts.findings.count) failed · 0 changed"), run.out)
     }
 
     func testAnswersRoundTripThroughJSON() throws {

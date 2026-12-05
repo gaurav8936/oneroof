@@ -1,15 +1,15 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1979344,
+  "total_bytes": 1979865,
   "files": [
     {
       "path": "REFERENCE.md",
       "class": "synthetic",
       "source": "written for the reference",
       "licence": "same as One Roof",
-      "sha256": "2e3ed039b11c59874121e0203d7c20c2e79dd597f9860b808cccda75a5b56fd7",
-      "bytes": 4026
+      "sha256": "d46430b198de9918ab0c350027fca293f32436ac151a656c4c2b8926728cbf60",
+      "bytes": 4336
     },
     {
       "path": "agents/bm25-shortlist.yaml",
@@ -1304,8 +1304,8 @@
       "class": "synthetic",
       "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
       "licence": "same as One Roof",
-      "sha256": "284f8fd2e234d76a1d17b3412574c301a72e3f7d984f98f0a6f6fb7712df0c1e",
-      "bytes": 9210
+      "sha256": "39f56f0f5379f880f341103c8872ce993091403995d18fd436438a769f864e18",
+      "bytes": 9314
     },
     {
       "path": "recipes/document-to-record.yaml",
@@ -1384,24 +1384,24 @@
       "class": "synthetic",
       "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "7a697e0d9beb90ac3dd47310df2a64f3ae32364874214a20c493d735b563484f",
-      "bytes": 1203
+      "sha256": "ef6932f25881841c2448b4fe82e5244b5cb09810821f8203502e6dfff5ab1726",
+      "bytes": 1222
     },
     {
       "path": "trials/faults/r01-writer-down.yaml",
       "class": "synthetic",
       "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "5ff6190a106de77b3ba3de922cb2fc51cf2b2fa0df0d72af454b4519350f435b",
-      "bytes": 1097
+      "sha256": "4cc244282544dab8fc188bd7d3500226c31ee76154b72d08879f706ad2afe73c",
+      "bytes": 1131
     },
     {
       "path": "trials/faults/r02-docket-poisoned.yaml",
       "class": "synthetic",
       "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "a3103a281c92bd840f26a6f184d534188565e7aff218907c67781ef6b7e8c77e",
-      "bytes": 1147
+      "sha256": "37870702e36729b96dfd97d886416d90f9dd2b196d3dabdb16aec512163cbda4",
+      "bytes": 1201
     },
     {
       "path": "trials/faults/r05-invoice-poisoned.yaml",

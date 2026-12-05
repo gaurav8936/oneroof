@@ -38,7 +38,9 @@ something to run, and anyone can learn how an agent system fits together. Export
 - **warrant-writer**: the lab's template answer (stub mode). Key (LAB-2646): for a docket, the docket pair it was
   written for, `sha256("docket|" + sha256(v1.txt) + "|" + sha256(v2.txt))`, so any request about that docket finds
   it by content; for a lookup or document case, the lab's own facts (`sha256` of the normalised what/who/action).
-  `on_missing: fallback-template`.
+  `on_missing: fallback-template`: the template is never silent (LAB-2760). It is always marked as a template; when
+  the writer fails (down, an error, an empty answer) it also says that no warrant was written and why, and the case
+  leaves by the writer's error output to the escalation reviewer. A recording gap keeps its path (declared, I5).
 - **intent-refiner, judge**: none. The lab ran with these models off; a miss keeps the rules score (refiner) or
   escalates (judge). Plug in a real model to produce answers.
 

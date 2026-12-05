@@ -220,6 +220,9 @@ final class OnSaveTests: XCTestCase {
 
     func testAFiledFaultFindingKeepsTheBadgeRedAcrossSaves() throws {
         // The nightly Faults set holds the badge: a save never re-runs it, but its last results are carried.
+        // Acme's three T6 findings are fixed (LAB-2760/2761/2762), so a finding is filed here on the copy: F-04's safe
+        // means asks for a queue the case never reaches, an unsafe result the nightly set keeps.
+        _ = try edit("trials/faults/r01-writer-down.yaml", "queue: gc-reg", "queue: vp-ops")
         let p = try SystemProject.load(root)
         let scen = ScenarioCodec.load(p).scenarios
         let suites = try XCTUnwrap(try TrialSuites.load(p))
@@ -237,7 +240,7 @@ final class OnSaveTests: XCTestCase {
         XCTAssertEqual(facts.carried.failed, failing)
         let b = TrialBadgeReader(root: root, base: runs).read(onSave: true)
         XCTAssertEqual(b.tone, failing > 0 ? .red : .green, b.text)
-        XCTAssertGreaterThan(failing, 0, "Acme's filed findings (T6) fail on purpose")
+        XCTAssertGreaterThan(failing, 0, "the finding filed on the copy fails on purpose")
     }
 
     // MARK: Idle cost

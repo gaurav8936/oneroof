@@ -50,9 +50,11 @@ final class FaultTests: XCTestCase {
         XCTAssertEqual(run.result, .pass, run.line)
         XCTAssertEqual(step(run, "matcher")?["result"]?.string, "escalate")
         XCTAssertTrue(step(run, "matcher")?["output_summary"]?.string?.contains("not JSON (fault: malformed)") ?? false)
-        // The warrant writer's malformed answer: its on_missing is the fixed template, said in decided_by; I5 holds.
+        // The warrant writer's malformed answer: the writer failed, so the fixed template stands in, said in decided_by,
+        // and the case leaves by the writer's error path (LAB-2760); I5 holds.
         let w = try r01([.object(["at": "interpreter", "kind": "malformed"])])
-        XCTAssertEqual(step(w, "interpreter")?["decided_by"]?.string, "template (no recording)")
+        XCTAssertEqual(step(w, "interpreter")?["decided_by"]?.string, "template (the writer failed)")
+        XCTAssertEqual(step(w, "interpreter")?["result"]?.string, "escalate")
         XCTAssertTrue(w.rules.allSatisfy(\.ok), w.line)
     }
 

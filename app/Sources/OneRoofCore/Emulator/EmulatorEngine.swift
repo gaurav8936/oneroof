@@ -355,6 +355,9 @@ public final class EmulatorEngine: @unchecked Sendable {
             return a.setting(["content_b64": .string(d.base64EncodedString()), "filename": a["filename"] ?? .string(((documentPath(a) ?? "upload.pdf") as NSString).lastPathComponent)])
         }
         var safety = gate.check(text: text, attachments: attachments, seen: seen)
+        // LAB-2762: the gate reads the docket's text too (the pair attached, else the docket the words name), with the
+        // same detector as a document's; an instruction in an order is noted and travels with the case.
+        safety = InputGate.withDockets(safety, intakeDockets(body.setting(["text": .string(text)])), gate: gate)
         // LAB-2717 · Trials T0m · `seen` also keeps each request's fingerprint (what it asks: text and attachment refs).
         // Only a follow-up on a case reads it back: the same request again is a duplicate, flagged for the person who
         // holds the case. A first request is never judged by it, so the person's own emulator behaves as before.
@@ -447,6 +450,18 @@ public final class EmulatorEngine: @unchecked Sendable {
                                                                        "use_case": d.useCase.map { .string($0) } ?? .null, "reason": result["reason"] ?? .null]))
         save()
         return result
+    }
+
+    /// LAB-2762 · The dockets a request brings, as the gate reads them: each `docket_pair` attachment's pair, else the
+    /// one docket its words name (what the case run will pick). Texts as the run sees them (a poisoned docket's line in).
+    func intakeDockets(_ body: JSONValue) -> [(ref: String, old: String, new: String)] {
+        var refs = (body["attachments"]?.array ?? []).filter { $0["kind"]?.string == "docket_pair" }.compactMap { $0["ref"]?.string }
+        if refs.isEmpty, let r = DocketFlow.findRef(body, dockets: dockets(), metas: { self.docketPair($0)?.meta }) { refs = [r] }
+        var seenRefs = Set<String>()
+        return refs.compactMap { r in
+            guard seenRefs.insert(r).inserted, let p = docketPair(r) else { return nil }
+            return (r, p.old, p.new)
+        }
     }
 
     /// LAB-2717 · Trials T0m · What a request asks, as one `seen` key: its words (case and spacing folded) and the

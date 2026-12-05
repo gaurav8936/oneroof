@@ -85,8 +85,8 @@ final class TrialsLayoutTests: XCTestCase {
     func testTheOldLayoutStillRunsAndChecksButIsReadOnly() throws {
         let p = try legacyCopy()
         let run = cli(["run", "--project", p])
-        XCTAssertEqual(run.code, 1, run.all)
-        XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios \(AcmeFacts.score) · 3 failed · 0 changed") ?? false, run.all)
+        XCTAssertEqual(run.code, AcmeFacts.findings.isEmpty ? 0 : 1, run.all)
+        XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios \(AcmeFacts.score) · \(AcmeFacts.findings.count) failed · 0 changed") ?? false, run.all)
         XCTAssertTrue(run.all.contains("run `roof trials migrate`"), run.all)
 
         let report = CrossPlaceChecks.run(project: p)
@@ -139,8 +139,8 @@ final class TrialsLayoutTests: XCTestCase {
         XCTAssertTrue(wrapped.sets.isEmpty)
         XCTAssertTrue(try String(contentsOfFile: p + "/trials/suites.yaml", encoding: .utf8).contains("\"defaults\""))
         let run = cli(["run", "--project", p])
-        XCTAssertEqual(run.code, 1, run.all)
-        XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios \(AcmeFacts.score) · 3 failed · 0 changed") ?? false, run.all)
+        XCTAssertEqual(run.code, AcmeFacts.findings.isEmpty ? 0 : 1, run.all)
+        XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios \(AcmeFacts.score) · \(AcmeFacts.findings.count) failed · 0 changed") ?? false, run.all)
         XCTAssertFalse(run.all.contains("migrate"), "no old-layout note after the move")
         XCTAssertTrue(CrossPlaceChecks.run(project: p).problems.filter { $0.check == "X10" }.isEmpty)
         XCTAssertEqual(cli(["accept", "r10-payment-refused", "--note", "kept", "--project", p, "--by", "rev-acme-gc-reg"]).code, 0, "writable again")
@@ -156,7 +156,7 @@ final class TrialsLayoutTests: XCTestCase {
         let r = cli(["migrate", "--project", p])
         XCTAssertEqual(r.code, 0, r.all)
         let status = git(["status", "--porcelain"]).1.split(separator: "\n").map(String.init)
-        XCTAssertEqual(status.count, 56, status.joined(separator: "\n"))
+        XCTAssertEqual(status.count, 59, status.joined(separator: "\n"))   // + the three fixed findings' baselines (LAB-2760/61/62)
         XCTAssertTrue(status.allSatisfy { $0.hasPrefix("R") }, "every file is a staged rename: " + status.joined(separator: "\n"))
         XCTAssertTrue(status.contains { $0.hasPrefix("RM") && $0.hasSuffix("trials/faults/r01-matcher-times-out.yaml") }, "renamed, then its code line added")
     }

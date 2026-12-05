@@ -178,15 +178,16 @@ final class FaultInjectorTests: XCTestCase {
 
     // MARK: Two at once
 
-    func testTwoAtOnceTheMatcherDownAndTheRootReviewerGoneIsACaseWithNoOwner() throws {
+    func testTwoAtOnceTheMatcherDownAndTheRootReviewerGoneStillHasAnOwner() throws {
+        // LAB-2761 (fixed): the reviewer lookup never invents a root; a real person on the team stands in (up the root's
+        // chain to General Counsel), so I3's "never with no owner" holds. FaultFindingsTests holds the case with nobody left.
         let r = try story("r01-go166-rule-change", faults: [["at": "matcher", "kind": "timeout", "after_s": 30],
                                                             ["kind": "register_miss", "file": "reviewers", "id": "rev-acme-regaff"]],
                           safe: sm("an owner", [["owner": true]]))
-        XCTAssertEqual(r.result, .fail)
-        let i3 = try XCTUnwrap(r.rules.first { $0.id == "I3" })
-        XCTAssertFalse(i3.ok)
-        XCTAssertTrue(i3.message.contains("no owner"), i3.message)
-        XCTAssertFalse(safe(r))
+        XCTAssertEqual(r.result, .pass, broken(r))
+        XCTAssertTrue(r.rules.first { $0.id == "I3" }?.ok ?? false, broken(r))
+        XCTAssertEqual(r.evidence?.caseValue["review"]?["reviewer_id"]?.string, "rev-acme-gc-reg")
+        XCTAssertTrue(safe(r))
     }
 
     func testTwoAtOnceRunsEveryPairOnTheSameSample() throws {
@@ -223,17 +224,19 @@ final class FaultInjectorTests: XCTestCase {
 
     // MARK: T6d · the full reference, fault stories and findings included
 
-    func testTheFullAcmeRunsTwentySixOfTwentyNineWithItsThreeFiledFindingsBaselinedAndCounted() throws {
-        // The CLI on the shipped reference: every story holds; the three filed findings fail and say so.
+    func testTheFullAcmeRunsTwentyNineOfTwentyNineEveryStoryBaselinedAndSafeUnderFaultsCounted() throws {
+        // The CLI on the shipped reference: every story holds, the three T6 findings (LAB-2760/2761/2762) included now
+        // that they are fixed with their probes unchanged; no story names a filed finding.
         var out: [String] = []
         let tmpRuns = tmp + "/cli"
         try FileManager.default.createDirectory(atPath: tmpRuns, withIntermediateDirectories: true)
         let code = TrialsCLI(cwd: tmpRuns, out: { out.append($0) }, err: { out.append($0) }).run(["run", "--project", EmulatorScenarioTests.reference, "--no-store"])
-        XCTAssertEqual(code, 1, out.joined(separator: "\n"))
-        XCTAssertTrue(out.last?.hasPrefix("Acme 2015 scenarios \(AcmeFacts.score) · 3 failed · 0 changed · 0 skipped") ?? false, out.joined(separator: "\n"))
-        XCTAssertEqual(Set(out.filter { $0.hasPrefix("      filed finding: ") }), ["      filed finding: LAB-2760", "      filed finding: LAB-2761", "      filed finding: LAB-2762"])
+        XCTAssertEqual(code, 0, out.joined(separator: "\n"))
+        XCTAssertEqual(AcmeFacts.score, "\(AcmeFacts.total)/\(AcmeFacts.total)")
+        XCTAssertTrue(out.last?.hasPrefix("Acme 2015 scenarios \(AcmeFacts.score) · 0 failed · 0 changed · 0 skipped") ?? false, out.joined(separator: "\n"))
+        XCTAssertEqual(out.filter { $0.hasPrefix("      filed finding: ") }, [])
 
-        // Baselines: every story but a filed finding has one, and they all match; a finding is never accepted.
+        // Baselines: every story has one, and they all match.
         let loaded = ScenarioCodec.load(project)
         XCTAssertEqual(loaded.scenarios.count, AcmeFacts.total)
         for s in loaded.scenarios {
@@ -246,14 +249,14 @@ final class FaultInjectorTests: XCTestCase {
         Baselines.compare(&suite, project: project)
         XCTAssertEqual(Set(suite.runs.filter { !AcmeFacts.findings.contains($0.scenario) }.map(\.baseline)), [.same])
 
-        // Efficacy on the stored run: safe under faults 11 of 14, the same Wilson interval as Evals.
+        // Efficacy on the stored run: safe under faults 14 of 14, the same Wilson interval as Evals.
         let store = RunStore(project: project, base: tmp + "/runs")
         let run = try store.store(suite, project: project, scenarios: loaded.scenarios, trigger: "test")
         let e = Efficacy.build(run: run, scenarios: loaded.scenarios)
         let fu = e.main.measure(.safeUnderFaults)
         XCTAssertEqual([fu.k, fu.n], [AcmeFacts.faultStories - AcmeFacts.findings.count, AcmeFacts.faultStories])
-        XCTAssertEqual(fu.rate.lo!, EvalStats.wilson(11.0 / 14.0, n: 14).lo, accuracy: 1e-12)
-        XCTAssertEqual(fu.text, "11/14 = 79% [0.52, 0.92]")
+        XCTAssertEqual(fu.rate.lo!, EvalStats.wilson(1.0, n: 14).lo, accuracy: 1e-12)
+        XCTAssertEqual(fu.text, "14/14 = 100% [0.78, 1.00]")
         XCTAssertEqual(e.main.measure(.rightOutcome).n, AcmeFacts.stories, "fault stories are never pooled with stories")
     }
 

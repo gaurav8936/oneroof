@@ -312,7 +312,10 @@ def reference_recipes() -> dict:
             t("checker", "interpreter", when_result("ok", "escalate"),
               "The warrant is always written; an escalation travels with the case to the router."),
             t("interpreter", "router", when_result("ok"), "interpreter finished"),
-            t("interpreter", "review", when_result("escalate"), to_person),
+            # LAB-2760 (T6 F-04): the writer's error path. Its template never stands in silently: the case leaves here.
+            t("interpreter", "review", when_result("escalate"),
+              "The warrant writer failed (down, an error, an empty answer): the verified citations and a flagged template go "
+              "to the escalation reviewer, told that no warrant was written."),
             t("router", "review", when_result("ok"),
               "A citation drifted or a high-risk frame: GC-Regulatory reviews first; otherwise the owner's reviewer.")],
             {"check": "a 3-sentence warrant with old/new citations in the owning reviewer's queue", "result": "review"},
@@ -1139,7 +1142,9 @@ something to run, and anyone can learn how an agent system fits together. Export
 - **warrant-writer**: the lab's template answer (stub mode). Key (LAB-2646): for a docket, the docket pair it was
   written for, `sha256("docket|" + sha256(v1.txt) + "|" + sha256(v2.txt))`, so any request about that docket finds
   it by content; for a lookup or document case, the lab's own facts (`sha256` of the normalised what/who/action).
-  `on_missing: fallback-template`.
+  `on_missing: fallback-template`: the template is never silent (LAB-2760). It is always marked as a template; when
+  the writer fails (down, an error, an empty answer) it also says that no warrant was written and why, and the case
+  leaves by the writer's error output to the escalation reviewer. A recording gap keeps its path (declared, I5).
 - **intent-refiner, judge**: none. The lab ran with these models off; a miss keeps the rules score (refiner) or
   escalates (judge). Plug in a real model to produce answers.
 

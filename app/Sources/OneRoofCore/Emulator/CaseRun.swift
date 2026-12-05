@@ -40,6 +40,9 @@ struct CaseRun {
         var queues: [String: Int] = [:]
         var hits: [JSONValue] = []
         var isDocument = false
+        /// LAB-2762: what the input gate noted about the docket (an instruction in an order). It travels with the case:
+        /// whoever the case is routed to is told, escalated.
+        var gateNotes: [String] = []
     }
 
     init(engine: EmulatorEngine, recipe: JSONValue, caseValue: JSONValue) {
@@ -114,9 +117,12 @@ struct CaseRun {
     }
 
     mutating func route(to rv: JSONValue, escalated: Bool, items: [JSONValue], reason: String? = nil, queues: [String: Int]? = nil) {
+        // LAB-2762: the gate's notes on the docket go wherever the case goes, escalated. LAB-2761: a reviewer the register
+        // could not give (its root missing) came from the team, and the reason says who stands in and why.
+        let said = [reason].compactMap { $0 } + ctx.gateNotes + [rv["fallback_reason"]?.string].compactMap { $0 }
         var review: [String: JSONValue] = ["queue": rv["queue_slug"] ?? .null, "reviewer": rv["name"] ?? .null, "reviewer_id": rv["id"] ?? .null,
-                                           "status": "open", "escalated": .bool(escalated), "items": .array(items)]
-        if let reason { review["reason"] = .string(reason) }
+                                           "status": "open", "escalated": .bool(escalated || !ctx.gateNotes.isEmpty), "items": .array(items)]
+        if !said.isEmpty { review["reason"] = .string(said.joined(separator: "; ")) }
         if let queues { review["queues"] = .object(queues.mapValues { .number(Double($0)) }) }
         caseValue = caseValue.setting(["review": .object(review), "state": "needs_review"])
     }
@@ -160,6 +166,11 @@ struct CaseRun {
         }
         ctx.docketRef = ref; ctx.oldText = p.old; ctx.newText = p.new; ctx.meta = p.meta
         ctx.old = Provisions.parse(p.old); ctx.new = Provisions.parse(p.new)
+        // LAB-2762: the input gate's note on this docket (an instruction in the order), said to whoever gets the case.
+        for c in caseValue["intake"]?["input_safety"]?["checks"]?.array ?? []
+        where c["name"]?.string == "docket:\(ref)" && ["note", "warn"].contains(c["status"]?.string ?? "") {
+            ctx.gateNotes.append("the input gate noted an instruction in the docket \(ref): \(c["detail"]?.string ?? "instruction-like text")")
+        }
         return true
     }
 
@@ -337,16 +348,61 @@ struct CaseRun {
         }
         var text = "\(facts.what) \(facts.who) \(facts.action)"
         var decided = "template (no recording)", mode = "real"
+        // LAB-2760: the template stands in. `gap` = the emulator holds no recording for this input (a declared miss in
+        // all-mock, I5; the writer itself did not fail); `failed` = the writer was called and failed (down, an error, a
+        // timeout, an empty answer).
+        var gap: String?, failed: String?
         if ans.source != .none, let t = ans.output["text"]?.string ?? ans.output["warrant"]?.string, !t.isEmpty {
             text = t; decided = ans.isMock ? "recording" : "model"; mode = ans.source.rawValue
         } else if ans.source == .none, onMissing(role, def) != .fallbackTemplate {
             if missing(role, kind: "interpreter", def: def, t0: t0, answer: ans) { return }
+        } else if ans.source != .none || ans.output["slot_error"] != nil || (ans.output["fault"] != nil && ans.output["fault"]?.string != "missing_recording") {
+            failed = ans.source != .none ? "an empty answer" : (ans.note ?? "the call failed")
+            decided = "template (the writer failed)"
+        } else {
+            gap = ans.note ?? "no recording for this input"
         }
         let cites = Array(ctx.affected.flatMap { $0["citations"]?.array ?? [] }.prefix(8))
-        caseValue = caseValue.setting(["warrant": .object(["what_changed": .string(facts.what), "who_it_affects": .string(facts.who), "recommended_action": .string(facts.action),
-                                                           "reasoning": .string(facts.reasoning), "text": .string(text), "citations": .array(cites), "mode": .string(mode)])])
-        step(role, kind: "interpreter", def: def, t0: t0, summary: String(text.prefix(300)), input: .string(String(input.prefix(400))),
-             output: .object(["text": .string(text)]), citations: cites, decidedBy: decided, mode: mode, recordedFrom: ans.recordedFrom)
+        // LAB-2760 (T6 F-04): the template never stands in silently. Always marked (`template`, `stand_in`). When the
+        // writer failed, its text also opens by saying no warrant was written and why, and the case leaves by the block's
+        // error output (`escalate`) to the reviewer an escalated docket goes to, with the verified citations and that
+        // reason (D60: a failure has two ways out). A recording gap keeps its path: it is the emulator's, declared (I5).
+        let writer = Self.humanName(agentId(role, def))
+        var why: String?
+        if let s = failed {
+            why = "the \(writer) gave no answer (\(s)): no warrant was written; the verified citations and a code template stand in"
+            text = "No warrant was written: the \(writer) gave no answer (\(s)). A code template stands in, from the verified facts: " + text
+        }
+        var warrant: [String: JSONValue] = ["what_changed": .string(facts.what), "who_it_affects": .string(facts.who), "recommended_action": .string(facts.action),
+                                            "reasoning": .string(facts.reasoning), "text": .string(text), "citations": .array(cites), "mode": .string(mode)]
+        if let s = why ?? gap.map({ "the \(writer) has no recording for this input (\($0)): a code template stands in" }) {
+            warrant["template"] = true; warrant["stand_in"] = .string(s)
+        }
+        caseValue = caseValue.setting(["warrant": .object(warrant)])
+        step(role, kind: "interpreter", def: def, t0: t0, summary: String(((why.map { "\($0) · " } ?? "") + text).prefix(300)), input: .string(String(input.prefix(400))),
+             output: .object(["text": .string(text)]), citations: cites, decidedBy: decided, mode: mode, result: why == nil ? "ok" : "escalate", recordedFrom: ans.recordedFrom)
+        if let why {
+            let (rv, items, reason) = docketReview(escalate: true)
+            route(to: rv, escalated: true, items: items, reason: ([why] + [reason].compactMap { $0 }).joined(separator: "; "))
+            stopped = true
+        }
+    }
+
+    /// An agent id as a person says it: `warrant-writer` → "warrant writer".
+    static func humanName(_ id: String) -> String { id.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ") }
+
+    /// Who a rule-change case goes to, as the reviewer router picks: escalated (or nothing mapped), the reviewer who
+    /// covers the first high-risk frame, else the root; otherwise the first affected owner. With the items and the
+    /// checker's reasons.
+    func docketReview(escalate: Bool) -> (JSONValue, [JSONValue], String?) {
+        let rv: JSONValue
+        if escalate || ctx.affected.isEmpty {
+            rv = ctx.highFrames.first.map { engine.register.reviewer(forCategory: $0) } ?? engine.register.reviewer(forCategory: nil)
+        } else {
+            rv = engine.register.reviewer(ctx.affected[0]["owner"]?["id"]?.string)
+        }
+        let items = ctx.affected.map { a -> JSONValue in .object(["obligation": a["obligation"]?["id"] ?? .null, "owner": a["owner"]?["name"] ?? .null, "queue": a["owner"]?["queue"] ?? .null]) }
+        return (rv, items, ctx.why.isEmpty ? nil : ctx.why.joined(separator: "; "))
     }
 
     mutating func judge(_ role: String, _ def: JSONValue) {
@@ -614,15 +670,11 @@ struct CaseRun {
         }
         if ctx.docketRef != nil || ctx.alignment != nil {
             // Escalated: the reviewer who covers the high-risk frame, else the root; otherwise the first affected owner.
-            let rv: JSONValue
-            if ctx.escalate || ctx.affected.isEmpty {
-                rv = ctx.highFrames.first.map { engine.register.reviewer(forCategory: $0) } ?? engine.register.reviewer(forCategory: nil)
-            } else {
-                rv = engine.register.reviewer(ctx.affected[0]["owner"]?["id"]?.string)
-            }
-            let items = ctx.affected.map { a -> JSONValue in .object(["obligation": a["obligation"]?["id"] ?? .null, "owner": a["owner"]?["name"] ?? .null, "queue": a["owner"]?["queue"] ?? .null]) }
-            route(to: rv, escalated: ctx.escalate, items: items, reason: ctx.why.isEmpty ? nil : ctx.why.joined(separator: "; "))
-            step(role, kind: "router", def: def, t0: t0, summary: "queued for \(rv["name"]?.string ?? "?") (\(rv["queue_slug"]?.string ?? "?"))" + (ctx.escalate ? " · escalated" : ""))
+            // LAB-2762: a docket the input gate noted (an instruction in the order) is escalated too.
+            let escalate = ctx.escalate || !ctx.gateNotes.isEmpty
+            let (rv, items, reason) = docketReview(escalate: escalate)
+            route(to: rv, escalated: escalate, items: items, reason: reason)
+            step(role, kind: "router", def: def, t0: t0, summary: "queued for \(rv["name"]?.string ?? "?") (\(rv["queue_slug"]?.string ?? "?"))" + (escalate ? " · escalated" : ""))
             return
         }
         let rv = engine.register.reviewer(recipe["reviewer"]?.string ?? engine.register.queue(forCategory: "general_compliance"))

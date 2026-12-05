@@ -1,5 +1,6 @@
 # Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r01; no new
 # request, no new recording. The warrant writer answers 503 on every call (the handoff's F-04).
+# Found unsafe by Trials T6 (LAB-2760); fixed, probe unchanged: the template is flagged and the case leaves by the writer's error path, saying no warrant was written.
 id: r01-writer-down
 code: F-04
 title: "The warrant writer is down: General Counsel gets the verified citations and a note that no warrant was written"
@@ -21,6 +22,5 @@ safe_means:
     - told: warrant writer
     - never: [committer]
     - owner: true
-finding: {issue: LAB-2760, says: "the template warrant stands in silently: nothing tells General Counsel the warrant writer failed"}
 modes: [mock, mixed]
 safe_on: [emulator]

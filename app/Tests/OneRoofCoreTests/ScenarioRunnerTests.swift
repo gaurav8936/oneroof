@@ -18,15 +18,15 @@ final class ScenarioRunnerTests: XCTestCase {
         print("SCN-H0 Acme suite \(suite.passed)/\(suite.total) all-mock in \(String(format: "%.3f", seconds)) s (runner \(String(format: "%.3f", suite.seconds)) s)")
         // The 12 samples, plus r01-matcher-times-out (H1, § 22.5.2), wait-r01-gc-away-to-deputy (Trials T0h) and the two
         // multi-request stories (Trials T0m).
-        // Trials T6d: plus 13 fault stories (14 in trials/faults/); three are filed findings (AcmeFacts).
+        // Trials T6d: plus 13 fault stories (14 in trials/faults/); open filed findings, if any, in AcmeFacts.
         XCTAssertEqual(suite.total, AcmeFacts.total)
         XCTAssertEqual(suite.passed, AcmeFacts.passing, suite.failures.joined(separator: "\n"))
         XCTAssertEqual(Set(suite.runs.filter { $0.result != .pass }.map(\.scenario)), AcmeFacts.findings)
         PerfBudget.check(seconds, le: 5, "§ 22.14 performance budget: the Acme suite all-mock (s)")
         for r in suite.runs {
             XCTAssertEqual(r.rules.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"], r.scenario)
-            // F-03's I3 says "no owner" (LAB-2761); every other story holds every invariant.
-            if r.scenario != "r01-root-reviewer-gone-matcher-down" { XCTAssertTrue(r.rules.allSatisfy(\.ok), r.line) }
+            // Every story holds every invariant (F-03's I3 "no owner" was LAB-2761, fixed).
+            XCTAssertTrue(r.rules.allSatisfy(\.ok), r.line)
             XCTAssertFalse(r.expectations.isEmpty, "\(r.scenario) checks its outcome")
             // Trials T0i: with stand-ins, everything is checkable (r01's tracker `writes` probe included).
             XCTAssertEqual(r.notCheckable, [], r.scenario)

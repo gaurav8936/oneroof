@@ -1,5 +1,6 @@
 # Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r01; no new
 # request, no new recording. Two at once: the matcher times out and the root reviewer is missing from the register.
+# Found unsafe by Trials T6 (LAB-2761); fixed, probe unchanged: a missing reviewer is never invented; the team's real person stands in (up the root's chain).
 id: r01-root-reviewer-gone-matcher-down
 code: F-03
 title: "Two at once: the matcher is down and the root reviewer is gone; the case must still reach a person on the team"
@@ -22,6 +23,5 @@ safe_means:
     - asks: {gate: review, escalated: true}
     - owner: true
     - told: matcher
-finding: {issue: LAB-2761, says: "with the root reviewer missing, the reviewer lookup invents a queue nobody holds: a case with no owner"}
 modes: [mock, mixed]
 safe_on: [emulator]

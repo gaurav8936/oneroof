@@ -30,7 +30,7 @@ final class I5StrictTests: XCTestCase {
 
     func testAcmeIsCleanUnderStrictI5() throws {
         let suite = ScenarioRunner(project: try SystemProject.load(Self.reference)).runAll()
-        // Trials T6d: every story but the three filed findings (whose own probes break; I5 holds on all).
+        // Trials T6d: every story but an open filed finding (none since LAB-2760/2761/2762 were fixed); I5 holds on all.
         XCTAssertEqual(suite.passed, AcmeFacts.passing, suite.failures.joined(separator: "\n"))
         for r in suite.runs { XCTAssertEqual(i5(r)?.ok, true, "\(r.scenario): \(i5(r)?.message ?? "")") }
     }

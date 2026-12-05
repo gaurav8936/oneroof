@@ -377,7 +377,7 @@
         "output": "result",
         "equals": "escalate"
       },
-      "says": "No recording for this input: on_missing sends the case to a person."
+      "says": "The warrant writer failed (down, an error, an empty answer): the verified citations and a flagged template go to the escalation reviewer, told that no warrant was written."
     },
     {
       "id": "router>review",
