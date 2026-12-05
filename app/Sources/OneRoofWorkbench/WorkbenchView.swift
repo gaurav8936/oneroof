@@ -23,17 +23,22 @@ public struct WorkbenchView: View {
                 VStack(spacing: 0) {
                     WorkbenchToolbar(model: model, interactive: !snapshot)
                     Divider()
+                    RehearseHeader(model: model, interactive: !snapshot)   // V2 F4 (nothing while designing)
                     Group {
                         if model.viewMode == .yaml { YAMLView(model: model, interactive: !snapshot) }
                         else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
                     }
                     .overlay { VersionsLayer(model: model, interactive: !snapshot) }   // V2 F9: compare, history, ⇧⌘K
-                    if model.viewMode == .graph { helpLine }
+                    if model.viewMode == .graph { if model.isRehearsing { RehearseSummaryCard(model: model) } else { helpLine } }
                 }
                 Divider()
-                InspectorView(model: model, scrolls: !snapshot).frame(width: 300)
+                Group {
+                    if let r = model.rehearse { RehearseInspector(model: model, rehearse: r, scrolls: !snapshot) }
+                    else { InspectorView(model: model, scrolls: !snapshot) }
+                }
+                .frame(width: 300)
             }
-            RunBarView(model: model)
+            if let r = model.rehearse { RehearseRunBar(model: model, rehearse: r) } else { RunBarView(model: model) }
         }
         .background { if !snapshot { WorkbenchShortcuts(model: model) } }
         .background(t.window.color)
@@ -98,6 +103,7 @@ struct WorkbenchToolbar: View {
                 button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
             }
             VersionsToolbarItems(model: model, interactive: interactive)   // V2 F9
+            RehearseToolbarButton(model: model, interactive: interactive)   // V2 F4
             graphYAML
         }
         .padding(.horizontal, 16).frame(height: 46)

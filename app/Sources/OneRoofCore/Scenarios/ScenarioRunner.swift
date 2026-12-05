@@ -116,6 +116,8 @@ public struct ScenarioRunner: Sendable {
         }
         guard mode == .mock else { return skipped("only all-mock runs exist yet") }
         guard s.allows(mode) else { return skipped("not allowed in \(mode.rawValue) mode") }
+        // V2 F4 / SCN-H5d: a drafted scenario (`ghost: true`, "Make this a scenario") counts only once accepted.
+        if s.extra["ghost"]?.bool == true { return skipped("ghost: a drafted scenario, delete `ghost: true` to make it count") }
         if let safe = s.safeOn, !safe.contains(.emulator) { return skipped("not safe on the emulator") }
         let req = Self.requestBody(s.request, project: project)
         guard let body = req.body else { return skipped(req.problem ?? "no request") }

@@ -72,6 +72,9 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public var states: [BlockID: BlockState] = [:]
     /// Token pills per block (§ 5.2: a sample number in Rehearse, a case id in In flight).
     public var tokens: [BlockID: String] = [:]
+    /// V2 F4: the Rehearse overlay while it is on, nil while designing (`Overlays/RehearseOverlayModel.swift`:
+    /// `startRehearse(project:)`, `stopRehearse()`).
+    public var rehearse: RehearseOverlayModel?
     public var zoom: Double = 1
     public var pan: CGSize = .zero
     public var viewport: CGSize = CGSize(width: 900, height: 600)

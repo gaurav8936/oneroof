@@ -16,6 +16,8 @@ public struct ScenariosCLI {
                [--target emulator|URL] [--token-env NAME] [--runs N] [--budget-usd X] [--budget-seconds S]
                [--json OUT] [--junit OUT] [--verdict FILE] [--slots FILE] [--verbose]
       accept   ID… | --all  --note "why" [--project DIR] [--by NAME]     write scenarios/.baseline/<id>.json
+      rehearse RECIPE (--sample ID | --all | --list) [--project DIR] [--json] [--out FILE] [--draft [--write]]
+                                                the Rehearse overlay's step list, headless (exit 4 = refused)
       check    [--project DIR]                  cross-place checks X1–X10            (not yet: H3)
       impact   --changed PATH…                  which scenarios a change touches     (not yet: H6)
       draft    --from-case CASE_ID | --hole BLOCK_OR_WIRE                            (not yet: H5)
@@ -47,6 +49,7 @@ public struct ScenariosCLI {
         switch cmd {
         case "run": return runCommand(rest)
         case "accept": return acceptCommand(rest)
+        case "rehearse": return rehearseCommand(rest)   // V2 F4 (RehearseCLI.swift)
         case "check": return notYet("check", "the cross-place checks X1–X10 arrive with Scenarios H3 (SCN-H3a, LAB-ONEROOF-STUDIO)")
         case "impact": return notYet("impact", "working out which scenarios a change touches arrives with Scenarios H6 (SCN-H6a); `run --changed` runs them all meanwhile")
         case "draft": return notYet("draft", "drafting a scenario from a case or a coverage hole arrives with Scenarios H5 and H7")

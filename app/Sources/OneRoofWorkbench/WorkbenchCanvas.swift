@@ -19,9 +19,11 @@ struct WorkbenchCanvas: View {
             ZStack(alignment: .topLeading) {
                 GridLayer(zoom: model.zoom, pan: model.pan, dot: t.canvasDot)
                 WiresLayer(model: model, interactive: interactive)
+                RehearseWiresLayer(model: model)   // V2 F4: lit path + ghosted expectation (draws nothing while designing)
                 if model.detail > .bars { framesLabels }
                 blocks(viewport: geo.size)
                 chips
+                RehearseChipsLayer(model: model)   // V2 F4: fired wires' condition chips, rehearsed blocks' marks
                 LiveWireLayer(model: model)
                 MarqueeLayer(model: model)
                 if model.showsMinimap {
