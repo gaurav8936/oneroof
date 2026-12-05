@@ -5,7 +5,7 @@ import XCTest
 /// Decisions tab's filters and order, opening an entry, and Rules' Stop noting this rule + Undo.
 final class ActionLogTests: XCTestCase {
     var path = ""
-    let now = Date()
+    var now = Date()
     override func setUp() { path = NSTemporaryDirectory() + "oneroof-actionlog-\(UUID().uuidString).sqlite" }
     override func tearDown() { for ext in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + ext) } }
 
@@ -86,17 +86,24 @@ final class ActionLogTests: XCTestCase {
     }
 
     /// The owner's check: Session = X → Date = Yesterday → open it.
+    /// LAB-2757: run at a pinned clock on both sides of midnight, not at whatever time the suite reaches this test.
     func test_LAB2048_yesterdaysDecisionForASessionInTwoStepsThenOpen() throws {
-        let store = try SessionStore(path: path)
         let cal = Calendar.current
-        let yNoon = cal.date(byAdding: .hour, value: 12, to: cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now))!)!
-        var d = ask("b", "npm run build", answered: 0, .always); d.answeredAt = yNoon; d.askedAt = yNoon.addingTimeInterval(-60)
-        store.save(d)
-        store.save(ask("b", "npm test", answered: 0.1, .allowOnce))
-        let rows = store.actionLog(ActionLogQuery(range: .yesterday, sessions: ["b"]), now: now, names: ["b": "Docs"])
-        XCTAssertEqual(rows.map(\.id), [d.id])
-        XCTAssertEqual(ActionLog.step(from: d.id, by: 1, in: rows), nil)
-        XCTAssertTrue(ActionLog.rowAccessibility(rows[0]).contains("Docs, asked Run npm run build, you always allowed"))
+        let today = cal.startOfDay(for: Date())
+        for clock in [today.addingTimeInterval(-60), today.addingTimeInterval(60), Date()] {   // 23:59, 00:01, the real time
+            now = clock
+            path = NSTemporaryDirectory() + "oneroof-actionlog-\(UUID().uuidString).sqlite"
+            defer { tearDown() }
+            let store = try SessionStore(path: path)
+            let yNoon = cal.date(byAdding: .hour, value: 12, to: cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now))!)!
+            var d = ask("b", "npm run build", answered: 0, .always); d.answeredAt = yNoon; d.askedAt = yNoon.addingTimeInterval(-60)
+            store.save(d)
+            store.save(ask("b", "npm test", answered: 0, .allowOnce))   // at the clock: 6 min earlier is yesterday at 00:01
+            let rows = store.actionLog(ActionLogQuery(range: .yesterday, sessions: ["b"]), now: now, names: ["b": "Docs"])
+            XCTAssertEqual(rows.map(\.id), [d.id], "at \(clock)")
+            XCTAssertEqual(ActionLog.step(from: d.id, by: 1, in: rows), nil)
+            XCTAssertTrue(ActionLog.rowAccessibility(rows[0]).contains("Docs, asked Run npm run build, you always allowed"))
+        }
     }
 
     func test_LAB2048_answerKindsAndGlyphs() {
