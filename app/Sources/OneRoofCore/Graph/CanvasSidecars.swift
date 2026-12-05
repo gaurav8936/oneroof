@@ -18,8 +18,10 @@ public struct CommittedLayout: Codable, Equatable, Sendable {
     public var ghosts: [Block]?
     /// Zones and lanes: drawn on the canvas, not (yet) in the recipe format.
     public var canvasFrames: [GraphFrame]?
+    /// V2 F3: wires that touch a ghost (an empty slot's suggested wiring); the recipe file never holds them.
+    public var ghostWires: [GraphWire]?
 
-    enum CodingKeys: String, CodingKey { case version, positions, frames, ghosts, canvasFrames = "canvas_frames" }
+    enum CodingKeys: String, CodingKey { case version, positions, frames, ghosts, canvasFrames = "canvas_frames", ghostWires = "ghost_wires" }
 
     public init(_ g: Graph, _ l: GraphLayout) {
         version = GraphLayout.formatVersion
@@ -28,8 +30,12 @@ public struct CommittedLayout: Codable, Equatable, Sendable {
         frames = pruned.frames
         let gs = g.ghosts.isEmpty ? l.ghosts : g.ghosts
         ghosts = gs.isEmpty ? nil : gs
-        let extra = g.frames.filter { $0.kind == .zone || $0.kind == .lane }
+        // A group's async lane (V2 F3) is in the recipe file, so it is not a canvas-only frame.
+        let extra = g.frames.filter { ($0.kind == .zone || $0.kind == .lane) && !$0.id.hasPrefix("group:") }
         canvasFrames = extra.isEmpty ? nil : extra.sorted { $0.id < $1.id }
+        let gids = Set(gs.map(\.id))
+        let gw = g.wires.filter { gids.contains($0.from.block) || gids.contains($0.to.block) }
+        ghostWires = gw.isEmpty ? nil : gw
     }
 }
 
@@ -56,6 +62,22 @@ public enum CanvasSidecars {
         let l = try JSONDecoder().decode(GraphLayout.self, from: d)
         let extra = (try? JSONDecoder().decode(CommittedLayout.self, from: d))?.canvasFrames ?? []
         return (l, extra)
+    }
+
+    /// The sidecar's wires to and from ghosts (V2 F3), or none.
+    public static func readGhostWires(definition: URL) -> [GraphWire] {
+        let url = LayoutSidecar.url(for: definition)
+        guard let d = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode(CommittedLayout.self, from: d))?.ghostWires ?? []
+    }
+
+    /// The graph with the sidecar's ghost wires added: only those whose two ends exist, and never a second wire with an
+    /// id the graph already has.
+    public static func merging(ghostWires ws: [GraphWire], into g: Graph) -> Graph {
+        var out = g
+        let ids = Set((g.blocks + g.ghosts).map(\.id)), wids = Set(g.wires.map(\.id))
+        for w in ws where ids.contains(w.from.block) && ids.contains(w.to.block) && !wids.contains(w.id) { out.wires.append(w) }
+        return out
     }
 
     /// The graph with the sidecar's zones and lanes added (members the graph no longer has are dropped).

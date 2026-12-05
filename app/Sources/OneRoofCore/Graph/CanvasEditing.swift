@@ -399,11 +399,14 @@ public extension GraphEditor {
         _ = try? apply(name) { g, l in
             var next = new
             let ids = Set(next.blocks.map(\.id))
-            for f in g.frames where (f.kind == .zone || f.kind == .lane) && next.frame(f.id) == nil {
+            for f in g.frames where (f.kind == .zone || f.kind == .lane) && !f.id.hasPrefix("group:") && next.frame(f.id) == nil {
                 var f2 = f; f2.members = f.members.filter { ids.contains($0) }
                 if !f2.members.isEmpty { next.frames.append(f2) }
             }
             if next.ghosts.isEmpty { next.ghosts = g.ghosts }
+            // The file holds no wire to a ghost (V2 F3): the old ones are carried over while both ends still exist.
+            let gids = Set(next.ghosts.map(\.id))
+            next = CanvasSidecars.merging(ghostWires: g.wires.filter { gids.contains($0.from.block) || gids.contains($0.to.block) }, into: next)
             g = next
             var nl = l.pruned(to: g)
             if !nl.unplaced(in: g).isEmpty { nl = TidyLayout().layout(g, existing: nl, scope: .unplaced) }

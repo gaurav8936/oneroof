@@ -15,10 +15,25 @@ struct StudioPlacePage: View {
     @ObservedObject var center = StudioCenter.shared
     @ObservedObject var projects = ProjectCenter.shared
     @State private var tab = "overview"
+    /// V2 F3: the Factory's Check | Build (§ 4.2).
+    @ObservedObject var build = FactoryBuildCenter.shared
 
     var body: some View {
+        if place == .factory && build.mode == .build {
+            FactoryBuildPage()
+                .onAppear { EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() } }
+        } else {
+            checkPage
+                .onChange(of: build.mode) { _, m in
+                    // Switching back from Build keeps what was open: the recipe's place in Check is Recipes.
+                    if place == .factory && m == .check && build.designer != nil { tab = "recipes" }
+                }
+        }
+    }
+
+    private var checkPage: some View {
         VStack(spacing: 0) {
-            StudioHeaderBar(tabs: tabs, selected: $tab)
+            StudioHeaderBar(tabs: tabs, selected: $tab, leading: place == .factory ? AnyView(FactoryModeSwitch()) : nil)
                 .padding(.horizontal, 24).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {

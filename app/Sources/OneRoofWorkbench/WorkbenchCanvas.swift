@@ -117,6 +117,8 @@ struct WorkbenchCanvas: View {
     }
 
     private func chipText(_ w: GraphWire) -> String? {
+        // V2 F3: the review queue's timeout wire names its SLA.
+        if w.source == .gateTimeout { return w.says.map { $0.replacingOccurrences(of: "no answer within ", with: "timeout · ") } ?? "timeout" }
         if w.isSendBack { return (w.when?.chip).map { "\($0) · send back" } ?? "send back" }
         // A red wire also carries a chip (§ 14: never colour alone).
         if model.problemWires.contains(w.id) { return w.when?.chip ?? "problem" }
@@ -157,7 +159,13 @@ struct FrameLabel: View {
             if let r = f.budget?.rounds { parts.append("\(r) ROUND\(r == 1 ? "" : "S")") }
             return parts.joined(separator: " · ")
         case .pattern: return "PATTERN · \((f.pattern ?? f.id).uppercased())"
-        case .lane: return "LANE · \(f.id.replacingOccurrences(of: "lane:", with: "").uppercased())"
+        case .lane:
+            // V2 F3: an async lane shows its chunk dial ("ASYNC · 8 PAGES · 1 OVERLAP").
+            if let a = f.properties["async"] {
+                let chunk = a["chunk"]?.double.map { Int($0) } ?? 1, overlap = a["overlap"]?.double.map { Int($0) } ?? 0
+                return "ASYNC · \(chunk) \((a["unit"]?.string ?? "items").uppercased()) · \(overlap) OVERLAP"
+            }
+            return "LANE · \(f.id.replacingOccurrences(of: "lane:", with: "").replacingOccurrences(of: "group:", with: "").uppercased())"
         case .zone: return "ZONE · \((f.dataClass?.rawValue ?? "data").uppercased())"
         }
     }
@@ -305,9 +313,10 @@ struct WiresLayer: View {
             p.move(to: c.p0.cg); p.addCurve(to: c.p1.cg, control1: c.c1.cg, control2: c.c2.cg)
             let sel = model.selection == .wire(id)
             let ghost = ghosts.contains(w.from.block) || ghosts.contains(w.to.block)
-            let colour: RGB = sel ? t.wireLive : (w.isSendBack || bad.contains(id)) ? t.wireSendBack : ghost ? t.wireGhost : t.wireForward
+            let timeout = w.source == .gateTimeout
+            let colour: RGB = sel ? t.wireLive : (w.isSendBack || bad.contains(id)) ? t.wireSendBack : ghost ? t.wireGhost : timeout ? t.mockInk : t.wireForward
             let width = sel ? 2.5 : bad.contains(id) ? 2.2 : 1.8
-            let dash: [CGFloat] = (w.isSendBack || ghost) ? [5, 4] : []
+            let dash: [CGFloat] = (w.isSendBack || ghost) ? [5, 4] : timeout ? [2, 3] : []
             ctx.stroke(p, with: .color(colour.color), style: StrokeStyle(lineWidth: width, lineCap: .round, dash: dash))
             arrow(&ctx, c, colour)
         }

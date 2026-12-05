@@ -95,7 +95,18 @@ struct BlockFace: View {
             if noted && zoom >= 0.3 { Circle().fill(t.accent.color).frame(width: 7, height: 7).offset(x: 4, y: 4).accessibilityHidden(true) }
         }
         .overlay(alignment: .topTrailing) { if let token, zoom >= 0.3 { tokenPill(token).offset(x: 6, y: -8) } }
+        // V2 F3 (LAB-2611): the retry and timeout badges (gap analysis row 15: "↻ n", "⏱ 30s"), bottom left.
+        .overlay(alignment: .bottomLeading) { if zoom >= 0.3, let s = Self.badges(block) { badge(s).offset(x: 10, y: 7) } }
         .opacity(state == .dim ? 0.4 : 1)
+    }
+
+    /// "↻ 2 · ⏱ 30s" from the block's `retries` and `timeout`, or nil.
+    static func badges(_ b: Block) -> String? {
+        var parts: [String] = []
+        if let n = b.properties["retries"]?.double, n > 0 { parts.append("↻ \(Int(n))") }
+        if let s = b.properties["timeout"]?.string, b.kind != .gate { parts.append("⏱ \(s)") }
+        if b.kind == .gate, let a = b.properties["timeout"]?["after"]?.string { parts.append("SLA \(a)") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var fallbackSub: String? {

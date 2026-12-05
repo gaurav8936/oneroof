@@ -18,11 +18,14 @@ struct StudioHeaderBar: View {
     @Environment(\.theme) private var t
     let tabs: [StudioTabSpec]
     @Binding var selected: String
+    /// V2 F3: a place with Check and Build puts its mode switch before the tabs (§ 4.2).
+    var leading: AnyView? = nil
     @ObservedObject var center = StudioCenter.shared
     @ObservedObject var projects = ProjectCenter.shared
 
     var body: some View {
         HStack(alignment: .center, spacing: 18) {
+            if let leading { leading }
             HStack(spacing: 16) {
                 ForEach(tabs) { tab in
                     Button { selected = tab.id } label: {

@@ -168,19 +168,19 @@ public struct RecipeCodec: GraphCodec {
 
     // MARK: Vocabulary (§ 9.2 and the keys the runtime reads)
 
-    static let topOrder = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "use_case", "lead", "sources", "roles",
-                           "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
-    static let knownTop: Set<String> = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "lead", "sources", "roles",
-                                        "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
-    static let canvasTop: Set<String> = ["pattern", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget"]
+    static let topOrder = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "pattern_stages", "use_case", "data_class",
+                           "lead", "sources", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
+    static let knownTop: Set<String> = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "pattern_stages", "data_class",
+                                        "lead", "sources", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget", "record", "rehearse"]
+    static let canvasTop: Set<String> = ["pattern", "pattern_stages", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget"]
     static let roleOrder = ["id", "role", "by", "agent", "model", "does", "writes", "independent_of"]
-    static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out", "recorded_only"]
+    static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out", "recorded_only", "retries", "timeout"]
     static let transitionOrder = ["id", "from", "to", "when", "says"]
     static let portOrder = ["name", "type", "values"]
     static let gateOrder = ["id", "asks", "who", "shows", "answers", "next"]
     static let gateKnown: Set<String> = ["id", "asks", "who", "shows", "answers", "next", "timeout"]
     static let finishOrder = ["check", "timeout", "result", "on_fail"]
-    static let budgetOrder = ["minutes", "dollars", "rounds", "parallel", "max_parallel"]
+    static let budgetOrder = ["minutes", "dollars", "rounds", "parallel", "max_parallel", "stages"]
     static let whenKnown: Set<String> = ["output", "equals", "in", "not_in", "at_least", "at_most", "present", "verdict", "rounds_left",
                                          "budget_left", "gate_answer", "all", "any"]
 
@@ -266,10 +266,12 @@ public struct RecipeCodec: GraphCodec {
                 if let r = v["role"]?.scalarValue?.string { groupRole[gid] = r }
                 var props = json(v.entries, except: ["stages", "budget"])
                 if gn.isMap { props["id"] = nil }
-                groupFrames.append(GraphFrame(id: "group:" + gid, kind: .pattern, members: strings(v["stages"]),
+                // V2 F3 (LAB-2611): a group with `async` settings is an async lane (its chunk dial), drawn as a lane.
+                groupFrames.append(GraphFrame(id: "group:" + gid, kind: v["async"] != nil ? .lane : .pattern, members: strings(v["stages"]),
                                          budget: v["budget"].map { Budget($0.json.object) }, properties: props))
                 // V2 F9 (LAB-2631): a group's `part` / `part_prefix` link it to a part (Parts.swift); kept as properties.
-                unknown(v.entries, ["id", "stages", "role", "budget", Parts.linkKey, Parts.prefixKey], "groups.\(gid).")
+                // V2 F3 (LAB-2611): `async` makes the group an async lane.
+                unknown(v.entries, ["id", "stages", "role", "budget", "async", Parts.linkKey, Parts.prefixKey], "groups.\(gid).")
             }
         }
 
@@ -336,6 +338,11 @@ public struct RecipeCodec: GraphCodec {
                 pending.append(Pending(id: wireId("\(gid).\(e.key)"), from: gid, fromPort: answer, to: to, when: .gateAnswer(answer),
                                        says: nil, source: source, props: [:]))
             }
+            // V2 F3 (LAB-2612): the SLA's `timeout.then`, when it names where the case goes, is a wire too.
+            if let then = it["timeout"]?["then"]?.scalarValue?.string, then != "remind", !then.isEmpty {
+                pending.append(Pending(id: wireId("\(gid).timeout"), from: gid, fromPort: "timeout", to: then, when: nil,
+                                       says: it["timeout"]?["after"]?.scalarValue?.string.map { "no answer within \($0)" }, source: .gateTimeout, props: [:]))
+            }
             unknown(it.entries.filter { !$0.key.hasPrefix("on_") }, gateKnown, "gates.\(gid).")
             g.blocks.append(Block(id: gid, kind: .gate, typeRef: TypeRef(.gate, gid, inputs: strings(it["shows"]), outputs: strings(it["answers"])),
                                   label: gid.replacingOccurrences(of: "_", with: " "), sub: it["asks"]?.scalarValue?.string, properties: props))
@@ -371,10 +378,16 @@ public struct RecipeCodec: GraphCodec {
         }
 
         // Frames: the pattern, the groups, the budget.
-        if let p = root["pattern"]?.scalarValue?.string { g.frames.append(GraphFrame(id: "pattern", kind: .pattern, members: stageIds, pattern: p)) }
+        // V2 F3 (LAB-2670): a frame that holds only some stages lists them (`pattern_stages`, `budget.stages`); no list = all.
+        if let p = root["pattern"]?.scalarValue?.string {
+            let listed = root["pattern_stages"].map(strings)
+            g.frames.append(GraphFrame(id: "pattern", kind: .pattern, members: listed ?? stageIds, pattern: p))
+        }
         g.frames += groupFrames
         if let b = root["budget"] {
-            g.frames.append(GraphFrame(id: "budget", kind: .budget, members: stageIds, budget: Budget(b.json.object)))
+            var values = b.json.object
+            let listed = values.removeValue(forKey: "stages").map { $0.strings }
+            g.frames.append(GraphFrame(id: "budget", kind: .budget, members: listed ?? stageIds, budget: Budget(values)))
             unknown(b.entries, Set(budgetOrder), "budget.")
         }
         if let r = root["record"] { unknown(r.entries, ["to", "handoff"], "record.") }
@@ -419,6 +432,9 @@ public struct RecipeCodec: GraphCodec {
         var top = nodes(g.settings, flow: false)
         let stages = g.blocks.filter { $0.typeRef?.part == .role }
         let gates = g.blocks.filter { $0.kind == .gate }
+        // Ghosts are suggestions (§ 13.2): neither they nor a wire touching one is written to the file (the sidecar keeps them).
+        let ghostIds = Set(g.ghosts.map(\.id))
+        let wires = g.wires.filter { !ghostIds.contains($0.from.block) && !ghostIds.contains($0.to.block) }
 
         // Roles: a list when they were a list (each keeps its `id`/`role` key), else a map by id.
         if !g.roles.isEmpty || top["roles"] != nil {
@@ -459,7 +475,7 @@ public struct RecipeCodec: GraphCodec {
         }
 
         // Transitions (format v3 writes each wire's stable id; older files keep theirs derived, so they save unchanged).
-        let transitions = g.wires.filter { $0.source == .transition }
+        let transitions = wires.filter { $0.source == .transition }
         let writeIds = format(g) >= 3
         if !transitions.isEmpty || top["transitions"] != nil {
             top["transitions"] = .list(transitions.map { w in
@@ -487,10 +503,20 @@ public struct RecipeCodec: GraphCodec {
                     if !t.outputs.isEmpty { v["answers"] = .strings(t.outputs) }
                 }
                 var answerKeys: [String] = []
-                for w in g.wires where w.from.block == b.id && (w.source == .gateAnswer || w.source == .gateNext) {
+                for w in wires where w.from.block == b.id && (w.source == .gateAnswer || w.source == .gateNext) {
                     let key = w.source == .gateNext ? "next" : "on_" + w.from.port
                     guard v[key] == nil else { throw GraphCodecError.cannotWrite("gate \(b.id) has two wires for \(w.from.port)") }
                     v[key] = .string(w.to.block); answerKeys.append(key)
+                }
+                // The SLA wire writes `timeout.then`; a gate whose wire was removed falls back to `remind`.
+                if case .object(var t)? = b.properties["timeout"] {
+                    let then = wires.first { $0.from.block == b.id && $0.source == .gateTimeout }?.to.block
+                    let old = t["then"]?.string
+                    if let then, then != old { t["then"] = .string(then) }
+                    else if then == nil, let old, old != "remind" { t["then"] = .string("remind") }
+                    v["timeout"] = .map(ordered(nodes(t), ["after", "then"]), flow: true)
+                } else if let w = wires.first(where: { $0.from.block == b.id && $0.source == .gateTimeout }) {
+                    v["timeout"] = .map([DocEntry("then", .string(w.to.block))], flow: true)
                 }
                 return .map(ordered(v, gateOrder + answerKeys.filter { !gateOrder.contains($0) }))
             })
@@ -499,13 +525,27 @@ public struct RecipeCodec: GraphCodec {
         // The finish line.
         if let f = g.block("finish"), f.kind == .finish {
             var v = nodes(f.properties)
-            if let w = g.wires.first(where: { $0.source == .finishOnFail }) { v["on_fail"] = .string(w.to.block) }
+            if let w = wires.first(where: { $0.source == .finishOnFail }) { v["on_fail"] = .string(w.to.block) }
             if !v.isEmpty { top["finish_line"] = .map(ordered(v, finishOrder), flow: false) }
         }
 
-        // Frames.
-        if let p = g.frame("pattern")?.pattern { top["pattern"] = .string(p) }
-        if let b = g.frame("budget")?.budget { top["budget"] = .map(ordered(nodes(b.values), budgetOrder), flow: true) }
+        // Frames. A whole-recipe frame that holds only some blocks lists them (V2 F3, LAB-2670); holding every stage, it
+        // writes no list, so files saved before keep their bytes.
+        let fileOrder = stages.map(\.id) + gates.map(\.id)
+        func members(_ f: GraphFrame) -> [String]? {
+            let held = Set(f.members)
+            let listed = fileOrder.filter { held.contains($0) }
+            return listed == stages.map(\.id) ? nil : listed
+        }
+        if let pf = g.frame("pattern"), let p = pf.pattern {
+            top["pattern"] = .string(p)
+            if let m = members(pf) { top["pattern_stages"] = .strings(m) }
+        }
+        if let bf = g.frame("budget"), let b = bf.budget {
+            var values = nodes(b.values)
+            if let m = members(bf) { values["stages"] = .strings(m) }
+            top["budget"] = .map(ordered(values, budgetOrder), flow: true)
+        }
 
         return .map(ordered(top, topOrder))
     }

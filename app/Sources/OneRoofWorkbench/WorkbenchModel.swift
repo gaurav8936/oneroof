@@ -118,7 +118,23 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public private(set) var announcements: [String] = []
 
     /// Notes per block (D64, `*.notes.json`).
-    public var notes: [BlockID: String] = [:]
+    public var notes: [BlockID: String] = [:] { didSet { if notes != oldValue { notesEdited = true } } }
+
+    // V2 F3 · the Factory's Designer (FactoryDesigner.swift).
+    /// The Designer: an editable inspector, the type strip, Save in the run bar. False for the F1 preview.
+    public var designer = false
+    /// The reference project opens read-only: Save is refused with the reason.
+    public var readOnly = false
+    /// Frames drawn collapsed (D61). Per person (`.oneroof/view.json`), never an undo step.
+    public var collapsed: Set<FrameID> = [] { didSet { if collapsed != oldValue { rebuildScene() } } }
+    /// How Tidy lays this graph out (the Designer folds by D61).
+    @ObservationIgnored public var tidyOptions = TidyLayout.Options()
+    /// The project the definition belongs to (evidence, registry, team); nil for a preview.
+    @ObservationIgnored public var projectPath: String?
+    /// The editor revision last saved (a fresh file is unsaved).
+    public internal(set) var savedRevision = 0
+    /// Notes changed since the last save (they live in a sidecar, not on the undo stack).
+    public internal(set) var notesEdited = false
 
     /// V2 F9: Compare with… / History, Parts, ⇧⌘K project search (`WorkbenchVersions.swift`).
     @ObservationIgnored public let versions = WorkbenchVersions()
@@ -149,9 +165,15 @@ public final class WorkbenchModel: CanvasProblemsSource {
     /// The editor's undo stack: the window hands it to the Edit menu (`WorkbenchUndoBridge`).
     public var undoManager: UndoManager { editor.undoManager }
 
+    /// The scene from the graph as drawn: collapsed frames stand in for their members (D61).
+    func rebuildScene() {
+        let (g, l) = FrameCollapse.display(graph, layout, collapsed: collapsed)
+        scene = CanvasScene.build(g, l)
+    }
+
     func refresh() {
         graph = editor.graph; layout = editor.layout
-        scene = CanvasScene.build(graph, layout)
+        rebuildScene()
         speech = GraphSpeech(graph)
         undoSteps = editor.undoDepth
         let live = Set((graph.blocks + graph.ghosts + layout.ghosts).map(\.id))
@@ -291,6 +313,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
 
     /// A click on a block: selects it, or with ⇧ adds it to (or takes it out of) the selection.
     public func click(block id: BlockID, extend: Bool) {
+        // A collapsed frame's block selects the frame (D61).
+        if let f = FrameCollapse.frame(ofProxy: id) { selection = .frame(f); return }
         guard extend else { selection = .block(id); return }
         var s = selection.blockIds
         if s.contains(id) { s.remove(id) } else { s.insert(id) }
@@ -556,7 +580,7 @@ public final class WorkbenchModel: CanvasProblemsSource {
 
     // MARK: Undo
 
-    public func tidy() { editor.tidy(.all) }
+    public func tidy() { editor.tidy(.all, options: tidyOptions) }
     /// ⌘Z: in the YAML view an unapplied edit is dropped first (the text view keeps no undo of its own); then the
     /// graph's stack, the same one the canvas uses.
     public func undo() {
@@ -578,10 +602,11 @@ public final class WorkbenchModel: CanvasProblemsSource {
         case .frame(let f): sel = [f]
         case .none: sel = []
         }
-        return CanvasViewState(zoom: zoom, scrollX: -pan.width / zoom, scrollY: -pan.height / zoom, collapsed: layout.collapsed.sorted(), selection: sel)
+        return CanvasViewState(zoom: zoom, scrollX: -pan.width / zoom, scrollY: -pan.height / zoom, collapsed: collapsed.union(layout.collapsed).sorted(), selection: sel)
     }
 
     public func apply(_ v: CanvasViewState) {
+        collapsed = Set(v.collapsed).intersection(graph.frames.map(\.id))
         zoom = min(Self.maxZoom, max(Self.minZoom, v.zoom))
         pan = CGSize(width: -v.scrollX * zoom, height: -v.scrollY * zoom)
         let ids = Set(v.selection)
@@ -607,10 +632,13 @@ public final class WorkbenchModel: CanvasProblemsSource {
         let side = try CanvasSidecars.readLayout(definition: url)
         g.ghosts = side.layout.ghosts
         g = CanvasSidecars.merging(side.canvasFrames, into: g)
+        g = CanvasSidecars.merging(ghostWires: CanvasSidecars.readGhostWires(definition: url), into: g)
         let name = g.settings["recipe"]?.string ?? url.deletingPathExtension().lastPathComponent
         let m = WorkbenchModel(graph: g, layout: side.layout, title: name, kindTag: kindTag, version: WorkbenchPreview.versionText(g), savedTo: url.lastPathComponent)
         m.codec = codec; m.original = data; m.definitionURL = url
         m.notes = (try? CanvasSidecars.readNotes(definition: url)) ?? [:]
+        m.notesEdited = false
+        m.projectPath = ViewStateStore.project(for: url).path
         if let v = ViewStateStore.state(for: url) { m.apply(v) }
         return m
     }

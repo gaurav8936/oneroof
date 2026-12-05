@@ -48,3 +48,8 @@ enum WBMotion {
     static var reduce: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     static var snappy: Animation? { reduce ? nil : .snappy(duration: 0.22) }
 }
+
+public extension View {
+    /// V2 F3: the app hands its theme to the workbench's own views (header, Library, gallery).
+    func workbenchTheme(_ t: ThemeTokens) -> some View { environment(\.wbTheme, t) }
+}

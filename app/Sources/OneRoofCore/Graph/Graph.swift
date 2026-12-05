@@ -227,7 +227,11 @@ public indirect enum Condition: Codable, Equatable, Sendable {
 }
 
 /// How a wire is written in the file: a transition, a gate's `on_<answer>` or `next`, or the finish line's `on_fail`.
-public enum WireSource: String, Codable, Sendable { case transition, gateAnswer = "on", gateNext = "next", finishOnFail = "on_fail" }
+public enum WireSource: String, Codable, Sendable {
+    case transition, gateAnswer = "on", gateNext = "next", finishOnFail = "on_fail"
+    /// V2 F3 (LAB-2612): a gate's `timeout.then` when it names a block (the review queue's SLA wire); `remind` draws none.
+    case gateTimeout = "timeout"
+}
 
 /// A connection from an output port to an input port (§ 6).
 public struct GraphWire: Codable, Identifiable, Equatable, Sendable {

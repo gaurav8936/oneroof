@@ -24,6 +24,8 @@ public struct WorkbenchView: View {
                     WorkbenchToolbar(model: model, interactive: !snapshot)
                     Divider()
                     RehearseHeader(model: model, interactive: !snapshot)   // V2 F4 (nothing while designing)
+                    // V2 F3: the empty recipe's "Start from a type" strip (§ 11.3).
+                    if model.showsTypeStrip && model.rehearse == nil { TypeStrip(model: model, interactive: !snapshot) }
                     Group {
                         if model.viewMode == .yaml { YAMLView(model: model, interactive: !snapshot) }
                         else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
@@ -34,7 +36,7 @@ public struct WorkbenchView: View {
                 Divider()
                 Group {
                     if let r = model.rehearse { RehearseInspector(model: model, rehearse: r, scrolls: !snapshot) }
-                    else { InspectorView(model: model, scrolls: !snapshot) }
+                    else { InspectorView(model: model, scrolls: !snapshot, interactive: !snapshot) }
                 }
                 .frame(width: 300)
             }
@@ -79,8 +81,10 @@ struct WorkbenchToolbar: View {
                 .padding(.horizontal, 6).padding(.vertical, 2).background(t.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
             Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
             Spacer(minLength: 8)
-            Text("\(Int((model.zoom * 100).rounded())) %").wbFont(11, mono: true).foregroundStyle(t.text3.color)
-                .accessibilityLabel("Zoom \(Int((model.zoom * 100).rounded())) percent")
+            if !model.designer {
+                Text("\(Int((model.zoom * 100).rounded())) %").wbFont(11, mono: true).foregroundStyle(t.text3.color)
+                    .accessibilityLabel("Zoom \(Int((model.zoom * 100).rounded())) percent")
+            }
             if model.viewMode == .graph && !interactive {
                 Text("Frame ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color)
             }
@@ -99,11 +103,12 @@ struct WorkbenchToolbar: View {
             if model.viewMode == .graph {
                 button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
                 button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
-                button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none)
+                if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
                 button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
             }
             VersionsToolbarItems(model: model, interactive: interactive)   // V2 F9
-            RehearseToolbarButton(model: model, interactive: interactive)   // V2 F4
+            // V2 F4; in the Factory's Designer, Rehearse is a tab of the Build header instead (V2 F3, the toolbar is full).
+            if !model.designer { RehearseToolbarButton(model: model, interactive: interactive) }
             graphYAML
         }
         .padding(.horizontal, 16).frame(height: 46)
@@ -116,7 +121,7 @@ struct WorkbenchToolbar: View {
             ForEach([WorkbenchViewMode.graph, .yaml], id: \.self) { mode in
                 let on = model.viewMode == mode
                 Button { if !on { model.toggleViewMode() } } label: {
-                    Text(mode == .graph ? "Graph" : "YAML").wbFont(12, .semibold)
+                    Text(mode == .graph ? "Graph" : "YAML").wbFont(12, .semibold).fixedSize()
                         .foregroundStyle((on ? t.text : t.text2).color)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                         .background(on ? t.surface.color : .clear, in: RoundedRectangle(cornerRadius: 6))
@@ -209,9 +214,14 @@ struct PaletteView: View {
 struct InspectorView: View {
     @Bindable var model: WorkbenchModel
     var scrolls = true
+    var interactive = true
     @Environment(\.wbTheme) private var t
 
     var body: some View {
+        if model.designer { DesignerInspector(model: model, scrolls: scrolls, interactive: interactive) } else { preview }
+    }
+
+    private var preview: some View {
         Scrolling(enabled: scrolls) {
             VStack(alignment: .leading, spacing: 12) {
                 switch model.selection {
@@ -309,6 +319,10 @@ struct RunBarView: View {
     @State private var showProblems = false
 
     var body: some View {
+        if model.designer { DesignerRunBar(model: model) } else { preview }
+    }
+
+    private var preview: some View {
         HStack(spacing: 14) {
             // F2: the canvas checks' count; click for the list and its fixes (⌘' selects the next problem).
             Button { showProblems.toggle() } label: {
