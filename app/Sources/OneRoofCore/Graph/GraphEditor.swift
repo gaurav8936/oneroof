@@ -65,6 +65,13 @@ public enum GraphEditError: Error, Equatable, LocalizedError {
     }
 }
 
+/// V2 F7: an edit refused because the graph's structure is read-only here (`GraphEditor.structureLock`).
+public struct GraphLockedError: Error, LocalizedError, Equatable, Sendable {
+    public var message: String
+    public init(message: String) { self.message = message }
+    public var errorDescription: String? { message }
+}
+
 /// The graph and its layout as one undoable value.
 public struct GraphSnapshot: Equatable, Sendable {
     public var graph: Graph
@@ -81,6 +88,9 @@ public final class GraphEditor {
     public private(set) var revision = 0
     /// Steps of undo available (the run bar's "14 steps of undo"), counted here because UndoManager has no count.
     public private(set) var undoDepth = 0
+    /// V2 F7 (D63, the system map): while set, an edit that changes the graph (its structure) is refused with this
+    /// reason (`GraphLockedError`); layout-only edits (move, tidy) still apply.
+    public var structureLock: String?
 
     public init(graph: Graph, layout: GraphLayout = GraphLayout(), undoManager: UndoManager? = nil) {
         self.graph = graph; self.layout = layout
@@ -99,6 +109,15 @@ public final class GraphEditor {
         var g = graph, l = layout
         let r = try edit(&g, &l)
         guard g != graph || l != layout else { return r }
+        if let why = structureLock, g != graph {
+            // A move that would carry a block into or out of a frame keeps the frames as they are (they stretch).
+            guard g.blocks == graph.blocks, g.wires == graph.wires, g.frames.map(\.id) == graph.frames.map(\.id), l.positions != layout.positions else {
+                throw GraphLockedError(message: why)
+            }
+            g = graph
+            l.frames = FrameMembership.fitted(g, l)
+            guard l != layout else { return r }
+        }
         commit(GraphSnapshot(graph: g, layout: l), name: name)
         return r
     }

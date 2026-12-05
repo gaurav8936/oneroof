@@ -12,7 +12,7 @@ import OneRoofCore
 public enum PlaceMode: String, CaseIterable, Sendable { case check, build }
 
 /// The Factory's Build tabs (§ 4.2: Library · Designer · Rehearse · In flight). Rehearse is F4's overlay on the open
-/// recipe; In flight (§ 12.2) is not built yet.
+/// recipe; In flight is F7's (§ 12.2): the recipe's live cases on the same canvas.
 public enum FactoryBuildTab: String, CaseIterable, Sendable {
     case library, designer, rehearse, inFlight
     public var title: String {
@@ -23,7 +23,7 @@ public enum FactoryBuildTab: String, CaseIterable, Sendable {
         case .inFlight: return "In flight"
         }
     }
-    public var available: Bool { self != .inFlight }
+    public var available: Bool { true }
 }
 
 /// The place header in Build mode (screen 02-1): place name, Check | Build, the shortcut hints, then the tabs and,

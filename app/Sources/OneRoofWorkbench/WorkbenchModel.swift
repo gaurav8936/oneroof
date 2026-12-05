@@ -75,6 +75,12 @@ public final class WorkbenchModel: CanvasProblemsSource {
     /// V2 F4: the Rehearse overlay while it is on, nil while designing (`Overlays/RehearseOverlayModel.swift`:
     /// `startRehearse(project:)`, `stopRehearse()`).
     public var rehearse: RehearseOverlayModel?
+    /// V2 F7: the In flight overlay while it is on (`Overlays/InFlightOverlayModel.swift`: `startInFlight(source:)`,
+    /// `stopInFlight()`); the system map's data-boundary flows (drawn red); a double-click on a block (the system map
+    /// opens the owning workbench).
+    public var inFlight: InFlightOverlayModel?
+    public var boundaryFlows: [ZoneBoundary.Flow] = []
+    @ObservationIgnored public var onOpenBlock: ((BlockID) -> Void)?
     public var zoom: Double = 1
     public var pan: CGSize = .zero
     public var viewport: CGSize = CGSize(width: 900, height: 600)

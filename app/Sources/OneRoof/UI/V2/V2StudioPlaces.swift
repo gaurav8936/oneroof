@@ -21,7 +21,11 @@ struct StudioPlacePage: View {
     var body: some View {
         if place == .factory && build.mode == .build {
             FactoryBuildPage()
-                .onAppear { EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() } }
+                .onAppear {
+                    EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() }
+                    // V2 F7: a gate answered on the In flight canvas goes through the app, as the Inbox's does.
+                    build.answerGate = { [weak model] id, gate, answer in model?.answerGate(runId: id, gate: gate, answer: answer) }
+                }
         } else {
             checkPage
                 .onChange(of: build.mode) { _, m in

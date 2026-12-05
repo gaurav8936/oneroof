@@ -237,7 +237,7 @@ final class FactoryBuildViewTests: XCTestCase {
         let p = try project()
         let m = try designer(docketURL(p))
         XCTAssertTrue(FactoryBuildTab.rehearse.available)
-        XCTAssertFalse(FactoryBuildTab.inFlight.available)
+        XCTAssertTrue(FactoryBuildTab.inFlight.available, "V2 F7 enables In flight")
         let r = try XCTUnwrap(m.startRehearse(project: p.path))
         XCTAssertTrue(m.isRehearsing)
         XCTAssertFalse(r.isRefused, "\(r.blockers)")

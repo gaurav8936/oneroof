@@ -198,6 +198,7 @@ struct BlockView: View {
         return v
             .gesture(interactive ? moveGesture(id) : nil)
             .simultaneousGesture(TapGesture().onEnded { if interactive { model.click(block: id, extend: NSEvent.modifierFlags.contains(.shift)) } })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { if interactive { model.onOpenBlock?(id) } })   // V2 F7
     }
 
     private func accessible<V: View>(_ v: V, _ state: BlockState) -> some View {

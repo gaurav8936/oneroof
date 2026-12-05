@@ -20,10 +20,12 @@ struct WorkbenchCanvas: View {
                 GridLayer(zoom: model.zoom, pan: model.pan, dot: t.canvasDot)
                 WiresLayer(model: model, interactive: interactive)
                 RehearseWiresLayer(model: model)   // V2 F4: lit path + ghosted expectation (draws nothing while designing)
+                BoundaryWiresLayer(model: model)   // V2 F7: flows out of a restricted zone (nothing when there are none)
                 if model.detail > .bars { framesLabels }
                 blocks(viewport: geo.size)
                 chips
                 RehearseChipsLayer(model: model)   // V2 F4: fired wires' condition chips, rehearsed blocks' marks
+                InFlightCanvasLayer(model: model, interactive: interactive)   // V2 F7: budget arcs, inline gate answers, boundary chips
                 LiveWireLayer(model: model)
                 MarqueeLayer(model: model)
                 if model.showsMinimap {

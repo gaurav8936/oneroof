@@ -25,22 +25,26 @@ public struct WorkbenchView: View {
                     Divider()
                     RehearseHeader(model: model, interactive: !snapshot)   // V2 F4 (nothing while designing)
                     // V2 F3: the empty recipe's "Start from a type" strip (§ 11.3).
-                    if model.showsTypeStrip && model.rehearse == nil { TypeStrip(model: model, interactive: !snapshot) }
+                    if model.showsTypeStrip && model.rehearse == nil && model.inFlight == nil { TypeStrip(model: model, interactive: !snapshot) }
+                    InFlightHeader(model: model)   // V2 F7 (nothing while designing)
                     Group {
                         if model.viewMode == .yaml { YAMLView(model: model, interactive: !snapshot) }
                         else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
                     }
                     .overlay { VersionsLayer(model: model, interactive: !snapshot) }   // V2 F9: compare, history, ⇧⌘K
-                    if model.viewMode == .graph { if model.isRehearsing { RehearseSummaryCard(model: model) } else { helpLine } }
+                    if model.viewMode == .graph { if model.isRehearsing { RehearseSummaryCard(model: model) } else if model.isInFlight { InFlightHelpLine(model: model) } else { helpLine } }
                 }
                 Divider()
                 Group {
                     if let r = model.rehearse { RehearseInspector(model: model, rehearse: r, scrolls: !snapshot) }
+                    else if let f = model.inFlight { InFlightInspector(model: model, inFlight: f, scrolls: !snapshot) }   // V2 F7
                     else { InspectorView(model: model, scrolls: !snapshot, interactive: !snapshot) }
                 }
                 .frame(width: 300)
             }
-            if let r = model.rehearse { RehearseRunBar(model: model, rehearse: r) } else { RunBarView(model: model) }
+            if let r = model.rehearse { RehearseRunBar(model: model, rehearse: r) }
+            else if let f = model.inFlight { InFlightRunBar(model: model, inFlight: f) }   // V2 F7
+            else { RunBarView(model: model) }
         }
         .background { if !snapshot { WorkbenchShortcuts(model: model) } }
         .background(t.window.color)

@@ -23,6 +23,10 @@ final class FactoryBuildCenter: ObservableObject {
     @Published var showingTypes = false
     @Published var error: String?
     private var libraryPath: String?
+    /// V2 F7: how a gate answered on the In flight canvas reaches the app (`AppModel.answerGate`), set by the place page.
+    var answerGate: ((_ runId: String, _ gate: String, _ answer: String) -> Void)?
+    /// V2 F7: shows the Factory place (a system-map double-click from another place); set by the window.
+    var showFactory: (() -> Void)?
 
     init() { mode = PlaceMode(rawValue: UserDefaults.standard.string(forKey: Self.modeKey) ?? "") ?? .check }
 
@@ -72,14 +76,62 @@ final class FactoryBuildCenter: ObservableObject {
         } catch { self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
     }
 
-    /// The Rehearse tab (F4): the overlay on the open recipe; leaving the tab goes back to designing.
+    /// The Rehearse tab (F4) and the In flight tab (F7): overlays on the open recipe; leaving the tab goes back to
+    /// designing.
     func select(_ next: FactoryBuildTab) {
         guard let m = designer else {
             if next == .rehearse { error = "Open a recipe from the Library first, then rehearse it."; tab = .library }
+            if next == .inFlight { error = "Open a recipe from the Library first to see its cases in flight."; tab = .library }
             return
         }
+        if next != .inFlight && m.isInFlight { m.stopInFlight() }
         if next == .rehearse && !m.isRehearsing { m.startRehearse(project: project.path) }
         if next != .rehearse && m.isRehearsing { m.stopRehearse() }
+        if next == .inFlight && !m.isInFlight {
+            if let source = inFlightSource(for: m) { m.startInFlight(source: source) }
+            else { error = "Start the emulator for \(project.name) to see its cases in flight."; tab = .designer }
+        }
+    }
+
+    /// V2 F7: a builder recipe's cases are the Factory's runs (answered through `AppModel.answerGate`); a system
+    /// recipe's are the open project's emulator cases (answered through the emulator's `decide()`).
+    func inFlightSource(for m: WorkbenchModel) -> InFlightSource? {
+        let recipe = m.graph.settings["recipe"]?.string ?? m.title
+        if m.graph.settings["kind"]?.string == "builder" {
+            return FactoryRunSource(runs: { FactoryCenter.shared.runs }, recipes: { RecipesV2.all() }) { [weak self] id, gate, answer in
+                self?.answerGate?(id, gate, answer)
+            }
+        }
+        EmulatorCenter.shared.ensureStarted()
+        guard let engine = EmulatorHub.shared.server(for: project.path)?.engine else { return nil }
+        return RuntimeCaseSource(engine: engine, graphs: [recipe: m.graph])
+    }
+
+    /// V2 F7: the system map's double-click opens the owning recipe here, in the Designer at the block (D63), instead
+    /// of the map's own split view. Call it on every `SystemMapModel` the app shows.
+    func host(_ map: SystemMapModel) {
+        map.onOpenRecipe = { [weak self] req in self?.openFromMap(req) }
+    }
+
+    func openFromMap(_ req: SystemMapOpenRequest) {
+        guard let url = req.definition else { error = "\(req.recipe) has no file to open"; return }
+        do {
+            let m = attach(try WorkbenchModel.designer(recipe: url, readOnly: project.readOnly))
+            if let b = req.block, m.graph.block(b) != nil { m.selection = .block(b) }
+            designer = m; mode = .build; tab = .designer; error = nil
+            showFactory?()
+            DispatchQueue.main.async { m.fit(); m.zoomToSelection(onlyIfHidden: true) }
+        } catch { self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
+    }
+
+    /// V2 F7: the open project's system map on its emulator, with double-click routed to the Designer.
+    func systemMap() -> SystemMapModel? {
+        let ref = project
+        guard !ref.path.isEmpty, let sp = try? SystemProject.load(ref.path, readOnly: ref.readOnly) else { return nil }
+        EmulatorCenter.shared.ensureStarted()
+        guard let map = try? SystemMapModel(project: sp, engine: EmulatorHub.shared.server(for: sp.root)?.engine) else { return nil }
+        host(map)
+        return map
     }
 
     func newRecipe(_ type: RecipeType?) {
@@ -157,7 +209,7 @@ struct FactoryBuildPage: View {
 
     @ViewBuilder private var content: some View {
         switch center.tab {
-        case .designer, .rehearse:
+        case .designer, .rehearse, .inFlight:
             if let m = center.designer {
                 WorkbenchView(model: m, theme: t.name).id(ObjectIdentifier(m))
             } else {
