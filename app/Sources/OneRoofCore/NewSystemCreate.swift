@@ -377,7 +377,8 @@ public extension NewSystem {
 
     /// The first trial set (answer 6): one draft per stand-in sample whose intents the new contract keeps, drafted by
     /// Rehearse from what the emulator did with the archetype's recordings (F4's "Make this a scenario"), marked ghost.
-    static func draftTrials(_ plan: NewSystemPlan, project p: String, recipes: [String], titles: [String: String]) throws -> [String] {
+    /// `skipExisting` (LAB-2755, drafting again from Trials): a draft whose file is already there is left as it is.
+    static func draftTrials(_ plan: NewSystemPlan, project p: String, recipes: [String], titles: [String: String], skipExisting: Bool = false) throws -> [String] {
         let project = try SystemProject.load(p)
         let kept = Set(SystemProjectChecks.read(p, "intake/intents.json")?["intents"]?.array.compactMap { $0["id"]?.string } ?? [])
         var samples: [(id: String, intents: [String])] = []
@@ -395,6 +396,7 @@ public extension NewSystem {
             if sessions[recipe] == nil { sessions[recipe] = try RehearseSession.open(projectRoot: project.root, recipe: recipe) }
             guard let session = sessions[recipe] else { continue }
             let id = "draft-\(s.id)"
+            if skipExisting, FileManager.default.fileExists(atPath: (p as NSString).appendingPathComponent("\(TrialsLayout.scenariosFolder)/\(id).yaml")) { taken.insert(id); continue }
             let probe = Scenario(id: id, title: nil, request: .sample(s.id, overrides: [:]), safeOn: [.emulator])
             let r = Rehearse.rehearse(probe, session: session)
             guard r.refused.isEmpty else { throw StudioError(status: 0, message: "Rehearse refused \(recipe): " + r.refused.joined(separator: "; ")) }

@@ -58,3 +58,25 @@ public extension ThemeTokens {
     var rigHoldsFill: RGB { diffAddFill }
     var rigHoldsInk: RGB { diffAddText }
 }
+
+// LAB-2754 · A Rehearse step's tag colours, one place for the overlay's chips and the steps list: fault and no recording
+// red, real plain, a stand-in write in the write block's colours (the rig's stand-in kind), everything else (mock,
+// plug-in, waits) the amber mock badge.
+public struct TagColours: Equatable, Sendable {
+    public var fill: RGB
+    public var ink: RGB
+    public var border: RGB
+}
+
+public extension ThemeTokens {
+    func rehearseTag(_ tag: String) -> TagColours {
+        switch tag {
+        case "fault", "missing": return TagColours(fill: diffDelFill, ink: needsText, border: needsText)
+        case "real": return TagColours(fill: control, ink: text, border: separator)
+        case "stand-in":
+            let c = rig(.standIn)
+            return TagColours(fill: c.fill, ink: c.ink, border: c.border)
+        default: return TagColours(fill: mockFill, ink: mockInk, border: mockInk)
+        }
+    }
+}

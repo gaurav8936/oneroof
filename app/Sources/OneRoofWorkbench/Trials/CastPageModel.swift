@@ -26,6 +26,10 @@ public struct CastTiming: Equatable, Sendable {
     public var deputyAt: Double?
     public var deputy: String?
     public var then: String?
+    /// LAB-2738: reminders before the deputy (the gate's `timeout.reminders`, default 1), and where the deputy comes
+    /// from: the gate names one, else the person's own (`escalates_to`), else the root reviewer.
+    public var reminders = 1
+    public var deputySource: String?
 
     /// "answers after 2 h (clock fast-forwards)".
     public var line: String {
@@ -37,7 +41,8 @@ public struct CastTiming: Equatable, Sendable {
         guard let g = gate, let r = reminderAt else { return nil }
         switch then {
         case "remind"?:
-            return "\(g) reminds at \(TrialTime.offset(r))" + (deputyAt.map { ", then \(deputy ?? "the deputy") takes it at \(TrialTime.offset($0))" } ?? "")
+            let first = reminders == 0 ? "\(g) hands over at once" : reminders == 1 ? "\(g) reminds at \(TrialTime.offset(r))" : "\(g) reminds \(reminders)× from \(TrialTime.offset(r))"
+            return first + (deputyAt.map { ", then \(deputy ?? "the deputy") takes it at \(TrialTime.offset($0))" } ?? "")
         case "end"?: return "\(g) ends the case at \(TrialTime.offset(r))"
         case let s?: return "\(g) moves on to \(s) at \(TrialTime.offset(r))"
         default: return nil
@@ -151,14 +156,67 @@ public final class CastPageModel {
         var t = CastTiming(answersAfter: TrialTime.seconds(p.answersAfter))
         if let g = gates(of: p).first(where: { $0.timeoutAfter != nil }) {
             t.gate = g.id; t.reminderAt = g.timeoutAfter; t.then = g.timeoutThen
-            if g.timeoutThen == "remind", let a = g.timeoutAfter {
-                t.deputyAt = 2 * a
+            if (g.timeoutThen ?? "remind") == "remind", let a = g.timeoutAfter {
+                t.then = "remind"
+                t.reminders = g.reminders
+                t.deputyAt = Double(g.reminders + 1) * a
+                if g.reminders == 0 { t.reminderAt = nil }
                 let up = team?.person(who)?.escalatesTo
                 let root = team?.roles.first { $0.registerRole == "root_router" }?.people.first
-                t.deputy = (up ?? root).map(name)
+                if let named = g.timeoutDeputy, team?.person(named) != nil {
+                    t.deputy = name(named); t.deputySource = "named at gate \(g.id)"
+                } else if let up {
+                    t.deputy = name(up); t.deputySource = "\(name(who))'s own deputy (team.yaml)"
+                } else {
+                    t.deputy = root.map(name); t.deputySource = "the root reviewer (nobody above \(name(who)))"
+                }
             }
         }
         return t
+    }
+
+    // MARK: Waiting too long (LAB-2738 / LAB-2753): written straight to the recipe gate and team.yaml
+
+    /// The gate whose timeout this person's timing reads (their first gate with a reminding timeout).
+    public func remindingGate(_ who: String) -> CastGate? {
+        guard let p = doc.person(who) else { return nil }
+        return gates(of: p).first { $0.timeoutAfter != nil && ($0.timeoutThen ?? "remind") == "remind" }
+    }
+
+    /// Reminders before the deputy at `gate` (nil = back to the default, one). Writes every recipe with that gate.
+    public func setReminders(gate: String, _ n: Int?) {
+        writeTimeout("gate \(gate): " + (n.map { "\($0) reminder\($0 == 1 ? "" : "s") before the deputy" } ?? "reminders back to the default (1)")) {
+            try CastTimeouts.setGate(self.project, gate: gate, reminders: .some(n))
+        }
+    }
+
+    /// The deputy named at `gate` (nil = each person's own deputy).
+    public func setGateDeputy(gate: String, _ person: String?) {
+        writeTimeout("gate \(gate): " + (person.map { "\(name($0)) is the deputy" } ?? "each person's own deputy takes over")) {
+            try CastTimeouts.setGate(self.project, gate: gate, deputy: .some(person))
+        }
+    }
+
+    /// A person's own deputy, `escalates_to` in team.yaml (nil = nobody above them: the root reviewer takes over).
+    public func setPersonDeputy(_ who: String, _ person: String?) {
+        writeTimeout("\(name(who))'s deputy: " + (person.map(name) ?? "nobody (the root reviewer)")) {
+            try CastTimeouts.setPersonDeputy(self.project, person: who, deputy: person)
+        }
+    }
+
+    func writeTimeout(_ what: String, _ write: () throws -> [String]) {
+        guard !readOnly else { message = "A reference is read-only: copy it to change who takes over"; return }
+        do {
+            let files = try write()
+            if let p = try? SystemProject.load(project.root, readOnly: project.readOnly) { project = p }
+            gates = CastGate.all(project)
+            team = TeamRegistry.load(project: project.root)
+            message = what + (files.isEmpty ? " (no change)" : " · written to " + files.joined(separator: ", "))
+            if let s = selected { offerRerun(s) }
+            recompute()
+        } catch {
+            message = "Not written: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)")
+        }
     }
 
     /// Rules no stored scenario used, for this person (indices).
@@ -313,6 +371,9 @@ public final class CastPageModel {
 
     func offerRerun(_ who: String) { rerunOffer = CastRerunOffer(who: who, name: name(who), scenarios: affected(who)) }
 
+    /// People set to Pause and ask me or Record my answers in the draft.
+    public var asking: [String] { doc.people.filter { $0.mode != .script }.map(\.who) }
+
     /// The draft as the runner reads it.
     public var draftCast: Cast { doc.cast(known: nil).cast }
 
@@ -337,7 +398,8 @@ public final class CastPageModel {
     /// Runs `ids` (default: every scenario someone set to pause or record appears in) with the draft rules. A gate whose
     /// person pauses asks the owner: `answer` (tests) answers at once; without it the page shows the question and the
     /// run waits for `answerPaused`. Answers for people set to Record become rules in the draft.
-    public func runPaused(_ ids: [ScenarioID]? = nil, wait: Bool = false, answer: ((CastQuestion) -> String?)? = nil) {
+    public func runPaused(_ ids: [ScenarioID]? = nil, wait: Bool = false, answer: ((CastQuestion) -> String?)? = nil,
+                          trigger: String = "app · Cast: paused run", done: (() -> Void)? = nil) {
         guard let place, !isRunning else { return }
         let asking = doc.people.filter { $0.mode != .script }.map(\.who)
         guard !asking.isEmpty else { message = "Nobody is set to Pause and ask me or Record my answers"; return }
@@ -354,12 +416,13 @@ public final class CastPageModel {
             if Thread.isMainThread { finish() } else { DispatchQueue.main.sync(execute: finish) }
             return ScriptedAnswer(who: q.who, at: q.gate, answer: a, note: "answered by hand in a paused run")
         }
-        place.runAll(only: chosen, trigger: "app · Cast: paused run", wait: wait, cast: draftCast, asker: asker) { [weak self] in
+        place.runAll(only: chosen, trigger: trigger, wait: wait, cast: draftCast, asker: asker) { [weak self] in
             guard let self else { return }
             self.isRunning = false
             self.paused = nil
             let recorded = self.answered.filter { a in self.doc.person(a.who)?.mode == .record }.count
             self.message = "Paused run: \(self.answered.count) answer(s) by hand" + (recorded > 0 ? ", \(recorded) recorded as rules (save to keep them)" : "")
+            done?()
         }
     }
 
@@ -373,7 +436,8 @@ public final class CastPageModel {
 
     /// Off the main thread: show the question and wait for the owner.
     func ask(_ q: CastQuestion) -> String? {
-        DispatchQueue.main.sync { self.paused = q; self.selected = q.who }
+        // LAB-2753: a run started from the Overview (or anywhere) brings the Cast page up, where the question is.
+        DispatchQueue.main.sync { self.paused = q; self.selected = q.who; self.place?.tab = .cast }
         replyReady.wait()
         let r = reply ?? nil
         reply = nil

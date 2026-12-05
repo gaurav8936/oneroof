@@ -176,6 +176,115 @@ public final class RigWorkbenchModel {
         return "\(first.check): \(first.message)"
     }
 
+    // MARK: Zoom and scroll (LAB-2758)
+
+    /// nil = fit the whole rig in the view (the default); otherwise a fixed scale and the canvas scrolls.
+    public var zoom: Double?
+    public static let zoomSteps: [Double] = [0.5, 0.67, 0.8, 1.0, 1.25, 1.5, 2.0]
+
+    /// The scale the canvas draws at, given the scale that fits.
+    public func scale(fit: Double) -> Double { zoom ?? fit }
+    public func zoomIn(from fit: Double) { let z = scale(fit: fit); zoom = Self.zoomSteps.first { $0 > z + 0.001 } ?? Self.zoomSteps.last }
+    public func zoomOut(from fit: Double) { let z = scale(fit: fit); zoom = Self.zoomSteps.last { $0 < z - 0.001 } ?? Self.zoomSteps.first }
+    public func zoomToFit() { zoom = nil }
+    /// "Fit" or "125 %".
+    public func zoomLabel(fit: Double) -> String { zoom == nil ? "Fit · \(Int((fit * 100).rounded())) %" : "\(Int((zoom! * 100).rounded())) %" }
+
+    // MARK: Wires by click (LAB-2758)
+
+    /// A block's rectangle on the canvas (`origin` shifts the layout so nothing sits at a negative position).
+    public func rect(_ id: String, origin: CGPoint) -> CGRect {
+        guard let b = board else { return .zero }
+        let p = position(id), s = b.size(of: id)
+        return CGRect(x: p.x + origin.x, y: p.y + origin.y, width: s.width, height: s.height)
+    }
+
+    /// The two ends of a wire: the facing edges of its blocks.
+    public static func ends(_ a: CGRect, _ b: CGRect) -> (CGPoint, CGPoint, vertical: Bool) {
+        if b.minX > a.maxX + 12 { return (CGPoint(x: a.maxX, y: a.midY), CGPoint(x: b.minX, y: b.midY), false) }
+        if a.minX > b.maxX + 12 { return (CGPoint(x: a.minX, y: a.midY), CGPoint(x: b.maxX, y: b.midY), false) }
+        if b.minY > a.maxY { return (CGPoint(x: a.midX, y: a.maxY), CGPoint(x: b.midX, y: b.minY), true) }
+        return (CGPoint(x: a.midX, y: a.minY), CGPoint(x: b.midX, y: b.maxY), true)
+    }
+
+    /// Points along a wire's curve (the same cubic the canvas draws).
+    public static func samples(_ p: CGPoint, _ q: CGPoint, vertical: Bool, n: Int = 24) -> [CGPoint] {
+        let c1: CGPoint, c2: CGPoint
+        if vertical { let dy = (q.y - p.y) / 2; c1 = CGPoint(x: p.x, y: p.y + dy); c2 = CGPoint(x: q.x, y: q.y - dy) }
+        else { let dx = (q.x - p.x) / 2; c1 = CGPoint(x: p.x + dx, y: p.y); c2 = CGPoint(x: q.x - dx, y: q.y) }
+        return (0...n).map { i in
+            let t = Double(i) / Double(n), u = 1 - t
+            let a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t
+            return CGPoint(x: a * p.x + b * c1.x + c * c2.x + d * q.x, y: a * p.y + b * c1.y + c * c2.y + d * q.y)
+        }
+    }
+
+    /// The wire whose curve passes within `tolerance` points of `point` (canvas coordinates, unscaled), nearest first;
+    /// nil when none does. Every wire can be clicked, with or without a label chip.
+    public func wire(at point: CGPoint, origin: CGPoint, tolerance: Double = 6) -> String? {
+        guard let b = board else { return nil }
+        var best: (String, Double)?
+        for w in b.wires {
+            let (p, q, v) = Self.ends(rect(w.from, origin: origin), rect(w.to, origin: origin))
+            let pts = Self.samples(p, q, vertical: v)
+            var d = Double.infinity
+            for (a, c) in zip(pts, pts.dropFirst()) { d = min(d, Self.distance(point, a, c)) }
+            if d <= tolerance, best == nil || d < best!.1 { best = (w.id, d) }
+        }
+        return best?.0
+    }
+
+    static func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> Double {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let len2 = dx * dx + dy * dy
+        let t = len2 == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2))
+        let x = a.x + t * dx - p.x, y = a.y + t * dy - p.y
+        return (x * x + y * y).squareRoot()
+    }
+
+    /// A click on the canvas background: the wire under it (selected, or deselected when it was), else nothing.
+    public func click(at point: CGPoint, origin: CGPoint) {
+        if let w = wire(at: point, origin: origin) { select(.wire(w)) } else { selection = .none }
+    }
+
+    /// The block under a point (canvas coordinates), topmost (attachments first).
+    public func block(at point: CGPoint, origin: CGPoint) -> String? {
+        guard let b = board else { return nil }
+        return b.blocks.reversed().first { rect($0.id, origin: origin).contains(point) }?.id
+    }
+
+    /// The origin the canvas uses: the layout shifted so every lane and block sits at a positive position.
+    public var origin: CGPoint {
+        guard let b = board else { return CGPoint(x: 28, y: 28) }
+        let lanes = b.laneRects(layout)
+        let minX = min(lanes.map(\.rect.x).min() ?? 0, b.blocks.map { position($0.id).x }.min() ?? 0)
+        let minY = min(lanes.map(\.rect.y).min() ?? 0, b.blocks.map { position($0.id).y }.min() ?? 0)
+        return CGPoint(x: 28 - minX, y: 28 - minY)
+    }
+
+    // MARK: Drops from the palette (LAB-2758)
+
+    /// A palette item dropped on the canvas at `point` (canvas coordinates): writes the rig or a scenario, then reloads.
+    @discardableResult
+    public func drop(_ title: String, at point: CGPoint?, onto target: String? = nil) -> Bool {
+        guard let item = RigDropItem.from(title) else {
+            message = "\(title) is part of the system: it comes from the project's files (Pull in from the project), not from a drop"
+            return false
+        }
+        guard let board else { return false }
+        let onto = target ?? point.flatMap { block(at: $0, origin: origin) }
+        do {
+            let r = try RigDrops.drop(item, onto: onto, board: board, projectRoot: projectRoot)
+            message = r.message
+            if !r.files.isEmpty { project = nil; reload() }
+            if let onto, self.board?.block(onto) != nil { selection = .block(onto) }
+            return !r.files.isEmpty
+        } catch {
+            message = "Not added: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            return false
+        }
+    }
+
     /// The canvas's extent (every block placed, plus a margin).
     public var extent: CGSize {
         guard let b = board else { return CGSize(width: 800, height: 400) }

@@ -126,16 +126,22 @@ final class TrialsT3SnapshotTests: XCTestCase {
             }
         }
 
-        // Idle cost: a read with no new run (a folder listing and file dates) at the 2 s interval.
-        _ = reader.read()
-        let reads = 50
-        let ms = PerfBudget.median(reads) { _ = reader.read(); return reader.lastReadMs }   // LAB-2768: median, not mean
-        let share = ms / 2000 * 100
-        let line = String(format: "badge idle read: %.3f ms (median of %d, debug build, Acme copy: %d files) · at one read per 2 s = %.4f%% of a core · red seen %.3f s after the breaking run was stored (poll ≤ 2 s)",
-                          ms, reads, RunStore.fileHashes(root).count, share, redAfter)
+        // Idle cost: a read with no new run at the 2 s interval. LAB-2768: the app's reader watches the folder (FSEvents),
+        // so an idle read dates the run folder only; the mean of 300 includes its once-a-minute full read.
+        let watched = TrialBadgeReader(root: root, base: runs, watch: true)
+        _ = watched.read()
+        Thread.sleep(forTimeInterval: 0.3)
+        _ = watched.read()
+        let reads = 300
+        var ms: [Double] = []
+        for _ in 0..<reads { _ = watched.read(); ms.append(watched.lastReadMs) }
+        let mean = ms.reduce(0, +) / Double(reads)
+        let share = mean / 2000 * 100
+        let line = String(format: "badge idle read (watched): %.4f ms mean of %d (median %.4f, debug build, Acme copy: %d files, %d full reads) · at one read per 2 s = %.4f%% of a core · red seen %.3f s after the breaking run was stored (poll ≤ 2 s)",
+                          mean, reads, ms.sorted()[reads / 2], RunStore.fileHashes(root).count, watched.fullReads, share, redAfter)
         try line.write(to: T3Snapshots.out.appendingPathComponent("t3-badge-idle.txt"), atomically: true, encoding: .utf8)
         print(line)
-        PerfBudget.check(share, le: 0.1, line)
+        PerfBudget.check(share, le: 0.03, line)
     }
 
     func testTheSuitesPageLightAndDark() throws {

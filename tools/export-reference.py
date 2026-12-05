@@ -696,6 +696,11 @@ def run_capture(python: Path, code: str, spec: dict, env_extra: dict) -> dict:
 
 # ── the export ─────────────────────────────────────────────────────────────────────────────────────────────
 
+# conformance/roles/<role>.json: kept across exports (see main); their manifest source says who made them.
+ROLE_FIXTURE_SOURCE = "Trials T7: plug-in acceptance fixtures made by the app from the reference's recordings"
+ROLE_FIXTURE_SOURCES = {"matcher": "Trials T7: recorded matcher pairs from the reference's dockets and the recorded teacher's top label"}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--labs", default=str(Path.home() / "Projects/labs"))
@@ -719,6 +724,13 @@ def main() -> None:
             kept_baselines = Path(tempfile.mkdtemp()) / "baseline"
             shutil.copytree(old_baselines, kept_baselines)
             break
+    # Plug-in acceptance fixtures (conformance/roles/<role>.json, Trials T7) are made by the app from the reference's own
+    # recordings (`TrialsAcmeM3Tests.matcherFixtures`, regenerated with ONEROOF_WRITE_FIXTURES=1), not from the labs: keep
+    # them like the baselines, so a full export stays byte-identical (LAB-2792).
+    kept_roles = None
+    if (out / "conformance/roles").is_dir():
+        kept_roles = Path(tempfile.mkdtemp()) / "roles"
+        shutil.copytree(out / "conformance/roles", kept_roles)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -1058,7 +1070,12 @@ def main() -> None:
                           "steps": [{k: s.get(k) for k in ("role", "agent", "model", "decided_by", "result", "summary")}
                                     for s in c["steps"]], "warrant": c.get("warrant"), "review": c.get("review")})
     write_json(cf / "cases.json", {"note": "acme-lab factory.run_case (stub mode) for each routed sample request", "cases": cases})
+    if kept_roles:
+        shutil.copytree(kept_roles, cf / "roles")
     for p in sorted(cf.rglob("*.json")):
+        if p.parent == cf / "roles":
+            add(str(p.relative_to(out)), "synthetic", ROLE_FIXTURE_SOURCES.get(p.stem, ROLE_FIXTURE_SOURCE), "same as One Roof")
+            continue
         add(str(p.relative_to(out)), "synthetic", "captured from the labs' own code at export", "same as One Roof")
 
     # ── REFERENCE.md ──

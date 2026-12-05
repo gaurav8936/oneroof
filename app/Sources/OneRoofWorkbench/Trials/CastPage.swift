@@ -375,6 +375,8 @@ struct CastInspector: View {
                     fact("Timing", model.timing(p.who).answersAfter.map { CastTiming.hours($0) + " · fast-forwarded" } ?? "at once")
                 }
                 clock(model.timing(p.who))
+                afterRow(p)
+                waitTooLong(p)
                 Text("Who answers").wbFont(13, .semibold).foregroundStyle(t.text.color).padding(.top, 4)
                 modeSwitch(p)
                 Text(p.mode.says).wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
@@ -464,7 +466,7 @@ struct CastInspector: View {
             whenRow(p, i, r, field)
             if let field { matcherRow(p, i, r, field) }
             answerRow(p, i, r)
-            if interactive { orderRow(p, i); afterRow(p) }
+            if interactive { orderRow(p, i) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
@@ -534,14 +536,65 @@ struct CastInspector: View {
         }
     }
 
+    /// LAB-2753: the person's own answer time, always on the inspector (a rule's own time, when set, wins for that rule).
     private func afterRow(_ p: CastPerson) -> some View {
         HStack {
-            Text("answers after").wbFont(12).foregroundStyle(t.text2.color)
-            Menu {
-                Button("at once") { model.setAnswersAfter(p.who, nil) }
-                ForEach(Self.times, id: \.self) { (x: String) in Button(x) { model.setAnswersAfter(p.who, x) } }
-            } label: { Text(p.answersAfter?.text ?? "at once").wbFont(12, .semibold) }.menuStyle(.borderlessButton).fixedSize()
-            Text("(\(model.name(p.who)))").wbFont(11).foregroundStyle(t.text3.color)
+            Text("Answers after").wbFont(12.5).foregroundStyle(t.text2.color)
+            Spacer()
+            if interactive {
+                Menu {
+                    Button("at once") { model.setAnswersAfter(p.who, nil) }
+                    ForEach(Self.times, id: \.self) { (x: String) in Button(x) { model.setAnswersAfter(p.who, x) } }
+                } label: { Text((p.answersAfter?.string ?? p.answersAfter?.text) ?? "at once").wbFont(12.5, .semibold) }.menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("\(model.name(p.who)) answers after").accessibilityIdentifier("cast.answersAfter")
+            } else {
+                Text((p.answersAfter?.string ?? p.answersAfter?.text) ?? "at once").wbFont(12.5, .semibold).foregroundStyle(t.text.color)
+            }
+        }
+    }
+
+    /// LAB-2738 / LAB-2753: what happens when they wait too long, written straight to the recipe gate (reminders, a
+    /// deputy named for the gate) and team.yaml (the person's own deputy).
+    @ViewBuilder private func waitTooLong(_ p: CastPerson) -> some View {
+        if let g = model.remindingGate(p.who) {
+            let tm = model.timing(p.who)
+            let people = model.team?.people ?? []
+            VStack(alignment: .leading, spacing: 6) {
+                Text("IF THEY WAIT TOO LONG · GATE \(g.id.uppercased())").wbFont(10.5, .bold).foregroundStyle(t.text3.color)
+                pickRow("Reminders first", "\(g.reminders)" + (g.timeoutReminders == nil ? " (default)" : ""), id: "cast.reminders") {
+                    Button("default (1)") { model.setReminders(gate: g.id, nil) }
+                    ForEach(0..<4) { (n: Int) in Button("\(n)") { model.setReminders(gate: g.id, n) } }
+                }
+                pickRow("Deputy at \(g.id)", g.timeoutDeputy.map(model.name) ?? "each person's own", id: "cast.gateDeputy") {
+                    Button("each person's own") { model.setGateDeputy(gate: g.id, nil) }
+                    ForEach(people) { (q: TeamPerson) in Button(q.name) { model.setGateDeputy(gate: g.id, q.id) } }
+                }
+                pickRow("\(model.name(p.who))'s own deputy", model.team?.person(p.who)?.escalatesTo.map(model.name) ?? "nobody above", id: "cast.personDeputy") {
+                    Button("nobody above (the root reviewer)") { model.setPersonDeputy(p.who, nil) }
+                    ForEach(people.filter { $0.id != p.who }) { (q: TeamPerson) in Button(q.name) { model.setPersonDeputy(p.who, q.id) } }
+                }
+                if let src = tm.deputySource, let d = tm.deputy {
+                    Text("Takes over: \(d), \(src).").wbFont(11).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Reminders and the gate's deputy are written to the recipe; a person's own deputy to team.yaml.")
+                    .wbFont(10.5).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(10)
+            .background(t.window.color, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(t.separator.color, lineWidth: 1))
+        }
+    }
+
+    private func pickRow<Items: View>(_ k: String, _ v: String, id: String, @ViewBuilder _ items: () -> Items) -> some View {
+        HStack {
+            Text(k).wbFont(12).foregroundStyle(t.text2.color)
+            Spacer(minLength: 8)
+            if interactive && !model.readOnly {
+                Menu { items() } label: { Text(v).wbFont(12, .semibold) }.menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel(k).accessibilityIdentifier(id)
+            } else {
+                Text(v).wbFont(12, .semibold).foregroundStyle(t.text.color)
+            }
         }
     }
 }

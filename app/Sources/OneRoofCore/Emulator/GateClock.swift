@@ -5,8 +5,8 @@ import Foundation
 // fall back to the run's `at`). When the clock passes `waiting_since + timeout.after`, the gate's `then` happens:
 //
 //   remind      the person is reminded (hop `<gate>.timeout`) and the gate waits another `after`; when that runs out
-//               too, the **deputy** takes the case (hop `<gate>.deputy`): the waiting reviewer's escalation target in
-//               the register (team.yaml `escalates_to`), else the root reviewer. A person with no one above them is
+//               too (after `timeout.reminders` reminders, default 1, LAB-2738), the **deputy** takes the case (hop `<gate>.deputy`): the waiting reviewer's escalation target in
+//               the register (team.yaml `escalates_to`), else the root reviewer; a gate's `timeout.deputy` names one. A person with no one above them is
 //               reminded again. Then the deputy's wait starts.
 //   end         the case stops at the gate, `timed_out`: no owner, so invariant I3 says so.
 //   <stage>     the recipe goes on from that stage (TransitionEngine.timedOut), hop `<gate>.timeout`.
@@ -73,8 +73,13 @@ extension EmulatorEngine {
         return .object(o)
     }
 
-    /// The deputy of a reviewer: their escalation target in the register, else the root reviewer.
-    func deputy(of reviewerId: String?) -> JSONValue {
+    /// The deputy of a reviewer at a gate: the gate's named `timeout.deputy` (LAB-2738) when the register knows them,
+    /// else their escalation target in the register, else the root reviewer.
+    func deputy(of reviewerId: String?, gate: RecipeGateV2? = nil) -> JSONValue {
+        if let named = gate?.timeoutDeputy, !named.isEmpty {
+            let r = register.reviewer(named)
+            if r["id"]?.string == named { return r }
+        }
         let me = register.reviewer(reviewerId)
         if let up = me["escalation_target_id"]?.string ?? me["escalates_to"]?.string, !up.isEmpty { return register.reviewer(up) }
         return register.reviewer(forCategory: nil)
@@ -96,15 +101,15 @@ extension EmulatorEngine {
         switch gate.timeoutThen ?? "remind" {
         case "remind":
             let reminded = Int(path["reminders"]?.double ?? 0)
-            let dep = deputy(of: who)
+            let dep = deputy(of: who, gate: gate)
             let depId = dep["id"]?.string ?? ""
-            if reminded >= 1, !depId.isEmpty, depId != who {
-                // Still no answer after the reminder: the deputy takes the case.
+            if reminded >= gate.reminders, !depId.isEmpty, depId != who {
+                // Still no answer after the gate's reminders (one by default, LAB-2738): the deputy takes the case.
                 var rv = c["review"]?.object ?? [:]
                 rv["queue"] = dep["queue_slug"] ?? .null; rv["reviewer"] = dep["name"] ?? .null; rv["reviewer_id"] = .string(depId)
                 rv["escalated"] = .bool(true); rv["status"] = .string("open")
                 c = c.setting(["review": .object(rv)])
-                hops.append(hop("\(g).deputy", to: g, "\(who) did not answer \(g) in \(after) after a reminder: the deputy \(depId) takes it"))
+                hops.append(hop("\(g).deputy", to: g, "\(who) did not answer \(g) in \(after)" + (gate.reminders == 0 ? "" : " after \(gate.reminders == 1 ? "a reminder" : "\(gate.reminders) reminders")") + ": the deputy \(depId) takes it"))
                 events.append(clockEvent(c, at: t, gate: g, event: "deputy", ["who": .string(depId), "for": .string(who)]))
                 path["reminders"] = .number(0)
             } else {

@@ -15,6 +15,8 @@ import Foundation
 // lists the run folder; the run file is parsed only when the newest number changes, and staleness looks at file dates
 // first and hashes only the files newer than the run (compared with the run's own stamps, so a file saved right after a
 // passing Save-as-live check is not stale).
+// LAB-2768: the app's reader watches the project folder (FSEvents, `FolderWatch`): while nothing changes, a read only
+// dates the run folder, about 0.01 ms instead of about 2 ms (every file `lstat`ed), and does the full read once a minute.
 
 public struct TrialBadge: Equatable, Sendable {
     public enum Tone: String, Sendable { case green, amber, red, grey, none }
@@ -39,7 +41,28 @@ public final class TrialBadgeReader {
     /// How long the last read took, in milliseconds (the badge's idle cost is measured from it).
     public private(set) var lastReadMs: Double = 0
 
-    public init(root: String, base: String = RunStore.defaultBase) { self.root = root; self.base = base }
+    /// LAB-2768: the project folder watched with FSEvents (nil = not watched: every read checks the files). A watched
+    /// read with no event since the last one, and no new run, only `stat`s the run folder.
+    let watcher: FolderWatch?
+    /// The changed files the last full read found, and the run folder's date then.
+    var lastChanged: [String]?
+    var runFolderDate: Double?
+    /// Reads answered from the watch since the last full read; every `rescanEvery`th read scans anyway (a safety net
+    /// should FSEvents ever miss an event: at the 2 s poll, once a minute).
+    var readsSinceScan = 0
+    public var rescanEvery = 30
+    /// How many reads did the full work (tests read it).
+    public private(set) var fullReads = 0
+
+    /// `watch: true` (the app) watches the project folder with FSEvents so an idle read costs a stat or two; the default
+    /// checks the files on every read (what tests that write and read at once need).
+    public init(root: String, base: String = RunStore.defaultBase, watch: Bool = false) {
+        self.root = root; self.base = base
+        watcher = watch ? FolderWatch(root: root, skipped: Self.skipped) : nil
+    }
+
+    /// True when this reader watches its folder (FSEvents started).
+    public var isWatching: Bool { watcher != nil }
 
     static let skipped: Set<String> = [".git", ".DS_Store", ".worktrees", ".build", "emulator-state", ".oneroof"]
 
@@ -62,7 +85,20 @@ public final class TrialBadgeReader {
         if key == nil { key = Self.storeKey(root) }
         guard let key else { return .none }
         let store = RunStore(base: base, key: key)
-        guard let newest = store.numbers().last else { cached = nil; return .none }
+        // LAB-2768: nothing moved under the root (no FSEvents event) and the run folder kept its date: the last answer
+        // stands, with its age brought up to now.
+        let folderDate = Self.mtime(store.folder)
+        if let w = watcher {
+            let dirty = w.take()
+            if !dirty, let c = cached, let changed = lastChanged, folderDate != nil, folderDate == runFolderDate, readsSinceScan + 1 < rescanEvery {
+                readsSinceScan += 1
+                return Self.badge(c.summary, changed: changed, now: now, onSave: onSave, facts: c.onSave)
+            }
+        }
+        fullReads += 1
+        readsSinceScan = 0
+        runFolderDate = folderDate
+        guard let newest = store.numbers().last else { cached = nil; lastChanged = nil; return .none }
         if cached?.number != newest {
             guard let d = FileManager.default.contents(atPath: store.path(newest)),
                   let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return .none }
@@ -75,7 +111,9 @@ public final class TrialBadgeReader {
             cached = (newest, s, st?["files"] as? [String: String] ?? [:], facts)
         }
         guard let c = cached else { return .none }
-        return Self.badge(c.summary, changed: changedSince(c.summary.date, files: c.files), now: now, onSave: onSave, facts: c.onSave)
+        let changed = changedSince(c.summary.date, files: c.files)
+        lastChanged = changed
+        return Self.badge(c.summary, changed: changed, now: now, onSave: onSave, facts: c.onSave)
     }
 
     /// The project's files and folders, listed once and listed again only when a folder's date moves (a file added,

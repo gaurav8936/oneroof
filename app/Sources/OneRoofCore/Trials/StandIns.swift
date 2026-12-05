@@ -41,9 +41,28 @@ public enum StandIns {
         return Array(Set(ids)).sorted()
     }
 
-    /// Every system the project's recipes write to (their write blocks), sorted.
+    /// Every system the project's recipes write to (their write blocks, each routed system too, and committer parts),
+    /// sorted.
     public static func written(_ recipes: [JSONValue]) -> [String] {
-        Array(Set(recipes.flatMap { r in (r["writes"]?.array ?? []).compactMap { $0["system"]?.string }.filter { !$0.isEmpty } })).sorted()
+        Array(Set(recipes.flatMap { r in (r["writes"]?.array ?? []).flatMap(systems(ofWrite:)) + committerSystems(r) })).sorted()
+    }
+
+    /// LAB-2754 · The systems one write block can write to: its `system` and every system its `route` names.
+    public static func systems(ofWrite w: JSONValue) -> [String] {
+        var out: [String] = []
+        if let s = w["system"]?.string, !s.isEmpty { out.append(s) }
+        let m = w["route"]?["systems"]?.object ?? [:]
+        for k in m.keys.sorted() { if let s = m[k]?.string, !s.isEmpty, !out.contains(s) { out.append(s) } }
+        return out
+    }
+
+    /// LAB-2754 · The older committer part writes through the outbox: it is a write block too. Its system is the role's
+    /// `system`, else `outbox` (the emulated system of record), so X12 and the stand-ins see it.
+    public static let committerDefault = "outbox"
+    public static func committerSystems(_ recipe: JSONValue) -> [String] {
+        SystemProject.orderedRoles(recipe).compactMap { r in
+            (r.def["kind"]?.string ?? r.name) == "committer" ? (r.def["system"]?.string ?? committerDefault) : nil
+        }
     }
 
     /// The stand-ins a run on this project has.
@@ -162,15 +181,22 @@ extension EmulatorEngine {
         for f in w.fields {
             if let v = StandIns.resolve(f.from, case: c, outputs: outputs, state: state) { fields[f.name] = v } else { missing.append(f.name) }
         }
+        // LAB-2754: a routed write picks its system by a value on the case (unlisted → `system`, else no system).
+        var system = w.system
+        if let r = w.route {
+            let v = StandIns.resolve(r.by, case: c, outputs: outputs, state: state).map(StandIns.keyText)
+            system = r.system(for: v) ?? w.system
+            if system.isEmpty { system = "(no system for \(r.by) = \(v ?? "nothing"))" }
+        }
         let k = StandIns.key(w.key, case: c, outputs: outputs, state: state)
-        var rec = StandInWrite(system: w.system, key: k.key, fields: fields, after: after, block: w.id, caseId: c["id"]?.string,
+        var rec = StandInWrite(system: system, key: k.key, fields: fields, after: after, block: w.id, caseId: c["id"]?.string,
                                status: .written, attempts: 0, missing: missing, unresolvedKey: k.unresolved)
-        if !standInSystems.has(w.system) {
+        if !standInSystems.has(system) {
             rec.status = .blocked
         } else {
-            let okey = "stand-in:\(w.system):\(k.key)"
+            let okey = "stand-in:\(system):\(k.key)"
             let had = outbox[okey] != nil
-            let r = outboxWrite(key: okey, at: w.id, record: .object(["system": .string(w.system), "fields": .object(fields)]))
+            let r = outboxWrite(key: okey, at: w.id, record: .object(["system": .string(system), "fields": .object(fields)]))
             rec.attempts = r.attempts.count
             rec.status = had ? .duplicate : (r.written ? .written : .failed)
         }
@@ -215,10 +241,10 @@ extension CaseRun {
             block = id
             let summary: String
             switch rec.status {
-            case .written: summary = "wrote to the \(w.system) stand-in" + (rec.attempts > 1 ? " after \(rec.attempts) attempts, same key" : "")
-            case .duplicate: summary = "already written to \(w.system) under this key: not written again"
-            case .failed: summary = "the write to \(w.system) failed twice with the same key: nothing written, sent to a person"
-            case .blocked: summary = "\(w.system) has no stand-in: nothing written (Trials never writes to a real system)"
+            case .written: summary = "wrote to the \(rec.system) stand-in" + (rec.attempts > 1 ? " after \(rec.attempts) attempts, same key" : "")
+            case .duplicate: summary = "already written to \(rec.system) under this key: not written again"
+            case .failed: summary = "the write to \(rec.system) failed twice with the same key: nothing written, sent to a person"
+            case .blocked: summary = "\(rec.system) has no stand-in: nothing written (Trials never writes to a real system)"
             }
             // The step shows the case id as `{case.id}`: it differs between two identical runs (the record keeps it).
             let cid = caseValue["id"]?.string ?? ""
@@ -226,7 +252,7 @@ extension CaseRun {
                 guard !cid.isEmpty else { return v }
                 return (try? JSONValue(data: Data(v.text.replacingOccurrences(of: cid, with: "{case.id}").utf8))) ?? v
             }
-            step(id, kind: "write", def: .object(["by": "code", "agent": .string("outbox → \(w.system)"), "model": "stand-in"]), t0: t0,
+            step(id, kind: "write", def: .object(["by": "code", "agent": .string("outbox → \(rec.system)"), "model": "stand-in"]), t0: t0,
                  summary: summary, input: shown(.object(["key": .string(rec.key), "after": rec.after.map { .string($0) } ?? .null])),
                  output: shown(rec.json), decidedBy: "outbox", mode: "stand-in", result: rec.status.rawValue)
             if rec.status == .failed || rec.status == .blocked {
@@ -301,7 +327,7 @@ public struct X12EveryWriteHasAStandIn: CrossPlaceCheck {
             var missing: [String] = []
             for r in f.recipes {
                 for (i, w) in (r.json["writes"]?.array ?? []).enumerated() {
-                    guard let sys = w["system"]?.string, !sys.isEmpty, !standIns.contains(sys) else { continue }
+                  for sys in StandIns.systems(ofWrite: w) where !standIns.contains(sys) {
                     if !missing.contains(sys) { missing.append(sys) }
                     let wid = w["id"]?.string ?? "writes[\(i)]"
                     let list = (rig?["stand_ins"]?.array ?? []) + missing.map { JSONValue.object(["system": .string($0), "records": "writes"]) }
@@ -309,7 +335,18 @@ public struct X12EveryWriteHasAStandIn: CrossPlaceCheck {
                                              message: "\(r.id)'s write \(wid) goes to \(sys), which has no stand-in in the rig (stand-ins: \(declared.isEmpty ? "none" : declared.joined(separator: ", "))): a trial would never deliver it",
                                              fixes: [Fix(id: "X12.standin.\(sys)", title: "Add a stand-in for \(sys) to the rig", safe: true,
                                                          action: .file(FileEdit(file: StandIns.rigFile, path: ["stand_ins"], value: .array(list))))],
-                                             key: "nostandin:\(r.id):\(wid)"))
+                                             key: "nostandin:\(r.id):\(wid):\(sys)"))
+                  }
+                }
+                // LAB-2754: a committer part writes through the outbox, so it needs a stand-in too.
+                for sys in StandIns.committerSystems(r.json) where !standIns.contains(sys) {
+                    if !missing.contains(sys) { missing.append(sys) }
+                    let list = (rig?["stand_ins"]?.array ?? []) + missing.map { JSONValue.object(["system": .string($0), "records": "writes"]) }
+                    out.append(CanvasProblem(check: id, at: [.file(r.file, key: "roles.committer"), .file(StandIns.rigFile, key: "stand_ins")],
+                                             message: "\(r.id)'s committer writes to \(sys), which has no stand-in in the rig (stand-ins: \(declared.isEmpty ? "none" : declared.joined(separator: ", "))): a trial would never commit",
+                                             fixes: [Fix(id: "X12.standin.\(sys)", title: "Add a stand-in for \(sys) to the rig", safe: true,
+                                                         action: .file(FileEdit(file: StandIns.rigFile, path: ["stand_ins"], value: .array(list))))],
+                                             key: "nostandin:\(r.id):committer:\(sys)"))
                 }
             }
         }

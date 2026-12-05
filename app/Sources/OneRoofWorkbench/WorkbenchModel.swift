@@ -72,6 +72,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public var states: [BlockID: BlockState] = [:]
     /// Token pills per block (§ 5.2: a sample number in Rehearse, a case id in In flight).
     public var tokens: [BlockID: String] = [:]
+    /// LAB-2756 · A heat level (0–3) per block: a lit block's ring and tint follow `ThemeTokens.heat` (Coverage).
+    public var heat: [BlockID: Int] = [:]
     /// V2 F4: the Rehearse overlay while it is on, nil while designing (`Overlays/RehearseOverlayModel.swift`:
     /// `startRehearse(project:)`, `stopRehearse()`).
     public var rehearse: RehearseOverlayModel?

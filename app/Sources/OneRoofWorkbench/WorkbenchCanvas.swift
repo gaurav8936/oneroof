@@ -294,7 +294,7 @@ struct WiresLayer: View {
             let path = Path(roundedRect: r, cornerRadius: 6)
             ctx.fill(path, with: .color((p.isGhost ? c.fill : c.border).color))
             let state = model.state(of: p.block.id)
-            if let ring = t.ring(state) ?? (problems.contains(p.block.id) ? t.ring(.error) : nil) {
+            if let ring = (state == .lit ? model.heat[p.block.id].map { t.heat($0) } : nil) ?? t.ring(state) ?? (problems.contains(p.block.id) ? t.ring(.error) : nil) {
                 ctx.stroke(Path(roundedRect: r.insetBy(dx: -4, dy: -4), cornerRadius: 9), with: .color(ring.color), lineWidth: 6)
             } else if p.isGhost {
                 ctx.stroke(path, with: .color(c.border.color), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))

@@ -601,17 +601,32 @@ struct CaseRun {
         let auto = engine.controlSnapshot()["approval_limits"]?["auto_commit"]?.bool == true
         var committed = clean && auto
         var attempts: [JSONValue] = []
+        // LAB-2754: the committer is a write block too: its system (the role's `system`, else `outbox`) needs a stand-in,
+        // and what it commits is in the stand-ins' write log (invariant I4, the `writes` probes).
+        let system = def["system"]?.string ?? StandIns.committerDefault
+        var blocked = false
         if committed {
             // The outbox: one idempotency key per case and block; a failed write is retried once with the same key, and
             // a key already written is never written again (§ 22.8 write_fails).
-            let key = "\(caseValue["id"]?.string ?? "")/\(block.isEmpty ? role : block)"
-            let w = engine.outboxWrite(key: key, at: block.isEmpty ? role : block, record: .object(["case_id": caseValue["id"] ?? .null, "recipe": .string(recipeId)]))
-            attempts = w.attempts
-            committed = w.written
+            let at = block.isEmpty ? role : block
+            let key = "\(caseValue["id"]?.string ?? "")/\(at)"
+            let record: JSONValue = .object(["case_id": caseValue["id"] ?? .null, "recipe": .string(recipeId)])
+            if engine.standInSystems.has(system) {
+                let had = engine.outbox[key] != nil
+                let w = engine.outboxWrite(key: key, at: at, record: record)
+                attempts = w.attempts
+                committed = w.written
+                engine.standInLog.append(StandInWrite(system: system, key: key, fields: record.object, block: at, caseId: caseValue["id"]?.string,
+                                                      status: had ? .duplicate : (w.written ? .written : .failed), attempts: w.attempts.count))
+            } else {
+                committed = false; blocked = true
+                engine.standInLog.append(StandInWrite(system: system, key: key, fields: record.object, block: at, caseId: caseValue["id"]?.string, status: .blocked, attempts: 0))
+            }
         }
         let failedWrite = clean && auto && !committed
         step(role, kind: "committer", def: def, t0: t0,
              summary: committed ? "committed to the outbox (emulated system of record)" + (attempts.count > 1 ? " after \(attempts.count) attempts, same key" : "")
+                : blocked ? "\(system) has no stand-in: nothing committed (Trials never writes to a real system), sent to a person"
                 : failedWrite ? "the write failed twice with the same key: nothing written, sent to a person"
                 : "not committed: " + (clean ? "a person must sign off" : "awaiting field review"),
              output: attempts.isEmpty ? .null : .object(["attempts": .array(attempts)]),

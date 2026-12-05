@@ -265,25 +265,85 @@ final class OnSaveTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         let idleShare = (cpu() - c0) / Date().timeIntervalSince(w0)
 
-        // The badge's read (what runs every 2 s while idle), on the on-save run.
-        let reader = TrialBadgeReader(root: root, base: runs)
-        _ = reader.read(onSave: true)
-        var ms: [Double] = []
-        for _ in 0..<50 { _ = reader.read(onSave: true); ms.append(reader.lastReadMs) }
-        let mean = ms.reduce(0, +) / Double(ms.count)
-        let median = ms.sorted()[ms.count / 2]
-        let badgeShare = median / 1000 / 2
+        // The badge's read (what runs every 2 s while idle), on the on-save run. LAB-2768: the app's reader watches the
+        // folder (FSEvents); the unwatched reader (every file dated each read) is measured beside it for comparison.
+        func measure(_ reader: TrialBadgeReader, _ n: Int) -> (median: Double, mean: Double) {
+            _ = reader.read(onSave: true)
+            var ms: [Double] = []
+            for _ in 0..<n { _ = reader.read(onSave: true); ms.append(reader.lastReadMs) }
+            return (ms.sorted()[ms.count / 2], ms.reduce(0, +) / Double(ms.count))
+        }
+        let scan = measure(TrialBadgeReader(root: root, base: runs), 50)
+        let watched = TrialBadgeReader(root: root, base: runs, watch: true)
+        XCTAssertTrue(watched.isWatching)
+        Thread.sleep(forTimeInterval: 0.3)   // events from the save above, if any, arrive before the measurement
+        _ = watched.read(onSave: true)
+        // 300 reads = 10 minutes of polling: the mean includes the once-a-minute safety rescan (10 full reads).
+        let w = measure(watched, 300)
+        let badgeShare = w.mean / 1000 / 2
         let text = """
         Trials T3c on-save idle cost, Acme copy (debug build, under the shared build lock)
         runner idle: no timer, no thread (isIdle = \(r.isIdle)); process CPU over 2 s idle = \(String(format: "%.4f", idleShare * 100))% of a core
-        badge read (every 2 s): median \(String(format: "%.3f", median)) ms of 50 (mean \(String(format: "%.3f", mean))) → \(String(format: "%.4f", badgeShare * 100))% of a core · load \(String(format: "%.2f", PerfBudget.load)) per core
+        badge read, unwatched (every file dated): median \(String(format: "%.3f", scan.median)) ms of 50 (mean \(String(format: "%.3f", scan.mean))) → \(String(format: "%.4f", scan.median / 20))% of a core
+        badge read, watched (FSEvents, the app's): median \(String(format: "%.4f", w.median)) ms, mean \(String(format: "%.4f", w.mean)) ms of 300 (incl. a full read every 30) → \(String(format: "%.4f", badgeShare * 100))% of a core (budget 0.03%) · full reads \(watched.fullReads) · load \(String(format: "%.2f", PerfBudget.load)) per core
         on-save idle total (runner + badge) = \(String(format: "%.4f", badgeShare * 100))% of a core (budget 0.1%)
 
         """
         try text.write(to: Self.artifacts.appendingPathComponent("t3c-on-save-idle.txt"), atomically: true, encoding: .utf8)
         print(text)
-        PerfBudget.check(badgeShare, le: 0.001, "the badge's idle read (share of a core, median of 50)")
+        XCTAssertLessThanOrEqual(watched.fullReads, 1 + 301 / watched.rescanEvery + 1, "idle reads are answered from the watch")
+        PerfBudget.check(badgeShare, le: 0.0003, "the badge's idle read, watched (share of a core, mean of 300)")
         PerfBudget.check(idleShare, le: 0.01, "process CPU while the runner idles (share of a core)")
+    }
+
+    /// LAB-2768: the watched reader (the app's) sees every kind of change within the FSEvents latency, and answers
+    /// idle reads without the full read.
+    func testTheWatchedBadgeSeesEditsAndIdlesOnAStat() throws {
+        let reader = TrialBadgeReader(root: root, base: runs, watch: true)
+        XCTAssertTrue(reader.isWatching)
+        XCTAssertEqual(reader.read().tone, .green)
+        Thread.sleep(forTimeInterval: 0.3)
+        _ = reader.read()
+        let full = reader.fullReads
+        for _ in 0..<10 { XCTAssertEqual(reader.read().tone, .green) }
+        XCTAssertEqual(reader.fullReads, full, "no event, no new run: no full read")
+
+        func eventually(_ what: String, _ ok: (TrialBadge) -> Bool) {
+            let until = Date().addingTimeInterval(5)
+            var b = reader.read()
+            while !ok(b) && Date() < until { Thread.sleep(forTimeInterval: 0.05); b = reader.read() }
+            XCTAssertTrue(ok(b), "\(what): \(b.text) \(b.changedFiles)")
+        }
+        Thread.sleep(forTimeInterval: 1.1)   // file dates must be newer than the run's
+        // In place (no folder date moves): the case the folder dates alone would miss.
+        let original = try Data(contentsOf: URL(fileURLWithPath: root + "/" + Self.docket))
+        let h = try FileHandle(forWritingTo: URL(fileURLWithPath: root + "/" + Self.docket))
+        let edited = String(decoding: original, as: UTF8.self).replacingOccurrences(of: "\"to\": \"router\"", with: "\"to\": \"review\"")
+        try h.truncate(atOffset: 0); h.write(Data(edited.utf8)); try h.close()
+        eventually("an in-place edit") { $0.tone == .grey && $0.changedFiles == [Self.docket] }
+        // Back to the run's content: not stale.
+        try original.write(to: URL(fileURLWithPath: root + "/" + Self.docket))
+        eventually("put back") { $0.tone == .green }
+        // A new file (atomic save), then removed.
+        try "x: 1\n".write(toFile: root + "/trials/new-note.yaml", atomically: true, encoding: .utf8)
+        eventually("a new file") { $0.changedFiles.contains("trials/new-note.yaml") }
+        try FileManager.default.removeItem(atPath: root + "/trials/new-note.yaml")
+        eventually("removed again") { $0.tone == .green }
+        // A file the run had, deleted.
+        let lookup = try Data(contentsOf: URL(fileURLWithPath: root + "/" + Self.lookup))
+        try FileManager.default.removeItem(atPath: root + "/" + Self.lookup)
+        eventually("a deleted file") { $0.changedFiles.contains(Self.lookup) }
+        try lookup.write(to: URL(fileURLWithPath: root + "/" + Self.lookup))
+        eventually("restored") { $0.tone == .green }
+        // A skipped folder never wakes it.
+        try FileManager.default.createDirectory(atPath: root + "/.git", withIntermediateDirectories: true)
+        Thread.sleep(forTimeInterval: 0.3)
+        _ = reader.read()
+        let before = reader.fullReads
+        try "ref".write(toFile: root + "/.git/HEAD", atomically: true, encoding: .utf8)
+        Thread.sleep(forTimeInterval: 0.3)
+        _ = reader.read()
+        XCTAssertEqual(reader.fullReads, before, "an edit inside .git is ignored")
     }
 
     // MARK: run --changed

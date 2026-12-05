@@ -45,7 +45,7 @@ struct TrialsOverviewPage: View {
             HStack(spacing: 10) {
                 if let r = model.run { TrialsPill(text: "FROM RUN #\(r.number)", kind: .neutral) }
                 TrialsButton(title: "Open the rig · T2", enabled: false, interactive: !snapshot) {}
-                TrialsButton(title: model.isRunning ? "Running…" : "Run all", primary: true, enabled: !model.isRunning && model.project != nil, interactive: !snapshot) { model.runAll() }
+                TrialsButton(title: model.isRunning ? "Running…" : "Run all", primary: true, enabled: !model.isRunning && model.project != nil, interactive: !snapshot) { model.runAllFromOverview() }
                     .accessibilityIdentifier("trials.runAll")
             }
         }

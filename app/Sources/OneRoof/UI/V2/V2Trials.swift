@@ -102,7 +102,7 @@ final class TrialsBadgeCenter {
         let runner = ["system.yaml", "system.yml", "system.json"].contains { FileManager.default.fileExists(atPath: (path as NSString).appendingPathComponent($0)) }
             ? OnSaveRunner(root: path) : nil
         if let runner { OnSaveRunners.shared.register(runner) }
-        let m = TrialsBadgeModel(root: path, onSave: runner)
+        let m = TrialsBadgeModel(root: path, onSave: runner, watch: true)
         m.start()
         models[path] = m
         return m

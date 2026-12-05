@@ -78,15 +78,17 @@ public final class TrialsT5State {
                                 savedTo: "read-only", palette: [])
         wb.checks = []
         wb.editor.structureLock = "Coverage is read-only: open a recipe in the Factory to change it."
-        var states: [BlockID: BlockState] = [:], tokens: [BlockID: String] = [:]
+        var states: [BlockID: BlockState] = [:], tokens: [BlockID: String] = [:], heat: [BlockID: Int] = [:]
         for b in g.blocks {
             let h = c.heat[b.id]
             let n = h?.count ?? 0
             states[b.id] = n == 0 ? .error : (gapsOnly ? .dim : .lit)
             tokens[b.id] = "\(n)"
+            heat[b.id] = n == 0 ? 0 : max(1, h?.level ?? 1)   // LAB-2756: red → light → dark green
         }
         wb.states = states
         wb.tokens = tokens
+        wb.heat = heat
         return wb
     }
 
@@ -108,5 +110,47 @@ public extension TrialsPlaceModel {
     func draftGap(_ gap: CoverageGap) {
         t5.draft(gap)
         message = t5.draftMessage
+    }
+
+    /// LAB-2755: an Intake example as a ghost scenario.
+    func draftExample(_ e: IntakeExampleSource) {
+        t5.draftExample(e)
+        message = t5.draftMessage
+    }
+
+    /// LAB-2755: the first trial set's missing drafts from New System answer 6.
+    func draftAnswer6() {
+        t5.draftAnswer6()
+        message = t5.draftMessage
+    }
+}
+
+extension TrialsT5State {
+    /// LAB-2755 · The Intake examples a scenario can be drafted from (every intent card's examples).
+    public var intakeExamples: [IntakeExampleSource] { project.map(ScenarioSources.intakeExamples) ?? [] }
+    /// New System answer 6, when the project was made by New system and has it.
+    public var answer6: String? { project.flatMap(ScenarioSources.answer6) }
+
+    func draftExample(_ e: IntakeExampleSource) {
+        guard let p = project else { return }
+        do {
+            let (path, r) = try ScenarioSources.write(e, project: p)
+            let rel = path.hasPrefix(p.root + "/") ? String(path.dropFirst(p.root.count + 1)) : path
+            drafted[e.id] = rel
+            draftMessage = "Drafted \(r.draft.scenario.id) from the Intake example \(e.label) as a ghost in \(rel): \(r.outcome)" + (r.reachesGap ? "" : " · it does not do what the example means: look at the card")
+        } catch {
+            draftMessage = "Not drafted: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)")
+        }
+    }
+
+    func draftAnswer6() {
+        guard let p = project else { return }
+        do {
+            let files = try ScenarioSources.draftFromAnswer6(p)
+            for f in files { drafted["answer6:" + f] = f }
+            draftMessage = files.isEmpty ? "Every draft from answer 6 is already in the project" : "Drafted \(files.count) ghost scenario\(files.count == 1 ? "" : "s") from answer 6: " + files.joined(separator: ", ")
+        } catch {
+            draftMessage = "Not drafted: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)")
+        }
     }
 }

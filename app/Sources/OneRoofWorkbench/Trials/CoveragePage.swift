@@ -92,7 +92,7 @@ struct CoveragePage: View {
             } else {
                 Text("The project's system map does not load.").wbFont(12).foregroundStyle(t.text2.color)
             }
-            Text("Green: at least one scenario passes through the block (the badge counts them). Red: never exercised. A block exercised only by passing scenarios is still worth one that should fail. Coverage counts paths, not just visits, and is never a bar.")
+            Text("Green: at least one scenario passes through the block (the badge counts them), darker the more scenarios cross it. Red: never exercised. A block exercised only by passing scenarios is still worth one that should fail. Coverage counts paths, not just visits, and is never a bar.")
                 .wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 ForEach(c.counters.filter { [.intents, .gateAnswers, .castRules, .faultKinds].contains($0.kind) }) { k in
@@ -130,6 +130,7 @@ struct CoveragePage: View {
                 if c.gaps.count > Self.shown {
                     Text("and \(c.gaps.count - Self.shown) more, lower in risk").wbFont(11.5).foregroundStyle(t.text3.color)
                 }
+                draftFrom
                 VStack(alignment: .leading, spacing: 4) {
                     Text("DRAFTING").wbFont(10.5, .bold).foregroundStyle(t.text2.color)
                     Text("A draft is a scenario with the request, the expected path and probes filled from an all-mock run of a nearby scenario. It is written as a ghost: you check it and delete `ghost: true`; nothing joins a trial set until you do.")
@@ -143,6 +144,36 @@ struct CoveragePage: View {
         }
         .background(t.window.color)
         .overlay(alignment: .leading) { Rectangle().fill(t.separator.color).frame(width: 1) }
+    }
+
+    /// LAB-2755 · Draft from the system's own words: an Intake example (its text becomes the request) or New System
+    /// answer 6 (the first trial set's missing drafts).
+    private var draftFrom: some View {
+        let examples = model.t5.intakeExamples
+        let a6 = model.t5.answer6
+        return VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            Text("DRAFT FROM").wbFont(10.5, .bold).foregroundStyle(t.text2.color)
+            HStack(spacing: 8) {
+                if !snapshot && !examples.isEmpty {
+                    Menu {
+                        ForEach(examples) { (e: IntakeExampleSource) in
+                            Button("\(e.label): \(e.text.prefix(60))") { model.draftExample(e) }
+                        }
+                    } label: { Text("An Intake example ›").wbFont(12, .semibold) }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        .accessibilityIdentifier("trials.coverage.draftFromIntake")
+                } else {
+                    Text(examples.isEmpty ? "No Intake examples" : "An Intake example ›").wbFont(12, .semibold).foregroundStyle((examples.isEmpty ? t.text3 : t.text).color)
+                }
+                Spacer()
+                TrialsButton(title: "New System answer 6 ›", enabled: a6 != nil, interactive: !snapshot) { model.draftAnswer6() }
+                    .help(a6.map { "Answer 6: \($0)" } ?? "This project was not made by New system, or answer 6 was left empty")
+                    .accessibilityIdentifier("trials.coverage.draftFromAnswer6")
+            }
+            Text("\(examples.count) example\(examples.count == 1 ? "" : "s") on the intent cards" + (a6.map { " · answer 6: “\($0)”" } ?? " · no answer 6 (not made by New system)"))
+                .wbFont(11).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func footBar(_ c: CoverageReport) -> some View {

@@ -347,7 +347,7 @@ public extension Rig {
         }
         // Trials T0i (LAB-2698): and every system a recipe's write block writes to (X12: every write has a stand-in).
         for (path, v) in p.folder("recipes") {
-            for w in v["writes"]?.array ?? [] { if let sys = w["system"]?.string, !sys.isEmpty { named[sys, default: []].insert(path) } }
+            for sys in (v["writes"]?.array ?? []).flatMap(StandIns.systems(ofWrite:)) + StandIns.committerSystems(v) { named[sys, default: []].insert(path) }
         }
         rig.standIns = named.keys.sorted().map { StandIn(system: $0, records: "writes", namedBy: named[$0]!.sorted()) }
         // The clock: virtual, from the fixed start; today = the register profile's reference date when it has one.

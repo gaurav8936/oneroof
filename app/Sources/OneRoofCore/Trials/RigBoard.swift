@@ -309,8 +309,8 @@ public struct RigBoard: Equatable, Sendable {
         // Stand-ins: the rig's, plus any system a recipe's write block names (format v3 write blocks, LAB-2683).
         var standIns = rig.standIns
         for r in recipeFacts {
-            for w in r.json["writes"]?.array ?? [] {
-                guard let sys = w["system"]?.string, !standIns.contains(where: { $0.system == sys }) else { continue }
+            for sys in (r.json["writes"]?.array ?? []).flatMap(StandIns.systems(ofWrite:)) + StandIns.committerSystems(r.json)
+            where !standIns.contains(where: { $0.system == sys }) {
                 standIns.append(Rig.StandIn(system: sys, records: "writes", namedBy: [r.file]))
             }
         }
@@ -332,7 +332,7 @@ public struct RigBoard: Equatable, Sendable {
             blk.writes = writes
             blocks.append(blk)
             var from = Set(named.compactMap { reach[$0] })
-            for r in recipeFacts where (r.json["writes"]?.array ?? []).contains(where: { $0["system"]?.string == s.system }) { from.insert(r.id) }
+            for r in recipeFacts where (r.json["writes"]?.array ?? []).flatMap(StandIns.systems(ofWrite:)).contains(s.system) || StandIns.committerSystems(r.json).contains(s.system) { from.insert(r.id) }
             for rid in from.sorted() where rig.places.recipes.contains(where: { $0.id == rid }) { wire(placeId(recipe: rid), standInId(s.system), "writes") }
         }
 

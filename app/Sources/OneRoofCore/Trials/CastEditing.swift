@@ -91,6 +91,11 @@ public struct CastGate: Equatable, Sendable, Identifiable {
     /// `timeout.after` in seconds and `timeout.then` (remind, end, a stage).
     public var timeoutAfter: Double?
     public var timeoutThen: String?
+    /// LAB-2738: `timeout.reminders` (nil = 1) and `timeout.deputy` (nil = the person's `escalates_to`).
+    public var timeoutReminders: Int? = nil
+    public var timeoutDeputy: String? = nil
+    /// Reminders before the deputy.
+    public var reminders: Int { max(0, timeoutReminders ?? 1) }
 
     public static func all(_ p: SystemProject) -> [CastGate] {
         var out: [CastGate] = []
@@ -106,7 +111,8 @@ public struct CastGate: Equatable, Sendable, Identifiable {
                     for s in shows where !out[i].shows.contains(s) { out[i].shows.append(s) }
                 } else {
                     out.append(CastGate(id: id, recipes: [rid], asks: g["asks"]?.string, answers: answers, shows: shows,
-                                        timeoutAfter: TrialTime.seconds(g["timeout"]?["after"]), timeoutThen: g["timeout"]?["then"]?.string))
+                                        timeoutAfter: TrialTime.seconds(g["timeout"]?["after"]), timeoutThen: g["timeout"]?["then"]?.string,
+                                        timeoutReminders: g["timeout"]?["reminders"]?.double.map { Int($0) }, timeoutDeputy: g["timeout"]?["deputy"]?.string))
                 }
             }
         }

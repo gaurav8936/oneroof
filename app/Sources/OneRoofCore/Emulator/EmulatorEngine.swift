@@ -681,6 +681,22 @@ public final class EmulatorEngine: @unchecked Sendable {
             }
             c = c.setting(["review": rv])
         }
+        // LAB-2754 · `correct` with corrections ({field: value}): the corrected values land on the case before the gate's
+        // wire is followed, so a write after `review.correct` records what the person corrected, not what was read.
+        // They are kept under `review.corrections`, written over `record.fields`, and named in `corrected`.
+        if d == "correct", case .object(let corr)? = body["corrections"], !corr.isEmpty {
+            if var rv = c["review"], rv != .null { rv = rv.setting(["corrections": .object(corr)]); c = c.setting(["review": rv]) }
+            else { c = c.setting(["review": .object(["corrections": .object(corr)])]) }
+            if case .object(var rec)? = c["record"] {
+                var fields = rec["fields"]?.object ?? [:]
+                for (k, v) in corr { fields[k] = v }
+                rec["fields"] = .object(fields)
+                c = c.setting(["record": .object(rec)])
+            } else {
+                c = c.setting(["record": .object(["fields": .object(corr)])])
+            }
+            c = c.setting(["corrected": .array(corr.keys.sorted().map { .string($0) })])
+        }
         c = continueAfterGate(c, answer: d, state: state)
         c = clockAfterAnswer(was: cases[i], now: c, answer: d, reviewer: reviewer)
         cases[i] = c

@@ -65,6 +65,18 @@ public extension ThemeTokens {
         }
     }
 
+    /// LAB-2756 · Coverage heat as a gradient: level 0 (never exercised) is the error red; 1 a light green, 2 a mid
+    /// green, 3 the dark green of `.lit` (the busiest blocks). Dark themes lift the greens so each still reads at 3:1 on
+    /// the canvas; light themes darken towards level 3.
+    func heat(_ level: Int) -> RGB {
+        switch max(0, min(3, level)) {
+        case 0: return ring(.error)!
+        case 1: return isDark ? RGB(0xA8E6B8) : RGB(0x7CC891)
+        case 2: return isDark ? RGB(0x6FD38A) : RGB(0x45A862)
+        default: return isDark ? RGB(0x3FAE5F) : RGB(0x1E6B37)
+        }
+    }
+
     /// Wire strokes (§ 6.1).
     var wireForward: RGB { isDark ? RGB(0x8E8E93) : RGB(0x8E8E93) }
     var wireSendBack: RGB { isDark ? RGB(0xFF6961) : RGB(0xB3261E) }

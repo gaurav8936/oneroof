@@ -59,6 +59,8 @@ struct BlockFace: View {
     var token: String? = nil
     /// A note is kept for this block (D64): a small dot top left.
     var noted = false
+    /// LAB-2756 · Coverage heat (0–3): a lit block's ring and a light tint take the heat gradient.
+    var heat: Int? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -67,6 +69,7 @@ struct BlockFace: View {
         let leading: CGFloat = block.kind == .gate ? 18 : 12
         ZStack(alignment: .topLeading) {
             shape.fill(c.fill.color)
+            if state == .lit, let h = heat { shape.fill(t.heat(h).color.opacity(0.10 + 0.05 * Double(h))) }
             if ghost {
                 shape.stroke(c.border.color, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
             } else {
@@ -120,7 +123,7 @@ struct BlockFace: View {
     }
 
     @ViewBuilder private func ring(_ shape: BlockShape) -> some View {
-        if let r = t.ring(state) {
+        if let r = (state == .lit ? heat.map { t.heat($0) } : nil) ?? t.ring(state) {
             if state == .lit { shape.stroke(r.color.opacity(0.28), lineWidth: 8) }
             shape.stroke(r.color, lineWidth: 3)
         }
@@ -174,7 +177,7 @@ struct BlockView: View {
 
     private func face(_ state: BlockState) -> some View {
         let b = placed.block
-        return BlockFace(block: b, ghost: placed.isGhost, state: state, zoom: model.zoom, token: model.tokens[b.id], noted: model.notes[b.id] != nil)
+        return BlockFace(block: b, ghost: placed.isGhost, state: state, zoom: model.zoom, token: model.tokens[b.id], noted: model.notes[b.id] != nil, heat: model.heat[b.id])
             .frame(width: placed.rect.width, height: placed.rect.height)
             .contentShape(BlockShape(kind: b.kind, ghost: placed.isGhost))
             .overlay(alignment: .topLeading) { ports }

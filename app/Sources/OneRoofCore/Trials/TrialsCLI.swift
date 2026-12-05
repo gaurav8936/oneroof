@@ -10,6 +10,9 @@ import Foundation
 // skipped). 3 wins over 1: a stopped suite is not a finished one.
 
 public struct TrialsCLI {
+    /// LAB-2754: "X1–X12", from the checks themselves (the usage said X1–X10 after X11 and X12 were added).
+    public static var checkRange: String { "X1–" + (CrossPlaceChecks.standard.last?.id ?? "X12") }
+
     public static let usage = """
     usage: oneroof-trials <command> [options]      (also: roof trials <command>; the old names
                                                     oneroof-scenarios and roof scenarios still work)
@@ -22,7 +25,7 @@ public struct TrialsCLI {
     \(suitesUsage)
       rehearse RECIPE (--sample ID | --all | --list) [--project DIR] [--json] [--out FILE] [--draft [--write]]
                                                 the Rehearse overlay's step list, headless (exit 4 = refused)
-      check    [--project DIR] [--json OUT]     cross-place checks X1–X10 on the files (no run)
+      check    [--project DIR] [--json OUT]     cross-place checks \(TrialsCLI.checkRange) on the files (no run)
       migrate  [--project DIR] [--dry-run] [--no-git]   move the old scenarios/ folder into trials/ (git mv)
     \(runsUsage)
       rig      [--project DIR] [--pull [--dry-run] | --check]   the rig (trials/rig.yaml): show, pull in from the project, or check drift
@@ -349,7 +352,7 @@ public struct TrialsCLI {
 
     // MARK: check (Scenarios H3, LAB-2554)
 
-    /// `check [--project DIR] [--json OUT]`: the cross-place checks X1–X10 (`CrossPlaceChecks.standard`) on the project's
+    /// `check [--project DIR] [--json OUT]`: the cross-place checks X1–X12 (`CrossPlaceChecks.standard`) on the project's
     /// files. Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
     func checkCommand(_ args: [String]) -> Int32 {
         let o: Options

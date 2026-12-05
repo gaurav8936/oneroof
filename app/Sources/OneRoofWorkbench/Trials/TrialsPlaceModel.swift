@@ -209,7 +209,7 @@ public final class TrialsPlaceModel {
                        set setName: String? = nil, done: (() -> Void)? = nil) {
         guard let p = project, let store, !isRunning else { return }
         isRunning = true
-        message = ids == nil ? "Running every scenario…" : "Re-running \(ids!.count) failed scenario(s)…"
+        message = ids == nil || trigger.hasPrefix("app · Run all") ? "Running every scenario…" : "Re-running \(ids!.count) failed scenario(s)…"
         let work = { [weak self] in
             let loaded = ScenarioCodec.load(p)
             let chosen = ids.map { want in loaded.scenarios.filter { want.contains($0.id) } } ?? loaded.scenarios
@@ -231,6 +231,22 @@ public final class TrialsPlaceModel {
             if Thread.isMainThread { finish() } else { DispatchQueue.main.async(execute: finish) }
         }
         if wait { work() } else { DispatchQueue.global(qos: .userInitiated).async(execute: work) }
+    }
+
+    /// LAB-2753 · The Overview's Run all: every scenario, and when the cast (the Cast page's draft, else
+    /// `trials/cast.yaml`) has someone set to Pause and ask me or Record my answers, the run pauses at their gates and
+    /// asks on the Cast page (the tab opens when the first question comes), exactly as the Cast page's own paused run.
+    /// `answer` answers at once (tests). With nobody pausing it is the plain Run all.
+    public func runAllFromOverview(wait: Bool = false, answer: ((CastQuestion) -> String?)? = nil, done: (() -> Void)? = nil) {
+        guard let p = project, !isRunning else { return }
+        let cast = castPageModel?.doc ?? CastDocument.load(p).doc
+        guard cast.people.contains(where: { $0.mode != .script }), let c = castPage else {
+            runAll(wait: wait, done: done)
+            return
+        }
+        let all = ScenarioCodec.load(p).scenarios.map(\.id)
+        let names = c.asking.map(c.name).joined(separator: ", ")
+        c.runPaused(all, wait: wait, answer: answer, trigger: "app · Run all (pauses for \(names))", done: done)
     }
 
     /// The Cast page for this project (made once).

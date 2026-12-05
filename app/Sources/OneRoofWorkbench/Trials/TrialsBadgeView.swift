@@ -63,8 +63,9 @@ public final class TrialsBadgeModel {
     /// The changed files last handed to the runner (each new set once).
     @ObservationIgnored var handed: Set<String> = []
 
-    public init(root: String, base: String = RunStore.defaultBase, interval: TimeInterval = 2, onSave: OnSaveRunner? = nil) {
-        reader = TrialBadgeReader(root: root, base: base)
+    /// `watch: true` (the app) watches the project folder with FSEvents, so an idle poll costs a stat (LAB-2768).
+    public init(root: String, base: String = RunStore.defaultBase, interval: TimeInterval = 2, onSave: OnSaveRunner? = nil, watch: Bool = false) {
+        reader = TrialBadgeReader(root: root, base: base, watch: watch)
         self.interval = interval
         attach(onSave)
     }

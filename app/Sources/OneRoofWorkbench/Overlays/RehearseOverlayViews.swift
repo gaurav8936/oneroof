@@ -206,12 +206,13 @@ struct RehearseChipsLayer: View {
                 }
                 ForEach(reh.steps.prefix(r.cursor + 1).filter { $0.phase == .recipe && $0.tag != "real" }, id: \.n) { s in
                     if let p = model.scene.placed(s.block) {
+                        let c = t.rehearseTag(s.tag)
                         Text(Self.mark(s))
                             .wbFont(9.5, .bold)
-                            .foregroundStyle((s.tag == "fault" || s.tag == "missing" ? t.needsText : t.mockInk).color)
+                            .foregroundStyle(c.ink.color)
                             .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background((s.tag == "fault" || s.tag == "missing" ? t.diffDelFill : t.mockFill).color, in: RoundedRectangle(cornerRadius: 4))
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke((s.tag == "fault" || s.tag == "missing" ? t.needsText : t.mockInk).color, lineWidth: 1))
+                            .background(c.fill.color, in: RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(c.border.color, lineWidth: 1))
                             .fixedSize()
                             .position(model.toScreen(CanvasPoint(p.rect.x + 40, p.rect.y - 9)))
                     }
@@ -233,6 +234,7 @@ struct RehearseChipsLayer: View {
         case "fault": return "FAULT · \(s.fault ?? "")".uppercased()
         case "missing": return "NO RECORDING"
         case "plug-in": return "PLUG-IN"
+        case "stand-in": return "STAND-IN"
         default: return s.tag.uppercased()
         }
     }
@@ -350,12 +352,12 @@ struct RehearseInspector: View {
     }
 
     private func tagBadge(_ s: RehearsalStep) -> some View {
-        let bad = s.tag == "fault" || s.tag == "missing"
+        let c = t.rehearseTag(s.tag)
         return Text(s.tag == "fault" ? "fault" : s.tag == "missing" ? "no recording" : s.tag)
             .wbFont(10, .bold, mono: true)
-            .foregroundStyle((bad ? t.needsText : s.tag == "real" ? t.text : t.mockInk).color)
+            .foregroundStyle(c.ink.color)
             .padding(.horizontal, 5).padding(.vertical, 1)
-            .background((bad ? t.diffDelFill : s.tag == "real" ? t.control : t.mockFill).color, in: RoundedRectangle(cornerRadius: 4))
+            .background(c.fill.color, in: RoundedRectangle(cornerRadius: 4))
     }
 
     @ViewBuilder private func blockStep(_ s: RehearsalStep) -> some View {

@@ -160,6 +160,7 @@ struct RigCanvas: View {
     var interactive = true
     @Environment(\.wbTheme) private var t
     @State private var dragStart: [String: GraphPoint]?
+    @State private var dropTargeted = false
 
     static let margin = 28.0
 
@@ -167,13 +168,12 @@ struct RigCanvas: View {
         GeometryReader { geo in
             let b = model.board!
             let lanes = b.laneRects(model.layout)
-            let minX = min(lanes.map(\.rect.x).min() ?? 0, b.blocks.map { model.position($0.id).x }.min() ?? 0)
-            let minY = min(lanes.map(\.rect.y).min() ?? 0, b.blocks.map { model.position($0.id).y }.min() ?? 0)
-            let origin = CGPoint(x: Self.margin - minX, y: Self.margin - minY)
+            let origin = model.origin
             let ext = model.extent
             let w = ext.width + origin.x, h = ext.height + origin.y
-            let scale = max(0.3, min(1.0, geo.size.width / w, geo.size.height / h))
-            ZStack(alignment: .topLeading) {
+            let fit = max(0.3, min(1.0, geo.size.width / w, geo.size.height / h))
+            let scale = model.scale(fit: fit)
+            let board = ZStack(alignment: .topLeading) {
                 dots(w, h)
                 ForEach(lanes, id: \.lane) { l in lane(l.lane, l.rect, origin) }
                 wiresLayer(b, origin).frame(width: w, height: h)
@@ -182,13 +182,51 @@ struct RigCanvas: View {
                 ForEach(b.blocks) { blk in placed(blk, b, origin, scale) }
             }
             .frame(width: w, height: h, alignment: .topLeading)
-            .scaleEffect(scale, anchor: .topLeading)
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
-            .onTapGesture { if interactive { model.selection = .none } }
+            // LAB-2758: a click on the background selects the wire under it (any wire, label or not), else clears;
+            // a palette item dropped here writes the rig or a scenario (RigDrops).
+            .onTapGesture(coordinateSpace: .local) { loc in if interactive { model.click(at: loc, origin: origin) } }
+            .dropDestination(for: String.self) { items, loc in
+                guard interactive, let item = items.first else { return false }
+                return model.drop(item, at: loc)
+            } isTargeted: { dropTargeted = $0 }
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: w * scale, height: h * scale, alignment: .topLeading)
+            Group {
+                if model.zoom != nil && interactive {
+                    ScrollView([.horizontal, .vertical]) { board }
+                } else {
+                    board.frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                }
+            }
+            .overlay(alignment: .topTrailing) { zoomBar(fit) }
+            .overlay { if dropTargeted { RoundedRectangle(cornerRadius: 12).stroke(t.accent.color, lineWidth: 2).allowsHitTesting(false) } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Rig canvas")
+    }
+
+    /// LAB-2758 · − · Fit · + (the zoom; at a fixed zoom the canvas scrolls both ways).
+    private func zoomBar(_ fit: Double) -> some View {
+        HStack(spacing: 2) {
+            zoomButton("−", "Zoom out") { model.zoomOut(from: fit) }
+            Button { model.zoomToFit() } label: {
+                Text(model.zoomLabel(fit: fit)).wbFont(11, .semibold, mono: true).foregroundStyle(t.text.color).padding(.horizontal, 6)
+            }
+            .buttonStyle(.plain).disabled(!interactive)
+            .accessibilityLabel("Fit the rig in the view").accessibilityIdentifier("rig.zoom.fit")
+            zoomButton("+", "Zoom in") { model.zoomIn(from: fit) }
+        }
+        .padding(3)
+        .background(t.window.color, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(t.separator.color, lineWidth: 1))
+        .padding(8)
+    }
+
+    private func zoomButton(_ s: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(s).wbFont(13, .semibold).foregroundStyle(t.text.color).frame(width: 22, height: 20) }
+            .buttonStyle(.plain).disabled(!interactive)
+            .accessibilityLabel(label).accessibilityIdentifier(label == "Zoom in" ? "rig.zoom.in" : "rig.zoom.out")
     }
 
     private func dots(_ w: Double, _ h: Double) -> some View {
@@ -222,12 +260,7 @@ struct RigCanvas: View {
     // MARK: Wires
 
     /// The two ends of a wire: the facing edges of its blocks.
-    static func ends(_ a: CGRect, _ b: CGRect) -> (CGPoint, CGPoint, vertical: Bool) {
-        if b.minX > a.maxX + 12 { return (CGPoint(x: a.maxX, y: a.midY), CGPoint(x: b.minX, y: b.midY), false) }
-        if a.minX > b.maxX + 12 { return (CGPoint(x: a.minX, y: a.midY), CGPoint(x: b.maxX, y: b.midY), false) }
-        if b.minY > a.maxY { return (CGPoint(x: a.midX, y: a.maxY), CGPoint(x: b.midX, y: b.minY), true) }
-        return (CGPoint(x: a.midX, y: a.minY), CGPoint(x: b.midX, y: b.maxY), true)
-    }
+    static func ends(_ a: CGRect, _ b: CGRect) -> (CGPoint, CGPoint, vertical: Bool) { RigWorkbenchModel.ends(a, b) }
 
     func rect(_ id: String, _ b: RigBoard, _ o: CGPoint) -> CGRect {
         let p = model.position(id), s = b.size(of: id)
@@ -506,7 +539,8 @@ struct RigPalette: View {
         .background(t.canvas.color, in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(t.separator.color, lineWidth: 1))
         .accessibilityElement(children: .combine)
-        .help("\(item.title): a \(item.kind.title) block")
+        .help(RigDropItem.from(item.title) != nil ? "\(item.title): drag it onto the rig (a stand-in, a probe or a fault)" : "\(item.title): a \(item.kind.title) block, placed from the project's files")
+        .modifier(PaletteDrag(title: item.title, enabled: scrolls && RigDropItem.from(item.title) != nil))
     }
 }
 
@@ -711,5 +745,14 @@ struct RigInspector: View {
                 }
             }
         }
+    }
+}
+
+/// LAB-2758 · A palette row that can be dragged onto the rig carries its title (RigDropItem).
+private struct PaletteDrag: ViewModifier {
+    let title: String
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled { content.draggable(title) } else { content }
     }
 }

@@ -330,12 +330,21 @@ public struct RecipeGateV2: Equatable, Sendable {
     public var timeoutAfter: String?
     /// remind · end · a stage.
     public var timeoutThen: String?
+    /// LAB-2738 · `timeout.reminders: n` with `then: remind`: how many reminders before the deputy takes the case (nil =
+    /// one, the T0h policy; 0 = the deputy at the first timeout).
+    public var timeoutReminders: Int?
+    /// LAB-2738 · `timeout.deputy: <person id>`: who takes the case after the reminders (nil = the waiting reviewer's
+    /// `escalates_to` in team.yaml, else the root reviewer).
+    public var timeoutDeputy: String?
 
     public init(id: String, asks: String = "owner", shows: [String] = [], answers: [String] = ["approve"], on: [String: String] = [:],
-                next: String? = nil, timeoutAfter: String? = nil, timeoutThen: String? = nil) {
+                next: String? = nil, timeoutAfter: String? = nil, timeoutThen: String? = nil, timeoutReminders: Int? = nil, timeoutDeputy: String? = nil) {
         self.id = id; self.asks = asks; self.shows = shows; self.answers = answers; self.on = on; self.next = next
-        self.timeoutAfter = timeoutAfter; self.timeoutThen = timeoutThen
+        self.timeoutAfter = timeoutAfter; self.timeoutThen = timeoutThen; self.timeoutReminders = timeoutReminders; self.timeoutDeputy = timeoutDeputy
     }
+
+    /// Reminders before the deputy (the file's `reminders`, else 1).
+    public var reminders: Int { max(0, timeoutReminders ?? 1) }
 
     /// Where an answer goes, or nil when the gate does not say.
     public func target(of answer: String) -> String? {
@@ -385,6 +394,24 @@ public struct RecipeWriteField: Equatable, Sendable {
 
 /// A write to a system, through the outbox (the black write block). `key` makes it idempotent: the outbox writes a
 /// key once, so a retry or a replay never writes twice (Trials I4).
+/// LAB-2754 · A write block's routing by a value on the case (see `RecipeWriteV2.route`).
+public struct RecipeWriteRoute: Equatable, Sendable {
+    /// Where the value is read (the field grammar of StandIns: `attachments.0.doc_type`, `record.doc_type`, …).
+    public var by: String
+    /// Value → system, in file order.
+    public var systems: [(value: String, system: String)]
+    public init(by: String, systems: [(value: String, system: String)]) { self.by = by; self.systems = systems }
+    public static func == (a: Self, b: Self) -> Bool { a.by == b.by && a.systems.map(\.value) == b.systems.map(\.value) && a.systems.map(\.system) == b.systems.map(\.system) }
+    public func system(for value: String?) -> String? { value.flatMap { v in systems.first { $0.value == v }?.system } }
+
+    static func from(_ v: JSONValue?) -> RecipeWriteRoute? {
+        guard let v, let by = v["by"]?.string else { return nil }
+        let m = v["systems"]?.object ?? [:]
+        return RecipeWriteRoute(by: by, systems: m.keys.sorted().compactMap { k in m[k]?.string.map { (k, $0) } })
+    }
+    var json: JSONValue { .object(["by": .string(by), "systems": .object(Dictionary(systems.map { ($0.value, JSONValue.string($0.system)) }, uniquingKeysWith: { a, _ in a }))]) }
+}
+
 public struct RecipeWriteV2: Equatable, Sendable {
     public var id: String
     /// The stand-in or connector id the write goes to (`compliance-tracker`, `records`).
@@ -401,10 +428,15 @@ public struct RecipeWriteV2: Equatable, Sendable {
     /// run reaches it.
     public var after: String?
     public var says: String?
+    /// LAB-2754 · `route: {by: attachments.0.doc_type, systems: {contract: contract-register, invoice: erp}}`: the system
+    /// is chosen per case by a value on the case (the lab sends a record to one of three targets by document type); a
+    /// value the map does not list goes to `system` (when there is one), else the write is blocked.
+    public var route: RecipeWriteRoute?
 
     public init(id: String, system: String, inputs: [String]? = nil, inputDecls: [String: PortDecl]? = nil, outputs: [String]? = nil,
-                outputDecls: [String: PortDecl]? = nil, fields: [RecipeWriteField] = [], key: String, after: String? = nil, says: String? = nil) {
-        self.id = id; self.system = system; self.fields = fields; self.key = key; self.after = after; self.says = says
+                outputDecls: [String: PortDecl]? = nil, fields: [RecipeWriteField] = [], key: String, after: String? = nil, says: String? = nil,
+                route: RecipeWriteRoute? = nil) {
+        self.id = id; self.system = system; self.fields = fields; self.key = key; self.after = after; self.says = says; self.route = route
         let di = EndBlockPorts.writeInputs, dout = EndBlockPorts.writeOutputs
         self.inputs = inputs ?? di.map(\.name)
         self.inputDecls = inputDecls ?? (inputs == nil ? Dictionary(uniqueKeysWithValues: di.map { ($0.name, $0.decl) }) : [:])
@@ -648,6 +680,11 @@ extension RecipeV2 {
             for k in g.on.keys where !g.answers.contains(k) { out.append("gate \(g.id) has on_\(k) but \(k) is not an answer") }
             if g.timeoutAfter != nil && Self.seconds(g.timeoutAfter) == nil { out.append("gate \(g.id): timeout after \(g.timeoutAfter!) cannot be read (e.g. 24h)") }
             if let then = g.timeoutThen, then != "remind", !isTarget(then) { out.append("gate \(g.id): on timeout, \(then) is not remind, end or a stage") }
+            if let n = g.timeoutReminders, n < 0 || n > 20 { out.append("gate \(g.id): timeout reminders must be 0 to 20 (got \(n))") }
+            if (g.timeoutReminders != nil || g.timeoutDeputy != nil) && (g.timeoutThen ?? "remind") != "remind" {
+                out.append("gate \(g.id): reminders and deputy apply only when the timeout reminds (then: remind)")
+            }
+            if let d = g.timeoutDeputy, d.trimmingCharacters(in: .whitespaces).isEmpty { out.append("gate \(g.id): timeout deputy is empty (name a person, or leave it out)") }
             if !transitions.contains(where: { $0.to == g.id }) && !gates.contains(where: { o in o.id != g.id && o.answers.contains { o.target(of: $0) == g.id } }) {
                 out.append("gate \(g.id) is never reached (no transition leads to it)")
             }
@@ -714,7 +751,12 @@ extension RecipeV2 {
             }
         }
         for w in writes {
-            if w.system.trimmingCharacters(in: .whitespaces).isEmpty { out.append("write \(w.id) names no system (a stand-in or connector id)") }
+            if w.system.trimmingCharacters(in: .whitespaces).isEmpty && (w.route?.systems.isEmpty ?? true) { out.append("write \(w.id) names no system (a stand-in or connector id)") }
+            if let r = w.route {
+                if r.by.trimmingCharacters(in: .whitespaces).isEmpty { out.append("write \(w.id): route needs `by` (where the value is read, e.g. attachments.0.doc_type)") }
+                if r.systems.isEmpty { out.append("write \(w.id): route lists no systems (value: system)") }
+                for (v, sys) in r.systems where sys.trimmingCharacters(in: .whitespaces).isEmpty { out.append("write \(w.id): route \(v) names no system") }
+            }
             if w.key.trimmingCharacters(in: .whitespaces).isEmpty {
                 out.append("write \(w.id) has no idempotency key (key), so a retry could write twice")
             }
@@ -1207,7 +1249,8 @@ extension RecipeV2 {
             for (k, x) in v.object where k.hasPrefix("on_") { if let s = x.string { on[String(k.dropFirst(3))] = s } }
             return RecipeGateV2(id: gid, asks: v["asks"]?.string ?? "owner", shows: strings(v["shows"]),
                                 answers: strings(v["answers"]).isEmpty ? ["approve"] : strings(v["answers"]), on: on,
-                                next: v["next"]?.string, timeoutAfter: v["timeout"]?["after"]?.string, timeoutThen: v["timeout"]?["then"]?.string)
+                                next: v["next"]?.string, timeoutAfter: v["timeout"]?["after"]?.string, timeoutThen: v["timeout"]?["then"]?.string,
+                                timeoutReminders: v["timeout"]?["reminders"]?.double.map { Int($0) }, timeoutDeputy: v["timeout"]?["deputy"]?.string)
         }
         let f = t["finish_line"], b = t["budget"], rec = t["record"]
         let budget = RecipeBudget(minutes: Int(b?["minutes"]?.double ?? 60), dollars: b?["dollars"]?.double ?? 10,
@@ -1231,7 +1274,8 @@ extension RecipeV2 {
             guard let wid = v["id"]?.string else { return nil }
             return RecipeWriteV2(id: wid, system: v["system"]?.string ?? "", inputs: v["inputs"].map(strings), inputDecls: v["inputs"].map(portDecls),
                                  outputs: v["outputs"].map(strings), outputDecls: v["outputs"].map(portDecls),
-                                 fields: writeFields(v["fields"]), key: v["key"]?.string ?? "", after: v["after"]?.string, says: v["says"]?.string)
+                                 fields: writeFields(v["fields"]), key: v["key"]?.string ?? "", after: v["after"]?.string, says: v["says"]?.string,
+                                 route: RecipeWriteRoute.from(v["route"]))
         }
         return recipe
     }
@@ -1269,7 +1313,10 @@ extension RecipeV2 {
             var pairs: [(String, JSONValue?)] = [("id", .string(g.id)), ("asks", .string(g.asks)), ("shows", g.shows.isEmpty ? nil : arr(g.shows)),
                                                  ("answers", arr(g.answers)), ("next", s(g.next))]
             for (k, v) in g.on { pairs.append(("on_\(k)", .string(v))) }
-            if g.timeoutAfter != nil || g.timeoutThen != nil { pairs.append(("timeout", obj([("after", s(g.timeoutAfter)), ("then", s(g.timeoutThen))]))) }
+            if g.timeoutAfter != nil || g.timeoutThen != nil || g.timeoutReminders != nil || g.timeoutDeputy != nil {
+                pairs.append(("timeout", obj([("after", s(g.timeoutAfter)), ("then", s(g.timeoutThen)),
+                                              ("reminders", g.timeoutReminders.map { .number(Double($0)) }), ("deputy", s(g.timeoutDeputy))])))
+            }
             return obj(pairs)
         })
         return obj([("recipe", .string(id)), ("format", .number(Double(Self.formatVersion))), ("name", .string(name)), ("summary", summary.isEmpty ? nil : .string(summary)),
@@ -1301,6 +1348,7 @@ extension RecipeV2 {
         if !w.fields.isEmpty { o["fields"] = .object(Dictionary(w.fields.map { ($0.name, JSONValue.string($0.from)) }, uniquingKeysWith: { a, _ in a })) }
         if let x = w.after { o["after"] = .string(x) }
         if let x = w.says { o["says"] = .string(x) }
+        if let r = w.route { o["route"] = r.json }
         return .object(o)
     }
 
