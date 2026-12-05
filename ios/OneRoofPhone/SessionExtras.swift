@@ -69,7 +69,7 @@ struct QuestionCard: View {
         guard let client = model.client(for: session) else { return }
         sending = c.label
         Task {
-            if c.safe == false {   // LAB-2778: "always allow" and the like need Face ID
+            if question?.needsFaceID(c) == true {   // LAB-2778: "always allow", and any yes to a risky command, need Face ID
                 if case .failure(let e) = await Guarded.confirm("\(c.label) for \(session.displayName)") {
                     refused = e.message
                     sending = nil

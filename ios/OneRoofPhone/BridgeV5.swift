@@ -12,6 +12,19 @@ struct Question: Codable, Equatable {
     }
     let text: String
     let choices: [Choice]
+    /// LAB-2778 (helper 0.8.0+): the question involves a risky command (rm -rf, push --force, sudo, curl | sh …).
+    var risky: Bool?
+
+    /// The Mac's flag, or the phone's own check of the question text for an older helper.
+    var isRisky: Bool { risky ?? CleanCommand.isRisky(text) }
+
+    static func isNo(_ c: Choice) -> Bool {
+        let l = c.label.lowercased()
+        return c.key == "escape" || l.hasPrefix("no") || l.contains("deny")
+    }
+
+    /// Face ID first: any answer the Mac marks unsafe, and any yes to a risky question.
+    func needsFaceID(_ c: Choice) -> Bool { c.safe == false || (isRisky && !Self.isNo(c)) }
 }
 
 struct Changes: Codable {

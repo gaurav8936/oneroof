@@ -45,5 +45,19 @@ check(OK.self, "POST", "/api/sessions/demo-checkout/input", body: ["text": "1", 
 check(SessionList.self, "GET", "/api/sessions") { !$0.sessions[0].wantsYou }   // answered: no longer needs you
 if (try? DemoMac.respond("GET", "/api/sessions/demo-checkout/question", nil)) != nil { failures += 1; print("FAIL question still open after answer") }
 if (try? DemoMac.respond("POST", "/api/sessions", nil)) != nil { failures += 1; print("FAIL demo started a session") }
+
+// LAB-2778 · Face ID: unsafe answers, and any yes to a risky question (helper flag or the phone's own check)
+let yes = Question.Choice(label: "Yes", text: "1", key: nil, safe: true)
+let always = Question.Choice(label: "Yes, and don't ask again", text: "2", key: nil, safe: false)
+let no = Question.Choice(label: "No, tell Claude what to do", text: nil, key: "escape", safe: true)
+let plain = Question(text: "Run npm test in ~/code/shop-app?", choices: [yes, always, no])
+let risky = Question(text: "Run rm -rf build/ dist/?", choices: [yes, always, no])
+var flagged = Question(text: "Do you want to proceed?", choices: [yes, no]); flagged.risky = true
+func ok(_ c: Bool, _ what: String) { if c { print("ok   \(what)") } else { failures += 1; print("FAIL \(what)") } }
+ok(!plain.needsFaceID(yes), "plain yes: no Face ID")
+ok(plain.needsFaceID(always), "always allow: Face ID")
+ok(risky.needsFaceID(yes), "yes to rm -rf: Face ID (phone's own check)")
+ok(!risky.needsFaceID(no), "no to rm -rf: no Face ID")
+ok(flagged.needsFaceID(yes), "yes when the Mac flags risky: Face ID")
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

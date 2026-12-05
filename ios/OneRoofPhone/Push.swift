@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         c.setNotificationCategories([
             UNNotificationCategory(identifier: "QUESTION", actions: [allow, deny, open], intentIdentifiers: []),
             UNNotificationCategory(identifier: "QUESTION_OPEN", actions: [open], intentIdentifiers: []),
+            // LAB-2778: a risky question has no Allow on the alert; yes is given in the app, behind Face ID.
+            UNNotificationCategory(identifier: "QUESTION_RISKY", actions: [deny, open], intentIdentifiers: []),
         ])
         return true
     }
@@ -48,6 +50,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             await MainActor.run { _ = Push.shared }   // keep the model alive
             guard let client = await MainActor.run(body: { Self.model?.client }) else { return }
             guard let q = try? await client.question(sid) else { return }
+            if r.actionIdentifier == "ALLOW", q.isRisky {   // LAB-2778: never approve a risky command from the alert
+                await MainActor.run { Self.model?.openSessionId = sid }
+                return
+            }
             let pick: Question.Choice? = r.actionIdentifier == "ALLOW"
                 ? q.choices.first { $0.safe == true }
                 : q.choices.first { $0.label.lowercased().hasPrefix("no") || $0.label.lowercased().contains("deny") }
