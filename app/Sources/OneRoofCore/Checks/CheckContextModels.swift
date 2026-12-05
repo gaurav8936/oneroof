@@ -98,17 +98,33 @@ public struct AgentFileRecord: Equatable, Sendable {
 
 public struct IntakeModel: Equatable, Sendable {
     public struct UseCase: Equatable, Sendable { public var id: String; public var recipe: String?; public var restricted: Bool; public var intents: [String] }
-    public struct Intent: Equatable, Sendable { public var id: String; public var useCase: String?; public var decision: String }
+    public struct Intent: Equatable, Sendable {
+        public var id: String; public var useCase: String?; public var decision: String
+        /// V2 F5: the recipe the intent names and its own confidence dial (`intents.json`).
+        public var recipe: String? = nil
+        public var threshold: Double? = nil
+        public init(id: String, useCase: String?, decision: String, recipe: String? = nil, threshold: Double? = nil) {
+            self.id = id; self.useCase = useCase; self.decision = decision; self.recipe = recipe; self.threshold = threshold
+        }
+    }
     public struct Restriction: Equatable, Sendable { public var id: String; public var intents: [String]; public var decision: String }
     public var useCases: [UseCase]
     public var intents: [Intent]
     public var restrictions: [Restriction]
-    public init(useCases: [UseCase] = [], intents: [Intent] = [], restrictions: [Restriction] = []) {
-        self.useCases = useCases; self.intents = intents; self.restrictions = restrictions
+    /// V2 F5: the intents as the runtime reads them (`intake/intents.json`), when the project has that file. C3 and C16
+    /// read these too, so the contract board cannot wire a lock to a recipe or drop a dial below its floor there.
+    public var runtimeIntents: [Intent] = []
+    public init(useCases: [UseCase] = [], intents: [Intent] = [], restrictions: [Restriction] = [], runtimeIntents: [Intent] = []) {
+        self.useCases = useCases; self.intents = intents; self.restrictions = restrictions; self.runtimeIntents = runtimeIntents
     }
 
     /// From `intake/use_cases.json`, `intake/contract.json` (intents and their decisions) and `intake/restrictions.yaml`.
-    public init(useCases u: JSONValue?, contract c: JSONValue?, restrictions r: JSONValue?) {
+    public init(useCases u: JSONValue?, contract c: JSONValue?, restrictions r: JSONValue?, intentsFile i: JSONValue? = nil) {
+        runtimeIntents = (i?["intents"]?.array ?? []).compactMap { x in
+            guard let id = x["id"]?.string else { return nil }
+            let d = x["decision"]?.string ?? (x["restricted"]?.bool == true ? (x["restriction"]?.string ?? "person") : "route")
+            return Intent(id: id, useCase: x["use_case"]?.string, decision: d, recipe: x["recipe"]?.string, threshold: x["threshold"]?.double)
+        }
         useCases = (u?["use_cases"]?.array ?? []).compactMap { x in
             guard let id = x["id"]?.string else { return nil }
             return UseCase(id: id, recipe: x["recipe"]?.string, restricted: x["restricted"]?.bool ?? false,
@@ -116,7 +132,8 @@ public struct IntakeModel: Equatable, Sendable {
         }
         intents = (c?["intents"]?.array ?? []).compactMap { x in
             guard let id = x["id"]?.string else { return nil }
-            return Intent(id: id, useCase: x["use_case"]?.string, decision: x["decision"]?.string ?? "route")
+            return Intent(id: id, useCase: x["use_case"]?.string, decision: x["decision"]?.string ?? "route", recipe: x["recipe"]?.string,
+                          threshold: x["threshold"]?.double)
         }
         restrictions = (r?["restrictions"]?.array ?? []).compactMap { x in
             guard let id = x["id"]?.string else { return nil }
@@ -243,7 +260,7 @@ public extension CheckContext {
         let controls = read(ControlsModel.defaultsFile).map { ControlsModel(defaults: $0, customer: read(ControlsModel.customerFile)) }
         let hasIntake = ["intake/use_cases.json", "intake/contract.json", "intake/restrictions.yaml"].contains { read($0) != nil }
         let intake = hasIntake ? IntakeModel(useCases: read("intake/use_cases.json"), contract: read("intake/contract.json"),
-                                             restrictions: read("intake/restrictions.yaml")) : nil
+                                             restrictions: read("intake/restrictions.yaml"), intentsFile: read("intake/intents.json")) : nil
         var jobs: [TrainingModel.Job] = []
         for f in list("train/jobs") {
             guard let j = read("train/jobs/\(f)") else { continue }

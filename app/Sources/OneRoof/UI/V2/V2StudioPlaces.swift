@@ -17,6 +17,8 @@ struct StudioPlacePage: View {
     @State private var tab = "overview"
     /// V2 F3: the Factory's Check | Build (§ 4.2).
     @ObservedObject var build = FactoryBuildCenter.shared
+    /// V2 F5: Intake's and Agents' Check | Build.
+    @ObservedObject var placeBuild = PlaceBuildCenter.shared
 
     var body: some View {
         if place == .factory && build.mode == .build {
@@ -26,6 +28,9 @@ struct StudioPlacePage: View {
                     // V2 F7: a gate answered on the In flight canvas goes through the app, as the Inbox's does.
                     build.answerGate = { [weak model] id, gate, answer in model?.answerGate(runId: id, gate: gate, answer: answer) }
                 }
+        } else if (place == .intake || place == .agents) && placeBuild.mode(place) == .build {
+            PlaceBuildPage(place: place, win: win)
+                .onAppear { EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() } }
         } else {
             checkPage
                 .onChange(of: build.mode) { _, m in
@@ -37,7 +42,8 @@ struct StudioPlacePage: View {
 
     private var checkPage: some View {
         VStack(spacing: 0) {
-            StudioHeaderBar(tabs: tabs, selected: $tab, leading: place == .factory ? AnyView(FactoryModeSwitch()) : nil)
+            StudioHeaderBar(tabs: tabs, selected: $tab, leading: place == .factory ? AnyView(FactoryModeSwitch())
+                            : (place == .intake || place == .agents) ? AnyView(PlaceModeSwitch(place: place)) : nil)
                 .padding(.horizontal, 24).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {

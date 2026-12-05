@@ -127,6 +127,24 @@ public struct C3RestrictedIntentNeverWiredToARecipe: CanvasCheck {
                                    key: "intent:\(i):\(uc.id)"))
             }
         }
+        // V2 F5 (LAB-2618): a lock card wired to a recipe on the contract board. An intent a restriction names, or one in
+        // a restricted use case, must not route, in either intent file.
+        let restrictedUC = Set(intake.useCases.filter(\.restricted).map(\.id))
+        let locks = Dictionary(intake.restrictions.flatMap { r in r.intents.map { ($0, r) } }, uniquingKeysWith: { a, _ in a })
+        for (file, list) in [("intake/intents.json", intake.runtimeIntents), ("intake/contract.json", intake.intents)] {
+            for i in list where i.decision == "route" {
+                let why: String
+                if let r = locks[i.id] { why = "restriction \(r.id) says \(r.decision)" }
+                else if let uc = i.useCase, restrictedUC.contains(uc) { why = "its use case \(uc) is restricted" }
+                else { continue }
+                let back = locks[i.id]?.decision ?? "person"
+                out.append(CanvasProblem(check: id, at: [.file(file, key: "intents[id=\(i.id)].decision")],
+                                   message: "intent \(i.id) is a lock (\(why)) but is wired to \(i.recipe.map { "recipe \($0)" } ?? "a recipe")",
+                                   fixes: [Fix(id: "C3.lock.\(file).\(i.id)", title: "Wire \(i.id) to \(back == "refuse" ? "a refusal" : "a person")", safe: true,
+                                               action: .file(FileEdit(file: file, path: ["intents", "[id=\(i.id)]", "decision"], value: .string(back))))],
+                                   key: "lock:\(file):\(i.id)"))
+            }
+        }
         return out
     }
 }

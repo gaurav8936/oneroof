@@ -33,6 +33,9 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     /// A scenario's faults (LAB-2549): run-only, never saved, never set over HTTP. `setFaults` installs them.
     public private(set) var faults: FaultPlan?
+    /// V2 F5 (LAB-2619): rewrites the input gate's answer (the strip's order, note / hold / block, custom checks) before
+    /// the decision. nil = the gate as the runtime runs it. Set only on a throwaway engine (Intake Build's replay).
+    public var inputGateFilter: (@Sendable (_ safety: JSONValue, _ request: JSONValue) -> JSONValue)?
     /// The block (stage id) the running case is in, so a fault `at` a block finds its model role.
     var activeBlock: String?
     /// Every plug-in or fault slot a model role called during the running case: {role, kind, provider} (I1, budget).
@@ -324,7 +327,9 @@ public final class EmulatorEngine: @unchecked Sendable {
             guard a["content_b64"] == nil, a["kind"]?.string == "document", let d = documentBytes(a) else { return a }
             return a.setting(["content_b64": .string(d.base64EncodedString()), "filename": a["filename"] ?? .string(((documentPath(a) ?? "upload.pdf") as NSString).lastPathComponent)])
         }
-        let safety = gate.check(text: text, attachments: attachments, seen: seen)
+        var safety = gate.check(text: text, attachments: attachments, seen: seen)
+        // V2 F5: the input gate strip's order, modes and custom checks (Intake Build), when a replay installs them.
+        if let f = inputGateFilter { safety = f(safety, body.setting(["attachments": .array(attachments)])) }
         for d in safety["documents"]?.array ?? [] { if let h = d["sha256"]?.string { seen.insert(h) } }
         // A document the gate typed tells the scorer which intent takes it.
         var atts = attachments

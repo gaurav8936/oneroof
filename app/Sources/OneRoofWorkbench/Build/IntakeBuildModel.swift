@@ -1,0 +1,248 @@
+import SwiftUI
+import Observation
+import OneRoofCore
+
+// LAB-2523 · LAB-2618 – LAB-2621 · V2 F5 · Intake Build's state: the contract board and the input gate strip of the
+// open project, the replay of its samples after every change (the run bar's sentence), the selection, refusals in the
+// check's words, undo, Intake Rehearse's cursor, and save. Pure state over OneRoofCore; the views only call these.
+
+public enum IntakeBuildTab: String, CaseIterable, Sendable {
+    case board, gate, examples, rehearse
+    public var title: String {
+        switch self { case .board: return "Contract board"; case .gate: return "Input gate"; case .examples: return "Examples"; case .rehearse: return "Rehearse" }
+    }
+}
+
+@Observable
+public final class IntakeBuildModel {
+    public private(set) var board: IntakeBoard
+    public private(set) var strip: InputGateStrip
+    /// The strip as last saved (the run bar says "Order changed" while it differs).
+    public private(set) var savedStrip: InputGateStrip
+    public private(set) var replay: IntakeReplayResult
+    /// The replay before the last gate change ("re-ran 12 samples: same outcomes, 3 ms less per request").
+    public private(set) var gateRerun: String?
+
+    public var tab: IntakeBuildTab = .board
+    public var selectedCard: String?
+    public var selectedLane: String?
+    public var selectedCheck: String?
+    /// The last refusal or note, under the board.
+    public var message: String?
+    public var messageIsRefusal = false
+    public var savedTo: String?
+
+    // Intake Rehearse
+    public var rehearseSample: String?
+    public var rehearseStep = 0
+
+    @ObservationIgnored var boardUndo: [IntakeBoard] = []
+    @ObservationIgnored var stripUndo: [InputGateStrip] = []
+    @ObservationIgnored let runner: GateCommandRunner
+
+    public var systemName: String { board.project.name }
+    public var readOnly: Bool { board.project.readOnly }
+
+    public init(board: IntakeBoard, runner: GateCommandRunner = .shared) {
+        self.board = board
+        self.runner = runner
+        let s = InputGateStrip(json: board.project.inputGate)
+        strip = s; savedStrip = s
+        replay = IntakeReplay.run(board.edited, strip: s, runner: runner)
+        selectedCard = board.cards.first { !$0.isLock }?.id
+        selectedCheck = s.checks.first { !$0.isBuiltIn }?.id ?? s.checks.first?.id
+        rehearseSample = replay.outcomes.first { $0.splits }?.id ?? replay.outcomes.first?.id
+    }
+
+    public convenience init(project root: String, readOnly: Bool = false) throws {
+        self.init(board: try IntakeBoard.load(root, readOnly: readOnly))
+    }
+
+    public var isDirty: Bool { !board.dirty.isEmpty || strip != savedStrip }
+    public var gateChanged: Bool { strip != savedStrip }
+
+    func rerun() { replay = IntakeReplay.run(board.edited, strip: strip, runner: runner) }
+
+    /// Run a board edit; a refusal becomes the message and changes nothing.
+    @discardableResult
+    func perform(_ what: String, _ f: (inout IntakeBoard) throws -> Void) -> Bool {
+        var b = board
+        do {
+            try f(&b)
+            boardUndo.append(board); if boardUndo.count > 50 { boardUndo.removeFirst() }
+            board = b
+            message = what; messageIsRefusal = false
+            rerun()
+            return true
+        } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            messageIsRefusal = true
+            return false
+        }
+    }
+
+    func performStrip(_ what: String, _ f: (inout InputGateStrip) throws -> Void) -> Bool {
+        var s = strip
+        do {
+            try f(&s)
+            stripUndo.append(strip); if stripUndo.count > 50 { stripUndo.removeFirst() }
+            let before = replay
+            strip = s
+            rerun()
+            gateRerun = "\(what) · " + replay.rerunLine(from: before)
+            message = nil; messageIsRefusal = false
+            return true
+        } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            messageIsRefusal = true
+            return false
+        }
+    }
+
+    // MARK: Board actions
+
+    public var selected: IntakeCard? { selectedCard.flatMap { board.card($0) } }
+
+    public func select(card id: String) { selectedCard = id; selectedLane = nil }
+    public func select(lane id: String) { selectedLane = id; selectedCard = nil }
+
+    @discardableResult public func route(_ id: String, to t: IntakeTarget) -> Bool { perform("\(id) → \(t.label)") { try $0.route(id, to: t) } }
+    @discardableResult public func setThreshold(_ id: String, _ v: Double) -> Bool { perform("\(id) routes from \(String(format: "%.2f", v))") { try $0.setThreshold(id, v) } }
+    @discardableResult public func setUseCase(_ id: String, on: Bool) -> Bool { perform("\(id) switched \(on ? "on" : "off")") { try $0.setUseCase(id, on: on) } }
+    @discardableResult public func moveExample(_ id: String, _ text: String, to lane: ExampleLane) -> Bool {
+        perform("moved to \(lane.title.lowercased()): re-scored") { try $0.moveExample(id, text, to: lane) }
+    }
+    @discardableResult public func addExample(_ id: String, _ text: String, lane: ExampleLane) -> Bool { perform("added to \(lane.title.lowercased())") { try $0.addExample(id, text, lane: lane) } }
+    @discardableResult public func removeExample(_ id: String, _ text: String) -> Bool { perform("example removed") { try $0.removeExample(id, text) } }
+    @discardableResult public func setKeywords(_ id: String, _ ks: [String]) -> Bool { perform("keywords changed") { try $0.setKeywords(id, ks) } }
+
+    /// A palette card dropped on a card: lock it to a person, hand it to a person, or refuse it.
+    @discardableResult public func drop(_ payload: String, on target: String) -> Bool {
+        guard target.hasPrefix("card:") || target.hasPrefix("target:") else { return false }
+        let id = String(target.split(separator: ":", maxSplits: 1).last ?? "")
+        switch payload {
+        case "intake.lock", "intake.person": return route(id, to: .person(nil))
+        case "intake.refuse": return route(id, to: .refuse)
+        default: return false
+        }
+    }
+
+    // MARK: Gate actions
+
+    public var selectedGateCheck: GateCheck? { selectedCheck.flatMap { id in strip.checks.first { $0.id == id } } }
+
+    @discardableResult public func moveCheck(_ id: String, to index: Int) -> Bool {
+        let from = strip.index(id) ?? 0
+        return performStrip("\(id) moved from step \(from + 1) to \(index + 1)") { $0.move(id, to: index) }
+    }
+    @discardableResult public func setMode(_ id: String, _ m: GateMode?) -> Bool { performStrip("\(id) set to \(m?.rawValue ?? "its own behaviour")") { $0.setMode(id, m) } }
+    @discardableResult public func removeCheck(_ id: String) -> Bool { performStrip("\(id) removed") { try $0.remove(id) } }
+    @discardableResult public func addCheck(_ c: GateCheck) -> Bool {
+        let ok = performStrip("\(c.title) added") { try $0.add(c, runner: runner) }
+        if ok { selectedCheck = c.id }
+        return ok
+    }
+    @discardableResult public func updateCheck(_ c: GateCheck) -> Bool { performStrip("\(c.title) changed") { try $0.update(c, runner: runner) } }
+
+    /// The palette's "Custom check": a draft rule you then write.
+    @discardableResult public func addDraftCheck() -> Bool {
+        var n = 1
+        while strip.index("your_check_\(n)") != nil { n += 1 }
+        return addCheck(GateCheck(id: "your_check_\(n)", kind: .rule(lookAt: .textAndFirstPage, pattern: #"\S"#), mode: .note, properties: [:], label: "Your check \(n)"))
+    }
+
+    /// A gate block dropped on another: the dragged check takes the target's place.
+    @discardableResult public func dropGate(_ payload: String, on target: String) -> Bool {
+        if payload == "intake.custom" { return addDraftCheck() }
+        guard payload.hasPrefix("gate:"), let to = strip.index(String(target.dropFirst("gate:".count))) else { return false }
+        return moveCheck(String(payload.dropFirst("gate:".count)), to: to)
+    }
+
+    /// What one check found across the samples ("11 pass · 1 noted (r09 …)").
+    public func onSamples(_ id: String) -> String {
+        var hits: [(String, GateMode, String)] = []
+        for o in replay.outcomes {
+            if let f = strip.findings(o.safety).first(where: { $0.check == id }) { hits.append((o.sample.id, f.acts, f.detail)) }
+            else if let c = o.safety["checks"]?.array.first(where: { $0["name"]?.string == id && $0["status"]?.string != "pass" }) {
+                let st = c["status"]?.string ?? ""
+                hits.append((o.sample.id, st == "fail" ? .block : st == "warn" ? .hold : .note, c["detail"]?.string ?? ""))
+            }
+        }
+        let n = replay.outcomes.count
+        if hits.isEmpty { return "\(n) pass" }
+        let byMode = Dictionary(grouping: hits, by: \.1)
+        let parts = [GateMode.block, .hold, .note].compactMap { m -> String? in
+            guard let hs = byMode[m] else { return nil }
+            let verb = m == .block ? "blocked" : m == .hold ? "held" : "noted"
+            return "\(hs.count) \(verb) (" + hs.prefix(2).map { "sample \($0.0.filter(\.isNumber))" }.joined(separator: ", ") + ")"
+        }
+        return "\(n - hits.count) pass · " + parts.joined(separator: " · ")
+    }
+
+    // MARK: Undo and save
+
+    public var canUndo: Bool { !boardUndo.isEmpty || !stripUndo.isEmpty }
+
+    public func undo() {
+        if tab == .gate, let s = stripUndo.popLast() { strip = s; gateRerun = nil; rerun(); return }
+        if let b = boardUndo.popLast() { board = b; rerun(); message = "undone"; messageIsRefusal = false; return }
+        if let s = stripUndo.popLast() { strip = s; gateRerun = nil; rerun() }
+    }
+
+    /// Write the touched intake files and the gate file (order and formatting kept).
+    @discardableResult
+    public func save() -> Bool {
+        do {
+            var written = try board.save()
+            if strip != savedStrip {
+                written += try ProjectEdits.save([InputGateStrip.file: strip.json], project: board.project.root, readOnly: readOnly)
+                savedStrip = strip
+            }
+            savedTo = written.isEmpty ? "nothing to save" : "saved " + written.joined(separator: ", ")
+            message = savedTo; messageIsRefusal = false; gateRerun = nil
+            boardUndo = []; stripUndo = []
+            return true
+        } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsRefusal = true
+            return false
+        }
+    }
+
+    // MARK: Intake Rehearse
+
+    public var rehearsal: IntakeRehearsal? {
+        guard let id = rehearseSample, let o = replay.outcomes.first(where: { $0.id == id }) else { return nil }
+        return IntakeRehearsal(o)
+    }
+
+    public func rehearse(_ id: String) { rehearseSample = id; rehearseStep = 0; tab = .rehearse }
+    public func step(_ d: Int) {
+        guard let r = rehearsal else { return }
+        rehearseStep = min(max(0, rehearseStep + d), r.steps.count - 1)
+    }
+    public func runAll() { rehearseStep = max(0, (rehearsal?.steps.count ?? 1) - 1) }
+
+    /// The board ids the rehearsal has lit up to the cursor, the current one, and the wires lit ("from>to").
+    public func rehearsalMarks() -> (lit: Set<String>, current: String?, wires: Set<String>) {
+        guard let r = rehearsal else { return ([], nil, []) }
+        func bid(_ b: IntakeRehearseStep.Block, from: IntakeRehearseStep.Block?) -> String {
+            switch b {
+            case .request: return "request"
+            case .gate: return "gate"
+            case .recogniser: return "recogniser"
+            case .card(let c): return "card:\(c)"
+            case .target(let t):
+                if case .card(let c)? = from { return "target:\(c)" }
+                return t.contains("refused") ? "refuse" : (from == .gate ? "gate" : "recogniser")
+            }
+        }
+        var lit = Set<String>(), wires = Set<String>()
+        var current: String?
+        for (i, s) in r.steps.enumerated() where i <= rehearseStep {
+            let to = bid(s.block, from: s.lit?.from)
+            lit.insert(to); current = to
+            if let l = s.lit { wires.insert(bid(l.from, from: nil) + ">" + to) }
+        }
+        return (lit, current, wires)
+    }
+}

@@ -479,7 +479,11 @@ final class CrossPlaceCheckTests: XCTestCase {
         let p = try acmeCopy()
         try edit(p, "intake/intents.json") { o in self.item(&o, "intents", "payment_request") { $0["decision"] = "route" } }
         XCTAssertFalse(ProjectCheck.run(project: p).ok, "an X error fails oneroof-check")
-        XCTAssertTrue(ProjectCheck.run(project: p, crossPlace: false).ok)
+        // V2 F5 (LAB-2618): C3 now also reads intents.json, so without the cross-place section the same edit is C3's error
+        // (a lock wired to route), and no X problem is reported.
+        let noX = ProjectCheck.run(project: p, crossPlace: false)
+        XCTAssertTrue(noX.crossPlace.isEmpty)
+        XCTAssertEqual(Set(noX.all.filter { $0.severity == .error }.map(\.check)), ["C3"])
     }
 
     func testCrossPlaceChecksRunUnder50msOnAcme() throws {

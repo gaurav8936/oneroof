@@ -422,7 +422,9 @@ public struct IntakeDecider: Sendable {
         let thr = control["intent_threshold"]?.double ?? 0.85
         let rthr = min(thr, control["restricted_threshold"]?.double ?? 0.6)
         let score = Dictionary(scores, uniquingKeysWith: { a, _ in a })
-        var present = scores.filter { $0.1 >= (isRestricted($0.0) ? rthr : thr) }.map(\.0)
+        // V2 F5: an intent's own confidence dial (`threshold` in intents.json) replaces the project's; C16 keeps it at or
+        // above the floor (a lock: at or below the restricted threshold).
+        var present = scores.filter { $0.1 >= (intents[$0.0]?["threshold"]?.double ?? (isRestricted($0.0) ? rthr : thr)) }.map(\.0)
         let hasDoc = attachments.contains { $0["kind"]?.string == "document" }
         // Suppressions: the object of one request is not a separate request (a payment's invoice, a bank change's payment).
         for s in restrictions["suppress"]?.array ?? Self.defaultSuppress(intents) {

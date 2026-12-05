@@ -1,0 +1,137 @@
+import AppKit
+import SwiftUI
+import OneRoofCore
+import OneRoofWorkbench
+
+// LAB-2523 · V2 F5 · Intake and Agents get Check | Build, like the Factory (design reference V2 § 4.2, § 11.2, § 11.4).
+// Check is the V1 page, unchanged; Build is the contract board, the input gate strip, the examples and Intake Rehearse
+// (Intake), and the agent builder and the agent types (Agents), on the open project's files. ⌘1 / ⌘2 switch; each
+// place remembers its mode. Same host pattern as F3's `FactoryBuildCenter`.
+
+@MainActor
+final class PlaceBuildCenter: ObservableObject {
+    static let shared = PlaceBuildCenter()
+
+    @Published var intakeMode: PlaceMode { didSet { UserDefaults.standard.set(intakeMode.rawValue, forKey: "intake.mode") } }
+    @Published var agentsMode: PlaceMode { didSet { UserDefaults.standard.set(agentsMode.rawValue, forKey: "agents.mode") } }
+    @Published private(set) var intake: IntakeBuildModel?
+    @Published private(set) var agents: AgentBuilderModel?
+    @Published var error: String?
+    private var intakePath: String?
+    private var agentsPath: String?
+
+    init() {
+        intakeMode = PlaceMode(rawValue: UserDefaults.standard.string(forKey: "intake.mode") ?? "") ?? .check
+        agentsMode = PlaceMode(rawValue: UserDefaults.standard.string(forKey: "agents.mode") ?? "") ?? .check
+    }
+
+    var project: ProjectRef { ProjectCenter.shared.current }
+
+    func mode(_ p: Place) -> PlaceMode { p == .intake ? intakeMode : p == .agents ? agentsMode : .check }
+    func setMode(_ p: Place, _ m: PlaceMode) { if p == .intake { intakeMode = m } else if p == .agents { agentsMode = m } }
+    func modeBinding(_ p: Place) -> Binding<PlaceMode> { Binding(get: { self.mode(p) }, set: { self.setMode(p, $0) }) }
+
+    func intakeModel() -> IntakeBuildModel? {
+        let p = project.path
+        guard !p.isEmpty else { return nil }
+        if intakePath != p || intake == nil {
+            do { intake = try IntakeBuildModel(project: p, readOnly: project.readOnly); error = nil }
+            catch { intake = nil; self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
+            intakePath = p
+        }
+        return intake
+    }
+
+    /// The agent builder opens on the reference's interpreter (screen 03-1), else the project's first agent.
+    func agentsModel() -> AgentBuilderModel? {
+        let p = project.path
+        guard !p.isEmpty else { return nil }
+        if agentsPath != p || agents == nil {
+            do {
+                let sp = try SystemProject.load(p, readOnly: project.readOnly)
+                let ids = AgentBuilder.agents(sp)
+                let first = ids.first { id in sp.agents.first { $0["id"]?.string == id }?["type"]?.string == "interpreter" } ?? ids.first
+                guard let id = first else { agents = nil; error = "\(project.name) has no agents yet: add one in agents/"; agentsPath = p; return nil }
+                agents = AgentBuilderModel(builder: try AgentBuilder(project: sp, agent: id)); error = nil
+            } catch { agents = nil; self.error = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
+            agentsPath = p
+        }
+        return agents
+    }
+
+    func reload() { intake = nil; agents = nil; intakePath = nil; agentsPath = nil }
+}
+
+/// Hidden ⌘1 / ⌘2 for Intake and Agents, Check or Build.
+struct PlaceModeKeys: View {
+    let place: Place
+    @ObservedObject var center = PlaceBuildCenter.shared
+    var body: some View {
+        ZStack {
+            Button("Check") { center.setMode(place, .check) }.keyboardShortcut(KeymapV2.checkMode.swiftUI)
+            Button("Build") { center.setMode(place, .build) }.keyboardShortcut(KeymapV2.buildMode.swiftUI)
+        }
+        .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+    }
+}
+
+/// Check | Build in the Check page's header for Intake and Agents.
+struct PlaceModeSwitch: View {
+    let place: Place
+    @Environment(\.theme) private var t
+    @ObservedObject var center = PlaceBuildCenter.shared
+    var body: some View {
+        ModeSwitch(mode: center.modeBinding(place)).workbenchTheme(t).background(PlaceModeKeys(place: place))
+    }
+}
+
+/// Intake or Agents in Build mode: the header, then the workbench.
+struct PlaceBuildPage: View {
+    let place: Place
+    @ObservedObject var win: WindowState
+    @Environment(\.theme) private var t
+    @ObservedObject var center = PlaceBuildCenter.shared
+    @ObservedObject var projects = ProjectCenter.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if place == .intake { intake } else { agents }
+        }
+        .workbenchTheme(t)
+        .background(t.window.color)
+        .background(PlaceModeKeys(place: place))
+        .onChange(of: projects.currentPath) { _, _ in center.reload() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(place.title), Build")
+    }
+
+    private var pickers: some View { HStack(spacing: 14) { DesigningPicker(); RunningOnPicker() } }
+
+    @ViewBuilder private var intake: some View {
+        if let m = center.intakeModel() {
+            let tab = Binding<String>(get: { m.tab.rawValue }, set: { m.tab = IntakeBuildTab(rawValue: $0) ?? .board })
+            PlaceBuildHeader(place: "Intake", mode: center.modeBinding(.intake), tabs: IntakeBuildTab.allCases.map { ($0.rawValue, $0.title, true) }, tab: tab) { pickers }
+            IntakeBuildView(model: m).id(ObjectIdentifier(m))
+        } else { empty }
+    }
+
+    @ViewBuilder private var agents: some View {
+        if let m = center.agentsModel() {
+            let tab = Binding<String>(get: { m.tab.rawValue }, set: { m.tab = AgentsBuildTab(rawValue: $0) ?? .builder })
+            PlaceBuildHeader(place: "Agents", mode: center.modeBinding(.agents), tabs: AgentsBuildTab.allCases.map { ($0.rawValue, $0.title, $0.available) }, tab: tab) { pickers }
+            AgentsBuildView(model: m).id(ObjectIdentifier(m))
+                .onAppear {
+                    m.openEvals = { [weak win] in win?.place = .evals }
+                    m.rehearse = { [weak win] _ in win?.place = .factory; FactoryBuildCenter.shared.mode = .build }
+                }
+        } else { empty }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            PlaceBuildHeader(place: place.title, mode: center.modeBinding(place), tabs: [], tab: .constant("")) { pickers }
+            Text(center.error ?? "No project is open. Choose one under Designing.").ui(14).foregroundStyle(t.text2.color)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}

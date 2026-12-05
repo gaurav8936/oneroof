@@ -183,6 +183,27 @@ public struct C16CustomerFloorsOnlyTighten: CanvasCheck {
                                fixes: [fileFix(ControlsModel.defaultsFile, ["restricted_threshold"], .number(t), "Lower it to \(t)")]))
         }
         if let cust = c.customer { out += customer(cust, d) }
+        // V2 F5 (LAB-2618): an intent's own confidence dial (`intents.json` `threshold`) stops at the floor: a routable
+        // intent never routes below the applied intent threshold; a lock never counts from above the restricted one.
+        if let intake = ctx.intake, let floor = c.value("intent_threshold")?.double {
+            let ceiling = min(floor, c.value("restricted_threshold")?.double ?? floor)
+            let locked = Set(intake.restrictions.flatMap(\.intents))
+            let restrictedUC = Set(intake.useCases.filter(\.restricted).map(\.id))
+            for i in intake.runtimeIntents {
+                guard let t = i.threshold else { continue }
+                let lock = i.decision != "route" || locked.contains(i.id) || (i.useCase.map(restrictedUC.contains) ?? false)
+                let file = "intake/intents.json", path = ["intents", "[id=\(i.id)]", "threshold"]
+                if lock && t > ceiling + 1e-9 {
+                    out.append(CanvasProblem(check: id, at: [.file(file, key: "intents[id=\(i.id)].threshold")],
+                                       message: "lock \(i.id) counts from \(C13NestedBudgetsFit.fmt(t)), above the restricted threshold \(C13NestedBudgetsFit.fmt(ceiling)); controls only tighten",
+                                       fixes: [fileFix(file, path, .number(ceiling), "Lower it to \(C13NestedBudgetsFit.fmt(ceiling))")]))
+                } else if !lock && t < floor - 1e-9 {
+                    out.append(CanvasProblem(check: id, at: [.file(file, key: "intents[id=\(i.id)].threshold")],
+                                       message: "\(i.id) routes from \(C13NestedBudgetsFit.fmt(t)), below the floor \(C13NestedBudgetsFit.fmt(floor)); controls only tighten",
+                                       fixes: [fileFix(file, path, .number(floor), "Raise it to \(C13NestedBudgetsFit.fmt(floor))")]))
+                }
+            }
+        }
         // Role cards approve no more than the customer allows.
         if let team = ctx.team, let limits = c.value("approval_limits") {
             for r in team.roles {
