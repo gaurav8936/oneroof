@@ -83,8 +83,9 @@ final class TrialsPlaceViewTests: XCTestCase {
 
     func testTheShellHasTenTabsCheckBuildAndTheSentence() throws {
         XCTAssertEqual(TrialsTab.allCases.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
-        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .runs], "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g")
-        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T3", "T5", "T5", "T6", "T4"])
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .runs, .efficacy, .coverage],
+                       "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g, Efficacy and Coverage in T5")
+        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T3", "T6", "T4"])
         XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .build }, [.rig, .scenarios, .cast, .suites, .faults])
         XCTAssertEqual(TrialsSentence.text, "Exams test parts · Trials test the whole · Rehearse runs one recipe")
         let m = TrialsPlaceModel(projectRoot: Self.reference, base: runs)
@@ -122,7 +123,9 @@ final class TrialsPlaceViewTests: XCTestCase {
         XCTAssertTrue(b.text.contains("intake/controls.defaults.yaml"), b.text)
         XCTAssertEqual(b.broke, ["r03-obligation-lookup"])
         XCTAssertEqual(b.replay, "r03-obligation-lookup")
-        XCTAssertEqual(o.tiles.first?.value, "\(m.run!.total - 1) / \(m.run!.total)")
+        // Trials T5: the tile is right outcome over the 13 stories (the fault story is counted under safe under faults);
+        // r03 broke its path (intents_present), not its outcome, so right outcome stays whole.
+        XCTAssertEqual(o.tiles.first?.value, "\(m.run!.total - 1) / \(m.run!.total - 1)")
         let heat = try XCTUnwrap(m.heatMap)
         XCTAssertEqual(heat.states["intake.intent_scoring"], .error)
         XCTAssertEqual(heat.states["recipe:docket-change-to-action"], .lit)

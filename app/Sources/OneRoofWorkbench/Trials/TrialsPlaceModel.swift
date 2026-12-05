@@ -18,11 +18,10 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
     /// nil: built now; else the Trials phase that brings it.
     public var comes: String? {
         switch self {
-        case .overview, .runs, .cast, .rig: return nil
+        case .overview, .runs, .cast, .rig, .efficacy, .coverage: return nil
         case .scenarios: return "T2"
         case .suites: return "T3"
         case .impact: return "T4"
-        case .efficacy, .coverage: return "T5"
         case .faults: return "T6"
         }
     }
@@ -64,7 +63,13 @@ public struct TrialsOpenRequest: Equatable, Sendable {
 public final class TrialsPlaceModel {
     public typealias ReplayShows = TrialReplay.Shows
 
-    public var tab: TrialsTab = .overview { didSet { if tab == .cast && castPageModel == nil { _ = castPage }; if tab == .rig { openRig() } } }
+    public var tab: TrialsTab = .overview {
+        didSet {
+            if tab == .cast && castPageModel == nil { _ = castPage }
+            if tab == .rig { openRig() }
+            if tab == .efficacy || tab == .coverage { t5.completePages() }   // Trials T5: by run, fidelity, heat canvas
+        }
+    }
     /// Check | Build: switching jumps to the mode's first tab; a tab's mode is the mode (§ 1.3).
     public var mode: PlaceMode {
         get { tab.mode }
@@ -98,6 +103,8 @@ public final class TrialsPlaceModel {
     public private(set) var acceptOutput: [String] = []
     /// Trials T2g: the Cast page (made on first use, kept while the place is open).
     public private(set) var castPageModel: CastPageModel?
+    /// Trials T5: Efficacy, Fidelity and Coverage for the selected run (TrialsCheckT5.swift).
+    public let t5 = TrialsT5State()
 
     /// The host opens a block in Intake or the Factory (the app sets it).
     @ObservationIgnored public var onOpen: ((TrialsOpenRequest) -> Void)?
@@ -135,8 +142,11 @@ public final class TrialsPlaceModel {
         do { run = try store.load(n) } catch { message = (error as? LocalizedError)?.errorDescription; return }
         previous = store.previous(n)
         guard let run else { return }
-        let ov = TrialsOverview.build(run: run, previous: previous, map: map, allRuns: runs, now: now())
+        var ov = TrialsOverview.build(run: run, previous: previous, map: map, allRuns: runs, now: now())
+        t5.refresh(project: project, map: map, store: store, run: run)   // Trials T5: the live tiles, Efficacy, Coverage
+        ov.applyT5(efficacy: t5.efficacy, coverage: t5.coverage)
         overview = ov
+        if tab == .efficacy || tab == .coverage { t5.completePages() }
         heatMap = map.map { Self.heatCanvas($0, ov.heat) }
         if let r = replay, run.scenario(r.scenario) == nil { closeReplay() }
         castPageModel?.runChanged(run)

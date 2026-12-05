@@ -33,6 +33,8 @@ public struct TrialsPlaceView: View {
                 case .cast:
                     if let c = model.castPageModel { CastPage(model: c, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 case .rig: RigWorkbenchPage(trials: model, snapshot: snapshot)
+                case .efficacy: EfficacyPage(model: model, snapshot: snapshot)
+                case .coverage: CoveragePage(model: model, snapshot: snapshot)
                 default: TrialsComingPage(tab: model.tab)
                 }
             }
