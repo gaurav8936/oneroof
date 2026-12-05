@@ -119,6 +119,8 @@ struct WorkbenchCanvas: View {
     }
 
     private func chipText(_ w: GraphWire) -> String? {
+        // V2 F6: a build place's wire may name its own chip ("77%", "pass", "fail → next method up", "v1 → v2").
+        if let c = w.properties["chip"]?.string { return c }
         // V2 F3: the review queue's timeout wire names its SLA.
         if w.source == .gateTimeout { return w.says.map { $0.replacingOccurrences(of: "no answer within ", with: "timeout · ") } ?? "timeout" }
         if w.isSendBack { return (w.when?.chip).map { "\($0) · send back" } ?? "send back" }
@@ -152,6 +154,8 @@ struct FrameLabel: View {
     @Environment(\.wbTheme) private var t
 
     static func text(_ f: GraphFrame) -> String {
+        // V2 F6: a build place's lane or zone may carry its own title ("PINNED PARTS", "COMPUTE · THIS MAC · LOCAL").
+        if let title = f.properties["title"]?.string { return title }
         switch f.kind {
         case .budget:
             var parts = ["BUDGET"]

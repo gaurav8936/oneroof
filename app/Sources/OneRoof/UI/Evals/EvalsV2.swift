@@ -10,8 +10,16 @@ import OneRoofCore
 struct EvalsPlace: View {
     @ObservedObject var model: AppModel
     @ObservedObject var win: WindowState
+    /// V2 F6: Check | Build (§ 4.2); Build is the golden set builder and exam runs.
+    @ObservedObject var buildPlaces = BuildPlacesCenter.shared
+
     var body: some View {
-        if model.settings.evalsRedesign { EvalsViewV2(model: model, win: win) } else { EvalsView(model: model, win: win) }
+        if buildPlaces.mode("evals") == .build { BuildPlacePage(place: "evals") } else {
+            VStack(spacing: 0) {
+                HStack { BuildPlaceModeSwitch(place: "evals"); Spacer() }.padding(.horizontal, 24).padding(.top, 8)
+                if model.settings.evalsRedesign { EvalsViewV2(model: model, win: win) } else { EvalsView(model: model, win: win) }
+            }
+        }
     }
 }
 

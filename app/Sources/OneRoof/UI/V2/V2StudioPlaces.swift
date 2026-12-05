@@ -20,8 +20,13 @@ struct StudioPlacePage: View {
     /// V2 F5: Intake's and Agents' Check | Build.
     @ObservedObject var placeBuild = PlaceBuildCenter.shared
 
+    /// V2 F6: Train's and Ship's Check | Build.
+    @ObservedObject var buildPlaces = BuildPlacesCenter.shared
+
     var body: some View {
-        if place == .factory && build.mode == .build {
+        if (place == .train || place == .ship) && buildPlaces.mode(place == .train ? "train" : "ship") == .build {
+            BuildPlacePage(place: place == .train ? "train" : "ship")
+        } else if place == .factory && build.mode == .build {
             FactoryBuildPage()
                 .onAppear {
                     EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() }
@@ -43,7 +48,8 @@ struct StudioPlacePage: View {
     private var checkPage: some View {
         VStack(spacing: 0) {
             StudioHeaderBar(tabs: tabs, selected: $tab, leading: place == .factory ? AnyView(FactoryModeSwitch())
-                            : (place == .intake || place == .agents) ? AnyView(PlaceModeSwitch(place: place)) : nil)
+                            : (place == .intake || place == .agents) ? AnyView(PlaceModeSwitch(place: place))
+                            : place == .train ? AnyView(BuildPlaceModeSwitch(place: "train")) : place == .ship ? AnyView(BuildPlaceModeSwitch(place: "ship")) : nil)
                 .padding(.horizontal, 24).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
