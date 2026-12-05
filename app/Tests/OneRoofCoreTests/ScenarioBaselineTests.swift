@@ -24,7 +24,7 @@ final class ScenarioBaselineTests: XCTestCase {
     func testTheReferenceHasABaselinePerScenarioAndTheyAllMatch() throws {
         let project = try SystemProject.load(AcmeFacts.t5Reference, readOnly: true)
         let ids = ScenarioCodec.load(project).scenarios.map(\.id)
-        XCTAssertEqual(ids.count, 16)
+        XCTAssertEqual(ids.count, 32)
         for id in ids {
             let b = try XCTUnwrap(try Baselines.load(project, id), "\(id) has a seeded baseline")
             XCTAssertFalse(b.note.isEmpty)
@@ -33,7 +33,7 @@ final class ScenarioBaselineTests: XCTestCase {
         }
         var suite = ScenarioRunner(project: project).runAll()
         Baselines.compare(&suite, project: project)
-        XCTAssertEqual(suite.passed, 16, suite.failures.joined(separator: "\n"))
+        XCTAssertEqual(suite.passed, 32, suite.failures.joined(separator: "\n"))
         XCTAssertEqual(Set(suite.runs.map(\.baseline)), [.same])
         // LAB-2645: r05's reader now answers from Document Lab's stub recording, as the lab's golden case does.
         let r05 = try XCTUnwrap(suite.run("r05-invoice-to-ap")?.outcome)
@@ -57,16 +57,17 @@ final class ScenarioBaselineTests: XCTestCase {
         XCTAssertEqual(cli(["run", "--project", ".", "--verdict", verdict], out: &out, err: &err), 1, (out + err).joined(separator: "\n"))
         let v = try XCTUnwrap(Verdict.parse(try String(contentsOfFile: verdict, encoding: .utf8)))
         XCTAssertFalse(v.pass)
-        // r01, the Trials T0m resubmission story and the Trials T0h clock story (the same request) read that recording;
-        // nothing else does.
-        XCTAssertEqual(v.reasons.count, 3, "only the three r01 stories read that recording")
-        XCTAssertTrue(v.reasons[0].hasPrefix("r01-go166-rule-change: changed: warrant text changed ("), v.reasons[0])
-        XCTAssertTrue(v.reasons[1].hasPrefix("thread-r01-resubmitted-duplicate: changed: warrant text changed ("), v.reasons[1])
-        XCTAssertTrue(v.reasons[2].hasPrefix("wait-r01-gc-away-to-deputy: changed: warrant text changed ("), v.reasons[2])
-        XCTAssertTrue(out.contains { $0.contains("Acme 2015 scenarios 13/16") }, out.joined(separator: "\n"))
+        // Every story whose case reaches GO 166's warrant reads that recording: r01, the Trials T0m resubmission story,
+        // the Trials T0h clock story, and since Trials T3g the docket follow-up, General Counsel's reject and eval item
+        // int-002 (the same docket pair). Nothing else does.
+        let readers = ["r01-go166-rule-change", "thread-r01-docket-follow-up-deadline", "thread-r01-resubmitted-duplicate",
+                       "variant-r01-gc-rejects", "wait-r01-gc-away-to-deputy", "writes-int002-webhook-warrant-in-budget"]
+        XCTAssertEqual(v.reasons.count, readers.count, "only the GO 166 stories read that recording")
+        for (reason, id) in zip(v.reasons, readers) { XCTAssertTrue(reason.hasPrefix(id + ": changed: warrant text changed ("), reason) }
+        XCTAssertTrue(out.contains { $0.contains("Acme 2015 scenarios 26/32") }, out.joined(separator: "\n"))
 
         let before = try Data(contentsOf: URL(fileURLWithPath: tmp + "/trials/.baseline/r02-go174-webhook-rule-change.json"))
-        XCTAssertEqual(cli(["accept", "r01-go166-rule-change", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy", "--project", tmp, "--note", "the warrant writer's new wording is right", "--by", "rev-acme-gc-reg"], out: &out, err: &err), 0,
+        XCTAssertEqual(cli(["accept"] + readers + ["--project", tmp, "--note", "the warrant writer's new wording is right", "--by", "rev-acme-gc-reg"], out: &out, err: &err), 0,
                        (out + err).joined(separator: "\n"))
         let b = try XCTUnwrap(try Baselines.load(try SystemProject.load(tmp), "r01-go166-rule-change"))
         XCTAssertEqual(b.note, "the warrant writer's new wording is right")

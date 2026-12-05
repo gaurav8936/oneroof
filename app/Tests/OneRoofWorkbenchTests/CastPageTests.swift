@@ -71,8 +71,9 @@ final class CastPageTests: XCTestCase {
         XCTAssertNotEqual(after.outcome, before.outcome)
         // The page offers to re-run the trials this person appears in.
         XCTAssertEqual(c.rerunOffer?.who, Self.vpAsset)
-        XCTAssertEqual(c.rerunOffer?.scenarios, [Self.r02])
-        XCTAssertEqual(c.rerunOffer?.label, "Re-run the 1 trial VP Asset Management (storage, solar, generation) appears in")
+        // Trials T3g: two r02 variants script VP Asset Management, so the person appears in three trials.
+        XCTAssertEqual(c.rerunOffer?.scenarios, [Self.r02, "variant-r02-vp-asset-escalates-to-deputy", "writes-r02-corrected-no-tracker-task"])
+        XCTAssertEqual(c.rerunOffer?.label, "Re-run the 3 trials VP Asset Management (storage, solar, generation) appears in")
         // Undo puts it back.
         c.undo()
         XCTAssertEqual(c.doc.person(Self.vpAsset)?.rules.map(\.answer), ["approve", "reject"])
@@ -84,7 +85,7 @@ final class CastPageTests: XCTestCase {
         c.moveRule(Self.vpAsset, from: 1, to: 0)
         c.rerun(wait: true)
         XCTAssertEqual(place.run?.number, 2)
-        XCTAssertEqual(place.run?.set, "only \(Self.r02)")
+        XCTAssertEqual(place.run?.set, "only " + [Self.r02, "variant-r02-vp-asset-escalates-to-deputy", "writes-r02-corrected-no-tracker-task"].joined(separator: ","))
         XCTAssertTrue(place.run?.trigger.contains("(not saved)") ?? false, place.run?.trigger ?? "")
         XCTAssertEqual(place.run?.scenario(Self.r02)?.evidence?.answers.first?["answer"]?.string, "reject")
         XCTAssertNil(c.rerunOffer, "the offer is taken")
@@ -104,7 +105,7 @@ final class CastPageTests: XCTestCase {
         let all = lines.joined(separator: "\n")
         XCTAssertNotEqual(code, 0, all)
         XCTAssertTrue(all.contains("\(Self.r02): cast: rev-acme-vp-asset is set to Pause and ask me at review, and a run outside the app never pauses, so this scenario fails."), all)
-        XCTAssertTrue(all.contains("15/16"), "only r02 fails: \(all)")
+        XCTAssertTrue(all.contains("31/32"), "only r02 fails (the r02 variants script VP Asset Management): \(all)")
         // The same run with nobody to ask (a runner without an asker, as CI uses it) says the same.
         let p = try SystemProject.load(root)
         let s = ScenarioRunner(project: p).run(ScenarioCodec.load(p).scenarios.filter { $0.id == Self.r02 })
@@ -138,16 +139,19 @@ final class CastPageTests: XCTestCase {
     func testRecordTurnsTwoAnswersAtAPausedGateIntoTwoRules() throws {
         let (root, place, c) = try acme()
         c.setMode(Self.compliance, .record)
-        XCTAssertEqual(c.affected(Self.compliance), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
+        // Trials T3g: eval item int-134 waits with the compliance desk too, and its escalation variant of r12 scripts it.
+        XCTAssertEqual(c.affected(Self.compliance), ["r03-obligation-lookup", "r12-filing-deadline-lookup", "route-int134-obligation-and-deadline",
+                                                     "variant-r12-compliance-escalates-to-deputy"])
         var asked: [CastQuestion] = []
         c.runPaused(wait: true) { q in asked.append(q); return "approve" }
-        XCTAssertEqual(asked.map(\.scenario), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
-        XCTAssertEqual(place.run?.score, "2/2", place.run?.scenarios.map(\.line).joined(separator: "; ") ?? "")
+        XCTAssertEqual(asked.map(\.scenario), ["r03-obligation-lookup", "r12-filing-deadline-lookup", "route-int134-obligation-and-deadline"],
+                       "the scripted variant is never paused")
+        XCTAssertEqual(place.run?.score, "4/4", place.run?.scenarios.map(\.line).joined(separator: "; ") ?? "")
         let rules = try XCTUnwrap(c.doc.person(Self.compliance)?.rules)
-        XCTAssertEqual(rules.count, 3, "two recorded rules above the desk's own rule (Trials T2h)")
-        XCTAssertEqual(rules.map(\.whenText), ["warrant.citations = 5", "warrant.citations = 7", "warrant.citations >= 1"])
-        XCTAssertEqual(rules.prefix(2).map(\.answer), ["approve", "approve"])
-        XCTAssertTrue(c.message?.contains("2 recorded as rules") ?? false, c.message ?? "")
+        XCTAssertEqual(rules.count, 4, "three recorded rules above the desk's own rule (Trials T2h)")
+        XCTAssertEqual(rules.map(\.whenText), ["warrant.citations = 5", "warrant.citations = 7", "warrant.citations = 8", "warrant.citations >= 1"])
+        XCTAssertEqual(rules.prefix(3).map(\.answer), ["approve", "approve", "approve"])
+        XCTAssertTrue(c.message?.contains("3 recorded as rules") ?? false, c.message ?? "")
         // Saved, set back to Script, the recorded rules answer in the CLI.
         c.setMode(Self.compliance, .script)
         XCTAssertTrue(c.save(), c.message ?? "")
@@ -161,7 +165,7 @@ final class CastPageTests: XCTestCase {
         var d = c.doc
         XCTAssertFalse(d.record(asked[0], answer: "approve"))
         XCTAssertTrue(d.record(asked[0], answer: "reject"))
-        XCTAssertEqual(d.person(Self.compliance)?.rules.count, 3)
+        XCTAssertEqual(d.person(Self.compliance)?.rules.count, 4)
         XCTAssertEqual(d.person(Self.compliance)?.rules.first?.answer, "reject")
     }
 
@@ -170,22 +174,26 @@ final class CastPageTests: XCTestCase {
     /// Hand count on Acme (run #1, every scenario; `tools`-free: read off the stored run's answers): the cast answered
     /// r02 (VP Asset), r03 and r12 (Director, Compliance), r04 (CISO, then the Director, Regulatory Affairs), r05 (AP),
     /// r06 (Procurement), and since Trials T2h/T0m General Counsel's first rule in the multi-request story (r01 sent
-    /// twice). r01 and the deputy story script General Counsel and the deputy themselves. So 6 rules are used by no
-    /// scenario (7 before T2h): General Counsel's second, and the one rule each of VP Rates, VP Operations (the away
-    /// person), Environment, Controller and CRO. Every declared answer at `review` (approve, correct, reject, escalate)
+    /// twice), and since Trials T3g VP Rates (eval item int-016) and General Counsel's first rule again in the docket
+    /// follow-up and int-002. r01 and the deputy story script General Counsel and the deputy themselves. So 5 rules are
+    /// used by no scenario (7 before T2h, 6 before T3g): General Counsel's second, and the one rule each of VP Operations
+    /// (the away person), Environment, Controller and CRO. No Acme request reaches them by the cast (T3g notes). Every declared answer at `review` (approve, correct, reject, escalate)
     /// has a rule, and everyone plays it.
     func testTheGapCalloutMatchesAHandCountOnAcme() throws {
         let (_, _, c) = try acme()
         let unused = c.coverage.gaps.filter { $0.kind == .unusedRule }
         XCTAssertEqual(Set(unused.map { "\($0.who!)#\($0.rule!)" }),
-                       ["rev-acme-gc-reg#1", "rev-acme-vp-rates#0", "rev-acme-vp-ops#0", "rev-acme-env#0", "rev-acme-controller#0", "rev-acme-cro#0"])
-        XCTAssertEqual(c.coverage.gaps.count, 6, "no unanswered answer and no unplayed gate: \(c.coverage.gaps.map(\.text))")
+                       ["rev-acme-gc-reg#1", "rev-acme-vp-ops#0", "rev-acme-env#0", "rev-acme-controller#0", "rev-acme-cro#0"])
+        XCTAssertEqual(c.coverage.gaps.count, 5, "no unanswered answer and no unplayed gate: \(c.coverage.gaps.map(\.text))")
         XCTAssertTrue(unused.contains { $0.text.hasPrefix("No scenario uses General Counsel — Regulatory → reject (when warrant.citations = 0).") },
                       unused.map(\.text).joined(separator: "\n"))
         // Used rules count their scenarios.
-        XCTAssertEqual(c.coverage.uses(Self.compliance, c.doc.person(Self.compliance)!.rules[0]), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
-        XCTAssertEqual(c.coverage.scenarios("rev-acme-gc-reg"), ["r01-go166-rule-change", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy"])
-        XCTAssertEqual(c.coverage.uses("rev-acme-gc-reg", c.doc.person("rev-acme-gc-reg")!.rules[0]), ["thread-r01-resubmitted-duplicate"])
+        XCTAssertEqual(c.coverage.uses(Self.compliance, c.doc.person(Self.compliance)!.rules[0]),
+                       ["r03-obligation-lookup", "r12-filing-deadline-lookup", "route-int134-obligation-and-deadline"])
+        XCTAssertEqual(c.coverage.scenarios("rev-acme-gc-reg"), ["r01-go166-rule-change", "thread-r01-docket-follow-up-deadline", "thread-r01-resubmitted-duplicate",
+                                                                 "variant-r01-gc-rejects", "wait-r01-gc-away-to-deputy", "writes-int002-webhook-warrant-in-budget"])
+        XCTAssertEqual(c.coverage.uses("rev-acme-gc-reg", c.doc.person("rev-acme-gc-reg")!.rules[0]),
+                       ["thread-r01-docket-follow-up-deadline", "thread-r01-resubmitted-duplicate", "writes-int002-webhook-warrant-in-budget"])
         // A rule nobody gives at the gate is a gap too: take away the only `correct` (AP) and the only `escalate` (CISO).
         c.setAnswer("rev-acme-ap", 0, "approve")
         c.setAnswer("rev-acme-ciso", 0, "approve")

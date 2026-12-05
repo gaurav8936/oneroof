@@ -214,7 +214,7 @@ final class ScenarioCodecTests: XCTestCase {
         let p = try SystemProject.load(EmulatorScenarioTests.reference, readOnly: true)
         let loaded = ScenarioCodec.load(p)
         XCTAssertEqual(loaded.problems, [:])
-        XCTAssertEqual(loaded.scenarios.count, AcmeFacts.total, "15 stories and 14 fault stories (Trials T6d)")
+        XCTAssertEqual(loaded.scenarios.count, AcmeFacts.total, "31 stories (Trials T3g) and 14 fault stories (Trials T6d)")
         // Each sample's is its `expected`, at the outcome level; r01-matcher-times-out (H1) extends r01.
         XCTAssertEqual(loaded.scenarios.first { $0.id == "r01-matcher-times-out" }?.extends, "r01-go166-rule-change")
         // The generated stories (tag `sample`); hand-written ones like the Trials T0h clock story have their own ids.

@@ -232,13 +232,15 @@ public struct StoredRun: Codable, Equatable, Sendable {
     /// Reads a stored run. The evidence (most of the file) is read with JSONSerialization and turned into `JSONValue`
     /// directly; Codable decoding of `JSONValue` is about 40× slower (138 ms against 3 ms for Acme's 13 scenarios in a
     /// debug build), and the Overview must open in ≤ 300 ms.
-    public static func decode(_ d: Data) throws -> StoredRun {
+    /// Trials T3g (LAB-2716): `evidence: false` reads a run without its evidence (results, outcomes, findings and stamps
+    /// only), for a run that is only compared against: the place's previous run. About half the time on Acme's 32.
+    public static func decode(_ d: Data, evidence withEvidence: Bool = true) throws -> StoredRun {
         guard var o = try JSONSerialization.jsonObject(with: d) as? [String: Any], var list = o["scenarios"] as? [[String: Any]] else {
             return try JSONDecoder().decode(StoredRun.self, from: d)
         }
         var evidence: [StoredEvidence?] = []
         for i in list.indices {
-            evidence.append((list[i]["evidence"] as? [String: Any]).map { e in
+            evidence.append(!withEvidence ? nil : (list[i]["evidence"] as? [String: Any]).map { e in
                 StoredEvidence(intake: JSONValue(any: e["intake"]), caseValue: JSONValue(any: e["case"]),
                                trace: (e["trace"] as? [Any] ?? []).map { JSONValue(any: $0) }, runError: e["run_error"] as? String,
                                afterPeople: e["after_people"].flatMap { $0 is NSNull ? nil : JSONValue(any: $0) },
@@ -317,20 +319,20 @@ public struct RunStore: Sendable {
 
     public func path(_ n: Int) -> String { (folder as NSString).appendingPathComponent("\(n).json") }
 
-    public func load(_ n: Int) throws -> StoredRun {
+    public func load(_ n: Int, evidence: Bool = true) throws -> StoredRun {
         guard let d = FileManager.default.contents(atPath: path(n)) else { throw RunStoreError("no run #\(n) for this project (\(folder))") }
-        do { return try StoredRun.decode(d) } catch { throw RunStoreError("run #\(n) does not read: \(error.localizedDescription)") }
+        do { return try StoredRun.decode(d, evidence: evidence) } catch { throw RunStoreError("run #\(n) does not read: \(error.localizedDescription)") }
     }
 
     public func latest() -> StoredRun? { firstReadable(numbers().reversed()) }
 
     /// The run before `n` that reads.
-    public func previous(_ n: Int) -> StoredRun? { firstReadable(numbers().filter { $0 < n }.reversed()) }
+    public func previous(_ n: Int, evidence: Bool = true) -> StoredRun? { firstReadable(numbers().filter { $0 < n }.reversed(), evidence: evidence) }
 
     /// The first of `numbers` that reads. A plain loop: `lazy.compactMap { … }.first` decodes the winning run twice
     /// (the lazy filter's startIndex runs the closure, and the subscript runs it again), about 40 ms on Acme's 16.
-    func firstReadable<S: Sequence>(_ numbers: S) -> StoredRun? where S.Element == Int {
-        for n in numbers { if let r = try? load(n) { return r } }
+    func firstReadable<S: Sequence>(_ numbers: S, evidence: Bool = true) -> StoredRun? where S.Element == Int {
+        for n in numbers { if let r = try? load(n, evidence: evidence) { return r } }
         return nil
     }
 
@@ -340,7 +342,7 @@ public struct RunStore: Sendable {
         if let limit { nums = Array(nums.prefix(limit)) }
         return nums.compactMap { n in
             guard let d = FileManager.default.contents(atPath: path(n)),
-                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+                  let o = Self.summaryObject(d) ?? (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) else { return nil }
             let st = o["stamps"] as? [String: Any]
             return StoredRunSummary(number: o["number"] as? Int ?? n, at: o["at"] as? String ?? "", trigger: o["trigger"] as? String ?? "",
                                     set: o["set"] as? String ?? "all", passed: o["passed"] as? Int ?? 0, failed: o["failed"] as? Int ?? 0,
@@ -348,6 +350,29 @@ public struct RunStore: Sendable {
                                     commit: st?["commit"] as? String, unsaved: (st?["unsaved"] as? [Any])?.count ?? 0,
                                     seconds: o["seconds"] as? Double ?? 0)
         }
+    }
+
+    /// Trials T3g (LAB-2716): a stored run's top level without parsing its scenarios. `StoredRun.json` is pretty-printed
+    /// with sorted keys, so the scenarios are one array at two spaces' indent; the first line at that indent that closes an
+    /// array ends it. The bytes around it parse as the run with `"scenarios": []`. Any other shape returns nil and the
+    /// caller parses the whole file, as before. About 4 ms instead of 16 ms per run on Acme's 32, most of it reading the file.
+    static func summaryObject(_ d: Data) -> [String: Any]? {
+        let open = Array("\n  \"scenarios\" : [".utf8), close = Array("\n  ]".utf8)
+        // memmem: Data.range(of:) costs about 7 ms on a 3.5 MB run.
+        func find(_ needle: [UInt8], from start: Int) -> Int? {
+            d.withUnsafeBytes { raw -> Int? in
+                guard let base = raw.baseAddress, start < raw.count else { return nil }
+                return needle.withUnsafeBytes { n -> Int? in
+                    guard let hit = memmem(base + start, raw.count - start, n.baseAddress, n.count) else { return nil }
+                    return base.distance(to: UnsafeRawPointer(hit))
+                }
+            }
+        }
+        guard let a = find(open, from: 0).map({ $0 + open.count }), a < d.count, d[d.startIndex + a] == UInt8(ascii: "\n"),
+              let c = find(close, from: a) else { return nil }
+        var spliced = Data(d.prefix(a))
+        spliced.append(d.suffix(from: d.startIndex + c))
+        return try? JSONSerialization.jsonObject(with: spliced) as? [String: Any]
     }
 
     // MARK: Writing

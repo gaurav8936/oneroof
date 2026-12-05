@@ -215,14 +215,19 @@
       "named_by": [
         "recipes/docket-change-to-action.yaml",
         "trials/scenarios/r01-go166-rule-change.yaml",
-        "trials/scenarios/thread-r01-resubmitted-duplicate.yaml"
+        "trials/scenarios/thread-r01-docket-follow-up-deadline.yaml",
+        "trials/scenarios/thread-r01-resubmitted-duplicate.yaml",
+        "trials/scenarios/variant-int016-bess-vp-rates.yaml",
+        "trials/scenarios/variant-r02-vp-asset-escalates-to-deputy.yaml",
+        "trials/scenarios/writes-int002-webhook-warrant-in-budget.yaml"
       ]
     },
     {
       "system": "records",
       "records": "writes",
       "named_by": [
-        "recipes/document-to-record.yaml"
+        "recipes/document-to-record.yaml",
+        "trials/scenarios/writes-r05-approved-one-record.yaml"
       ]
     }
   ],

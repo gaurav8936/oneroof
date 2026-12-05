@@ -2,7 +2,7 @@
 # gate (`review`, timeout after 72h then remind); no new request, no new recording. General Counsel is away: the gate
 # reminds at +72h, and at +144h the deputy (the register's escalation target, else the root reviewer) takes it.
 id: wait-r01-gc-away-to-deputy
-code: S-15
+code: S-28
 title: "General Counsel is away: the review gate reminds at 72 h, then the deputy takes the case and approves"
 tags: [clock, route]
 traces:

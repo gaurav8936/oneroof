@@ -22,14 +22,16 @@ final class FidelityTests: XCTestCase {
 
         XCTAssertEqual(f.slots.map(\.agent), ["fast-reader", "intent-refiner", "judge", "matcher", "strong-reader", "warrant-writer"], "the rig's model slots, in its order")
         // By hand from the run's case steps (fault story F-01 left out: its matcher miss is the point of the story):
-        // fast-reader answered r04, r05, r06 from content-keyed recordings; the matcher r01, r02, the deputy story and r01
-        // resubmitted (Trials T0m); the warrant writer the same four, by the docket's content (LAB-2646 fixed); the strong reader
-        // r04 from a recording and r06 with none (on_missing: escalate).
-        XCTAssertEqual(f.slot("fast-reader")?.text, "3/3 high")
-        XCTAssertEqual(f.slot("matcher")?.text, "4/4 high")
-        XCTAssertEqual(f.slot("warrant-writer")?.text, "4/4 high", "content-keyed by docket since LAB-2646: high, no longer request-keyed")
+        // fast-reader answered r04, r05, r06 from content-keyed recordings, and since Trials T3g the r05 thread, AP's
+        // approve and Procurement's reject (6); the matcher every docket story (10); the warrant writer the same ten by
+        // the docket's content (LAB-2646 fixed), but eval item int-016's docket has no recording, so the fixed template
+        // wrote that warrant: 9 of 10 high (its declared gap); the strong reader r06 and Procurement's reject on the same
+        // MSA from a recording, and r04 with none (its declared period_end gap).
+        XCTAssertEqual(f.slot("fast-reader")?.text, "6/6 high")
+        XCTAssertEqual(f.slot("matcher")?.text, "10/10 high")
+        XCTAssertEqual(f.slot("warrant-writer")?.text, "9/10 high", "content-keyed by docket since LAB-2646; int-016's template warrant is the one miss")
         let sr = try XCTUnwrap(f.slot("strong-reader"))
-        XCTAssertEqual([sr.calls, sr.high, sr.low, sr.zero], [2, 1, 0, 1])
+        XCTAssertEqual([sr.calls, sr.high, sr.low, sr.zero], [3, 2, 0, 1])
         XCTAssertEqual(sr.level, "mixed")
         XCTAssertEqual(sr.notes, ["no recording for the input"])
         XCTAssertEqual(f.slot("judge")?.text, "no calls"); XCTAssertEqual(f.slot("intent-refiner")?.text, "no calls")

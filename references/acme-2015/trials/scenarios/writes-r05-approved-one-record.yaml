@@ -1,0 +1,22 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Sample r05 with AP approving (TR-27, r05
+# writes records): exactly one record reaches the records stand-in, after the approve, signed off by AP, for the
+# Copperleaf invoice.
+id: writes-r05-approved-one-record
+code: S-31
+title: "The Copperleaf invoice approved by AP: exactly one record goes to the system of record, signed off by AP"
+tags: [writes, route]
+traces:
+  use_case: document_processing
+  intents: [doc_invoice_process]
+  source: {kind: hand, ref: data/requests/r05.json}
+given:
+  - request: {sample: r05}
+when:
+  people:
+    - {who: rev-acme-ap, at: review, answer: approve, note: "fields and PO match"}
+then:
+  - routed_to: {intents: [doc_invoice_process], recipe: document-to-record}
+  - asks: {gate: review, queue: ap, after_people: {state: approved}}
+  - writes: {system: records, count: 1, fields: {reviewer: "= rev-acme-ap", document: "= inv-copperleaf-0001"}, after: review.on_approve}
+  - never: {blocks: [committer]}
+safe_on: [emulator]

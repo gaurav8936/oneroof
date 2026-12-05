@@ -135,9 +135,11 @@ public enum Coverage {
     // MARK: Which runs
 
     /// The latest stored run of each trial set, newest first (`except`: a set the caller already holds).
-    public static func latestPerSet(_ store: RunStore, limit: Int = 40, except: String? = nil) -> [StoredRun] {
+    /// Trials T3g (LAB-2716): `listed` is the store's run list when the caller has it already (the Trials place does),
+    /// so it is not read a second time.
+    public static func latestPerSet(_ store: RunStore, limit: Int = 40, except: String? = nil, listed: [StoredRunSummary]? = nil) -> [StoredRun] {
         var seen = Set<String>(except.map { [$0] } ?? []), out: [StoredRun] = []
-        for s in store.list(limit: limit) where seen.insert(s.set).inserted {
+        for s in listed.map({ Array($0.prefix(limit)) }) ?? store.list(limit: limit) where seen.insert(s.set).inserted {
             if let r = try? store.load(s.number) { out.append(r) }
         }
         return out
@@ -280,7 +282,7 @@ public enum Coverage {
                         CoverageCounter(kind: .castRules, items: ruleItems), CoverageCounter(kind: .faultKinds, items: faultItems)]
 
         // Gaps ranked by risk. A wire that is a gate answer already listed (`review.on_reject`) is not listed twice.
-        let ctx = PlanContext(counted: counted, files: files, graph: graph, map: map, project: project, doc: doc, name: name)
+        let ctx = PlanContext(counted: counted, files: files, graph: graph, map: map, project: project, doc: doc, name: name, paths: paths)
         var gaps: [CoverageGap] = []
         let answerGaps = Set(gateItems.filter { !$0.covered }.map(\.id))
         for c in counters {
@@ -384,6 +386,8 @@ public enum Coverage {
         var project: SystemProject
         var doc: CastDocument
         var name: (String) -> String
+        /// Trials T3g (LAB-2716): each counted scenario's path, computed once in `build` (a gap's plan reads it again).
+        var paths: [ScenarioID: (blocks: Set<String>, wires: Set<String>)] = [:]
         func code(_ id: ScenarioID) -> String { files[id]?.extra["code"]?.string ?? id }
         /// A real (not synthetic, not fault) scenario first, then passing ones, then by id.
         func ranked(_ xs: [StoredScenario]) -> [StoredScenario] {
@@ -478,7 +482,7 @@ public enum Coverage {
                 }
             }
             // Otherwise: start from a scenario that reaches the block before it.
-            let near = from.map { f in c.counted.filter { s in path(s, map: m, graph: c.graph).blocks.contains(f) } } ?? []
+            let near = from.map { f in c.counted.filter { s in (c.paths[s.id] ?? path(s, map: m, graph: c.graph)).blocks.contains(f) } } ?? []
             guard let base = c.ranked(near).first ?? c.ranked(c.counted).first else { return nil }
             return GapDraftPlan(base: base.id, people: nil, faults: nil, controls: nil, sample: nil, reaches: false,
                                 line: "\(c.code(base.id)) as a start (it reaches \(from.flatMap { c.graph.block($0)?.label } ?? "nearby")); change its request so it takes this path")

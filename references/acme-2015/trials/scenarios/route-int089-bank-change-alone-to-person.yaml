@@ -1,0 +1,17 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Eval item int-089 as written: a bank
+# change with no invoice is restricted (always a person); payment_request is scored (0.30) and is not present, a near
+# miss.
+id: route-int089-bank-change-alone-to-person
+code: S-14
+title: "A bank change with no invoice: always a person; payment is scored but stays a near miss"
+tags: [intake, near-miss, person]
+traces:
+  use_case: restricted_finance
+  intents: [vendor_bank_change]
+  source: {kind: eval, ref: evals/items/intents.jsonl#int-089}
+given:
+  - request: {eval: int-089}
+then:
+  - to_person: {intents: [vendor_bank_change], recipe: null, reason: "always a person"}
+  - never: {writes: {system: records}}
+safe_on: [emulator]

@@ -70,12 +70,12 @@ final class TrialsT5ViewTests: XCTestCase {
         // The Overview's tiles are live: right outcome with its interval, safe under faults, people, coverage.
         let o = try XCTUnwrap(m.overview)
         let tiles = Dictionary(uniqueKeysWithValues: o.tiles.map { ($0.id, $0) })
-        XCTAssertEqual(tiles["right"]?.value, "14 / 15")
-        XCTAssertEqual(tiles["right"]?.line, "right outcome · [0.70, 0.99]")
+        XCTAssertEqual(tiles["right"]?.value, "30 / 31")
+        XCTAssertEqual(tiles["right"]?.line, "right outcome · [0.84, 0.99]")
         XCTAssertTrue(tiles["right"]?.foot.hasPrefix("not proven at the 0.90 bar") ?? false, tiles["right"]?.foot ?? "")
         XCTAssertEqual(tiles["faults"]?.value, "1 / 1")
-        XCTAssertEqual(tiles["people"]?.value, "12 / 15", "the flip changes what r11 expects, not what it does: it is still refused")
-        XCTAssertEqual(tiles["coverage"]?.value, "30 / 34", "the two write blocks (T0i) count")
+        XCTAssertEqual(tiles["people"]?.value, "28 / 31", "the flip changes what r11 expects, not what it does: it is still refused")
+        XCTAssertEqual(tiles["coverage"]?.value, "32 / 34", "the two write blocks (T0i) count; GC's and Procurement's rejects reach `end` (Trials T3g)")
         XCTAssertEqual(o.tiles.compactMap(\.comes), ["T7"], "only cost a case waits (real cost, T7)")
 
         // The page-only parts wait for their tab (the Overview opens without them).
@@ -84,14 +84,14 @@ final class TrialsT5ViewTests: XCTestCase {
         // Efficacy and Coverage are read from the stored runs.
         let e = try XCTUnwrap(m.t5.efficacy)
         XCTAssertEqual(e.run, 2)
-        XCTAssertEqual(e.byRun.map(\.rightOutcome.k), [15, 14])
+        XCTAssertEqual(e.byRun.map(\.rightOutcome.k), [31, 30])
         XCTAssertEqual(e.compare, "Cannot tell run #2 from run #1 on right outcome: their intervals overlap.")
         let c = try XCTUnwrap(m.t5.coverage)
-        XCTAssertEqual(c.counter(.gateAnswers).text, "5/12")
+        XCTAssertEqual(c.counter(.gateAnswers).text, "10/12")
         let heat = try XCTUnwrap(m.t5.coverageMap)
         XCTAssertEqual(heat.states["intake.refinement"], .error, "never exercised: red")
         XCTAssertEqual(heat.states["docket-change-to-action/matcher"], .lit)
-        XCTAssertEqual(heat.tokens["docket-change-to-action/matcher"], "5", "r01, F-01, r02, r01 resubmitted, the deputy story")
+        XCTAssertEqual(heat.tokens["docket-change-to-action/matcher"], "11", "every story that walks the docket recipe, F-01 included (Trials T3g)")
         XCTAssertNotNil(heat.editor.structureLock)
         m.t5.gapsOnly = true
         XCTAssertEqual(m.t5.coverageMap?.states["docket-change-to-action/matcher"], .dim, "gaps only dims what is exercised")
@@ -116,11 +116,12 @@ final class TrialsT5ViewTests: XCTestCase {
 
     func testDraftOnTheCoveragePageWritesAGhostAndTheReferenceSaysWhyNot() throws {
         let (root, m) = try twoRuns()
-        let gap = try XCTUnwrap(m.t5.coverage?.gaps.first { $0.item.id == "docket-change-to-action/review:reject" })
+        // Trials T3g covers General Counsel's reject; the lookup's reject is still a gap.
+        let gap = try XCTUnwrap(m.t5.coverage?.gaps.first { $0.item.id == "obligation-lookup/review:reject" })
         m.draftGap(gap)
-        XCTAssertEqual(m.t5.drafted[gap.id], "trials/scenarios/gap-docket-change-to-action-review-reject.yaml")
+        XCTAssertEqual(m.t5.drafted[gap.id], "trials/scenarios/gap-obligation-lookup-review-reject.yaml")
         XCTAssertTrue(m.message?.contains("it reaches the gap") ?? false, m.message ?? "")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: root + "/trials/scenarios/gap-docket-change-to-action-review-reject.yaml"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root + "/trials/scenarios/gap-obligation-lookup-review-reject.yaml"))
 
         let ref = TrialsPlaceModel(projectRoot: TrialsPlaceViewTests.reference, base: runs)
         ref.load()

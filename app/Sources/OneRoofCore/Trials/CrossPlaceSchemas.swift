@@ -196,24 +196,28 @@ public struct SchemaStore: Sendable {
     }
 
     /// `*` matches inside one path segment; everything else matches itself.
+    /// Trials T3g (LAB-2716): on UTF-8 bytes with the classic two-pointer wildcard match (no memo table, no Character
+    /// arrays): `schema(for:)` runs for every file against every entry, and was 18 ms of the cross-place checks on
+    /// Acme's 45 stories.
     public static func glob(_ pattern: String, _ path: String) -> Bool {
         if !pattern.contains("*") { return pattern == path }   // a literal pattern (most of them): no segment walk
-        let ps = pattern.split(separator: "/", omittingEmptySubsequences: false), xs = path.split(separator: "/", omittingEmptySubsequences: false)
+        let slash = UInt8(ascii: "/")
+        let ps = pattern.utf8.split(separator: slash, omittingEmptySubsequences: false)
+        let xs = path.utf8.split(separator: slash, omittingEmptySubsequences: false)
         guard ps.count == xs.count else { return false }
         return zip(ps, xs).allSatisfy { segment(Array($0), Array($1)) }
     }
 
-    static func segment(_ p: [Character], _ s: [Character]) -> Bool {
-        var memo: [Int: Bool] = [:]
-        func m(_ i: Int, _ j: Int) -> Bool {
-            if let r = memo[i * 10_000 + j] { return r }
-            let r: Bool
-            if i == p.count { r = j == s.count }
-            else if p[i] == "*" { r = m(i + 1, j) || (j < s.count && m(i, j + 1)) }
-            else { r = j < s.count && p[i] == s[j] && m(i + 1, j + 1) }
-            memo[i * 10_000 + j] = r
-            return r
+    static func segment(_ p: [UInt8], _ s: [UInt8]) -> Bool {
+        let star = UInt8(ascii: "*")
+        var i = 0, j = 0, lastStar = -1, mark = 0
+        while j < s.count {
+            if i < p.count && p[i] != star && p[i] == s[j] { i += 1; j += 1 }
+            else if i < p.count && p[i] == star { lastStar = i; mark = j; i += 1 }
+            else if lastStar >= 0 { i = lastStar + 1; mark += 1; j = mark }
+            else { return false }
         }
-        return m(0, 0)
+        while i < p.count && p[i] == star { i += 1 }
+        return i == p.count
     }
 }

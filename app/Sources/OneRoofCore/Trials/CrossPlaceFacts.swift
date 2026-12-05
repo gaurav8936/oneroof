@@ -118,15 +118,30 @@ public struct CrossPlaceFacts: Sendable {
     public static let exchangedFolders = ["recipes", "agents", "intake", "trials", "trials/scenarios", "trials/faults", "scenarios", "evals/sets", "evals/items", "package", "team", "ship", "train", "train/jobs"]
 
     /// The exchanged files of a project, sorted (hidden files and folders left out: `.baseline`, `.oneroof`).
+    /// Trials T3g (LAB-2716): read with `readdir`, whose entry type says "regular file" without a `stat` per file (the
+    /// FileManager listing plus a `fileExists` per file was 20 ms of the cross-place checks' 50 ms on Acme's 45 stories).
+    /// A link or an entry of unknown type is still followed with `fileExists`, as before.
     public static func exchangedFiles(_ root: String) -> [String] {
         let fm = FileManager.default
         func list(_ dir: String) -> [String] {
             let full = dir.isEmpty ? root : (root as NSString).appendingPathComponent(dir)
-            return ((try? fm.contentsOfDirectory(atPath: full)) ?? []).filter { n in
-                guard !n.hasPrefix("."), ["json", "jsonl", "yaml", "yml"].contains((n as NSString).pathExtension.lowercased()) else { return false }
-                var isDir: ObjCBool = false
-                return fm.fileExists(atPath: (full as NSString).appendingPathComponent(n), isDirectory: &isDir) && !isDir.boolValue
-            }.map { dir.isEmpty ? $0 : dir + "/" + $0 }
+            guard let d = opendir(full) else { return [] }
+            defer { closedir(d) }
+            var out: [String] = []
+            while let e = readdir(d) {
+                let type = e.pointee.d_type
+                let n = withUnsafeBytes(of: e.pointee.d_name) { raw in
+                    String(decoding: raw.prefix(Int(e.pointee.d_namlen)), as: UTF8.self)
+                }
+                guard !n.hasPrefix("."), ["json", "jsonl", "yaml", "yml"].contains((n as NSString).pathExtension.lowercased()) else { continue }
+                var isFile = type == DT_REG
+                if type == DT_LNK || type == DT_UNKNOWN {
+                    var isDir: ObjCBool = false
+                    isFile = fm.fileExists(atPath: (full as NSString).appendingPathComponent(n), isDirectory: &isDir) && !isDir.boolValue
+                }
+                if isFile { out.append(dir.isEmpty ? n : dir + "/" + n) }
+            }
+            return out
         }
         return (list("") + exchangedFolders.flatMap(list)).sorted()
     }

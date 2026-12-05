@@ -36,16 +36,16 @@ final class TrialsCLITests: XCTestCase {
         let r = cli(["run", "--project", AcmeFacts.t5Reference, "--mode", "mock",
                      "--json", "out/s.json", "--junit", "out/s.xml", "--verdict", "out/s.verdict"])
         XCTAssertEqual(r.code, 0, r.all)
-        XCTAssertTrue(r.out.last?.hasPrefix("Acme 2015 scenarios 16/16 · 0 failed · 0 changed · 0 skipped") ?? false, r.all)
+        XCTAssertTrue(r.out.last?.hasPrefix("Acme 2015 scenarios 32/32 · 0 failed · 0 changed · 0 skipped") ?? false, r.all)
 
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/out/s.json")))
-        XCTAssertEqual(report.summary, "Acme 2015 scenarios 16/16")
-        XCTAssertEqual([report.passed, report.failed, report.changed, report.skipped, report.total], [16, 0, 0, 0, 16])
+        XCTAssertEqual(report.summary, "Acme 2015 scenarios 32/32")
+        XCTAssertEqual([report.passed, report.failed, report.changed, report.skipped, report.total], [32, 0, 0, 0, 32])
         XCTAssertTrue(report.ok)
         XCTAssertEqual(report.exitCode, 0)
         XCTAssertEqual(report.projectId, "acme-2015")
         XCTAssertEqual(report.mode, "mock")
-        XCTAssertEqual(report.scenarios.count, 16)
+        XCTAssertEqual(report.scenarios.count, 32, "31 stories (Trials T3g) and 1 fault story")
         XCTAssertTrue(report.scenarios.allSatisfy { $0.result == "pass" && $0.baseline == "same" && $0.outcome != nil && !$0.expectations.isEmpty })
         XCTAssertEqual(report.scenarios.first { $0.id == "r11-out-of-scope" }?.tags, ["sample", "refuse"])
 
@@ -54,9 +54,9 @@ final class TrialsCLITests: XCTestCase {
 
         let xml = try XMLDocument(contentsOf: URL(fileURLWithPath: tmp + "/out/s.xml"))
         let suite = try XCTUnwrap(try xml.nodes(forXPath: "/testsuites/testsuite").first as? XMLElement)
-        XCTAssertEqual(suite.attribute(forName: "tests")?.stringValue, "16")
+        XCTAssertEqual(suite.attribute(forName: "tests")?.stringValue, "32")
         XCTAssertEqual(suite.attribute(forName: "failures")?.stringValue, "0")
-        XCTAssertEqual(try xml.nodes(forXPath: "//testcase").count, 16)
+        XCTAssertEqual(try xml.nodes(forXPath: "//testcase").count, 32)
         XCTAssertEqual(try xml.nodes(forXPath: "//failure").count, 0)
     }
 
@@ -98,8 +98,8 @@ final class TrialsCLITests: XCTestCase {
         let v = try XCTUnwrap(Verdict.parse(try String(contentsOfFile: tmp + "/s.verdict", encoding: .utf8)))
         XCTAssertEqual(v, Verdict(pass: false, reasons: ["r10-payment-refused: decision refuse, expected route"]))
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/s.json")))
-        XCTAssertEqual([report.passed, report.failed, report.changed], [15, 1, 0])
-        XCTAssertEqual(report.summary, "Acme 2015 scenarios 15/16")
+        XCTAssertEqual([report.passed, report.failed, report.changed], [31, 1, 0])
+        XCTAssertEqual(report.summary, "Acme 2015 scenarios 31/32")
         XCTAssertEqual(report.exitCode, 1)
         let xml = try XMLDocument(contentsOf: URL(fileURLWithPath: tmp + "/s.xml"))
         let failure = try XCTUnwrap(try xml.nodes(forXPath: "//testcase[@name='r10-payment-refused']/failure").first as? XMLElement)
@@ -127,7 +127,8 @@ final class TrialsCLITests: XCTestCase {
         let r = cli(["run", "--project", p, "--junit", "s.xml", "--json", "s.json"])
         XCTAssertEqual(r.code, 1, r.all)
         let report = try JSONDecoder().decode(ScenarioReport.self, from: Data(contentsOf: URL(fileURLWithPath: tmp + "/s.json")))
-        XCTAssertEqual(report.scenarios.filter { $0.result != "pass" }.map(\.id), ["r05-invoice-to-ap"])
+        // Trials T3g: two more stories send r05's invoice (the r05 → r09 thread and AP's approve), so they move too.
+        XCTAssertEqual(report.scenarios.filter { $0.result != "pass" }.map(\.id), ["r05-invoice-to-ap", "thread-r05-invoice-then-bank-change", "writes-r05-approved-one-record"])
         let r05 = try XCTUnwrap(report.scenarios.first { $0.id == "r05-invoice-to-ap" })
         XCTAssertEqual(r05.result, "changed")
         XCTAssertEqual(r05.baseline, "changed")
@@ -209,12 +210,12 @@ final class TrialsCLITests: XCTestCase {
         XCTAssertEqual(report.budget?.over, true)
         XCTAssertEqual(report.budget?.seconds, 0.5)
         XCTAssertEqual(report.passed, 1, "the scenario that crossed the line ran")
-        XCTAssertEqual(report.skipped, 15)
+        XCTAssertEqual(report.skipped, 31)
         XCTAssertTrue(report.scenarios.dropFirst().allSatisfy { $0.skippedReason == TrialsCLI.overBudget })
         let v = try XCTUnwrap(Verdict.parse(try String(contentsOfFile: tmp + "/v.txt", encoding: .utf8)))
         XCTAssertFalse(v.pass)
         XCTAssertTrue(v.reasons.last?.hasPrefix("over budget: stopped after") ?? false, "\(v.reasons)")
-        XCTAssertTrue(v.reasons.last?.hasSuffix("15 scenario(s) not run") ?? false, "\(v.reasons)")
+        XCTAssertTrue(v.reasons.last?.hasSuffix("31 scenario(s) not run") ?? false, "\(v.reasons)")
 
         // A budget the suite stays under runs everything, one after another, and passes.
         let ok = cli(["run", "--project", AcmeFacts.t5Reference, "--budget-seconds", "600", "--budget-usd", "0"])

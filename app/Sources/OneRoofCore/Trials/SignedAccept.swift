@@ -421,7 +421,8 @@ public enum SignedAccept {
     }
 
     /// Every acceptance in the project, newest first: `accepted:` entries in the scenario files (new behaviour) and the
-    /// baselines signed by a team id (differences; H2's unsigned `roof scenarios accept` baselines are not counted).
+    /// baselines signed by a team id (differences; H2's unsigned `roof scenarios accept` baselines are not counted, nor is
+    /// a story's first baseline, Trials T3g).
     /// Its count is the "accepted without a fix" counter.
     public static func history(_ p: SystemProject) -> [HistoryRow] {
         var rows: [HistoryRow] = []
@@ -442,6 +443,7 @@ public enum SignedAccept {
             guard let b = try? Baselines.load(p, id) else { continue }
             let by = b.acceptedBy.split(separator: ",").map(String.init)
             guard !by.isEmpty, by.allSatisfy(signers.contains) else { continue }
+            if b.first == true { continue }   // Trials T3g: a story's first baseline accepts no difference
             rows.append(HistoryRow(kind: .differences, scenario: id, by: by.joined(separator: ", "), at: b.acceptedAt, note: b.note, run: nil, was: [], now: []))
         }
         return rows.sorted { ($0.at, $0.scenario) > ($1.at, $1.scenario) }

@@ -16,8 +16,8 @@ final class ScenarioRunnerTests: XCTestCase {
         let suite = ScenarioRunner(project: project).runAll()
         let seconds = Date().timeIntervalSince(t0)
         print("SCN-H0 Acme suite \(suite.passed)/\(suite.total) all-mock in \(String(format: "%.3f", seconds)) s (runner \(String(format: "%.3f", suite.seconds)) s)")
-        // The 12 samples, plus r01-matcher-times-out (H1, § 22.5.2), wait-r01-gc-away-to-deputy (Trials T0h) and the two
-        // multi-request stories (Trials T0m).
+        // The 12 samples, plus r01-matcher-times-out (H1, § 22.5.2), wait-r01-gc-away-to-deputy (Trials T0h), the two
+        // multi-request stories (Trials T0m) and the 16 Trials T3g stories.
         // Trials T6d: plus 13 fault stories (14 in trials/faults/); open filed findings, if any, in AcmeFacts.
         XCTAssertEqual(suite.total, AcmeFacts.total)
         XCTAssertEqual(suite.passed, AcmeFacts.passing, suite.failures.joined(separator: "\n"))

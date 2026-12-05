@@ -151,10 +151,12 @@ public final class TrialsPlaceModel {
     public func select(_ n: Int) {
         guard let store else { return }
         do { run = try store.load(n) } catch { message = (error as? LocalizedError)?.errorDescription; return }
-        previous = store.previous(n)
+        // Trials T3g (LAB-2716): the previous run is only compared against (the banner, the Runs page's outcome diff), so
+        // it is read without its evidence; the run list is passed on rather than read again.
+        previous = store.previous(n, evidence: false)
         guard let run else { return }
         var ov = TrialsOverview.build(run: run, previous: previous, map: map, allRuns: runs, now: now())
-        t5.refresh(project: project, map: map, store: store, run: run)   // Trials T5: the live tiles, Efficacy, Coverage
+        t5.refresh(project: project, map: map, store: store, run: run, listed: runs)   // Trials T5: the live tiles, Efficacy, Coverage
         ov.applyT5(efficacy: t5.efficacy, coverage: t5.coverage)
         // Trials T6c: the nightly Faults set feeds the safe-under-faults tile when the selected run ran no fault story.
         if !run.scenarios.contains(where: { $0.tags.contains("fault") }) {

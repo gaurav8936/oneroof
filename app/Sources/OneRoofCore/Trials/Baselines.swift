@@ -19,13 +19,18 @@ public struct Baseline: Codable, Equatable, Sendable {
     public var note: String
     /// `sha256:` of every project file when it was accepted (`Baselines.projectHash`). Information only; never compared.
     public var projectHash: String
+    /// Trials T3g (LAB-2716): `true` when this was the story's first baseline (no earlier one to differ from). A first
+    /// baseline records an outcome; it accepts no difference, so it is not counted as "accepted without a fix". Absent
+    /// (nil) on every baseline written before, and on every later one.
+    public var first: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case outcome, acceptedAt = "accepted_at", acceptedBy = "accepted_by", note, projectHash = "project_hash"
+        case outcome, acceptedAt = "accepted_at", acceptedBy = "accepted_by", note, projectHash = "project_hash", first
     }
 
-    public init(outcome: NormalisedOutcome, acceptedAt: String, acceptedBy: String, note: String, projectHash: String) {
+    public init(outcome: NormalisedOutcome, acceptedAt: String, acceptedBy: String, note: String, projectHash: String, first: Bool? = nil) {
         self.outcome = outcome; self.acceptedAt = acceptedAt; self.acceptedBy = acceptedBy; self.note = note; self.projectHash = projectHash
+        self.first = first
     }
 
     /// The file's bytes: sorted keys, pretty, a final newline, so equal baselines are equal files and diffs read well.
@@ -91,8 +96,10 @@ public enum Baselines {
                              at date: Date = Date()) throws -> Bool {
         if project.readOnly { throw Problem.readOnly(project.root) }
         if TrialsLayout.of(project) == .legacy { throw Problem.legacyLayout(project.name) }
-        if let old = try? load(project, id), old.outcome == outcome { return false }
-        let b = Baseline(outcome: outcome, acceptedAt: iso(date), acceptedBy: by, note: note, projectHash: projectHash(project.root))
+        let old = try? load(project, id)
+        if let old, old.outcome == outcome { return false }
+        let b = Baseline(outcome: outcome, acceptedAt: iso(date), acceptedBy: by, note: note, projectHash: projectHash(project.root),
+                         first: old == nil && !FileManager.default.fileExists(atPath: path(project, id)) ? true : nil)
         try FileManager.default.createDirectory(atPath: dir(project), withIntermediateDirectories: true)
         try b.json.write(to: URL(fileURLWithPath: path(project, id)), options: .atomic)
         return true

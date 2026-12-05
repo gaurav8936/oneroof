@@ -2,7 +2,7 @@
 # request arrives again while the first case waits with General Counsel. The second joins that case, and the duplicate
 # check (the emulator's `seen`) flags it. No new request, recording or person; General Counsel answers by the cast.
 id: thread-r01-resubmitted-duplicate
-code: S-13
+code: S-20
 title: "The same GO 166 request sent twice: the second joins the waiting case as a duplicate; one warrant, one tracker task"
 tags: [multi, route]
 traces:

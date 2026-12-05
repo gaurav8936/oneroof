@@ -211,8 +211,8 @@ final class CrossPlaceCheckTests: XCTestCase {
         try write(p, "data/recordings/warrant-writer.jsonl", rows.joined(separator: "\n") + "\n")
         let ps = errors("X5", p)
         XCTAssertTrue(messages(ps).contains("intent-refiner has no recordings (data/recordings/intent-refiner.jsonl is empty), and \(AcmeFacts.total) scenario(s) reach it"), messages(ps))
-        // Trials T6d: the two GO 174 fault stories send the same docket.
-        XCTAssertTrue(messages(ps).contains("warrant-writer has no recording for docket CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174, which r02-docket-poisoned, r02-go174-webhook-rule-change, unrecorded-matcher-pairs send(s)"), messages(ps))
+        // Trials T6d: the two GO 174 fault stories send the same docket; Trials T3g: two r02 variants too.
+        XCTAssertTrue(messages(ps).contains("warrant-writer has no recording for docket CPUC-GO174-DOCUMENT__2021-07-28-174__2024-09-11-174, which r02-docket-poisoned, r02-go174-webhook-rule-change, unrecorded-matcher-pairs, variant-r02-vp-asset-escalates-to-deputy, writes-r02-corrected-no-tracker-task send(s)"), messages(ps))
         XCTAssertTrue(ps.allSatisfy { $0.fixes.map(\.title).contains("Record from a slot") })
     }
 
@@ -504,6 +504,28 @@ final class CrossPlaceCheckTests: XCTestCase {
         let noX = ProjectCheck.run(project: p, crossPlace: false)
         XCTAssertTrue(noX.crossPlace.isEmpty)
         XCTAssertEqual(Set(noX.all.filter { $0.severity == .error }.map(\.check)), ["C3"])
+    }
+
+    /// Trials T3g (LAB-2716): the `readdir` listing finds exactly the files the FileManager listing found (hidden files,
+    /// folders and other extensions left out; a link followed).
+    func testTheExchangedFilesAreTheFileManagersListing() throws {
+        let p = try acmeCopy()
+        try FileManager.default.createDirectory(atPath: p + "/agents/folder.yaml", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: p + "/agents/linked.yaml", withDestinationPath: p + "/agents/matcher.yaml")
+        try "x".write(toFile: p + "/agents/.hidden.yaml", atomically: true, encoding: .utf8)
+        let fm = FileManager.default
+        var want: [String] = []
+        for dir in [""] + CrossPlaceFacts.exchangedFolders {
+            let full = dir.isEmpty ? p : p + "/" + dir
+            for n in (try? fm.contentsOfDirectory(atPath: full)) ?? [] where !n.hasPrefix(".") && ["json", "jsonl", "yaml", "yml"].contains((n as NSString).pathExtension.lowercased()) {
+                var isDir: ObjCBool = false
+                if fm.fileExists(atPath: full + "/" + n, isDirectory: &isDir), !isDir.boolValue { want.append(dir.isEmpty ? n : dir + "/" + n) }
+            }
+        }
+        let got = CrossPlaceFacts.exchangedFiles(p)
+        XCTAssertEqual(got, want.sorted())
+        XCTAssertTrue(got.contains("agents/linked.yaml")); XCTAssertFalse(got.contains("agents/folder.yaml")); XCTAssertFalse(got.contains("agents/.hidden.yaml"))
+        XCTAssertTrue(got.contains("trials/scenarios/variant-r01-gc-rejects.yaml"))
     }
 
     func testCrossPlaceChecksRunUnder50msOnAcme() throws {

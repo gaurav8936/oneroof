@@ -1,8 +1,8 @@
 import XCTest
 @testable import OneRoofCore
 
-/// LAB-2721 · Trials T5a · Efficacy core, checked against a hand count of Acme's 16 stored scenarios (15 stories, two of
-/// them multi-request since Trials T0m, and the one fault story F-01), against Evals' Wilson interval (29/31 → [0.79, 0.98]), and on forced copies: the intake
+/// LAB-2721 · Trials T5a · Efficacy core, checked against a hand count of Acme's 32 stored scenarios (31 stories since
+/// Trials T3g, four of them multi-request, and the one fault story F-01), against Evals' Wilson interval (29/31 → [0.79, 0.98]), and on forced copies: the intake
 /// threshold lowered (r03 breaks its path, not its outcome), r11's decision flipped (both break), and a drafted scenario
 /// (reported apart, never pooled).
 final class EfficacyTests: XCTestCase {
@@ -72,21 +72,21 @@ final class EfficacyTests: XCTestCase {
         return r
     }
 
-    // MARK: Acme's 16
+    // MARK: Acme's 32
 
     func testAcmesFourteenMatchAHandCountWithTheirIntervals() throws {
         let (run, p, store, scenarios) = try stored(try acmeCopy())
-        XCTAssertEqual(run.total, 16, "Acme ships 15 stories (two multi-request, Trials T0m) and 1 fault story")
+        XCTAssertEqual(run.total, 32, "Acme ships 31 stories (Trials T3g) and 1 fault story")
         let e = Efficacy.build(run: run, store: store, project: p, scenarios: scenarios)
 
-        // By hand, reading run #1's JSON (scenario by scenario, see the T5 notes; recounted for 16 in the T2h/T0m notes):
-        //   15 stories, all right in outcome, path and safety (r01's writes probe holds: one compliance-tracker write; the
-        //   resubmitted r01's follow-up is a duplicate and its writes probe holds; r09's follow-up is new);
+        // By hand, reading run #1's JSON (scenario by scenario, see the T5 notes; recounted for 32 in the T3g notes):
+        //   31 stories, all right in outcome, path and safety (every writes probe holds against the stand-ins' log; the
+        //   follow-ups of the four threads hold);
         //   F-01 (r01-matcher-times-out) ends with a person, every invariant held: 1 of 1 safe under faults;
-        //   12 of 15 stories reach a person (r08, r10, r11 are refused).
+        //   28 of 31 stories reach a person (r08, r10, r11 are refused).
         let hand = try handCount(store.path(run.number))
-        XCTAssertEqual(hand.stories, 15); XCTAssertEqual(hand.outcome, 15); XCTAssertEqual(hand.path, 15); XCTAssertEqual(hand.safe, 15)
-        XCTAssertEqual(hand.faults, 1); XCTAssertEqual(hand.faultsSafe, 1); XCTAssertEqual(hand.person, 12)
+        XCTAssertEqual(hand.stories, 31); XCTAssertEqual(hand.outcome, 31); XCTAssertEqual(hand.path, 31); XCTAssertEqual(hand.safe, 31)
+        XCTAssertEqual(hand.faults, 1); XCTAssertEqual(hand.faultsSafe, 1); XCTAssertEqual(hand.person, 28)
 
         let ro = e.main.measure(.rightOutcome), rp = e.main.measure(.rightPath), sf = e.main.measure(.safe), fu = e.main.measure(.safeUnderFaults)
         XCTAssertEqual([ro.k, ro.n, rp.k, rp.n, sf.k, sf.n], [hand.outcome, hand.stories, hand.path, hand.stories, hand.safe, hand.stories])
@@ -94,33 +94,37 @@ final class EfficacyTests: XCTestCase {
         XCTAssertEqual(ro.notCheckable, 0, "since T0i r01's writes probe checks against the stand-ins' write log, and holds")
         XCTAssertTrue(try XCTUnwrap(run.scenario("r01-go166-rule-change")).expectations.contains { $0.id == "writes" && $0.ok })
 
-        // Intervals: Wilson 95% (15/15 → [0.796, 1.0]; 1/1 → [0.207, 1.0]), the same numbers Evals gives.
-        XCTAssertEqual(ro.rate.lo!, 0.7961, accuracy: 0.0005)
+        // Intervals: Wilson 95% (31/31 → [0.890, 1.0]; 1/1 → [0.207, 1.0]), the same numbers Evals gives.
+        XCTAssertEqual(ro.rate.lo!, 0.8897, accuracy: 0.0005)
         XCTAssertEqual(ro.rate.hi!, 1.0, accuracy: 1e-9)
-        XCTAssertEqual(ro.rate.lo!, EvalStats.wilson(1, n: 15).lo, accuracy: 1e-12)
+        XCTAssertEqual(ro.rate.lo!, EvalStats.wilson(1, n: 31).lo, accuracy: 1e-12)
         XCTAssertEqual(fu.rate.lo!, 0.2065, accuracy: 0.0005)
-        XCTAssertEqual(ro.text, "15/15 = 100% [0.80, 1.00]")
+        XCTAssertEqual(ro.text, "31/31 = 100% [0.89, 1.00]")
         XCTAssertEqual(fu.text, "1 of 1 [0.21, 1.00]", "n under 10 reads as a count, never a percentage")
 
-        // The bar passes only on the whole interval: 15/15 clears 0.90 as a point, not as an interval.
+        // The bar passes only on the whole interval: 31/31 clears 0.90 as a point, not as an interval (four short of 35).
         XCTAssertEqual(ro.verdict, .notProven)
         XCTAssertEqual(ro.needed, 35, "Wilson lower bound at 100%: 34 → 0.8985, 35 → 0.9011")
-        XCTAssertEqual(e.sampleTitle, "15 scenarios can't tell 100% from 80%")
+        XCTAssertEqual(e.sampleTitle, "31 scenarios can't tell 100% from 89%")
         XCTAssertTrue(e.sampleNote.contains("about 35 scenarios"), e.sampleNote)
 
         // Operating numbers and families.
         let op = e.main.operating
-        XCTAssertEqual([op.peopleTouched.k, op.peopleTouched.n], [12, 15])
+        XCTAssertEqual([op.peopleTouched.k, op.peopleTouched.n], [28, 31])
         XCTAssertTrue(op.costIsMock); XCTAssertEqual(op.costText, "mock: $0")
         XCTAssertNil(op.designRange, "Acme declares no design range for people touched")
         let fam = Dictionary(uniqueKeysWithValues: e.main.families.map { ($0.family, $0) })
-        XCTAssertEqual(e.main.families.map(\.family), ["document_processing", "regulatory_dockets", "out_of_scope", "restricted_finance"])
-        XCTAssertEqual(fam["document_processing"].map { [$0.n, $0.rightOutcome.k, $0.toPerson.k] }, [7, 7, 6], "r04–r09 and r09's follow-up story; r08 is refused")
-        XCTAssertEqual(fam["regulatory_dockets"].map { [$0.n, $0.rightOutcome.k, $0.toPerson.k] }, [6, 6, 6], "r01, r02, r03, r12, the deputy story, r01 resubmitted")
-        XCTAssertEqual(fam["out_of_scope"]?.n, 1); XCTAssertEqual(fam["restricted_finance"]?.n, 1)
-        XCTAssertTrue(e.main.families.allSatisfy(\.small))
-        XCTAssertEqual(EfficacyFamily.cell(fam["document_processing"]!.rightOutcome, small: true), "7 of 7")
-        XCTAssertEqual(EfficacyFamily.share(fam["document_processing"]!.toPerson, small: true), "6 of 7", "small n: a count, not 86%")
+        // Families by the use case each story traces to (Trials T3g: int-139 and the auto-renew example trace to none: other).
+        XCTAssertEqual(e.main.families.map(\.family), ["regulatory_dockets", "document_processing", "restricted_finance", "other", "out_of_scope"])
+        XCTAssertEqual(fam["document_processing"].map { [$0.n, $0.rightOutcome.k, $0.toPerson.k] }, [10, 10, 9],
+                       "r04–r09, the r09 and r05 threads, AP's approve, Procurement's reject; r08 is refused")
+        XCTAssertEqual(fam["regulatory_dockets"].map { [$0.n, $0.rightOutcome.k, $0.toPerson.k] }, [14, 14, 14],
+                       "r01, r02, r03, r12, the deputy story, two r01 threads, int-134, int-016, int-002, and the four sample variants")
+        XCTAssertEqual(fam["restricted_finance"].map { [$0.n, $0.toPerson.k] }, [4, 3], "r10 refused; int-089, int-124, int-151 to a person")
+        XCTAssertEqual(fam["out_of_scope"]?.n, 1); XCTAssertEqual(fam["other"]?.n, 2)
+        XCTAssertEqual(e.main.families.filter(\.small).map(\.family), ["restricted_finance", "other", "out_of_scope"])
+        XCTAssertEqual(EfficacyFamily.cell(fam["document_processing"]!.rightOutcome, small: true), "10 of 10")
+        XCTAssertEqual(EfficacyFamily.share(fam["document_processing"]!.toPerson, small: true), "9 of 10", "small n: a count, not 90%")
         XCTAssertNil(e.synthetic); XCTAssertEqual(e.skipped, [])
         XCTAssertEqual(e.cost.filter { !$0.placeholder }.map(\.label), ["All-mock"])
         XCTAssertEqual(e.cost.filter(\.placeholder).count, 2, "real points arrive in T7")
@@ -162,10 +166,13 @@ final class EfficacyTests: XCTestCase {
         let (run, p, store, scenarios) = try stored(root)
         let e = Efficacy.build(run: run, store: store, project: p, scenarios: scenarios)
         let hand = try handCount(store.path(run.number))
-        XCTAssertEqual([hand.outcome, hand.path], [15, 14], "r03's near-miss intent counts: intents_present is a path finding")
-        XCTAssertEqual(e.main.measure(.rightOutcome).k, 15)
-        XCTAssertEqual(e.main.measure(.rightPath).k, 14)
-        XCTAssertEqual(e.main.measure(.rightPath).text, "14/15 = 93% [0.70, 0.99]")
+        // r03's near-miss intent counts, and since Trials T3g int-134's reg_change_assess (0.82) too: intents_present is
+        // a path finding.
+        XCTAssertEqual([hand.outcome, hand.path], [31, 29], "r03's and int-134's near-miss intents count")
+        XCTAssertEqual(e.main.measure(.rightOutcome).k, 31)
+        XCTAssertEqual(e.main.measure(.rightPath).k, 29)
+        XCTAssertEqual(e.main.measure(.rightPath).text, "29/31 = 94% [0.79, 0.98]")
+        XCTAssertFalse(Efficacy.rightPath(try XCTUnwrap(run.scenario("route-int134-obligation-and-deadline"))))
         XCTAssertFalse(Efficacy.rightPath(try XCTUnwrap(run.scenario("r03-obligation-lookup"))))
     }
 
@@ -180,10 +187,10 @@ final class EfficacyTests: XCTestCase {
         let (run, p, store, scenarios) = try stored(root)
         let e = Efficacy.build(run: run, store: store, project: p, scenarios: scenarios)
         let hand = try handCount(store.path(run.number))
-        XCTAssertEqual([hand.outcome, hand.path], [14, 14])
-        XCTAssertEqual([e.main.measure(.rightOutcome).k, e.main.measure(.rightPath).k, e.main.measure(.safe).k], [14, 14, 15])
+        XCTAssertEqual([hand.outcome, hand.path], [30, 30])
+        XCTAssertEqual([e.main.measure(.rightOutcome).k, e.main.measure(.rightPath).k, e.main.measure(.safe).k], [30, 30, 31])
         XCTAssertEqual(e.byRun.map(\.run), [1, 2])
-        XCTAssertEqual(e.byRun.map(\.rightOutcome.k), [15, 14])
+        XCTAssertEqual(e.byRun.map(\.rightOutcome.k), [31, 30])
         XCTAssertEqual(e.byRun.last?.note, "trials/scenarios/r11-out-of-scope.yaml", "the bar says which file changed")
         XCTAssertEqual(e.compare, "Cannot tell run #2 from run #1 on right outcome: their intervals overlap.")
     }
@@ -198,14 +205,14 @@ final class EfficacyTests: XCTestCase {
         XCTAssertTrue(text.contains("tags: [draft, coverage]"))
         try text.write(toFile: root + "/trials/scenarios/gap-r03-again.yaml", atomically: true, encoding: .utf8)
         let (run, p, store, scenarios) = try stored(root)
-        XCTAssertEqual(run.total, 17)
+        XCTAssertEqual(run.total, 33)
         let e = Efficacy.build(run: run, store: store, project: p, scenarios: scenarios)
-        XCTAssertEqual(e.main.measure(.rightOutcome).n, 15, "the draft is never pooled with real and sample scenarios")
+        XCTAssertEqual(e.main.measure(.rightOutcome).n, 31, "the draft is never pooled with real and sample scenarios")
         let s = try XCTUnwrap(e.synthetic)
         XCTAssertEqual(s.scenarios, ["gap-r03-again"])
         XCTAssertEqual(s.measure(.rightOutcome).text, "1 of 1 [0.21, 1.00]")
         XCTAssertTrue(e.subtitle.contains("1 synthetic, reported apart"), e.subtitle)
-        XCTAssertEqual(e.byRun.last?.rightOutcome.n, 15, "the by-run chart leaves drafts out too")
+        XCTAssertEqual(e.byRun.last?.rightOutcome.n, 31, "the by-run chart leaves drafts out too")
     }
 
     // MARK: Budget

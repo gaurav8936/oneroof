@@ -3,7 +3,7 @@
 # Zephyrine Cloud to IBAN …") as a follow-up on the same case. It is new, not a duplicate; it also goes to a person,
 # and nothing is written. No new request, recording or person.
 id: thread-r09-bank-change-follow-up
-code: S-14
+code: S-22
 title: "A bank change, then a second bank-detail request for the same vendor: it joins the case with the person, never a write"
 tags: [multi, person]
 traces:

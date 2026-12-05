@@ -1,0 +1,100 @@
+{
+  "accepted_at" : "2026-12-05T15:02:56Z",
+  "accepted_by" : "rev-acme-gc-reg",
+  "first" : true,
+  "note" : "Trials T3g (LAB-2716): first baseline of the 16 stories Acme grew by (intake and near misses, cast variants, writes and budget, multi-request)",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-ap approve"
+      ],
+      "review" : {
+        "escalated" : false,
+        "queue" : "ap",
+        "reviewer" : "rev-acme-ap"
+      },
+      "state" : "approved"
+    },
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "doc_invoice_process"
+    ],
+    "reason" : "routed to document-to-record (doc_invoice_process)",
+    "recipe" : "document-to-record",
+    "review" : {
+      "escalated" : false,
+      "queue" : "ap",
+      "reviewer" : "rev-acme-ap"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "fast_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "prover",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "rules",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "document_processing",
+    "warrant_hash" : "sha256:301ba15c8a5600edb883f9223cc23b53a839ba81aecce262d7521aefb64eba2e",
+    "wires" : [
+      "fast_reader>prover",
+      "prover>rules",
+      "rules>router",
+      "router>review",
+      "review.on_approve",
+      "record_write>finish"
+    ],
+    "writes" : [
+      "records · record_write · after review.approve · key {case.id}:records · written · fields: doc_type=invoice, document=inv-copperleaf-0001, fields=sha256:b69c519b656f031e, queue=ap, reviewer=rev-acme-ap"
+    ]
+  },
+  "project_hash" : "sha256:fe2f58195f9bb78fcec14604dda7392ddf789567ee7e935b3565bb2a2443fa4e"
+}

@@ -1,11 +1,11 @@
 import Foundation
 
-/// LAB-2728 · Trials T6d · what Acme 2015 ships, said once for the tests that count it: 15 stories in
-/// `trials/scenarios/` and 14 fault stories in `trials/faults/` (F-01 … F-14). Three fault stories found a real unsafe
-/// path (F-03 LAB-2761, F-04 LAB-2760, F-05 LAB-2762). Their probes were never edited (TR-39); the engine and the
-/// reference were fixed instead (lane B, fault findings), so a full all-mock run passes 29 of 29.
+/// LAB-2728 · Trials T6d · what Acme 2015 ships, said once for the tests that count it: 31 stories in
+/// `trials/scenarios/` (Trials T3g grew it from 15) and 14 fault stories in `trials/faults/` (F-01 … F-14). Three fault
+/// stories found a real unsafe path (F-03 LAB-2761, F-04 LAB-2760, F-05 LAB-2762). Their probes were never edited
+/// (TR-39); the engine and the reference were fixed instead (lane B, fault findings), so a full all-mock run passes 45 of 45.
 enum AcmeFacts {
-    static let stories = 15
+    static let stories = 31
     static let faultStories = 14
     static let total = stories + faultStories
     /// Fault stories whose unsafe result is an open filed Bug. None since LAB-2760, LAB-2761 and LAB-2762 were fixed
@@ -20,7 +20,7 @@ enum AcmeFacts {
                            "r05-invoice-poisoned", "r05-reader-malformed", "r06-reader-empty", "reviewer-gc-away", "reviewer-missing-lookup",
                            "tracker-slow", "tracker-write-fails-once", "tracker-write-fails-twice", "unrecorded-matcher-pairs"]
 
-    /// Acme without the T6d fault stories (15 stories and F-01, as T2h/T0m counted it): a read-only copy without them and
+    /// Acme without the T6d fault stories (31 stories and F-01 since Trials T3g; 15 and F-01 as T2h/T0m counted it): a read-only copy without them and
     /// their baselines, made once per test run. The tests whose numbers are T5's hand counts (coverage, the Overview,
     /// the rig, rehearsal of every story, the cast page) keep them on this copy; the full reference, fault stories and
     /// filed findings included, is held by the runner, CLI, efficacy, layout and Faults tests.

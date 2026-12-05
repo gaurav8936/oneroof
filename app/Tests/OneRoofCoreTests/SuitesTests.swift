@@ -56,13 +56,14 @@ final class SuitesTests: XCTestCase {
         let m = s.allMembers(scenarios: scen, folders: TrialSuites.storyFolders(p))
         XCTAssertEqual(m["smoke"]?.count, 12, "the 12 samples")
         XCTAssertTrue(m["smoke"]!.allSatisfy { $0.hasPrefix("r") && !$0.contains("matcher-times-out") })
-        // Every story in trials/scenarios/, counted off the folder (15 since Trials T0m: the 12 samples, the clock story
-        // and the two multi-request stories); the multi-request stories are not samples, so not in Smoke.
+        // Every story in trials/scenarios/, counted off the folder (31 since Trials T3g: the 12 samples, the clock story,
+        // four multi-request stories and the 15 other T3g stories); none of the new stories is a sample, so not in Smoke.
         let inFolder = try FileManager.default.contentsOfDirectory(atPath: Self.reference + "/trials/scenarios").filter { $0.hasSuffix(".yaml") }.count
-        XCTAssertEqual(inFolder, 15)
+        XCTAssertEqual(inFolder, 31)
         XCTAssertEqual(m["regression"]?.count, inFolder, "every story in trials/scenarios/")
         XCTAssertTrue(m["regression"]!.contains("thread-r01-resubmitted-duplicate") && m["regression"]!.contains("thread-r09-bank-change-follow-up"))
-        XCTAssertFalse(m["smoke"]!.contains { $0.hasPrefix("thread-") })
+        XCTAssertFalse(m["smoke"]!.contains { $0.hasPrefix("thread-") || $0.hasPrefix("route-") || $0.hasPrefix("variant-") || $0.hasPrefix("writes-") })
+        XCTAssertEqual(m["ship-gate"], m["regression"], "the Ship gate is Regression")
         XCTAssertFalse(m["regression"]!.contains("r01-matcher-times-out"))
         XCTAssertEqual(m["faults"], ["r01-matcher-times-out"])
         XCTAssertEqual(m["ship-gate"], m["regression"], "the Ship gate is Regression, in real mode")
@@ -202,8 +203,10 @@ final class SuitesTests: XCTestCase {
 
     func testAnObligationLookupEditCrossesOnlyTheStoriesThatRunIt() throws {
         let sel = try crossing(["recipes/obligation-lookup.yaml"])
-        // By hand: the stories whose recipe is obligation-lookup (r03, r12; Acme has no variants of them yet).
-        XCTAssertEqual(sel.keys.sorted(), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
+        // By hand: the stories whose recipe is obligation-lookup (r03, r12, and since Trials T3g eval item int-134 and
+        // the compliance desk's escalation on r12).
+        XCTAssertEqual(sel.keys.sorted(), ["r03-obligation-lookup", "r12-filing-deadline-lookup", "route-int134-obligation-and-deadline",
+                                           "variant-r12-compliance-escalates-to-deputy"])
         XCTAssertTrue(sel["r03-obligation-lookup"]?.hasPrefix("passes obligation-lookup/") ?? false, "\(sel)")
     }
 
@@ -242,7 +245,7 @@ final class SuitesTests: XCTestCase {
         let r = cli(["hold", "--project", p, "--changed", "recipes/obligation-lookup.yaml", "--dry-run"])
         XCTAssertEqual(r.code, 0, r.all)
         XCTAssertTrue(r.out.contains { $0.contains("r03-obligation-lookup · Smoke, Regression · passes obligation-lookup/") }, r.all)
-        XCTAssertTrue(r.out.last?.hasPrefix("2 must-pass scenario(s) cross the change") ?? false, r.all)
+        XCTAssertTrue(r.out.last?.hasPrefix("4 must-pass scenario(s) cross the change") ?? false, r.all)
         let real = cli(["hold", "--project", p, "--changed", "recipes/obligation-lookup.yaml"])
         XCTAssertEqual(real.code, 0, real.all)
         XCTAssertTrue(real.all.contains("· clear"), real.all)

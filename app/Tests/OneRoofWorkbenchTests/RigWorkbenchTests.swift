@@ -103,7 +103,7 @@ final class RigWorkbenchTests: XCTestCase {
         XCTAssertNotNil(b.wire("slot:intent-refiner>place:contract"))
         XCTAssertFalse(b.wires.filter { !$0.from.hasPrefix("place:") || !$0.to.hasPrefix("place:") }.contains { $0.isContract })
         XCTAssertTrue(b.rigOnDisk)
-        XCTAssertEqual(b.countLine, "Acme 2015 · 3 recipes · 1 cast · 2 stand-ins · 6 probes · 1 fault")
+        XCTAssertEqual(b.countLine, "Acme 2015 · 3 recipes · 1 cast · 2 stand-ins · 8 probes · 1 fault")
     }
 
     // MARK: T2b · kinds
@@ -132,8 +132,11 @@ final class RigWorkbenchTests: XCTestCase {
         // Probes, aggregated per kind and target.
         XCTAssertEqual(b.blocks.filter { $0.kind == .probe }.map(\.id), [
             "probe:asks:cast:review", "probe:never:place:recipe:docket-change-to-action",
+            // Trials T3g: `never` probes on a document story (no record written) and a `writes` probe on records (AP's approve).
+            "probe:never:place:recipe:document-to-record",
             "probe:route:place:contract>place:recipe:docket-change-to-action", "probe:route:place:contract>place:recipe:document-to-record",
             "probe:route:place:contract>place:recipe:obligation-lookup", "probe:writes:standin:compliance-tracker",
+            "probe:writes:standin:records",
         ])
         XCTAssertEqual(b.block("probe:writes:standin:compliance-tracker")?.attachedTo, "standin:compliance-tracker")
         XCTAssertEqual(b.block("probe:never:place:recipe:docket-change-to-action")?.label, "invariant")
@@ -236,7 +239,9 @@ final class RigWorkbenchTests: XCTestCase {
         let expected = run.scenarios.filter { $0.evidence?.intake["decision"]?.string == "route" && $0.evidence?.intake["recipe"]?.string == "docket-change-to-action" }.map(\.id)
         XCTAssertEqual(c.scenarios, expected)
         XCTAssertEqual(Set(c.scenarios), ["r01-go166-rule-change", "r02-go174-webhook-rule-change", "wait-r01-gc-away-to-deputy", "r01-matcher-times-out",
-                                          "thread-r01-resubmitted-duplicate"])
+                                          "thread-r01-resubmitted-duplicate", "thread-r01-docket-follow-up-deadline", "variant-int016-bess-vp-rates",
+                                          "variant-r01-gc-rejects", "variant-r02-vp-asset-escalates-to-deputy", "writes-int002-webhook-warrant-in-budget",
+                                          "writes-r02-corrected-no-tracker-task"])
         XCTAssertEqual(c.scenariosFrom, "run #1")
         XCTAssertEqual(c.total, run.total)
         XCTAssertEqual(c.title, "Intake contract → docket-change-to-action")
@@ -336,9 +341,10 @@ final class RigWorkbenchTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: rigValue, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: rigPath))
         let b = try board(root)
         let x12 = b.problems.filter { $0.check == "X12" }
-        // The recipe's write, and (Trials T0m) the r09 follow-up story's `never: {writes: {system: records}}` probe, which
-        // needs a stand-in to be checked at all.
-        XCTAssertEqual(x12.count, 2, "\(b.problems.map(\.message))")
+        // The recipe's write, and every story with a `writes` or `never: writes` probe on records, which needs a stand-in
+        // to be checked at all: the r09 follow-up story (Trials T0m), and since Trials T3g int-089, int-124, the r05
+        // thread, Procurement's reject and AP's approve.
+        XCTAssertEqual(x12.count, 7, "\(b.problems.map(\.message))")
         XCTAssertTrue(x12.contains { $0.message.hasPrefix("thread-r09-bank-change-follow-up expects writes to records, which has no stand-in") }, "\(x12.map(\.message))")
         XCTAssertNotNil(b.block("standin:records"), "the recipe's write still shows the system on the rig")
         XCTAssertEqual(Set(b.blockProblems["standin:records"]?.map(\.check) ?? []), ["X12"])

@@ -34,7 +34,7 @@ public final class TrialsT5State {
 
     /// What the Overview's tiles need, for the selected run: efficacy (without the by-run chart) and coverage's counters
     /// and gaps. Cheap enough for the Overview's 300 ms open; the rest waits for the Efficacy or Coverage tab.
-    func refresh(project p: SystemProject?, map: SystemMap?, store: RunStore?, run: StoredRun?) {
+    func refresh(project p: SystemProject?, map: SystemMap?, store: RunStore?, run: StoredRun?, listed: [StoredRunSummary]? = nil) {
         let t0 = Date()
         self.project = p; self.map = map; self.store = store; self.run = run; pagesRun = nil
         fidelity = nil; coverageMap = nil
@@ -42,7 +42,7 @@ public final class TrialsT5State {
         scenarios = ScenarioCodec.load(p).scenarios
         efficacy = Efficacy.build(run: run, store: nil, project: p, scenarios: scenarios)
         // Coverage over the latest run of each trial set, the selected run standing in for its own set (not read again).
-        let runs = [run] + (store.map { Coverage.latestPerSet($0, except: run.set) } ?? [])
+        let runs = [run] + (store.map { Coverage.latestPerSet($0, except: run.set, listed: listed) } ?? [])
         let team = TeamRegistry.load(project: p.root)
         coverage = Coverage.build(project: p, map: map, runs: runs, scenarios: scenarios, names: { w in team?.person(w)?.name ?? w })
         computeMs = Date().timeIntervalSince(t0) * 1000

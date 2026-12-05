@@ -71,7 +71,7 @@ final class OnSavePlacesTests: XCTestCase {
         spin { badge.badge.run == runner.results.last?.run }
         let res = try XCTUnwrap(runner.results.last)
         XCTAssertEqual(res.state, .stored, res.message)
-        XCTAssertEqual(Set(res.ran), ["r03-obligation-lookup", "r12-filing-deadline-lookup"], "only the stories that pass the lookup step")
+        XCTAssertEqual(Set(res.ran), ["r03-obligation-lookup", "r12-filing-deadline-lookup", "route-int134-obligation-and-deadline", "variant-r12-compliance-escalates-to-deputy"], "only the stories that pass the lookup step (four since Trials T3g)")
         XCTAssertEqual(res.facts?.places.first, "Factory", "the place's own save comes first: \(res.facts?.files ?? [])")
         XCTAssertEqual(badge.badge.tone, .green, badge.badge.help)
         XCTAssertFalse(badge.badge.text.contains("checking"), badge.badge.text)

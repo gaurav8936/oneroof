@@ -58,7 +58,7 @@ final class AcmeStoriesT2hTests: XCTestCase {
 
     func testEveryAcmeStoryIsWrittenWithProbes() throws {
         let all = loaded
-        XCTAssertEqual(all.count, AcmeFacts.total, "with the 13 Trials T6d fault stories")
+        XCTAssertEqual(all.count, AcmeFacts.total, "31 stories (Trials T3g) and the 14 fault stories (Trials T6d)")
         for s in all {
             XCTAssertNotNil(s.probes, "\(s.id) has then: probes")
             XCTAssertTrue((s.spelling?.given ?? false) || s.extends != nil, "\(s.id) says given: (or inherits it)")

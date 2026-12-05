@@ -56,7 +56,7 @@ final class TrialsLayoutTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: ref + "/scenarios"))
         XCTAssertEqual(files(ref + "/trials/faults").count, AcmeFacts.faultStories, "Trials T6d: Acme's 14 fault stories")
         XCTAssertEqual(files(ref + "/trials/faults").first, "r01-matcher-times-out.yaml")
-        XCTAssertEqual(files(ref + "/trials/scenarios").count, 15)
+        XCTAssertEqual(files(ref + "/trials/scenarios").count, AcmeFacts.stories, "Trials T3g: 31 stories")
         XCTAssertEqual(files(ref + "/trials/.baseline").count, AcmeFacts.total - AcmeFacts.findings.count, "a filed finding is never accepted")
         let p = try SystemProject.load(ref, readOnly: true)
         XCTAssertEqual(TrialsLayout.of(p), .trials)
@@ -156,7 +156,8 @@ final class TrialsLayoutTests: XCTestCase {
         let r = cli(["migrate", "--project", p])
         XCTAssertEqual(r.code, 0, r.all)
         let status = git(["status", "--porcelain"]).1.split(separator: "\n").map(String.init)
-        XCTAssertEqual(status.count, 59, status.joined(separator: "\n"))   // + the three fixed findings' baselines (LAB-2760/61/62)
+        // Every story, every baseline (a filed finding has none) and the one other file the move takes: 45 + 45 + 1.
+        XCTAssertEqual(status.count, AcmeFacts.total + (AcmeFacts.total - AcmeFacts.findings.count) + 1, status.joined(separator: "\n"))
         XCTAssertTrue(status.allSatisfy { $0.hasPrefix("R") }, "every file is a staged rename: " + status.joined(separator: "\n"))
         XCTAssertTrue(status.contains { $0.hasPrefix("RM") && $0.hasSuffix("trials/faults/r01-matcher-times-out.yaml") }, "renamed, then its code line added")
     }

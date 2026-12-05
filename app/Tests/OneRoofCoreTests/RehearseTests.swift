@@ -44,22 +44,29 @@ final class RehearseTests: XCTestCase {
     // MARK: Chips come from scenarios (D50)
 
     func testChipsAreTheScenariosTouchingTheRecipe() throws {
-        XCTAssertEqual(try session().scenarios.map(\.id), ["r01-go166-rule-change", "r01-matcher-times-out", "r02-go174-webhook-rule-change", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy"])
-        XCTAssertEqual(try session("obligation-lookup").scenarios.map(\.id), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
-        XCTAssertEqual(try session("document-to-record").scenarios.map(\.id).count, 7)
+        // Trials T3g: every docket story, and int-151 (sent to a person, but its intake answer names the docket recipe).
+        XCTAssertEqual(try session().scenarios.map(\.id), ["r01-go166-rule-change", "r01-matcher-times-out", "r02-go174-webhook-rule-change", "route-int151-compare-and-bank-change-to-person",
+                                                       "thread-r01-docket-follow-up-deadline", "thread-r01-resubmitted-duplicate", "variant-int016-bess-vp-rates", "variant-r01-gc-rejects",
+                                                       "variant-r02-vp-asset-escalates-to-deputy", "wait-r01-gc-away-to-deputy", "writes-int002-webhook-warrant-in-budget",
+                                                       "writes-r02-corrected-no-tracker-task"])
+        XCTAssertEqual(try session("obligation-lookup").scenarios.map(\.id), ["r03-obligation-lookup", "r12-filing-deadline-lookup", "route-int134-obligation-and-deadline",
+                                                                            "variant-r12-compliance-escalates-to-deputy"])
+        XCTAssertEqual(try session("document-to-record").scenarios.map(\.id).count, 10, "r04–r09, the r09 and r05 threads, AP's approve, Procurement's reject")
         let s = try session()
-        XCTAssertEqual(s.scenarios.map(Rehearse.chip), ["r01", "r01-matcher-times-out", "r02", "thread-r01-resubmitted-duplicate", "wait-r01-gc-away-to-deputy"])
+        XCTAssertEqual(s.scenarios.map(Rehearse.chip), ["r01", "r01-matcher-times-out", "r02", "route-int151-compare-and-bank-change-to-person", "thread-r01-docket-follow-up-deadline",
+                                                       "thread-r01-resubmitted-duplicate", "variant-int016-bess-vp-rates", "variant-r01-gc-rejects", "variant-r02-vp-asset-escalates-to-deputy",
+                                                       "wait-r01-gc-away-to-deputy", "writes-int002-webhook-warrant-in-budget", "writes-r02-corrected-no-tracker-task"])
         // LAB-2579: the GO 166 docket is r01 (the design's "03" chip was wrong); its chip says review (escalated).
         XCTAssertEqual(Rehearse.outcomeLabel(s.scenarios[0].expect.outcome), "review")
         XCTAssertEqual(s.scenario("r01")?.id, "r01-go166-rule-change", "a sample id finds the sample's own scenario")
     }
 
-    // MARK: All 16 rehearse (13 + the Trials T0h clock story + the two Trials T0m multi-request stories)
+    // MARK: All 32 rehearse (13 + the Trials T0h clock story + the two Trials T0m multi-request stories + 16 Trials T3g)
 
     func testAllThirteenAcmeScenariosRehearseAndMatch() throws {
         let sessions = try ["docket-change-to-action", "obligation-lookup", "document-to-record"].map { try session($0) }
         let all = sessions[0].all
-        XCTAssertEqual(all.count, 16)
+        XCTAssertEqual(all.count, 32)
         for s in all {
             let ses = sessions.first { $0.recipe == Self.recipe(of: s, among: sessions) }!
             let r = try ses.rehearse(s.id)
@@ -218,7 +225,7 @@ final class RehearseTests: XCTestCase {
 
         let all = cli(["rehearse", "document-to-record", "--all", "--project", Self.reference, "--json"])
         XCTAssertEqual(all.code, 0, all.err)
-        XCTAssertEqual(try JSONDecoder().decode([Rehearsal].self, from: Data(all.out.utf8)).count, 7)
+        XCTAssertEqual(try JSONDecoder().decode([Rehearsal].self, from: Data(all.out.utf8)).count, 10)
 
         XCTAssertEqual(cli(["rehearse", "--sample", "r01", "--project", Self.reference]).code, 2, "no recipe")
         XCTAssertEqual(cli(["rehearse", "docket-change-to-action", "--project", Self.reference]).code, 2, "no sample")

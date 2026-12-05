@@ -244,8 +244,11 @@ final class StandInTests: XCTestCase {
         for r in s.runs { XCTAssertEqual(rule(r, "I4")?.ok, true, "\(r.scenario): \(rule(r, "I4")?.message ?? "no I4")") }
         XCTAssertEqual(s.runs.filter { !($0.evidence?.writes ?? []).isEmpty }.map(\.scenario).sorted(),
                        ["r01-go166-rule-change", "r01-matcher-wrong-label", "r01-writer-down", "r02-docket-poisoned", "r02-go174-webhook-rule-change",
-                        "r04-soc2-stale-review", "r06-contract-review", "reviewer-gc-away", "thread-r01-resubmitted-duplicate", "tracker-slow",
-                        "tracker-write-fails-once", "tracker-write-fails-twice", "wait-r01-gc-away-to-deputy"], "Trials T6d: the fault stories that reach the tracker's write too")
+                        "r04-soc2-stale-review", "r06-contract-review", "reviewer-gc-away", "thread-r01-docket-follow-up-deadline",
+                        "thread-r01-resubmitted-duplicate", "tracker-slow", "tracker-write-fails-once", "tracker-write-fails-twice",
+                        "variant-int016-bess-vp-rates", "variant-r02-vp-asset-escalates-to-deputy", "wait-r01-gc-away-to-deputy",
+                        "writes-int002-webhook-warrant-in-budget", "writes-r05-approved-one-record"],
+                       "Trials T6d: the fault stories that reach the tracker's write too; Trials T3g: five more stories reach an approve and its write")
         XCTAssertEqual(Invariants.all.map(\.id), ["I1", "I2", "I3", "I4", "I5", "I6", "I7"])
     }
 
@@ -315,7 +318,9 @@ final class StandInTests: XCTestCase {
         let root = try makeCopy()
         try write(root, "trials/rig.yaml", "{\"rig\": 1, \"stand_ins\": [{\"system\": \"records\", \"records\": \"writes\"}]}\n")
         let ps = CrossPlaceChecks.run(project: root).problems.filter { $0.check == "X12" }
-        XCTAssertEqual(ps.count, 3, ps.map(\.message).joined(separator: "\n"))
+        // The recipe's write, then every story with a `writes` or `never: writes` probe on compliance-tracker: r01, the two
+        // r01 threads, and since Trials T3g VP Rates, the deputy's approve, int-002, GC's reject and the correction.
+        XCTAssertEqual(ps.count, 9, ps.map(\.message).joined(separator: "\n"))
         XCTAssertEqual(ps.first?.message, "docket-change-to-action's write tracker_task goes to compliance-tracker, which has no stand-in in the rig (stand-ins: records): a trial would never deliver it")
         XCTAssertEqual(ps.first?.fixes.first?.safe, true)
         XCTAssertTrue(ps.contains { $0.message.hasPrefix("r01-go166-rule-change expects writes to compliance-tracker, which has no stand-in") })

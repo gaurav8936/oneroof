@@ -14,6 +14,9 @@ import XCTest
 ///   - the sweep takes one intent's own threshold, which the emulator reads.
 final class OnSaveTests: XCTestCase {
     static var reference: String { ReferenceManifestTests.reference }
+    /// The stories whose path passes the obligation lookup: r03 and r12, and since Trials T3g eval item int-134 and the
+    /// compliance desk's escalation on r12.
+    static let lookupStories: Set<String> = ["r03-obligation-lookup", "r12-filing-deadline-lookup", "route-int134-obligation-and-deadline", "variant-r12-compliance-escalates-to-deputy"]
     static var artifacts: URL {
         let u = CanvasFixtures.artifacts.deletingLastPathComponent().appendingPathComponent("trials")
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
@@ -106,15 +109,15 @@ final class OnSaveTests: XCTestCase {
         let run = try store.load(try XCTUnwrap(res.run))
         XCTAssertEqual(run.trigger, "on_save")
         XCTAssertEqual(run.set, "on save · Factory")
-        XCTAssertEqual(Set(run.scenarios.map(\.id)), ["r03-obligation-lookup", "r12-filing-deadline-lookup"], "only the crossing stories ran")
+        XCTAssertEqual(Set(run.scenarios.map(\.id)), Self.lookupStories, "only the crossing stories ran")
         let facts = try XCTUnwrap(run.onSave)
         XCTAssertEqual(facts.files, [Self.lookup])
         XCTAssertTrue(facts.parts.contains { $0.contains("obligation-lookup/review") }, "\(facts.parts)")
         XCTAssertEqual(facts.considered, try considered().count)
-        XCTAssertEqual(facts.carried.total, facts.considered - 2, "every other story's last result is carried")
+        XCTAssertEqual(facts.carried.total, facts.considered - Self.lookupStories.count, "every other story's last result is carried")
         XCTAssertEqual(facts.checks.errors, 0, facts.checks.lines.joined(separator: "\n"))
         XCTAssertEqual(facts.since, "the project as the runner found it")
-        XCTAssertEqual(run.passed, 2)
+        XCTAssertEqual(run.passed, Self.lookupStories.count)
         // Stamps are the saved state, so the badge is fresh.
         XCTAssertEqual(run.stamps.files[Self.lookup], sha256Hex(try Data(contentsOf: URL(fileURLWithPath: root + "/" + Self.lookup))))
         try "Trials T3c on-save, Acme, obligation-lookup gate edit: save → stored run in \(String(format: "%.2f", secs)) s (debounce 0.2 s); steps (ms) \(res.timings)\n"
@@ -125,7 +128,7 @@ final class OnSaveTests: XCTestCase {
         r.saved([Self.lookup], place: "Factory")
         XCTAssertTrue(r.waitUntilIdle(timeout: 60))
         XCTAssertEqual(r.results.last?.facts?.since, "on-save run #\(res.run!)")
-        XCTAssertEqual(Set(r.results.last?.ran ?? []), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
+        XCTAssertEqual(Set(r.results.last?.ran ?? []), Self.lookupStories)
     }
 
     func testAQuietSaveStoresAFreshRunWithNoStoryReRun() throws {
@@ -236,7 +239,7 @@ final class OnSaveTests: XCTestCase {
         r.saved([Self.lookup], place: "Factory")
         XCTAssertTrue(r.waitUntilIdle(timeout: 60))
         let facts = try XCTUnwrap(r.results.last?.facts)
-        XCTAssertEqual(facts.carried.total, facts.considered - 2 + faults.count)
+        XCTAssertEqual(facts.carried.total, facts.considered - Self.lookupStories.count + faults.count)
         XCTAssertEqual(facts.carried.failed, failing)
         let b = TrialBadgeReader(root: root, base: runs).read(onSave: true)
         XCTAssertEqual(b.tone, failing > 0 ? .red : .green, b.text)
@@ -298,10 +301,10 @@ final class OnSaveTests: XCTestCase {
         let p = try SystemProject.load(root)
         let all = ScenarioCodec.load(p).scenarios
         // The base run holds the save-triggered sets only, so the fault stories count as never passed (always run);
-        // among the 15 stories, only the two that pass obligation-lookup cross.
+        // among the 31 stories, only the four that pass obligation-lookup cross (two since Trials T3g).
         let expected = Crossing.select(TrialChange(files: [Self.lookup]), project: p, scenarios: all, paths: Crossing.paths(store))
         let stories = Set(try considered())
-        XCTAssertEqual(Set(expected.keys).intersection(stories), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
+        XCTAssertEqual(Set(expected.keys).intersection(stories), Self.lookupStories)
         let r = cli(["run", "--project", root, "--changed", Self.lookup])
         XCTAssertTrue(r.out.first?.contains("\(expected.count) of \(all.count) scenario(s)") ?? false, r.all)
         XCTAssertTrue(r.all.contains("note: --changed \(Self.lookup): \(expected.count) of \(all.count) scenario(s) cross the change"), r.all)
@@ -356,13 +359,13 @@ final class OnSaveTests: XCTestCase {
         let gate = try bytes(Self.lookup, "\"after\": \"72h\"", "\"after\": \"96h\"")
         let sel = hold.select(TrialChange(files: [Self.lookup]), changes: [Self.lookup: gate])
         XCTAssertNil(sel.note)
-        XCTAssertEqual(sel.crossing.keys.sorted(), ["r03-obligation-lookup", "r12-filing-deadline-lookup"], "the obligation-lookup proof still holds")
+        XCTAssertEqual(Set(sel.crossing.keys), Self.lookupStories, "the obligation-lookup proof still holds")
         XCTAssertTrue(sel.crossing["r03-obligation-lookup"]?.why.contains("obligation-lookup/review") ?? false, "\(sel.crossing)")
 
         // A quiet recipe setting: block by block it reaches nothing; the whole file would select both stories.
         let note = try bytes(Self.lookup, "\"rehearse\": \"emulator\"", "\"rehearse\": \"emulator\", \"notes\": \"why the gate waits\"")
         XCTAssertEqual(hold.select(TrialChange(files: [Self.lookup]), changes: [Self.lookup: note]).crossing.count, 0)
-        XCTAssertEqual(hold.select(TrialChange(files: [Self.lookup])).crossing.count, 2, "by file name only, the whole file counts")
+        XCTAssertEqual(hold.select(TrialChange(files: [Self.lookup])).crossing.count, Self.lookupStories.count, "by file name only, the whole file counts")
 
         // An intake threshold edit: the stories whose last passing path crosses intake.
         let p = try SystemProject.load(root)
@@ -391,9 +394,9 @@ final class OnSaveTests: XCTestCase {
         let gate = try bytes(Self.lookup, "\"after\": \"72h\"", "\"after\": \"96h\"")
         let v = TrialHold(root: root, base: runs).evaluate([Self.lookup: gate], place: "Factory")
         XCTAssertEqual(v.state, .clear, v.message)
-        XCTAssertEqual(Set(v.crossing.keys), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
+        XCTAssertEqual(Set(v.crossing.keys), Self.lookupStories)
         let run = try store.load(try XCTUnwrap(v.run))
-        XCTAssertEqual(Set(run.scenarios.map(\.id)), ["r03-obligation-lookup", "r12-filing-deadline-lookup"])
+        XCTAssertEqual(Set(run.scenarios.map(\.id)), Self.lookupStories)
     }
 
     // MARK: LAB-2759 · the sweep beyond controls

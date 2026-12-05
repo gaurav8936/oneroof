@@ -123,6 +123,26 @@ final class TrialRunStoreTests: XCTestCase {
         XCTAssertEqual(cli(["runs", "--project", Self.reference, "--limit", "0"]).code, 2)
     }
 
+    /// Trials T3g (LAB-2716): the run list reads a run's top level without parsing its scenarios, and the place's previous
+    /// run is read without its evidence. Both give exactly what the full read gives, on a real stored run of Acme.
+    func testTheFastSummaryAndTheEvidenceFreeReadMatchTheFullRead() throws {
+        let (run, _, store) = try storedRun(Self.reference)
+        let d = try XCTUnwrap(FileManager.default.contents(atPath: store.path(run.number)))
+        let fast = try XCTUnwrap(RunStore.summaryObject(d), "the stored shape splices")
+        var full = try XCTUnwrap(try JSONSerialization.jsonObject(with: d) as? [String: Any])
+        XCTAssertEqual((full["scenarios"] as? [Any])?.count, Self.count)
+        full["scenarios"] = [Any]()
+        XCTAssertEqual(NSDictionary(dictionary: fast), NSDictionary(dictionary: full), "everything but the scenarios, byte for byte")
+        XCTAssertEqual(store.list().first?.total, Self.count)
+        XCTAssertNil(RunStore.summaryObject(Data("{\"scenarios\": []}".utf8)), "another shape falls back to the full read")
+        let light = try store.load(run.number, evidence: false), heavy = try store.load(run.number)
+        XCTAssertTrue(light.scenarios.allSatisfy { $0.evidence == nil })
+        var stripped = heavy
+        for i in stripped.scenarios.indices { stripped.scenarios[i].evidence = nil }
+        XCTAssertEqual(light, stripped, "only the evidence is left out")
+        XCTAssertEqual(store.previous(run.number + 1, evidence: false), light)
+    }
+
     func testRunsNeverGoIntoTheProjectAndNoStoreSkipsIt() throws {
         let p = try acmeCopy()
         let before = RunStore.fileHashes(p)

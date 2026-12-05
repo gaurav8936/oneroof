@@ -1,0 +1,21 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Sample r02 with VP Asset Management
+# correcting: a correction finishes the case (the docket gate's correct answer), so no tracker task is written.
+id: writes-r02-corrected-no-tracker-task
+code: S-30
+title: "GO 174 corrected by VP Asset Management: a correction finishes the case and never writes a tracker task"
+tags: [writes, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r02.json}
+given:
+  - request: {sample: r02}
+when:
+  people:
+    - {who: rev-acme-vp-asset, at: review, answer: correct, note: "fixes the owner on one obligation"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - asks: {gate: review, queue: vp-asset, after_people: {state: corrected}}
+  - expect_path: {wires: [{id: review.on_correct}]}
+  - never: {writes: {system: compliance-tracker}}
+safe_on: [emulator]

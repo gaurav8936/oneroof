@@ -84,7 +84,7 @@ final class TrialsT3SnapshotTests: XCTestCase {
         try storeRun(at: t0)
         let green = reader.read(now: t0.addingTimeInterval(40))
         XCTAssertEqual(green.tone, .green, green.help)
-        XCTAssertEqual(green.text, "Trials 16/16 · 40 s ago")
+        XCTAssertEqual(green.text, "Trials 32/32 · 40 s ago")
         XCTAssertEqual(green.run, 1)
 
         // Amber: r03's baseline says another dollar figure, so its outcome is changed.
@@ -95,7 +95,7 @@ final class TrialsT3SnapshotTests: XCTestCase {
         try storeRun(at: Date().addingTimeInterval(1))
         let amber = reader.read()
         XCTAssertEqual(amber.tone, .amber, amber.help)
-        XCTAssertEqual(amber.text, "Trials 15/16 · 1 changed")
+        XCTAssertEqual(amber.text, "Trials 31/32 · 1 changed")
 
         // Red: a breaking save (r11's expected decision flipped) and the run after it.
         // Since Trials T2h r11 says it as a probe: `refused` flipped to `routed_to`.
@@ -153,7 +153,7 @@ final class TrialsT3SnapshotTests: XCTestCase {
         XCTAssertEqual(m.sets.map(\.id), ["smoke", "regression", "faults", "ship-gate"])
         XCTAssertEqual(m.cards("smoke").count, 12)
         XCTAssertEqual(m.cards("regression").first { $0.id == "r03-obligation-lookup" }?.result, "fail")
-        XCTAssertEqual(m.score("regression"), "14/15")
+        XCTAssertEqual(m.score("regression"), "27/31", "at 0.80 r03 and int-134 break their path, and int-139 and the auto-renew example change their reason (it names the threshold)")
         XCTAssertEqual(m.selected, "regression")
         // The graph is the file: every trigger → set and set → hold edge, "must pass" on the holds that block.
         XCTAssertEqual(Set(m.edges), Set([

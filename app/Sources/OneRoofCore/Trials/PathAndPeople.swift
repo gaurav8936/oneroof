@@ -127,8 +127,12 @@ public struct PathExpect: Equatable, Sendable {
             cmp("result", x.result, s["result"]?.string)
             // Trials T7: in mixed and real mode an expected `mock` (a model answered, from its recording) holds when the
             // model answered for real, and `recording` holds as `model`: the path is the same, only who answered differs.
+            // Trials T3g (LAB-2716): a model step the fixed template answered (on_missing: fallback-template, said in
+            // `decided_by: template (no recording)`) had no recording, though its trace mode is `real` (code wrote the
+            // words). `mode: no recording` is the declaration I5 asks for, so it matches that step too.
+            let templated = (s["decided_by"]?.string ?? "").hasPrefix("template")
             if realMode, x.mode == "mock", let got = s["mode"]?.string, ["real", "real + mock"].contains(got) { cmp("mode", got, got) }
-            else { cmp("mode", x.mode, s["mode"]?.string) }
+            else { cmp("mode", x.mode, x.mode == "no recording" && templated ? "no recording" : s["mode"]?.string) }
             if realMode, x.decidedBy == "recording", s["decided_by"]?.string == "model" { cmp("decided_by", "model", "model") }
             else { cmp("decided_by", x.decidedBy, s["decided_by"]?.string) }
         }

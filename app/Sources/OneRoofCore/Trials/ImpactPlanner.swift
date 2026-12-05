@@ -286,6 +286,9 @@ public struct ImpactPlanner {
         for s in scenarios {
             if named.contains(s.id) { out[s.id] = "its own file changed"; continue }
             if case .sample(let sid, _)? = s.request, samples.contains(sid) { out[s.id] = "sends sample \(sid)"; continue }
+            // Trials T3g (LAB-2716): a story whose first request is an eval item (`request: {eval: <id>}`) is crossed when
+            // that item changes, like a follow-up's.
+            if case .inline(let v)? = s.request, let eid = v["eval"]?.string, samples.contains("eval:" + eid) { out[s.id] = "sends eval item \(eid)"; continue }
             // Trials T0m: a follow-up's request counts too (a sample, or an eval item as `eval:<id>`).
             if let why = s.followUps.lazy.compactMap({ f -> String? in
                 switch f.request {

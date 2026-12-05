@@ -121,7 +121,9 @@ final class TrialsPlaceViewTests: XCTestCase {
         let o = try XCTUnwrap(m.overview)
         let b = try XCTUnwrap(o.banner)
         XCTAssertTrue(b.text.contains("intake/controls.defaults.yaml"), b.text)
-        XCTAssertEqual(b.broke, ["r03-obligation-lookup"])
+        // Trials T3g: at 0.80 int-134 near-misses reg_change_assess (0.82) like r03, and the two person stories with no
+        // intent change their stored reason (it names the threshold), so four stories broke; r03 is still replayed first.
+        XCTAssertEqual(b.broke, ["r03-obligation-lookup", "route-ex-license-auto-renew-near-miss", "route-int134-obligation-and-deadline", "route-int139-ambiguous-to-person"])
         XCTAssertEqual(b.replay, "r03-obligation-lookup")
         // Trials T5: the tile is right outcome over the 13 stories (the fault story is counted under safe under faults);
         // r03 broke its path (intents_present), not its outcome, so right outcome stays whole.
@@ -143,7 +145,7 @@ final class TrialsPlaceViewTests: XCTestCase {
         // Runs: run #2 against #1, the failed table, the run facts, the outcome diff.
         m.tab = .runs
         m.comparing = true
-        XCTAssertEqual(m.failing.map(\.id), ["r03-obligation-lookup"])
+        XCTAssertEqual(m.failing.map(\.id), ["r03-obligation-lookup", "route-ex-license-auto-renew-near-miss", "route-int134-obligation-and-deadline", "route-int139-ambiguous-to-person"])
         XCTAssertEqual(m.previous?.number, 1)
         let ge = TrialsPlaceModel.gotExpected(m.failing[0].broken.first)
         XCTAssertTrue(ge.got.hasPrefix("intents_present [reg_change_assess, reg_obligation_question]"), ge.got)
@@ -205,11 +207,11 @@ final class TrialsPlaceViewTests: XCTestCase {
         XCTAssertTrue(m.acceptOutput.contains { $0.contains("1 new behaviour(s) accepted, 0 refused") }, "\(m.acceptOutput)")
         XCTAssertEqual(m.history("r03-obligation-lookup").first?.by, "rev-acme-regaff")
 
-        // Re-run failed stores run #3 with only r03.
+        // Re-run failed stores run #3 with only the four that failed.
         m.closeReplay()
         m.rerunFailed(wait: true)
         XCTAssertEqual(m.run?.number, 3)
-        XCTAssertEqual(m.run?.set, "only r03-obligation-lookup")
+        XCTAssertEqual(m.run?.set, "only " + ["r03-obligation-lookup", "route-ex-license-auto-renew-near-miss", "route-int134-obligation-and-deadline", "route-int139-ambiguous-to-person"].joined(separator: ","))
         XCTAssertEqual(m.runs.map(\.number), [3, 2, 1])
     }
 
