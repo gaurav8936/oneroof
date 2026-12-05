@@ -19,6 +19,9 @@ final class PlaceBuildCenter: ObservableObject {
     /// V2 F9 batch 1 (LAB-2633): Agents › Build › Team.
     @Published private(set) var team: TeamWorkbenchModel?
     private var teamPath: String?
+    /// V2 F9 batch 2 (LAB-2636): Agents › Build › Models.
+    @Published private(set) var catalogue: ModelCatalogueModel?
+    private var cataloguePath: String?
     @Published var error: String?
     private var intakePath: String?
     private var agentsPath: String?
@@ -74,7 +77,19 @@ final class PlaceBuildCenter: ObservableObject {
         return team
     }
 
-    func reload() { intake = nil; agents = nil; team = nil; intakePath = nil; agentsPath = nil; teamPath = nil }
+    /// The model catalogue workbench on the open project's `models.yaml` (V2 F9 batch 2).
+    func catalogueModel() -> ModelCatalogueModel? {
+        let p = project.path
+        guard !p.isEmpty else { return nil }
+        if cataloguePath != p || catalogue == nil {
+            catalogue = ModelCatalogueModel(project: p, readOnly: project.readOnly)
+            if !project.readOnly { catalogue?.saveAsLive = SaveAsLiveModel(place: "Agents", projectRoot: p) }   // Trials T3e
+            cataloguePath = p
+        }
+        return catalogue
+    }
+
+    func reload() { intake = nil; agents = nil; team = nil; catalogue = nil; intakePath = nil; agentsPath = nil; teamPath = nil; cataloguePath = nil }
 }
 
 /// Hidden ⌘1 / ⌘2 for Intake and Agents, Check or Build.
@@ -136,6 +151,8 @@ struct PlaceBuildPage: View {
             PlaceBuildHeader(place: "Agents", mode: center.modeBinding(.agents), tabs: AgentsBuildTab.allCases.map { ($0.rawValue, $0.title, $0.available) }, tab: tab) { pickers }
             if m.tab == .team, let tm = center.teamModel() {   // V2 F9 batch 1 (LAB-2633)
                 TeamWorkbenchView(model: tm, theme: t.name).id(ObjectIdentifier(tm))
+            } else if m.tab == .models, let cm = center.catalogueModel() {   // V2 F9 batch 2 (LAB-2636)
+                ModelCatalogueView(model: cm, theme: t.name).id(ObjectIdentifier(cm))
             } else {
             AgentsBuildView(model: m).id(ObjectIdentifier(m))
                 .onAppear {

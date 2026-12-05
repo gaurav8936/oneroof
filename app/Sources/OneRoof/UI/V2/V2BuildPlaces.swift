@@ -26,6 +26,11 @@ final class BuildPlacesCenter: ObservableObject {
     @Published var emulatorTab = "System map"
     @Published private(set) var labelling: LabellingQueueModel?
     @Published private(set) var dataset: DatasetBoardModel?
+    /// V2 F9 batch 2: Ship › Path (LAB-2635) and Connectors (LAB-2643), Emulator › Triggers (LAB-2637).
+    @Published var shipTab = "Package composer"
+    @Published private(set) var path: PromotionPathModel?
+    @Published private(set) var connectors: ConnectorsModel?
+    @Published private(set) var triggers: TriggersModel?
     private var builtFor: [String: String] = [:]
 
     init() {
@@ -154,7 +159,52 @@ final class BuildPlacesCenter: ObservableObject {
         return dataset
     }
 
-    func reset() { golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; builtFor = [:] }
+    /// V2 F9 batch 2 (LAB-2635): the promotion path, its gates read through the package composer with the open target's
+    /// exam evidence (so the trials gate holds here exactly as it does on the composer).
+    func pathModel() -> PromotionPathModel? {
+        guard !project.path.isEmpty else { return nil }
+        if path == nil || fresh("path") {
+            let p = project.path
+            let m = PromotionPathModel(path: PromotionPath.load(project: p, readOnly: project.readOnly), project: p,
+                                       composer: { [weak self] in PackageComposer.load(project: p, evidence: self?.evidence() ?? []) })
+            if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Ship", projectRoot: p) }   // Trials T3e
+            path = m
+        }
+        return path
+    }
+
+    /// V2 F9 batch 2 (LAB-2643): connectors over the project's write blocks; the stand-ins' last writes show what each
+    /// connector would send.
+    func connectorsModel() -> ConnectorsModel? {
+        guard !project.path.isEmpty else { return nil }
+        if connectors == nil || fresh("connectors") {
+            let m = ConnectorsModel(project: project.path, readOnly: project.readOnly)
+            if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Ship", projectRoot: project.path) }   // Trials T3e
+            connectors = m
+        }
+        if let e = engine, let m = connectors {
+            var last: [String: StandInWrite] = [:]
+            for w in e.standInRecords {
+                let recipe = m.design.writes.first { $0.block == w.block && $0.system == w.system }?.recipe ?? ""
+                last["\(recipe)/\(w.block)"] = w
+            }
+            m.recorded = last
+        }
+        return connectors
+    }
+
+    /// V2 F9 batch 2 (LAB-2637): the trigger palette, firing into the open project's in-process emulator.
+    func triggersModel() -> TriggersModel? {
+        guard !project.path.isEmpty else { return nil }
+        if triggers == nil || fresh("triggers") {
+            let m = TriggersModel(project: project.path, readOnly: project.readOnly, engine: engine)
+            if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Emulator", projectRoot: project.path) }   // Trials T3e
+            triggers = m
+        }
+        return triggers
+    }
+
+    func reset() { golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; path = nil; connectors = nil; triggers = nil; builtFor = [:] }
 }
 
 /// Hidden ⌘1 / ⌘2 for a place with Check and Build.
@@ -193,8 +243,8 @@ struct BuildPlacePage: View {
         switch place {
         case "evals": return ["Golden set builder", "Exam runs"]
         case "train": return ["Pipeline", "Labelling queue"]
-        case "ship": return ["Package composer"]
-        default: return ["System map", "Dataset"]
+        case "ship": return ["Package composer", "Path", "Connectors"]
+        default: return ["System map", "Dataset", "Triggers"]
         }
     }
 
@@ -204,6 +254,7 @@ struct BuildPlacePage: View {
         case "evals": return $center.evalsTab
         case "train": return $center.trainTab
         case "emulator": return $center.emulatorTab
+        case "ship": return $center.shipTab
         default: return .constant(tabs[0])
         }
     }
@@ -246,9 +297,12 @@ struct BuildPlacePage: View {
             if center.trainTab == "Labelling queue", let m = center.labellingModel() { LabellingQueueView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
             else if let m = center.pipelineModel() { TrainingPipelineView(model: m, theme: t.name).id(ObjectIdentifier(m)) } else { empty("Open a project under Designing.") }
         case "ship":
-            if let m = center.composerModel() { PackageComposerView(model: m, theme: t.name) } else { empty("Open a project under Designing.") }
+            if center.shipTab == "Path", let m = center.pathModel() { PromotionPathView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+            else if center.shipTab == "Connectors", let m = center.connectorsModel() { ConnectorsView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+            else if let m = center.composerModel() { PackageComposerView(model: m, theme: t.name) } else { empty("Open a project under Designing.") }
         default:
             if center.emulatorTab == "Dataset", let m = center.datasetModel() { DatasetBoardView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+            else if center.emulatorTab == "Triggers", let m = center.triggersModel() { TriggersView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
             else if let m = center.mapModel() { SystemMapView(model: m, theme: t.name).id(ObjectIdentifier(m)) } else { empty("Start the emulator to see the system map.") }
         }
     }

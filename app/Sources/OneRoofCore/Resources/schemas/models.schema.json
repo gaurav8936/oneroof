@@ -61,6 +61,60 @@
           }
         }
       }
+    },
+    "gateway": {
+      "type": "object",
+      "properties": {
+        "ladders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "for"
+            ],
+            "properties": {
+              "for": {
+                "type": "string",
+                "minLength": 1
+              },
+              "then": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "breaker": {
+          "type": "object",
+          "properties": {
+            "opens_after": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "within_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "retry_after_s": {
+              "type": "number",
+              "minimum": 0
+            },
+            "on": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "rate_limit",
+                  "timeout",
+                  "server_error"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

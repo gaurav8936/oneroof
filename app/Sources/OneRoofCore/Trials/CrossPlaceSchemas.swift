@@ -150,9 +150,16 @@ public struct SchemaStore: Sendable {
         public var not: [String]
         public var validator: SchemaValidator
     }
-    public var entries: [Entry]
+    public var entries: [Entry] { didSet { lookups = Lookups() } }
     /// Where the schemas were read from.
     public var directory: String
+    /// V2 F9 batch 2: `schema(for:)` results by path. X9 asks for every exchanged file on every run, and each new
+    /// schema made the glob scan longer; the answer for a path never changes while the entries don't.
+    private var lookups = Lookups()
+    final class Lookups: @unchecked Sendable {
+        let lock = NSLock()
+        var byPath: [String: Int?] = [:]
+    }
 
     public init(entries: [Entry], directory: String) { self.entries = entries; self.directory = directory }
 
@@ -180,11 +187,17 @@ public struct SchemaStore: Sendable {
 
     /// The schema for a project file (relative path), or nil when no schema describes it.
     public func schema(for rel: String) -> Entry? {
-        entries.first { e in e.files.contains { Self.glob($0, rel) } && !e.not.contains { Self.glob($0, rel) } }
+        lookups.lock.lock()
+        if let hit = lookups.byPath[rel] { lookups.lock.unlock(); return hit.map { entries[$0] } }
+        lookups.lock.unlock()
+        let i = entries.firstIndex { e in e.files.contains { Self.glob($0, rel) } && !e.not.contains { Self.glob($0, rel) } }
+        lookups.lock.lock(); lookups.byPath[rel] = .some(i); lookups.lock.unlock()
+        return i.map { entries[$0] }
     }
 
     /// `*` matches inside one path segment; everything else matches itself.
     public static func glob(_ pattern: String, _ path: String) -> Bool {
+        if !pattern.contains("*") { return pattern == path }   // a literal pattern (most of them): no segment walk
         let ps = pattern.split(separator: "/", omittingEmptySubsequences: false), xs = path.split(separator: "/", omittingEmptySubsequences: false)
         guard ps.count == xs.count else { return false }
         return zip(ps, xs).allSatisfy { segment(Array($0), Array($1)) }

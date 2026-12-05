@@ -88,6 +88,9 @@ public final class WorkbenchModel: CanvasProblemsSource {
     /// V2 F9 batch 1 (LAB-2633, LAB-2650): a drag ended; a build place whose file decides membership (a person into a
     /// role card, a file into a class zone) takes it and returns true, and the move itself is not made.
     @ObservationIgnored public var onBlocksDropped: (([BlockID: GraphPoint]) -> Bool)?
+    /// V2 F9 batch 2 (LAB-2635): Delete on a build place whose file decides structure (a rollback wire that can't be
+    /// deleted, a secret block, a zone); it takes the selection and returns true, and the editor does nothing.
+    @ObservationIgnored public var onDeleteSelection: ((WorkbenchSelection) -> Bool)?
     public var zoom: Double = 1
     public var pan: CGSize = .zero
     public var viewport: CGSize = CGSize(width: 900, height: 600)
@@ -393,6 +396,7 @@ public final class WorkbenchModel: CanvasProblemsSource {
     }
 
     public func deleteSelection() {
+        if let take = onDeleteSelection, take(selection) { return }   // V2 F9 batch 2
         switch selection {
         case .block, .blocks: editor.remove(selection.blockIds)
         case .wire(let w): try? editor.removeWire(w)

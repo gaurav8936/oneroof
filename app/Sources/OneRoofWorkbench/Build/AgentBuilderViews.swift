@@ -15,8 +15,9 @@ public enum AgentsBuildTab: String, CaseIterable, Sendable {
     public var title: String {
         switch self { case .builder: return "Agent builder"; case .types: return "Agent types"; case .record: return "Record"; case .models: return "Models"; case .team: return "Team" }
     }
-    /// Record and Models stay in Check for now (V1 pages).
-    public var available: Bool { self == .builder || self == .types || self == .team }
+    /// Record stays in Check for now (a V1 page). V2 F9 batch 2 (LAB-2636): Models is the model catalogue workbench; the
+    /// app hosts it.
+    public var available: Bool { self == .builder || self == .types || self == .team || self == .models }
 }
 
 @Observable

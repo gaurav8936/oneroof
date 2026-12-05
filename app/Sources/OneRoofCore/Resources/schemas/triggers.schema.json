@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:triggers@1",
+  "title": "Triggers: what starts a recipe, Train's pipeline, an exam run or the nightly package",
+  "x-oneroof-files": [
+    "triggers.yaml",
+    "triggers.yml",
+    "triggers.json"
+  ],
+  "type": "object",
+  "required": [
+    "triggers"
+  ],
+  "properties": {
+    "format": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "triggers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "starts"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "request",
+              "linear",
+              "schedule",
+              "webhook",
+              "folder",
+              "record_threshold",
+              "exam_failed"
+            ]
+          },
+          "starts": {
+            "type": "string",
+            "minLength": 1
+          },
+          "cron": {
+            "type": "string",
+            "minLength": 9
+          },
+          "count": {
+            "type": "number",
+            "minimum": 1
+          },
+          "of": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "set": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "request": {
+            "type": "string",
+            "minLength": 1
+          },
+          "time_zone": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "oneroof:environments@1",
-  "title": "Ship › Environments: what promotes to what, and where each rolls back to (C15)",
+  "title": "Ship › Path: environments as zones, promotion wires and their chips, where each rolls back to (C14, C15)",
   "x-oneroof-files": [
     "ship/environments.yaml",
     "ship/environments.yml",
@@ -12,6 +12,13 @@
     "environments"
   ],
   "properties": {
+    "format": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "note": {
+      "type": "string"
+    },
     "environments": {
       "type": "array",
       "items": {
@@ -25,6 +32,9 @@
             "minLength": 1
           },
           "kind": {
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           },
           "promotes_to": {
@@ -56,6 +66,82 @@
           },
           "config": {
             "type": "object"
+          }
+        }
+      }
+    },
+    "promotions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exam_bar",
+                    "package_check",
+                    "trials_gate"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "soak_hours"
+                  ],
+                  "properties": {
+                    "soak_hours": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "approved_by"
+                  ],
+                  "properties": {
+                    "approved_by": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "canary": {
+            "type": "object",
+            "required": [
+              "percent"
+            ],
+            "properties": {
+              "percent": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 99
+              },
+              "error_max": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
           }
         }
       }
