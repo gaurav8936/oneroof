@@ -178,6 +178,7 @@ struct BlockView: View {
             .frame(width: placed.rect.width, height: placed.rect.height)
             .contentShape(BlockShape(kind: b.kind, ghost: placed.isGhost))
             .overlay(alignment: .topLeading) { ports }
+            .overlay(alignment: .bottomLeading) { if model.showsCapabilities { CapabilityBlockChip(model: model, block: b.id) } }   // V2 F9 batch 3 (LAB-2638)
     }
 
     @ViewBuilder private var ports: some View {

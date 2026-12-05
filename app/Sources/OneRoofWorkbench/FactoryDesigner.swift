@@ -1317,6 +1317,7 @@ struct DesignerRunBar: View {
                 }
                 Text("↶ \(model.undoSteps) steps of undo").wbFont(12).foregroundStyle(t.runBarInk.color.opacity(0.8))
                 Spacer(minLength: 8)
+                if let p = model.projection { ProjectionChip(projection: p) }   // V2 F9 batch 3 (LAB-2638)
                 runButton("Rehearse", primary: false, enabled: ready.isEmpty && model.rehearseProjectRoot != nil) { model.startRehearse() }
                     .help(ready.isEmpty ? "Rehearse the saved recipe on the emulator (⌘R)" : "Fill or remove the open slots first.")
                     .accessibilityIdentifier("runbar.rehearse")

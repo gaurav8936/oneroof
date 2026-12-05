@@ -70,6 +70,12 @@ final class FactoryBuildCenter: ObservableObject {
     @discardableResult
     func attach(_ m: WorkbenchModel) -> WorkbenchModel {
         m.versions.openHit = { [weak self] hit in self?.openHit(hit) }
+        // V2 F9 batch 3 (LAB-2638): the run bar's projected $ a case and p50, from the emulator's record and Trials' newest run.
+        if let root = m.projectPath, let recipe = m.graph.settings["recipe"]?.string {
+            let engine = EmulatorHub.shared.server(for: root)?.engine
+            let store = (try? SystemProject.load(root)).map { RunStore(project: $0) }
+            m.projection = CostProjection.load(project: root, recipe: recipe, graph: m.graph, engine: engine, store: store)
+        }
         // Trials T3e: Save draft / Save as live, held by the project's must-pass trial sets; a saved draft opens back.
         if let h = m.attachSaveAsLive() {
             h.onSaved = { [weak self] in self?.reloadLibrary() }

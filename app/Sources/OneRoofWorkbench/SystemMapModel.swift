@@ -63,6 +63,11 @@ public final class SystemMapModel {
         wb.onOpenBlock = { [weak self] id in self?.open(id) }
         if case .block(let b) = old.selection, g.block(b) != nil { wb.selection = .block(b) }
         wb.boundaryFlows = showsBoundary ? ZoneBoundary.flows(g) : []
+        // V2 F9 batch 3 (LAB-2638): the legend shows the whole project's coverage of the 85 (map blocks and project files).
+        wb.showsCapabilities = old.showsCapabilities
+        wb.capabilityLegend = old.capabilityLegend
+        let root = map.projectRoot
+        wb.legendProvider = { CapabilityOverlay.coverage(project: root) }   // read when the overlay is first switched on
         let source = old.inFlight?.source, polling = old.inFlight?.isPolling ?? false
         old.stopInFlight()
         workbench = wb

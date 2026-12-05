@@ -31,6 +31,8 @@ final class BuildPlacesCenter: ObservableObject {
     @Published private(set) var path: PromotionPathModel?
     @Published private(set) var connectors: ConnectorsModel?
     @Published private(set) var triggers: TriggersModel?
+    /// V2 F9 batch 3 (LAB-2644): Evals › Watch (drift watches, the shadow block, the exam schedule).
+    @Published private(set) var watch: WatchModel?
     private var builtFor: [String: String] = [:]
 
     init() {
@@ -204,7 +206,14 @@ final class BuildPlacesCenter: ObservableObject {
         return triggers
     }
 
-    func reset() { golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; path = nil; connectors = nil; triggers = nil; builtFor = [:] }
+    /// V2 F9 batch 3 (LAB-2644): the Watch workbench, on the open project's in-process emulator.
+    func watchModel() -> WatchModel? {
+        guard !project.path.isEmpty else { return nil }
+        if watch == nil || fresh("watch") { watch = WatchModel(project: project.path, readOnly: project.readOnly, engine: engine) }
+        return watch
+    }
+
+    func reset() { watch = nil; golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; path = nil; connectors = nil; triggers = nil; builtFor = [:] }
 }
 
 /// Hidden ⌘1 / ⌘2 for a place with Check and Build.
@@ -241,7 +250,7 @@ struct BuildPlacePage: View {
     private var title: String { place == "evals" ? "Evals" : place == "train" ? "Train" : place == "ship" ? "Ship" : "Emulator" }
     private var tabs: [String] {
         switch place {
-        case "evals": return ["Golden set builder", "Exam runs"]
+        case "evals": return ["Golden set builder", "Exam runs", "Watch"]
         case "train": return ["Pipeline", "Labelling queue"]
         case "ship": return ["Package composer", "Path", "Connectors"]
         default: return ["System map", "Dataset", "Triggers"]
@@ -291,6 +300,7 @@ struct BuildPlacePage: View {
         switch place {
         case "evals":
             if center.evalsTab == "Exam runs", let m = center.examRunsModel() { ExamRunsView(model: m, theme: t.name) }
+            else if center.evalsTab == "Watch", let m = center.watchModel() { WatchView(model: m, theme: t.name).id(ObjectIdentifier(m)) }   // V2 F9 batch 3
             else if let m = center.goldenModel() { GoldenSetBuilderView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
             else { empty("This project has no golden set in evals/sets/.") }
         case "train":

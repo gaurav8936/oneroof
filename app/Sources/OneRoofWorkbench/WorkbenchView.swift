@@ -33,6 +33,7 @@ public struct WorkbenchView: View {
                         else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
                     }
                     .overlay { VersionsLayer(model: model, interactive: !snapshot) }   // V2 F9: compare, history, ⇧⌘K
+                    .overlay(alignment: .bottomTrailing) { if model.showsCapabilities && model.viewMode == .graph { CapabilityLegendView(model: model) } }   // V2 F9 batch 3 (LAB-2638)
                     if model.viewMode == .graph { if model.isRehearsing { RehearseSummaryCard(model: model) } else if model.isInFlight { InFlightHelpLine(model: model) } else { helpLine } }
                 }
                 Divider()
@@ -113,6 +114,7 @@ struct WorkbenchToolbar: View {
                 button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
             }
             VersionsToolbarItems(model: model, interactive: interactive)   // V2 F9
+            CapabilityToggle(model: model)   // V2 F9 batch 3 (LAB-2638)
             // V2 F4; in the Factory's Designer, Rehearse is a tab of the Build header instead (V2 F3, the toolbar is full).
             if !model.designer { RehearseToolbarButton(model: model, interactive: interactive) }
             graphYAML
@@ -351,6 +353,7 @@ struct RunBarView: View {
             Text("saved: \(model.savedTo)").wbFont(12).foregroundStyle(t.runBarInk.color.opacity(0.8))
             Text("↶ \(model.undoSteps) steps of undo").wbFont(12).foregroundStyle(t.runBarInk.color.opacity(0.8))
             Spacer()
+            if let p = model.projection { ProjectionChip(projection: p) }   // V2 F9 batch 3 (LAB-2638)
             Button("Undo") { model.undo() }.keyboardShortcut("z", modifiers: .command).disabled(!model.canUndo)
             Button("Redo") { model.redo() }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!model.canRedo)
         }

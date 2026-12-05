@@ -16,7 +16,8 @@ let package = Package(
         + (hasRoofVT ? [.executable(name: "roofd", targets: ["roofd"])] : [])
         + [.executable(name: "oneroof-trials", targets: ["oneroof-trials"]),
            .executable(name: "oneroof-scenarios", targets: ["oneroof-scenarios"]),
-           .executable(name: "oneroof-new-system", targets: ["oneroof-new-system"])],
+           .executable(name: "oneroof-new-system", targets: ["oneroof-new-system"]),
+           .executable(name: "oneroof-harness", targets: ["oneroof-harness"])],
     targets: (hasGhostty ? appTargets : []) + (hasRoofVT ? roofdTargets : []) + [
         // Pure Swift: sessions, roofd client, account probe, store, grouping, schedules, themes. Unit-tested.
         .target(
@@ -63,6 +64,15 @@ let package = Package(
             name: "oneroof-new-system",
             dependencies: ["OneRoofCore"],
             path: "Sources/oneroof-new-system",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
+        // LAB-2639 · V2 F9 batch 3: `oneroof-harness <project> …`, the Harness hooks headless (open, edit, check, rehearse,
+        // request, exam, package, end-to-end; templates; Warp blueprint import), JSON at every step. OneRoofCore only.
+        .executableTarget(
+            name: "oneroof-harness",
+            dependencies: ["OneRoofCore"],
+            path: "Sources/oneroof-harness",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 

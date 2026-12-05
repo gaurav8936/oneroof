@@ -91,6 +91,14 @@ public final class WorkbenchModel: CanvasProblemsSource {
     /// V2 F9 batch 2 (LAB-2635): Delete on a build place whose file decides structure (a rollback wire that can't be
     /// deleted, a secret block, a zone); it takes the selection and returns true, and the editor does nothing.
     @ObservationIgnored public var onDeleteSelection: ((WorkbenchSelection) -> Bool)?
+    /// V2 F9 batch 3 (LAB-2638): the capability overlay (each block lit with the blueprint capabilities it exercises,
+    /// the legend in the canvas's corner) and the run bar's projected dollars a case and p50 (`Overlays/CapabilityOverlayViews.swift`).
+    public var showsCapabilities = false
+    /// The legend's coverage when a host sets the whole project's (the system map); nil = this canvas's own blocks.
+    public var capabilityLegend: CapabilityCoverage?
+    /// Builds `capabilityLegend` the first time the overlay is switched on (the system map's project pass reads files).
+    @ObservationIgnored public var legendProvider: (() -> CapabilityCoverage)?
+    public var projection: CostProjection?
     public var zoom: Double = 1
     public var pan: CGSize = .zero
     public var viewport: CGSize = CGSize(width: 900, height: 600)
