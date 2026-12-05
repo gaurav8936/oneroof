@@ -32,6 +32,8 @@ public final class AgentBuilderModel {
     @ObservationIgnored public var openEvals: (() -> Void)?
     @ObservationIgnored public var rehearse: ((String) -> Void)?
     @ObservationIgnored var history: [AgentBuilder] = []
+    /// Trials T3e: Save draft / Save as live with the hold (the app sets it for a system project; nil keeps Save).
+    public var saveAsLive: SaveAsLiveModel?
 
     public init(builder: AgentBuilder) {
         self.builder = builder
@@ -130,6 +132,23 @@ public final class AgentBuilderModel {
 
     public var canUndo: Bool { !history.isEmpty }
     public func undo() { if let b = history.popLast() { builder = b; refresh(); message = "undone"; messageIsRefusal = false } }
+
+    /// Gives Agents Save draft and Save as live, held by the project's must-pass trial sets.
+    @discardableResult
+    public func attachSaveAsLive(base: String = RunStore.defaultBase) -> SaveAsLiveModel? {
+        guard !readOnly else { return nil }
+        let h = SaveAsLiveModel(place: "Agents", projectRoot: builder.project.root, base: base)
+        h.changes = { [weak self] in try self?.builder.pendingChanges() ?? [:] }
+        h.writeLive = { [weak self] in
+            guard let self else { return }
+            if !self.save() { throw ProjectEdits.SaveError.unreadable(self.message ?? "the agent file") }
+        }
+        saveAsLive = h
+        return h
+    }
+
+    /// The run bar's Save and ⌘S: Save as live through the hold when there is one.
+    public func saveFromRunBar() { if let h = saveAsLive { h.saveAsLive() } else { save() } }
 
     @discardableResult
     public func save() -> Bool {
@@ -232,12 +251,16 @@ public struct AgentsBuildView: View {
 
     @ViewBuilder private var runBar: some View {
         let ps = model.problems
+        if let h = model.saveAsLive { SaveAsLiveBar(model: h, interactive: interactive) }   // Trials T3e
         if model.messageIsRefusal, let m = model.message {
             BuildRunBar(state: .problems, lead: "● Refused", text: m) { RunBarButton("Undo", enabled: model.canUndo) { model.undo() } }
         } else {
             BuildRunBar(state: ps.isEmpty ? .ready : .problems, lead: "● \(ps.count) problem\(ps.count == 1 ? "" : "s")",
                         text: ps.first ?? "every slot is filled; the data check passes on \(Set(model.builder.uses.map(\.recipe)).count) recipe(s)") {
-                if model.builder.dirty { RunBarButton("Save", enabled: !model.readOnly) { model.save() } }
+                if model.builder.dirty {
+                    if let h = model.saveAsLive { SaveAsLiveButtons(model: h, enabled: !model.readOnly, interactive: interactive) }
+                    else { RunBarButton("Save", enabled: !model.readOnly) { model.save() } }
+                }
                 RunBarButton("Open Evals") { model.openEvals?() }
                 RunBarButton("Rehearse this agent", filled: true) { model.rehearse?(model.builder.agentId) }
             }
@@ -246,7 +269,7 @@ public struct AgentsBuildView: View {
 
     private var shortcuts: some View {
         ZStack {
-            Button("Save") { model.save() }.keyboardShortcut("s", modifiers: .command)
+            Button("Save") { model.saveFromRunBar() }.keyboardShortcut("s", modifiers: .command)
             Button("Undo") { model.undo() }.keyboardShortcut("z", modifiers: .command)
         }
         .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)

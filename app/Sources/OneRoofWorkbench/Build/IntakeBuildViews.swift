@@ -253,11 +253,12 @@ public struct IntakeBuildView: View {
 
     @ViewBuilder private var runBar: some View {
         let problems = model.board.problems
+        if let h = model.saveAsLive { SaveAsLiveBar(model: h, interactive: interactive) }   // Trials T3e
         let line = model.replay.line(system: model.systemName)
         if model.tab == .gate && model.gateChanged {
             BuildRunBar(state: .changed, lead: "● Order changed", text: model.gateRerun ?? line) {
                 RunBarButton("Undo", enabled: model.canUndo) { model.undo() }
-                RunBarButton("Save the gate", filled: true, enabled: !model.readOnly) { model.save() }
+                RunBarButton("Save the gate", filled: true, enabled: !model.readOnly) { model.saveFromRunBar() }
             }
         } else if model.messageIsRefusal, let m = model.message {
             BuildRunBar(state: .problems, lead: "● Refused", text: m) {
@@ -266,7 +267,10 @@ public struct IntakeBuildView: View {
         } else {
             BuildRunBar(state: !problems.isEmpty ? .problems : model.replay.matchesContract ? .ready : .warnings,
                         lead: "● \(problems.count) problem\(problems.count == 1 ? "" : "s")", text: problems.first?.message ?? line) {
-                if model.isDirty { RunBarButton("Save", filled: false, enabled: !model.readOnly) { model.save() } }
+                if model.isDirty {
+                    if let h = model.saveAsLive { SaveAsLiveButtons(model: h, enabled: !model.readOnly, interactive: interactive) }
+                    else { RunBarButton("Save", filled: false, enabled: !model.readOnly) { model.save() } }
+                }
                 if model.tab == .gate { RunBarButton("Save the gate", filled: true, enabled: false) {} }
                 else {
                     RunBarButton("Open the input gate") { model.tab = .gate }
@@ -278,7 +282,7 @@ public struct IntakeBuildView: View {
 
     private var shortcuts: some View {
         ZStack {
-            Button("Save") { model.save() }.keyboardShortcut("s", modifiers: .command)
+            Button("Save") { model.saveFromRunBar() }.keyboardShortcut("s", modifiers: .command)
             Button("Undo") { model.undo() }.keyboardShortcut("z", modifiers: .command)
             Button("Rehearse") { model.tab = model.tab == .rehearse ? .board : .rehearse }.keyboardShortcut("r", modifiers: .command)
         }

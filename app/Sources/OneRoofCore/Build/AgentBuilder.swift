@@ -535,9 +535,8 @@ public struct AgentBuilder: Sendable {
 
     // MARK: Saving
 
-    /// Write the agent file (a prompt edit makes a new version) and any recipe the model pick touched.
-    @discardableResult
-    public mutating func save() throws -> [String] {
+    /// What `save()` writes: the agent value, the JSON files and the plain-text files (prompt).
+    func pending() -> (agent: JSONValue, files: [String: JSONValue], extra: [String: String]) {
         var a = agent
         var extra: [String: String] = [:]
         if let f = instructionsFile, let t = promptFileText { extra[f] = t }
@@ -549,6 +548,22 @@ public struct AgentBuilder: Sendable {
         }
         var files: [String: JSONValue] = [file: a]
         for (k, v) in recipeEdits { files[k] = v }
+        return (a, files, extra)
+    }
+
+    /// Trials T3e: the bytes `save()` would write, file by file (nothing written), for the Save-as-live hold and drafts.
+    public func pendingChanges() throws -> [String: Data?] {
+        let (_, files, extra) = pending()
+        var out: [String: Data?] = [:]
+        for (rel, v) in files { if let t = try ProjectEdits.text(project: project.root, rel: rel, value: v) { out[rel] = Data(t.utf8) } }
+        for (rel, t) in extra { out[rel] = Data(t.utf8) }
+        return out
+    }
+
+    /// Write the agent file (a prompt edit makes a new version) and any recipe the model pick touched.
+    @discardableResult
+    public mutating func save() throws -> [String] {
+        let (a, files, extra) = pending()
         if project.readOnly { throw ProjectEdits.SaveError.readOnly(project.root) }
         var written = try ProjectEdits.save(files, project: project.root)
         for (rel, text) in extra.sorted(by: { $0.key < $1.key }) {

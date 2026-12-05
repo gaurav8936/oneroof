@@ -92,6 +92,7 @@ struct RunningOnPicker: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            TrialsHeaderBadge().padding(.trailing, 8)   // Trials T3d: the badge in every place, next to Running on
             Text("RUNNING ON").ui(10.5, .bold).tracking(0.6).foregroundStyle(t.text3.color)
             Circle().fill(center.snapshot.reachable ? t.diffAddText.color : (center.reading ? t.text3.color : t.needsText.color))
                 .frame(width: 7, height: 7)

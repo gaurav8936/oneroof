@@ -62,7 +62,10 @@ final class BuildPlacesCenter: ObservableObject {
 
     func examRunsModel() -> ExamRunsModel? {
         guard !project.path.isEmpty else { return nil }
-        if examRuns == nil || fresh("runs") { examRuns = ExamRunsModel(plan: ExamRunPlan.load(project: project.path), project: project.path, readOnly: project.readOnly, engine: engine) }
+        if examRuns == nil || fresh("runs") {
+            examRuns = ExamRunsModel(plan: ExamRunPlan.load(project: project.path), project: project.path, readOnly: project.readOnly, engine: engine)
+            if !project.readOnly { examRuns?.saveAsLive = SaveAsLiveModel(place: "Evals", projectRoot: project.path) }   // Trials T3e
+        }
         return examRuns
     }
 
@@ -72,6 +75,7 @@ final class BuildPlacesCenter: ObservableObject {
             let label = engine.map { ActiveLearning.queue(cases: $0.call("GET", "/cases")["cases"]?.array ?? [], work: $0.call("GET", "/record/work")["work"]?.array ?? []).count } ?? 0
             pipeline = TrainingPipelineModel(pipeline: TrainingPipeline.load(project: project.path, labelNext: label), project: project.path, readOnly: project.readOnly,
                                              engine: engine, dataTag: project.readOnly ? "example data" : nil)
+            if !project.readOnly { pipeline?.saveAsLive = SaveAsLiveModel(place: "Train", projectRoot: project.path) }   // Trials T3e
         }
         return pipeline
     }

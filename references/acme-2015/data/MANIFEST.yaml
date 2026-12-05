@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1855507,
+  "total_bytes": 1856885,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1474,6 +1474,14 @@
       "licence": "same as One Roof",
       "sha256": "65650e3f3bbc56e5192f961bdbe4c8160e15647e8446cda22d045b8e0e6d3b36",
       "bytes": 1283
+    },
+    {
+      "path": "trials/suites.yaml",
+      "class": "synthetic",
+      "source": "trial sets written by tools/reference_scenarios.py (Trials T3a)",
+      "licence": "same as One Roof",
+      "sha256": "354ab191e1cec3f715749e97e2f2caa5d4efc7029f9c89111812a7e988e8da3e",
+      "bytes": 1378
     }
   ]
 }

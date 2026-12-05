@@ -799,6 +799,15 @@ public struct X10ScenariosNameThingsThatExist: CrossPlaceCheck {
             for sid in suite["smoke"]?.array.compactMap(\.string) ?? [] where !scenarioIds.contains(sid) {
                 add(f.suiteFile ?? f.layout.suitesStem + ".yaml", "smoke", "the suite's smoke list names \(sid), which is not a scenario", Array(scenarioIds))
             }
+            // Trials T3a: every id, code and set a trial set names exists.
+            if suite["sets"] != nil, let sets = try? TrialSuites.decode(suite) {
+                let file = f.suiteFile ?? f.layout.suitesStem + ".yaml"
+                for u in sets.unknownNames(scenarios: f.scenarios.scenarios) {
+                    let what = u.key == "select.sets" ? "set" : u.key == "select.codes" ? "code" : "scenario"
+                    let choices = u.key == "select.sets" ? sets.sets.map(\.id) : u.key == "select.codes" ? f.scenarios.scenarios.compactMap { $0.extra["code"]?.string } : Array(scenarioIds)
+                    add(file, "sets.\(u.set).\(u.key)", "the trial set \(u.set) names the \(what) \(u.name), which is not there", choices)
+                }
+            }
         }
         return out
     }

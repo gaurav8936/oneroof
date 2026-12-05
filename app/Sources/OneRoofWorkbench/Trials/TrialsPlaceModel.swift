@@ -18,9 +18,8 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
     /// nil: built now; else the Trials phase that brings it.
     public var comes: String? {
         switch self {
-        case .overview, .runs, .cast, .rig, .efficacy, .coverage: return nil
+        case .overview, .runs, .cast, .rig, .efficacy, .coverage, .suites: return nil
         case .scenarios: return "T2"
-        case .suites: return "T3"
         case .impact: return nil   // Trials T4 (ImpactPage)
         case .faults: return "T6"
         }
@@ -69,6 +68,7 @@ public final class TrialsPlaceModel {
             if tab == .rig { openRig() }
             if tab == .efficacy || tab == .coverage { t5.completePages() }   // Trials T5: by run, fidelity, heat canvas
             if tab == .impact { openImpact() }   // Trials T4b
+            if tab == .suites { _ = suitesPage }   // Trials T3b
         }
     }
     /// Check | Build: switching jumps to the mode's first tab; a tab's mode is the mode (§ 1.3).
@@ -108,6 +108,10 @@ public final class TrialsPlaceModel {
     public let t5 = TrialsT5State()
     /// Trials T4b: the Impact page (made on first use; reloaded each time the tab opens, so it shows the newest change).
     public private(set) var impactPageModel: ImpactPageModel?
+    /// Trials T3b: the Suites page (made on first use, reloaded with the place).
+    public private(set) var suitesPageModel: SuitesPageModel?
+    /// Trials T3f: who signs an acceptance (a team.yaml id).
+    public var acceptSigner = ""
 
     /// The host opens a block in Intake or the Factory (the app sets it).
     @ObservationIgnored public var onOpen: ((TrialsOpenRequest) -> Void)?
@@ -137,6 +141,7 @@ public final class TrialsPlaceModel {
         runs = store?.list() ?? []
         if let n = runs.first?.number { select(n) } else { run = nil; overview = nil; heatMap = nil; rig?.load(project: project, run: nil, map: map) }
         openMs = Date().timeIntervalSince(t0) * 1000
+        suitesPageModel?.load()   // Trials T3b
     }
 
     /// Opens one stored run: its Overview, its facts and the map coloured by it.
@@ -192,7 +197,7 @@ public final class TrialsPlaceModel {
     /// Trials T2g: `cast` runs with the Cast page's rules (saved or not); `asker` lets a paused gate ask the owner (the
     /// scenarios then run one at a time).
     public func runAll(only ids: [ScenarioID]? = nil, trigger: String = "app · Run all", wait: Bool = false, cast: Cast? = nil, asker: CastAsker? = nil,
-                       done: (() -> Void)? = nil) {
+                       set setName: String? = nil, done: (() -> Void)? = nil) {
         guard let p = project, let store, !isRunning else { return }
         isRunning = true
         message = ids == nil ? "Running every scenario…" : "Re-running \(ids!.count) failed scenario(s)…"
@@ -205,7 +210,7 @@ public final class TrialsPlaceModel {
             var suite = runner.run(chosen)
             if ids == nil { suite.problems = loaded.problems }
             Baselines.compare(&suite, project: p)
-            let stored = try? store.store(suite, project: p, scenarios: loaded.scenarios, trigger: trigger, set: ids.map { "only " + $0.joined(separator: ",") } ?? "all")
+            let stored = try? store.store(suite, project: p, scenarios: loaded.scenarios, trigger: trigger, set: setName ?? ids.map { "only " + $0.joined(separator: ",") } ?? "all")
             let finish = {
                 guard let self else { return }
                 self.isRunning = false
@@ -222,7 +227,22 @@ public final class TrialsPlaceModel {
     /// The Cast page for this project (made once).
     /// Trials T4b: opens the Impact page on the newest pending change (a Build place's, else what git sees).
     public func openImpact(sync: Bool = false) {
-        if impactPageModel == nil { impactPageModel = ImpactPageModel(projectRoot: projectRoot, storeBase: base, now: now) }
+        if impactPageModel == nil {
+            let m = ImpactPageModel(projectRoot: projectRoot, storeBase: base, now: now)
+            // Trials T3f: Impact's Save and accept is signed with a team.yaml id (a name, or nobody, is refused).
+            m.signers = signers
+            m.signer = acceptSigner.isEmpty ? nil : acceptSigner
+            let root = projectRoot, now = self.now
+            m.onSaveAndAccept = { preview, pending, signer in
+                let p = try SystemProject.load(root)
+                let by = try Signers.check(signer.map { [$0] } ?? [], project: p, signatures: (try? TrialSuites.load(p))??.defaults.signatures ?? 1)
+                let rows = preview.rows.filter { $0.verdict == .changed || $0.verdict == .better }
+                return try SignedAccept.saveAndAcceptImpact(project: p, pending: pending,
+                                                            accept: rows.compactMap { r in r.after.outcome.map { (r.id, $0, r.verdict.rawValue) } },
+                                                            headline: preview.diff.headline, by: by, at: now())
+            }
+            impactPageModel = m
+        }
         impactPageModel?.readOnly = project?.readOnly ?? false
         impactPageModel?.load(sync: sync)
     }
@@ -235,6 +255,23 @@ public final class TrialsPlaceModel {
         castPageModel = c
         return c
     }
+
+    /// The Suites page for this project (made once; "Run <set>" runs that set's members).
+    public var suitesPage: SuitesPageModel? {
+        if let s = suitesPageModel { return s }
+        guard project != nil else { return nil }
+        let s = SuitesPageModel(projectRoot: projectRoot, base: base, now: now)
+        s.onRun = { [weak self, weak s] id in
+            guard let self, let s, let members = s.members[id], !members.isEmpty else { return }
+            self.runAll(only: members, trigger: "app · Run \(s.suites?.set(id)?.name ?? id)", set: id) { s.load() }
+        }
+        s.load()
+        suitesPageModel = s
+        return s
+    }
+
+    /// Team ids that may sign (team.yaml people, role cards, signers).
+    public var signers: [(id: String, what: String)] { project.map(Signers.all) ?? [] }
 
     public func rerunFailed(wait: Bool = false) {
         let ids = failing.map(\.id)
@@ -322,25 +359,34 @@ public final class TrialsPlaceModel {
         onOpen(t)
     }
 
-    /// "Accept new behaviour" through the existing `roof trials accept` (its note and its default `--by`). A signed
-    /// acceptance by a `team.yaml` id, and editing a broken probe, arrive in T3 (D89); today `accept` writes a baseline
-    /// for a scenario whose probes hold, and refuses one that fails, with the reason.
+    /// The two ways out, signed (Trials T3f, D89): a failed scenario's "Accept new behaviour" edits its broken probes and
+    /// appends `accepted:` (`roof trials accept --behaviour`); a changed one's writes its baseline (accept the
+    /// differences). Both are signed by `acceptSigner`, a team.yaml id; a name is refused.
     public func accept() {
         guard let r = replay else { return }
         let note = acceptNote.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !note.isEmpty else { acceptOutput = ["Write why the new behaviour is right first: a baseline says why its outcome is right."]; return }
+        guard !note.isEmpty else { acceptOutput = ["Write why the new behaviour is right first: an acceptance carries a note."]; return }
+        if acceptSigner.isEmpty, let first = signers.first { acceptSigner = first.id }
+        let failed = run?.scenario(r.scenario)?.failed ?? false
         var lines: [String] = []
         let cli = TrialsCLI(cwd: projectRoot, out: { lines.append($0) }, err: { lines.append($0) })
-        let code = cli.run(["accept", r.scenario, "--project", projectRoot, "--note", note])
+        let code = cli.run(["accept"] + (failed ? ["--behaviour"] : []) + [r.scenario, "--project", projectRoot, "--note", note, "--by", acceptSigner])
         acceptOutput = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        message = code == 0 ? "Accepted \(r.scenario): baseline written (by the default signer; signatures by team id arrive in T3)" : "Not accepted: see the lines under the button"
+        message = code == 0 ? "Accepted \(r.scenario), signed \(acceptSigner): " + (failed ? "its probes now say what it does (accepted: in the file)" : "baseline written")
+            : "Not accepted: see the lines under the button"
+        if code == 0 { load() }
+    }
+
+    /// Trials T3f: the scenario's acceptance history (newest first), for the replay and the Runs page.
+    public func history(_ id: ScenarioID) -> [SignedAccept.HistoryRow] {
+        project.map { SignedAccept.history($0).filter { $0.scenario == id } } ?? []
     }
 
     /// The one-line headline the run bar shows on the Runs page.
     public var runBarLine: String? {
         guard let run else { return nil }
         if run.ok && run.changed == 0 { return nil }
-        return "\(run.failed + run.changed) of \(run.total) not passing · Save as live holds arrive with trial sets in T3"
+        return "\(run.failed + run.changed) of \(run.total) not passing · a must-pass failure crossing a change holds Save as live"
     }
 }
 

@@ -334,9 +334,11 @@ public struct RunStore: Sendable {
     /// Stores a finished suite as the next run number. Numbers are taken with an exclusive create, so two runs that
     /// finish together never share one.
     @discardableResult
-    public func store(_ suite: SuiteRun, project: SystemProject, scenarios: [Scenario], trigger: String, set: String = "all", at: Date = Date()) throws -> StoredRun {
+    public func store(_ suite: SuiteRun, project: SystemProject, scenarios: [Scenario], trigger: String, set: String = "all", at: Date = Date(),
+                      stamps given: RunStamps? = nil) throws -> StoredRun {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-        let stamps = Self.stamps(project)
+        // Trials T3e: a Save-as-live check runs on the change before it is saved, and passes the stamps of that state.
+        let stamps = given ?? Self.stamps(project)
         var n = (numbers().last ?? 0) + 1
         for _ in 0..<50 {
             let run = StoredRun(number: n, at: at, trigger: trigger, set: set, project: project, key: key, stamps: stamps, suite: suite, scenarios: scenarios)

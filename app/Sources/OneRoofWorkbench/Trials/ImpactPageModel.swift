@@ -55,6 +55,8 @@ public final class ImpactPageModel {
     public var message: String?
     /// The person who signs "Save and accept" (a team.yaml id; T3f signs it, until then a hook).
     public var signer: String?
+    /// Trials T3f: the team.yaml ids that may sign (the host fills it; the page shows SIGN AS).
+    public var signers: [(id: String, what: String)] = []
     /// The host opens the reference read-only: Save is refused with the reason.
     public var readOnly = false
     /// Save and accept, signed (T3f, when it lands); nil → the default: write the files, accept the changed baselines.

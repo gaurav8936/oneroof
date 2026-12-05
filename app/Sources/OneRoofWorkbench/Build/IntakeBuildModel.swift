@@ -31,6 +31,8 @@ public final class IntakeBuildModel {
     public var message: String?
     public var messageIsRefusal = false
     public var savedTo: String?
+    /// Trials T3e: Save draft / Save as live with the hold (the app sets it for a system project; nil keeps Save).
+    public var saveAsLive: SaveAsLiveModel?
 
     // Intake Rehearse
     public var rehearseSample: String?
@@ -211,6 +213,32 @@ public final class IntakeBuildModel {
         if let b = boardUndo.popLast() { board = b; rerun(); message = "undone"; messageIsRefusal = false; return }
         if let s = stripUndo.popLast() { strip = s; gateRerun = nil; rerun() }
     }
+
+    /// Trials T3e: the bytes Save would write (the touched intake files and the gate file), nothing written.
+    public func pendingChanges() throws -> [String: Data?] {
+        var out = try board.pendingChanges()
+        if strip != savedStrip, let t = try ProjectEdits.text(project: board.project.root, rel: InputGateStrip.file, value: strip.json) {
+            out[InputGateStrip.file] = Data(t.utf8)
+        }
+        return out
+    }
+
+    /// Gives Intake Save draft and Save as live, held by the project's must-pass trial sets.
+    @discardableResult
+    public func attachSaveAsLive(base: String = RunStore.defaultBase) -> SaveAsLiveModel? {
+        guard !readOnly else { return nil }
+        let h = SaveAsLiveModel(place: "Intake", projectRoot: board.project.root, base: base)
+        h.changes = { [weak self] in try self?.pendingChanges() ?? [:] }
+        h.writeLive = { [weak self] in
+            guard let self else { return }
+            if !self.save() { throw ProjectEdits.SaveError.unreadable(self.message ?? "the intake files") }
+        }
+        saveAsLive = h
+        return h
+    }
+
+    /// The run bar's Save and ⌘S: Save as live through the hold when there is one.
+    public func saveFromRunBar() { if let h = saveAsLive { h.saveAsLive() } else { save() } }
 
     /// Write the touched intake files and the gate file (order and formatting kept).
     @discardableResult

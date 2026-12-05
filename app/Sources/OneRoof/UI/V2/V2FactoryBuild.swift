@@ -70,6 +70,11 @@ final class FactoryBuildCenter: ObservableObject {
     @discardableResult
     func attach(_ m: WorkbenchModel) -> WorkbenchModel {
         m.versions.openHit = { [weak self] hit in self?.openHit(hit) }
+        // Trials T3e: Save draft / Save as live, held by the project's must-pass trial sets; a saved draft opens back.
+        if let h = m.attachSaveAsLive() {
+            h.onSaved = { [weak self] in self?.reloadLibrary() }
+            m.openSavedDraft()
+        }
         return m
     }
 

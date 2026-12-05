@@ -220,10 +220,29 @@ struct FailureReplayPage: View {
             } else {
                 TextField("Why the new behaviour is right…", text: $model.acceptNote).textFieldStyle(.roundedBorder).accessibilityIdentifier("trials.replay.note")
             }
+            HStack(spacing: 8) {
+                Text("SIGN AS").wbFont(10.5, .bold).foregroundStyle(t.text3.color)
+                let shown = model.acceptSigner.isEmpty ? (model.signers.first?.id ?? "no team.yaml id") : model.acceptSigner
+                if snapshot {
+                    Text(shown).wbFont(12, .semibold, mono: true).foregroundStyle(t.text.color)
+                } else {
+                    Menu { ForEach(model.signers, id: \.id) { s in Button("\(s.id) · \(s.what)") { model.acceptSigner = s.id } } }
+                        label: { Text(shown).wbFont(12, .semibold, mono: true) }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        .accessibilityLabel("Signer, a team.yaml id")
+                }
+            }
             TrialsButton(title: "Accept new behaviour, update \(TrialsOverviewPage.short(r.scenario))", interactive: !snapshot) { model.accept() }
                 .accessibilityIdentifier("trials.replay.accept")
-            Text("Goes through `roof trials accept` with your note and its default signer. Signing with your team.yaml id, and editing a broken probe, arrive in T3 (D89).")
+            Text("Signed with a team.yaml id, never a name (D89): a failed scenario's broken probes are rewritten to what it did and `accepted:` is appended to its file; a changed one's baseline is written.")
                 .wbFont(11).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
+            let hist = model.history(r.scenario)
+            if !hist.isEmpty {
+                Text("ACCEPTED BEFORE").wbFont(10.5, .bold).foregroundStyle(t.text3.color)
+                ForEach(Array(hist.prefix(4).enumerated()), id: \.offset) { _, h in
+                    Text(h.line).wbFont(11).foregroundStyle(t.text2.color).lineLimit(2)
+                }
+            }
             ForEach(Array(model.acceptOutput.enumerated()), id: \.offset) { _, l in Text(l).wbFont(11.5, mono: true).foregroundStyle(t.text2.color) }
         }
     }

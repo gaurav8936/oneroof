@@ -37,6 +37,8 @@ public struct TrialsPlaceView: View {
                 case .coverage: CoveragePage(model: model, snapshot: snapshot)
                 case .impact:   // Trials T4b
                     if let m = model.impactPageModel { ImpactPage(model: m, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
+                case .suites:
+                    if let s = model.suitesPageModel { SuitesPage(model: s, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 default: TrialsComingPage(tab: model.tab)
                 }
             }
@@ -136,7 +138,7 @@ struct TrialsComingPage: View {
             Text("TRIALS · \(tab.title.uppercased())").wbFont(11, .bold).foregroundStyle(t.text2.color)
             Text("\(tab.title) comes in Trials \(tab.comes ?? "")").wbFont(22, .semibold).foregroundStyle(t.text.color)
             Text(tab.answers).wbFont(13).foregroundStyle(t.text2.color).frame(maxWidth: 640, alignment: .leading)
-            Text("Overview, Runs and Cast work now, from the stored runs (`roof trials run` stores one; `roof trials runs` lists them).")
+            Text("Overview, Runs, Cast and Suites work now, from the stored runs (`roof trials run` stores one; `roof trials runs` lists them).")
                 .wbFont(12).foregroundStyle(t.text3.color)
         }
         .padding(32)

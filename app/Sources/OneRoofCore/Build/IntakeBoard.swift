@@ -410,6 +410,13 @@ public struct IntakeBoard: Sendable {
 
     // MARK: Saving
 
+    /// Trials T3e: the bytes `save()` would write, file by file (nothing written), for the Save-as-live hold and drafts.
+    public func pendingChanges() throws -> [String: Data?] {
+        var out: [String: Data?] = [:]
+        for f in dirty { if let v = files[f], let t = try ProjectEdits.text(project: project.root, rel: f, value: v) { out[f] = Data(t.utf8) } }
+        return out
+    }
+
     /// Write the touched files into the project (order and formatting kept); the reference is refused.
     @discardableResult
     public mutating func save() throws -> [String] {

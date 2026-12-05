@@ -328,6 +328,7 @@ struct RunBarView: View {
             VStack(spacing: 0) {
                 ImpactPanelHost(projectRoot: model.impactProjectRoot, place: "Factory", revision: model.impactRevision, dirty: model.isDirty,
                                 pending: { model.impactPending })
+                if let h = model.saveAsLive { SaveAsLiveBar(model: h) }   // Trials T3e: the hold, above the run bar
                 DesignerRunBar(model: model)
             }
         } else { preview }

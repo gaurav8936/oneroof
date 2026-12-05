@@ -83,9 +83,9 @@ final class TrialsPlaceViewTests: XCTestCase {
 
     func testTheShellHasTenTabsCheckBuildAndTheSentence() throws {
         XCTAssertEqual(TrialsTab.allCases.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
-        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .runs, .efficacy, .coverage, .impact],
-                       "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g, Efficacy and Coverage in T5, Impact in T4")
-        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T3", "T6"])
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .suites, .runs, .efficacy, .coverage, .impact],
+                       "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g, Suites in T3b, Efficacy and Coverage in T5, Impact in T4")
+        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2", "T6"])
         XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .build }, [.rig, .scenarios, .cast, .suites, .faults])
         XCTAssertEqual(TrialsSentence.text, "Exams test parts · Trials test the whole · Rehearse runs one recipe")
         let m = TrialsPlaceModel(projectRoot: Self.reference, base: runs)
@@ -195,14 +195,15 @@ final class TrialsPlaceViewTests: XCTestCase {
         XCTAssertGreaterThan(m.replayCanvas?.graph.blocks.count ?? 0, wb.graph.blocks.count, "the whole map has more blocks than the path")
         m.setReplayWholeMap(false)
 
-        // Accept new behaviour goes through `roof trials accept`: a note is required; a failing scenario is refused
-        // with accept's own reason (editing a broken probe is T3's).
+        // Accept new behaviour goes through `roof trials accept --behaviour`, signed with a team.yaml id (Trials T3f): a
+        // note is required; the broken expectation is rewritten to what the run did and `accepted:` is appended.
         m.accept()
         XCTAssertTrue(m.acceptOutput.first?.contains("Write why") ?? false, "\(m.acceptOutput)")
         m.acceptNote = "two intents are right for this request"
         m.accept()
-        XCTAssertTrue(m.acceptOutput.contains { $0.contains("cannot accept") }, "\(m.acceptOutput)")
-        XCTAssertTrue(m.acceptOutput.contains { $0.contains("1 refused") }, "\(m.acceptOutput)")
+        XCTAssertTrue(m.acceptOutput.contains { $0.hasPrefix("accepted new behaviour of r03-obligation-lookup, signed rev-acme-regaff") }, "\(m.acceptOutput)")
+        XCTAssertTrue(m.acceptOutput.contains { $0.contains("1 new behaviour(s) accepted, 0 refused") }, "\(m.acceptOutput)")
+        XCTAssertEqual(m.history("r03-obligation-lookup").first?.by, "rev-acme-regaff")
 
         // Re-run failed stores run #3 with only r03.
         m.closeReplay()

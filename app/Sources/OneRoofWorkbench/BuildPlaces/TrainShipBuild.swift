@@ -20,6 +20,9 @@ public final class TrainingPipelineModel {
     public private(set) var lastRun: PipelineRunResult?
     public private(set) var running = false
     @ObservationIgnored public var engine: EmulatorEngine?
+    /// Trials T3e: the hold asked before each save (the app sets it for a system project). `train/` is a file no trial
+    /// run reads, so the hold lets it through; the hook keeps it honest if that ever changes.
+    @ObservationIgnored public var saveAsLive: SaveAsLiveModel?
 
     public init(pipeline: TrainingPipeline, project: String? = nil, readOnly: Bool = true, engine: EmulatorEngine? = nil, dataTag: String? = "example data",
                 lastRun: PipelineRunResult? = nil) {
@@ -46,6 +49,13 @@ public final class TrainingPipelineModel {
 
     func save() {
         guard let p = project, !readOnly else { return }
+        if let h = saveAsLive {
+            let pipe = pipeline
+            h.changes = { [pipe.file: try BuildPlaceFiles.data(pipe.json()), pipe.jobFile: try BuildPlaceFiles.data(pipe.jobJSON())] }
+            h.writeLive = { try pipe.save(project: p) }
+            h.saveAsLive()
+            return
+        }
         do { try pipeline.save(project: p) } catch { message = "Could not save \(pipeline.file): \(error.localizedDescription)" }
     }
 

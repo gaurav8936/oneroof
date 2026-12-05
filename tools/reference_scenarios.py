@@ -374,6 +374,33 @@ def rig_json(ref: Path, stories: list[tuple[str, str]]) -> dict:
     return out
 
 
+# Trials T3a (LAB-2711): the trial sets, `trials/suites.yaml` (JSON in .yaml, D69), in the key order `TrialSuites.text`
+# writes (app/Sources/OneRoofCore/Trials/Suites.swift; SuitesTests compares the two byte for byte). Smoke = the 12
+# samples on every save; Regression = every story in trials/scenarios/ when a part it crosses is saved; both hold Save
+# as live. Faults run nightly and only colour the badge. The Ship gate is Regression in real mode, 3 runs, before
+# Promote (real mode is Trials T7: `run --set ship-gate` says "not yet").
+SUITES_SOURCE = "trial sets written by tools/reference_scenarios.py (Trials T3a)"
+SUITES = {
+    "suites": 1,
+    "defaults": {
+        "budget": {"mock": {"seconds": 60}, "real": {"usd": 5, "seconds": 1800}},
+        "real_runs": 3,
+        "accept": {"signatures": 1},
+        "parallel": None,
+    },
+    "sets": [
+        {"id": "smoke", "title": "Smoke", "select": {"tags": ["sample"]}, "mode": "mock", "trigger": "every_save",
+         "holds": ["save_as_live", "badge"]},
+        {"id": "regression", "title": "Regression", "select": {"folders": ["scenarios"]}, "mode": "mock", "trigger": "touched_save",
+         "holds": ["save_as_live", "badge"]},
+        {"id": "faults", "title": "Faults", "select": {"folders": ["faults"]}, "mode": "mock", "trigger": "nightly", "at": "02:00",
+         "holds": ["badge"]},
+        {"id": "ship-gate", "title": "Ship gate", "select": {"sets": ["regression"]}, "mode": "real", "trigger": "before_ship",
+         "holds": ["promote"], "runs": 3, "also": ["cross_place_checks", "invariants"]},
+    ],
+}
+
+
 EXTRA_SOURCE = "written by hand (Scenarios H1), kept by tools/reference_scenarios.py"
 CAST_SOURCE = "generated from team.yaml by tools/reference_scenarios.py"
 
@@ -431,6 +458,12 @@ def write_scenarios(ref: Path, add=None) -> list[str]:
     rels.append(rel)
     if add:
         add(rel, "synthetic", RIG_SOURCE, "same as One Roof")
+    # Trials T3a: the trial sets.
+    rel = f"{TRIALS}/suites.yaml"
+    (ref / rel).write_text(json.dumps(SUITES, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    rels.append(rel)
+    if add:
+        add(rel, "synthetic", SUITES_SOURCE, "same as One Roof")
     return rels
 
 
@@ -444,8 +477,11 @@ def update_manifest(ref: Path, rels: list[str]) -> int:
         rid = Path(rel).stem.split("-")[0]
         cast = Path(rel).name == "cast.yaml"
         rig = Path(rel).name == "rig.yaml"
+        suites = Path(rel).name == "suites.yaml"
         if Path(rel).stem in EXTRA:
             source = EXTRA_SOURCE
+        elif suites:
+            source = SUITES_SOURCE
         elif rig:
             source = RIG_SOURCE
         elif cast:
@@ -453,7 +489,7 @@ def update_manifest(ref: Path, rels: list[str]) -> int:
         else:
             source = SOURCE.format(id=rid)
         entry = by_path.get(rel) or {"path": rel, "class": "synthetic", "source": source, "licence": "same as One Roof"}
-        if Path(rel).stem in EXTRA or cast or rig:
+        if Path(rel).stem in EXTRA or cast or rig or suites:
             entry["source"] = source
         entry["sha256"], entry["bytes"] = hashlib.sha256(b).hexdigest(), len(b)
         by_path[rel] = entry

@@ -127,15 +127,22 @@ final class TrialsLayoutTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: p + "/" + Rig.file))
         XCTAssertEqual(cli(["rig", "--project", p, "--pull", "--quiet"]).code, 0)
         let ref = EmulatorScenarioTests.reference
-        for rel in files(ref + "/trials") {
+        // Trials T3a: the project's own flat suite file moved and was wrapped into `defaults:` (the reference's trial
+        // sets are the exporter's, so that one file is the project's, not the reference's).
+        for rel in files(ref + "/trials") where rel != "suites.yaml" {
             XCTAssertEqual(fm.contents(atPath: p + "/trials/" + rel), fm.contents(atPath: ref + "/trials/" + rel), "trials/\(rel) differs from the reference")
         }
+        let wrapped = try XCTUnwrap(try TrialSuites.load(try SystemProject.load(p)))
+        XCTAssertFalse(wrapped.legacy, "migrate wraps the flat file into defaults:")
+        XCTAssertEqual(wrapped.defaults.budget[.mock]?.seconds, 60)
+        XCTAssertTrue(wrapped.sets.isEmpty)
+        XCTAssertTrue(try String(contentsOfFile: p + "/trials/suites.yaml", encoding: .utf8).contains("\"defaults\""))
         let run = cli(["run", "--project", p])
         XCTAssertEqual(run.code, 0, run.all)
         XCTAssertTrue(run.out.last?.hasPrefix("Acme 2015 scenarios 14/14 · 0 failed · 0 changed") ?? false, run.all)
         XCTAssertFalse(run.all.contains("migrate"), "no old-layout note after the move")
         XCTAssertTrue(CrossPlaceChecks.run(project: p).problems.filter { $0.check == "X10" }.isEmpty)
-        XCTAssertEqual(cli(["accept", "r10-payment-refused", "--note", "kept", "--project", p]).code, 0, "writable again")
+        XCTAssertEqual(cli(["accept", "r10-payment-refused", "--note", "kept", "--project", p, "--by", "rev-acme-gc-reg"]).code, 0, "writable again")
     }
 
     func testMigrateUsesGitMvSoHistoryFollows() throws {

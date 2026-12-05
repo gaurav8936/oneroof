@@ -139,6 +139,43 @@ extension WorkbenchModel {
     /// Save from the run bar: a refusal or an error shows under the canvas.
     public func saveFromRunBar() { fail { try save() } }
 
+    // MARK: Trials T3e · Save draft / Save as live
+
+    /// The recipe file's path in its project.
+    var projectRelativePath: String? {
+        guard let url = definitionURL, let root = projectPath else { return nil }
+        let p = url.standardizedFileURL.path, r = (root as NSString).standardizingPath
+        return p.hasPrefix(r + "/") ? String(p.dropFirst(r.count + 1)) : nil
+    }
+
+    /// Gives this Designer Save draft and Save as live, held by the project's must-pass trial sets. Only for a recipe
+    /// inside a system project (a builder recipe or the read-only reference keeps its single Save).
+    @discardableResult
+    public func attachSaveAsLive(base: String = RunStore.defaultBase) -> SaveAsLiveModel? {
+        guard !readOnly, let root = projectPath, let rel = projectRelativePath,
+              ["system.yaml", "system.yml", "system.json"].contains(where: { FileManager.default.fileExists(atPath: (root as NSString).appendingPathComponent($0)) })
+        else { return nil }
+        let h = SaveAsLiveModel(place: "Factory", projectRoot: root, base: base)
+        h.changes = { [weak self] in
+            guard let self else { return [:] }
+            if let why = self.saveRefusal { throw DesignerError.readOnlyBecause(why) }
+            return [rel: try self.codec.file(from: self.graph, preserving: self.original)]
+        }
+        h.writeLive = { [weak self] in try self?.save() }
+        saveAsLive = h
+        return h
+    }
+
+    /// A draft saved earlier for this recipe (`.oneroof/drafts/…`) opened as an unsaved edit (one undo step).
+    @discardableResult
+    public func openSavedDraft() -> Bool {
+        guard let root = projectPath, let rel = projectRelativePath, let d = SaveDrafts.read(rel, project: root), d != original,
+              let g = try? codec.graph(from: d) else { return false }
+        editor.startFrom(g, name: "Open the saved draft", options: tidyOptions)
+        announce("Opened the saved draft of \(rel) (not live yet)")
+        return true
+    }
+
     // MARK: Edits (each one undo step; a refusal shows under the canvas)
 
     public func setCondition(_ w: WireID, _ c: Condition?) { fail { try editor.setCondition(w, c) } }
@@ -1286,10 +1323,15 @@ struct DesignerRunBar: View {
             }
             // LAB-2683: ⌘Z / ⇧⌘Z are the Edit menu's, through the window's undo manager (`WindowUndoRouter`).
             WindowUndoAttachment(model: model).frame(width: 0, height: 0)
-            runButton(model.isDirty && model.original == nil ? "Save draft" : "Save", primary: true, enabled: model.saveRefusal == nil && model.isDirty) { model.saveFromRunBar() }
-                .keyboardShortcut("s", modifiers: .command)
-                .help(model.saveRefusal ?? "Save the recipe file and its layout (⌘S)")
-                .accessibilityIdentifier("runbar.save")
+            if let h = model.saveAsLive {
+                // Trials T3e: Save draft is never held; Save as live asks the must-pass trial sets first.
+                SaveAsLiveButtons(model: h, enabled: model.saveRefusal == nil && model.isDirty)
+            } else {
+                runButton(model.isDirty && model.original == nil ? "Save draft" : "Save", primary: true, enabled: model.saveRefusal == nil && model.isDirty) { model.saveFromRunBar() }
+                    .keyboardShortcut("s", modifiers: .command)
+                    .help(model.saveRefusal ?? "Save the recipe file and its layout (⌘S)")
+                    .accessibilityIdentifier("runbar.save")
+            }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16).frame(height: 44)

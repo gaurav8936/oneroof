@@ -64,11 +64,11 @@ final class ScenarioBaselineTests: XCTestCase {
         XCTAssertTrue(out.contains { $0.contains("Acme 2015 scenarios 12/14") }, out.joined(separator: "\n"))
 
         let before = try Data(contentsOf: URL(fileURLWithPath: tmp + "/trials/.baseline/r02-go174-webhook-rule-change.json"))
-        XCTAssertEqual(cli(["accept", "r01-go166-rule-change", "wait-r01-gc-away-to-deputy", "--project", tmp, "--note", "the warrant writer's new wording is right"], out: &out, err: &err), 0,
+        XCTAssertEqual(cli(["accept", "r01-go166-rule-change", "wait-r01-gc-away-to-deputy", "--project", tmp, "--note", "the warrant writer's new wording is right", "--by", "rev-acme-gc-reg"], out: &out, err: &err), 0,
                        (out + err).joined(separator: "\n"))
         let b = try XCTUnwrap(try Baselines.load(try SystemProject.load(tmp), "r01-go166-rule-change"))
         XCTAssertEqual(b.note, "the warrant writer's new wording is right")
-        XCTAssertEqual(b.acceptedBy, "roof trials accept")
+        XCTAssertEqual(b.acceptedBy, "rev-acme-gc-reg", "Trials T3f: signed by a team.yaml id")
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: tmp + "/trials/.baseline/r02-go174-webhook-rule-change.json")), before,
                        "accepting one scenario leaves the others' baselines alone")
         XCTAssertEqual(cli(["run", "--project", tmp, "--verdict", verdict], out: &out, err: &err), 0, (out + err).joined(separator: "\n"))
@@ -82,7 +82,7 @@ final class ScenarioBaselineTests: XCTestCase {
         let baseline = tmp + "/trials/.baseline/r10-payment-refused.json"
         let before = try Data(contentsOf: URL(fileURLWithPath: baseline))
         var out: [String] = [], err: [String] = []
-        XCTAssertEqual(cli(["accept", "r10-payment-refused", "--project", tmp, "--note", "try"], out: &out, err: &err), 1)
+        XCTAssertEqual(cli(["accept", "r10-payment-refused", "--project", tmp, "--note", "try", "--by", "rev-acme-gc-reg"], out: &out, err: &err), 1)
         XCTAssertTrue(err.joined().contains("cannot accept r10-payment-refused: decision refuse, expected route"), err.joined())
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: baseline)), before, "a refused accept writes nothing")
 
@@ -142,7 +142,7 @@ final class ScenarioBaselineTests: XCTestCase {
         let p = tmp + "/trials/.baseline/r03-obligation-lookup.json"
         let before = try Data(contentsOf: URL(fileURLWithPath: p))
         var out: [String] = [], err: [String] = []
-        XCTAssertEqual(cli(["accept", "r03-obligation-lookup", "--project", tmp, "--note", "same again"], out: &out, err: &err), 0)
+        XCTAssertEqual(cli(["accept", "r03-obligation-lookup", "--project", tmp, "--note", "same again", "--by", "rev-acme-gc-reg"], out: &out, err: &err), 0)
         XCTAssertTrue(out.contains("  r03-obligation-lookup: unchanged, baseline kept"), out.joined(separator: "\n"))
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: p)), before)
 

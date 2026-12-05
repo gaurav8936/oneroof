@@ -85,3 +85,44 @@ struct TrialsShortcuts: View {
         .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
     }
 }
+
+// MARK: - Trials T3d · the header badge (LAB-2713)
+
+/// One badge model per open project, read every 2 s (cheap: it reads the newest stored run, never runs anything).
+@MainActor
+final class TrialsBadgeCenter {
+    static let shared = TrialsBadgeCenter()
+    private var models: [String: TrialsBadgeModel] = [:]
+
+    func model(for path: String) -> TrialsBadgeModel? {
+        guard !path.isEmpty else { return nil }
+        if let m = models[path] { return m }
+        let m = TrialsBadgeModel(root: path)
+        m.start()
+        models[path] = m
+        return m
+    }
+
+    /// The badge's link: Trials, Runs, at that run.
+    static func open(run: Int?, path: String) {
+        guard let m = TrialsCenter.shared.model(for: path) else { return }
+        m.load()
+        if let n = run { m.select(n) }
+        m.tab = .runs
+        TrialsCenter.window()?.v2Open(.trials)
+    }
+}
+
+/// `Trials 12/12 · 40 s ago` next to Running on, in every place's header.
+struct TrialsHeaderBadge: View {
+    @Environment(\.theme) private var t
+    @ObservedObject var projects = ProjectCenter.shared
+
+    var body: some View {
+        let path = projects.current.path
+        if let m = TrialsBadgeCenter.shared.model(for: path) {
+            TrialsBadgeView(badge: m.badge) { TrialsBadgeCenter.open(run: m.badge.run, path: path) }
+                .workbenchTheme(t)
+        }
+    }
+}

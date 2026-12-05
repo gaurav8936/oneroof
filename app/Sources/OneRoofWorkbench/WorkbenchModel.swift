@@ -75,6 +75,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
     /// V2 F4: the Rehearse overlay while it is on, nil while designing (`Overlays/RehearseOverlayModel.swift`:
     /// `startRehearse(project:)`, `stopRehearse()`).
     public var rehearse: RehearseOverlayModel?
+    /// Trials T3e: Save draft / Save as live with the hold (set for a recipe of a system project; nil keeps one Save).
+    public var saveAsLive: SaveAsLiveModel?
     /// V2 F7: the In flight overlay while it is on (`Overlays/InFlightOverlayModel.swift`: `startInFlight(source:)`,
     /// `stopInFlight()`); the system map's data-boundary flows (drawn red); a double-click on a block (the system map
     /// opens the owning workbench).

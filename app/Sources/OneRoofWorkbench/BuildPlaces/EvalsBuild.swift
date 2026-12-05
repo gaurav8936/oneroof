@@ -347,6 +347,9 @@ public final class ExamRunsModel {
     public var message: String?
     public var showsFile = false
     @ObservationIgnored public var engine: EmulatorEngine?
+    /// Trials T3e: the hold asked before each save (the app sets it for a system project). `evals/` is a file no trial
+    /// run reads, so the hold lets it through; the hook keeps it honest if that ever changes.
+    @ObservationIgnored public var saveAsLive: SaveAsLiveModel?
 
     public init(plan: ExamRunPlan, project: String? = nil, readOnly: Bool = true, engine: EmulatorEngine? = nil) {
         self.plan = plan; self.project = project; self.readOnly = readOnly; self.engine = engine
@@ -401,6 +404,13 @@ public final class ExamRunsModel {
 
     func save() {
         guard let p = project, !readOnly else { return }
+        if let h = saveAsLive {
+            let plan = self.plan
+            h.changes = { [ExamRunPlan.file: try BuildPlaceFiles.data(plan.json)] }
+            h.writeLive = { try plan.save(project: p) }
+            h.saveAsLive()
+            return
+        }
         do { try plan.save(project: p) } catch { message = "Could not save \(ExamRunPlan.file): \(error.localizedDescription)" }
     }
 

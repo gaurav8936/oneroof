@@ -153,6 +153,18 @@ struct ImpactPage: View {
                 wide("Try another value", enabled: false) {}
                     .help("Try works on a numeric setting")
             }
+            if !model.signers.isEmpty {   // Trials T3f: who signs Save and accept (a team.yaml id, never a name)
+                HStack(spacing: 8) {
+                    Text("SIGN AS").wbFont(10.5, .bold).foregroundStyle(t.text3.color)
+                    if snapshot { Text(model.signer ?? "pick a team id").wbFont(12, .semibold, mono: true).foregroundStyle(t.text.color) }
+                    else {
+                        Menu { ForEach(model.signers, id: \.id) { s in Button("\(s.id) · \(s.what)") { model.signer = s.id } } }
+                            label: { Text(model.signer ?? "pick a team id").wbFont(12, .semibold, mono: true) }
+                            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Signer, a team.yaml id")
+                    }
+                    Spacer()
+                }
+            }
             wide(model.saveTitle, primary: true, enabled: model.saveRefusal == nil && !model.working) { model.saveAndAccept() }
                 .help(model.saveRefusal ?? "Write the change and accept the differences, signed with your team id")
                 .accessibilityIdentifier("impact.save")

@@ -5,7 +5,7 @@ import Foundation
 //
 // - `git mv` for every tracked file, so history follows; a plain move for the rest (and outside git).
 // - A story with a non-empty `faults:` goes to `trials/faults/`, every other story to `trials/scenarios/`.
-// - `cast.*` moves as it is; `suite.*` becomes `suites.*` (same content: the trial-set format arrives with Trials T3a);
+// - `cast.*` moves as it is; `suite.*` becomes `suites.*`, its flat keys wrapped into `defaults:` (Trials T3a);
 //   `.baseline/` moves as it is.
 // - **Ids never change**, so the baselines, the H2 diffs and Linear still match. Each story gains a short `code:` line
 //   right after its `id:` line (S-01… for scenarios, F-01… for faults, in file order), unless it has one already or is
@@ -134,6 +134,11 @@ public struct TrialsMigration: Sendable {
                 guard r.status == 0 else { throw Failure(message: "git mv \(mv.from) \(mv.to): \(r.output)") }
             } else {
                 try fm.moveItem(atPath: src, toPath: dst)
+            }
+            // Trials T3a: the flat suite file is wrapped into `defaults:` (its smoke list becomes a set) as it moves.
+            if mv.to.hasPrefix("trials/suites."), let text = try? String(contentsOfFile: dst, encoding: .utf8),
+               let v = try? ProjectYAML.parse(text), let up = try? TrialSuites.upgraded(v) {
+                try up.text.write(toFile: dst, atomically: true, encoding: .utf8)
             }
             if let code = mv.code {
                 let text = try String(contentsOfFile: dst, encoding: .utf8)

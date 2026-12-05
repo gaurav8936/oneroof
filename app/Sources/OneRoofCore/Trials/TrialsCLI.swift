@@ -14,10 +14,12 @@ public struct TrialsCLI {
     usage: oneroof-trials <command> [options]      (also: roof trials <command>; the old names
                                                     oneroof-scenarios and roof scenarios still work)
 
-      run      [--project DIR] [--mode mock|mixed|real] [--only id,tag,…] [--changed PATH…]
+      run      [--project DIR] [--set NAME | --only id,tag,…] [--mode mock|mixed|real] [--changed PATH…]
                [--target emulator|URL] [--token-env NAME] [--runs N] [--budget-usd X] [--budget-seconds S]
                [--json OUT] [--junit OUT] [--verdict FILE] [--slots FILE] [--verbose] [--trigger TEXT] [--no-store]
-      accept   ID… | --all  --note "why" [--project DIR] [--by TEAM_ID]  write trials/.baseline/<id>.json
+      accept   ID… | --all  --note "why" --by TEAM_ID [--project DIR]   accept the differences: write trials/.baseline/<id>.json
+      accept   --behaviour ID… --note "why" --by TEAM_ID [--project DIR]  accept new behaviour: edit the broken probes, append accepted:
+    \(suitesUsage)
       rehearse RECIPE (--sample ID | --all | --list) [--project DIR] [--json] [--out FILE] [--draft [--write]]
                                                 the Rehearse overlay's step list, headless (exit 4 = refused)
       check    [--project DIR] [--json OUT]     cross-place checks X1–X10 on the files (no run)
@@ -65,6 +67,9 @@ public struct TrialsCLI {
         case "runs": return runsCommand(rest)   // Trials T0l (TrialsRunsCLI.swift)
         case "show": return showCommand(rest)   // Trials T0l
         case "rig": return rigCommand(rest)             // Trials T2a (RigCLI.swift)
+        case "suites": return suitesCommand(rest)       // Trials T3a (SuitesCLI.swift)
+        case "hold": return holdCommand(rest)           // Trials T3e (SuitesCLI.swift)
+        case "accepted": return acceptedCommand(rest)   // Trials T3f (SuitesCLI.swift)
         case "impact": return impactCommand(rest)       // Trials T4 (ImpactCLI.swift)
         case "draft": return notYet("draft", "drafting a scenario from an example or a coverage gap arrives with coverage (Trials T5)")
         case "estimate": return notYet("estimate", "estimating a real run arrives with real mode itself (Trials T7)")
@@ -88,9 +93,9 @@ public struct TrialsCLI {
     }
 
     static let valueOptions: Set<String> = ["--project", "--mode", "--only", "--target", "--token-env", "--runs", "--budget-usd",
-                                            "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--note", "--by"]
+                                            "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--note", "--by", "--set", "--store-set", "--place"]
     static let multiOptions: Set<String> = ["--changed"]
-    static let flagOptions: Set<String> = ["--verbose", "--all", "--quiet", "--dry-run", "--no-git", "--no-store"]
+    static let flagOptions: Set<String> = ["--verbose", "--all", "--quiet", "--dry-run", "--no-git", "--no-store", "--behaviour", "--behavior", "--upgrade"]
 
     /// `--key value`, `--key=value`, `--changed a b c` (until the next option), flags and positional words.
     static func parse(_ args: [String], allowed: Set<String>) throws -> Options {
@@ -142,8 +147,10 @@ public struct TrialsCLI {
         let o: Options
         do {
             o = try Self.parse(args, allowed: ["--project", "--mode", "--only", "--changed", "--target", "--token-env", "--runs", "--budget-usd",
-                                                "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--verbose", "--quiet", "--trigger", "--no-store"])
+                                                "--budget-seconds", "--json", "--junit", "--verdict", "--slots", "--verbose", "--quiet", "--trigger", "--no-store",
+                                                "--set", "--store-set"])
         } catch let e as UsageError { return usageError("run", e.message) } catch { return usageError("run", "\(error)") }
+        if let name = o.one("--set") { return runSet(name, args, o) }   // Trials T3a (SuitesCLI.swift)
         if let extra = o.positional.first { return usageError("run", "unexpected argument \(extra) (scenario ids go in --only)") }
 
         // Modes and targets a later phase brings: say so, never run something else in their place.
@@ -266,7 +273,7 @@ public struct TrialsCLI {
 
     func acceptCommand(_ args: [String]) -> Int32 {
         let o: Options
-        do { o = try Self.parse(args, allowed: ["--project", "--note", "--by", "--all", "--quiet"]) }
+        do { o = try Self.parse(args, allowed: ["--project", "--note", "--by", "--all", "--quiet", "--behaviour", "--behavior"]) }
         catch let e as UsageError { return usageError("accept", e.message) } catch { return usageError("accept", "\(error)") }
         guard let note = o.one("--note")?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty else {
             return usageError("accept", "--note \"why\" is required: a baseline says why its outcome is right")
@@ -282,7 +289,15 @@ public struct TrialsCLI {
         let ids = all ? loaded.scenarios.map(\.id) : o.positional
         let unknown = ids.filter { byId[$0] == nil }
         if !unknown.isEmpty { return usageError("accept", "no scenario \(unknown.joined(separator: ", ")) in \(project.name)") }
-        let by = o.one("--by") ?? "roof trials accept"
+        // Trials T3f (D89): signed by a team.yaml id, never a free-text name; `--behaviour` accepts new behaviour.
+        let signers: [String]
+        do { signers = try Signers.check(o.values["--by"] ?? [], project: project, signatures: (try? TrialSuites.load(project))??.defaults.signatures ?? 1) }
+        catch { return usageError("accept", (error as? LocalizedError)?.errorDescription ?? "\(error)") }
+        if o.flags.contains("--behaviour") || o.flags.contains("--behavior") {
+            if all { return usageError("accept", "--behaviour takes scenario ids, not --all: each new behaviour is accepted on purpose") }
+            return acceptBehaviour(ids.compactMap { byId[$0] }, project: project, signers: signers, note: note, o)
+        }
+        let by = signers.joined(separator: ",")
 
         let suite = ScenarioRunner(project: project, mode: .mock).run(ids.compactMap { byId[$0] })
         var refused = 0, written = 0, kept = 0
