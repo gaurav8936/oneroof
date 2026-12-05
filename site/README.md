@@ -10,6 +10,8 @@ Woodpecker (`.woodpecker/pages.yaml`) publishes this folder to GitHub Pages on e
 | `assets/site.js` | launch config, theme switcher, smooth anchors, visit counter |
 | `shots/` | app screenshots (2.0 window, 1600 px wide, taken on a fresh profile with demo data); `home-<daylight\|graphite\|midnight>.png` follows the page theme |
 | `og.png` | social card, 1200×630 |
+| `iphone/` | One Roof for iPhone help (`index.html`) and privacy policy (`privacy.html`): the App Store support and privacy URLs (LAB-2746) |
+| `helper/install.sh` | the public one-line installer for the Mac helper: `curl -fsSL https://gaurav8936.github.io/oneroof/helper/install.sh \| bash` (downloads `bridge/` from the repo's main, LAB-2743) |
 | `assets/favicon.png`, `assets/apple-touch-icon.png` | from `app/Resources/AppIcon.icns` |
 
 ## Preview locally
