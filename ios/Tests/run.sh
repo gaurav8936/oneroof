@@ -10,3 +10,8 @@ mkdir -p "$out/demo"
 cp OneRoofPhone/Bridge.swift OneRoofPhone/BridgeV5.swift OneRoofPhone/DemoMac.swift "$out/demo/"
 cp Tests/demo_mac_tests.swift "$out/demo/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -o "$out/d" "$out/demo/"*.swift && "$out/d"
+# LAB-2782 / 2783 · polish logic
+mkdir -p "$out/polish"
+cp OneRoofPhone/PolishLogic.swift "$out/polish/"
+cp Tests/polish_tests.swift "$out/polish/main.swift"
+PATH=/usr/bin:/bin:$PATH swiftc -o "$out/p" "$out/polish/"*.swift && "$out/p"

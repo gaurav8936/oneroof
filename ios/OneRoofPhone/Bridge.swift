@@ -34,6 +34,18 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var place: String?
     /// LAB-2667: which paired Mac the row came from (set on the phone, not by the bridge).
     var mac: String?
+    /// LAB-2775 (helper 0.7.0+): where the session lives: oneroof · roof-phone · tmux · terminal · iterm.
+    var source: String?
+    /// The badge text for a session that isn't One Roof's own (nil for One Roof rows and older helpers).
+    var sourceLabel: String? {
+        switch source {
+        case "roof-phone": return "roof-phone"
+        case "tmux": return "tmux"
+        case "terminal": return "Terminal tab"
+        case "iterm": return "iTerm tab"
+        default: return nil
+        }
+    }
 
     /// Bridge 0.5.0 sends the Mac's own flag (true for a pinned row that needs you too); `wantsYou` falls back for
     /// older bridges.

@@ -24,6 +24,7 @@ struct SessionView: View {
     @State private var showVoice = false               // LAB-2663
     @State private var showChanges = false             // LAB-2661
     @State private var showPreview = false             // LAB-2666
+    @State private var showSnippets = false            // LAB-2781
     @State private var context: SessionContext?        // LAB-2665
     @State private var jump: JumpTarget?               // LAB-2684: the turn picked on the rail
 
@@ -136,6 +137,7 @@ struct SessionView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Section {
+                        Button { live?.hideKeyboard(); showSnippets = true } label: { Label("Snippets", systemImage: "text.badge.plus") }
                         Button { openSelect() } label: { Label("Select text", systemImage: "selection.pin.in.out") }
                         Button { live?.hideKeyboard(); jump = JumpTarget(id: map.milestones.last?.id ?? "") } label: {
                             Label("Conversation", systemImage: "text.bubble")
@@ -170,6 +172,11 @@ struct SessionView: View {
             }
         }
         .sheet(isPresented: $showPreview) { PreviewList(session: session) }
+        .sheet(isPresented: $showSnippets) {
+            SnippetsSheet { s in
+                if isLive, let live { live.sendText(s, submit: true) } else { act { try await $0.send(session.id, text: s, submit: true) } }
+            }
+        }
         .navigationDestination(isPresented: $showChanges) { ChangesView(session: session) }
         .navigationDestination(item: $jump) { j in ConversationView(session: session, start: j.id) { ask($0) } }
         .task(id: session.id) {

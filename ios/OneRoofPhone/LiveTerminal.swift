@@ -308,6 +308,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             let msg = j["message"] as? String ?? "error"
             state = code == "not_primary"
                 ? .unsupported("This session started before the One Roof update, so it shows as text. Sessions started after the update show live.")
+                : code == "no_stream"   // LAB-2773: a Terminal or iTerm tab: read and typed, not streamed
+                ? .unsupported("This is a Terminal tab on the Mac: it shows as text, refreshed every second. You can still type into it.")
                 : .failed(msg)
             stop()
         default:

@@ -206,6 +206,10 @@ struct RunSheet: View {
         let cmd = command
         Task {
             defer { busy = false }
+            if CleanCommand.isRisky(cmd), case .failure(let e) = await Guarded.confirm("Run a risky command on \(request.session.mac ?? "your Mac")") {
+                self.error = e.message   // LAB-2778
+                return
+            }
             do {
                 var t = target
                 if t == nil {

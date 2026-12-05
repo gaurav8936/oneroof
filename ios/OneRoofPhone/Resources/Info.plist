@@ -44,6 +44,8 @@
 	<string>Take a photo to attach to a session on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>One Roof connects to the One Roof running on your Mac to show and answer your sessions.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Approve risky answers and commands (like "always allow" or rm -rf) before they reach your Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Speak an instruction to a session; speech is recognised on this iPhone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -18,8 +18,8 @@ struct SessionsView: View {
     @State private var closing: RemoteSession?
     @State private var filter: ListFilter = .all
     @State private var query = ""                                    // LAB-2664
-    @AppStorage(Look.storageKey) private var lookName = Look.skyStudio.rawValue
-    private var look: Look { Look(rawValue: lookName) ?? .skyStudio }
+    @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
+    private var look: Look { Look(stored: lookName) }
     @State private var results: [(RemoteSession, SearchHit?)]?
 
     private var mine: [RemoteSession] { model.sessions.filter { ($0.shell) == (kind == .terminals) } }
@@ -118,12 +118,13 @@ struct SessionsView: View {
                                 NavigationLink(value: s) { SessionRow(session: s) }
                                     .swipeActions { Button("Close", role: .destructive) { closing = s } }
                                     .listRowBackground(look.surface)
+                                    .listRowSeparatorTint(look.border)
                             } else {
-                                SessionRow(session: s).listRowBackground(look.surface)
+                                SessionRow(session: s).listRowBackground(look.surface).listRowSeparatorTint(look.border)
                             }
                         }
                     } header: {
-                        Text(title.uppercased()).font(.caption.weight(.semibold))
+                        Text(title.uppercased()).font(.caption.weight(.bold)).foregroundStyle(look.text2)   // LAB-2785
                     }
                 }
                 if olderCount > 0 {
@@ -163,7 +164,7 @@ struct SessionsView: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
                         Text(kind == .terminals ? "Terminals" : "Sessions").font(.headline)
-                        Text(model.multiMac ? "\(model.pairings.count) Macs" : model.pairing?.name ?? "").font(.caption2).foregroundStyle(.secondary)
+                        Text(model.multiMac ? "\(model.pairings.count) Macs" : model.pairing?.name ?? "").font(.caption).foregroundStyle(look.text2)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -210,10 +211,10 @@ struct SessionsView: View {
                     let n = count(f)
                     Button { filter = f } label: {
                         Text("\(f.rawValue) \(n)")
-                            .font(.subheadline.weight(filter == f ? .semibold : .regular))
+                            .font(.subheadline.weight(filter == f ? .bold : .medium))
                             .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(Capsule().fill(filter == f ? Color.accentColor : Color(.secondarySystemFill)))
-                            .foregroundStyle(filter == f ? Color.white : Color.primary)
+                            .background(Capsule().fill(filter == f ? look.accent : look.chip))   // LAB-2785
+                            .foregroundStyle(filter == f ? look.accentInk : look.text)
                     }
                     .buttonStyle(.plain)
                 }
@@ -277,6 +278,8 @@ struct StickerChip: View {
 
 struct SessionRow: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue   // LAB-2785: re-draw when the look changes
+    private var look: Look { Look(stored: lookName) }
     let session: RemoteSession
     var hit: SearchHit? = nil
     private var needs: Bool { session.wantsYou || (session.caption ?? "").hasPrefix("Needs you") }
@@ -288,8 +291,16 @@ struct SessionRow: View {
                 StatusDot(session: session).padding(.top, 6)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(session.displayName).font(.body.weight(.semibold)).lineLimit(1)
-                Text(caption).font(.caption).foregroundStyle(needs ? Color.red : .secondary).lineLimit(2)
+                HStack(spacing: 6) {
+                    Text(session.displayName).font(.body.weight(.semibold)).foregroundStyle(look.text).lineLimit(1)
+                    if let s = session.sourceLabel {   // LAB-2775
+                        Text(s).font(.caption2.weight(.semibold)).foregroundStyle(look.text2)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(look.chip, in: RoundedRectangle(cornerRadius: 4))
+                            .lineLimit(1).fixedSize()
+                    }
+                }
+                Text(caption).font(.subheadline).foregroundStyle(needs ? look.alert : look.text2).lineLimit(2)
                 if let hit {
                     Text("\(hit.where): \(hit.snippet)").font(.caption2).foregroundStyle(.teal).lineLimit(2)
                 }
@@ -297,14 +308,14 @@ struct SessionRow: View {
                     HStack(spacing: 4) {
                         ForEach(session.tags ?? [], id: \.self) { StickerChip(sticker: $0) }
                         if let w = session.workstream, !w.isEmpty {
-                            Text(w).font(.caption2.monospaced()).foregroundStyle(Color.accentColor)
+                            Text(w).font(.caption.monospaced().weight(.medium)).foregroundStyle(look.accent)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.accentColor.opacity(0.5)))
+                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(look.accent, lineWidth: 1))
                                 .lineLimit(1)
                         }
                     }
                 }
-                Text(meta).font(.caption2.monospaced()).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                Text(meta).font(.caption.monospaced()).foregroundStyle(look.text3).lineLimit(1).truncationMode(.middle)
             }
         }
         .padding(.vertical, 2)

@@ -24,6 +24,8 @@ struct QuestionCard: View {
                         Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
                         Text(q.text.isEmpty ? "\(session.agentName) is asking" : q.text)
                             .font(.callout).lineLimit(4).foregroundStyle(Look.current.terminalFG)
+                        Spacer(minLength: 0)
+                        SpeakButton(text: ([q.text] + q.choices.map(\.label)).joined(separator: ". "), id: "q-\(session.id)")   // LAB-2783
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -43,6 +45,9 @@ struct QuestionCard: View {
                         }
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if let refused { Text(refused).font(.caption2).foregroundStyle(.red).padding(4) }
+                }
                 .padding(10)
                 .background(Color.orange.opacity(0.16))
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -58,10 +63,20 @@ struct QuestionCard: View {
         }
     }
 
+    @State private var refused: String?
+
     private func answer(_ c: Question.Choice) {
         guard let client = model.client(for: session) else { return }
         sending = c.label
         Task {
+            if c.safe == false {   // LAB-2778: "always allow" and the like need Face ID
+                if case .failure(let e) = await Guarded.confirm("\(c.label) for \(session.displayName)") {
+                    refused = e.message
+                    sending = nil
+                    return
+                }
+            }
+            refused = nil
             try? await client.answer(session.id, c)
             try? await Task.sleep(for: .milliseconds(500))
             sending = nil
@@ -129,24 +144,36 @@ struct DiffView: View {
     let file: Changes.File
     @State private var diff: FileDiff?
     @State private var error: String?
+    @State private var comment: LineComment?          // LAB-2782
     @AppStorage("terminalTextSize") private var fontSize: Double = 13
+
+    struct LineComment: Identifiable { let id = UUID(); let line: Int?; let code: String }
 
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
             if let d = diff {
                 if d.binary == true { Text("Binary file").foregroundStyle(.secondary).padding() } else {
+                    let lines = d.diff.components(separatedBy: "\n")
+                    let numbers = DiffLines.numbers(lines)
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(d.diff.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                        ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                             Text(line.isEmpty ? " " : line)
                                 .font(.system(size: fontSize - 1, design: .monospaced))
                                 .foregroundStyle(color(line))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 8)
                                 .background(bg(line))
+                                .contextMenu {   // LAB-2782: long-press a line to tell the agent what to change there
+                                    if !line.hasPrefix("@@") {
+                                        Button { comment = LineComment(line: numbers[i], code: String(line.dropFirst())) } label: {
+                                            Label("Comment on this line", systemImage: "text.bubble")
+                                        }
+                                    }
+                                    Button { UIPasteboard.general.string = String(line.dropFirst()) } label: { Label("Copy line", systemImage: "doc.on.doc") }
+                                }
                         }
                         if d.truncated == true { Text("… cut at 200 KB").font(.caption).foregroundStyle(.secondary).padding(8) }
                     }
-                    .textSelection(.enabled)
                     .fixedSize(horizontal: true, vertical: false)
                 }
             } else if let error { Text(error).foregroundStyle(.orange).padding() } else { ProgressView().padding() }
@@ -154,6 +181,12 @@ struct DiffView: View {
         .background(Color(uiColor: LiveTerminalModel.background))
         .navigationTitle((file.path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $comment) { cm in
+            DiffCommentSheet(path: file.path, line: cm.line, code: cm.code) { prompt in
+                guard let c = model.client(for: session) else { throw BridgeError(message: "Not connected") }
+                try await c.send(session.id, text: prompt, submit: true)
+            }
+        }
         .task {
             guard let c = model.client(for: session) else { return }
             do { diff = try await c.diff(session.id, path: file.path) } catch { self.error = error.localizedDescription }

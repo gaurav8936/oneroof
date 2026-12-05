@@ -370,6 +370,7 @@ struct TurnView: View {
         if item.kind == "reply" || item.kind == "question" {
             ProseText(text: item.text ?? item.title, compact: compact, fontSize: fontSize, color: fg)
                 .padding(.leading, 30)
+                .overlay(alignment: .topLeading) { SpeakButton(text: item.text ?? item.title, id: item.id).padding(.top, 2) }   // LAB-2783
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Button {

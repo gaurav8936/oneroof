@@ -127,7 +127,7 @@ struct OneRoofPhoneApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
     @AppStorage("tab") private var tab: ListKind = .sessions
-    @AppStorage(Look.storageKey) private var lookName = Look.skyStudio.rawValue   // LAB-2686
+    @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue   // LAB-2785
 
     var body: some Scene {
         WindowGroup {
@@ -155,8 +155,8 @@ struct OneRoofPhoneApp: App {
                 }
             }
             .environment(model)
-            .preferredColorScheme((Look(rawValue: lookName) ?? .skyStudio).scheme)
-            .tint((Look(rawValue: lookName) ?? .skyStudio).accent)
+            .preferredColorScheme(Look(stored: lookName).scheme)
+            .tint(Look(stored: lookName).accent)
             .onOpenURL { url in
                 // oneroof://session/<id> opens a session (alerts, Live Activity); oneroof://pair?… pairs a Mac.
                 if url.host == "session", let id = url.pathComponents.dropFirst().first { model.openSessionId = id } else { _ = model.pair(url) }
