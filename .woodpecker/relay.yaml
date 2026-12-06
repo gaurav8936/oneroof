@@ -1,0 +1,101 @@
+# LAB-2806 · roof-relay (relay/): the One Roof relay + alert server at relay.zibajoon.com. Same shape as zibajoon-app's
+# ci.yaml (runbook § 10): PRs that touch relay/ run the tests; EVERY develop push builds, signs, scans and attests
+# oneroof/relay:oss-b<unix time>-<sha12>, because Kargo pairs each develop commit with the image of the same sha
+# (project oneroof-relay: _common/infra/environments/platform/k8s/oneroof-relay.yaml). Staging promotes by itself,
+# prod by hand. The image is ~10 MB (static Go on distroless), so a build costs about a minute.
+#
+#   test ─┬─ image (develop) ─┬─ sign
+#   scan ─┘                   ├─ image-scan (advisory)
+#                             └─ sbom ─ attest
+when:
+  - event: pull_request
+    path: { include: ["relay/**", ".woodpecker/relay.yaml"] }
+  - event: [push, manual]
+    branch: develop
+
+clone:
+  - name: clone
+    image: woodpeckerci/plugin-git:2.10.1
+    settings:
+      depth: 2
+      partial: false
+
+steps:
+  - name: test
+    image: golang:1.27-alpine
+    commands:
+      - cd relay
+      - go vet ./...
+      - CGO_ENABLED=0 go test -count=1 ./...
+
+  # Secrets in relay/ only (the rest of oneroof has its own checks; a whole-repo scan would fail relay builds on
+  # other folders' history).
+  - name: secret-scan
+    image: zricethezav/gitleaks:v8.28.0
+    depends_on: []
+    commands:
+      - gitleaks dir --no-banner --redact relay
+
+  # ── develop only: package + sign ────────────────────────────────────────────────────────────────
+  - name: registry-login
+    image: public.ecr.aws/aws-cli/aws-cli:2.27.50
+    depends_on: []
+    when: &release { event: [push, manual], branch: develop }
+    commands:
+      - mkdir -p .ci/docker
+      - TOKEN=$(aws ecr get-login-password --region us-east-1)
+      - AUTH=$(printf 'AWS:%s' "$TOKEN" | base64 | tr -d '\n')
+      - printf '{"auths":{"110894606152.dkr.ecr.us-east-1.amazonaws.com":{"auth":"%s"}}}' "$AUTH" > .ci/docker/config.json
+
+  - name: image
+    image: gcr.io/kaniko-project/executor:v1.24.0-debug
+    depends_on: [registry-login, test, secret-scan]
+    when: *release
+    commands:
+      - |
+        export DOCKER_CONFIG="$${CI_WORKSPACE}/.ci/docker"
+        /kaniko/executor --context "$${CI_WORKSPACE}/relay" --dockerfile "$${CI_WORKSPACE}/relay/Dockerfile" \
+        --build-arg COMMIT=${CI_COMMIT_SHA:0:12} \
+        --destination "110894606152.dkr.ecr.us-east-1.amazonaws.com/oneroof/relay:oss-b${CI_PIPELINE_CREATED}-${CI_COMMIT_SHA:0:12}" --custom-platform linux/amd64 \
+        --snapshot-mode=redo \
+        --digest-file "$${CI_WORKSPACE}/.ci/digest"
+
+  # Sign first: Kargo verifies the signature as soon as it promotes the new tag.
+  - name: sign
+    image: cgr.dev/chainguard/cosign:latest
+    depends_on: [image]
+    when: *release
+    environment:
+      DOCKER_CONFIG: .ci/docker
+      COSIGN_PRIVATE_KEY: { from_secret: cosign_private_key }
+      COSIGN_PASSWORD: { from_secret: cosign_password }
+    commands:
+      - cosign sign --yes --use-signing-config=false --new-bundle-format=false --tlog-upload=false --key env://COSIGN_PRIVATE_KEY 110894606152.dkr.ecr.us-east-1.amazonaws.com/oneroof/relay:oss-b${CI_PIPELINE_CREATED}-${CI_COMMIT_SHA:0:12}
+
+  - name: image-scan
+    image: aquasec/trivy:0.67.2
+    depends_on: [image]
+    when: *release
+    environment: { DOCKER_CONFIG: .ci/docker }
+    failure: ignore          # advisory, as on the other repos
+    commands:
+      - trivy image --exit-code 1 --severity CRITICAL --ignore-unfixed 110894606152.dkr.ecr.us-east-1.amazonaws.com/oneroof/relay:oss-b${CI_PIPELINE_CREATED}-${CI_COMMIT_SHA:0:12}
+
+  - name: sbom
+    image: aquasec/trivy:0.67.2
+    depends_on: [image]
+    when: *release
+    environment: { DOCKER_CONFIG: .ci/docker }
+    commands:
+      - trivy image --format spdx-json --output .ci/sbom.spdx.json 110894606152.dkr.ecr.us-east-1.amazonaws.com/oneroof/relay:oss-b${CI_PIPELINE_CREATED}-${CI_COMMIT_SHA:0:12}
+
+  - name: attest
+    image: cgr.dev/chainguard/cosign:latest
+    depends_on: [sbom]
+    when: *release
+    environment:
+      DOCKER_CONFIG: .ci/docker
+      COSIGN_PRIVATE_KEY: { from_secret: cosign_private_key }
+      COSIGN_PASSWORD: { from_secret: cosign_password }
+    commands:
+      - cosign attest --yes --use-signing-config=false --new-bundle-format=false --tlog-upload=false --key env://COSIGN_PRIVATE_KEY --type spdxjson --predicate .ci/sbom.spdx.json 110894606152.dkr.ecr.us-east-1.amazonaws.com/oneroof/relay:oss-b${CI_PIPELINE_CREATED}-${CI_COMMIT_SHA:0:12}
