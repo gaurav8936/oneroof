@@ -45,6 +45,14 @@ runs and tried against stories before it ships. Design notes: `docs/projects/lab
   31/31. (LAB-2804)
 - **A second example, `examples/vendor-renewals`:** a contract-renewals desk built from New system's six answers, with
   intake, a recipe, agents, a golden set, trials (12 stories, 3 faults) and a Ship path.
+- **Fixes and leftovers folded in:** New system names, root and ids (LAB-2813–2815), floors in rules.json honoured
+  (LAB-2816), trials impact sees command-block files (LAB-2817), rehearse --sample prefers a non-fault story (LAB-2818),
+  hold --changed crosses by file (LAB-2809), checks accept built-in recipe forms and a ceiling of 0 (LAB-2820), two
+  Acme answer keys corrected (LAB-2796); the scenario workbench (LAB-2562), cast import from Intake approval limits
+  (LAB-2753), deploy smoke on a connected target with a contract check and canary compare (LAB-2574/2575/2577), a
+  snapshot undo service (LAB-2591), Parts › Bump all users with a preview (LAB-2672), and the headless Trials runner
+  (`oneroof-trials`, old name `oneroof-scenarios`) bundled in the app, so `roof trials` works without a checkout
+  (LAB-2668).
 - **Also in this release:** the Mac helper for One Roof for iPhone 1.1 (relay fallback, per-device keys, sealed
   alerts), the iPhone help and privacy pages, and the Agents-muted logo decision. (LAB-2807, LAB-2776, LAB-2789)
 
