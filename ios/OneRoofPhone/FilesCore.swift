@@ -216,29 +216,34 @@ enum FileCache {
     /// Chunk size: smaller through the relay (16 KB frames; a smaller reply keeps the progress moving).
     static func chunkSize(relay: Bool) -> Int { relay ? 192 << 10 : 512 << 10 }
 
-    /// Fetch the file in chunks into the cache; `progress` gets 0…1. A file that changed on the Mac mid-way starts
-    /// again once (with the new version). Older cached versions of the same file are removed.
-    static func download(_ f: RoofFile, client: BridgeClient, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        if let u = local(f) { progress(1); return u }
+    /// The half-fetched file of this version, kept across a dropped connection so the next try resumes.
+    static func partial(_ f: RoofFile) -> URL {
+        root.appendingPathComponent("partial", isDirectory: true)
+            .appendingPathComponent(safe("\(f.mac ?? "Mac")-\(f.id)-\(f.version)"))
+    }
+
+    /// Fetch the file in chunks into the cache; `progress` gets 0…1. A dropped connection keeps what came over and the
+    /// next try resumes from there. A file that changed on the Mac (another version, or shorter than what we have)
+    /// starts again once with the new version. Older cached versions of the same file are removed. Returns where it
+    /// is and the version that came over (it can be newer than the list's).
+    static func download(_ f: RoofFile, client: BridgeClient, progress: @escaping @Sendable (Double) -> Void) async throws -> (url: URL, file: RoofFile) {
+        if let u = local(f) { progress(1); return (u, f) }
         var file = f
         for attempt in 0..<2 {
-            let tmp = root.appendingPathComponent("partial-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            FileManager.default.createFile(atPath: tmp.path, contents: nil)
-            let h = try FileHandle(forWritingTo: tmp)
-            var offset = 0, changed = false
+            let part = partial(file)
+            try FileManager.default.createDirectory(at: part.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !FileManager.default.fileExists(atPath: part.path) { FileManager.default.createFile(atPath: part.path, contents: nil) }
+            let h = try FileHandle(forWritingTo: part)
+            var offset = Int(try h.seekToEnd()), changed = false
             do {
-                while true {
+                while offset < file.size || offset == 0 {
                     try Task.checkCancellation()
-                    let c = try await client.fileChunk(file.id, offset: offset, length: chunkSize(relay: client.onRelay))
-                    if c.version != file.version {
-                        if offset == 0 {   // the list was a little old: take the Mac's version
-                            file = RoofFile(id: file.id, name: file.name, path: file.path, ext: file.ext, kind: file.kind,
-                                            mime: file.mime, size: c.size, modified: file.modified, version: c.version,
-                                            source: file.source, sid: file.sid, note: file.note, sessionName: file.sessionName,
-                                            sharedAt: file.sharedAt, mac: file.mac)
-                        } else { changed = true; break }
+                    let c: FileChunk
+                    do { c = try await client.fileChunk(file.id, offset: offset, length: chunkSize(relay: client.onRelay)) } catch let e as BridgeError where e.message == "offset past the end" {
+                        changed = true   // the file got shorter on the Mac
+                        break
                     }
+                    if c.version != file.version { changed = true; break }
                     guard let d = Data(base64Encoded: c.data), d.count == c.length else {
                         throw BridgeError(message: "The file came over damaged. Try again.")
                     }
@@ -249,21 +254,25 @@ enum FileCache {
                 }
                 try h.close()
             } catch {
-                try? h.close()
-                try? FileManager.default.removeItem(at: tmp)
+                try? h.close()   // the partial file stays: the next try resumes
                 throw error
             }
             if changed {
-                try? FileManager.default.removeItem(at: tmp)
-                if attempt == 0 { file = try await client.file(file.id); continue }
+                try? FileManager.default.removeItem(at: part)
+                if attempt == 0 {
+                    var fresh = try await client.file(file.id)
+                    fresh.mac = file.mac; fresh.sessionName = file.sessionName; fresh.sharedAt = file.sharedAt
+                    file = fresh
+                    continue
+                }
                 throw BridgeError(message: "The file keeps changing on the Mac. Try again when the agent is done with it.")
             }
             let dest = url(file)
             removeVersions(of: file)
             try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.moveItem(at: tmp, to: dest)
-            return dest
+            try FileManager.default.moveItem(at: part, to: dest)
+            return (dest, file)
         }
         throw BridgeError(message: "Could not fetch the file.")
     }

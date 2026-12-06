@@ -1720,36 +1720,51 @@ def session_files(sid):
 
 
 _all_files = {"at": 0.0, "out": None, "busy": False}
-_all_lock = threading.Lock()
+_all_cv = threading.Condition()
 ALL_FILES_FRESH = 20     # seconds a result is served as is; older: served while a new scan runs behind it
 
 
 def all_files():
     """GET /api/files: the last scan at once (a first scan of every session can take seconds, more than the phone
     waits), refreshed in the background when it is older than 20 s; the first call ever scans while it waits."""
-    now = time.time()
-    with _all_lock:
-        out, age, busy = _all_files["out"], now - _all_files["at"], _all_files["busy"]
-        if out is not None and age >= ALL_FILES_FRESH and not busy:
-            _all_files["busy"] = True
-            threading.Thread(target=_rescan_files, daemon=True).start()
-    if out is not None:
-        return out
+    with _all_cv:
+        out = _all_files["out"]
+        if out is not None:
+            if time.time() - _all_files["at"] >= ALL_FILES_FRESH and not _all_files["busy"]:
+                _all_files["busy"] = True
+                threading.Thread(target=_rescan_files, daemon=True).start()
+            return out
+        if _all_files["busy"]:   # the first scan is running (the warm-up or another call): wait for it, not a second scan
+            _all_cv.wait_for(lambda: not _all_files["busy"], timeout=60)
+            if _all_files["out"] is not None:
+                return _all_files["out"]
+        _all_files["busy"] = True
     return _rescan_files()
 
 
+def _start_files_scan():
+    """The warm-up at start: one scan, unless one is already running."""
+    with _all_cv:
+        if _all_files["busy"]:
+            return
+        _all_files["busy"] = True
+    _rescan_files()
+
+
 def _rescan_files():
+    """Runs only in the caller that set busy; clears it (and wakes waiters) when done."""
     try:
         out = _scan_all_files()
-        with _all_lock:
+        with _all_cv:
             _all_files.update(at=time.time(), out=out)
         return out
     except Exception as e:
         log("files: %s" % e)
         raise
     finally:
-        with _all_lock:
+        with _all_cv:
             _all_files["busy"] = False
+            _all_cv.notify_all()
 
 
 def _scan_all_files():
@@ -1792,19 +1807,42 @@ def file_thumb(fid, size):
     return {"id": fid, "png": base64.b64encode(png).decode() if png else None}
 
 
-def share_events(st, specs_fn=None):
-    """[(entry, spec-or-None)] for shares written since the last beat (the first beat only seeds the line count)."""
+SHARE_LATE = 600   # a share written while the helper was down still alerts if it is under 10 minutes old
+
+
+def _share_mark():
+    return OUTBOX + ".alerted"   # how many shares have been alerted (survives a helper restart)
+
+
+def share_events(st, specs_fn=None, now=None):
+    """[(entry, spec-or-None)] for shares written since the last beat. The count is kept on disk, so shares written
+    while the helper was down alert on the first beat (if under 10 minutes old); with no count yet the first beat only
+    seeds. The count moves only after the events are built (a failed board read retries next beat)."""
     shares = artifacts.read_outbox(OUTBOX)
     seen = st.get("shares")
-    st["shares"] = len(shares)
-    if seen is None or len(shares) <= seen:
-        return []
-    new = shares[seen:]
-    specs = (specs_fn or (lambda: [files_spec(r["id"], r) for r in _files_rows()]))()
+    if seen is None:
+        try:
+            with open(_share_mark()) as f:
+                seen = int(f.read().strip() or "0")
+        except (OSError, ValueError):
+            seen = len(shares)
+    if len(shares) < seen:   # the outbox was cleared
+        seen = 0
+    now = now or time.time()
+    new = [e for e in shares[seen:] if now - (e.get("at") or now) < SHARE_LATE]
     out = []
-    for e in new:
-        o = artifacts.share_owner(e, specs)
-        out.append((e, next((s for s in specs if s["sid"] == o), None)))
+    if new:
+        specs = (specs_fn or (lambda: [files_spec(r["id"], r) for r in _files_rows()]))()
+        for e in new:
+            o = artifacts.share_owner(e, specs)
+            out.append((e, next((s for s in specs if s["sid"] == o), None)))
+    if st.get("shares") != len(shares):
+        try:
+            with open(_share_mark(), "w") as f:
+                f.write(str(len(shares)))
+        except OSError:
+            pass
+    st["shares"] = len(shares)
     return out
 
 
@@ -3489,7 +3527,7 @@ def main():
         log("helper: keys mode off (%s); token pairing only" % keys().reason)
     start_relay()   # LAB-2807: one outbound connection to the relay (phones away from home, alerts without apns.env)
     threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
-    threading.Thread(target=lambda: (time.sleep(3), _rescan_files()), daemon=True).start()   # LAB-2826: warm the Files list
+    threading.Thread(target=lambda: (time.sleep(3), _start_files_scan()), daemon=True).start()   # LAB-2826: warm the Files list
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
     sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s, auth %s, relay %s)\n"

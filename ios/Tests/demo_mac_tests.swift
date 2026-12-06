@@ -72,7 +72,7 @@ do {
     FileCache.removeVersions(of: pdf)
     final class Seen: @unchecked Sendable { var v: [Double] = [] }
     let seen = Seen()
-    let url = try await FileCache.download(pdf, client: demo) { seen.v.append($0) }
+    let url = try await FileCache.download(pdf, client: demo) { seen.v.append($0) }.url
     let data = try Data(contentsOf: url)
     ok(data == DemoMac.demoFiles[0].data, "PDF downloaded byte for byte (\(data.count) bytes)")
     ok(data.starts(with: Data("%PDF-1.4".utf8)) && String(decoding: data.suffix(6), as: UTF8.self).contains("%EOF"), "the demo PDF is a PDF")
@@ -81,6 +81,17 @@ do {
     ok(url.lastPathComponent == "Checkout test report.pdf" && url.path.contains("/Demo Mac/"), "cached under the Mac and its name")
     FileCache.removeVersions(of: pdf)
     ok(FileCache.local(pdf) == nil, "removed from this iPhone")
+    // review: a dropped connection keeps what came over; the next try resumes and the result is still byte for byte
+    let whole = DemoMac.demoFiles[0].data
+    try FileManager.default.createDirectory(at: FileCache.partial(pdf).deletingLastPathComponent(), withIntermediateDirectories: true)
+    try whole.prefix(300).write(to: FileCache.partial(pdf))
+    final class Offsets: @unchecked Sendable { var first: Double? }
+    let o = Offsets()
+    let resumed = try await FileCache.download(pdf, client: demo) { p in if o.first == nil { o.first = p } }
+    ok(try Data(contentsOf: resumed.url) == whole, "resumed download is byte for byte")
+    ok((o.first ?? 0) > 0.3, "resume starts after what came over (first progress \(o.first ?? 0))")
+    ok(!FileManager.default.fileExists(atPath: FileCache.partial(pdf).path), "the partial file is gone once complete")
+    FileCache.removeVersions(of: pdf)
 } catch { failures += 1; print("FAIL files download: \(error)") }
 ok(FileCache.safe("../x/y.pdf") == ".._x_y.pdf" && FileCache.safe("..") == "file", "cache names can't leave the folder")
 let sample = DemoMac.demoFiles.map { f -> RoofFile in

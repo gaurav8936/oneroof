@@ -39,6 +39,10 @@ class Paths(unittest.TestCase):
         self.assertNotIn("/work/a.py", got)
         self.assertFalse(any(p.endswith("a.py") for p in got))
 
+    def test_path_at_the_start_of_a_jsonl_line(self):   # review: tool output lines arrive as "\\n/path"
+        self.assertEqual(af.paths_in_text('"done\\n/Users/x/report.pdf\\twrote ./out/a.xlsx"', "/w"),
+                         ["/Users/x/report.pdf", "/w/out/a.xlsx"])
+
     def test_json_escaped_newline_and_no_cwd(self):
         self.assertEqual(af.paths_in_text('"saved to /a/b.pdf\\nDone"'), ["/a/b.pdf"])
         self.assertEqual(af.paths_in_text("rel/only.pdf"), [])   # relative without a folder: skipped
@@ -69,6 +73,15 @@ class Check(unittest.TestCase):
         self.assertEqual(af.check(md, shared=True)[0], md)
         self.assertIsNone(af.check(touch(os.path.join(self.d, "empty.pdf"), b"")))
         self.assertIsNone(af.check("relative.pdf"))
+
+    def test_blocked_any_case_and_secret_names(self):   # review: APFS ignores case; common key file names
+        for p in (".Config/gh/hosts.yml", ".SSH/id", ".DOCKER/config.json", "library/keychains/x.pdf"):
+            self.assertTrue(af.blocked(os.path.join(af.HOME, p)), p)
+        for n in ("api_key.txt", "openai_api_key.json", "server.key", "keys.json", "service-account.json",
+                  "gcp-key.json", "prod.env", "my.kdbx", "session_cookies.json"):
+            self.assertTrue(af.blocked(os.path.join(self.d, n)), n)
+        for n in ("key-findings.pdf", "Keynote export.pdf", "auth-flow.png", "tokenizer-report.pdf", "Q3 summary.xlsx"):
+            self.assertFalse(af.blocked(os.path.join(self.d, n)), n)
 
     def test_since(self):
         old = touch(os.path.join(self.d, "old.pdf"), age=7200)
@@ -145,6 +158,7 @@ class IndexAndChunks(unittest.TestCase):
         real, st, sid = self.idx.resolve(rows[0]["id"])
         self.assertEqual((real, sid), (pdf, "s1"))
         self.assertIsNone(self.idx.resolve("0" * 20))   # never listed: never served
+        self.assertIsNone(self.idx.resolve(rows[0]["id"], now=time.time() + af.KNOWN_TTL + 1))   # listed too long ago
         os.remove(pdf)
         self.assertIsNone(self.idx.resolve(rows[0]["id"]))   # gone since
 
@@ -319,6 +333,45 @@ class BridgeFiles(unittest.TestCase):
         _, jobs = rb.watch_once(st, now=102)
         self.assertEqual([(j[2], j[3], j[4]) for j in jobs], [("file", "FILE", "SEALED")])
         self.assertEqual((K.pt["kind"], K.pt["file"], K.pt["sid"], K.pt["title"]), ("file", af.file_id(pdf), "s1", "\U0001F4C4 deck.pdf"))
+
+    def test_share_while_helper_down_and_failed_board_read(self):
+        rb.apns_config = lambda: ({"APNS_KEY_ID": "K", "APNS_TEAM_ID": "T", "APNS_KEY_PATH": "/x",
+                                   "APNS_TOPIC": "io.example.app"}, None)
+        rb.add_device({"token": "ab" * 32, "env": "sandbox"})
+        st = {}
+        rb.watch_once(st)                    # seeds, writes the count to disk
+        af.write_share(rb.OUTBOX, touch(os.path.join(self.repo, "a.pdf")), sid="s1")
+        st2 = {}                             # a restarted helper: the count on disk says one share is new
+        self.assertEqual([j[7] for j in rb.watch_once(st2)[1]], ["file"])
+        af.write_share(rb.OUTBOX, touch(os.path.join(self.repo, "b.pdf")), sid="s1")
+        boom = {"n": 0}
+
+        def bad():
+            boom["n"] += 1
+            raise rb.RoofdError("roofd down")
+        with self.assertRaises(rb.RoofdError):
+            rb.share_events(st2, specs_fn=bad)
+        self.assertEqual(len(rb.share_events(st2)), 1)   # not lost: alerted on the next beat
+
+    def test_one_first_scan_for_many_callers(self):
+        import threading
+        calls = []
+        saved = rb._scan_all_files
+
+        def slow():
+            calls.append(1)
+            time.sleep(0.3)
+            return {"files": [], "sessions": 0}
+        rb._scan_all_files = slow
+        try:
+            ts = [threading.Thread(target=rb.all_files) for _ in range(4)] + [threading.Thread(target=rb._start_files_scan)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+        finally:
+            rb._scan_all_files = saved
+        self.assertEqual(len(calls), 1)
 
     def test_relay_without_file_kind_falls_back(self):
         sent = []

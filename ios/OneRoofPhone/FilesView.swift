@@ -13,7 +13,10 @@ final class FileFetcher {
     static let shared = FileFetcher()
     var progress: [String: Double] = [:]     // file id → 0…1 while it comes over
     var thumbs: [String: UIImage] = [:]      // "<id>-<version>" → the Mac's Quick Look picture
-    var cached: Set<String> = []             // "<id>-<version>" on this iPhone
+    /// Bumped when a file is fetched or removed, so rows re-check; the lookups themselves never change observed state
+    /// (a row's body reads them).
+    var revision = 0
+    @ObservationIgnored private var onDisk: [String: Bool] = [:]   // "<id>-<version>" → cached on this iPhone
     @ObservationIgnored private var asked: Set<String> = []
 
     static let thumbKinds: Set<String> = ["pdf", "image", "slides", "doc", "sheet", "video"]
@@ -21,10 +24,14 @@ final class FileFetcher {
     func key(_ f: RoofFile) -> String { "\(f.id)-\(f.version)" }
 
     func isCached(_ f: RoofFile) -> Bool {
-        if cached.contains(key(f)) { return true }
-        if FileCache.local(f) != nil { cached.insert(key(f)); return true }
-        return false
+        _ = revision
+        if let v = onDisk[key(f)] { return v }
+        let v = FileCache.local(f) != nil
+        onDisk[key(f)] = v
+        return v
     }
+
+    func forget() { onDisk = [:]; thumbs = [:]; revision += 1 }
 
     /// The file on this iPhone (fetched from the Mac if needed).
     func fetch(_ f: RoofFile, client: BridgeClient) async throws -> URL {
@@ -32,16 +39,19 @@ final class FileFetcher {
         progress[f.id] = 0
         defer { progress[f.id] = nil }
         let id = f.id
-        let url = try await FileCache.download(f, client: client) { p in
+        let got = try await FileCache.download(f, client: client) { p in
             Task { @MainActor in if FileFetcher.shared.progress[id] != nil { FileFetcher.shared.progress[id] = p } }
         }
-        cached.insert(key(f))
-        return url
+        onDisk[key(f)] = nil                 // the list's version may be older than what came over
+        onDisk[key(got.file)] = true
+        revision += 1
+        return got.url
     }
 
     func remove(_ f: RoofFile) {
         FileCache.removeVersions(of: f)
-        cached.remove(key(f))
+        onDisk[key(f)] = false
+        revision += 1
     }
 
     func loadThumb(_ f: RoofFile, client: BridgeClient) async {
@@ -50,7 +60,10 @@ final class FileFetcher {
         asked.insert(k)
         let disk = FileCache.root.appendingPathComponent("thumbs", isDirectory: true).appendingPathComponent(FileCache.safe(k) + ".png")
         if let d = try? Data(contentsOf: disk), let img = UIImage(data: d) { thumbs[k] = img; return }
-        guard let d = try? await client.fileThumb(f.id, size: 180), let img = UIImage(data: d) else { return }
+        guard let d = try? await client.fileThumb(f.id, size: 180), let img = UIImage(data: d) else {
+            asked.remove(k)   // a blip: try again next time the row shows
+            return
+        }
         thumbs[k] = img
         try? FileManager.default.createDirectory(at: disk.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? d.write(to: disk)
@@ -193,6 +206,7 @@ struct FilesList: View {
         }
         .onChange(of: model.openFile) { openRequested() }
         .onChange(of: model.files) { openRequested() }
+        .onChange(of: model.filesLoaded) { openRequested() }
         .onAppear { openRequested() }
     }
 
@@ -453,8 +467,7 @@ struct FilesSettingsSection: View {
             LabeledContent("Kept on this iPhone", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
             Button("Remove downloaded files", role: .destructive) {
                 FileCache.clear()
-                FileFetcher.shared.cached = []
-                FileFetcher.shared.thumbs = [:]
+                FileFetcher.shared.forget()
                 size = FileCache.size()
             }
             .disabled(size == 0)

@@ -54,11 +54,14 @@ BLOCKED_DIRS = [os.path.join(HOME, p) for p in (".ssh", ".gnupg", ".aws", ".conf
                                                   "Library/Keychains", "Library/Mail", "Library/Messages",
                                                   "Library/Cookies", "Library/Application Support/One Roof",
                                                   "Library/Developer")]
+_BLOCKED_LOW = [d.lower() for d in BLOCKED_DIRS]
 # Not the agent's work: images you pasted into a session (One Roof's paste folder) and the phone's own uploads.
 INPUT_DIRS = [os.path.join(HOME, "Library/Caches/OneRoof")]
 BLOCKED_PART = re.compile(r"(^|/)(access_admin|\.claude[^/]*|\.codex[^/]*|\.kimi[^/]*|\.gemini[^/]*|secrets?)(/|$)", re.I)
-BLOCKED_NAME = re.compile(r"(\.p8|\.p12|\.pem|\.key\.|\.keychain|\.env(\..*)?|id_rsa.*|id_ed25519.*)$|"
-                          r"(^|[_.-])(secret|token|credential|password|apikey|api-key|private-key)s?([_.-]|$)", re.I)
+BLOCKED_NAME = re.compile(r"(\.p8|\.p12|\.pfx|\.pem|\.key|\.keychain(-db)?|\.kdbx|\.env(\..*)?|id_rsa.*|id_ed25519.*|"
+                          r"\.netrc|\.npmrc|\.pypirc|(^|[_.-])keys?\.(json|txt|ya?ml|csv))$|"
+                          r"(^|[_.-])(secrets?|tokens?|credentials?|passwords?|passwd|api[_.-]?keys?|private[_.-]?keys?|"
+                          r"service[_.-]?account|session[_.-]?cookies?)([_.-]|$)", re.I)
 
 FOLDER_MAX_VISIT = 6000   # directory entries looked at per folder scan
 FOLDER_DEPTH = 5
@@ -69,10 +72,11 @@ CHUNK_MAX = 1 << 20
 RELAY_FILE_MAX = 25 << 20        # through the relay (16 KB frames, 50 MB a day per Mac); direct and Tailscale: no cap
 FILE_MAX = 500 << 20
 SOURCE_RANK = {"shared": 0, "agent": 1, "folder": 2}
+KNOWN_TTL = 6 * 3600     # a listed file can be fetched for 6 hours after it was last listed
 
 _ext_alt = "|".join(re.escape(e) for e in ALL_EXT)
 # A path: absolute, ~/…, or relative (resolved against the session's folder). No spaces (roof-share takes those).
-PATH_RE = re.compile(r"(?:(?<=[\s\"'`(=:\[,>])|^)((?:~/|/|\./|\.\./)?[A-Za-z0-9_@%+\-][^\s\"'`<>|;*?(){}\[\],\\]*?\.(?:"
+PATH_RE = re.compile(r"(?:(?<=[\s\"'`(=:\[,>])|(?<=\\n)|(?<=\\t)|(?<=\\r)|^)((?:~/|/|\./|\.\./)?[A-Za-z0-9_@%+\-][^\s\"'`<>|;*?(){}\[\],\\]*?\.(?:"
                      + _ext_alt + r"))(?![A-Za-z0-9_])", re.I)
 
 
@@ -87,7 +91,8 @@ def kind_of(path):
 
 def blocked(real):
     """True for a path the phone must never get (secrets, the agents' homes, mail, keychains)."""
-    if any(real == d or real.startswith(d + os.sep) for d in BLOCKED_DIRS):
+    low = real.lower()   # APFS is case-insensitive: ~/.Config is ~/.config, and realpath keeps the case it was given
+    if any(low == d or low.startswith(d + os.sep) for d in _BLOCKED_LOW):
         return True
     return bool(BLOCKED_PART.search(real) or BLOCKED_NAME.search(os.path.basename(real)))
 
@@ -259,7 +264,9 @@ def write_share(outbox, path, sid="", cwd="", note=""):
     return entry
 
 
-def under(path, root):
+def under(path, root, fold=False):
+    if fold:
+        path, root = path.lower(), (root or "").lower()
     return bool(root) and (path == root or path.startswith(root.rstrip(os.sep) + os.sep))
 
 
@@ -288,7 +295,7 @@ class Index:
         self.ttl = ttl
         self.scans = {}    # transcript path → TranscriptScan
         self.cache = {}    # sid → (made at, [entries])
-        self.known = {}    # id → (real path, sid) for every entry listed (what `content` may serve)
+        self.known = {}    # id → (real path, sid, since, shared, listed at): what `content` may serve, for KNOWN_TTL
         self.lock = threading.Lock()
 
     def for_session(self, s, shares=None, now=None):
@@ -316,7 +323,7 @@ class Index:
             hits = []
             for p in scan.feed(s["transcript"], s.get("cwd") or s.get("root")):
                 h = check(p, since)
-                if h and not any(under(h[0], d) for d in INPUT_DIRS):
+                if h and not any(under(h[0], d, fold=True) for d in INPUT_DIRS):
                     hits.append(h)
             # A committed picture the agent touched is an app asset (icons, screenshots), not something to read on
             # the phone; committed documents (PDF, sheets, docs, decks) stay.
@@ -333,8 +340,12 @@ class Index:
         rows = sorted(found.values(), key=lambda e: e["modified"], reverse=True)[:LIST_MAX]
         with self.lock:
             self.cache[s["sid"]] = (now, rows)
+            for i in [i for i, k in self.known.items() if k[1] == s["sid"]]:   # this session's list replaces its last one
+                del self.known[i]
             for e in rows:
-                self.known[e["id"]] = (os.path.realpath(os.path.expanduser(e["path"])), s["sid"])
+                shared = e["source"] == "shared"
+                self.known[e["id"]] = (os.path.realpath(os.path.expanduser(e["path"])), s["sid"],
+                                       None if shared else since, shared, now)
         return rows
 
     def unowned(self, shares):
@@ -347,16 +358,21 @@ class Index:
                 d["sharedAt"] = e.get("at")
                 rows.append(d)
                 with self.lock:
-                    self.known[d["id"]] = (h[0], None)
+                    self.known[d["id"]] = (h[0], None, None, True, time.time())
         return rows
 
-    def resolve(self, fid):
-        """(real path, stat, sid) of a listed file that still qualifies, else None. Only listed ids are served."""
+    def resolve(self, fid, now=None):
+        """(real path, stat, sid) of a file listed in the last KNOWN_TTL seconds that still qualifies under the same
+        rules it was listed by (made after its session started, text kinds only if shared), else None."""
+        now = now or time.time()
         with self.lock:
             k = self.known.get(fid)
+            if k and now - k[4] > KNOWN_TTL:
+                del self.known[fid]
+                k = None
         if not k:
             return None
-        h = check(k[0], None, shared=True)
+        h = check(k[0], k[2], shared=k[3])
         if not h or file_id(h[0]) != fid:
             return None
         return h[0], h[1], k[1]
