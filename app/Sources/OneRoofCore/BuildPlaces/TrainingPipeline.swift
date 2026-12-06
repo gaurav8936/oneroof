@@ -124,9 +124,12 @@ public struct PipelineDataset: Equatable, Sendable, Identifiable {
         case recordExport = "record_export", labelNext = "label_next", synthetic, hardNegatives = "hard_negatives"
         /// LAB-2803: the labels a labelling queue collected (`train/labelling/<id>-labels.jsonl`, `LabelsSource`).
         case labels
+        /// LAB-2804: a features-only pack of the lab's recorded pairs (`train/packs/<name>.json`, `MatcherPack`).
+        case pack
         public var title: String {
             switch self {
             case .labels: return "collected labels"
+            case .pack: return "lab pairs (features)"
             case .recordExport: return "record export"
             case .labelNext: return "label next"
             case .synthetic: return "synthetic"
@@ -359,6 +362,12 @@ public struct TrainingPipeline: Equatable, Sendable {
                                            version: FileManager.default.contents(atPath: (project as NSString).appendingPathComponent(name)).map(ProjectManifest.sha256),
                                            note: d["note"]?.string ?? "")
                 }
+                if k == .pack {   // LAB-2804: counted from the pack as it is now
+                    let path = (project as NSString).appendingPathComponent(name)
+                    return PipelineDataset(id: d["id"]?.string ?? "pack", kind: .pack, name: name, dataClass: d["class"]?.string ?? "public",
+                                           items: MatcherPack.load(path: path)?.rows.count ?? 0,
+                                           version: FileManager.default.contents(atPath: path).map(ProjectManifest.sha256), note: d["note"]?.string ?? "")
+                }
                 let c = chip(name)
                 return PipelineDataset(id: d["id"]?.string ?? k.rawValue, kind: k, name: name, dataClass: d["class"]?.string ?? c.2,
                                        items: c.0 == nil ? Int(d["items"]?.double ?? 0) : c.1, version: c.0 ?? d["version"]?.string, note: d["note"]?.string ?? "")
@@ -380,9 +389,22 @@ public struct TrainingPipeline: Equatable, Sendable {
                 PipelineDataset(id: "record_export", kind: .recordExport, name: "record-export", dataClass: "confidential", items: 0, note: "scrubbed, de-duplicated"),
                 PipelineDataset(id: "label_next", kind: .labelNext, name: "label-next", dataClass: "confidential", items: labelNext, note: "disagreements first"),
                 PipelineDataset(id: "pairs", kind: .synthetic, name: pairsName, dataClass: c.2, items: c.1, version: c.0, note: "the cross-encoder's labels"),
-            ] + [LabelsSource.dataset(project: project, queue: LabellingQueue.load(project: project))].compactMap { $0 },   // LAB-2803, only once labels exist
+            ] + [LabelsSource.dataset(project: project, queue: LabellingQueue.load(project: project))].compactMap { $0 }   // LAB-2803, only once labels exist
+              + packDatasets(project: project),   // LAB-2804, only when the project holds a pack
             heldOut: c.3.isEmpty ? ["NERC"] : c.3, zones: zones, zone: zones.first { $0.location == "local" }?.id ?? "thisMac", verdicts: verdicts,
             examSet: "dockets", budgetMinutes: job?["budget"]?["minutes"]?.double ?? 30, registryName: "matcher", slot: "matcher")
+    }
+}
+
+extension TrainingPipeline {
+    /// LAB-2804: one dataset per features-only pack in `train/packs/` (none in Acme's reference, so its pipeline is unchanged).
+    static func packDatasets(project: String) -> [PipelineDataset] {
+        MatcherPack.files(project: project).compactMap { rel in
+            let path = (project as NSString).appendingPathComponent(rel)
+            guard let pack = MatcherPack.load(path: path) else { return nil }
+            return PipelineDataset(id: "pack." + pack.name, kind: .pack, name: rel, dataClass: pack.dataClass, items: pack.rows.count,
+                                   version: FileManager.default.contents(atPath: path).map(ProjectManifest.sha256), note: "features only · the lab's recorded answers")
+        }
     }
 }
 
@@ -405,11 +427,23 @@ public struct PipelineRunResult: Equatable, Sendable {
     public var refused: String?
     /// LAB-2803: what the collected labels did (nil when the pipeline reads none).
     public var labels: LabelUse? = nil
+    /// LAB-2804: pairs kept out of training (the role's conformance fixtures, the samples' dockets), rows from packs,
+    /// the fitted temperature, and the held-out calibration error (bootstrap interval).
+    public var excludedFixtures = 0
+    public var excludedSampleDockets = 0
+    public var packRows = 0
+    public var temperature: Double?
+    public var ece: Measure?
 
     public var line: String {
         if let r = refused { return r }
-        if let l = labels { return baseLine + " · " + l.line }
-        return baseLine
+        var out = baseLine
+        if excludedFixtures + excludedSampleDockets > 0 {
+            out += " · kept out of training: \(excludedFixtures) fixture pair(s), \(excludedSampleDockets) pair(s) on the samples' dockets"
+        }
+        if packRows > 0 { out += " · \(packRows) pack row(s)" }
+        if let l = labels { out += " · " + l.line }
+        return out
     }
 
     var baseLine: String {
@@ -449,19 +483,32 @@ public enum PipelineRunner {
             all = relabelled
             res.labels = use
         }
-        let (train, exam) = MatcherDataset.split(all, heldOut: p.heldOut)
+        let (split, exam) = MatcherDataset.split(all, heldOut: p.heldOut)
+        // LAB-2804: the plug-in exam (conformance fixtures) and the trials' inputs (the samples' dockets) never train.
+        let ex = MatcherDataset.Exclusions.load(engine: engine, role: p.slot).apply(split)
+        let train = ex.kept
+        res.excludedFixtures = ex.fixtures; res.excludedSampleDockets = ex.samples
+        var extra: [MatcherRow] = []
+        for ds in p.datasets where ds.kind == .pack {
+            if let pack = MatcherPack.load(path: (project as NSString).appendingPathComponent(ds.name)) { extra += pack.training(heldOut: p.heldOut) }
+        }
+        res.packRows = extra.count
         res.trainPairs = train.count; res.examPairs = exam.count
         res.heldOutDockets = Array(Set(exam.map(\.docket))).sorted()
         guard !train.isEmpty, !exam.isEmpty else { res.refused = "Not run: \(train.isEmpty ? "no training pairs" : "no held-out pairs") in \(p.datasets.first { $0.kind == .synthetic }?.name ?? "the dataset")"; return res }
-        let model = ClassicMatcherModel.train(train, dataset: p.datasets.first { $0.kind == .synthetic }.map { "\($0.name)@\($0.version?.prefix(12) ?? "")" } ?? "")
+        let model = ClassicMatcherModel.train(train, extra: extra, dataset: p.datasets.first { $0.kind == .synthetic }.map { "\($0.name)@\($0.version?.prefix(12) ?? "")" } ?? "")
+        res.temperature = model.temperature
         var agree = 0, matN = 0, matK = 0
+        var calib: [(confidence: Double, correct: Bool)] = []
         for e in exam {
-            let got = model.predict(old: e.old, new: e.new).label
+            let (got, scores) = model.predict(old: e.old, new: e.new)
             if got == e.label { agree += 1 }
             if e.label == "material" { matN += 1; if got == "material" { matK += 1 } }
+            calib.append((scores.values.max() ?? 0, got == e.label))
         }
         res.agreement = Rate(agree, exam.count)
         res.materialRecall = Rate(matK, matN)
+        res.ece = Measure.ece(calib)
         res.verdict = BarVerdict.judge(Measure(res.agreement), bar: p.bar, .atLeast)
         guard res.verdict == .passes else { res.seconds = Date().timeIntervalSince(t0); return res }
 
@@ -484,7 +531,7 @@ public enum PipelineRunner {
         res.registered = reg.register(name: p.registryName, artifact: "train/models/\(p.registryName)-v\(next)/weights.json",
                                       dataset: p.datasets.first { $0.kind == .synthetic }.map { "\($0.name)@\($0.version ?? "")" }, job: p.id,
                                       exams: ["held_out_agreement": res.agreement.rate ?? 0, "held_out_agreement_lo": res.agreement.lo ?? 0,
-                                              "material_recall": res.materialRecall.rate ?? 0], now: now)
+                                              "material_recall": res.materialRecall.rate ?? 0, "ece": res.ece?.value ?? 0], now: now)
         // LAB-2797: the registry and the model folder get manifest entries (path, class, source, licence, hash, size), so a
         // copy's manifest check stays green after Train writes. Nothing is written for a project without a manifest.
         let rel = "train/models/\(p.registryName)-v\(next)"
@@ -495,7 +542,9 @@ public enum PipelineRunner {
         } catch { res.refused = "Registered, but the manifest was not written: \(error.localizedDescription)" }
         // Plug into the emulator: the slot contract (one JSON request in, one JSON answer out).
         let argv = python == "/usr/bin/env" ? ["python3", dir + "/predict.py", dir + "/weights.json"] : [python, dir + "/predict.py", dir + "/weights.json"]
-        let put = engine.handle(method: "PUT", path: "/emulator/slots/\(p.slot)", body: .object(["kind": "command", "command": .array(argv.map { .string($0) }), "timeout": 20]))
+        // LAB-2804: persistent, so one python process answers the whole run instead of one start per pair.
+        let put = engine.handle(method: "PUT", path: "/emulator/slots/\(p.slot)",
+                                body: .object(["kind": "command", "command": .array(argv.map { .string($0) }), "timeout": 20, "persistent": true]))
         res.plugged = (200..<300).contains(put.status)
         if !res.plugged { res.refused = "Registered, but the emulator refused the slot: \(put.json?["detail"]?.string ?? "\(put.status)")" }
         res.seconds = Date().timeIntervalSince(t0)

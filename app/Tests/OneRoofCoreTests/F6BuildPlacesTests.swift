@@ -240,7 +240,7 @@ final class F6BuildPlacesTests: XCTestCase {
         let probs = C17TrainingComputeInsideTheDataBoundary().runProject(CheckContext.load(project: proj)).filter { $0.message.contains(p.id) }
         XCTAssertEqual(probs.count, 1)
         XCTAssertTrue(probs[0].message.contains("confidential data into hostedGPU"), probs[0].message)
-        XCTAssertEqual(TrainingPipeline.load(project: proj).datasets.count, 3, "the saved pipeline reads back")
+        XCTAssertEqual(TrainingPipeline.load(project: proj).datasets.count, 4, "the saved pipeline reads back (LAB-2804: the lab pack is the fourth)")
     }
 
     func testTheLadderIsCheapestFirstAndAFailMovesOneRungUp() {

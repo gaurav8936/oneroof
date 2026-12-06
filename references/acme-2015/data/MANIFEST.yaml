@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1997917,
+  "total_bytes": 2785521,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1354,6 +1354,14 @@
       "licence": "same as One Roof",
       "sha256": "e833922d4d812537c4abf46ce67b94a6387bd545b9a37cc8cbe192835b081c0a",
       "bytes": 270
+    },
+    {
+      "path": "train/packs/matcher-lab-pairs.v3.json",
+      "class": "public",
+      "source": "LAB-2804: features (set v3) and the recorded cross-encoder's probabilities for the lab's regulatory comparisons (Energy Lab 2), no text; built by tools/matcher_lab_pack.py",
+      "licence": "same as One Roof",
+      "sha256": "407dd3ec966c78d12eb8cf88b706f45c3e0fb4ad34a09d8f9148347474bbd3cc",
+      "bytes": 787604
     },
     {
       "path": "trials/cast.yaml",

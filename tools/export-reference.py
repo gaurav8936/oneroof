@@ -746,6 +746,10 @@ def run_capture(python: Path, code: str, spec: dict, env_extra: dict) -> dict:
 # conformance/roles/<role>.json: kept across exports (see main); their manifest source says who made them.
 ROLE_FIXTURE_SOURCE = "Trials T7: plug-in acceptance fixtures made by the app from the reference's recordings"
 ROLE_FIXTURE_SOURCES = {"matcher": "Trials T7: recorded matcher pairs from the reference's dockets and the recorded teacher's top label"}
+# train/packs/<name>.json (LAB-2804): features-only training packs, built by tools/matcher_lab_pack.py from the lab's
+# recorded comparisons, not by this export: kept across exports like the role fixtures.
+PACK_SOURCE = ("LAB-2804: features (set v3) and the recorded cross-encoder's probabilities for the lab's regulatory comparisons "
+               "(Energy Lab 2), no text; built by tools/matcher_lab_pack.py")
 
 
 def main() -> None:
@@ -778,6 +782,10 @@ def main() -> None:
     if (out / "conformance/roles").is_dir():
         kept_roles = Path(tempfile.mkdtemp()) / "roles"
         shutil.copytree(out / "conformance/roles", kept_roles)
+    kept_packs = None
+    if (out / "train/packs").is_dir():
+        kept_packs = Path(tempfile.mkdtemp()) / "packs"
+        shutil.copytree(out / "train/packs", kept_packs)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -1072,6 +1080,10 @@ def main() -> None:
         "command": "python finetune.py --base ed-minilm-l6 --data {dataset} --out {out}",
         "dataset": "matcher-pairs-acme-2015", "data_class": "synthetic", "target": "thisMac", "budget": {"minutes": 30}})
     add("train/jobs/matcher-finetune.yaml", "synthetic", "written for the reference", "same as One Roof")
+    if kept_packs:
+        shutil.copytree(kept_packs, out / "train/packs")
+        for p in sorted((out / "train/packs").glob("*.json")):
+            add(str(p.relative_to(out)), "public", PACK_SOURCE, "same as One Roof")
     write_json(out / "package/manifest.yaml", pin_package({
         "name": "acme-2015", "version": "2015.1", "customer": "Acme Power & Light (fictitious)",
         "images": {"acme-lab": "registry.example/acme/acme-lab:0.1.0-57ed6cc",

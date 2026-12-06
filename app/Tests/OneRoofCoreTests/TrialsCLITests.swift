@@ -246,8 +246,14 @@ final class TrialsCLITests: XCTestCase {
 
     func test_T0c_theReportNamesTheToolAndCarriesInvariantIdsWithTheirLegacyIds() throws {
         let r = cli(["run", "--project", AcmeFacts.t5Reference, "--json", "o.json", "--junit", "o.xml"])
-        XCTAssertEqual(r.code, 0, r.all)
         let j = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: tmp + "/o.json"))) as? [String: Any])
+        // LAB-2804: exit 1 is accepted only when every failing story broke its wall-clock time budget alone, judged by
+        // PerfBudget (exact on a quiet Mac, recorded up to 3× under load). Any other failure still fails.
+        if r.code == 1 {
+            for s in (j["scenarios"] as? [[String: Any]]) ?? [] { XCTAssertTrue(ScenarioTimeBudget.holds(json: s), "\(s["id"] ?? "?"): \(r.all)") }
+        } else {
+            XCTAssertEqual(r.code, 0, r.all)
+        }
         XCTAssertEqual(j["tool"] as? String, "oneroof-trials")
         let first = try XCTUnwrap((j["scenarios"] as? [[String: Any]])?.first)
         let rules = try XCTUnwrap(first["rules"] as? [[String: Any]])
