@@ -102,7 +102,8 @@ Refusals before the upgrade (JSON body `{"error":"<code>"}`, so the phone can fa
 `429 rate_limited` (per-IP limit; `Retry-After: 10`) · `503 shutting_down`.
 
 After the upgrade the phone sends and receives **binary messages only**, each one an opaque payload of at most 16384
-bytes; the relay adds/strips the 4-byte stream id. Order is kept in both directions. A text message → close **4002**;
+bytes; the relay adds/strips the 4-byte stream id. **Keep a receive pending at all times** (as for the Mac): the
+relay's pings are answered only while the client is reading, and an unanswered ping closes the stream (4011). Order is kept in both directions. A text message → close **4002**;
 a payload over 16384 bytes → close **1009**. The relay pings the phone every 25 s (ping timeout → **4011**). No data
 either way for 10 minutes → close **4008**. The Mac's connection ends → every stream on it gets close **4004**.
 
