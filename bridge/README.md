@@ -1,6 +1,6 @@
 # roof-bridge
 
-A small HTTP and WebSocket front for roofd, so the One Roof iPhone app (`../ios/`) can list, start, read and answer sessions on this Mac. It's a single Python file with no dependencies, run with `/usr/bin/python3`.
+A small HTTP and WebSocket front for roofd, so the One Roof iPhone app (`../ios/`) can list, start, read and answer sessions on this Mac. Python standard library only, run with `/usr/bin/python3`; since 0.8.0 its crypto comes from a small CryptoKit co-process (`seal/roof-seal.swift`, see § 0.8.0).
 
 - `install.sh`: copies `roof_bridge.py` to `~/Library/Application Support/One Roof/bridge/` and (re)starts the launchd agent `io.github.gaurav8936.oneroof.bridge` on port 3972. The log is `bridge.log` in the same folder.
 - `pair.sh`: shows the pairing QR code (`--link` prints the link). The link carries this Mac's addresses (name.local, LAN IP, Tailscale IP) and the token (`~/.config/oneroof/bridge-token`).
@@ -177,3 +177,103 @@ Terminal.app tabs and iTerm2 sessions join the same list, and every per-session 
   sit next to `roof_bridge.py`. `install.sh` copies them, and `roof-phone uninstall` removes them. Tests:
   `tests/test_sources.py` uses fakes for tmux, osascript and ps, plus real-tmux tests on a private `-L` socket (skipped
   without tmux).
+
+### 0.8.0 · Keys, revoke, audit (LAB-2776, LAB-2777, LAB-2778)
+
+Each iPhone gets its own key; requests and the live view are sealed end to end; the Mac lists and revokes phones and
+keeps a log of every phone action. Design: `docs/strategy/20261205_01_iphone-gaps-features-and-relay.md` § 3.4. The
+relay (S3/S4) is not built: this is the direct path only, with the same frames a relay would carry.
+
+**Decisions** (recorded here; the recommended ones from the design brief):
+
+1. **Crypto on the Mac = CryptoKit, through `roof-seal`.** Python 3.9's standard library has no X25519 or
+   ChaCha20-Poly1305. `seal/roof-seal.swift` is one Swift file (CryptoKit only) that `install.sh` builds with
+   `swiftc -O` (the Command Line Tools ship swiftc). The helper runs it once as a **co-process** (`roof-seal serve`,
+   one JSON object per line on stdin/stdout, a lock around each call, restarted if it dies), so a terminal frame costs a
+   pipe round trip, not a process start. HKDF-SHA256 is done in Python (`hmac`, RFC 5869; a test checks RFC case 1 on
+   both ends). No roof-seal (no swiftc): token mode only; `/health` and `/api/hello` say `auth: ["token"]` and
+   `keysNote` says why.
+2. **Consent = the one-time code.** `roof-phone pair` shows the code only in the QR on this Mac's screen, it works
+   once and for 10 minutes, and it travels sealed to the Mac's key. A valid code therefore adds the device at once (no
+   y/N prompt on the Mac, which a launchd helper has no terminal for); `roof-phone pair` waits and prints "Paired
+   'iPhone' (id) …", and `roof-phone devices` / the phone's Paired iPhones list show it.
+3. **One sealed tunnel for HTTP, not per-route sealing.** Every request is `POST /api/s` with the real method, path
+   (with its query: search text, session ids) and body inside the ciphertext, so the network sees only sizes and timing.
+   The helper opens it and runs the inner request through the same `route()` as before, so every route works sealed.
+4. **Fresh keys per WebSocket**, derived from the session and a channel id the phone picks, with implicit in-order
+   counters, so a dropped, replayed or reordered frame fails its tag and ends the stream.
+5. **Token pairing keeps working for one release** (`auth: ["token","keys"]`). `ROOF_BRIDGE_AUTH=keys` refuses the
+   token now. `roof-phone pair --token` prints the older link. The phone uses keys whenever its pairing has a Mac key.
+6. **The device key is a Keychain key**, not a Secure Enclave key: the Enclave does P-256 only, and the phone and Mac
+   both speak X25519. It is `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (not in backups, not on a new phone).
+
+**Files.** The Mac's key pair: `~/.config/oneroof/bridge-key` (0600, JSON `{v, priv, pub}`, base64url). In
+`~/Library/Application Support/One Roof/bridge/`: `paired-devices.json` (0600: id, name, public key, added, lastSeen,
+lastAddr), `pair-codes.json` (0600: SHA-256 of each live code and its expiry, never the code), `audit.log` (0600,
+JSON lines, rotates to `audit.log.1` at 5 MB), `roof-seal`, `roofkeys.py`. `roof-phone revoke` runs in another process:
+it edits `paired-devices.json` under a lock, and the helper re-reads that file on every request and once a second, so
+the revoked phone's sessions and WebSockets end within a second (its push registrations are dropped too).
+
+**Byte format** (`b64u` = base64url without padding; `‖` = concatenation; seal = ChaCha20-Poly1305, output
+ciphertext ‖ 16-byte tag; nonce(n) = 4 zero bytes ‖ n as big-endian uint64; HKDF = HKDF-SHA256(ikm, salt, info, len);
+M = the Mac's static X25519 key, D = the phone's, E = ephemeral keys):
+
+- **Pairing link**: `oneroof://pair?v=2&hosts=<a:3972,b:3972>&name=<Mac>&mk=<b64u M>&code=<code>` (code = 16 random
+  bytes, base64url).
+- **`POST /api/pair`** (no auth) `{"v":2, "e": b64u E_p, "box": b64u box}`;
+  `k = HKDF(DH(E_p, M), E_p ‖ M, "oneroof/2 pair", 32)`; `box = seal(k, nonce 0, aad "oneroof/2 pair",
+  {"code", "device": b64u D, "name"})` → `200 {"ok", "device": <id>, "name": <Mac>}`; `403 code` (expired / used),
+  `400 seal` (sealed to another Mac's key), `503 no_keys`. Device id = first 12 hex digits of SHA-256(D).
+- **`POST /api/session-key`** (no auth) `{"v":2, "device": id, "e": b64u E_p, "proof": b64u}`:
+  `h0 = SHA256("oneroof/2 hs" ‖ D ‖ M ‖ E_p)`, `es = DH(E_p, M)`, `ss = DH(D, M)`,
+  `proof = seal(HKDF(es ‖ ss, h0, "proof", 32), nonce 0, aad h0, {"ts": unix seconds})` (only D's holder can make it;
+  ±5 min clock; the same E_p twice is refused). The Mac makes E_m and a 16-byte session id `sid` (b64u) and replies
+  `{"sid", "e": b64u E_m, "ttl": 3600, "confirm"}` with `h1 = SHA256(h0 ‖ E_m ‖ sid)`,
+  `c2s ‖ s2c ‖ kc = HKDF(es ‖ ss ‖ DH(E_p, E_m) ‖ DH(D, E_m), h1, "oneroof/2 session", 96)`,
+  `confirm = seal(kc, nonce 0, aad h1, "ok")` (proves the Mac holds M). Refusals: `401 revoked` (unknown or removed
+  device), `401 proof`, `401 clock`, `401 replay`. Up to 8 sessions per device; the oldest goes first.
+- **Sealed request** `POST /api/s`, `Authorization: Roof <sid>`, body = `seq (8 bytes, big-endian) ‖ seal(c2s,
+  nonce(seq), "oneroof/2 req " ‖ sid, header ‖ "\n" ‖ inner body)`, header = JSON `{"m": method, "p": path?query,
+  "t": content type}`. seq starts at 1 and only grows; the Mac accepts each seq once within a 1024 window (requests to
+  several addresses may arrive out of order), and only after the tag verifies. **Response** `200
+  application/octet-stream`: `seal(s2c, nonce(seq of the request), "oneroof/2 res " ‖ sid, {"s": status, "t": type} ‖
+  "\n" ‖ body)`: bound to its request, so a response cannot be swapped between requests. Outer refusals (plain JSON):
+  `401 session` (unknown or expired: make a new session; the phone does this once, silently), `409 replay`, `400 seal`,
+  `413 size`.
+- **Sealed live view** `GET /api/s/terminal` (WebSocket), `Authorization: Roof <sid>`, `X-Roof-Channel: b64u(16 random
+  bytes)` (once per session). `kout ‖ kin = HKDF(c2s ‖ s2c, channel, "oneroof/2 ws", 64)` (phone→Mac, Mac→phone).
+  Every message is one binary frame `seal(k, nonce(n), "oneroof/2 ws " ‖ sid, kind ‖ payload)` with n counting from 0
+  per direction (never sent). kind 1 = JSON control (the same messages as `/api/sessions/:id/terminal`), kind 2 =
+  terminal bytes. The phone's first message is kind 1 `{"type":"open","id","cols","rows"}`, so the session id is never
+  in the URL.
+
+**Routes.** `GET /api/devices/paired` → `{devices: [{id, name, added, lastSeen, lastAddr, current}], you, keys}`
+(`current` = the asking iPhone). `POST /api/devices/paired/revoke {id}` → `{ok, revoked, self}`: a phone may revoke
+others or itself. `GET /api/audit?limit=N` (1–500, default 100) → `{entries}` newest first. `/health` and `/api/hello`
+add `auth`; `/api/hello` adds `keysNote` and `you`.
+
+**Audit log (S5).** One JSON line per phone action: `{ts, device, name, addr, action, session, summary}`. Actions:
+`pair`, `create`, `input`, `answer` (the phone marks answers to a question), `interrupt`, `close`, `attach` (live view
+opened), `detach` (closed, with the number of inputs typed: keystrokes in the live view are not logged one by one),
+`image`, `preview`, `revoke`. Typed text is cut to 80 characters; keys, codes and tokens are never written. A phone on
+the token pairing shows as `token`; `roof-phone revoke` as `mac`.
+
+**Risky questions (S5, with the phone's Face ID gate).** `GET /api/sessions/:id/question` adds `risky: true` when the
+screen above the menu (or a y/n prompt) names a risky command: CleanCommand.isRisky's list (sudo, rm -rf, git push,
+git reset --hard, mkfs, dd if=) plus curl|sh, wget|sh, chmod -R 777, git clean -f, DROP TABLE/DATABASE/SCHEMA, TRUNCATE
+TABLE and a fork bomb. Then every choice except a no / Esc is `safe: false`, and the push alert uses category
+`QUESTION_RISKY` (Open and Deny, no Allow), so a yes is given in the app behind Face ID.
+
+**roof-phone.** `pair` (v2 link + wait; `--token`, `--no-wait`), `devices`, `revoke <id|id prefix|name>`,
+`audit [--tail N]`; `status` adds the pairing modes and the number of keyed iPhones; `uninstall --all` also removes the
+Mac key.
+
+**Tests.** `tests/test_keys.py` (34; the crypto ones build roof-seal into a temp folder, skipped without swiftc):
+pairing codes (single use, expiry, hash only on disk), HKDF RFC vector, replay window, handshake refusals (not paired,
+clock, replayed handshake, a key that isn't the device's), sealed request/response binding, replay over HTTP, a forged
+counter, revoke from another process, session expiry, WebSocket channels, the real Handler on an ephemeral port (pair,
+handshake, sealed calls, revoke → 401, a sealed WebSocket closed by a revoke, a refusal keeping a kept-alive connection
+in step), audit lines and rotation, risky questions and the push category. The phone side: `ios/Tests/run.sh` runs
+`seal_tests.swift`, the app's own `BridgeClient`/`Seal.swift` against a throwaway helper on `127.0.0.1:3978` (pair v2
+from a real `roof-phone pair` link, sealed calls, a sealed live view with `URLSessionWebSocketTask`, a refused session
+made again, devices, audit, revoke).

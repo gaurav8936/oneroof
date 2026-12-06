@@ -41,7 +41,10 @@ struct PairView: View {
                     TextField("oneroof://pair?…", text: $link, axis: .vertical)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Button("Pair") {
-                        if let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), model.pair(url) { if adding { dismiss() }; return }
+                        if let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)), model.pair(url) {
+                            if adding && model.pairingWith == nil { dismiss() }   // a v2 link closes when the Mac says yes
+                            return
+                        }
                         message = "That isn't a One Roof pairing link."
                     }.disabled(link.isEmpty)
                 }
@@ -63,11 +66,17 @@ struct PairView: View {
                         Text("A made-up Mac with three sessions, on this iPhone only. No Mac or network needed.")
                     }
                 }
-                if let message {
+                if let mac = model.pairingWith {   // LAB-2776: sending this iPhone's key to the Mac
+                    Section { Label { Text("Pairing with \(mac)…") } icon: { ProgressView() } }
+                }
+                if let message = message ?? model.pairMessage {
                     Section { Text(message).foregroundStyle(.red) }
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: model.pairingWith) { _, now in
+                if adding, now == nil, model.pairMessage == nil { dismiss() }
+            }
         }
     }
 }

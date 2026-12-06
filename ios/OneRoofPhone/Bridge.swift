@@ -3,6 +3,8 @@ import Security
 
 // LAB-2356 · the phone side of bridge/roof_bridge.py: the sessions on the owner's Mac, over plain HTTP on home Wi-Fi
 // (or Tailscale), with the pairing token as a bearer token. No server in between.
+// LAB-2776 (helper 0.8.0): a pairing from a v2 QR has the Mac's public key instead: this iPhone's own key, every
+// request and the live view sealed end to end (Seal.swift, BridgeKeys.swift). Token pairings still work.
 
 struct RemoteSession: Codable, Identifiable, Hashable {
     let id: String
@@ -114,23 +116,45 @@ struct Hello: Codable {
     var backend: String?
     var linear: Bool?
     var withOneRoof: Bool { backend != "standalone" }
+    /// LAB-2776 (helper 0.8.0+): ["token", "keys"]: how phones may pair; `you` is this iPhone's device id in keys mode.
+    var auth: [String]?
+    var you: String?
+    var offersKeys: Bool { auth?.contains("keys") ?? false }
 }
 
-/// Where the Mac is and the token that lets this phone in.
+/// Where the Mac is and what lets this phone in: the shared token (older pairing) or, from a v2 QR, the Mac's public
+/// key and this iPhone's device id there (LAB-2776).
 struct Pairing: Codable, Equatable {
     var hosts: [String]          // "MacBook-Pro.local:3972", "192.168.1.133:3972" — tried in order
-    var token: String
+    var token: String            // "" in keys mode
     var name: String
+    var macKey: String?          // the Mac's X25519 public key, base64url (keys mode)
+    var device: String?          // this iPhone's id on that Mac, from /api/pair
+    /// The one-time code from the QR, used once by /api/pair and never stored.
+    var code: String?
     var isDemo: Bool { hosts == [DemoMac.host] }
+    var usesKeys: Bool { macKey != nil }
+    var macKeyData: Data? { macKey.flatMap(RoofSeal.unb64u) }
 
-    /// `oneroof://pair?hosts=a:3972,b:3972&token=…&name=…` (the QR from bridge/pair.sh).
+    private enum CodingKeys: String, CodingKey { case hosts, token, name, macKey, device }
+
+    /// `oneroof://pair?hosts=a:3972,b:3972&token=…&name=…` (the QR from bridge/pair.sh), or (helper 0.8.0, LAB-2776)
+    /// `oneroof://pair?v=2&hosts=…&name=…&mk=<Mac public key>&code=<one-time code>` from `roof-phone pair`.
     init?(url: URL) {
         guard url.scheme == "oneroof", url.host == "pair",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         func q(_ k: String) -> String? { items.first { $0.name == k }?.value }
-        guard let token = q("token"), !token.isEmpty, let hosts = q("hosts") ?? q("host") else { return nil }
+        guard let hosts = q("hosts") ?? q("host") else { return nil }
+        if q("v") == "2" {
+            guard let mk = q("mk"), RoofSeal.unb64u(mk)?.count == 32, let code = q("code"), !code.isEmpty else { return nil }
+            self.token = ""
+            self.macKey = mk
+            self.code = code
+        } else {
+            guard let token = q("token"), !token.isEmpty else { return nil }
+            self.token = token
+        }
         self.hosts = hosts.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        self.token = token
         self.name = q("name") ?? "Mac"
         if self.hosts.isEmpty { return nil }
     }
@@ -218,8 +242,10 @@ struct BridgeError: LocalizedError {
 /// Talks to roof-bridge. Remembers which of the paired host addresses answered last.
 final class BridgeClient {
     let pairing: Pairing
-    private var preferred: String?
-    private let session: URLSession
+    var preferred: String?   // internal: BridgeKeys.swift sets it too
+    let session: URLSession
+    /// LAB-2776: keys mode's session with the Mac (made on first use, again when the Mac refuses it).
+    let link = KeyLink()
     var host: String? { preferred ?? pairing.hosts.first }
 
     /// LAB-2801: Tailscale addresses (often cellular, sometimes relayed) get 12 s to answer; home addresses keep 6 s so
@@ -238,7 +264,12 @@ final class BridgeClient {
         slowSession = make(12)
     }
 
-    private func hostsInOrder() -> [String] {
+    /// LAB-2801 for every call (plain, pairing, handshake and sealed): Tailscale addresses get the slower session.
+    func urlSession(for host: String) -> URLSession {
+        Pairing.kind(host).hasPrefix("Tailscale") ? slowSession : session
+    }
+
+    func hostsInOrder() -> [String] {
         guard let p = preferred else { return pairing.hosts }
         return [p] + pairing.hosts.filter { $0 != p }
     }
@@ -282,6 +313,9 @@ final class BridgeClient {
         if host == DemoMac.host {   // LAB-2745: the built-in demo Mac answers from memory
             return try JSONDecoder().decode(T.self, from: DemoMac.respond(method, path, body))
         }
+        if let mk = pairing.macKeyData {   // LAB-2776: one sealed POST /api/s carries the real request
+            return try await keyed(host, mk, method, path, body, contentType)
+        }
         guard let url = URL(string: "http://\(host)\(path)") else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -291,7 +325,7 @@ final class BridgeClient {
             req.httpBody = body
             if body.count > 1_000_000 { req.timeoutInterval = 60 }   // an image over cellular
         }
-        let (data, resp) = try await (Pairing.kind(host).hasPrefix("Tailscale") ? slowSession : session).data(for: req)
+        let (data, resp) = try await urlSession(for: host).data(for: req)
         preferred = host
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {
@@ -321,9 +355,11 @@ final class BridgeClient {
     func seats() async throws -> [Seat] { try await (request("GET", "/api/seats") as SeatList).seats }
     func screen(_ id: String, lines: Int = 400) async throws -> Screen { try await request("GET", "/api/sessions/\(id)/screen?lines=\(lines)") }
 
-    func send(_ id: String, text: String = "", key: String? = nil, submit: Bool = false) async throws {
+    /// `answer`: a reply to the session's question (the Mac's audit log says "answer", not "input": LAB-2778).
+    func send(_ id: String, text: String = "", key: String? = nil, submit: Bool = false, answer: Bool = false) async throws {
         var body: [String: Any] = ["text": text, "submit": submit]
         if let key { body["key"] = key }
+        if answer { body["answer"] = true }
         let _: OK = try await request("POST", "/api/sessions/\(id)/input", body: body)
     }
 

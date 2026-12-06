@@ -6,6 +6,8 @@ import UIKit
 // LAB-2405 · the session as a real terminal: SwiftTerm fed by the bridge's WebSocket, which attaches to the session as
 // roofd's viewer (a second screen next to the Mac's). The phone's size wins while it watches; the Mac gets its own size
 // back when the phone leaves.
+// LAB-2776: a keys-mode pairing opens /api/s/terminal instead; every message both ways is sealed with keys made for
+// that socket (TerminalLink's channels), and the session is named in the first sealed message, not in the URL.
 
 enum LiveState: Equatable {
     case connecting
@@ -170,7 +172,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         connect()
     }
 
-    private var requests: [URLRequest] = []
+    private var requests: [TerminalLink] = []
+    private var channel: TerminalLink?   // the socket in use now (its seal channels in keys mode)
     private var attemptIndex = 0
     private var everLive = false
 
@@ -182,20 +185,40 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             return
         }
         state = .connecting
-        requests = client.terminalRequests(sessionId, cols: size.0, rows: size.1)
         attemptIndex = 0
-        guard !requests.isEmpty else {
-            state = .failed("No address for the Mac")
-            return
+        Task { @MainActor in
+            do { requests = try await client.terminalLinks(sessionId, cols: size.0, rows: size.1) } catch {
+                state = .failed(error.localizedDescription)
+                return
+            }
+            guard let first = requests.first else {
+                state = .failed("No address for the Mac")
+                return
+            }
+            open(first)
         }
-        open(requests[0])
     }
 
-    private func open(_ req: URLRequest) {
-        let task = URLSession.shared.webSocketTask(with: req)
+    private func open(_ link: TerminalLink) {
+        let task = URLSession.shared.webSocketTask(with: link.request)
         self.task = task
+        channel = link
         task.resume()
+        if let out = link.out, let open = link.open, let sealed = try? out.seal(1, open) {   // keys mode: name the session
+            task.send(.data(sealed)) { _ in }
+        }
         receive()
+    }
+
+    /// A control message (JSON text): sealed as kind 1 in keys mode, a text frame otherwise.
+    private func sendControl(_ s: String) {
+        guard let task else { return }
+        if let out = channel?.out {
+            guard let sealed = try? out.seal(1, Data(s.utf8)) else { return }
+            task.send(.data(sealed)) { _ in }
+        } else {
+            task.send(.string(s)) { _ in }
+        }
     }
 
     /// Before the first byte arrives a failure tries the Mac's next address (home network, then Tailscale: LAB-2503).
@@ -227,9 +250,15 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         guard everLive, !stopped, state == .reconnecting else { return }
         task?.cancel(with: .goingAway, reason: nil)
         resetOnNextData = true
-        requests = client.terminalRequests(sessionId, cols: size.0, rows: size.1)
         attemptIndex = 0
-        if let r = requests.first { open(r) }
+        Task { @MainActor in   // fresh channel keys per socket (keys mode); a refused session is made again
+            guard let links = try? await client.terminalLinks(sessionId, cols: size.0, rows: size.1), let r = links.first else {
+                failed(BridgeError(message: "Can't reach the Mac"))
+                return
+            }
+            requests = links
+            open(r)
+        }
     }
 
     /// The text size changes in place: SwiftTerm re-measures, and the new cols × rows go to the session.
@@ -279,6 +308,19 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
                 case .failure(let e):
                     self.failed(e)
                     return
+                case .success(.data(let sealed)) where self.channel?.inn != nil:   // keys mode
+                    guard let (kind, payload) = try? self.channel?.inn?.open(sealed) else {
+                        self.failed(BridgeError(message: "The live view's frames did not verify"))
+                        return
+                    }
+                    if kind == 1 {
+                        self.control(String(decoding: payload, as: UTF8.self))
+                    } else {
+                        self.everLive = true
+                        self.retries = 0
+                        if self.state != .live { self.state = .live }
+                        self.enqueue(payload)
+                    }
                 case .success(.data(let d)):
                     self.everLive = true
                     self.retries = 0
@@ -322,10 +364,10 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             enqueue(Data(bytes.flatMap { $0 == 0x0D ? [0x0D, 0x0A] : [$0] }))
             return
         }
-        guard !bytes.isEmpty, let task else { return }
+        guard !bytes.isEmpty, task != nil else { return }
         let msg = ["type": "input", "data": Data(bytes).base64EncodedString()]
         guard let data = try? JSONSerialization.data(withJSONObject: msg), let s = String(data: data, encoding: .utf8) else { return }
-        task.send(.string(s)) { _ in }
+        sendControl(s)
     }
 
     func sendText(_ text: String, submit: Bool) {
@@ -377,10 +419,10 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     private func scheduleResize(_ cols: Int, _ rows: Int) {
         resizeWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
-            guard let self, (cols, rows) != self.size, let task = self.task else { return }
+            guard let self, (cols, rows) != self.size, self.task != nil else { return }
             self.size = (cols, rows)
             self.resizesSent += 1
-            task.send(.string("{\"type\":\"resize\",\"cols\":\(cols),\"rows\":\(rows)}")) { _ in }
+            self.sendControl("{\"type\":\"resize\",\"cols\":\(cols),\"rows\":\(rows)}")
         }
         resizeWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)

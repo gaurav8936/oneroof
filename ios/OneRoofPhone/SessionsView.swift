@@ -360,6 +360,7 @@ struct SettingsView: View {
                         ForEach(p.hosts, id: \.self) { host in
                             Text(host).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
+                        SecurityRows(pairing: p, hello: h)   // LAB-2776/2777/2778: keys, paired iPhones, activity
                         if let e = model.macErrors[p.name] { Text(e).foregroundStyle(.orange).font(.caption) }
                         Button(model.multiMac ? "Unpair \(p.name)" : "Unpair this iPhone", role: .destructive) {
                             model.unpair(p.name)
@@ -380,6 +381,7 @@ struct SettingsView: View {
                     }
                 }
                 if let error { Text(error).foregroundStyle(.orange).font(.caption) }
+                if let m = model.pairMessage { Text(m).foregroundStyle(.orange).font(.caption) }   // LAB-2776
                 Section {
                     Text("One Roof for iPhone \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                         .font(.caption).foregroundStyle(.secondary)

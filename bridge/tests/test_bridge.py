@@ -145,7 +145,8 @@ class Questions(unittest.TestCase):
         q = self.q("kimi_approval.txt")
         self.assertEqual(q["text"], "Run this command?")
         self.assertEqual([(c["text"], c.get("key"), c["safe"]) for c in q["choices"]],
-                         [("1", "enter", True), ("2", "enter", False), ("3", "enter", True), ("4", "enter", False)])
+                         [("1", "enter", False), ("2", "enter", False), ("3", "enter", True), ("4", "enter", False)])
+        self.assertTrue(q["risky"])   # LAB-2778: the command above is rm -rf, so "Approve once" needs the app (Face ID)
 
     def test_antigravity(self):
         q = self.q("agy_file_access.txt")

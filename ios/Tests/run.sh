@@ -7,7 +7,7 @@ out=$(mktemp -d)
 { cat OneRoofPhone/CleanCommand.swift; sed '/^import Foundation$/d' Tests/clean_command_tests.swift; } > "$out/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -O -o "$out/t" "$out/main.swift" && "$out/t"
 mkdir -p "$out/demo"
-cp OneRoofPhone/Bridge.swift OneRoofPhone/BridgeV5.swift OneRoofPhone/DemoMac.swift OneRoofPhone/CleanCommand.swift "$out/demo/"
+cp OneRoofPhone/Bridge.swift OneRoofPhone/BridgeV5.swift OneRoofPhone/BridgeKeys.swift OneRoofPhone/Seal.swift OneRoofPhone/DemoMac.swift OneRoofPhone/CleanCommand.swift "$out/demo/"
 cp Tests/demo_mac_tests.swift "$out/demo/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -o "$out/d" "$out/demo/"*.swift && "$out/d"
 # LAB-2782 / 2783 · polish logic
@@ -15,3 +15,10 @@ mkdir -p "$out/polish"
 cp OneRoofPhone/PolishLogic.swift "$out/polish/"
 cp Tests/polish_tests.swift "$out/polish/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -o "$out/p" "$out/polish/"*.swift && "$out/p"
+# LAB-2776 · keys mode: the byte format, then the app's BridgeClient against a throwaway helper (temp HOME, port
+# ${ROOF_TEST_PORT:-3978}) built with roof-seal: pair v2, sealed calls, sealed live view, devices, audit, revoke
+mkdir -p "$out/seal"
+PATH=/usr/bin:/bin:$PATH swiftc -O -o "$out/roof-seal" ../bridge/seal/roof-seal.swift
+cp OneRoofPhone/Bridge.swift OneRoofPhone/BridgeV5.swift OneRoofPhone/BridgeKeys.swift OneRoofPhone/Seal.swift OneRoofPhone/DemoMac.swift OneRoofPhone/CleanCommand.swift "$out/seal/"
+cp Tests/seal_tests.swift "$out/seal/main.swift"
+PATH=/usr/bin:/bin:$PATH swiftc -o "$out/s" "$out/seal/"*.swift && ROOF_BRIDGE_DIR="$(cd ../bridge && pwd)" ROOF_SEAL="$out/roof-seal" "$out/s"

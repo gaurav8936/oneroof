@@ -7,7 +7,12 @@ attaches to it, and the phone attaches to the same session over the bridge.
     roof-phone run [--name N] [--cwd D] [cmd...]   start cmd (e.g. claude; none = your login shell) and attach to it
     roof-phone ls                                  the helper's sessions
     roof-phone attach [id]                         attach this terminal to a session (none = the most recent)
-    roof-phone pair [--port P] [--no-qr]           the pairing QR (qrencode) or link for the iPhone (holds the token)
+    roof-phone pair [--port P] [--no-qr] [--token] the pairing QR (qrencode) or link for the iPhone: this Mac's public
+                                                   key and a one-time code (10 minutes, single use); waits for the
+                                                   iPhone and names it. --token: the older link with the shared token
+    roof-phone devices                             the paired iPhones: name, added, last seen, last address
+    roof-phone revoke <id|name>                    remove one: its sessions and live views end at once
+    roof-phone audit [--tail N]                    the last N phone actions (default 30) from audit.log
     roof-phone status                              is the helper running: version, backend, addresses, sessions
     roof-phone serve [--port P]                    run the bridge in this terminal (when it is not installed)
     roof-phone uninstall [--all]                   stop and remove the login item and the installed files
@@ -56,6 +61,13 @@ def parse_args(argv):
     p = sub.add_parser("pair", help="show the pairing QR / link for the iPhone")
     p.add_argument("--port", type=int, default=0)
     p.add_argument("--no-qr", action="store_true", help="the link only, no QR code")
+    p.add_argument("--token", action="store_true", help="the older link that carries the shared token")
+    p.add_argument("--no-wait", action="store_true", help="do not wait for the iPhone to pair")
+    sub.add_parser("devices", help="list the paired iPhones")
+    rv = sub.add_parser("revoke", help="remove a paired iPhone (its sessions end at once)")
+    rv.add_argument("who", help="the device id (or its first 4+ characters) or its name")
+    au = sub.add_parser("audit", help="the phone actions on this Mac")
+    au.add_argument("--tail", "-n", type=int, default=30, help="how many lines (default 30)")
     sub.add_parser("status", help="is the helper running")
     si = sub.add_parser("shell-init", help="print the opt-in shell hook for ~/.zshrc or ~/.bashrc")
     si.add_argument("shell", nargs="?", default="", choices=["", "zsh", "bash"], help="zsh (default from $SHELL) or bash")
@@ -279,6 +291,9 @@ def cmd_status():
     print("bridge: %s on port %s · backend %s" % (health.get("version") or h.get("version") or "?", port or "?",
                                                   health.get("backend") or "?"))
     print("addresses: %s" % (", ".join(rb.addresses()) or "none found"))
+    if health.get("auth"):   # 0.8.0
+        print("pairing: %s · %d iPhone(s) with keys (roof-phone devices)" % (" + ".join(health["auth"]),
+                                                                            len(rb.keys().list_devices())))
     print("sessions: %d running, %d exited" % (sum(1 for r in sessions if not r.get("exited")),
                                                sum(1 for r in sessions if r.get("exited"))))
     return 0
@@ -292,11 +307,11 @@ def uninstall_plan(home, all_=False):
     dest = os.path.join(home, "Library/Application Support/One Roof/bridge")
     files = [os.path.join(home, "Library/LaunchAgents/%s.plist" % LABEL), os.path.join(home, ".local/bin/roof-phone")]
     files += [os.path.join(dest, f) for f in ("roof_bridge.py", "standalone.py", "procs.py", "tmuxsrc.py", "tabs.py",
-                                              "roof-phone", "helper.sock",
+                                              "roofkeys.py", "roof-seal", "roof-seal.swift", "roof-phone", "helper.sock",
                                               "standalone-sessions.json", "bridge.log")]
     dirs = []
-    if all_:
-        files.append(os.path.join(home, ".config/oneroof/bridge-token"))
+    if all_:   # 0.8.0: the Mac's key, the paired devices and the audit log go with the folder / next to the token
+        files += [os.path.join(home, ".config/oneroof/bridge-token"), os.path.join(home, ".config/oneroof/bridge-key")]
         dirs.append(dest)
     return LABEL, files, dirs
 
@@ -325,7 +340,16 @@ def pair_link(hosts, tok, name):
                                                         quote(name, safe=""))
 
 
+def pair_link_v2(hosts, name, mac_pub, code):
+    """LAB-2776: oneroof://pair?v=2&hosts=…&name=…&mk=<Mac public key, b64url>&code=<one-time code>."""
+    from urllib.parse import quote
+    import roofkeys
+    return "oneroof://pair?v=2&hosts=%s&name=%s&mk=%s&code=%s" % (quote(",".join(hosts), safe=""), quote(name, safe=""),
+                                                                 roofkeys.b64u(mac_pub), quote(code, safe=""))
+
+
 def cmd_pair(ns):
+    import time
     import roof_bridge as rb
     port = ns.port
     if not port:
@@ -336,7 +360,15 @@ def cmd_pair(ns):
     rb.PORT = port or int(os.environ.get("ROOF_BRIDGE_PORT", "3972"))
     hosts = rb.addresses()
     name = rb._out(["scutil", "--get", "ComputerName"]) or socket.gethostname().split(".")[0]
-    link = pair_link(hosts, rb.token(), name)
+    keys = not ns.token and rb.keys_on()
+    if keys:
+        k = rb.keys()
+        code = k.new_code()
+        link = pair_link_v2(hosts, name, k.mac_pub(), code)
+    else:
+        if not ns.token:
+            print("note: per-device keys are off on this Mac (%s); this is the older token link" % rb.keys().reason)
+        link = pair_link(hosts, rb.token(), name)
     print("Pair %s (%s)" % (name, ", ".join(hosts) or "no address found"))
     print(link)
     if not ns.no_qr:
@@ -344,7 +376,81 @@ def cmd_pair(ns):
             subprocess.run(["qrencode", "-t", "ANSIUTF8", link])
         else:
             print("(for a QR code: brew install qrencode, then roof-phone pair again)")
-    print("Scan it (or open the link) on the iPhone: One Roof → Pair. The link holds the token: do not share it.")
+    if not keys:
+        print("Scan it (or open the link) on the iPhone: One Roof → Pair. The link holds the token: do not share it.")
+        return 0
+    print("Scan it (or open the link) on the iPhone: One Roof → Pair. The code works once, for 10 minutes.")
+    if ns.no_wait or not sys.stdout.isatty():
+        return 0
+    print("Waiting for the iPhone… (Ctrl-C stops waiting; the code stays valid until it expires)")
+    try:
+        end = time.time() + 600
+        while time.time() < end:
+            if k.code_used(code):
+                d = max(k.list_devices(), key=lambda x: x.get("added", 0), default=None)
+                if d:
+                    print("Paired %r (%s) from %s. roof-phone devices lists it; roof-phone revoke %s removes it."
+                          % (d.get("name"), d["id"], d.get("lastAddr") or "?", d["id"]))
+                return 0
+            time.sleep(1)
+        print("The code expired: run roof-phone pair again.")
+        return 1
+    except KeyboardInterrupt:
+        print("\nStopped waiting.")
+        return 0
+
+
+def _when(t):
+    import time
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "—"
+
+
+def cmd_devices():
+    import roof_bridge as rb
+    ds = rb.keys().list_devices()
+    if not ds:
+        print("no paired iPhones with keys (pair one: roof-phone pair)")
+        if rb.TOKEN_AUTH:
+            print("note: phones paired with the older token link are not listed; they use the shared token")
+        return 0
+    print("%-13s %-24s %-17s %-17s %s" % ("ID", "NAME", "ADDED", "LAST SEEN", "LAST ADDRESS"))
+    for d in ds:
+        print("%-13s %-24s %-17s %-17s %s" % (d["id"], (d.get("name") or "")[:24], _when(d.get("added")),
+                                              _when(d.get("lastSeen")), d.get("lastAddr") or ""))
+    return 0
+
+
+def cmd_revoke(ns):
+    import roof_bridge as rb
+    import roofkeys
+    try:
+        d = rb.keys().revoke(ns.who)
+    except roofkeys.KeysError as e:
+        print("roof-phone: %s" % e)
+        return 1
+    if d is None:
+        print("roof-phone: no paired iPhone matches %r (roof-phone devices lists them)" % ns.who)
+        return 1
+    rb.drop_push_for(d["id"])
+    rb.keys().audit("revoke", {"id": "mac", "name": "roof-phone on this Mac"}, "local", "",
+                    "revoked %s (%s)" % (d.get("name"), d["id"]))
+    print("revoked %r (%s): its sessions and live views end now; it can pair again only with a new code"
+          % (d.get("name"), d["id"]))
+    return 0
+
+
+def cmd_audit(ns):
+    import roof_bridge as rb
+    rows = list(reversed(rb.keys().read_audit(max(1, ns.tail))))
+    if not rows:
+        print("no phone actions yet (%s)" % rb.keys().audit_path)
+        return 0
+    import time
+    for r in rows:
+        who = "%s (%s)" % (r.get("name"), r.get("device")) if r.get("device") != "token" else "token pairing"
+        print("%s  %-28s %-15s %-9s %-16s %s" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r.get("ts", 0))),
+                                                  who[:28], r.get("addr", ""), r.get("action", ""),
+                                                  (r.get("session") or "")[:16], r.get("summary", "")))
     return 0
 
 
@@ -355,6 +461,12 @@ def main(argv=None):
             return cmd_ls()
         if ns.cmd == "pair":
             return cmd_pair(ns)
+        if ns.cmd == "devices":
+            return cmd_devices()
+        if ns.cmd == "revoke":
+            return cmd_revoke(ns)
+        if ns.cmd == "audit":
+            return cmd_audit(ns)
         if ns.cmd == "serve":
             os.execv(sys.executable, [sys.executable, os.path.join(HERE, "roof_bridge.py"), "--port", str(ns.port)])
         if ns.cmd == "attach":

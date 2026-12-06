@@ -25,3 +25,6 @@ ui_mockups/
 ui-mockups/
 ui_markups/
 ui-markups/
+
+# LAB-2776 · roof-seal built from bridge/seal/roof-seal.swift (install.sh builds its own copy)
+bridge/seal/roof-seal

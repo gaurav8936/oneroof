@@ -140,7 +140,7 @@ extension BridgeClient {
     func pushState() async throws -> PushState { try await request("GET", "/api/push") }
 
     func question(_ id: String) async throws -> Question { try await request("GET", "/api/sessions/\(id)/question") }
-    func answer(_ id: String, _ c: Question.Choice) async throws { try await send(id, text: c.text ?? "", key: c.key) }
+    func answer(_ id: String, _ c: Question.Choice) async throws { try await send(id, text: c.text ?? "", key: c.key, answer: true) }
 
     func changes(_ id: String) async throws -> Changes { try await request("GET", "/api/sessions/\(id)/changes") }
     func diff(_ id: String, path: String) async throws -> FileDiff {

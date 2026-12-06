@@ -50,12 +50,16 @@ final class AppModel {
     init() {
         var ps = Keychain.loadAll()
         // Tests and the simulator: `-OneRoofPair oneroof://pair?…` pairs at launch (no tap on the open-link prompt).
+        var v2: URL?
         if let s = UserDefaults.standard.string(forKey: "OneRoofPair"), let url = URL(string: s), let q = Pairing(url: url) {
-            ps = [q] + ps.filter { $0.name != q.name }
-            Keychain.saveAll(ps)
+            if q.code != nil { v2 = url } else {   // a v2 link pairs through the Mac (below)
+                ps = [q] + ps.filter { $0.name != q.name }
+                Keychain.saveAll(ps)
+            }
         }
         pairings = ps
         clients = ps.map(BridgeClient.init)
+        if let v2 { _ = pair(v2) }
     }
 
     var multiMac: Bool { pairings.count > 1 }
@@ -138,13 +142,35 @@ final class AppModel {
         }
     }
 
-    /// A pairing link: a Mac already paired (same name) is replaced, a new one is added (LAB-2667).
+    /// LAB-2776: a v2 link (the Mac's key and a one-time code) is being sent to the Mac; the result lands here.
+    var pairingWith: String?
+    var pairMessage: String?
+
+    /// A pairing link: a Mac already paired (same name) is replaced, a new one is added (LAB-2667). A v2 link first
+    /// sends this iPhone's key to the Mac (once, with the code); it is kept only when the Mac accepts it.
     func pair(_ url: URL) -> Bool {
         guard let p = Pairing(url: url) else { return false }
+        guard p.code != nil else {
+            keep(p)
+            return true
+        }
+        pairingWith = p.name
+        pairMessage = nil
+        Task { @MainActor in
+            do {
+                keep(try await BridgeClient.register(p))
+            } catch {
+                pairMessage = "Could not pair with \(p.name): \(error.localizedDescription)"
+            }
+            pairingWith = nil
+        }
+        return true
+    }
+
+    private func keep(_ p: Pairing) {
         if let i = pairings.firstIndex(where: { $0.name == p.name }) { pairings[i] = p } else { pairings.append(p) }
         loaded = false
         Task { await Push.shared.registerWithMacs() }
-        return true
     }
 
     func unpair(_ name: String? = nil) {

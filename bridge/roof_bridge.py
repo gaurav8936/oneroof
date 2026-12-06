@@ -5,8 +5,11 @@ A small HTTP front for roofd's control socket, so the One Roof iPhone app can se
 start one, read its screen and answer it. The phone talks to this Mac directly (home Wi-Fi, or Tailscale later),
 never through a server.
 
-Every request needs `Authorization: Bearer <token>`; the token lives in ~/.config/oneroof/bridge-token (0600) and
-reaches the phone by the pairing QR (bridge/pair.sh). Standard library only, so it runs on the system Python 3.9.
+0.8.0 (LAB-2776/2777/2778): each iPhone has its own key, made at pairing (`roof-phone pair` shows a one-time code and
+this Mac's public key); requests and the terminal stream are sealed end to end (roofkeys.py, CryptoKit through the
+roof-seal co-process); `roof-phone devices` / `revoke` list and remove phones; every phone action goes to audit.log.
+The older shared token (`Authorization: Bearer <token>`, ~/.config/oneroof/bridge-token, 0600) still works for one
+release unless ROOF_BRIDGE_AUTH=keys. Standard library only, so it runs on the system Python 3.9.
 
     /usr/bin/python3 roof_bridge.py [--port 3972]
 """
@@ -16,6 +19,7 @@ import base64
 import difflib
 import hashlib
 import hmac
+import io
 import struct
 import threading
 import json
@@ -39,8 +43,9 @@ import standalone  # noqa: E402  (LAB-2749: the built-in backend, installed next
 import procs  # noqa: E402  (LAB-2751/2773: processes on terminals)
 import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
 import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
+import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -50,6 +55,9 @@ PHONE_SEATS = os.path.join(SUPPORT, "bridge", "phone-seats.json")
 CONTROL = os.path.join(ROOFD_DIR, "roofd.sock")
 TOKEN_PATH = os.path.join(HOME, ".config/oneroof/bridge-token")
 HELPER_DIR = os.environ.get("ROOF_HELPER_DIR") or os.path.join(SUPPORT, "bridge")
+KEY_PATH = os.path.join(HOME, ".config/oneroof/bridge-key")   # 0.8.0: the Mac's X25519 key pair (0600)
+HERE = os.path.dirname(os.path.realpath(__file__))
+TOKEN_AUTH = (os.environ.get("ROOF_BRIDGE_AUTH") or "").strip().lower() != "keys"   # keys = refuse the old token
 BACKEND_MODE = (os.environ.get("ROOF_BACKEND") or "auto").strip().lower()   # auto | roofd | standalone
 ID_RE = re.compile(r"^[A-Za-z0-9_.:~-]{1,120}$")   # 0.7.0: also tmux:<server>:<name> and tab:<app>:… ids
 
@@ -106,6 +114,30 @@ def token():
     with os.fdopen(fd, "w") as f:
         f.write(t + "\n")
     return t
+
+
+_keys = []
+_keys_ok = [0.0, False]
+
+
+def keys():
+    """LAB-2776: the keys-mode state (roofkeys.Keys), made on first use."""
+    if not _keys:
+        _keys.append(roofkeys.Keys(HELPER_DIR, KEY_PATH, roofkeys.find_seal(HERE)))
+    return _keys[0]
+
+
+def keys_on():
+    """Can this Mac do keys mode (roof-seal answers, the Mac key loads)? Checked at most once a minute."""
+    if time.time() - _keys_ok[0] > 60:
+        _keys_ok[:] = [time.time(), keys().available()]
+    return _keys_ok[1]
+
+
+def auth_modes():
+    """/api/hello and /health (0.8.0): ["token", "keys"] now; ["keys"] with ROOF_BRIDGE_AUTH=keys; ["token"] when
+    roof-seal could not be built."""
+    return (["token"] if TOKEN_AUTH else []) + (["keys"] if keys_on() else [])
 
 
 class RoofdError(Exception):
@@ -893,6 +925,31 @@ UNSAFE_WORDS = ("don't ask", "dont ask", "do not ask", "always", "session", "fut
 FREE_TEXT = ("tell claude", "tell codex", "feedback", "type something", "chat about", "what to do differently")
 FOOTER_RE = re.compile(r"(esc to cancel|enter to (select|confirm)|to navigate|↑/↓|choose|navigate|tab to amend)", re.I)
 RULE_RE = re.compile(r"^[\s─━╌┄═\-]{8,}$")
+# LAB-2778 · a question about a risky command: CleanCommand.isRisky on the phone (sudo, rm -rf, git push, git reset
+# --hard, mkfs, dd if=) plus curl|sh, wget|sh, chmod -R 777, git clean -f, DROP TABLE/DATABASE, TRUNCATE TABLE and a
+# fork bomb. Then every yes is unsafe (no Lock Screen Allow, Face ID in the app); a no / Esc stays safe.
+RISKY_RE = re.compile(r"(^|[\s;&|(`\"'])(sudo\s|rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|rm\s+(-[a-z]+\s+)*--recursive"
+                      r"|git\s+push|git\s+reset\s+--hard|git\s+clean\s+-[a-z]*f|mkfs|dd\s+if="
+                      r"|chmod\s+(-[a-z]+\s+)*-R\s+777|chmod\s+777\s+-R"
+                      r"|(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(ba|z|da)?sh\b"
+                      r"|drop\s+(table|database|schema)\b|truncate\s+table\b|:\(\)\s*\{)", re.I)
+NEGATIVE_START = ("no", "reject", "deny", "cancel", "esc", "don't", "do not", "skip", "stop", "abort")
+
+
+def is_risky(text):
+    return bool(RISKY_RE.search(text or ""))
+
+
+def mark_risky(q, context):
+    """q from parse_question: when `context` (the screen above the menu, the question) names a risky command, set
+    risky and mark every choice unsafe except a no / Esc."""
+    q["risky"] = bool(q.get("risky")) or is_risky(context)
+    if q["risky"]:
+        for c in q.get("choices", []):
+            low = c.get("label", "").lower().replace("’", "'")
+            if not (low.startswith(NEGATIVE_START) or c.get("key") == "esc" and not c.get("text")):
+                c["safe"] = False
+    return q
 
 
 def _clean_label(label):
@@ -947,12 +1004,15 @@ def parse_question(text, agent=None):
                 c["freeText"] = True
                 c["safe"] = False
             choices.append(c)
-        return {"text": _question_text(tail[:start]), "choices": choices}
-    for l in reversed(tail[-6:]):
+        q = {"text": _question_text(tail[:start]), "choices": choices}
+        return mark_risky(q, "\n".join(tail[max(0, start - 20):start]))
+    for i, l in reversed(list(enumerate(tail[-6:]))):
         if YN_RE.search(l.strip()):
             q = YN_RE.sub("", l.strip()).strip()
-            return {"text": q, "choices": [{"label": "Yes", "text": "y", "key": "enter", "safe": True},
-                                           {"label": "No", "text": "n", "key": "enter", "safe": True}]}
+            out = {"text": q, "choices": [{"label": "Yes", "text": "y", "key": "enter", "safe": True},
+                                          {"label": "No", "text": "n", "key": "enter", "safe": True}]}
+            here = len(tail) - 6 + i if len(tail) >= 6 else i
+            return mark_risky(out, "\n".join(tail[max(0, here - 8):here + 1]))
     return {"text": "", "choices": []}
 
 
@@ -982,7 +1042,7 @@ def question(sid):
     out = parse_question(text, info.get("agent"))
     if not out["text"]:
         out["text"] = info.get("question") or ""   # roofd's own reading of the question, when the screen has no menu
-    return out
+    return mark_risky(out, out["text"])
 
 
 # ─────────────────────────────── LAB-2661 · diffs ───────────────────────────────
@@ -2210,7 +2270,8 @@ def save_devices(d):
     os.replace(tmp, DEVICES)
 
 
-def add_device(b):
+def add_device(b, paired=None):
+    """`paired`: the keys-mode device id that registered this push token (0.8.0), so a revoke stops its alerts too."""
     tok = (b.get("token") or "").strip()
     if not TOKEN_RE.match(tok):
         raise ValueError("bad device token")
@@ -2223,7 +2284,7 @@ def add_device(b):
         d = load_devices()
         d[tok] = {"env": env, "name": (b.get("name") or "")[:60], "liveActivityToken": la or None,
                   "kinds": {"needsYou": kinds.get("needsYou", True) is not False, "finished": kinds.get("finished", True) is not False},
-                  "added": int(time.time())}
+                  "added": int(time.time()), "paired": paired}
         save_devices(d)
         return len(d)
 
@@ -2243,6 +2304,18 @@ def remove_device(tok, live_activity_only=False):
             save_devices(d)
             return True
         return False
+
+
+def drop_push_for(paired):
+    """LAB-2777: a revoked iPhone gets no more alerts (alert text can quote a question)."""
+    with _devices_lock:
+        d = load_devices()
+        hit = [k for k, v in d.items() if paired and v.get("paired") == paired]
+        for k in hit:
+            del d[k]
+        if hit:
+            save_devices(d)
+        return len(hit)
 
 
 def apns_config():
@@ -2404,14 +2477,18 @@ def live_activity_step(state, rows, now):
     return state, event, content
 
 
-def _alert_payload(kind, row, choices=0):
+def _alert_payload(kind, row, choices=0, risky=False):
+    """`risky` (LAB-2778): the QUESTION_RISKY category has Open and Deny only, so a yes is given in the app (Face ID)."""
     name = row.get("name") or "Session"
     if kind == "needsYou":
         body = row.get("caption") or ""
         body = re.sub(r"^Needs you( · )?", "", body)
         aps = {"alert": {"title": "%s needs you" % name, "body": body[:180]}, "sound": "default",
-               "category": "QUESTION", "thread-id": row["id"]}
-        return {"aps": aps, "sid": row["id"], "choices": choices}
+               "category": "QUESTION_RISKY" if risky else "QUESTION", "thread-id": row["id"]}
+        out = {"aps": aps, "sid": row["id"], "choices": choices}
+        if risky:
+            out["risky"] = True
+        return out
     return {"aps": {"alert": {"title": "%s finished" % name, "body": (row.get("caption") or "")[:180]},
                     "sound": "default", "thread-id": row["id"]}, "sid": row["id"]}
 
@@ -2445,13 +2522,14 @@ def watch_once(st, now=None):
         if now - sent.get((kind, row["id"]), 0) < 30:   # a flapping status: one alert, not ten
             continue
         sent[(kind, row["id"])] = now
-        n = 0
+        n, risky = 0, False
         if kind == "needsYou":
             try:
-                n = len(question(row["id"])["choices"])
+                qn = question(row["id"])
+                n, risky = len(qn["choices"]), bool(qn.get("risky"))
             except Exception:
-                n = 0
-        payload = _alert_payload(kind, row, n)
+                n, risky = 0, is_risky(row.get("caption") or "")
+        payload = _alert_payload(kind, row, n, risky)
         for tok, dv in devices.items():
             if (dv.get("kinds") or {}).get(kind, True):
                 jobs.append((tok, dv.get("env"), "alert", payload, "%s-%s" % (kind, row["id"]), 10, None, kind, row["id"]))
@@ -2558,6 +2636,38 @@ class WebSocket:
                 return message
 
 
+class SealedWS:
+    """LAB-2776: the same API as WebSocket for terminal(), every message sealed (roofkeys.Channel). Plaintext is one
+    kind byte (1 = JSON control text, 2 = terminal bytes) and the payload; on the wire each is one binary message."""
+
+    def __init__(self, ws, inbound, outbound):
+        self.ws, self.inbound, self.outbound = ws, inbound, outbound
+        self.typed = 0   # input messages, for the audit line when the live view closes (keystrokes are not logged)
+
+    def send(self, payload, text=False):
+        if isinstance(payload, str):
+            payload = payload.encode()
+        self.ws.send(self.outbound.seal_msg(1 if text else 2, payload))
+
+    def send_json(self, obj):
+        self.send(json.dumps(obj), text=True)
+
+    def close(self):
+        self.ws.close()
+
+    def recv(self):
+        m = self.ws.recv()
+        if m is None:
+            return None
+        try:
+            _kind, payload = self.inbound.open_msg(m)
+        except roofkeys.KeysError:
+            return None   # a forged, replayed or reordered frame ends the stream
+        if payload[:20].startswith(b'{"type": "input"') or payload[:20].startswith(b'{"type":"input"'):
+            self.typed += 1
+        return payload
+
+
 def frame(kind, payload):
     return bytes([kind]) + struct.pack("!I", len(payload)) + payload
 
@@ -2650,6 +2760,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "roof-bridge/" + VERSION
     protocol_version = "HTTP/1.1"   # the WebSocket handshake (iOS wants a 1.1 101); replies carry Content-Length
     token = ""
+    device = None     # 0.8.0: the paired device behind a sealed request ({id, name, …}); None = token mode
+    rsession = None   # its roofkeys.Session
 
     def log_message(self, fmt, *args):
         sys.stderr.write("%s %s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), self.address_string(), fmt % args))
@@ -2664,8 +2776,25 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def authorized(self):
+        if self.device is not None:   # inside a sealed request: the session key is the proof
+            return True
         got = self.headers.get("Authorization", "")
-        return got.startswith("Bearer ") and hmac.compare_digest(got[7:].strip(), self.token)
+        return TOKEN_AUTH and got.startswith("Bearer ") and hmac.compare_digest(got[7:].strip(), self.token)
+
+    def audit(self, action, sid="", summary=""):
+        """LAB-2778: one line in audit.log (who, what, when, from where). Never a key, a code or a token."""
+        try:
+            keys().audit(action, self.device, self.client_address[0], sid, summary)
+        except OSError as e:
+            log("audit: %s" % e)
+
+    def reply_raw(self, code, ctype, data):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -2693,7 +2822,15 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         parts = [unquote(p) for p in url.path.split("/") if p]   # 0.7.0: ids may arrive as tmux%3A…
         if parts == ["health"]:
-            return 200, {"ok": True, "name": "roof-bridge", "version": VERSION, "backend": backend()}
+            return 200, {"ok": True, "name": "roof-bridge", "version": VERSION, "backend": backend(), "auth": auth_modes()}
+        if method == "POST" and parts == ["api", "pair"] and self.device is None:   # 0.8.0 pairing v2 (no auth: the code is the proof)
+            did, name = keys().pair(self.body(), self.client_address[0])
+            self.device = keys().device(did)
+            self.audit("pair", summary="paired %s (%s)" % (name, did))
+            self.device = None
+            return 200, {"ok": True, "device": did, "name": socket.gethostname().replace(".local", "")}
+        if method == "POST" and parts == ["api", "session-key"] and self.device is None:   # 0.8.0 the handshake
+            return 200, keys().handshake(self.body(), self.client_address[0])
         if not self.authorized():
             return 401, {"error": "not paired: scan the pairing code on the Mac"}
         if parts[:1] != ["api"]:
@@ -2707,7 +2844,9 @@ class Handler(BaseHTTPRequestHandler):
                          "roofd": h.get("version") if be == "roofd" else None,
                          "sessions": h.get("sessions"), "hosts": addresses(), "backend": be,
                          "linear": os.path.exists(LINEAR_KEY),   # LAB-2749: /api/issues can answer
-                         "sources": sources_available(), "permissions": permissions()}   # 0.7.0
+                         "sources": sources_available(), "permissions": permissions(),   # 0.7.0
+                         "auth": auth_modes(), "keysNote": None if keys_on() else keys().reason,   # 0.8.0
+                         "you": (self.device or {}).get("id")}
         if method == "GET" and parts == ["sessions"]:
             rows = board()
             if (parse_qs(url.query).get("older") or ["0"])[0] != "1":   # day-old exited rows: counted, not sent
@@ -2721,10 +2860,32 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and parts == ["projects"]:
             return 200, {"projects": projects()}
         if method == "POST" and parts == ["sessions"]:
-            return 200, create(self.body())
+            b = self.body()
+            out = create(b)
+            self.audit("create", out.get("id", "") if isinstance(out, dict) else "",
+                       "%s · %s" % (b.get("seat") or b.get("agent") or "", b.get("label") or b.get("prompt") or ""))
+            return 200, out
+        # LAB-2777 paired devices (keys mode) and LAB-2778 the audit log
+        if method == "GET" and parts == ["devices", "paired"]:
+            me = (self.device or {}).get("id")
+            return 200, {"devices": [{"id": d["id"], "name": d.get("name", ""), "added": d.get("added"),
+                                      "lastSeen": d.get("lastSeen"), "lastAddr": d.get("lastAddr", ""),
+                                      "current": d["id"] == me} for d in keys().list_devices()],
+                         "you": me, "keys": keys_on()}
+        if method == "POST" and parts == ["devices", "paired", "revoke"]:
+            who = str(self.body().get("id") or "")
+            d = keys().revoke(who) if who else None
+            if d is None:
+                return 404, {"error": "no such device"}
+            drop_push_for(d["id"])
+            self.audit("revoke", summary="revoked %s (%s)" % (d.get("name", ""), d["id"]))
+            return 200, {"ok": True, "revoked": d["id"], "self": d["id"] == (self.device or {}).get("id")}
+        if method == "GET" and parts == ["audit"]:
+            limit = max(1, min(int((q.get("limit") or ["100"])[0]), 500))
+            return 200, {"entries": keys().read_audit(limit)}
         # LAB-2658 push alerts
         if method == "POST" and parts == ["devices"]:
-            n = add_device(self.body())
+            n = add_device(self.body(), (self.device or {}).get("id"))
             return 200, {"ok": True, "devices": n}
         if method == "POST" and parts == ["devices", "remove"]:
             return 200, {"ok": remove_device((self.body().get("token") or "").strip())}
@@ -2737,7 +2898,9 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, {"issues": [], "linear": False, "message": "Linear is not set up on this Mac"}
             return 200, issues((q.get("project") or [""])[0], (q.get("q") or [""])[0])
         if method == "POST" and parts == ["preview"]:   # LAB-2666
-            return 200, preview(self.body().get("port") or 0, self.headers.get("Host", ""))
+            port = self.body().get("port") or 0
+            self.audit("preview", summary="port %s" % port)
+            return 200, preview(port, self.headers.get("Host", ""))
         if len(parts) >= 2 and parts[0] == "sessions":
             sid = parts[1]
             if not ID_RE.match(sid):
@@ -2767,12 +2930,16 @@ class Handler(BaseHTTPRequestHandler):
                     time.sleep(0.12)   # Enter on its own: a submit, not a newline inside a paste
                     roofd("input", {"id": sid, "text": "\r"})
                 roofd("seen", {"id": sid})
+                self.audit("answer" if b.get("answer") else "input", sid,
+                           ("[%s] " % key if key else "") + (b.get("text") or "") + (" ⏎" if b.get("submit") else ""))
                 return 200, {"ok": True}
             if method == "POST" and action == "interrupt":
                 roofd("signal", {"id": sid, "signal": 2})
+                self.audit("interrupt", sid)
                 return 200, {"ok": True}
             if method == "POST" and action == "close":
                 roofd("close", {"id": sid})
+                self.audit("close", sid)
                 return 200, {"ok": True}
             if method == "GET" and action == "question":   # LAB-2659
                 return 200, question(sid)
@@ -2806,6 +2973,7 @@ class Handler(BaseHTTPRequestHandler):
                 if n <= 0:
                     return 400, {"error": "empty body"}
                 data = self.raw_body(n)
+                self.audit("image", sid, "%s, %d bytes" % (self.headers.get("Content-Type", ""), n))
                 try:
                     return 200, attach(sid, self.headers.get("Content-Type", ""), data,
                                        (q.get("type") or ["0"])[0] == "1")
@@ -2815,22 +2983,41 @@ class Handler(BaseHTTPRequestHandler):
 
     SLOW_SECONDS = 2.0   # LAB-2801: a reply slower than this is logged with its path and time
 
+    def dispatch(self, method):
+        try:
+            return self.route(method)
+        except roofkeys.KeysError as e:   # 0.8.0: refusals the phone acts on (code: session, revoked, replay, …)
+            return e.status, {"error": str(e), "code": e.code}
+        except RoofdError as e:
+            return 502, {"error": str(e)}
+        except ValueError as e:   # a bad field from the phone (device token, port, …)
+            return 400, {"error": str(e)}
+        except Exception as e:  # never kill the server on one bad request
+            return 500, {"error": "bridge error: %s" % e}
+
     def handle_any(self, method):
         started = time.monotonic()
-        try:
-            code, obj = self.route(method)
-        except RoofdError as e:
-            code, obj = 502, {"error": str(e)}
-        except ValueError as e:   # a bad field from the phone (device token, port, …)
-            code, obj = 400, {"error": str(e)}
-        except Exception as e:  # never kill the server on one bad request
-            code, obj = 500, {"error": "bridge error: %s" % e}
-        took = time.monotonic() - started
         path = urlparse(self.path).path
+        if method == "POST" and path == "/api/s":
+            code = 200
+            try:
+                body = self.sealed()
+            except roofkeys.KeysError as e:
+                code, obj, body = e.status, {"error": str(e), "code": e.code}, None
+            except (RoofdError, roofkeys.SealError, ValueError) as e:
+                self.close_connection = True
+                code, obj, body = 502, {"error": str(e)}, None
+        else:
+            body = None
+            code, obj = self.dispatch(method)
+        took = time.monotonic() - started
         if took >= self.SLOW_SECONDS:
             self.log_message("SLOW %.1fs %s %s -> %s", took, method, path, code)
         try:
-            self.reply(code, obj)
+            if body is not None:
+                self.reply_raw(200, "application/octet-stream", body)
+            else:
+                self.reply(code, obj)
         except (BrokenPipeError, ConnectionResetError):
             # LAB-2801: the phone gave up before the reply was ready (one line, not a traceback).
             self.log_message("GAVE UP %.1fs %s %s (the phone closed the connection first)", took, method, path)
@@ -2843,6 +3030,34 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionResetError, BrokenPipeError):
             pass
 
+    def sealed(self):
+        """LAB-2776: POST /api/s, `Authorization: Roof <sid>`: open the request, run the inner method + path through
+        route() as if it came in plain, seal the answer. Only the session's keys can make or read either side."""
+        k = keys()
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > ATTACH_MAX + (64 << 10):
+            self.close_connection = True
+            raise roofkeys.KeysError(413, "size", "request too large")
+        raw = self.raw_body(n) if n > 0 else b""   # read first: a refusal must not leave the body on a kept-alive connection
+        s = k.session(self.headers.get("Authorization", ""))
+        seq, head, inner = k.open_request(s, raw)
+        k.touch(s.device, self.client_address[0])
+        saved = (self.path, self.headers, self.rfile)
+        hdrs = type(self.headers)()
+        for name, value in self.headers.items():
+            if name.lower() not in ("content-length", "content-type", "authorization"):
+                hdrs[name] = value
+        hdrs["Content-Length"] = str(len(inner))
+        hdrs["Content-Type"] = head.get("t") or "application/json"
+        self.path, self.headers, self.rfile = head["p"], hdrs, io.BytesIO(inner)
+        self.device, self.rsession = k.device(s.device), s
+        try:
+            code, obj = self.dispatch(head["m"].upper())
+        finally:
+            self.path, self.headers, self.rfile = saved
+            self.device = self.rsession = None
+        return k.seal_response(s, seq, code, "application/json", json.dumps(obj).encode())
+
     def do_GET(self):
         if self.headers.get("Upgrade", "").lower() == "websocket":
             return self.upgrade()
@@ -2852,6 +3067,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         parts = [unquote(p) for p in url.path.split("/") if p]   # 0.7.0: ids may arrive as tmux%3A…
         q = parse_qs(url.query)
+        if parts == ["api", "s", "terminal"]:
+            return self.sealed_terminal()
         if not self.authorized():
             return self.reply(401, {"error": "not paired"})
         if len(parts) != 4 or parts[:2] != ["api", "sessions"] or parts[3] != "terminal" or not ID_RE.match(parts[2]):
@@ -2867,8 +3084,61 @@ class Handler(BaseHTTPRequestHandler):
         cols = int((q.get("cols") or ["80"])[0])
         rows = int((q.get("rows") or ["24"])[0])
         self.log_message("terminal %s %dx%d", parts[2], cols, rows)
+        self.audit("attach", parts[2], "live view %dx%d" % (cols, rows))
         terminal(WebSocket(self.connection), parts[2], cols, rows)
         self.close_connection = True
+
+    def accept_ws(self):
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        self.wfile.flush()
+
+    def sealed_terminal(self):
+        """LAB-2776: GET /api/s/terminal, `Authorization: Roof <sid>`, `X-Roof-Channel: <16 random bytes, b64url>`.
+        The phone's first sealed message names the session: {"type":"open","id":…,"cols":…,"rows":…}; then the same
+        stream as /api/sessions/<id>/terminal, every message sealed. A revoke closes the socket at once."""
+        k = keys()
+        try:
+            s = k.session(self.headers.get("Authorization", ""))
+            inbound, outbound = k.open_channel(s, self.headers.get("X-Roof-Channel", ""))
+        except roofkeys.KeysError as e:
+            self.close_connection = True
+            return self.reply(e.status, {"error": str(e), "code": e.code})
+        self.accept_ws()
+        self.close_connection = True
+        ws = SealedWS(WebSocket(self.connection), inbound, outbound)
+        k.hold_socket(s.device, self.connection)
+        try:
+            first = ws.recv()
+            try:
+                o = json.loads(first or b"{}")
+            except ValueError:
+                o = {}
+            sid = str(o.get("id") or "")
+            if o.get("type") != "open" or not ID_RE.match(sid):
+                ws.send_json({"type": "error", "code": "bad_open", "message": "first message must open a session"})
+                ws.close()
+                return
+            cols = max(1, min(int(o.get("cols") or 80), 999))
+            rows = max(1, min(int(o.get("rows") or 24), 999))
+            dev = self.device = k.device(s.device)
+            k.touch(s.device, self.client_address[0])
+            self.log_message("sealed terminal %s %dx%d", sid, cols, rows)
+            self.audit("attach", sid, "live view %dx%d" % (cols, rows))
+            self.device = None
+            terminal(ws, sid, cols, rows)
+            self.device = dev   # kept from the open: after a revoke the device is gone from the file
+            self.audit("detach", sid, "live view closed, %d inputs typed" % ws.typed)
+        except (EOFError, OSError, ValueError):
+            pass
+        finally:
+            self.device = None
+            k.drop_socket(s.device, self.connection)
 
     def do_POST(self):
         self.handle_any("POST")
@@ -2898,12 +3168,16 @@ def main():
             sys.exit(0)
         import signal as _signal
         _signal.signal(_signal.SIGTERM, stop)
+    if keys_on():   # 0.8.0: a revoke from roof-phone (another process) closes that phone's streams within a second
+        threading.Thread(target=keys().watch, daemon=True).start()
+    else:
+        log("helper: keys mode off (%s); token pairing only" % keys().reason)
     threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
-    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s)\n"
+    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s, auth %s)\n"
                      % (VERSION, a.host, a.port, CONTROL, backend(), BACKEND_MODE, "on" if TMUX else "off",
-                        "on" if TABS else "off"))
+                        "on" if TABS else "off", "+".join(auth_modes()) or "none"))
     srv.serve_forever()
 
 
