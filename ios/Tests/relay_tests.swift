@@ -87,7 +87,10 @@ bad[bad.count - 1] ^= 1
 ok(SealedAlert.open(SealedAlert.b64u(bad), key: dk) == nil && SealedAlert.open("x", key: dk) == nil, "a damaged alert does not open")
 ok(SealedAlert.generic(kind: "finished") == "A session finished" && SealedAlert.generic(kind: nil) == "A session needs you",
    "failure → the generic text")
-ok(!sealed.contains("rm"), "the sealed text is not readable")
+// Random ciphertext in base64url contains short strings like "rm" by chance (~1 run in 7); check the bytes instead.
+let sealedBytes = SealedAlert.unb64u(sealed) ?? Data()
+ok(!sealed.contains("rm -rf") && sealedBytes.range(of: Data("rm -rf build".utf8)) == nil && sealedBytes.range(of: Data("Build needs you".utf8)) == nil,
+   "the sealed text is not readable")
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

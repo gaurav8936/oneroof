@@ -130,7 +130,9 @@ guard var pairing = Pairing(url: URL(string: link) ?? URL(string: "x:")!) else {
     failures += 1
     finish()
 }
-ok(pairing.relay == relayBase, "the pairing link names the helper's relay")
+// The helper advertises a wss relay as its bare host (the phone adds wss://), any other URL as is.
+let advertisedRelay = relayBase.hasPrefix("wss://") ? String(relayBase.dropFirst(6)) : relayBase
+ok(pairing.relay == advertisedRelay, "the pairing link names the helper's relay")
 pairing.hosts = ["127.0.0.1:\(port)"]
 DeviceKey.override = Curve25519.KeyAgreement.PrivateKey()
 let paired = try? await BridgeClient.register(pairing)
@@ -147,7 +149,7 @@ for _ in 0..<20 where !relayUp {
     try? await Task.sleep(nanoseconds: 250_000_000)
     relayUp = (try? await client.hello())?.relayUp == true
 }
-ok(relayUp && hello?.relay == relayBase, "the helper is connected to the relay (its hello proof verified)")
+ok(relayUp && hello?.relay == advertisedRelay, "the helper is connected to the relay (its hello proof verified)")
 
 let made = try? await client.start(seat: nil, agent: "shell", cwd: home.path, prompt: "", label: "seal test")
 ok(made != nil, "sealed create")
