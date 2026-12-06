@@ -384,7 +384,7 @@ audio, zip. Text kinds (md, txt, json, html, …) only when shared (a repo is fu
 - `GET /api/files/<id>` → the file's entry now (404 `{"code":"gone"}` when it moved or was deleted).
 - `GET /api/files/<id>/content?offset=&length=` → `{offset, length, size, version, data (base64), done}`; length
   default 384 KB, at most 1 MB. Only ids the index has listed are served. Through the relay, files over **25 MB** are
-  refused (413 `{"code":"relay_size"}`; the relay carries 50 MB a day per Mac); direct and Tailscale have no cap
+  refused (413 `{"code":"relay_size"}`; the relay carries 50 MB a day per Mac); direct and Tailscale have no cap; an id can be fetched for 6 hours after it was last listed, re-checked by the rules it was listed by
   (500 MB max). The first chunk writes one `file` line to the audit log.
 - `GET /api/files/<id>/thumb?size=` → `{id, png (base64) | null}`: the Mac's Quick Look picture (`qlmanage -t`),
   cached in `~/Library/Caches/OneRoof/thumbs` by file version.
@@ -395,7 +395,7 @@ kind `file` (the relay shows "A file is ready"; the real text is sealed); a rela
 and the helper sends it again as `finished` (the sealed text is the same). The watcher seeds the line count on its
 first beat, so old shares never alert.
 
-**Tests.** `tests/test_files.py` (20): path finding (absolute, `~`, relative, JSON-escaped), the blocked folders and
+**Tests.** `tests/test_files.py` (24): path finding (absolute, `~`, relative, JSON-escaped), the blocked folders and
 names, a symlink out, incremental transcript reads, the folder scan (skipped folders, tracked files dropped, shallow
 outside git), source ranking, only listed ids served, chunks round trip, the relay cap, roof-share (CLI, refusals,
 owner by `ROOF_SESSION` and by folder), the alert (kinds respected, once only, sealed through the relay) and the
