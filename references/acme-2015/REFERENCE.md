@@ -17,11 +17,23 @@ something to run, and anyone can learn how an agent system fits together. Export
 | Register obligations | 34 (those the reference dockets touch) |
 | Golden sets | intents 40 · dockets 12 (NERC held out) · documents 12 (adversarial included) |
 
+## People (`team.yaml`)
+
+`team.yaml` is the team: 12 people (fictitious roles, not real people) on 5 role cards, each with who it escalates to and what it covers. Recipes' review gates ask a role card by name; Trials' cast (`trials/cast.yaml`) and every `people:` line name only people on it. The engine still reads `data/register/reviewers.json`, which One Roof rebuilds from `team.yaml`. Trials acceptances are signed by a team id; `signers:` adds `owner` (Project owner), a generic id with no personal name (`roof trials accept … --by owner`).
+
+| Role card | People | Approves up to |
+|---|---|---|
+| Root reviewer (`regulatory-root`) | 1 | none |
+| Obligation owner (`obligation-owner`) | 5 | none |
+| Field owner (`field-owner`) | 3 | invoice_usd 25,000 |
+| Escalation reviewer (`escalation`) | 3 | none |
+| Owning reviewer (`owning-reviewer`) | 9 | none |
+
 ## Recordings (every model answer the emulator replays)
 
 | Role | Answers |
 |---|---|
-| `fast-reader` | 25 |
+| `fast-reader` | 35 |
 | `intent-refiner` | 0 |
 | `judge` | 0 |
 | `matcher` | 527 |
@@ -35,7 +47,12 @@ something to run, and anyone can learn how an agent system fits together. Export
 - **fast-reader / strong-reader**: Document Lab's captured answers for the reference documents it holds, recorded
   in **stub mode** (`version: stub`). Key: `sha256(sha256(file bytes) + "|" + field name)`. Documents without a
   capture have no recording: the step escalates to a person, as the agent definition says (`on_missing`).
-- **warrant-writer**: the lab's template answer (stub mode); `on_missing: fallback-template`.
+- **warrant-writer**: the lab's template answer (stub mode). Key (LAB-2646): for a docket, the docket pair it was
+  written for, `sha256("docket|" + sha256(v1.txt) + "|" + sha256(v2.txt))`, so any request about that docket finds
+  it by content; for a lookup or document case, the lab's own facts (`sha256` of the normalised what/who/action).
+  `on_missing: fallback-template`: the template is never silent (LAB-2760). It is always marked as a template; when
+  the writer fails (down, an error, an empty answer) it also says that no warrant was written and why, and the case
+  leaves by the writer's error output to the escalation reviewer. A recording gap keeps its path (declared, I5).
 - **intent-refiner, judge**: none. The lab ran with these models off; a miss keeps the rules score (refiner) or
   escalates (judge). Plug in a real model to produce answers.
 

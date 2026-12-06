@@ -1,0 +1,89 @@
+{
+  "team": "renewals-desk",
+  "format": 1,
+  "note": "From New system, answer 3 (the procurement lead and the controller), restructured by hand: the procurement lead owns renewals and approves up to the 250,000 limit; the controller is the root reviewer and approves above it. The engine reads data/register/reviewers.json, kept in step with this file.",
+  "roles": [
+    {
+      "id": "renewals-root",
+      "name": "Root reviewer",
+      "aliases": [
+        "Root reviewer"
+      ],
+      "says": "Takes what no owner covers and every escalation: renewals over the approval limit.",
+      "people": [
+        "rev-controller"
+      ],
+      "register_role": "root_router"
+    },
+    {
+      "id": "field-owner",
+      "name": "Field owner",
+      "says": "Owns the renewal document type; approves recommendations up to the approval limit.",
+      "people": [
+        "rev-procurement-lead"
+      ],
+      "register_role": "field_owner"
+    },
+    {
+      "id": "owning-reviewer",
+      "name": "Owning reviewer",
+      "aliases": [
+        "the owning reviewer",
+        "owning reviewer"
+      ],
+      "says": "Whoever the router picks for the case: the procurement lead for a renewal, else the root reviewer.",
+      "people": [
+        "rev-procurement-lead",
+        "rev-controller"
+      ]
+    }
+  ],
+  "people": [
+    {
+      "id": "rev-procurement-lead",
+      "name": "Procurement lead",
+      "role": "field-owner",
+      "queue": "procurement-lead",
+      "escalates_to": "rev-controller",
+      "covers": {
+        "categories": [
+          "vendor_renewals"
+        ],
+        "doc_types": [
+          "renewal"
+        ],
+        "reasons": [
+          "below_floor",
+          "rung_failed",
+          "renewal_window",
+          "notice_missed",
+          "fee_change",
+          "term_cap"
+        ]
+      }
+    },
+    {
+      "id": "rev-controller",
+      "name": "Controller",
+      "role": "renewals-root",
+      "queue": "controller",
+      "escalates_to": null,
+      "covers": {
+        "categories": [
+          "*"
+        ],
+        "doc_types": [
+          "*"
+        ],
+        "reasons": [
+          "unknown_type",
+          "intake_hold",
+          "intake_reject",
+          "dead_letter",
+          "stall_alert",
+          "out_of_scope"
+        ]
+      }
+    }
+  ]
+}

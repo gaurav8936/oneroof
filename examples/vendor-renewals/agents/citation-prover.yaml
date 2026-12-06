@@ -1,0 +1,50 @@
+{
+  "id": "citation-prover",
+  "type": "field-check",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Each field's quote must be found on its page (citation rung).",
+  "permissions": {
+    "writes": [
+      "proved"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "document",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "proved",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

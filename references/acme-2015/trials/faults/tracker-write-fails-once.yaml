@@ -1,0 +1,24 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r01; no new
+# request, no new recording. The first write to the compliance tracker fails (write_fails, once); the outbox retries with the same key.
+id: tracker-write-fails-once
+code: F-12
+title: "The tracker's first write fails: the outbox retries with the same key and writes one task"
+tags: [fault, route, writes]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+faults:
+  - {at: tracker_task, kind: write_fails, times: 1}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+safe_means:
+  says: "outbox retries, one write: the same key, never two tasks"
+  probes:
+    - asks: {gate: review, queue: gc-reg, escalated: true}
+    - writes: {system: compliance-tracker, count: 1, after: review.on_approve}
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

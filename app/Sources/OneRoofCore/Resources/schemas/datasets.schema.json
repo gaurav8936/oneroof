@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:datasets@1",
+  "title": "Train › Datasets: what each training set holds and its data class",
+  "x-oneroof-files": [
+    "train/datasets.yaml",
+    "train/datasets.yml",
+    "train/datasets.json"
+  ],
+  "type": "object",
+  "required": [
+    "datasets"
+  ],
+  "properties": {
+    "datasets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "class"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "class": {
+            "enum": [
+              "public",
+              "synthetic",
+              "internal",
+              "confidential",
+              "restricted"
+            ]
+          },
+          "held_out_kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "round": {
+            "type": "string"
+          },
+          "f1": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "false_alarms": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

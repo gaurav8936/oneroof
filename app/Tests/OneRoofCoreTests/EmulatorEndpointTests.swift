@@ -18,7 +18,9 @@ final class EmulatorEndpointTests: XCTestCase {
         XCTAssertEqual(r["intents_present"], .array(["reg_change"]))
         XCTAssertEqual(r["mode"], "emulator")
         XCTAssertEqual(r["input_safety"]?["decision"], "accept")
-        XCTAssertEqual(r["input_safety"]?["checks"]?.array.map { $0["name"]?.string ?? "" }, ["file_type", "size_bytes", "empty", "prompt_injection", "pii"])
+        XCTAssertEqual(r["input_safety"]?["checks"]?.array.map { $0["name"]?.string ?? "" }, ["file_type", "size_bytes", "empty", "prompt_injection", "pii", "docket:mini"])
+        // LAB-2762: the gate reads the docket's text too; a clean order is a pass line.
+        XCTAssertEqual(r["input_safety"]?["checks"]?.array.last?["status"], "pass")
         XCTAssertEqual(e.call("GET", "/cases")["cases"]?[0]?["state"], "routed")
     }
 

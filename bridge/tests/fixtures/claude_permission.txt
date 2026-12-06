@@ -1,0 +1,13 @@
+Bash command
+Tip: auto mode handles these prompts for you — choose "switch to auto mode" below
+Check package-app build-only options
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+cd ~/Projects/labs/oneroof/.worktrees/lab-oneroof-bugs-v201; sed -n 1,40p tools/package-app.sh | grep -n
+"build-only\|usage\|OUT\|dist" | head
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+Compound command contains cd with a relative file read while a Read() deny rule exists
+Do you want to proceed?
+1. Yes
+❯ 2. Yes, and switch to auto mode · auto mode handles these prompts for you
+3. No
+Esc to cancel

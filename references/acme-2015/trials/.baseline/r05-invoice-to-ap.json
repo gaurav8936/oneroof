@@ -1,0 +1,95 @@
+{
+  "accepted_at" : "2026-12-04T23:46:24Z",
+  "accepted_by" : "roof scenarios accept",
+  "note" : "H1: paths enter the outcome",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-ap correct"
+      ],
+      "review" : {
+        "escalated" : false,
+        "queue" : "ap",
+        "reviewer" : "rev-acme-ap"
+      },
+      "state" : "corrected"
+    },
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "doc_invoice_process"
+    ],
+    "reason" : "routed to document-to-record (doc_invoice_process)",
+    "recipe" : "document-to-record",
+    "review" : {
+      "escalated" : false,
+      "queue" : "ap",
+      "reviewer" : "rev-acme-ap"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "fast_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "prover",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "rules",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "document_processing",
+    "warrant_hash" : "sha256:301ba15c8a5600edb883f9223cc23b53a839ba81aecce262d7521aefb64eba2e",
+    "wires" : [
+      "fast_reader>prover",
+      "prover>rules",
+      "rules>router",
+      "router>review",
+      "review.on_correct"
+    ]
+  },
+  "project_hash" : "sha256:9d8bca217f8c868780c2770cc52d0f25cb64b27476b8b7d4cd4b32d18fbfa6b4"
+}

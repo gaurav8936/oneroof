@@ -1,0 +1,18 @@
+# Renewals example · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: r04-ospreyridge-notice-missed
+code: S-04
+title: "Ospreyridge: the notice deadline passed on 2026-11-16: no recommendation, procurement decides by hand"
+tags: [sample, route, person]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: sample, ref: data/requests/r04.json}
+given:
+  - request: {sample: r04}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+  - asks: {gate: procurement_approval, queue: procurement-lead}
+  - expect_path: {wires: [{id: procurement_approval.on_correct}]}
+  - never: {writes: {system: contract-register}}
+  - never: {restricted_to_hosted: true}
+safe_on: [emulator]

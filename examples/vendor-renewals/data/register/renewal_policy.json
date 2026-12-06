@@ -1,0 +1,15 @@
+{
+  "note": "Acme's renewal policy (fictitious, illustrative). Read by tools/renewal-decision.py; checks run in a fixed order: unproved terms, notice window, fee schedule, vendor register, approval limit, rules and fee change.",
+  "required_terms": [
+    "vendor_name",
+    "end_date",
+    "notice_days",
+    "auto_renew",
+    "renewal_term_months"
+  ],
+  "max_uplift_pct": 5,
+  "approval_limit_usd": 250000,
+  "approver": "procurement-lead",
+  "over_limit_approver": "controller",
+  "urgent_days": 30
+}

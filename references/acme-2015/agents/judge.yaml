@@ -1,5 +1,6 @@
 {
   "id": "judge",
+  "type": "judge",
   "model": "claude-sonnet-4-5",
   "serving": "gateway",
   "harness": "labs-core-adjudicator",
@@ -20,8 +21,40 @@
       "public"
     ]
   },
+  "ports": {
+    "inputs": [
+      {
+        "name": "warrant",
+        "type": "warrant"
+      },
+      {
+        "name": "citations",
+        "type": "citations"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "verdict",
+        "type": "verdict",
+        "values": [
+          "PASS",
+          "FAIL"
+        ]
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "dockets",
   "emulator": {
     "mock": "recordings/judge.jsonl",
-    "on_missing": "escalate"
+    "on_missing": "escalate",
+    "no_recordings": "the lab ran with this model off; a miss sends the case to a person (by design, not a gap)"
   }
 }

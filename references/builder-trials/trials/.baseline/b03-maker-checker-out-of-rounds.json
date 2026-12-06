@@ -1,0 +1,98 @@
+{
+  "accepted_at" : "2026-12-06T08:18:47Z",
+  "accepted_by" : "owner",
+  "first" : true,
+  "note" : "First baseline of the builder-crew trial (D95, LAB-2805): the flow the scripted stand-ins and recorded verdicts give, accepted so a later change to a builder recipe shows as changed.",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "review_ticket"
+    ],
+    "reason" : "routed to maker-checker (review_ticket)",
+    "recipe" : "maker-checker",
+    "review" : {
+      "escalated" : true,
+      "queue" : "owner",
+      "reviewer" : "owner"
+    },
+    "rounds" : 3,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "maker",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "maker",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "maker",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "maker_checker",
+    "wires" : [
+      "build>check",
+      "check>build",
+      "build>check",
+      "check>build",
+      "build>check",
+      "check>end",
+      "check>end"
+    ]
+  },
+  "project_hash" : "sha256:6d117434d1816770c3bdb84b585b286bd7a66642d42c5a0ff208b612317bfdb2"
+}

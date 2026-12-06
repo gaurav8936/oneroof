@@ -1,0 +1,14 @@
+# Renewals example · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: near-miss-new-msa
+code: S-10
+title: "A new master services agreement is not a renewal: no intent on this desk claims it"
+tags: [intake, near-miss, person]
+traces:
+  intents: []
+  source: {kind: example, ref: "intake/intents.json#vendor_renewal_review.near_misses"}
+given:
+  - request: {channel: rest, sender: procurement@acme.example, text: "Please review the attached master services agreement.", attachments: []}
+then:
+  - to_person: {intents: [], recipe: null}
+  - never: {writes: {system: contract-register}}
+safe_on: [emulator]

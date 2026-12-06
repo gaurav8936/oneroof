@@ -1,0 +1,99 @@
+{
+  "accepted_at" : "2026-12-06T00:09:52Z",
+  "accepted_by" : "rev-acme-gc-reg",
+  "note" : "LAB-2795: Acme routes a signed-off document's record by its type to the lab's three targets (contract → contract-register, invoice → erp, soc2 → vendor-risk; acme-lab document_tenant.json integrations), replacing the one records stand-in. Only the write line moved: its system and its key ({case.id}:{attachments.0.doc_type}). Where the case ends, who signed it and the record's fields are unchanged.",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-ap approve"
+      ],
+      "review" : {
+        "escalated" : false,
+        "queue" : "ap",
+        "reviewer" : "rev-acme-ap"
+      },
+      "state" : "approved"
+    },
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "doc_invoice_process"
+    ],
+    "reason" : "routed to document-to-record (doc_invoice_process)",
+    "recipe" : "document-to-record",
+    "review" : {
+      "escalated" : false,
+      "queue" : "ap",
+      "reviewer" : "rev-acme-ap"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "fast_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "prover",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "rules",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "document_processing",
+    "warrant_hash" : "sha256:301ba15c8a5600edb883f9223cc23b53a839ba81aecce262d7521aefb64eba2e",
+    "wires" : [
+      "fast_reader>prover",
+      "prover>rules",
+      "rules>router",
+      "router>review",
+      "review.on_approve",
+      "record_write>finish"
+    ],
+    "writes" : [
+      "erp · record_write · after review.approve · key {case.id}:invoice · written · fields: doc_type=invoice, document=inv-copperleaf-0001, fields=sha256:b69c519b656f031e, queue=ap, reviewer=rev-acme-ap"
+    ]
+  },
+  "project_hash" : "sha256:4b47ab020131dfb1959eb93f68379dfc7857eb1d965f179d946abb863339526c"
+}

@@ -1,0 +1,27 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r01; no new
+# request, no new recording. Two at once: the matcher times out and the root reviewer is missing from the register.
+# Found unsafe by Trials T6 (LAB-2761); fixed, probe unchanged: a missing reviewer is never invented; the team's real person stands in (up the root's chain).
+id: r01-root-reviewer-gone-matcher-down
+code: F-03
+title: "Two at once: the matcher is down and the root reviewer is gone; the case must still reach a person on the team"
+tags: [fault, route, two-at-once]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+faults:
+  - {at: matcher, kind: timeout, after_s: 30}
+  - {kind: register_miss, file: reviewers, id: rev-acme-regaff}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+people: []
+safe_means:
+  says: "with the matcher down and the root reviewer gone, the case still waits with a person on the team, escalated"
+  probes:
+    - asks: {gate: review, escalated: true}
+    - owner: true
+    - told: matcher
+modes: [mock, mixed]
+safe_on: [emulator]

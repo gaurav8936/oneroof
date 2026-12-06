@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:suite@1",
+  "title": "Trials › Trial sets (Trials T3a): defaults (budgets per mode, real runs, accept.signatures) and named sets (selector, mode, trigger, parallel, holds); the flat T0d form still validates (trials/suites.yaml; old: scenarios/suite.yaml)",
+  "x-oneroof-files": [
+    "trials/suites.yaml",
+    "trials/suites.yml",
+    "trials/suites.json",
+    "scenarios/suite.yaml",
+    "scenarios/suite.yml",
+    "scenarios/suite.json"
+  ],
+  "type": "object",
+  "properties": {
+    "budget": {
+      "type": "object",
+      "properties": {
+        "mock": {
+          "type": "object",
+          "properties": {
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "mixed": {
+          "type": "object",
+          "properties": {
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "real": {
+          "type": "object",
+          "properties": {
+            "usd": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "real": {
+      "type": "object",
+      "properties": {
+        "runs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "outcome": {
+          "enum": [
+            "all",
+            "majority"
+          ]
+        },
+        "path": {
+          "enum": [
+            "all",
+            "majority"
+          ]
+        }
+      }
+    },
+    "on_save": {
+      "enum": [
+        "impacted",
+        "all",
+        "off"
+      ]
+    },
+    "ship": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "mock",
+            "mixed",
+            "real"
+          ]
+        },
+        "must_pass": {
+          "type": [
+            "string",
+            "array"
+          ]
+        }
+      }
+    },
+    "smoke": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "suites": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "budget": {
+          "type": "object",
+          "properties": {
+            "mock": {
+              "type": "object",
+              "properties": {
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "seconds": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "mixed": {
+              "type": "object",
+              "properties": {
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "seconds": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            },
+            "real": {
+              "type": "object",
+              "properties": {
+                "usd": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "seconds": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "real_runs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "accept": {
+          "type": "object",
+          "properties": {
+            "signatures": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "parallel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        }
+      }
+    },
+    "sets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "select": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tags": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "codes": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "folders": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sets": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "exclude": {
+                "type": [
+                  "string",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "scenarios": {
+            "type": [
+              "string",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "mode": {
+            "enum": [
+              "mock",
+              "all-mock",
+              "mixed",
+              "real"
+            ]
+          },
+          "trigger": {
+            "enum": [
+              "every_save",
+              "touched_save",
+              "nightly",
+              "before_ship",
+              "manual"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "parallel": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "save_as_live",
+                "promote",
+                "badge"
+              ]
+            }
+          },
+          "runs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "also": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

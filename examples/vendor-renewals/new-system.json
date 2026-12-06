@@ -1,0 +1,119 @@
+{
+  "answers" : {
+    "comes_in" : "Vendor contracts coming up for renewal, uploaded by procurement as files about 120 days before they end",
+    "customer" : "Acme Power & Light (fictitious)",
+    "decide" : "Read each contract's renewal terms and decide whether to renew, renegotiate or terminate it",
+    "knows" : "60 past renewals where we know what procurement decided",
+    "name" : "Renewals desk",
+    "never" : "Send a termination notice to a vendor · pricing to a hosted model",
+    "signs_off" : "The procurement lead and the controller, before anything is written",
+    "written" : "The decision and the notice deadline in the contract register"
+  },
+  "archetype_guessed" : false,
+  "archetypes" : [
+    "documents"
+  ],
+  "blocks" : [
+    {
+      "answer" : 1,
+      "ghost" : false,
+      "id" : "request",
+      "label" : "contract",
+      "why" : "From answer 1: “Vendor contracts coming up for renewal, uploaded by procurement as files about 120 days b…” is what arrives, through upload. Each one is a request in Intake."
+    },
+    {
+      "ghost" : false,
+      "id" : "input_gate",
+      "label" : "input gate",
+      "why" : "House style: every request passes the input gate first (file type, size, encryption, hidden instructions, personal data). The defaults are kept; tune them in Intake."
+    },
+    {
+      "agent" : "intent-refiner",
+      "agent_type" : "intent-recogniser",
+      "answer" : 2,
+      "ghost" : false,
+      "id" : "intent",
+      "label" : "intent",
+      "why" : "From answers 1 and 2: the contract's intents decide which recipe takes the case (doc_contract_review, doc_soc2_review, doc_invoice_process); anything else is out of scope and refused."
+    },
+    {
+      "agent" : "fast-reader",
+      "agent_type" : "reader",
+      "answer" : 2,
+      "ghost" : false,
+      "id" : "read",
+      "label" : "read fields",
+      "why" : "From answer 2: “Read each contract's renewal terms and decide whether to renew, renegotiate or terminate …” means fields read out of a document: a cheap reader first, because most fields are easy."
+    },
+    {
+      "agent" : "citation-prover",
+      "agent_type" : "field-check",
+      "ghost" : false,
+      "id" : "prove",
+      "label" : "prove fields",
+      "why" : "House style: a reader must be followed by a field check. Each field is proved against its span and the customer's floors."
+    },
+    {
+      "agent" : "strong-reader",
+      "agent_type" : "escalation-reader",
+      "answer" : 2,
+      "ghost" : false,
+      "id" : "strong",
+      "label" : "strong reader",
+      "why" : "From answer 2: only the fields that fail their floor go to a stronger reader (the escalation ladder), per field, never per document."
+    },
+    {
+      "answer" : 5,
+      "ghost" : false,
+      "id" : "lock_send_a_termination_notice_to_a_vendor",
+      "label" : "Send a termination notice…",
+      "why" : "From answer 5: “Send a termination notice to a vendor” becomes a restriction card in Intake: requests that match it always go to a person, never to a recipe."
+    },
+    {
+      "answer" : 5,
+      "ghost" : false,
+      "id" : "lock_pricing_to_a_hosted_model",
+      "label" : "pricing to a hosted model",
+      "why" : "From answer 5: “pricing to a hosted model” becomes a data-class rule: restricted inputs may only be read by code, and hosted models are refused on them."
+    },
+    {
+      "answer" : 3,
+      "ghost" : false,
+      "id" : "signoff",
+      "label" : "procurement lead",
+      "why" : "From answer 3: procurement lead reviews every case in a review queue (before anything is written) before anything is written. Every case ends with a person. controller is on the team as escalation."
+    },
+    {
+      "answer" : 4,
+      "ghost" : false,
+      "id" : "write",
+      "label" : "register decision and…",
+      "why" : "From answer 4: an approved case writes “The decision and the notice deadline in the contract register” through the outbox, once (an idempotency key), never before the sign-off."
+    },
+    {
+      "answer" : 6,
+      "ghost" : false,
+      "id" : "exam",
+      "label" : "first trials",
+      "why" : "From answer 6: “60 past renewals where we know what procurement decided”. Create project drafts the first trial set from the archetype's stand-in samples, marked as drafts (ghost) until you swap in your own cases and accept them."
+    }
+  ],
+  "drafts" : [
+    "trials/scenarios/draft-r04.yaml",
+    "trials/scenarios/draft-r05.yaml",
+    "trials/scenarios/draft-r06.yaml",
+    "trials/scenarios/draft-r07.yaml",
+    "trials/scenarios/draft-r08.yaml",
+    "trials/scenarios/draft-r09.yaml",
+    "trials/scenarios/draft-r10.yaml",
+    "trials/scenarios/draft-r11.yaml"
+  ],
+  "format" : 1,
+  "ghosts" : [
+
+  ],
+  "made_by" : "New system (V2 F8, LAB-2526)",
+  "recipes" : [
+    "documents-to-record"
+  ]
+}

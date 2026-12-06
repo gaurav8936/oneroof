@@ -1,0 +1,45 @@
+{
+  "accepted_at" : "2026-12-05T15:02:55Z",
+  "accepted_by" : "rev-acme-gc-reg",
+  "first" : true,
+  "note" : "Trials T3g (LAB-2716): first baseline of the 16 stories Acme grew by (intake and near misses, cast variants, writes and budget, multi-request)",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "person",
+    "end" : "person",
+    "intents" : [
+
+    ],
+    "reason" : "none of these: no intent reached the 0.85 threshold (closest doc_contract_review 0.60); a person reads it",
+    "state" : "with_person",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      }
+    ],
+    "usd" : 0
+  },
+  "project_hash" : "sha256:fe2f58195f9bb78fcec14604dda7392ddf789567ee7e935b3565bb2a2443fa4e"
+}

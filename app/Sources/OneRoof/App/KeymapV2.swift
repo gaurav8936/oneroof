@@ -77,6 +77,9 @@ enum KeymapV2 {
         .intake: Key("i", [.control, .command])]   // LAB-2452: ⌃⌘I was free (no menu item, place or macOS default)
     static let layouts: [Key] = (1...3).map { Key("\($0)", [.control, .option, .command]) }  // Single, Grid, Wall (LAB-2044: Scroll → History)
     static let focusBack = Key("f", [.shift, .option, .command])
+    /// V2 F3 (§ 4.2): Check and Build in a place that has both. Hidden view shortcuts, not menu items: the key window
+    /// answers before the menu, so they win over View › Group by (⌘1 / ⌘2) only while the Factory shows.
+    static let checkMode = Key("1"), buildMode = Key("2")
     static let dockToggle = Key("j", [.control, .command])
 
     // Duplicate check (TEST_CHECKLIST K1): walk NSApp.mainMenu after MenuSpecV2.install and assert no two visible,

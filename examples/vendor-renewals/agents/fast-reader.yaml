@@ -1,0 +1,59 @@
+{
+  "id": "fast-reader",
+  "type": "reader",
+  "model": "claude-haiku-4-5",
+  "serving": "gateway",
+  "harness": "document-lab-extractor",
+  "tools_context": [
+    "document pages",
+    "field schema"
+  ],
+  "instructions": "Read the renewal terms of a vendor contract: vendor_name, end_date (ISO date), notice_days (a number of calendar days), auto_renew (true or false) and renewal_term_months. Each value with the exact quote it came from. Flag a term whose wording is unclear instead of guessing. Never read Schedule A (fees): pricing is restricted and is read by code.",
+  "permissions": {
+    "writes": [
+      "fields"
+    ],
+    "reads": [
+      "document"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "document",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "renewals",
+  "emulator": {
+    "mock": "recordings/fast-reader.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example, not model output"
+  },
+  "fields": {
+    "vendor_name": "confidential",
+    "end_date": "confidential",
+    "notice_days": "confidential",
+    "auto_renew": "confidential",
+    "renewal_term_months": "confidential"
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "accepted_at" : "2026-12-04T23:46:24Z",
+  "accepted_by" : "roof scenarios accept",
+  "note" : "H1: paths enter the outcome",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : true,
+      "queue" : "regaff",
+      "reviewer" : "rev-acme-regaff"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "no recording",
+        "mode" : "no recording",
+        "result" : "escalate"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "wires" : [
+      "cutter>shortlist",
+      "shortlist>matcher",
+      "matcher>review"
+    ]
+  },
+  "project_hash" : "sha256:9d8bca217f8c868780c2770cc52d0f25cb64b27476b8b7d4cd4b32d18fbfa6b4"
+}

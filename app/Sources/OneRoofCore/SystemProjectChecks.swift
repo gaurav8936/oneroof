@@ -145,6 +145,12 @@ public enum SystemProjectChecks {
                 }
             }
         }
+        // LAB-2799: a per-field class is one the controls know.
+        for file in ["intake/intents.json", "intake/contract.json"] {
+            for i in read(project, file)?["intents"]?.array ?? [] {
+                for m in DataFields.problems(i["fields"], owner: "intent \(i["id"]?.string ?? "?")") { out.append(ProjectFinding(ok: false, file: file, message: m)) }
+            }
+        }
         if let ctl = read(project, "intake/controls.defaults.yaml") {
             let thr = ctl["intent_threshold"]?.double ?? 0, rthr = ctl["restricted_threshold"]?.double ?? 0
             if !(0.5...0.99).contains(thr) { out.append(ProjectFinding(ok: false, file: "intake/controls.defaults.yaml", message: "intent_threshold must be between 0.5 and 0.99")) }
@@ -154,7 +160,12 @@ public enum SystemProjectChecks {
     }
 
     /// Factory: each recipe's stages use declared roles; transitions and gates name stages that exist; a budget stops it.
+    /// Runs in the project's own port-type scope (LAB-2798).
     public static func checkRecipes(_ project: String) -> [ProjectFinding] {
+        ProjectTypes.scope(project: project).run { checkRecipesInScope(project) }
+    }
+
+    static func checkRecipesInScope(_ project: String) -> [ProjectFinding] {
         let dir = (project as NSString).appendingPathComponent("recipes")
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".yaml") || $0.hasSuffix(".json") }.sorted()
         if files.isEmpty { return [ProjectFinding(ok: false, file: "recipes/", message: "no recipes")] }
@@ -165,6 +176,9 @@ public enum SystemProjectChecks {
             var bad: [String] = []
             if (r["recipe"]?.string ?? "").isEmpty { bad.append("no recipe id") }
             if !["builder", "system"].contains(r["kind"]?.string ?? "") { bad.append("kind must be builder or system") }
+            if let f = r["format"]?.double, !RecipeV2.readableFormats.contains(Int(f)) {
+                bad.append("recipe format \(Int(f)) cannot be read (this One Roof reads \(RecipeV2.readableFormats.lowerBound)–\(RecipeV2.readableFormats.upperBound))")
+            }
             let roles = Set(r["roles"]?.object.keys.map { $0 } ?? [])
             let stages = r["stages"]?.array ?? []
             if stages.isEmpty { bad.append("no stages") }
@@ -174,10 +188,17 @@ public enum SystemProjectChecks {
             }
             let gates = Set((r["gates"]?.array ?? []).compactMap { $0["id"]?.string })
             let ends: Set<String> = ["finish", "end"]
+            // LAB-2683 / Trials T0j: request blocks start a recipe and write blocks are wired like stages.
+            let requestIds = Set((r["requests"]?.array ?? []).compactMap { $0["id"]?.string })
+            let writeIds = Set((r["writes"]?.array ?? []).compactMap { $0["id"]?.string })
             for t in r["transitions"]?.array ?? [] {
                 let from = t["from"]?.string ?? "", to = t["to"]?.string ?? ""
-                if !stageIds.contains(from) && !gates.contains(from) { bad.append("a transition starts at \(from), which is not a stage") }
-                if !stageIds.contains(to) && !gates.contains(to) && !ends.contains(to) { bad.append("a transition goes to \(to), which is not a stage, gate, finish or end") }
+                if !stageIds.contains(from) && !gates.contains(from) && !requestIds.contains(from) && !writeIds.contains(from) {
+                    bad.append("a transition starts at \(from), which is not a stage")
+                }
+                if !stageIds.contains(to) && !gates.contains(to) && !ends.contains(to) && !writeIds.contains(to) {
+                    bad.append("a transition goes to \(to), which is not a stage, gate, write, finish or end")
+                }
                 if t["when"] == nil || t["when"] == .null { bad.append("transition \(from) → \(to) has no condition (code decides transitions)") }
             }
             if let lead = r["lead"]?.string, !roles.contains(lead) { bad.append("the lead \(lead) is not a role") }
@@ -190,10 +211,22 @@ public enum SystemProjectChecks {
     }
 
     /// Agents: the six parts; a mocked role names its recordings and what happens on a miss.
+    /// Runs in the project's own port-type scope (LAB-2798).
     public static func checkAgents(_ project: String) -> [ProjectFinding] {
+        ProjectTypes.scope(project: project).run { checkAgentsInScope(project) }
+    }
+
+    static func checkAgentsInScope(_ project: String) -> [ProjectFinding] {
         let dir = (project as NSString).appendingPathComponent("agents")
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".yaml") }.sorted()
         let models = Set((read(project, "models.yaml")?["models"]?.array ?? []).compactMap { $0["id"]?.string })
+        // LAB-2671: the golden sets an agent's `exam` may name (by id, else the file's name), with the agents each lists.
+        let setsDir = (project as NSString).appendingPathComponent("evals/sets")
+        var exams: [String: [String]?] = [:]
+        for s in ((try? FileManager.default.contentsOfDirectory(atPath: setsDir)) ?? []).filter({ $0.hasSuffix(".yaml") }).sorted() {
+            let v = read(project, "evals/sets/\(s)")
+            exams.updateValue(v?["agents"]?.array.compactMap(\.string), forKey: v?["id"]?.string ?? (s as NSString).deletingPathExtension)
+        }
         var out: [ProjectFinding] = []
         for f in files {
             let rel = "agents/\(f)"
@@ -205,6 +238,14 @@ public enum SystemProjectChecks {
             if a["tools_context"] == nil { bad.append("no tools_context") }
             if a["permissions"]?.object.isEmpty ?? true { bad.append("no permissions") }
             if let m = a["model"]?.string, !models.isEmpty, !models.contains(m) { bad.append("model \(m) is not in models.yaml") }
+            // Format v3: typed ports name known port types; the agent type is a known one.
+            if let t = a["type"]?.string, AgentType.named(t) == nil { bad.append("type \(t) is not an agent type") }
+            bad += DataFields.problems(a["fields"], owner: "fields")   // LAB-2799
+            for side in ["inputs", "outputs"] {
+                for p in a["ports"]?[side]?.array ?? [] where !PortType(p["type"]?.string ?? "").isRegistered {
+                    bad.append("port \(p["name"]?.string ?? "?") is declared as \(p["type"]?.string ?? "nothing"), which is not a port type")
+                }
+            }
             if let mock = a["emulator"]?["mock"]?.string {
                 if !FileManager.default.fileExists(atPath: (project as NSString).appendingPathComponent("data/" + mock)) {
                     bad.append("its recordings (data/\(mock)) are missing")
@@ -213,8 +254,21 @@ public enum SystemProjectChecks {
                     bad.append("on_missing must say what a miss does: fallback-template, escalate, fail or keep-rules-score")
                 }
             }
+            // LAB-2671: `exam` (the golden set C12 asks for before Ship) names a set this project has.
+            if let e = a["exam"] {
+                let id = a["id"]?.string ?? (f as NSString).deletingPathExtension
+                if case .string(let n) = e, !n.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if let listed = exams[n] {
+                        if let agents = listed, !agents.isEmpty, !agents.contains(id) { bad.append("its exam \(n) lists \(agents.joined(separator: ", ")), not \(id)") }
+                    } else {
+                        bad.append("its exam \(n) is not a golden set in evals/sets" + (exams.isEmpty ? " (the project has none)" : " (\(exams.keys.sorted().joined(separator: ", ")))"))
+                    }
+                } else {
+                    bad.append("exam must name a golden set in evals/sets")
+                }
+            }
             out += bad.map { ProjectFinding(ok: false, file: rel, message: $0) }
-            if bad.isEmpty { out.append(ProjectFinding(ok: true, file: rel, message: "six parts")) }
+            if bad.isEmpty { out.append(ProjectFinding(ok: true, file: rel, message: a["exam"]?.string.map { "six parts · exam \($0)" } ?? "six parts")) }
         }
         return out
     }
@@ -245,7 +299,11 @@ public enum SystemProjectChecks {
     /// Every check, grouped by place.
     public static func checkAll(_ project: String) -> [(place: String, findings: [ProjectFinding])] {
         [("Project", checkLayout(project)), ("Intake", checkIntake(project)), ("Factory", checkRecipes(project)),
-         ("Agents", checkAgents(project)), ("Evals", checkEvals(project)), ("Ship", checkPackage(project))]
+         ("Agents", checkAgents(project)), ("Evals", checkEvals(project)), ("Ship", checkPackage(project)),
+         // LAB-2604 · V2 F2: the canvas checks (R0, C1–C17), the same list the canvas run bar and `oneroof-check` run.
+         ("Checks", checkCanvas(project)),
+         // LAB-2554 · Scenarios H3: the cross-place checks X1–X10, the same list `oneroof-check` and `roof trials check` run.
+         ("Cross-place", checkCrossPlace(project))]
     }
 
     // MARK: Copy a reference to a new project (§ 5.2)

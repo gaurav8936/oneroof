@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:zones@1",
+  "title": "Train › Compute zones a job may run in (C17)",
+  "x-oneroof-files": [
+    "train/zones.yaml",
+    "train/zones.yml",
+    "train/zones.json"
+  ],
+  "type": "object",
+  "required": [
+    "zones"
+  ],
+  "properties": {
+    "zones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "location": {
+            "type": "string"
+          },
+          "allows": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "public",
+                "synthetic",
+                "internal",
+                "confidential",
+                "restricted"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

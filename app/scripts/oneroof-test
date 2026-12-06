@@ -108,13 +108,22 @@ BEFORE=$(installed)
 # LAB-2001: every test copy in this run shares one scratch shared folder; the live loops are hashed before and after.
 export ONEROOF_TEST_SHARED="$OUT/shared"; bash "$T/scratch-shared.sh" "$ONEROOF_TEST_SHARED" >/dev/null
 bash "$T/loops-guard.sh" snapshot "$OUT/loops-before.txt"
-SUITE_SECS=""; REQ="functional,perf"
+SUITE_SECS=""; REQ="functional,suite,perf"
 timed() { local n=$1; shift; local t=$(date +%s); "$@"; local rc=$?; SUITE_SECS="$SUITE_SECS\"$n\": $(( $(date +%s) - t )), "; return $rc; }
 
 suite_functional() {
   say "· functional: journeys across three windows"
   bash "$T/run-app.sh" "$APP" "$T/journeys/functional.txt" "$OUT/functional" "$PROFILE" 600
   python3 "$T/functional.py" "$OUT/functional" | tee -a "$LOG"
+}
+# LAB-ONEROOF-TESTS · the functional test suite: eight categories (core, studio, emulator, emulator scenarios, recipes,
+# journeys, places render, package), one page. Reads the journeys' result from this run (run functional first).
+suite_suite() {
+  say "· suite: functional categories C1–C8 (swift test by class, journeys, every place in both looks, the package)"
+  python3 "$T/suite.py" --out "$OUT/suite" --app "$APP" --repo "$REPO" --functional "$OUT/functional.json" | tee -a "$LOG"
+  local rc=${PIPESTATUS[0]}
+  cp "$OUT/suite/suite.json" "$OUT/suite.json" 2>/dev/null
+  return "$rc"
 }
 suite_perf() {
   local scen="idle,places,spinners6,memory" secs=60 tp=20
@@ -176,7 +185,7 @@ suite_sim() {
 note=f"simulate.sh exited {rc}; output in sim/ (simulate.log)"),open(sys.argv[1],"w"))' "$OUT/sim.json" "$rc"
 }
 
-for s in functional perf compare sim; do has "$s" && timed "$s" "suite_$s"; done
+for s in functional suite perf compare sim; do has "$s" && timed "$s" "suite_$s"; done
 
 AFTER=$(installed)
 [ "$BEFORE" = "$AFTER" ] || say "⚠ INSTALLED ROOFD CHANGED during the run: $BEFORE → $AFTER"

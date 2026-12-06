@@ -740,7 +740,9 @@ struct StudioShip: View {
         let manifest = s.body("/package")?["manifest"] ?? .null
         let checks = PackageChecks.run(manifest)
         let exams = (s.body("/evals")?["sets"]?.array ?? []).compactMap(ExamRun.from)
-        let gate = PromotionGate.decide(exams: exams, package: checks, emulator: center.isEmulator)
+        // Trials T7f: the third gate, the Ship-gate trials in real mode (the local project's `trials/.realpass.json`).
+            let trialsGate = ProjectCenter.shared.current.path.isEmpty ? nil : TrialsGate.cached(root: ProjectCenter.shared.current.path)
+            let gate = PromotionGate.decide(exams: exams, package: checks, emulator: center.isEmulator, trials: trialsGate)
         VStack(alignment: .leading, spacing: 12) {
             StudioCard(title: "Package · \(manifest["name"]?.string ?? "—") \(manifest["version"]?.string ?? "")") {
                 KV(k: "Customer", v: manifest["customer"]?.string ?? "—")

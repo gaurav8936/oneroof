@@ -66,7 +66,8 @@ public enum V2Layout {
     /// LAB-2440 · the widest the Sessions column can be dragged (Sessions, Full and Wide; Focus keeps 440). It was 440,
     /// but since the icon row grew to 13 places (LAB-2332) the column's minimum at step 1 is ~409, which left a 31 pt
     /// range: the edge showed its cursor and would hardly move. Keep it well above `sessionsColumnMin`.
-    public static let columnMax: Double = 600
+    /// Trials T1a: 620 (was 600) once the row grew to 16 places (minimum 466), keeping LAB-2440's 150 pt of drag.
+    public static let columnMax: Double = 620
 
     /// LAB-1366 / LAB-1382: the Focus lane's width after a drag: back to the avatars (nil) below the snap point, else
     /// where you let go (up to the column's maximum).

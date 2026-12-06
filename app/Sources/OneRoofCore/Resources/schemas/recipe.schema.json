@@ -1,0 +1,497 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:recipe@1",
+  "title": "A recipe (format 3: blocks are stages, wires are transitions; request, write and data store blocks)",
+  "x-oneroof-files": [
+    "recipes/*.yaml",
+    "recipes/*.yml",
+    "recipes/*.json"
+  ],
+  "x-oneroof-not": [
+    "recipes/*.layout.json",
+    "recipes/*.notes.json"
+  ],
+  "$defs": {
+    "port": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "when": {
+      "type": "object",
+      "properties": {
+        "output": {
+          "type": "string"
+        },
+        "equals": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "in": {
+          "type": "array"
+        },
+        "present": {
+          "type": "boolean"
+        },
+        "gate_answer": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "rounds_left": {
+          "type": "boolean"
+        }
+      }
+    },
+    "role": {
+      "type": "object",
+      "properties": {
+        "by": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "on_missing": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "command": {
+          "type": [
+            "string",
+            "array"
+          ]
+        }
+      }
+    },
+    "portList": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "$ref": "#/$defs/port"
+          }
+        ]
+      }
+    },
+    "request": {
+      "type": "object",
+      "required": [
+        "id",
+        "from"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "from": {
+          "enum": [
+            "intake",
+            "linear",
+            "typed-ask",
+            "slack",
+            "inbox",
+            "automation",
+            "schedule",
+            "webhook",
+            "email",
+            "upload"
+          ]
+        },
+        "use_case": {
+          "type": "string"
+        },
+        "outputs": {
+          "$ref": "#/$defs/portList"
+        },
+        "says": {
+          "type": "string"
+        }
+      }
+    },
+    "write": {
+      "type": "object",
+      "required": [
+        "id",
+        "key"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "system": {
+          "type": "string",
+          "minLength": 1
+        },
+        "route": {
+          "type": "object",
+          "required": [
+            "by",
+            "systems"
+          ],
+          "properties": {
+            "by": {
+              "type": "string",
+              "minLength": 1
+            },
+            "systems": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "inputs": {
+          "$ref": "#/$defs/portList"
+        },
+        "outputs": {
+          "$ref": "#/$defs/portList"
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1
+        },
+        "says": {
+          "type": "string"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "system"
+          ]
+        },
+        {
+          "required": [
+            "route"
+          ]
+        }
+      ]
+    },
+    "store": {
+      "type": "object",
+      "required": [
+        "id",
+        "path"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "register",
+            "index"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outputs": {
+          "$ref": "#/$defs/portList"
+        },
+        "read_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "says": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "recipe": {
+      "type": "string",
+      "minLength": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "format": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "version": {
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "kind": {
+      "type": "string"
+    },
+    "pattern": {
+      "type": "string"
+    },
+    "use_case": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "data_class": {
+      "enum": [
+        "public",
+        "synthetic",
+        "internal",
+        "confidential",
+        "restricted"
+      ]
+    },
+    "lead": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/request"
+      }
+    },
+    "stores": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/store"
+      }
+    },
+    "roles": {
+      "type": [
+        "object",
+        "array"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/role"
+      },
+      "items": {
+        "$ref": "#/$defs/role"
+      }
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/port"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/port"
+            }
+          },
+          "recorded_only": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "transitions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "when": {
+            "$ref": "#/$defs/when"
+          },
+          "says": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "asks": {
+            "type": "string"
+          },
+          "who": {
+            "type": "string"
+          },
+          "shows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1
+          },
+          "timeout": {
+            "type": "object",
+            "properties": {
+              "after": {
+                "type": "string"
+              },
+              "then": {
+                "type": "string"
+              },
+              "reminders": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 20
+              },
+              "deputy": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "writes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/write"
+      }
+    },
+    "finish_line": {
+      "type": "object",
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "per_case_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "dollars": {
+          "type": "number",
+          "minimum": 0
+        },
+        "minutes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "recipe"
+      ]
+    },
+    {
+      "required": [
+        "id"
+      ]
+    }
+  ]
+}

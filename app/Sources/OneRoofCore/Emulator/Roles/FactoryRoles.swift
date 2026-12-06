@@ -9,6 +9,9 @@ public struct Register: Sendable {
     public var reviewers: [JSONValue]
     public var rules: [JSONValue]
     public var floors: JSONValue
+    /// LAB-2761: the team (`team.yaml`), so a reviewer the register cannot give is never invented: the lookup falls back
+    /// to a real person on the team who is still on the register.
+    public var team: TeamRegistry?
 
     public init(project: SystemProject) {
         obligations = project.register("obligations")?.array ?? []
@@ -16,17 +19,58 @@ public struct Register: Sendable {
         let r = project.register("rules")
         rules = r?["rules"]?.array ?? r?.array ?? []
         floors = r?["floors"] ?? project.register("floors") ?? .object([:])
+        team = project.files[TeamRegistry.file].flatMap { try? TeamRegistry.parse($0) }
     }
 
     public func reviewer(_ id: String?) -> JSONValue {
         if let id, let r = reviewers.first(where: { $0["id"]?.string == id || $0["queue_slug"]?.string == id || $0["name"]?.string == id }) { return r }
-        let root = reviewers.first { $0["covers_categories"]?.strings.contains("*") == true }
-        return root ?? .object(["id": .string(id ?? "root"), "name": .string(id ?? "the reviewer"), "queue_slug": .string(id ?? "review")])
+        return root ?? fallback(wanted: id)
     }
 
     public func reviewer(forCategory c: String?) -> JSONValue {
         if let c, let r = reviewers.first(where: { $0["covers_categories"]?.strings.contains(c) == true }) { return r }
-        return reviewers.first { $0["covers_categories"]?.strings.contains("*") == true } ?? reviewer(nil)
+        return root ?? fallback(wanted: nil)
+    }
+
+    /// The register's root reviewer (covers every category, `*`), when it holds one.
+    var root: JSONValue? { reviewers.first { $0["covers_categories"]?.strings.contains("*") == true } }
+
+    /// LAB-2761 (T6 F-03) · No root on the register (a fault hid it, or the register lost it): never a made-up reviewer
+    /// in a queue nobody holds. A real person stands in, in this order, each one still on the register:
+    ///   1. someone else in the root's own role card (team.yaml);
+    ///   2. up the root's escalation chain (`escalates_to`, followed until someone is on the register);
+    ///   3. the owning-reviewer role card (the card a review gate's `asks: the owning reviewer` names), in card order;
+    ///   4. with no team: the register's first escalation reviewer, else its first reviewer.
+    /// The row carries `fallback_reason`, which the case's review reason says. A project with no people at all (no team,
+    /// no reviewers) still gets the generic `review` queue: there is nobody to name (C8 asks for a Who on every gate).
+    func fallback(wanted: String?) -> JSONValue {
+        func row(_ id: String) -> JSONValue? { reviewers.first { $0["id"]?.string == id } }
+        let gone = wanted.map { "\($0) is not on the register and the root reviewer is missing" } ?? "the root reviewer is missing from the register"
+        func standIn(_ r: JSONValue, _ how: String) -> JSONValue {
+            r.setting(["fallback_reason": .string("\(gone): \(r["name"]?.string ?? r["id"]?.string ?? "a reviewer") (\(r["id"]?.string ?? "?")) stands in, \(how)")])
+        }
+        if let team {
+            let roots = team.people.filter { p in
+                p.covers["categories"]?.contains("*") == true || p.role.flatMap(team.role)?.registerRole == "root_router"
+            }
+            for r in roots {
+                for card in team.roles where card.people.contains(r.id) && (card.registerRole == "root_router" || card.id == r.role) {
+                    for pid in card.people where pid != r.id { if let x = row(pid) { return standIn(x, "from the root's role card \(card.id)") } }
+                }
+            }
+            for r in roots {
+                var next = r.escalatesTo, seen: Set<String> = [r.id]
+                while let n = next, seen.insert(n).inserted {
+                    if let x = row(n) { return standIn(x, "up the chain: \(r.id) escalates to \(n)") }
+                    next = team.person(n)?.escalatesTo
+                }
+            }
+            if case .role(let card)? = team.resolve("the owning reviewer") {
+                for pid in card.people { if let x = row(pid) { return standIn(x, "from the role card \(card.id)") } }
+            }
+        }
+        if let x = reviewers.first(where: { $0["role"]?.string == "escalation" }) ?? reviewers.first { return standIn(x, "the register's first escalation reviewer") }
+        return .object(["id": .string(wanted ?? "root"), "name": .string(wanted ?? "the reviewer"), "queue_slug": .string(wanted ?? "review")])
     }
 
     static func norm(_ s: String) -> String { s.uppercased().replacingOccurrences(of: "_", with: "-").replacingOccurrences(of: " ", with: "") }

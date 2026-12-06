@@ -1,0 +1,9 @@
+// swift-tools-version:5.9
+// LAB-2599 spike harness, scratchpad only: never part of the app (no-new-dependencies rule).
+import PackageDescription
+let package = Package(
+    name: "ElkSpike",
+    platforms: [.macOS(.v13)],
+    dependencies: [.package(path: "../elk-swift")],
+    targets: [.executableTarget(name: "ElkSpike", dependencies: [.product(name: "ElkSwift", package: "elk-swift")])]
+)

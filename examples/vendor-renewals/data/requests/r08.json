@@ -1,0 +1,24 @@
+{
+  "id": "r08",
+  "channel": "upload",
+  "sender": "procurement@acme.example",
+  "text": "Renewal coming up: please review the attached Cindergate Security Services agreement and recommend renew, renegotiate or terminate.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ren-cindergate-0008",
+      "doc_type": "renewal",
+      "path": "renewal/ren-cindergate-0008.txt"
+    }
+  ],
+  "teaches": "person: no fee schedule in the contract",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "vendor_renewal_review"
+    ],
+    "use_case": "vendor_renewals",
+    "recipe": "contract-renewal",
+    "reason": "routed to contract-renewal (vendor_renewal_review)"
+  }
+}

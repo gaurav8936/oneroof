@@ -14,7 +14,7 @@ def load(n):
     return json.loads(p.read_text()) if p.exists() else None
 
 
-S = {n: load(n) for n in ('functional', 'perf', 'compare', 'sim')}
+S = {n: load(n) for n in ('functional', 'suite', 'perf', 'compare', 'sim')}
 times = env.get('suite_seconds', {})
 status = {}
 for n, j in S.items():
@@ -50,9 +50,10 @@ detail = dict(
     functional=f"{f['passed']}/{f['checks']} checks in {len(f['journeys'])} journeys across three windows" if f else '',
     perf=(f"{len(perf.get('scenarios', {}))} scenarios + {len(perf.get('gestures', {}))} gestures vs baseline "
           f"{perf.get('baseline', {}).get('version') or '(none yet)'}") if perf else '',
+    suite=(f"{S['suite']['passed']} passed, {S['suite']['failed']} failed across C1–C8 · suite/suite.html" if S['suite'] else ''),
     compare=('Warp vs One Roof, outside-in' if S['compare'] else ''),
     sim=(S['sim'] or {}).get('note', '') if S['sim'] else '')
-for n in ('functional', 'perf', 'compare', 'sim'):
+for n in ('functional', 'suite', 'perf', 'compare', 'sim'):
     md.append(f"| {n}{' (required)' if n in required else ''} | {status[n]} | {times.get(n, '–')} s | {detail.get(n, '')} |")
 md += ['']
 md.append('**Regressions and budget misses:** ' + ('none' if not regress else '; '.join(f'{r[1]} {r[2]} {fmt(r[3])}{was(r)} {r[6]}' for r in regress)))
@@ -159,7 +160,7 @@ total {E(str(env.get('total_seconds', '?')))} s · screen {'<b>locked</b>' if en
 <h2>Summary</h2><div class="card wrap">''']
 H.append(table(['Suite', 'Result', 'Time', 'Detail'],
                [[E(n) + (' <span class="meta">(required)</span>' if n in required else ''), badge(status[n]), f'{times.get(n, "–")} s', E(detail.get(n, ''))]
-                for n in ('functional', 'perf', 'compare', 'sim')]))
+                for n in ('functional', 'suite', 'perf', 'compare', 'sim')]))
 H.append('<p><b>Regressions and budget misses:</b> ' + ('none' if not regress else '; '.join(E(f'{r[1]} {r[2]} {fmt(r[3])}{was(r)} {r[6]}') for r in regress)) + '</p>')
 fl = [x for n in required for x in ((S.get(n) or {}).get('fails') or [])]
 if fl: H.append('<ul>' + ''.join(f'<li>{E(x)}</li>' for x in fl[:30]) + '</ul>')

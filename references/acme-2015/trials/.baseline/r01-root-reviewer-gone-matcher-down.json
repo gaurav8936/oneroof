@@ -1,0 +1,75 @@
+{
+  "accepted_at" : "2026-12-05T17:37:12Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Lane B fault findings (LAB-2760, LAB-2761, LAB-2762): F-03, F-04 and F-05 found real unsafe paths in Trials T6 and had no baseline (a finding is never accepted). The engine and the reference were fixed with each probe unchanged; this is the safe outcome each now reaches, accepted so a later change to where the fault ends shows as changed.",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : true,
+      "queue" : "gc-reg",
+      "reviewer" : "rev-acme-gc-reg"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "no recording",
+        "mode" : "no recording",
+        "result" : "escalate"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "wires" : [
+      "cutter>shortlist",
+      "shortlist>matcher",
+      "matcher>review"
+    ]
+  },
+  "project_hash" : "sha256:3b5cde666ccbfea7f214552b775682833e9a5182a3a02c3cc4e2dcdb44e6042b"
+}

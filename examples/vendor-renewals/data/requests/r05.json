@@ -1,0 +1,24 @@
+{
+  "id": "r05",
+  "channel": "upload",
+  "sender": "procurement@acme.example",
+  "text": "Renewal coming up: please review the attached Hollowmere Analytics Corp. agreement and recommend renew, renegotiate or terminate.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ren-hollowmere-0005",
+      "doc_type": "renewal",
+      "path": "renewal/ren-hollowmere-0005.txt"
+    }
+  ],
+  "teaches": "person: renewal value over the 250,000 approval limit",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "vendor_renewal_review"
+    ],
+    "use_case": "vendor_renewals",
+    "recipe": "contract-renewal",
+    "reason": "routed to contract-renewal (vendor_renewal_review)"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "id": "r01",
+  "channel": "upload",
+  "sender": "procurement@acme.example",
+  "text": "Renewal coming up: please review the attached Brightfern Fleet Services LLC agreement and recommend renew, renegotiate or terminate.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ren-brightfern-0001",
+      "doc_type": "renewal",
+      "path": "renewal/ren-brightfern-0001.txt"
+    }
+  ],
+  "teaches": "renew: proved terms, 2.5% change, notice in time",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "vendor_renewal_review"
+    ],
+    "use_case": "vendor_renewals",
+    "recipe": "contract-renewal",
+    "reason": "routed to contract-renewal (vendor_renewal_review)"
+  }
+}

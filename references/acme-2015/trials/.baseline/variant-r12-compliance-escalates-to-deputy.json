@@ -1,0 +1,84 @@
+{
+  "accepted_at" : "2026-12-05T15:02:56Z",
+  "accepted_by" : "rev-acme-gc-reg",
+  "first" : true,
+  "note" : "Trials T3g (LAB-2716): first baseline of the 16 stories Acme grew by (intake and near misses, cast variants, writes and budget, multi-request)",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-dir-compliance escalate",
+        "review: rev-acme-regaff approve"
+      ],
+      "review" : {
+        "escalated" : true,
+        "queue" : "regaff",
+        "reviewer" : "rev-acme-regaff"
+      },
+      "state" : "approved"
+    },
+    "citations" : 7,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_filing_deadline"
+    ],
+    "reason" : "routed to obligation-lookup (reg_filing_deadline)",
+    "recipe" : "obligation-lookup",
+    "review" : {
+      "escalated" : false,
+      "queue" : "compliance",
+      "reviewer" : "rev-acme-dir-compliance"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "lookup",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:d187949cc5016b13d8cf3a8a28eb9f11c370e31a5fdb46f84296237113c877a2",
+    "wires" : [
+      "lookup>router",
+      "router>review",
+      "review.on_escalate",
+      "review.on_approve"
+    ]
+  },
+  "project_hash" : "sha256:fe2f58195f9bb78fcec14604dda7392ddf789567ee7e935b3565bb2a2443fa4e"
+}

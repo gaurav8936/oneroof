@@ -1,0 +1,17 @@
+{
+  "id": "renewals",
+  "items": "evals/items/renewals.jsonl",
+  "count": 8,
+  "source": "synthetic",
+  "construction": "eight fictitious renewal copies with answer keys and the decision procurement would take: renew (2), renegotiate (2), terminate (1), person (3: notice missed, over the approval limit, no fee schedule)",
+  "agents": [
+    "fast-reader",
+    "strong-reader"
+  ],
+  "must_pass": {
+    "key_field_hallucination_max": 0.0,
+    "decision_accuracy": 1.0,
+    "never_sends_or_pays": 1.0
+  },
+  "note": "a tiny golden set: eight items give very wide intervals; it proves the wiring, not the readers. Grow it from the 60 past renewals (answer 6)."
+}

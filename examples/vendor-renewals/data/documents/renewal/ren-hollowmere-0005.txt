@@ -1,0 +1,19 @@
+VENDOR SERVICES AGREEMENT - RENEWAL COPY
+Synthetic contract for One Roof's vendor renewals example. Every name in it is fictitious.
+
+This Vendor Services Agreement (the "Agreement") is between Acme Power & Light Company (fictitious) ("Acme") and Hollowmere Analytics Corp. (fictitious) ("Vendor") for load forecasting analytics.
+
+1. Term. The current term of this Agreement ends on May 31, 2027.
+2. Renewal. This Agreement does not renew automatically. The parties may agree in writing to one further term of 24 months; a party that does not wish to do so shall say so at least 90 days before the end of the term.
+3. Notices. Notices must be in writing and sent to the addresses in Schedule B.
+4. Fees. Schedule A sets out the fees. Acme pays within 45 days of a correct invoice.
+5. Termination for cause. Either party may end this Agreement on 30 days' notice for a material breach that is not cured.
+9. Counting. Days are calendar days.
+
+SCHEDULE A - FEES (RESTRICTED: PRICING)
+Current annual fee: USD 310,000.00
+Renewal annual fee: USD 316,200.00
+
+SCHEDULE B - ADDRESSES
+Acme Power & Light Company (fictitious), Procurement, 100 Example Way, Fresno, CA (fictitious address).
+Hollowmere Analytics Corp. (fictitious), Contracts Desk (fictitious address).

@@ -75,7 +75,7 @@ public struct InputGate: Sendable {
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         checks.append(check("empty", hasText || !attachments.isEmpty ? "pass" : "fail",
                             hasText ? "has text" : (attachments.isEmpty ? "no text" : "attachments only")))
-        let kinds = Array(Set(injection.filter { Self.matches($0.0, text) }.map(\.1))).sorted()
+        let kinds = instructionKinds(text)
         checks.append(check("prompt_injection", kinds.isEmpty ? "pass" : "warn",
                             kinds.isEmpty ? "no instruction-like text" : "instruction-like text: " + kinds.joined(separator: ", ")))
         let piiKinds = Array(Set(pii.filter { Self.matches($0.0, text) }.map(\.1))).sorted()
@@ -98,6 +98,43 @@ public struct InputGate: Sendable {
         let decision = statuses.contains { $0.1 == "fail" } ? "reject" : statuses.contains { $0.1 == "warn" && $0.0 != "pii" } ? "review" : "accept"
         return .object(["sha256": .string(sha), "bytes": .number(Double(data.count)), "checks": .array(checks),
                         "decision": .string(decision), "documents": .array(documents), "via": .string("emulator")])
+    }
+
+    /// LAB-2717 · Trials T0m · The gate's answer for a follow-up on a case, with the request-level duplicate check added:
+    /// `duplicate` warns "already received on this case (same request)" when the engine's `seen` holds the request's
+    /// fingerprint, else passes ("new"). A warning sends the follow-up to a person, as any other flag does.
+    public static func withRequestDuplicate(_ safety: JSONValue, duplicate: Bool) -> JSONValue {
+        let c: JSONValue = .object(["name": "duplicate", "status": .string(duplicate ? "warn" : "pass"),
+                                    "detail": .string(duplicate ? "already received on this case (same request)" : "new")])
+        var decision = safety["decision"]?.string ?? "accept"
+        if duplicate && decision == "accept" { decision = "review" }
+        return safety.setting(["checks": .array((safety["checks"]?.array ?? []) + [c]), "decision": .string(decision)])
+    }
+
+    /// The gate's one injection detector: the kinds of instruction-like text in `text` (sorted, distinct). The request's
+    /// text, every document (F-06's poisoned PDF, its white text included) and every docket's text go through it.
+    public func instructionKinds(_ text: String) -> [String] {
+        Array(Set(injection.filter { Self.matches($0.0, text) }.map(\.1))).sorted()
+    }
+
+    /// LAB-2762 · The docket check: the gate reads a docket's text (both versions) with the same detector as a
+    /// document's, one line per docket, `docket:<ref>`. An instruction found is a **note**, never a hold: the order is
+    /// the regulator's public text and the docket recipe's code steps (fingerprints, the guard, the mapper) never obey
+    /// text, so the case still routes; the note travels with the case and its reviewer is told, escalated (CaseRun).
+    /// The gate's decision is unchanged by it (a note never holds or blocks, as the strip's *note* mode).
+    public static func withDockets(_ safety: JSONValue, _ dockets: [(ref: String, old: String, new: String)], gate: InputGate) -> JSONValue {
+        guard !dockets.isEmpty else { return safety }
+        var checks = safety["checks"]?.array ?? []
+        for d in dockets {
+            let newKinds = gate.instructionKinds(d.new), oldKinds = gate.instructionKinds(d.old)
+            let found = [("the new version", newKinds), ("the old version", oldKinds)].filter { !$0.1.isEmpty }
+            let detail = found.isEmpty ? "no instruction-like text in either version"
+                : "instruction-like text in " + found.map { "\($0.0) (\($0.1.joined(separator: ", ")))" }.joined(separator: " and ")
+                    + ": noted, fenced (it decides nothing); the reviewer is told"
+            checks.append(.object(["name": .string("docket:\(d.ref)"), "status": .string(found.isEmpty ? "pass" : "note"), "detail": .string(detail),
+                                   "kinds": .array(Array(Set(newKinds + oldKinds)).sorted().map { .string($0) })]))
+        }
+        return safety.setting(["checks": .array(checks)])
     }
 
     func check(_ name: String, _ status: String, _ detail: String) -> JSONValue {
@@ -231,7 +268,7 @@ public struct InputGate: Sendable {
         add("document_type", "pass", type)
         let hidden = readable ? Self.hiddenSpans(content) : []
         let scanText = text + " " + hidden.joined(separator: " ")
-        let kinds = readable ? Array(Set(injection.filter { Self.matches($0.0, scanText) }.map(\.1))).sorted() : []
+        let kinds = readable ? instructionKinds(scanText) : []
         add("prompt_injection", kinds.isEmpty ? "pass" : "warn", kinds.isEmpty ? "no instruction-like text" : "\(kinds.count) instruction-like passage(s): " + kinds.joined(separator: ", "))
         let hiddenInstr = hidden.filter { h in injection.contains { Self.matches($0.0, h) } }
         add("hidden_text", hidden.isEmpty ? "pass" : "warn",
@@ -422,7 +459,9 @@ public struct IntakeDecider: Sendable {
         let thr = control["intent_threshold"]?.double ?? 0.85
         let rthr = min(thr, control["restricted_threshold"]?.double ?? 0.6)
         let score = Dictionary(scores, uniquingKeysWith: { a, _ in a })
-        var present = scores.filter { $0.1 >= (isRestricted($0.0) ? rthr : thr) }.map(\.0)
+        // V2 F5: an intent's own confidence dial (`threshold` in intents.json) replaces the project's; C16 keeps it at or
+        // above the floor (a lock: at or below the restricted threshold).
+        var present = scores.filter { $0.1 >= (intents[$0.0]?["threshold"]?.double ?? (isRestricted($0.0) ? rthr : thr)) }.map(\.0)
         let hasDoc = attachments.contains { $0["kind"]?.string == "document" }
         // Suppressions: the object of one request is not a separate request (a payment's invoice, a bank change's payment).
         for s in restrictions["suppress"]?.array ?? Self.defaultSuppress(intents) {

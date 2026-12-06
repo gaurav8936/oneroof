@@ -1,0 +1,16 @@
+{
+  "reviewers": [
+    {
+      "id": "owner",
+      "name": "Project owner",
+      "role": "root_router",
+      "queue_slug": "owner",
+      "covers_categories": [
+        "*"
+      ],
+      "covers_doc_types": [],
+      "covers_reasons": [],
+      "escalation_target_id": null
+    }
+  ]
+}

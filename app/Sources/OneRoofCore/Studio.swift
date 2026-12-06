@@ -10,14 +10,30 @@ import Foundation
 public indirect enum JSONValue: Equatable, Sendable, Codable {
     case null, bool(Bool), number(Double), string(String), array([JSONValue]), object([String: JSONValue])
 
+    /// Trials T3g (LAB-2716): read through the Foundation types JSONSerialization makes (NSString, NSNumber, NSArray,
+    /// NSDictionary) instead of bridging each array and dictionary to Swift first: about a third faster on a stored
+    /// run's evidence (Acme's 32: 66 → 45 ms), the same values. Swift values bridge to the same types, as before.
     public init(any: Any?) {
-        switch any {
-        case nil, is NSNull: self = .null
-        case let n as NSNumber: self = CFGetTypeID(n) == CFBooleanGetTypeID() ? .bool(n.boolValue) : .number(n.doubleValue)
-        case let s as String: self = .string(s)
-        case let a as [Any]: self = .array(a.map { JSONValue(any: $0) })
-        case let o as [String: Any]: self = .object(o.mapValues { JSONValue(any: $0) })
-        default: self = .null
+        guard let any else { self = .null; return }
+        if let s = any as? NSString {
+            self = .string(s as String)
+        } else if let n = any as? NSNumber {
+            self = CFGetTypeID(n) == CFBooleanGetTypeID() ? .bool(n.boolValue) : .number(n.doubleValue)
+        } else if let a = any as? NSArray {
+            var out: [JSONValue] = []
+            out.reserveCapacity(a.count)
+            for x in a { out.append(JSONValue(any: x)) }
+            self = .array(out)
+        } else if let d = any as? NSDictionary {
+            var out: [String: JSONValue] = Dictionary(minimumCapacity: d.count)
+            var typed = true
+            d.enumerateKeysAndObjects { k, v, stop in
+                guard let key = k as? NSString else { typed = false; stop.pointee = true; return }
+                out[key as String] = JSONValue(any: v)
+            }
+            self = typed ? .object(out) : .null
+        } else {
+            self = .null   // NSNull, and anything that is not JSON
         }
     }
 
