@@ -617,7 +617,8 @@ public struct X8EveryGateAnswerHasAPathAndAPerson: CrossPlaceCheck {
                 let at: [GraphRef] = [.file(r.file, key: "gates[id=\(gid)]"), .block(gid)]
                 for a in g["answers"]?.array.compactMap(\.string) ?? [] {
                     let viaWire = r.transitions.first { $0["from"]?.string == gid && $0["when"]?["gate_answer"]?.string == a }?["to"]?.string
-                    guard let to = g["on_\(a)"]?.string ?? viaWire else {
+                    // LAB-2820: a gate's `next:` is approve's path (RecipeGateV2.target(of:), as the engine walks it).
+                    guard let to = g["on_\(a)"]?.string ?? viaWire ?? (a == "approve" ? g["next"]?.string : nil) else {
                         out.append(CanvasProblem(check: id, at: at, message: "\(r.id): gate \(gid)'s answer \(a) has no path (no on_\(a), no wire)",
                                                  fixes: [Fix(id: "X8.wire.\(r.id).\(gid).\(a)", title: "Add a transition for \(a)", safe: false, action: .advice)], key: "\(r.file):\(gid):\(a)"))
                         continue

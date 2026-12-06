@@ -98,6 +98,12 @@ public struct ScenarioRunner: Sendable {
     public var asker: CastAsker?
     /// Trials T7: the slots that answer for real in mixed and real mode, the cassettes and the run index. nil in all-mock.
     public var real: RealSetup?
+    /// LAB-2574 · where each scenario runs: nil is a fresh in-process emulator (the default everywhere); deploy smoke
+    /// gives a connected target (`ConnectedTarget`, DeploySmoke.swift). A target that is not the emulator takes no
+    /// faults (D59) and runs only scenarios marked `safe_on` its kind.
+    public var makeTarget: (@Sendable (SystemProject) -> ScenarioTarget)?
+    /// The kind of target `makeTarget` gives (what `safe_on` is read against).
+    public var targetKind: TargetKind = .emulator
 
     public init(project: SystemProject, mode: RunMode = .mock, parallel: Bool = true) {
         self.project = project; self.mode = mode; self.parallel = parallel
@@ -168,7 +174,9 @@ public struct ScenarioRunner: Sendable {
         guard s.allows(mode) else { return skipped("not allowed in \(mode.rawValue) mode") }
         // V2 F4 / SCN-H5d: a drafted scenario (`ghost: true`, "Make this a scenario") counts only once accepted.
         if s.extra["ghost"]?.bool == true { return skipped("ghost: a drafted scenario, delete `ghost: true` to make it count") }
-        if let safe = s.safeOn, !safe.contains(.emulator) { return skipped("not safe on the emulator") }
+        if let safe = s.safeOn, !safe.contains(targetKind) { return skipped("not safe on the \(targetKind.rawValue)") }
+        // A connected target runs only stories that say it is safe there (D59), never by default.
+        if targetKind != .emulator && s.safeOn == nil { return skipped("no safe_on: a story runs on the \(targetKind.rawValue) only when it says so") }
         let req = Self.requestBody(s.request, project: project)
         guard let body = req.body else { return skipped(req.problem ?? "no request") }
         let sample = req.sample
@@ -188,11 +196,12 @@ public struct ScenarioRunner: Sendable {
         // Faults run in mock and mixed only, on the emulator only (D59).
         if !script.faults.isEmpty && mode == .real { return skipped("faults run in mock and mixed mode only") }
 
-        let target = EmulatorTarget(project: project)
+        if targetKind != .emulator && !script.faults.isEmpty { return skipped("faults run on the emulator only (D59)") }
+        let target: ScenarioTarget = makeTarget?(project) ?? EmulatorTarget(project: project)
         // Trials T7: mixed and real mode plug the chosen slots in and give the engine this run's cassette (an all-mock
         // run with a setup only has its model calls counted, for the real-mode estimate).
-        if let real {
-            if let problem = real.install(on: target.engine, scenario: s.id) {
+        if let real, let emu = target as? EmulatorTarget {
+            if let problem = real.install(on: emu.engine, scenario: s.id) {
                 return failed([ScenarioFinding(id: "slot", ok: false, message: problem)])
             }
         }
@@ -218,14 +227,14 @@ public struct ScenarioRunner: Sendable {
                 peopleFindings += try answerGates(cid, target: target, script: script, evidence: &evidence, scenario: s.id)
             }
             // Trials T0i: what the scenario's fresh stand-ins recorded (none for a case that never reached a write).
-            evidence.writes = a["case_id"]?.string.map { target.engine.standInWrites(case: $0) } ?? []
+            if let cid = a["case_id"]?.string { evidence.writes = target.standInWrites(case: cid) } else { evidence.writes = target.kind == .emulator ? [] : nil }
         } catch {
-            return failed([ScenarioFinding(id: "request", ok: false, message: "the emulator refused the request: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"))])
+            return failed([ScenarioFinding(id: "request", ok: false, message: "the \(target.kind.rawValue) refused the request: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"))])
         }
 
         let outcome = NormalisedOutcome(evidence)
         var ctx = RuleContext.of(project: project, recipe: evidence.intake["recipe"]?.string, useCase: evidence.intake["use_case"]?.string,
-                                 control: target.engine.call("GET", "/control"), mode: mode, expectedState: s.expect.outcome?.state,
+                                 control: target.control(), mode: mode, expectedState: s.expect.outcome?.state,
                                  slots: mode == .mock ? [:] : (real?.slots ?? [:]))   // Trials T7: the slots switched on (I1, I5)
         // Trials T0k: what this scenario and the project declare as missing recordings (I5 strict in all-mock).
         ctx.declaredMisses = RuleContext.declaredMisses(project: project, faults: script.faults,
@@ -244,7 +253,7 @@ public struct ScenarioRunner: Sendable {
         // Trials T6a: what safe means for a fault story (it always ends at a person or a refusal, with an owner).
         if fault { exp += (script.safeMeans ?? SafeMeans()).check(evidence, outcome, rules: rules, project: project, owners: ctx.owners) }
         let ok = exp.allSatisfy(\.ok) && rules.allSatisfy(\.ok)
-        var run = ScenarioRun(scenario: s.id, mode: mode, target: .emulator, evidence: evidence, outcome: outcome, expectations: exp, rules: rules,
+        var run = ScenarioRun(scenario: s.id, mode: mode, target: target.kind, evidence: evidence, outcome: outcome, expectations: exp, rules: rules,
                               notCheckable: Self.notCheckable(s, script) + levels.notCheckable, seconds: Date().timeIntervalSince(t0), result: ok ? .pass : .fail)
         run.probes = Self.probeResults(s.probes ?? [], outcome, evidence, rules: rules, project: project, runMode: mode)
         run.taps = (s.expect.extra["taps"]?.array ?? []).compactMap(\.string).map { ProbeCompiler.tap($0, evidence) }

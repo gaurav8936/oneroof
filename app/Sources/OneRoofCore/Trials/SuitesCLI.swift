@@ -122,10 +122,11 @@ extension TrialsCLI {
             out("\(sel.crossing.count) must-pass scenario(s) cross the change")
             return Exit.pass.rawValue
         }
-        // The files as they are on disk now are "the change".
+        // The files as they are on disk now are "the change". LAB-2809: they are already saved, so there is no "before"
+        // to diff block by block; the stories are selected by whole file, exactly the ones `--dry-run` lists.
         var changes: [String: Data?] = [:]
         for r in rels { changes[r] = FileManager.default.contents(atPath: (root as NSString).appendingPathComponent(r)) }
-        let v = hold.evaluate(changes, place: o.one("--place") ?? "roof trials hold")
+        let v = hold.evaluate(changes, place: o.one("--place") ?? "roof trials hold", wholeFiles: true)
         if !o.flags.contains("--quiet") {
             out("\(program) hold · \(rels.joined(separator: ", ")) · \(v.state.rawValue)")
             for id in v.crossing.keys.sorted() { out("  crosses \(id): \(v.crossing[id]!)") }

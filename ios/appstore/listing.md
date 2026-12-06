@@ -75,12 +75,12 @@ keeps nothing on disk and never logs tokens (relay/README.md § Logs). Owner: co
 
 ## Export compliance
 1.0: only exempt encryption (HTTPS / OS crypto). ITSAppUsesNonExemptEncryption = NO in Info.plist.
-**1.1, owner to decide before submitting:** the app now encrypts its own traffic end to end with standard algorithms
-(X25519, HKDF-SHA256, ChaCha20-Poly1305) through Apple's CryptoKit, for the user's own data in transit, not proprietary
-crypto. Apple's questionnaire treats "standard encryption algorithms instead of, or in addition to, Apple's OS
-encryption" differently from HTTPS-only; the mass-market exemption (EAR 740.17(b)(1)) most likely applies, which may
-need the annual self-classification report. Info.plist still says NO; answer the questionnaire in App Store Connect
-and change the key if the answer is Yes.
+**1.1 (decided 6 Dec):** still exempt. All of the app's own end-to-end encryption (X25519, HKDF-SHA256,
+ChaCha20-Poly1305) goes through Apple's CryptoKit, which Apple counts as encryption within the operating system, the same
+category as HTTPS through URLSession. ITSAppUsesNonExemptEncryption stays NO, so App Store Connect asks nothing and no
+documentation is needed. Sources (checked 6 Dec 2026): Apple's ITSAppUsesNonExemptEncryption documentation; guides that
+list CryptoKit with CommonCrypto and Keychain Services as OS-provided encryption. Revisit only if the app ever ships its
+own crypto code (not CryptoKit).
 
 ## Screenshots
 6.9-inch (1320×2868) and 6.5-inch (1284×2778), taken in Try the demo:

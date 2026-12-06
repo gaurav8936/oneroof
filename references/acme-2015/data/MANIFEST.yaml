@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 2785764,
+  "total_bytes": 2785974,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1200,8 +1200,8 @@
       "class": "synthetic",
       "source": "acme-lab evals/golden/intents.jsonl (stratified subset)",
       "licence": "same as One Roof",
-      "sha256": "e88815e8c532cd794be8d161693e264a20f6821a9877704b8e5f6f2b705dc288",
-      "bytes": 17070
+      "sha256": "8052a112d87934a5942a0eac5b6484a4e0b1a3da653d8ce0cf4541914f2044ed",
+      "bytes": 17280
     },
     {
       "path": "evals/sets/dockets.yaml",

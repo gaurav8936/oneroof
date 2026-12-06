@@ -88,7 +88,7 @@ final class RenewalsUseCaseTests: XCTestCase {
     // MARK: Factory · what each contract gets
 
     func testEachContractGetsItsRecommendation() throws {
-        // By scenario id: a sample id picks the first scenario built on it, which can be a fault story (r02 → price-code-fails).
+        // By scenario id (since LAB-2818 a sample id prefers the non-fault story and says which one it chose).
         let want = ["r01-brightfern-renew": "renew", "r02-quillmoor-renegotiate": "renegotiate", "r03-tamberlake-terminate": "terminate",
                     "r04-ospreyridge-notice-missed": "person", "r05-hollowmere-over-limit": "renew", "r06-larchwood-second-read": "renew",
                     "r07-silverbirch-term-cap": "renegotiate", "r08-cindergate-no-fee-schedule": "person"]

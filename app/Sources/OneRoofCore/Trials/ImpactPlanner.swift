@@ -328,6 +328,10 @@ public struct ImpactPlanner {
         lap("diff_walk", t)
         if cancelled() { return nil }
 
+        // LAB-2817: each side as a command block reads it (a scratch copy when its files differ from the disk).
+        let beforeSide = ImpactSnapshot.onDisk(before), afterSide = ImpactSnapshot.onDisk(after)
+        defer { beforeSide.cleanup(); afterSide.cleanup() }
+
         // Scenarios as the changed side has them (a story edited now is the one that runs).
         let loaded = ScenarioCodec.load(after.project)
         let beforeScenarios = Dictionary(ScenarioCodec.load(before.project).scenarios.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -336,7 +340,7 @@ public struct ImpactPlanner {
         var paths = store.flatMap { ImpactPaths.stored($0, limit: storedRuns) }
         var notes: [String] = []
         if paths == nil, !diff.reaching.isEmpty {
-            let base = ScenarioRunner(project: before.project, mode: .mock, parallel: parallel).run(loaded.scenarios.compactMap { beforeScenarios[$0.id] ?? $0 })
+            let base = ScenarioRunner(project: beforeSide.project, mode: .mock, parallel: parallel).run(loaded.scenarios.compactMap { beforeScenarios[$0.id] ?? $0 })
             paths = ImpactPaths.fresh(base)
         }
         let p = paths ?? ImpactPaths(paths: [:], source: "none needed (nothing a trial run reads changed)", lastResult: [:], baseRun: nil)
@@ -354,14 +358,14 @@ public struct ImpactPlanner {
         }
         let missing = chosen.filter { beforeRuns[$0.id] == nil }.compactMap { beforeScenarios[$0.id] ?? $0 }
         if !missing.isEmpty {
-            for r in ScenarioRunner(project: before.project, mode: .mock, parallel: parallel).run(missing).runs { beforeRuns[r.scenario] = r }
+            for r in ScenarioRunner(project: beforeSide.project, mode: .mock, parallel: parallel).run(missing).runs { beforeRuns[r.scenario] = r }
         }
         lap("before", t)
         if cancelled() { return nil }
         t = Date()
         let afterSet = chosen.map { Self.override($0, controls) }
         var afterRuns: [ScenarioID: ScenarioRun] = [:]
-        for r in ScenarioRunner(project: after.project, mode: .mock, parallel: parallel).run(afterSet).runs { afterRuns[r.scenario] = r }
+        for r in ScenarioRunner(project: afterSide.project, mode: .mock, parallel: parallel).run(afterSet).runs { afterRuns[r.scenario] = r }
         lap("after", t)
         if cancelled() { return nil }
 

@@ -31,7 +31,8 @@ public enum BarVerdict: String, Codable, Sendable {
         guard let m, m.n > 0 else { return .noData }
         // LAB-2736 (owner, 5 Dec · D93): a bar of exactly 1.0 is zero tolerance. No finite sample has a lower bound of
         // 1.0, so D39 could never pass it; it passes only when every one of the n items passes, with no interval.
-        if isEveryItem(bar: bar, d) { return m.value >= 1.0 ? .passes : .fails }
+        // LAB-2820: a ceiling of exactly 0 is the same rule from the other side: it passes only on 0 failures.
+        if isEveryItem(bar: bar, d) { return (d == .atLeast ? m.value >= 1.0 : m.value <= 0) ? .passes : .fails }
         switch d {
         case .atLeast: return m.lo >= bar ? .passes : m.hi < bar ? .fails : .notProven
         case .atMost: return m.hi <= bar ? .passes : m.lo > bar ? .fails : .notProven
@@ -39,7 +40,8 @@ public enum BarVerdict: String, Codable, Sendable {
     }
 
     /// D93: the "every item" rule: a rate's bar of exactly 1.0 (zero tolerance, judged on the count, not an interval).
-    public static func isEveryItem(bar: Double, _ d: BarDirection) -> Bool { d == .atLeast && bar == 1.0 }
+    /// LAB-2820: and an error rate's ceiling of exactly 0 (`…_max: 0`), judged on the count of failures.
+    public static func isEveryItem(bar: Double, _ d: BarDirection) -> Bool { (d == .atLeast && bar == 1.0) || (d == .atMost && bar == 0) }
 }
 
 /// A measured value with its 95 % interval and sample size. Rates come from the Wilson interval (`Rate`); a value that
@@ -76,8 +78,11 @@ public struct Measure: Codable, Equatable, Sendable {
     /// D93: "every item · 500/500" (or "every item · 499/500" on a miss): a 1.0 bar shows the count, no interval.
     public var everyItemLine: String { "every item · \(k)/\(n)" }
 
+    /// LAB-2820: the every-item line for either side: an error rate (a ceiling) counts the items without the error.
+    public func everyItemLine(_ d: BarDirection) -> String { d == .atLeast ? everyItemLine : "every item · \(n - k)/\(n)" }
+
     /// The measure as a bar shows it: the count under the every-item rule (D93), else the value and its interval.
-    public func line(bar: Double, _ d: BarDirection) -> String { BarVerdict.isEveryItem(bar: bar, d) ? everyItemLine : line }
+    public func line(bar: Double, _ d: BarDirection) -> String { BarVerdict.isEveryItem(bar: bar, d) ? everyItemLine(d) : line }
 
     public static func fmt(_ x: Double) -> String {
         let s = String(format: "%.3f", x)

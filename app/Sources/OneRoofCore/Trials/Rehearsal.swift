@@ -135,11 +135,13 @@ public struct Rehearsal: Codable, Equatable, Sendable {
     /// The event worth reading first (an escalation, a fault).
     public var notable: String?
     public var summary: RehearsalSummary
+    /// LAB-2818: which story a sample id chose when the sample has more than one (nil when named by id, or only one).
+    public var picked: String?
 
     enum CodingKeys: String, CodingKey {
         case format, project, recipe, recipeVersion = "recipe_version", scenario, title, sample, chip, outcomeLabel = "outcome_label", ghost
         case reachesRecipe = "reaches_recipe", refused, steps, intake, expected, actualOutcome = "actual_outcome", matches, result, findings
-        case divergence, notable, summary
+        case divergence, notable, summary, picked
     }
 
     /// The same rehearsal with every measured time set to 0, so two runs of one scenario compare equal.
@@ -230,24 +232,45 @@ public struct RehearseSession: Sendable {
     }
 
     /// A scenario by id, or by the sample it sends (`r01` → the sample's own scenario, the one that extends nothing).
-    public func scenario(_ key: String) -> Scenario? {
-        if let s = all.first(where: { $0.id == key }) { return s }
+    public func scenario(_ key: String) -> Scenario? { pick(key)?.scenario }
+
+    /// LAB-2818 · The scenario a key names, and, when a sample id had more than one story to choose from, which one was
+    /// chosen and why. By sample the order is: a story that is not a fault story (tagged `fault` or injecting `faults:`)
+    /// before one that is, then the sample's own story (it extends nothing, its source is the sample) before a variant,
+    /// then file order. It picked the first story on the sample, even a fault story (renewals r02 → price-code-fails).
+    public func pick(_ key: String) -> (scenario: Scenario, note: String?)? {
+        if let s = all.first(where: { $0.id == key }) { return (s, nil) }
         let bySample = all.filter { if case .sample(let id, _)? = $0.request { return id == key } else { return false } }
-        return bySample.first { $0.extends == nil } ?? bySample.first
+        guard !bySample.isEmpty else { return nil }
+        func rank(_ s: Scenario) -> Int {
+            (Rehearse.isFault(s) ? 4 : 0) + (s.extends == nil ? 0 : 2) + (s.traces?.source?.kind == "sample" ? 0 : 1)
+        }
+        let best = bySample.enumerated().min { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }!.element
+        guard bySample.count > 1 else { return (best, nil) }
+        let others = bySample.filter { $0.id != best.id }.map { $0.id + (Rehearse.isFault($0) ? " (fault)" : "") }
+        let why = Rehearse.isFault(best) ? "every story on it is a fault story" : "the non-fault story"
+        return (best, "sample \(key) → \(best.id), \(why); also on \(key): " + others.joined(separator: ", "))
     }
 
     /// THE core function: rehearse one scenario on this recipe.
     public func rehearse(_ key: String) throws -> Rehearsal {
-        guard let s = scenario(key) else {
+        guard let (s, note) = pick(key) else {
             throw RehearseError("no scenario or sample \(key) in \(project.name) (touching \(recipe): \(scenarios.map(\.id).joined(separator: ", ")))")
         }
-        return Rehearse.rehearse(s, session: self)
+        var r = Rehearse.rehearse(s, session: self)
+        r.picked = note
+        return r
     }
 }
 
 // MARK: Building a rehearsal
 
 public enum Rehearse {
+    /// A fault story: tagged `fault`, or it injects faults (as `Efficacy.isFaultStory` reads a file).
+    public static func isFault(_ s: Scenario) -> Bool {
+        (s.tags ?? []).contains("fault") || !(s.extra["faults"]?.array ?? []).isEmpty
+    }
+
     /// A recipe's file in the project: by id, file stem, or relative / absolute path.
     public static func recipeFile(_ key: String, in p: SystemProject) -> String? {
         let recipes = p.files.keys.filter { $0.hasPrefix("recipes/") && !$0.dropFirst(8).contains("/") }.sorted()
