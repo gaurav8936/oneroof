@@ -1,0 +1,2 @@
+# cicd-trace.sh ship log for oneroof (one line per ship of relay/ through Woodpecker → Kargo → Argo CD; LAB-2806)
+20261205-233308  2026-12-06T07:33:08Z  LAB-2806 roof-relay first ship
