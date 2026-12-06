@@ -122,6 +122,7 @@ public extension TrialsCLI {
     /// The human-readable rehearsal: one line per step, then expected vs actual.
     static func lines(_ r: Rehearsal, brief: Bool) -> [String] {
         var out = ["rehearse \(r.recipe) · \(r.scenario) (\(r.chip) → \(r.outcomeLabel))" + (r.ghost ? " · ghost" : "") + " · \(r.project)"]
+        if let p = r.picked { out.append("  chose: \(p)") }   // LAB-2818
         if !r.refused.isEmpty {
             out.append("  refused, nothing ran:")
             out += r.refused.map { "    \($0)" }

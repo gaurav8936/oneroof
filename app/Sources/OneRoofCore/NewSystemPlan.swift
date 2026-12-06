@@ -282,12 +282,21 @@ public struct NewSystemPlan: Equatable, Sendable {
     static let timing = ["before", "after", "when", "once", "within", "at", "on", "every", "each", "by", "if", "for"]
 
     /// "General Counsel, before anything is written" → (["General Counsel"], "before anything is written").
+    /// Words that join the next person in a chain ("X, then Y", "X and then Y"); never part of a name (LAB-2813).
+    static let chainWords = ["and then", "then", "and", "or", "plus", "followed by", "next"]
+
     static func people(in text: String) -> ([String], String?) {
         var names: [String] = [], when: String?
-        let parts = text.replacingOccurrences(of: " and ", with: ",").replacingOccurrences(of: "&", with: ",")
+        // LAB-2813: "X then Y" (no comma) is two people too.
+        let spaced = text.replacingOccurrences(of: " and then ", with: ", then ", options: .caseInsensitive)
+            .replacingOccurrences(of: " then ", with: ", then ", options: .caseInsensitive)
+        let parts = spaced.replacingOccurrences(of: " and ", with: ",").replacingOccurrences(of: "&", with: ",")
             .replacingOccurrences(of: ";", with: ",").replacingOccurrences(of: "/", with: ",")
             .split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         for var p in parts {
+            // LAB-2813: "then the controller for …" is the controller (it read as a person called "then the controller").
+            for w in chainWords where p.lowercased().hasPrefix(w + " ") { p = String(p.dropFirst(w.count + 1)).trimmingCharacters(in: .whitespaces); break }
+            if p.isEmpty { continue }
             let first = p.split(separator: " ").first.map { $0.lowercased() } ?? ""
             if timing.contains(first) { when = when.map { $0 + ", " + p } ?? p; continue }
             // "the CFO before payment" → name "CFO", timing "before payment".

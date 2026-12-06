@@ -75,6 +75,21 @@ public extension NewSystem {
             return i
         }
         let primaryRecipe = plan.primary.recipeId
+        // LAB-2815: the routed use cases the project keeps get ids from the answers (the system's name), never the
+        // reference's (`regulatory_dockets` on a renewals desk). The floor ones (restricted, out of scope) keep theirs.
+        // The reference's own list (the draft already dropped some from use_cases.json, never from the contract).
+        let refUseCases = ((SystemProjectChecks.read(reference, "intake/use_cases.json")?["use_cases"]?.any as? [[String: Any]])
+                           ?? (w.obj("intake/use_cases.json")["use_cases"] as? [[String: Any]])) ?? []
+        let keptIntentsAll = routed.union(floorIntents).union(restrictionLocks.map(lockIntentId))
+        let routedUC = refUseCases.filter { u in
+            u["recipe"] is String && (u["restricted"] as? Bool) != true && (u["id"] as? String) != "out_of_scope"
+                && ((u["intents"] as? [String]) ?? []).contains(where: keptIntentsAll.contains)
+        }
+        let useCaseRename = Self.useCaseIds(routedUC, answers: answers, taken: Set(refUseCases.compactMap { $0["id"] as? String }).union([lockUseCase]))
+        let droppedUC = Set(refUseCases.compactMap { u -> String? in
+            guard let id = u["id"] as? String, u["recipe"] is String, (u["restricted"] as? Bool) != true, useCaseRename[id] == nil else { return nil }
+            return id
+        })
         func trimUseCases(_ list: [[String: Any]], intents keep: Set<String>) -> [[String: Any]] {
             var out = list.compactMap { u -> [String: Any]? in
                 var v = u
@@ -82,6 +97,13 @@ public extension NewSystem {
                 let id = u["id"] as? String ?? ""
                 let mine = ids.filter(keep.contains)
                 if !ids.isEmpty && mine.isEmpty && id != "out_of_scope" { return nil }
+                // LAB-2815: a file with no intents per use case (the contract) drops the reference's routed use cases
+                // the project does not keep, and renames the ones it does.
+                if droppedUC.contains(id) { return nil }
+                if let new = useCaseRename[id] {
+                    v["id"] = new
+                    v["title"] = routedUC.count > 1 ? "\(answers.name) · \(Self.archetypeFor(u, plan: plan)?.title ?? id)" : answers.name
+                }
                 if u["intents"] != nil { v["intents"] = mine }
                 if let r = u["recipe"] as? String {
                     // The use case routes to the first of its kept intents' recipes.
@@ -108,6 +130,7 @@ public extension NewSystem {
             }.map { i -> [String: Any] in
                 var v = i
                 if let r = i["recipe"] as? String { v["recipe"] = recipeFor[r] ?? primaryRecipe }
+                if let u = i["use_case"] as? String, let new = useCaseRename[u] { v["use_case"] = new }   // LAB-2815
                 return v
             }
             out += restrictionLocks.map { lockIntent($0, full: full) }
@@ -159,10 +182,11 @@ public extension NewSystem {
         let refCtl = SystemProjectChecks.read(reference, "intake/controls.defaults.yaml")
         let keptUC = Set(((uc["use_cases"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String })
         var classes: [String: String] = [:]
-        for id in keptUC { classes[id] = refCtl?["data_classes"]?[id]?.string ?? (id == lockUseCase ? "restricted" : "confidential") }
+        let oldUC = Dictionary(useCaseRename.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
+        for id in keptUC { classes[id] = refCtl?["data_classes"]?[oldUC[id] ?? id]?.string ?? (id == lockUseCase ? "restricted" : "confidential") }
         ctl["data_classes"] = classes
         var switches: [String: Bool] = [:]
-        for id in keptUC { switches[id] = refCtl?["use_cases"]?[id]?.bool ?? true }
+        for id in keptUC { switches[id] = refCtl?["use_cases"]?[oldUC[id] ?? id]?.bool ?? true }
         ctl["use_cases"] = switches
         var allowed = (ctl["allowed_models"] as? [String: [String]]) ?? [:]
         if plan.locks.contains(where: { $0.kind == .dataClass }) { allowed["restricted"] = ["rules"] }
@@ -171,8 +195,11 @@ public extension NewSystem {
         let customerControls = "intake/controls.yaml"
         if w.exists(customerControls) {
             var cc = w.obj(customerControls)
-            if let on = cc["use_cases"] as? [String: Any] { cc["use_cases"] = on.filter { keptUC.contains($0.key) } }
-            if let dc = cc["data_classes"] as? [String: Any] { cc["data_classes"] = dc.filter { keptUC.contains($0.key) } }
+            func renamed(_ m: [String: Any]) -> [String: Any] {
+                Dictionary(m.map { (useCaseRename[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: { a, _ in a })
+            }
+            if let on = cc["use_cases"] as? [String: Any] { cc["use_cases"] = renamed(on).filter { keptUC.contains($0.key) } }
+            if let dc = cc["data_classes"] as? [String: Any] { cc["data_classes"] = renamed(dc).filter { keptUC.contains($0.key) } }
             try w.write(customerControls, cc)
         }
 
@@ -225,6 +252,14 @@ public extension NewSystem {
         // LAB-2737: stand-in data outside the archetype goes: samples whose intents the contract no longer keeps, and the
         // dockets or documents no kept recipe, exam or sample reads. The register stays (the reviewers live in it).
         try pruneStandIns(&w, plan: plan, keptIntents: keptIntents, exams: exams)
+        // LAB-2815: the stand-in requests and the customer profile name the use cases by their new ids too.
+        var rel = w.list("data/requests").filter { $0.hasSuffix(".json") }.map { "data/requests/" + $0 }
+        if w.exists("data/register/profile.json") { rel.append("data/register/profile.json") }
+        for f in rel {
+            let o = w.obj(f)
+            let r = Self.renameUseCases(o, rename: useCaseRename, drop: droppedUC)
+            if !NSDictionary(dictionary: o).isEqual(to: r as? [String: Any] ?? [:]) { try w.write(f, r) }
+        }
 
         // 5. models.yaml: only the models named, each with its versions (the package pins the first).
         var models = w.obj("models.yaml")
@@ -235,7 +270,17 @@ public extension NewSystem {
         for m in keptModels { if let id = m["id"] as? String, let v = (m["versions"] as? [String])?.first { pins[id] = v } }
 
         // 6. The team from answer 3, and the reviewers register the engine reads rebuilt from it.
-        let team = teamRegistry(plan, name: answers.name)
+        // LAB-2814: the owner covers the project's own categories and document types, so the router gives them the
+        // cases and only escalations reach the root.
+        let ownCategories = (((w.obj("intake/use_cases.json")["use_cases"] as? [[String: Any]]) ?? []).compactMap { u -> String? in
+            (u["restricted"] as? Bool) == true || u["recipe"] == nil || u["recipe"] is NSNull ? nil : u["id"] as? String
+        } + ((w.obj("data/register/obligations.json")["obligations"] as? [[String: Any]]) ?? []).compactMap { $0["category"] as? String })
+        let ownDocTypes = w.list("data/documents").filter { d in
+            var dir: ObjCBool = false
+            return d != "unknown" && FileManager.default.fileExists(atPath: w.path("data/documents/" + d), isDirectory: &dir) && dir.boolValue
+        }
+        var seenCategory = Set<String>()
+        let team = teamRegistry(plan, name: answers.name, categories: ownCategories.filter { seenCategory.insert($0).inserted }, docTypes: ownDocTypes)
         try w.write(TeamRegistry.file, teamJSON(team, plan: plan))
         var reg = w.obj("data/register/reviewers.json")
         reg["reviewers"] = team.reviewersRegister.map(\.any)
@@ -390,6 +435,55 @@ public extension NewSystem {
                                     fallback: { ProjectManifest.Entry(path: $0, dataClass: "synthetic", source: "written by New system (V2 F8)", licence: "same as One Roof") })
     }
 
+    /// LAB-2815 · New ids for the reference's routed use cases the project keeps: the system's name as an id
+    /// (`Renewals desk` → `renewals_desk`), with the archetype after it when there is more than one
+    /// (`renewals_desk_documents`). Never an id already taken (the floor's `restricted_finance`, `out_of_scope`, `locks`).
+    static func useCaseIds(_ kept: [[String: Any]], answers: SixAnswers, taken: Set<String>) -> [String: String] {
+        var base = SystemProjectChecks.slug(answers.name).replacingOccurrences(of: "-", with: "_")
+        if base.isEmpty { base = "requests" }
+        var out: [String: String] = [:], used = taken.subtracting(kept.compactMap { $0["id"] as? String })
+        for u in kept {
+            guard let id = u["id"] as? String else { continue }
+            var new = base
+            if kept.count > 1 {
+                let suffix: String
+                switch archetypeFor(u, plan: nil) {
+                case .ruleChange?: suffix = "rule_changes"
+                case .documents?: suffix = "documents"
+                case .lookup?: suffix = "lookups"
+                case nil: suffix = id
+                }
+                new += "_" + suffix
+            }
+            while used.contains(new) { new += "_cases" }
+            used.insert(new)
+            out[id] = new
+        }
+        return out
+    }
+
+    /// The archetype whose reference recipe a reference use case routes to.
+    static func archetypeFor(_ u: [String: Any], plan: NewSystemPlan?) -> NewSystemArchetype? {
+        guard let r = u["recipe"] as? String else { return nil }
+        return NewSystemArchetype.allCases.first { $0.referenceRecipe == r }
+    }
+
+    /// LAB-2815 · A file with every `use_case: <old>` renamed, and every `use_cases: [ids]` list renamed and without the
+    /// reference's routed use cases the project dropped.
+    static func renameUseCases(_ v: Any, rename: [String: String], drop: Set<String>) -> Any {
+        if let o = v as? [String: Any] {
+            var out: [String: Any] = [:]
+            for (k, x) in o {
+                if k == "use_case", let s = x as? String { out[k] = rename[s] ?? s }
+                else if k == "use_cases", let list = x as? [String] { out[k] = list.filter { !drop.contains($0) }.map { rename[$0] ?? $0 } }
+                else { out[k] = renameUseCases(x, rename: rename, drop: drop) }
+            }
+            return out
+        }
+        if let a = v as? [Any] { return a.map { renameUseCases($0, rename: rename, drop: drop) } }
+        return v
+    }
+
     /// The words a use case gets from answers 1 and 2.
     static func useCaseWords(_ a: SixAnswers) -> String {
         var parts: [String] = []
@@ -442,9 +536,14 @@ public extension NewSystem {
         return Array(Set(ks)).sorted()
     }
 
-    /// team.yaml from answer 3: the first person named owns every case (the root of the register); the others are
-    /// escalation. Nobody named → one "Owning reviewer" to rename.
-    static func teamRegistry(_ plan: NewSystemPlan, name: String) -> TeamRegistry {
+    /// team.yaml from answer 3. One person: they own every case and are the root of the register. More than one
+    /// (LAB-2814): the engine sends every escalation to the root, so the root must be the top of the chain, never the
+    /// first-named owner (an owner's escalation came back to them). The root is the most senior title named (chief, VP,
+    /// director, controller …), else the last person named; the others keep their order as the chain below it: the
+    /// first of them owns the cases (covering the project's categories and document types, so the router gives them
+    /// their cases), each escalates to the next, the last to the root, and the root to nobody. Nobody named → one
+    /// "Owning reviewer" to rename.
+    static func teamRegistry(_ plan: NewSystemPlan, name: String, categories: [String] = [], docTypes: [String] = []) -> TeamRegistry {
         let names = plan.people.isEmpty ? ["Owning reviewer"] : plan.people
         var used = Set<String>()
         let ids = names.map { n -> String in
@@ -452,24 +551,57 @@ public extension NewSystem {
             while used.contains(id) { id = "rev-" + SystemProjectChecks.slug(n) + "-\(k)"; k += 1 }
             used.insert(id); return id
         }
-        let allReasons = ["unknown_type", "intake_hold", "intake_reject", "dead_letter", "stall_alert", "out_of_scope", "below_floor", "rung_failed",
-                          "totals_mismatch", "po_missing", "po_mismatch", "duplicate", "vendor_bank_change", "superseded_by_amendment", "liability_cap",
-                          "opinion_not_unqualified"]
+        let systemReasons = ["unknown_type", "intake_hold", "intake_reject", "dead_letter", "stall_alert", "out_of_scope"]
+        let caseReasons = ["below_floor", "rung_failed", "totals_mismatch", "po_missing", "po_mismatch", "duplicate", "vendor_bank_change",
+                           "superseded_by_amendment", "liability_cap", "opinion_not_unqualified"]
+        let says = "Signs off every case before anything is written (New system, answer 3\(plan.signOffWhen.map { ": \($0)" } ?? ""))."
+        let queue = names.map { SystemProjectChecks.slug($0) }
+        guard ids.count > 1 else {
+            let p = TeamPerson(id: ids[0], name: names[0], role: "owning-reviewer", queue: queue[0], escalatesTo: nil,
+                               covers: ["categories": ["*"], "doc_types": ["*"], "reasons": systemReasons + caseReasons])
+            let card = RoleCard(id: "owning-reviewer", name: "Owning reviewer", aliases: ["the owning reviewer", "owning reviewer", "Root reviewer"],
+                                says: says, people: [ids[0]], registerRole: "root_router")
+            return TeamRegistry(team: SystemProjectChecks.slug(name), roles: [card], people: [p])
+        }
+        let root = names.indices.max { (seniority(names[$0]), $0) < (seniority(names[$1]), $1) }!
+        let chain = names.indices.filter { $0 != root }
+        let owner = chain[0]
         var people: [TeamPerson] = []
-        for (i, n) in names.enumerated() {
-            let root = i == 0
-            people.append(TeamPerson(id: ids[i], name: n, role: root ? "owning-reviewer" : "escalation", queue: SystemProjectChecks.slug(n),
-                                     escalatesTo: root ? (ids.count > 1 ? ids[1] : nil) : nil,
-                                     covers: root ? ["categories": ["*"], "doc_types": ["*"], "reasons": allReasons] : ["categories": [], "doc_types": [], "reasons": []]))
+        for i in names.indices {
+            if i == root {
+                people.append(TeamPerson(id: ids[i], name: names[i], role: "root-reviewer", queue: queue[i], escalatesTo: nil,
+                                         covers: ["categories": ["*"], "doc_types": ["*"], "reasons": systemReasons]))
+                continue
+            }
+            let k = chain.firstIndex(of: i)!
+            let up = k + 1 < chain.count ? ids[chain[k + 1]] : ids[root]
+            people.append(TeamPerson(id: ids[i], name: names[i], role: i == owner ? "owning-reviewer" : "escalation", queue: queue[i], escalatesTo: up,
+                                     covers: i == owner ? ["categories": categories, "doc_types": docTypes, "reasons": caseReasons]
+                                                        : ["categories": [], "doc_types": [], "reasons": []]))
         }
-        var roles = [RoleCard(id: "owning-reviewer", name: "Owning reviewer", aliases: ["the owning reviewer", "owning reviewer", "Root reviewer"],
-                              says: "Signs off every case before anything is written (New system, answer 3\(plan.signOffWhen.map { ": \($0)" } ?? "")).",
-                              people: [ids[0]], registerRole: "root_router")]
-        if ids.count > 1 {
-            roles.append(RoleCard(id: "escalation", name: "Escalation reviewer", says: "Takes what the owning reviewer escalates.",
-                                  people: Array(ids.dropFirst()), registerRole: "escalation"))
+        var roles = [RoleCard(id: "owning-reviewer", name: "Owning reviewer", aliases: ["the owning reviewer", "owning reviewer"], says: says,
+                              people: [ids[owner]], registerRole: docTypes.isEmpty ? "obligation_owner" : "field_owner")]
+        if chain.count > 1 {
+            roles.append(RoleCard(id: "escalation", name: "Escalation reviewer", says: "Takes what the owning reviewer escalates, on the way up to the root reviewer.",
+                                  people: chain.dropFirst().map { ids[$0] }, registerRole: "escalation"))
         }
+        roles.append(RoleCard(id: "root-reviewer", name: "Root reviewer", aliases: ["Root reviewer", "the root reviewer"],
+                              says: "The top of the chain (New system, answer 3): takes every escalation and what no one else covers.",
+                              people: [ids[root]], registerRole: "root_router"))
         return TeamRegistry(team: SystemProjectChecks.slug(name), roles: roles, people: people)
+    }
+
+    /// How senior a title reads (higher = more senior; 0 = it does not say). LAB-2814 picks the root by it.
+    static func seniority(_ title: String) -> Int {
+        let t = NewSystemPlan.norm(title)
+        let tiers: [(Int, [String])] = [
+            (5, ["chief", "ceo", "cfo", "coo", "cro", "cto", "cio", "ciso", "president", "founder", "managing partner", "board"]),
+            (4, ["general counsel", "vp", "vice president", "svp", "evp", "partner", "head"]),
+            (3, ["director", "controller", "comptroller", "treasurer"]),
+            (2, ["manager", "principal"]),
+            (1, ["lead", "supervisor", "senior"]),
+        ]
+        return tiers.first { $0.1.contains { NewSystemPlan.has(t, $0) } }?.0 ?? 0
     }
 
     static func teamJSON(_ t: TeamRegistry, plan: NewSystemPlan) -> [String: Any] {

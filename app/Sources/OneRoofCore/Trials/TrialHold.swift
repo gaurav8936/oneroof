@@ -57,6 +57,8 @@ public struct HoldVerdict: Equatable, Sendable {
     public var run: Int?
     /// One sentence for the place: why it is held, or why not.
     public var message: String
+    /// LAB-2809: the stories were selected by whole file (the CLI's on-disk change), not block by block.
+    public var wholeFiles = false
 
     public var holds: Bool { state == .held }
 
@@ -123,12 +125,15 @@ public struct TrialHold {
     }
 
     /// Checks a change before it is saved as live: `changes` maps project-relative paths to their new bytes (nil = the
-    /// file is removed).
-    public func evaluate(_ changes: [String: Data?], place: String) -> HoldVerdict {
+    /// file is removed). LAB-2809: `wholeFiles` selects the crossing stories by whole file, as `--dry-run` does. The CLI
+    /// passes it: its "change" is the files as already saved on disk, so a block diff of those bytes against the saved
+    /// project compares a file with itself, crossed nothing and answered "clear" (the dry run listed 31).
+    public func evaluate(_ changes: [String: Data?], place: String, wholeFiles: Bool = false) -> HoldVerdict {
         let files = changes.keys.sorted()
         let change = TrialChange(files: files)
-        let sel = select(change, changes: changes)
-        var v = HoldVerdict(state: .clear, place: place, files: files, reach: sel.reach, sets: [], crossing: [:], failing: [], changed: [], run: nil, message: "")
+        let sel = select(change, changes: wholeFiles ? nil : changes)
+        var v = HoldVerdict(state: .clear, place: place, files: files, reach: sel.reach, sets: [], crossing: [:], failing: [], changed: [], run: nil, message: "",
+                            wholeFiles: wholeFiles)
         guard let p = sel.project else { v.message = sel.note ?? ""; return v }
         if let note = sel.note { v.message = note; return v }
         v.crossing = sel.crossing.mapValues(\.why)
@@ -244,7 +249,7 @@ public struct TrialHold {
             }
             lines.append("accepted new behaviour of \(item.id), signed \(signers.joined(separator: ", ")): " + r.edit.now.joined(separator: "; ") + " (\(r.edit.file))")
         }
-        let again = evaluate(changes, place: verdict.place)
+        let again = evaluate(changes, place: verdict.place, wholeFiles: verdict.wholeFiles)
         return (lines, again)
     }
 

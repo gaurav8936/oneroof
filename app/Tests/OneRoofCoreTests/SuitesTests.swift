@@ -250,4 +250,33 @@ final class SuitesTests: XCTestCase {
         XCTAssertEqual(real.code, 0, real.all)
         XCTAssertTrue(real.all.contains("· clear"), real.all)
     }
+
+    /// LAB-2809 · The CLI hold reads "the change" off disk, so it has no separate "before": it must select the crossing
+    /// stories the way `--dry-run` does (whole files), not diff the saved file against itself (which crosses nothing and
+    /// said "clear"). Lowering the intent threshold holds, for a plain saved copy and for an uncommitted copy in git.
+    func testHoldOnASavedChangeRunsWhatTheDryRunListsAndHolds() throws {
+        func lower(_ p: String) throws {
+            let f = p + "/intake/controls.defaults.yaml"
+            let s = try String(contentsOfFile: f, encoding: .utf8)
+            XCTAssertTrue(s.contains("\"intent_threshold\": 0.85"), "Acme's threshold moved: update this test")
+            try s.replacingOccurrences(of: "\"intent_threshold\": 0.85", with: "\"intent_threshold\": 0.80").write(toFile: f, atomically: true, encoding: .utf8)
+        }
+        for inGit in [false, true] {
+            let p = try acmeCopy()
+            if inGit {
+                func git(_ a: String...) { _ = Foundations.run(GitDiff.git, ["-C", p, "-c", "user.name=t", "-c", "user.email=t@t"] + a) }
+                git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base")
+            }
+            try lower(p)
+            let dry = cli(["hold", "--project", p, "--changed", "intake/controls.defaults.yaml", "--dry-run"])
+            XCTAssertEqual(dry.code, 0, dry.all)
+            let listed = dry.out.last ?? ""
+            XCTAssertTrue(listed.hasSuffix("must-pass scenario(s) cross the change") && !listed.hasPrefix("0 "), dry.all)
+            let real = cli(["hold", "--project", p, "--changed", "intake/controls.defaults.yaml"])
+            XCTAssertEqual(real.code, 1, "git \(inGit): " + real.all)
+            XCTAssertTrue(real.all.contains("· held"), "git \(inGit): " + real.all)
+            let crosses = real.out.filter { $0.hasPrefix("  crosses ") }.count
+            XCTAssertEqual("\(crosses) must-pass scenario(s) cross the change", listed, "the hold runs exactly what the dry run lists")
+        }
+    }
 }
