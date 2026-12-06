@@ -77,7 +77,8 @@ final class MatcherV2RetrainTests: XCTestCase {
             print(json.dumps({"pid": os.getpid(), "n": req.get("input", {}).get("n")}), flush=True)
         """
         try script.write(toFile: dir + "/echo.py", atomically: true, encoding: .utf8)
-        var slot = Slot(kind: .command, command: ["python3", dir + "/echo.py"], timeout: 10)
+        // 60 s ceiling, not 10: a python3 start inside the full suite on a busy Mac can take over 10 s (2.1.0 gate); answers still checked.
+        var slot = Slot(kind: .command, command: ["python3", dir + "/echo.py"], timeout: 60)
         let runner = SlotRunner()
         let oneShot = (0..<3).compactMap { try? runner.run(slot, role: "r", input: .object(["n": .number(Double($0))])).get()["pid"]?.double }
         XCTAssertEqual(Set(oneShot).count, 3, "without persistent, one process per request")
