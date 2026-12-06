@@ -222,12 +222,20 @@ final class BridgeClient {
     private let session: URLSession
     var host: String? { preferred ?? pairing.hosts.first }
 
+    /// LAB-2801: Tailscale addresses (often cellular, sometimes relayed) get 12 s to answer; home addresses keep 6 s so
+    /// an unreachable one fails fast in the address race.
+    private let slowSession: URLSession
+
     init(pairing: Pairing) {
         self.pairing = pairing
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 6
-        cfg.waitsForConnectivity = false
-        session = URLSession(configuration: cfg)
+        func make(_ timeout: TimeInterval) -> URLSession {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = timeout
+            cfg.waitsForConnectivity = false
+            return URLSession(configuration: cfg)
+        }
+        session = make(6)
+        slowSession = make(12)
     }
 
     private func hostsInOrder() -> [String] {
@@ -283,7 +291,7 @@ final class BridgeClient {
             req.httpBody = body
             if body.count > 1_000_000 { req.timeoutInterval = 60 }   // an image over cellular
         }
-        let (data, resp) = try await session.data(for: req)
+        let (data, resp) = try await (Pairing.kind(host).hasPrefix("Tailscale") ? slowSession : session).data(for: req)
         preferred = host
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else {

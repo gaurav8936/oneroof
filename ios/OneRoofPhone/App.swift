@@ -25,6 +25,13 @@ final class AppModel {
     var error: String?
     /// Per Mac, when one of several is unreachable (the others still show).
     var macErrors: [String: String] = [:]
+    /// LAB-2801: a Mac missed a refresh or two but its last list still shows; the error waits until it has been
+    /// unreachable for `Self.giveUpAfter` (one slow reply over cellular + Tailscale used to empty the list).
+    var reconnecting = false
+    static let giveUpAfter: TimeInterval = 15
+    private var lastGood: [String: [RemoteSession]] = [:]
+    private var lastGoodOlder: [String: BridgeClient.Older] = [:]
+    private var failingSince: [String: Date] = [:]
     /// LAB-2747: what each Mac's helper said about itself (backend, Linear), by Mac name, learned once per launch.
     var hellos: [String: Hello] = [:]
     /// Linear features show only for a Mac whose helper has a Linear key (an older helper says nothing: shown, as before).
@@ -70,7 +77,13 @@ final class AppModel {
         let results: [(Int, Result<([RemoteSession], BridgeClient.Older?), Error>)] = await withTaskGroup(of: (Int, Result<([RemoteSession], BridgeClient.Older?), Error>).self) { g in
             for (i, c) in clients.enumerated() {
                 g.addTask {
-                    do { return (i, .success(try await c.sessions(older: older))) } catch { return (i, .failure(error)) }
+                    do { return (i, .success(try await c.sessions(older: older))) } catch let e as BridgeError where !e.message.hasPrefix("Can't reach") {
+                        return (i, .failure(e))   // the Mac answered with an error: no point asking again
+                    } catch {
+                        // LAB-2801: one quick second try: the first request after the phone wakes often times out while
+                        // the network path (Tailscale on cellular especially) comes back.
+                        do { return (i, .success(try await c.sessions(older: older))) } catch { return (i, .failure(error)) }
+                    }
                 }
             }
             var out: [(Int, Result<([RemoteSession], BridgeClient.Older?), Error>)] = []
@@ -80,16 +93,35 @@ final class AppModel {
         var merged: [RemoteSession] = []
         var olderTotal: BridgeClient.Older?
         var errs: [String: String] = [:]
+        var waiting = false
+        let now = Date()
+        func addOlder(_ o: BridgeClient.Older?) {
+            if let o { olderTotal = BridgeClient.Older(sessions: (olderTotal?.sessions ?? 0) + o.sessions, terminals: (olderTotal?.terminals ?? 0) + o.terminals) }
+        }
         for (i, r) in results {
             let name = pairings.indices.contains(i) ? pairings[i].name : "Mac"
             switch r {
             case .success(let (list, o)):
-                merged += list.map { var s = $0; s.mac = name; return s }
-                if let o { olderTotal = BridgeClient.Older(sessions: (olderTotal?.sessions ?? 0) + o.sessions, terminals: (olderTotal?.terminals ?? 0) + o.terminals) }
+                let rows = list.map { var s = $0; s.mac = name; return s }
+                merged += rows
+                addOlder(o)
+                lastGood[name] = rows
+                lastGoodOlder[name] = o
+                failingSince[name] = nil
             case .failure(let e):
-                errs[name] = e.localizedDescription
+                // LAB-2801: keep showing this Mac's last list until it has been unreachable for a while.
+                let since = failingSince[name] ?? now
+                failingSince[name] = since
+                if now.timeIntervalSince(since) < Self.giveUpAfter, let rows = lastGood[name] {
+                    merged += rows
+                    addOlder(lastGoodOlder[name])
+                    waiting = true
+                } else {
+                    errs[name] = e.localizedDescription
+                }
             }
         }
+        reconnecting = waiting
         if merged != sessions { sessions = merged }        // LAB-2676: no re-render when nothing changed
         if olderTotal?.sessions != self.older?.sessions || olderTotal?.terminals != self.older?.terminals { self.older = olderTotal }
         macErrors = errs
@@ -116,6 +148,7 @@ final class AppModel {
     }
 
     func unpair(_ name: String? = nil) {
+        if let name { lastGood[name] = nil; failingSince[name] = nil } else { lastGood = [:]; failingSince = [:] }
         if let name { pairings.removeAll { $0.name == name } } else { pairings = [] }
         sessions = sessions.filter { $0.mac != name && name != nil }
         loaded = false

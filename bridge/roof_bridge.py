@@ -40,7 +40,7 @@ import procs  # noqa: E402  (LAB-2751/2773: processes on terminals)
 import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
 import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -2813,7 +2813,10 @@ class Handler(BaseHTTPRequestHandler):
                     return 415, {"error": str(e)}
         return 404, {"error": "not found"}
 
+    SLOW_SECONDS = 2.0   # LAB-2801: a reply slower than this is logged with its path and time
+
     def handle_any(self, method):
+        started = time.monotonic()
         try:
             code, obj = self.route(method)
         except RoofdError as e:
@@ -2822,7 +2825,23 @@ class Handler(BaseHTTPRequestHandler):
             code, obj = 400, {"error": str(e)}
         except Exception as e:  # never kill the server on one bad request
             code, obj = 500, {"error": "bridge error: %s" % e}
-        self.reply(code, obj)
+        took = time.monotonic() - started
+        path = urlparse(self.path).path
+        if took >= self.SLOW_SECONDS:
+            self.log_message("SLOW %.1fs %s %s -> %s", took, method, path, code)
+        try:
+            self.reply(code, obj)
+        except (BrokenPipeError, ConnectionResetError):
+            # LAB-2801: the phone gave up before the reply was ready (one line, not a traceback).
+            self.log_message("GAVE UP %.1fs %s %s (the phone closed the connection first)", took, method, path)
+            self.close_connection = True
+
+    def handle(self):
+        # LAB-2801: a phone that drops a kept-alive connection (app backgrounded, network switch) is normal, not an error.
+        try:
+            super().handle()
+        except (ConnectionResetError, BrokenPipeError):
+            pass
 
     def do_GET(self):
         if self.headers.get("Upgrade", "").lower() == "websocket":

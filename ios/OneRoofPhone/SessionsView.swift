@@ -95,6 +95,11 @@ struct SessionsView: View {
                     Section {
                         Label(error, systemImage: "wifi.exclamationmark").foregroundStyle(.orange).font(.callout)
                     }
+                } else if model.reconnecting {   // LAB-2801: the last list stays; a quiet note instead of an empty screen
+                    Section {
+                        Label("Reconnecting… showing the last list", systemImage: "arrow.triangle.2.circlepath")
+                            .foregroundStyle(.secondary).font(.footnote)
+                    }
                 }
                 if model.loaded && shown.isEmpty && model.error == nil {
                     ContentUnavailableView(kind == .terminals ? "No terminals" : "No sessions",
