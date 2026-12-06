@@ -87,6 +87,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
     @ObservationIgnored public var onOpenBlock: ((BlockID) -> Void)?
     /// V2 F9 batch 1 (LAB-2649): a finished Factory run replayed through the Rehearse overlay (`Overlays/RunReplay.swift`).
     public var runReplay: RunReplayModel?
+    /// V2 F9 batch 4 (LAB-2656): presentation mode, a read-only annotated walk through the graph.
+    public var presenting: PresentationModel?
     /// V2 F9 batch 1 (LAB-2633, LAB-2650): a drag ended; a build place whose file decides membership (a person into a
     /// role card, a file into a class zone) takes it and returns true, and the move itself is not made.
     @ObservationIgnored public var onBlocksDropped: (([BlockID: GraphPoint]) -> Bool)?

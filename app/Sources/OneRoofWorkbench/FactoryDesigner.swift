@@ -49,6 +49,7 @@ extension WorkbenchModel {
         if let v = ViewStateStore.state(for: url) { m.apply(v) } else { m.collapsed = D61.defaultCollapsed(g) }
         m.useChecks(CheckContext.load(project: project))
         m.palette = BlockTemplate.designerPalette(models: m.checkContext.registry.models)
+        m.useProjectTypes(ProjectTypes.load(project: project))   // V2 F9 batch 4 (LAB-2655): Your types + their rules
         m.savedRevision = m.editor.revision
         return m
     }
@@ -92,6 +93,7 @@ extension WorkbenchModel {
         m.designer = true; m.readOnly = readOnly; m.tidyOptions = options; m.projectPath = project
         m.useChecks(CheckContext.load(project: project))
         m.palette = BlockTemplate.designerPalette(models: m.checkContext.registry.models)
+        m.useProjectTypes(ProjectTypes.load(project: project))   // V2 F9 batch 4 (LAB-2655)
         m.savedRevision = -1
         return m
     }

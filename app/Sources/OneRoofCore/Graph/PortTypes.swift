@@ -74,7 +74,7 @@ public struct PortType: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     ]
 
     /// Is this a type One Roof knows (a declared type outside the registry is a problem in the file)?
-    public var isRegistered: Bool { Self.registry[self] != nil }
+    public var isRegistered: Bool { Self.registry[self] != nil || ProjectPortTypes.shared.contains(self) }   // + a loaded project's types (LAB-2655)
 
     /// Declared widenings: an output of the key type may feed an input of each listed type (§ 5.3: `verified` →
     /// `citations`, proved spans are still spans). Add a row only with a reason.

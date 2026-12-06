@@ -15,8 +15,17 @@ public struct WorkbenchView: View {
     init(model: WorkbenchModel, theme: ThemeName, snapshot: Bool) { self.model = model; self.theme = theme; self.snapshot = snapshot }
 
     public var body: some View {
+        // V2 F9 batch 4 (LAB-2656): presentation mode replaces the workbench with the read-only walk.
+        if let p = model.presenting {
+            let t = theme.tokens
+            PresentationView(model: model, presentation: p, snapshot: snapshot)
+                .environment(\.wbTheme, t).environment(\.colorScheme, t.isDark ? .dark : .light)
+        } else { workbench }
+    }
+
+    private var workbench: some View {
         let t = theme.tokens
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 PaletteView(model: model, interactive: !snapshot).frame(width: 232)
                 Divider()
@@ -49,7 +58,7 @@ public struct WorkbenchView: View {
             else if let f = model.inFlight { InFlightRunBar(model: model, inFlight: f) }   // V2 F7
             else { RunBarView(model: model) }
         }
-        .background { if !snapshot { WorkbenchShortcuts(model: model) } }
+        .background { if !snapshot { WorkbenchShortcuts(model: model); ClipboardShortcuts(model: model) } }   // + ⌘C / ⌘V (F9 batch 4, LAB-2654)
         .background(t.window.color)
         .environment(\.wbTheme, t)
         .environment(\.colorScheme, t.isDark ? .dark : .light)
@@ -112,6 +121,7 @@ struct WorkbenchToolbar: View {
                 button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
                 if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
                 button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
+                button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)
             }
             VersionsToolbarItems(model: model, interactive: interactive)   // V2 F9
             CapabilityToggle(model: model)   // V2 F9 batch 3 (LAB-2638)

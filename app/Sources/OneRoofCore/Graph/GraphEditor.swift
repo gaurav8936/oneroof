@@ -21,10 +21,14 @@ public struct BlockTemplate: Codable, Equatable, Hashable, Sendable, Identifiabl
     public var model: String?
     /// LAB-2683 · Palette › Data and ends: where a request block's work comes from (`from`).
     public var from: String?
+    /// LAB-2655 · F9 batch 4 · A project agent type's declared port types (by port name) and the type's id, which the
+    /// new block's role carries (`type`) so the type's rule finds it.
+    public var decls: [String: PortDecl]? = nil
+    public var agentType: String? = nil
     public init(id: String, kind: BlockKind, label: String, sub: String? = nil, part: TypeRef.Part = .role, inputs: [String] = [], outputs: [String] = [],
-                pattern: String? = nil, model: String? = nil, from: String? = nil) {
+                pattern: String? = nil, model: String? = nil, from: String? = nil, decls: [String: PortDecl]? = nil, agentType: String? = nil) {
         self.id = id; self.kind = kind; self.label = label; self.sub = sub; self.part = part; self.inputs = inputs; self.outputs = outputs
-        self.pattern = pattern; self.model = model; self.from = from
+        self.pattern = pattern; self.model = model; self.from = from; self.decls = decls; self.agentType = agentType
     }
 
     /// The block this template makes, under `id`. A write block starts with a stand-in system and an idempotency key,
@@ -48,12 +52,20 @@ public struct BlockTemplate: Codable, Equatable, Hashable, Sendable, Identifiabl
             props = ["from": .string(from ?? "intake")]
         default: break
         }
+        if let decls {
+            for n in inputs { if let d = decls[n] { t.inputDecls[n] = d } }
+            for n in outputs { if let d = decls[n] { t.outputDecls[n] = d } }
+        }
         return Block(id: id, kind: kind, typeRef: t, label: label, sub: sub, properties: props)
     }
 
     /// The role a template's block needs so the recipe stays valid: one for a block a registry model plays (Palette ›
     /// Models). Other role templates add none, as before.
     public func role(for id: BlockID) -> GraphRole? {
+        if part == .role, let agentType {
+            let by = kind == .code ? "code" : kind == .small ? "small-model" : kind == .person ? "person" : "model"
+            return GraphRole(id: id, by: by, model: model, properties: ["type": .string(agentType)])
+        }
         guard part == .role, let model else { return nil }
         return GraphRole(id: id, by: kind == .small ? "small-model" : "model", model: model)
     }

@@ -1,0 +1,393 @@
+import SwiftUI
+import OneRoofCore
+
+// LAB-2655 · V2 F9 batch 4 (gap analysis E16) · Agents › Agent types › "Your types": the agent-type and port-type
+// editor. Declare a port type (an id and what it carries), then an agent type: its name, who plays it, the ports it
+// takes and gives (typed by any built-in or project port type) and its rule, built from the check templates
+// (`RuleTemplate`). The preview shows the block the palette will add; Save writes `types.yaml`. The Designer then lists
+// the type under "Your types" and runs its rule as canvas check `T:<type>` (`WorkbenchModel.useProjectTypes`).
+
+public struct PortRow: Identifiable, Equatable {
+    public let id = UUID()
+    public var name: String
+    public var type: String
+    public init(name: String, type: String) { self.name = name; self.type = type }
+    public static func == (a: PortRow, b: PortRow) -> Bool { a.name == b.name && a.type == b.type }
+}
+
+@Observable
+public final class AgentTypeEditorModel {
+    public let project: String?
+    public private(set) var types: ProjectTypes
+    public var id = ""
+    public var name = ""
+    public var kind: BlockKind = .lm
+    public var line = ""
+    public var takes: [PortRow] = [PortRow(name: "document", type: "document")]
+    public var gives: [PortRow] = [PortRow(name: "fields", type: "fields")]
+    public var rules: [TypeRule] = []
+    public var newPortId = ""
+    public var newPortCarries = ""
+    public private(set) var message: String?
+    public private(set) var messageIsError = false
+    /// The type being edited (nil: a new one).
+    public private(set) var editing: String?
+
+    public init(project: String?, types: ProjectTypes? = nil) {
+        self.project = project
+        self.types = types ?? project.map(ProjectTypes.load(project:)) ?? ProjectTypes()
+    }
+
+    public var readOnly: Bool { project.map { SystemProjectChecks.read($0, "system.yaml")?["read_only"]?.bool == true } ?? true }
+
+    /// The type the form describes.
+    public var draft: ProjectAgentType {
+        ProjectAgentType(id: id.trimmingCharacters(in: .whitespaces), name: name.isEmpty ? id : name, kind: kind, line: line,
+                         takes: takes.filter { !$0.name.isEmpty }.map { NamedPortDecl($0.name, PortType($0.type)) },
+                         gives: gives.filter { !$0.name.isEmpty }.map { NamedPortDecl($0.name, PortType($0.type)) }, rules: rules)
+    }
+
+    /// The types with the draft in place of the one it edits.
+    var withDraft: ProjectTypes {
+        var t = types
+        t.agentTypes.removeAll { $0.id == (editing ?? draft.id) || $0.id == draft.id }
+        t.agentTypes.append(draft)
+        return t
+    }
+
+    /// Why the draft cannot be saved yet.
+    public var problems: [String] { id.isEmpty ? ["give the type an id"] : withDraft.validate().filter { $0.contains(draft.id) || $0.hasPrefix("port type") } }
+
+    /// The block the palette will add.
+    public var previewBlock: Block { draft.template.block(id: draft.id.isEmpty ? "new-type" : draft.id) }
+
+    /// Every port type a port may carry: the built-ins (minus canvas-only ones) and the project's.
+    public var portTypeChoices: [String] {
+        PortType.registry.keys.map(\.rawValue).filter { !["any", "answer", "untyped"].contains($0) }.sorted() + types.portTypes.map(\.id)
+    }
+
+    /// What a rule may name: agent types (built-in and the project's) and block kinds.
+    public var targetChoices: [String] {
+        ["person", "gate", "code", "small", "lm"] + AgentType.all.map(\.id) + types.agentTypes.map(\.id).filter { $0 != draft.id }
+    }
+
+    public func addPortType() {
+        let t = ProjectPortType(id: newPortId.trimmingCharacters(in: .whitespaces), carries: newPortCarries)
+        var next = types
+        next.portTypes.removeAll { $0.id == t.id }
+        next.portTypes.append(t)
+        let ps = next.validate().filter { $0.hasPrefix("port type \(t.id)") || $0.hasPrefix("port type \"") }
+        if let first = ps.first { message = first; messageIsError = true; return }
+        types = next
+        newPortId = ""; newPortCarries = ""
+        message = "Port type \(t.id) added: save to keep it"; messageIsError = false
+    }
+
+    public func addRule(_ template: RuleTemplate, targets: [String] = [], count: Int? = nil) {
+        rules.append(TypeRule(template, targets: targets, count: count))
+    }
+
+    public func removeRule(at i: Int) { if rules.indices.contains(i) { rules.remove(at: i) } }
+
+    /// Loads an existing type into the form.
+    public func edit(_ typeId: String) {
+        guard let a = types.agentType(typeId) else { return }
+        editing = a.id; id = a.id; name = a.name; kind = a.kind; line = a.line; rules = a.rules
+        takes = a.takes.map { PortRow(name: $0.name, type: $0.decl.type.rawValue) }
+        gives = a.gives.map { PortRow(name: $0.name, type: $0.decl.type.rawValue) }
+    }
+
+    public func new() {
+        editing = nil; id = ""; name = ""; kind = .lm; line = ""; rules = []
+        takes = [PortRow(name: "document", type: "document")]; gives = [PortRow(name: "fields", type: "fields")]
+    }
+
+    /// Saves the draft into `types.yaml`. False (with the reason in `message`) when it cannot.
+    @discardableResult
+    public func save() -> Bool {
+        guard let project else { message = "Open a project of your own to declare types"; messageIsError = true; return false }
+        if let p = problems.first { message = p; messageIsError = true; return false }
+        let next = withDraft
+        do { try next.save(project: project) } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsError = true; return false
+        }
+        types = next
+        editing = draft.id
+        message = "Saved \(draft.name) to types.yaml: it is in the Designer's palette under Your types, and its rule runs as check T:\(draft.id)"
+        messageIsError = false
+        return true
+    }
+}
+
+public extension WorkbenchModel {
+    /// The project's own types: their palette section ("Your types") and their rules as canvas checks (`T:<type>`).
+    func useProjectTypes(_ types: ProjectTypes) {
+        guard !types.isEmpty else { return }
+        palette.removeAll { $0.section == "Your types" }
+        if let s = types.paletteSection { palette.append(s) }
+        checks = types.allChecks
+    }
+}
+
+// MARK: - The editor
+
+public struct AgentTypeEditorView: View {
+    @Bindable var model: AgentTypeEditorModel
+    let theme: ThemeName
+    var snapshot = false
+
+    public init(model: AgentTypeEditorModel, theme: ThemeName = .daylight, snapshot: Bool = false) { self.model = model; self.theme = theme; self.snapshot = snapshot }
+
+    public var body: some View {
+        let t = theme.tokens
+        HStack(alignment: .top, spacing: 0) {
+            form.frame(width: 520).padding(20)
+            Divider()
+            VStack(alignment: .leading, spacing: 16) { preview; yourTypes }.frame(maxWidth: .infinity, alignment: .topLeading).padding(20)
+            Divider()
+            portTypes.frame(width: 320).padding(20)
+        }
+        .background(t.window.color)
+        .environment(\.wbTheme, t)
+        .environment(\.colorScheme, t.isDark ? .dark : .light)
+    }
+
+    @Environment(\.wbTheme) private var t
+
+    private func heading(_ s: String, _ sub: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(s).wbFont(15, .bold).foregroundStyle(t.text.color)
+            if let sub { Text(sub).wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    private func field(_ label: String, _ text: Binding<String>, mono: Bool = false, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).wbFont(10.5, .semibold).foregroundStyle(t.text3.color)
+            Group {
+                if snapshot { Text(text.wrappedValue.isEmpty ? " " : text.wrappedValue).frame(maxWidth: .infinity, alignment: .leading) }
+                else { TextField(label, text: text).textFieldStyle(.plain) }
+            }
+            .wbFont(13, mono: mono).foregroundStyle(t.text.color)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(t.separator.color, lineWidth: 1))
+            .accessibilityIdentifier("typeEditor.\(id)")
+        }
+    }
+
+    private func chip(_ s: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(s).wbFont(11.5, .semibold).foregroundStyle((on ? t.accentText : t.text2).color)
+                .padding(.horizontal, 9).padding(.vertical, 3)
+                .background((on ? t.accent.color.opacity(0.14) : t.control.color), in: Capsule())
+                .overlay(Capsule().stroke((on ? t.accent : t.separator).color, lineWidth: 1))
+        }
+        .buttonStyle(.plain).disabled(snapshot)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            heading(model.editing == nil ? "New agent type" : "Edit \(model.draft.name)", "A type fixes a block's ports and the rule the canvas checks. You choose the model, tools and permissions per agent.")
+            HStack(spacing: 10) {
+                field("ID", $model.id, mono: true, id: "id")
+                field("NAME", $model.name, id: "name")
+            }
+            field("ONE LINE (THE PALETTE'S SUB-LINE)", $model.line, id: "line")
+            VStack(alignment: .leading, spacing: 5) {
+                Text("WHO PLAYS IT").wbFont(10.5, .semibold).foregroundStyle(t.text3.color)
+                HStack(spacing: 6) {
+                    ForEach([BlockKind.code, .small, .lm, .agent, .person], id: \.self) { k in
+                        chip(k.spoken, on: model.kind == k) { model.kind = k }
+                    }
+                }
+            }
+            ports("TAKES", $model.takes)
+            ports("GIVES", $model.gives)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("RULE · BUILT FROM CHECK TEMPLATES").wbFont(10.5, .semibold).foregroundStyle(t.text3.color)
+                if model.rules.isEmpty { Text("No rule yet: add one below.").wbFont(12).foregroundStyle(t.text2.color) }
+                ForEach(Array(model.rules.enumerated()), id: \.offset) { i, r in
+                    HStack(spacing: 8) {
+                        Text(r.template.basedOn).wbFont(10, .bold, mono: true).foregroundStyle(t.text3.color).frame(width: 30, alignment: .leading)
+                        Text(r.sentence).wbFont(12.5).foregroundStyle(t.text.color)
+                        Spacer()
+                        Text(r.severity == .error ? "error" : "warning").wbFont(10.5).foregroundStyle(t.text3.color)
+                        if !snapshot { Button("✕") { model.removeRule(at: i) }.buttonStyle(.plain).foregroundStyle(t.text3.color).accessibilityLabel("Remove the rule") }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(t.surface.color, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(t.separator.color, lineWidth: 1))
+                }
+                WrapChips(items: RuleTemplate.allCases.map { $0.title }) { title in
+                    chip("+ \(title)", on: false) {
+                        guard let tpl = RuleTemplate.allCases.first(where: { $0.title == title }) else { return }
+                        model.addRule(tpl, targets: tpl.takesTargets ? ["person"] : [], count: tpl.takesCount ? 1 : nil)
+                    }
+                }
+            }
+            if !model.problems.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(model.problems.prefix(4), id: \.self) { p in Text("● " + p).wbFont(11.5).foregroundStyle(t.needsText.color) }
+                }
+            }
+            if let m = model.message { Text(m).wbFont(12).foregroundStyle((model.messageIsError ? t.needsText : t.accentText).color).fixedSize(horizontal: false, vertical: true) }
+            HStack {
+                Button { model.save() } label: {
+                    Text("Save type").wbFont(12.5, .semibold).foregroundStyle(t.runBarInk.color)
+                        .padding(.horizontal, 14).padding(.vertical, 6).background(t.accent.color, in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain).disabled(snapshot || model.readOnly || !model.problems.isEmpty)
+                .accessibilityIdentifier("typeEditor.save")
+                if model.readOnly { Text("read-only project: copy it to declare types").wbFont(11.5).foregroundStyle(t.text3.color) }
+                Spacer()
+                if model.editing != nil && !snapshot { Button("New type") { model.new() }.buttonStyle(.plain).foregroundStyle(t.accentText.color) }
+            }
+        }
+    }
+
+    private func ports(_ title: String, _ rows: Binding<[PortRow]>) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).wbFont(10.5, .semibold).foregroundStyle(t.text3.color)
+            ForEach(rows) { $row in
+                HStack(spacing: 8) {
+                    Group {
+                        if snapshot { Text(row.name).frame(width: 150, alignment: .leading) } else { TextField("port", text: $row.name).textFieldStyle(.plain).frame(width: 150) }
+                    }
+                    .wbFont(12.5, mono: true).foregroundStyle(t.text.color)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
+                    Text("carries").wbFont(11.5).foregroundStyle(t.text3.color)
+                    if snapshot { PillChip(text: row.type, mono: true) }
+                    else {
+                        Picker("", selection: $row.type) { ForEach(model.portTypeChoices, id: \.self) { Text($0).tag($0) } }
+                            .labelsHidden().frame(width: 150)
+                    }
+                    if ProjectPortTypes.shared.contains(PortType(row.type)) || model.types.portTypes.contains(where: { $0.id == row.type }) {
+                        Text("project").wbFont(10).foregroundStyle(t.accentText.color)
+                    }
+                    Spacer()
+                }
+            }
+            if !snapshot {
+                Button("+ port") { rows.wrappedValue.append(PortRow(name: "", type: "document")) }.buttonStyle(.plain).wbFont(12).foregroundStyle(t.accentText.color)
+            }
+        }
+    }
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            heading("Preview", "The block the palette adds, with its typed ports.")
+            let b = model.previewBlock
+            HStack(alignment: .center, spacing: 14) {
+                BlockFace(block: b, ghost: false, state: .normal, zoom: 1).frame(width: CanvasMetrics.blockWidth(b.kind), height: CanvasMetrics.blockHeight)
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(b.ports.inputs, id: \.name) { p in Text("in  \(p.name): \(p.type.rawValue)").wbFont(11.5, mono: true).foregroundStyle(t.text2.color) }
+                    ForEach(b.ports.outputs, id: \.name) { p in Text("out \(p.name): \(p.type.rawValue)").wbFont(11.5, mono: true).foregroundStyle(t.text2.color) }
+                }
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(t.canvas.color, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(t.separator.color, lineWidth: 1))
+            (Text("Rule: ").bold() + Text(model.draft.ruleLine)).wbFont(12.5).foregroundStyle(t.text.color)
+            Text("Runs as canvas check T:\(model.draft.id.isEmpty ? "<id>" : model.draft.id), beside R0–C17.").wbFont(11.5).foregroundStyle(t.text3.color)
+        }
+    }
+
+    private var yourTypes: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading("Your types", "In the Designer's palette under Your types.")
+            if model.types.agentTypes.isEmpty { Text("None yet.").wbFont(12).foregroundStyle(t.text2.color) }
+            ForEach(model.types.agentTypes) { a in
+                let row = HStack(spacing: 10) {
+                    BlockShape(kind: a.kind).fill(t.block(a.kind).fill.color).overlay(BlockShape(kind: a.kind).stroke(t.block(a.kind).border.color, lineWidth: 1)).frame(width: 30, height: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(a.name).wbFont(13, .semibold).foregroundStyle(t.text.color)
+                        Text("\(a.takes.map(\.decl.type.rawValue).joined(separator: ", ")) → \(a.gives.map(\.decl.type.rawValue).joined(separator: ", ")) · \(a.ruleLine)")
+                            .wbFont(11).foregroundStyle(t.text2.color).lineLimit(2)
+                    }
+                    Spacer()
+                }
+                .padding(10).background((model.editing == a.id ? t.accent.color.opacity(0.08) : t.surface.color), in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(t.separator.color, lineWidth: 1))
+                if snapshot { row } else { Button { model.edit(a.id) } label: { row }.buttonStyle(.plain) }
+            }
+        }
+    }
+
+    private var portTypes: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            heading("Port types", "What a port carries. A project's own types join the built-in ones.")
+            ForEach(model.types.portTypes) { p in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.id).wbFont(12.5, .semibold, mono: true).foregroundStyle(t.text.color)
+                    Text(p.carries).wbFont(11.5).foregroundStyle(t.text2.color)
+                }
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(t.surface.color, in: RoundedRectangle(cornerRadius: 9))
+            }
+            field("NEW PORT TYPE", $model.newPortId, mono: true, id: "portId")
+            field("IT CARRIES", $model.newPortCarries, id: "portCarries")
+            if !snapshot { Button("Add port type") { model.addPortType() }.buttonStyle(.plain).wbFont(12.5, .semibold).foregroundStyle(t.accentText.color) }
+            Divider()
+            Text("BUILT IN").wbFont(10.5, .semibold).foregroundStyle(t.text3.color)
+            Text(PortType.registry.keys.map(\.rawValue).filter { !["any", "answer", "untyped"].contains($0) }.sorted().joined(separator: " · "))
+                .wbFont(11, mono: true).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Chips that wrap onto as many lines as they need.
+struct WrapChips<Chip: View>: View {
+    let items: [String]
+    let chip: (String) -> Chip
+    var body: some View {
+        WrapRowLayout(spacing: 6) { ForEach(items, id: \.self) { chip($0) } }
+    }
+}
+
+struct WrapRowLayout: Layout {
+    var spacing: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? 500
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0
+        for s in subviews {
+            let d = s.sizeThatFits(.unspecified)
+            if x + d.width > w, x > 0 { x = 0; y += rowH + spacing; rowH = 0 }
+            x += d.width + spacing; rowH = max(rowH, d.height)
+        }
+        return CGSize(width: w, height: y + rowH)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
+        for s in subviews {
+            let d = s.sizeThatFits(.unspecified)
+            if x + d.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += rowH + spacing; rowH = 0 }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(d))
+            x += d.width + spacing; rowH = max(rowH, d.height)
+        }
+    }
+}
+
+/// Agents › Agent types: the project's own types and the editor, under the built-in gallery.
+struct YourTypesSection: View {
+    let project: String
+    @State private var model: AgentTypeEditorModel?
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("Your types").wbFont(17, .bold).foregroundStyle(t.text.color)
+                Text("declared in this project's types.yaml; in the Designer's palette, their rules run as canvas checks").wbFont(12).foregroundStyle(t.text2.color)
+            }
+            if let m = model {
+                AgentTypeEditorView(model: m, theme: t.isDark ? .midnight : .daylight)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(t.separator.color, lineWidth: 1))
+            }
+        }
+        .onAppear { if model == nil { model = AgentTypeEditorModel(project: project) } }
+    }
+}

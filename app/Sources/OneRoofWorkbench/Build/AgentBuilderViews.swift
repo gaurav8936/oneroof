@@ -622,6 +622,7 @@ public struct AgentTypesGallery: View {
                 .wbFont(13.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
             section("Inside a system", "the crews you design for a customer; each step writes a work record with decided_by", Array(all.prefix(10)))
             section("Builder crews", "the agents that build software; measured in our builders' record", Array(all.suffix(4)))
+            if let p = project, interactive { YourTypesSection(project: p.root) }   // V2 F9 batch 4 (LAB-2655): the type editor
         }
         .padding(28).frame(maxWidth: .infinity, alignment: .topLeading)
         if interactive { ScrollView { content } } else { content }

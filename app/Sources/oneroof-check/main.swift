@@ -51,6 +51,7 @@ guard let path = resolve(given) else {
     exit(2)
 }
 
-let report = ProjectCheck.run(project: path, place: place)
+// V2 F9 batch 4 (LAB-2655): a project's own agent types add their rules (`T:<type>`); without types.yaml this is the standard list.
+let report = ProjectCheck.run(project: path, place: place, checks: ProjectTypes.load(project: path).allChecks)
 print(asJSON ? report.jsonText : report.text)
 exit(report.ok ? 0 : 1)

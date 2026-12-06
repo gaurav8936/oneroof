@@ -123,10 +123,13 @@ public final class FactoryLibraryModel {
     public let project: String?
     /// Whether the cards are example data (the reference, read-only) or the person's own project.
     public let example: Bool
+    /// V2 F9 batch 4: the Templates… / Import… preview panel, while one is open.
+    public var importer: LibraryImportModel?
+    @ObservationIgnored var builders: [Graph] = []
 
     /// `parts` defaults to the project's parts library (F9) and the engine parts its recipes share.
     public init(project: String?, builders: [Graph] = [], example: Bool = false, parts: (any SharedPartsSource)? = nil) {
-        self.project = project; self.example = example
+        self.project = project; self.example = example; self.builders = builders
         let ctx = project.map { CheckContext.load(project: $0) } ?? CheckContext()
         let system = project.map { FactoryLibrary.systemCards(project: $0, context: ctx) } ?? []
         let builder = builders.map { FactoryLibrary.card($0, context: CheckContext()) }
@@ -135,6 +138,14 @@ public final class FactoryLibraryModel {
         let source = parts ?? CombinedSharing((project.map { [ProjectPartsSharing(project: URL(fileURLWithPath: $0))] } ?? []) + [EnginePartSharing()])
         shared = source.parts(all)
         patterns = FactoryLibrary.patternCounts(all)
+    }
+
+    /// Reads the project's recipes again (after Templates… or Import… wrote one).
+    public func refresh() {
+        let ctx = project.map { CheckContext.load(project: $0) } ?? CheckContext()
+        cards = (project.map { FactoryLibrary.systemCards(project: $0, context: ctx) } ?? []) + builders.map { FactoryLibrary.card($0, context: CheckContext()) }
+        thumbs = [:]
+        patterns = FactoryLibrary.patternCounts(cards)
     }
 
     public func visible(_ crew: RecipeType.Crew) -> [LibraryCard] {
@@ -222,6 +233,11 @@ public struct FactoryLibraryView: View {
             .frame(maxWidth: 1400, alignment: .leading)
         }
         .background(t.window.color)
+        .overlay(alignment: .top) {   // V2 F9 batch 4: Templates… / Import…
+            if let imp = model.importer {
+                LibraryImportPanel(library: model, model: imp, interactive: interactive, open: open).frame(maxWidth: 1180).padding(.horizontal, 40).padding(.top, 28)
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Factory library")
         .accessibilityIdentifier("factory.library")
@@ -239,6 +255,9 @@ public struct FactoryLibraryView: View {
             HStack(spacing: 8) {
                 SmallButton(title: "New recipe", primary: true, interactive: interactive, action: newRecipe).accessibilityIdentifier("library.new")
                 SmallButton(title: "Start from a type", interactive: interactive, action: startFromType).accessibilityIdentifier("library.types")
+                SmallButton(title: "Templates…", interactive: interactive) { model.showTemplates() }.accessibilityIdentifier("library.templates")   // V2 F9 batch 4
+                SmallButton(title: "Import…", interactive: interactive) { if let u = LibraryImportPanel.pick(folder: false) { model.showImport(u) } }
+                    .accessibilityIdentifier("library.import")
             }
         }
     }
