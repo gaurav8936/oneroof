@@ -1,7 +1,7 @@
 ▶ Run this command?
-cwd: /Users/gauravnarasimhan/Projects/agentair/agentair-app/.worktrees/zib-1886-admin-intelligence
+cwd: /Users/someone/Projects/agentair/agentair-app/.worktrees/abc-1886-admin-intelligence
 Dangerous: recursive delete
-$ rm -rf scratchpad/security-hook-smoke-zib1886 hook-smoke.log && rmdir scratchpad && git commit -m "ZIB-1886 · [cmn-focus-20261207] FOCUS-3
+$ rm -rf scratchpad/security-hook-smoke-abc1886 hook-smoke.log && rmdir scratchpad && git commit -m "ABC-1886 · [cmn-focus-20261207] FOCUS-3
 Admin sections and Intelligence workspace" && git status --short && git log -1 --oneline
 ▶ 1. Approve once
 2. Approve for this session

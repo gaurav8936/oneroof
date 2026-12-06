@@ -1,5 +1,5 @@
 {
-  "note": "CMN-1834 · the renewals desk's own types: what the two code blocks carry and the rules their blocks keep.",
+  "note": "Renewals example · the renewals desk's own types: what the two code blocks carry and the rules their blocks keep.",
   "port_types": [
     {
       "id": "price",

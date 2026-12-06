@@ -131,7 +131,7 @@ Nothing else; `tools/reference_scenarios.py` on a copy reproduces every committe
   within `PerfBudget`; in real mode that finding is no longer produced (a real run reports `budget.real_seconds`, ok),
   so the helper passes real runs as `.pass`, and keeps judging mock and mixed runs as before. MatcherV2RetrainTests
   green, wait-r01 included.
-- **Renewals and D94: a real finding, fixed by routing (coordinator's decision, CMN-1833).** With intent fields
+- **Renewals and D94: a real finding, fixed by routing (coordinator's decision, Blueprint v2).** With intent fields
   entering at the request block, C2 flagged the two restricted fee fields reaching `read_terms` (claude-haiku-4-5)
   and `second_read` (claude-sonnet-4-5): 4 errors. It was real: every contract's text carries "SCHEDULE A - FEES
   (RESTRICTED: PRICING)" with both fees, and the whole text went to the hosted readers. The fix:

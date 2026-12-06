@@ -1,5 +1,5 @@
 {
-  "note": "Kept in step with team.yaml (CMN-1834). The engine routes to the first reviewer whose covers hold the case, then the '*' root.",
+  "note": "Kept in step with team.yaml. The engine routes to the first reviewer whose covers hold the case, then the '*' root.",
   "reviewers": [
     {
       "id": "rev-procurement-lead",

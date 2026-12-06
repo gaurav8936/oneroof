@@ -4,7 +4,7 @@ import AppKit
 @testable import OneRoofWorkbench
 @testable import OneRoofCore
 
-/// CMN-1834 · Real screens of the renewals desk (`examples/vendor-renewals`) for The Agent System Blueprint v2, Part 3:
+/// Renewals example · Real screens of the renewals desk (`examples/vendor-renewals`) for The Agent System Blueprint v2, Part 3:
 /// New system with the six answers, the contract-renewal recipe in the Factory (and its decide block's inspector), and
 /// Trials after a run (Overview, Rig, Faults). PNGs in `app/build/test-artifacts/renewals/` (gitignored).
 @MainActor

@@ -87,7 +87,7 @@ public struct AgentFileRecord: Equatable, Sendable {
     /// LAB-2799 · per-field data classes: the fields the agent is given (`fields:`), each with its class when the agent
     /// file declares one ("" when the class comes from the intents that route here). Empty: nothing declared.
     public var fields: [String: String] = [:]
-    /// CMN-1833 · `field_routes: {<field>: [<block>, …]}` on a code agent that splits its input: the field leaves this
+    /// Blueprint v2 · `field_routes: {<field>: [<block>, …]}` on a code agent that splits its input: the field leaves this
     /// block only to the blocks named (the renewals desk's `split_schedule` hands the fees to `price` alone). The
     /// field trace follows it; the emulator enforces the cut (the readers' inputs hold no cut text, tested).
     public var fieldRoutes: [String: [String]] = [:]

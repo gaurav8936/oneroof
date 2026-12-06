@@ -1,7 +1,7 @@
 {
   "accepted_at" : "2026-12-06T11:29:49Z",
   "accepted_by" : "rev-procurement-lead",
-  "note" : "CMN-1833: split_schedule now runs first and cuts Schedule A (the fees) out of the text the hosted readers see; the path gains that code step, every decision and write is unchanged.",
+  "note" : "Blueprint v2: split_schedule now runs first and cuts Schedule A (the fees) out of the text the hosted readers see; the path gains that code step, every decision and write is unchanged.",
   "outcome" : {
     "after_people" : {
       "answers" : [

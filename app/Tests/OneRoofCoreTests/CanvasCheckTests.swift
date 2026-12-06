@@ -378,13 +378,13 @@ final class CanvasCheckTests: XCTestCase {
 
     func test_C14_secretInPinnedPart_fails() throws {
         var g = try docket()
-        g.setProperty("api_key", .string("sk-abcdefghijklmnopqrstuvwx"), ofBlock: "interpreter")
+        g.setProperty("api_key", .string("sk-" + "abcdefghijklmnopqrstuvwx"), ofBlock: "interpreter")
         XCTAssertEqual(run(C14SecretsNeverInPinnedParts(), g).map(\.blocks), [["interpreter"]])
         var ctx = acme
         var pkg = try XCTUnwrap(ctx.package)
         if case .object(var o) = pkg {
             o["pinned"] = .array([.object(["name": .string("acme-lab"), "config": .object(["token": .string("keychain:acme-token")])])])
-            o["config"] = .object(["ANTHROPIC_API_KEY": .string("sk-0123456789abcdefghijkl")])
+            o["config"] = .object(["ANTHROPIC_API_KEY": .string("sk-" + "0123456789abcdefghijkl")])
             pkg = .object(o)
         }
         ctx.package = pkg

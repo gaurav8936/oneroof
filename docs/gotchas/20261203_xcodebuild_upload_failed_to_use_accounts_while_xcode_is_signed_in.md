@@ -6,4 +6,4 @@
 
 **Workaround (owner, about 1 minute).** Run `open ios/build/release/OneRoof-<build>.xcarchive` to open the archive in Xcode Organizer. Then click Distribute App → App Store Connect → Upload. "Uploaded with warnings" is fine.
 
-**Lasting fix (open, LAB-2441).** Use an App Store Connect API key (App Manager role) stored in `_common/access_admin`. The upload step then passes `-authenticationKeyPath`, `-authenticationKeyID` and `-authenticationKeyIssuerID`, so it never depends on Xcode's login.
+**Lasting fix (open, LAB-2441).** Use an App Store Connect API key (App Manager role) stored in the private key folder. The upload step then passes `-authenticationKeyPath`, `-authenticationKeyID` and `-authenticationKeyIssuerID`, so it never depends on Xcode's login.

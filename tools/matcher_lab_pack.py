@@ -4,7 +4,7 @@
     ~/Projects/labs/energy-lab-2/.venv/bin/python tools/matcher_lab_pack.py [--out references/acme-2015/train/packs/matcher-lab-pairs.v3.json]
 
 Rows: every aligned pair the lab's comparisons recorded with the cross-encoder's three probabilities
-(`labs-data/energy-lab-2/outputs/energy-documents/cmp-*.json` and `labs-data/energy-documents/outputs/...`, scorer
+(`cmp-*.json` in the folders MATCHER_LAB_OUTPUTS names: the lab data folder's energy-lab-2 and energy-documents outputs, scorer
 `cross-encoder:ed-minilm-l6-3way`), plus BM25 candidate pairs from the same comparisons that the aligner never kept,
 scored here by the same int8 cross-encoder on this Mac's CPU (needs the energy-lab-2 venv: onnxruntime + tokenizers).
 The recorded pairs hold only material and equivalent answers (an aligned pair is never unrelated), so the candidates
@@ -37,8 +37,8 @@ REF = ROOT / "references" / "acme-2015"
 LABS = Path.home() / "Projects" / "labs"
 LAB2_SRC = LABS / "energy-lab-2" / "src"
 MODEL_DIR = LABS / "energy-lab-2" / "models" / "energy-documents" / "cross-encoder"
-OUTPUTS = [LABS / "labs-data" / "energy-lab-2" / "outputs" / "energy-documents",
-           LABS / "labs-data" / "energy-documents" / "outputs" / "energy-documents"]
+# The lab's comparison output folders (cmp-*.json), from the private data folder: MATCHER_LAB_OUTPUTS, separated by ':'.
+OUTPUTS = [Path(p) for p in os.environ.get("MATCHER_LAB_OUTPUTS", "").split(os.pathsep) if p]
 ACME_INSTRUMENTS = ("CPUC-GO166", "CPUC-GO167", "CPUC-GO174", "CAISO-TARIFF-SECTION22", "CA-LEG-2023-AB1373",
                     "US-FED-ECFR-18-CFR-385", "NERC")
 ACME_TITLES = ("General Order 166", "General Order 167", "General Order 174", "NERC")
@@ -82,6 +82,8 @@ def main() -> int:
             return False
         return span_hash(old) not in acme_hashes and span_hash(new) not in acme_hashes
 
+    if not OUTPUTS:
+        sys.exit("set MATCHER_LAB_OUTPUTS to the lab's comparison output folders (':'-separated)")
     files = [f for o in OUTPUTS for f in sorted(glob.glob(str(o / "cmp-*.json")))]
     recorded, cands, seen = [], [], set()
     dropped = {"acme_or_nerc": 0}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CMN-1833 · Re-key the readers' stand-in recordings by the text the readers are shown.
+"""Blueprint v2 · Re-key the readers' stand-in recordings by the text the readers are shown.
 
 Since `split_schedule` cuts Schedule A (the fees) out of the contract text before the hosted readers, a reader's
 answer is keyed by that text: `sha256(sha256(shown text) | field)`, as the engine computes it. This script recomputes
@@ -29,7 +29,7 @@ def sha(b):
 
 def main():
     index = {d["doc_id"]: d["path"] for d in json.load(open(os.path.join(ROOT, "data/documents/index.json")))["documents"]}
-    note = "CMN-1833: keyed by the text split_schedule shows the readers (Schedule A cut out); the answer is unchanged"
+    note = "Blueprint v2: keyed by the text split_schedule shows the readers (Schedule A cut out); the answer is unchanged"
     for role in ("fast-reader", "strong-reader"):
         path = os.path.join(ROOT, "data/recordings", f"{role}.jsonl")
         out = []
@@ -54,7 +54,7 @@ def main():
     for rel in ("agents/split-schedule.yaml", "tools/split-schedule.py", "tools/rekey-recordings.py"):
         if rel not in listed and os.path.isfile(os.path.join(ROOT, rel)):
             m["files"].append({"path": rel, "class": "synthetic",
-                               "source": "written for the renewals desk (CMN-1833): Schedule A is cut out before the readers",
+                               "source": "written for the renewals desk: Schedule A is cut out before the readers",
                                "licence": "same as One Roof", "sha256": "", "bytes": 0})
     for f in m["files"]:
         b = open(os.path.join(ROOT, f["path"]), "rb").read()

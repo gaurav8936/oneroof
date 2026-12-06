@@ -1,7 +1,7 @@
 # The renewals desk: a brand-new use case on New system, notes for review
 
 **Status:** built in worktree `lab-oneroof-studio-renewals-usecase` (branch `wt/lab-oneroof-studio/renewals-usecase`), not landed ·
-**Date:** 2026-12-05 · **Workstream:** LAB-ONEROOF-STUDIO · **Issues:** CMN-1834 (build), CMN-1833 (Blueprint v2 Part 3)
+**Date:** 2026-12-05 · **Workstream:** LAB-ONEROOF-STUDIO · **Issues:** the renewals example (build), Blueprint v2 (Blueprint v2 Part 3)
 
 > **One line:** Vendor contract renewals, a use case none of the labs has, built in `examples/vendor-renewals/` from New
 > system's six answers: the documents archetype kept where it fit, two command blocks added (fees read by code,
@@ -46,7 +46,7 @@
    now also get `carried` and `today`. Older commands ignore both keys; Acme has no command block.
 7. **Plain-text contracts.** The input gate accepts text; generating PDFs would add nothing to the example. Every file
    says it is fictitious.
-8. **Stand-in recordings, labelled.** `recorded_from.model: "stand-in (hand-written, CMN-1834)"`. No paid model or agent
+8. **Stand-in recordings, labelled.** `recorded_from.model: "stand-in (hand-written, the renewals example)"`. No paid model or agent
    was called. Keys follow the engine's per-field form (`sha256(doc sha | field)`).
 9. **Words alone never route a renewal.** Scoring weights 0.5 / 0.3 / 0.3 (≤ 0.755 without an attachment); the renewal
    copy attached adds 0.9. An earlier set routed "Does this license auto-renew?" at 0.90 (the trials caught it).

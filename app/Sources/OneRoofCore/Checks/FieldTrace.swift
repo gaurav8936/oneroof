@@ -10,7 +10,7 @@ import Foundation
 // LAB-2805 (owner, 5 Dec · D94): an intent's fields enter at the **request block**: the request carries them, so every
 // block the request reaches is shown them, and C2 checks every model they reach. The request block is the recipe's
 // request data block (`request`, from intake) when the graph draws one, else the role blocks the request enters
-// (`GraphFacts.entries`). (Before D94 an intent field that no agent was given entered nowhere.) CMN-1833: a code
+// (`GraphFacts.entries`). (Before D94 an intent field that no agent was given entered nowhere.) Blueprint v2: a code
 // block may split its input (`field_routes` on its agent): a routed field then goes on only to the blocks named,
 // never along the block's other wires. C2 reads the trace;
 // the canvas draws it as per-field zones.
@@ -61,7 +61,7 @@ public struct FieldTrace: Equatable, Sendable {
             let ins = entries[name]!.sorted { (order[$0] ?? 0) < (order[$1] ?? 0) }
             var seen = Set(ins), stack = ins
             while let v = stack.popLast() {
-                // CMN-1833: a code block that splits its input names where this field goes next; it goes nowhere else.
+                // Blueprint v2: a code block that splits its input names where this field goes next; it goes nowhere else.
                 // Only a code block can split (a model block passes on what it is shown).
                 if let b = f.blocks[v], b.kind == .code, let a = f.agent(of: b), let to = ctx.agents[a]?.fieldRoutes[name] {
                     for t in to where f.blocks[t] != nil && seen.insert(t).inserted { stack.append(t) }

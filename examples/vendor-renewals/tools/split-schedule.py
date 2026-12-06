@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CMN-1833 · The split_schedule block of the contract-renewal recipe (a command block, plug-in slot contract).
+"""Blueprint v2 · The split_schedule block of the contract-renewal recipe (a command block, plug-in slot contract).
 
 The renewal copy carries Schedule A, the fees, inside the contract text. Pricing is restricted at Acme: no model,
 hosted or not, may be shown it. This block is code and runs first: it cuts Schedule A out of the text the readers are

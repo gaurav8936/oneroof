@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CMN-1834 · The decide block of the contract-renewal recipe (a command block, plug-in slot contract).
+"""Renewals example · The decide block of the contract-renewal recipe (a command block, plug-in slot contract).
 
 Turns the proved renewal terms, the customer's rules and the fee change into one recommendation:
 renew · renegotiate · terminate · person. The policy is data (data/register/renewal_policy.json), the order of the

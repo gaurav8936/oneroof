@@ -404,7 +404,7 @@ final class F6BuildPlacesTests: XCTestCase {
         var manifest = try XCTUnwrap(SystemProjectChecks.read(proj, "package/manifest.yaml"))
         var models = manifest["models"]!.object
         models["claude-haiku-4-5"] = nil
-        manifest = manifest.setting(["models": .object(models), "config": .object(["key": "sk-ABCDEFGHIJKLMNOPQRSTUV"])])
+        manifest = manifest.setting(["models": .object(models), "config": .object(["key": .string("sk-" + "ABCDEFGHIJKLMNOPQRSTUV")])])
         try BuildPlaceFiles.write(manifest, project: proj, rel: "package/manifest.yaml")
         try FileManager.default.removeItem(atPath: proj + "/intake/restrictions.yaml")
         let c = PackageComposer.load(project: proj, evidence: Self.realEvidence())

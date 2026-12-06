@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""CMN-1834 · The price block of the contract-renewal recipe (a command block, plug-in slot contract).
+"""Renewals example · The price block of the contract-renewal recipe (a command block, plug-in slot contract).
 
 Pricing is restricted data at Acme: it never goes to a model, hosted or not. This block is code. It reads the
-fee schedule that `split_schedule` cut out of the contract text (CMN-1833: the only block that ever sees the fees)
+fee schedule that `split_schedule` cut out of the contract text (Blueprint v2: the only block that ever sees the fees)
 and answers the current and renewal annual fees, the change in percent, and the exact lines it read them from.
 
 stdin:  {"role", "input": {"block", "case": {...}, "carried": {"split_schedule.schedule": {"lines"},

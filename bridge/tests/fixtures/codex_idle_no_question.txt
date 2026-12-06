@@ -1,11 +1,11 @@
   ━━━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  ━━━━━━━━━━━━━━━━━━━━━  ━━━━━━━━━  ━━━━━━━━━━━━━━━━━━━━━━━━━━
    92d6a0f, 5d46d19    Acme Lab           Preserve source data and release engine repair       LAB-2484 / LAB-2487    Shipped    Yes
   ──────────────────  ─────────────────  ───────────────────────────────────────────────────  ─────────────────────  ─────────  ──────────────────────────
-   a84d163, c4a1a25    Hypothesys app     Lab 5 evidence and walkthroughs, frontend release    LAB-2448 / CMN-1807    Shipped    Yes
+   a84d163, c4a1a25    Hypothesys app     Lab 5 evidence and walkthroughs, frontend release    LAB-2448 / ABC-1807    Shipped    Yes
   ──────────────────  ─────────────────  ───────────────────────────────────────────────────  ─────────────────────  ─────────  ──────────────────────────
-   23ef30b             _common            Shared Focus 7 handoff                               ZIB-1907               Saved      Yes, confirmed on origin
+   23ef30b             _common            Shared Focus 7 handoff                               ABC-1907               Saved      Yes, confirmed on origin
   ──────────────────  ─────────────────  ───────────────────────────────────────────────────  ─────────────────────  ─────────  ──────────────────────────
-   7fa79f7             Hypothesys app     App copy of the handoff                              ZIB-1907               Saved      Local
+   7fa79f7             Hypothesys app     App copy of the handoff                              ABC-1907               Saved      Local
   ──────────────────  ─────────────────  ───────────────────────────────────────────────────  ─────────────────────  ─────────  ──────────────────────────
    39fea1b             Hypothesys docs    Release verification trace                           LAB-2448               Saved      Local
 

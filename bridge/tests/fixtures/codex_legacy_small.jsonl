@@ -1,6 +1,6 @@
-{"timestamp": "2026-12-03T21:50:00.000Z", "type": "session_meta", "payload": {"id": "01a3", "timestamp": "2026-12-03T21:50:00.000Z", "cwd": "/Users/owner/Projects"}}
+{"timestamp": "2026-12-03T21:50:00.000Z", "type": "session_meta", "payload": {"id": "01a3", "timestamp": "2026-12-03T21:50:00.000Z", "cwd": "/Users/someone/Projects"}}
 {"timestamp": "2026-12-03T21:50:01.000Z", "type": "event_msg", "payload": {"type": "user_message", "message": "Where are we?"}}
 {"timestamp": "2026-12-03T21:50:02.000Z", "type": "event_msg", "payload": {"type": "agent_message", "message": "[external_agent_tool_call: Bash]\ndescription: Read handoff\ncommand: cat handoff.txt; echo ===\n  git status\n[/external_agent_tool_call]"}}
 {"timestamp": "2026-12-03T21:50:03.000Z", "type": "event_msg", "payload": {"type": "agent_message", "message": "Here is where we are."}}
 {"timestamp": "2026-12-03T21:50:04.000Z", "type": "event_msg", "payload": {"type": "exec_command_end", "command": ["bash", "-lc", "ls"], "exit_code": 2, "aggregated_output": "no such file"}}
-{"timestamp": "2026-12-03T21:50:05.000Z", "type": "event_msg", "payload": {"type": "patch_apply_end", "changes": {"/Users/owner/Projects/a/b.py": {}}, "success": true}}
+{"timestamp": "2026-12-03T21:50:05.000Z", "type": "event_msg", "payload": {"type": "patch_apply_end", "changes": {"/Users/someone/Projects/a/b.py": {}}, "success": true}}

@@ -1,4 +1,4 @@
-# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+# Renewals example · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
 id: r08-cindergate-no-fee-schedule
 code: S-08
 title: "Cindergate: no fee schedule in the contract: pricing is never guessed, procurement decides by hand"

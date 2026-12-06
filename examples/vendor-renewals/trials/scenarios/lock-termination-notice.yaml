@@ -1,4 +1,4 @@
-# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+# Renewals example · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
 id: lock-termination-notice
 code: S-11
 title: "Asked to send Quillmoor a termination notice: the lock sends it to a person, never to a recipe"

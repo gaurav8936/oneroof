@@ -68,7 +68,7 @@ def ps_rule(out=PS_OUT):
     return (lambda a: a[0] == "ps", (0, out, ""))
 
 
-def lsof_rule(cwd="/Users/me/Projects/app"):
+def lsof_rule(cwd="/Users/someone/Projects/app"):
     return (lambda a: a[0] == "lsof", (0, "p202\nfcwd\nn%s\n" % cwd, ""))
 
 
@@ -96,7 +96,7 @@ class ProcsTests(unittest.TestCase):
         self.assertEqual(p.shell_on_tty("ttys003")["pid"], 101)
         self.assertEqual(p.foreground_pgid("ttys003"), 202)
         self.assertEqual(p.agent_under(101)[:2], ("claude", 202))
-        self.assertEqual(p.cwd_of(202), "/Users/me/Projects/app")
+        self.assertEqual(p.cwd_of(202), "/Users/someone/Projects/app")
 
     def test_cached(self):
         r = FakeRunner([ps_rule()])
@@ -109,7 +109,7 @@ class ProcsTests(unittest.TestCase):
 def tmux_line(**kw):
     row = {"session_id": "$1", "session_name": "work", "session_created": "1700000000", "session_attached": "1",
            "window_active": "1", "pane_active": "1", "pane_id": "%3", "pane_pid": "101", "pane_tty": "/dev/ttys003",
-           "pane_current_path": "/Users/me/Projects/app", "pane_current_command": "claude", "pane_title": "✳ Fix",
+           "pane_current_path": "/Users/someone/Projects/app", "pane_current_command": "claude", "pane_title": "✳ Fix",
            "window_width": "120", "window_height": "40", "window_activity": "1700000000"}
     row.update(kw)
     return tmuxsrc.SEP.join(row[f] for f in tmuxsrc.FIELDS)
@@ -150,7 +150,7 @@ class TmuxTests(unittest.TestCase):
         self.assertTrue(all(rb.ID_RE.match(i) for i in ids))
         info = b.call("info", {"id": "tmux:default:work"})
         self.assertEqual((info["agent"], info["source"], info["stream"], info["backend"]), ("claude", "tmux", True, "tmux"))
-        self.assertEqual(info["cwd"], "/Users/me/Projects/app")
+        self.assertEqual(info["cwd"], "/Users/someone/Projects/app")
         self.assertEqual(info["title"], "✳ Fix")
         self.assertTrue(info["attached"])
         self.assertIsNotNone(info["agentStarted"])
@@ -236,7 +236,7 @@ class TabsTests(unittest.TestCase):
         a = rows["tab:terminal:7:1"]
         self.assertEqual((a["agent"], a["source"], a["stream"], a["status"]), ("claude", "terminal", False, "blocked"))
         self.assertEqual(a["question"], "Allow this?")
-        self.assertEqual(a["cwd"], "/Users/me/Projects/app")
+        self.assertEqual(a["cwd"], "/Users/someone/Projects/app")
         self.assertEqual(rows["tab:terminal:7:2"]["label"], "build")
         self.assertEqual(b.permission(), "ok")
         self.assertEqual(b.sources(), ["terminal"])

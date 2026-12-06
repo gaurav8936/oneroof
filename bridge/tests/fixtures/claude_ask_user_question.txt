@@ -1,6 +1,6 @@
 What is Monday, and which areas should the next 3 days go to? Pick all that apply, and use 'Other' to tell me what Monday is.
 ❯ 1. [ ] Agent Air demo-ready
-agentair.ai on prod: perf fixes (ZIB-1874 heavy answers, 1873, 1875), demo seats, storefronts, Stay/Direct, App Store 1.0.1
+agentair.ai on prod: perf fixes (ABC-1874 heavy answers, 1873, 1875), demo seats, storefronts, Stay/Direct, App Store 1.0.1
 2. [ ] One Roof
 Next release (2.0.7 tracing / memory / drift, enhancements), install and verify
 3. [ ] Public presence

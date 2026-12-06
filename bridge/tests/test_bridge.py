@@ -180,7 +180,7 @@ class Timelines(unittest.TestCase):
         self.assertEqual([(s["id"], s["kind"], s["title"], s["ok"]) for s in m0["steps"]],
                          [("m0s0", "read", "page-chat.ts", True), ("m0s1", "edit", "page-chat.ts", True),
                           ("m0s2", "test", "python3 -m pytest tests -q", False)])
-        self.assertEqual(v["milestones"][2]["title"], "ZIB-1 · [x] page chat")
+        self.assertEqual(v["milestones"][2]["title"], "ABC-1 · [x] page chat")
         self.assertEqual(v["milestones"][4]["steps"][0]["ok"], None)   # no result yet
         self.assertEqual(v["last"], "m4s0")
 

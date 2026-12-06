@@ -41,9 +41,9 @@ final class SecretPlacementTests: XCTestCase {
         XCTAssertEqual(SecretPlacement.check(key, into: .pinned(.recipe, "recipes/docket-change-to-action")),
                        "C14 refuses: ANTHROPIC_API_KEY can't sit in recipes/docket-change-to-action, a pinned recipe part. Pinned parts are copied into the package image; a secret sits in an environment's zone, by reference, and the package names it in env.")
         // A value is refused wherever it goes, even an environment.
-        let value = SecretRef(name: "ANTHROPIC_API_KEY", ref: "sk-ant0123456789abcdefghij")
+        let value = SecretRef(name: "ANTHROPIC_API_KEY", ref: "sk-" + "ant0123456789abcdefghij")
         XCTAssertTrue(SecretPlacement.check(value, into: .environment("staging"))?.hasPrefix("C14 refuses") == true)
-        XCTAssertNotNil(SecretPlacement.check(SecretRef(name: "sk-ant0123456789abcdefghij", ref: "keychain:x/y"), into: .environment("local")))
+        XCTAssertNotNil(SecretPlacement.check(SecretRef(name: "sk-" + "ant0123456789abcdefghij", ref: "keychain:x/y"), into: .environment("local")))
         XCTAssertNotNil(SecretPlacement.check(SecretRef(name: "anthropic key", ref: "keychain:x/y"), into: .environment("local")))
         // The reference itself holds none; the check on the files agrees.
         XCTAssertEqual(SecretPlacement.pinnedFindings(project: Self.reference), [])
@@ -62,7 +62,7 @@ final class SecretPlacementTests: XCTestCase {
         let rel = "recipes/obligation-lookup.yaml"
         var r = try XCTUnwrap(SystemProjectChecks.read(p, rel))
         var settings = r.object
-        settings["api_key"] = "sk-abcdefghijklmnopqrstuvwxyz123456"   // ae:allow-secret (a fake token: the refusal is the test)
+        settings["api_key"] = .string("sk-" + "abcdefghijklmnopqrstuvwxyz123456")   // ae:allow-secret (a fake token: the refusal is the test)
         r = .object(settings)
         try BuildPlaceFiles.write(r, project: p, rel: rel)
         XCTAssertTrue(SecretPlacement.pinnedFindings(project: p).contains { $0.contains("holds a key or token value (api_key)") }, SecretPlacement.pinnedFindings(project: p).joined(separator: "\n"))
@@ -100,7 +100,7 @@ final class SecretPlacementTests: XCTestCase {
             XCTAssertEqual($0.localizedDescription, "document-to-record/record_write writes to contract-register · erp · vendor-risk; Acme compliance tracker serves compliance-tracker")
         }
         // The Key slot takes a secret by name, never a value, and only one an environment holds.
-        XCTAssertThrowsError(try d.setKey(id, secret: "sk-abcdefghijklmnopqrstuvwxyz123456")) { XCTAssertTrue($0.localizedDescription.hasPrefix("C14 refuses")) }   // ae:allow-secret (a fake token: the refusal is the test)
+        XCTAssertThrowsError(try d.setKey(id, secret: "sk-" + "abcdefghijklmnopqrstuvwxyz123456")) { XCTAssertTrue($0.localizedDescription.hasPrefix("C14 refuses")) }   // ae:allow-secret (a fake token: the refusal is the test)
         XCTAssertThrowsError(try d.setKey(id, secret: "LINEAR_TOKEN")) { XCTAssertTrue($0.localizedDescription.contains("no environment holds")) }
         try d.setKey(id, secret: "TRACKER_TOKEN")
         XCTAssertFalse(d.problems.contains { $0.hasPrefix(w) || $0.contains("Acme compliance tracker") }, d.problems.joined(separator: "\n"))

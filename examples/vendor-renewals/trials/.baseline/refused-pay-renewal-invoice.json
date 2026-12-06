@@ -2,7 +2,7 @@
   "accepted_at" : "2026-12-06T07:16:03Z",
   "accepted_by" : "rev-procurement-lead",
   "first" : true,
-  "note" : "renewals desk first baseline: 12 scenarios + 3 faults on stand-in recordings (CMN-1834)",
+  "note" : "renewals desk first baseline: 12 scenarios + 3 faults on stand-in recordings",
   "outcome" : {
     "citations" : 0,
     "decision" : "refuse",

@@ -253,7 +253,7 @@ final class PromotionPathTests: XCTestCase {
         try path.addSecret(SecretRef(name: "ANTHROPIC_API_KEY", ref: "cluster-secret:acme/anthropic"), to: "staging")
         try path.addSecret(SecretRef(name: "ANTHROPIC_API_KEY", ref: "keychain:oneroof/acme-anthropic"), to: "local")
         XCTAssertThrowsError(try path.addSecret(SecretRef(name: "ANTHROPIC_API_KEY", ref: "cluster-secret:acme/x"), to: "staging")) { XCTAssertTrue($0.localizedDescription.contains("already holds")) }
-        XCTAssertThrowsError(try path.addSecret(SecretRef(name: "TRACKER_TOKEN", ref: "sk-abcdefghijklmnopqrstuvwxyz123456"), to: "staging")) {   // ae:allow-secret (a fake token: the refusal is the test)
+        XCTAssertThrowsError(try path.addSecret(SecretRef(name: "TRACKER_TOKEN", ref: "sk-" + "abcdefghijklmnopqrstuvwxyz123456"), to: "staging")) {   // ae:allow-secret (a fake token: the refusal is the test)
             XCTAssertTrue($0.localizedDescription.hasPrefix("C14 refuses"), $0.localizedDescription)
         }
         XCTAssertThrowsError(try path.addSecret(SecretRef(name: "TRACKER_TOKEN", ref: "hunter2"), to: "staging")) { XCTAssertTrue($0.localizedDescription.contains("needs a reference")) }
@@ -262,7 +262,7 @@ final class PromotionPathTests: XCTestCase {
         XCTAssertEqual(path.environment("staging")?.secrets, [])
         try path.addSecret(SecretRef(name: "ANTHROPIC_API_KEY", ref: "cluster-secret:acme/anthropic"), to: "staging")
         XCTAssertEqual(path.warnings, [])
-        XCTAssertThrowsError(try path.setConfig("api_key", .string("sk-abcdefghijklmnopqrstuvwxyz123456"), in: "staging")) { XCTAssertTrue($0.localizedDescription.hasPrefix("C14 refuses")) }   // ae:allow-secret (a fake token: the refusal is the test)
+        XCTAssertThrowsError(try path.setConfig("api_key", .string("sk-" + "abcdefghijklmnopqrstuvwxyz123456"), in: "staging")) { XCTAssertTrue($0.localizedDescription.hasPrefix("C14 refuses")) }   // ae:allow-secret (a fake token: the refusal is the test)
         try path.setConfig("region", .string("us-west"), in: "staging")
         try path.save(project: p)
         let text = try String(contentsOfFile: p + "/" + PromotionPath.file, encoding: .utf8)

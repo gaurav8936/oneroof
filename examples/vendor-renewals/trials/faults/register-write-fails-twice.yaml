@@ -1,4 +1,4 @@
-# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+# Renewals example · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
 id: register-write-fails-twice
 code: F-03
 title: "The contract register refuses the write twice: one key, no duplicate, the case goes to a person"

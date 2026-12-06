@@ -261,7 +261,7 @@ extension CaseRun {
         let t0 = Date()
         let argv = commandArgv(def)
         let c = caseValue
-        // CMN-1834 · `carried`: the block outputs as produced (`<stage>.<output>` → records, not their count), so a
+        // Renewals example · `carried`: the block outputs as produced (`<stage>.<output>` → records, not their count), so a
         // command after a reader can read the fields themselves; `today`: the run's date (the trials rig's virtual
         // clock when it sets one), so a date rule in a command is deterministic. Both are additive: older commands
         // ignore them.
@@ -287,7 +287,7 @@ extension CaseRun {
             for (k, v) in out.object where !["result", "outputs", "summary", "citations"].contains(k) && outputs[k] == nil { outputs[k] = v }
             answered = outputs
             let result = out["result"]?.string ?? "ok"
-            // CMN-1833: a code block that answers `document: {text, withheld}` decides what the readers after it are
+            // Blueprint v2: a code block that answers `document: {text, withheld}` decides what the readers after it are
             // shown (the renewals desk cuts Schedule A, the fees, before the hosted readers): the readers key their
             // answers by that text and a real reader slot is sent only that text.
             if let shown = outputs["document"]?["text"]?.string, ensureDocument() {

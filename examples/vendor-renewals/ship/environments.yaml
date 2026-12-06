@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "note": "The renewals desk's path (CMN-1834): local → staging → Acme's VM. Every wire keeps the exam bar, the package check and the trials gate; going to Acme's VM also needs a 24-hour soak on staging and the root reviewer's approval (the controller), with a 10% canary. Promotion is permission, not deployment.",
+  "note": "The renewals desk's path: local → staging → Acme's VM. Every wire keeps the exam bar, the package check and the trials gate; going to Acme's VM also needs a 24-hour soak on staging and the root reviewer's approval (the controller), with a 10% canary. Promotion is permission, not deployment.",
   "environments": [
     {
       "id": "local",

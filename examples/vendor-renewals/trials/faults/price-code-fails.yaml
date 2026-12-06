@@ -1,4 +1,4 @@
-# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+# Renewals example · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
 id: price-code-fails
 code: F-02
 title: "The price code errors: pricing is never guessed, the Quillmoor renewal goes to procurement, escalated"

@@ -1,4 +1,4 @@
-# CMN-1834 · How each person answers the procurement approval when a scenario has no `people:` of its own. Rules
+# Renewals example · How each person answers the procurement approval when a scenario has no `people:` of its own. Rules
 # top to bottom, the first that holds answers; no rule = the scenario fails (never a guessed answer). Both people are
 # on the team (team.yaml). The rules read the decide block's outputs (`decide.decision`, `decide.approver`).
 people:

@@ -203,7 +203,7 @@
     - save.
   - Save keeps order and formatting; the reference is read-only.
 - **Full package** with the app target (`app/Vendor` symlinked to the main checkout's GhosttyKit and RoofVT,
-  `--manifest-cache none`), after rebasing onto `ganarasi/live` 2336d85a (Trials T0): **Build complete**.
+  `--manifest-cache none`), after rebasing onto the live branch at 2336d85a (Trials T0): **Build complete**.
   `swift test`: **1,945 tests, 0 failures, 3 skipped** (the existing env-gated skips). F5 adds 35. The first full run
   had 1 failure (choice 32), fixed by that test's update.
 - **Acme unchanged:** `oneroof-trials run --project references/acme-2015 --mode mock` gives 13/13, 0 failed,

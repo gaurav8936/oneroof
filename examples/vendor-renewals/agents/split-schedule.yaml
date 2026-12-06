@@ -5,7 +5,7 @@
   "serving": "in-process",
   "harness": "command block (plug-in slot contract)",
   "tools_context": [],
-  "instructions": "tools/split-schedule.py: cut Schedule A (the fees) out of the contract text the readers are shown and hand its lines only to price. Restricted data: code only, no model (CMN-1833).",
+  "instructions": "tools/split-schedule.py: cut Schedule A (the fees) out of the contract text the readers are shown and hand its lines only to price. Restricted data: code only, no model.",
   "permissions": {
     "writes": [
       "document",

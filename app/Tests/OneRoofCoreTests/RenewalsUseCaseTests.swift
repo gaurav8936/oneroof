@@ -1,9 +1,9 @@
 import XCTest
 @testable import OneRoofCore
 
-/// CMN-1834 · The renewals desk (`examples/vendor-renewals`): a brand-new use case built on New system's documents
+/// Renewals example · The renewals desk (`examples/vendor-renewals`): a brand-new use case built on New system's documents
 /// archetype and extended by hand (three command blocks, a renewal intent, per-field data classes, a cast with rules;
-/// CMN-1833: `split_schedule` cuts the fees out before the hosted readers).
+/// Blueprint v2: `split_schedule` cuts the fees out before the hosted readers).
 /// It stays green: the six answers still choose the archetype, the project checks clean with no warnings, every trial
 /// passes and every fault is safe, five runs give the same outcome, each contract gets its decision, pricing never
 /// reaches a model, a command block sees the carried outputs and the rig's date, and the manifest lists every file.
@@ -166,7 +166,7 @@ final class RenewalsUseCaseTests: XCTestCase {
         XCTAssertTrue(r.text.contains("C2"), r.text)
     }
 
-    // MARK: CMN-1833 · the fees never reach a hosted block
+    // MARK: Blueprint v2 · the fees never reach a hosted block
 
     /// D94's request-block trace found the first build's leak: the restricted fees came in with the request (inside the
     /// contract text, Schedule A) and reached both hosted readers. `split_schedule` (code) now cuts Schedule A out before

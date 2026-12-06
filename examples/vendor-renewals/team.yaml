@@ -1,7 +1,7 @@
 {
   "team": "renewals-desk",
   "format": 1,
-  "note": "From New system, answer 3 (the procurement lead and the controller), restructured by hand (CMN-1834): the procurement lead owns renewals and approves up to the 250,000 limit; the controller is the root reviewer and approves above it. The engine reads data/register/reviewers.json, kept in step with this file.",
+  "note": "From New system, answer 3 (the procurement lead and the controller), restructured by hand: the procurement lead owns renewals and approves up to the 250,000 limit; the controller is the root reviewer and approves above it. The engine reads data/register/reviewers.json, kept in step with this file.",
   "roles": [
     {
       "id": "renewals-root",

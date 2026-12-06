@@ -219,7 +219,7 @@ routing by mac id first.
 - **Ship:** `bash ~/Projects/_common/scripts/ci/cicd-trace.sh --repo oneroof …` with a targeted `CICD_LIFT` (oneroof's live
   holds other sessions' work; never a Rule-4 reset of oneroof).
 - **APNs key:** `bash relay/scripts/add-apns-key.sh` writes Secret `oneroof-relay-apns` (key.p8, key_id, team_id) in both
-  namespaces from `~/Projects/_common/access_admin/*AuthKey_<KEYID>.p8`. Rotate: new key file, run it again, revoke the
+  namespaces from `$ONEROOF_KEY_DIR/*AuthKey_<KEYID>.p8` (the owner's private key folder). Rotate: new key file, run it again, revoke the
   old key in the developer portal.
 - **Check it live:** `cd relay && go run ./cmd/relay-probe -url https://relay.zibajoon.com -want-push` (test Mac + test
   phone: frames both ways, limits, a push to a fake token that must come back `400 BadDeviceToken`; `-hold 90s` for

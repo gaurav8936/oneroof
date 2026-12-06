@@ -3,7 +3,7 @@
 #   1. developer.apple.com → Certificates, IDs & Profiles → Keys → + → name "One Roof push", tick
 #      "Apple Push Notifications service (APNs)" → Continue → Register → Download (AuthKey_XXXXXXXXXX.p8, once only).
 #   2. bash ~/Projects/labs/oneroof/bridge/setup-push.sh ~/Downloads/AuthKey_XXXXXXXXXX.p8
-# Copies the key into _common/access_admin (git-ignored, 0600), writes ~/.config/oneroof/apns.env, restarts the bridge,
+# Copies the key into $ONEROOF_KEY_DIR (default ~/.config/oneroof/keys, 0600), writes ~/.config/oneroof/apns.env, restarts the bridge,
 # and prints whether the bridge now sends alerts. Never prints the key. Safe to run again.
 set -euo pipefail
 p8="${1:-}"
@@ -12,7 +12,7 @@ name=$(basename "$p8")
 key_id="${2:-$(echo "$name" | sed -nE 's/^AuthKey_([A-Z0-9]{10})\.p8$/\1/p')}"
 [ -n "$key_id" ] || { echo "Can't read the key id from $name; pass it as the second argument."; exit 1; }
 openssl pkey -in "$p8" -noout 2>/dev/null || { echo "$name is not a valid .p8 key."; exit 1; }
-dest_dir="$HOME/Projects/_common/access_admin/apple"
+dest_dir="${ONEROOF_KEY_DIR:-$HOME/.config/oneroof/keys}"
 mkdir -p "$dest_dir"
 dest="$dest_dir/oneroof_apns_AuthKey_${key_id}.p8"
 cp "$p8" "$dest"
@@ -30,4 +30,4 @@ sleep 2
 T=$(cat "$HOME/.config/oneroof/bridge-token")
 echo "Key $key_id installed. Bridge push state:"
 curl -s -H "Authorization: Bearer $T" localhost:3972/api/push; echo
-echo "You can delete $p8 from Downloads now (a copy is in access_admin)."
+echo "You can delete $p8 from Downloads now (a copy is in $dest_dir)."

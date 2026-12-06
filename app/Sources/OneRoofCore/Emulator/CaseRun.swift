@@ -33,7 +33,7 @@ struct CaseRun {
         var escalate = false, why: [String] = [], highFrames: [String] = []
         var verified = 0, checked = 0
         var docRef: String?, docType: String?, docSha: String?
-        /// CMN-1833 · the document text the readers are shown when a code block cut part of it out (`document: {text,
+        /// Blueprint v2 · the document text the readers are shown when a code block cut part of it out (`document: {text,
         /// withheld}` in its answer, e.g. the renewals desk's `split_schedule`); nil = the whole file. `docSha` is then
         /// this text's hash, so the readers' answers are keyed by what they were shown.
         var docShownText: String?, docShownBy: String?, docWithheld: [String] = []
@@ -548,7 +548,7 @@ struct CaseRun {
         for f in names {
             let key = "sha256:" + sha256Hex(Data("\(ctx.docSha ?? "")|\(f)".utf8))
             var payload: [String: JSONValue] = ["document": .string(ref), "doc_type": ctx.docType.map { .string($0) } ?? .null, "field": .string(f)]
-            // CMN-1833: when a code block cut the document, the reader is sent only the text it may see.
+            // Blueprint v2: when a code block cut the document, the reader is sent only the text it may see.
             if let shown = ctx.docShownText { payload["text"] = .string(shown) }
             let ans = engine.modelAnswer(role: agent, key: key, refFields: ["document": .string(ref), "field": .string(f)], payload: .object(payload))
             switch ans.source {
