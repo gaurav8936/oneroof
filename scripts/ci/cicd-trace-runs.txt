@@ -1,0 +1,1 @@
+# cicd-trace.sh ship log for oneroof (one line per ship of relay/ through Woodpecker → Kargo → Argo CD; LAB-2806)
