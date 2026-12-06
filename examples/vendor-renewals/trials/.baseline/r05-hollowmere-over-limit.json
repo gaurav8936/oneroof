@@ -1,0 +1,116 @@
+{
+  "accepted_at" : "2026-12-06T07:16:03Z",
+  "accepted_by" : "rev-procurement-lead",
+  "first" : true,
+  "note" : "renewals desk first baseline: 12 scenarios + 3 faults on stand-in recordings (CMN-1834)",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "procurement_approval: rev-procurement-lead escalate",
+        "procurement_approval: rev-controller approve"
+      ],
+      "review" : {
+        "escalated" : true,
+        "queue" : "controller",
+        "reviewer" : "rev-controller"
+      },
+      "state" : "approved"
+    },
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "vendor_renewal_review"
+    ],
+    "reason" : "routed to contract-renewal (vendor_renewal_review)",
+    "recipe" : "contract-renewal",
+    "review" : {
+      "escalated" : false,
+      "queue" : "procurement-lead",
+      "reviewer" : "rev-procurement-lead"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "fast_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "prover",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "rules",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "price",
+        "decided_by" : "command",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "decide",
+        "decided_by" : "command",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "vendor_renewals",
+    "warrant_hash" : "sha256:a4a0eb8ee91858843e5d026c7b45afe03a84003afe3585fe7a87f4da093d7909",
+    "wires" : [
+      "read_terms>prove",
+      "prove>floors",
+      "floors>price",
+      "price>decide",
+      "decide>router",
+      "router>approval",
+      "procurement_approval.on_escalate",
+      "procurement_approval.on_approve",
+      "register_write>finish"
+    ],
+    "writes" : [
+      "contract-register · register_write · after procurement_approval.approve · key {case.id}:renewal · written · fields: approver=controller, contract=ren-hollowmere-0005, decision=renew, notice_deadline=2027-03-02, reasons=sha256:5e31967380ed0483, reviewer=rev-controller, vendor=Hollowmere Analytics Corp."
+    ]
+  },
+  "project_hash" : "sha256:da3b632dbc037b4290646522f729eab6020613bbea40c5daf57a3b400d4d43b2"
+}

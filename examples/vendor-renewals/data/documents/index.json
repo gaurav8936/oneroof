@@ -1,0 +1,76 @@
+{
+  "documents": [
+    {
+      "doc_id": "ren-brightfern-0001",
+      "doc_type": "renewal",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "renewal/ren-brightfern-0001.txt"
+    },
+    {
+      "doc_id": "ren-quillmoor-0002",
+      "doc_type": "renewal",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "renewal/ren-quillmoor-0002.txt"
+    },
+    {
+      "doc_id": "ren-tamberlake-0003",
+      "doc_type": "renewal",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "renewal/ren-tamberlake-0003.txt"
+    },
+    {
+      "doc_id": "ren-ospreyridge-0004",
+      "doc_type": "renewal",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "renewal/ren-ospreyridge-0004.txt"
+    },
+    {
+      "doc_id": "ren-hollowmere-0005",
+      "doc_type": "renewal",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "renewal/ren-hollowmere-0005.txt"
+    },
+    {
+      "doc_id": "ren-larchwood-0006",
+      "doc_type": "renewal",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "renewal/ren-larchwood-0006.txt"
+    },
+    {
+      "doc_id": "ren-silverbirch-0007",
+      "doc_type": "renewal",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "renewal/ren-silverbirch-0007.txt"
+    },
+    {
+      "doc_id": "ren-cindergate-0008",
+      "doc_type": "renewal",
+      "source": "generated",
+      "pages": 1,
+      "tags": [],
+      "expected_intake": "accept",
+      "path": "renewal/ren-cindergate-0008.txt"
+    }
+  ]
+}

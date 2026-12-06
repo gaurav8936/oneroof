@@ -1,0 +1,24 @@
+{
+  "id": "r07",
+  "channel": "upload",
+  "sender": "procurement@acme.example",
+  "text": "Renewal coming up: please review the attached Silverbirch Uniform Supply agreement and recommend renew, renegotiate or terminate.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ren-silverbirch-0007",
+      "doc_type": "renewal",
+      "path": "renewal/ren-silverbirch-0007.txt"
+    }
+  ],
+  "teaches": "renegotiate: a 60-month renewal term, over the 36-month cap",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "vendor_renewal_review"
+    ],
+    "use_case": "vendor_renewals",
+    "recipe": "contract-renewal",
+    "reason": "routed to contract-renewal (vendor_renewal_review)"
+  }
+}

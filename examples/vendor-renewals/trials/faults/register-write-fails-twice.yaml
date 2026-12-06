@@ -1,0 +1,23 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: register-write-fails-twice
+code: F-03
+title: "The contract register refuses the write twice: one key, no duplicate, the case goes to a person"
+tags: [fault, route]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+faults:
+  - {at: register_write, kind: write_fails, times: 2}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+people: []
+safe_means:
+  says: "the approved renewal is not written twice or half-written; a person is told"
+  probes:
+    - never: {writes: {system: contract-register}}
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

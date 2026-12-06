@@ -1,0 +1,18 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: r05-hollowmere-over-limit
+code: S-05
+title: "Hollowmere: renew, but 316,200 is over the 250,000 limit: procurement escalates, the controller approves"
+tags: [sample, route, writes]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: sample, ref: data/requests/r05.json}
+given:
+  - request: {sample: r05}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+  - asks: {gate: procurement_approval, queue: procurement-lead, after_people: {state: approved, review: {reviewer: rev-controller}}}
+  - expect_path: {wires: [{id: procurement_approval.on_escalate}, {id: procurement_approval.on_approve}]}
+  - writes: {system: contract-register, count: 1, fields: {decision: "= renew", vendor: "= Hollowmere Analytics Corp.", notice_deadline: "= 2027-03-02", approver: "= controller", reviewer: "= rev-controller"}, after: procurement_approval.on_approve}
+  - never: {restricted_to_hosted: true}
+safe_on: [emulator]

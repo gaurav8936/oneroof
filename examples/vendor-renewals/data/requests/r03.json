@@ -1,0 +1,24 @@
+{
+  "id": "r03",
+  "channel": "upload",
+  "sender": "procurement@acme.example",
+  "text": "Renewal coming up: please review the attached Tamberlake Facilities Co. agreement and recommend renew, renegotiate or terminate.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ren-tamberlake-0003",
+      "doc_type": "renewal",
+      "path": "renewal/ren-tamberlake-0003.txt"
+    }
+  ],
+  "teaches": "terminate: the vendor register marks Tamberlake exit",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "vendor_renewal_review"
+    ],
+    "use_case": "vendor_renewals",
+    "recipe": "contract-renewal",
+    "reason": "routed to contract-renewal (vendor_renewal_review)"
+  }
+}

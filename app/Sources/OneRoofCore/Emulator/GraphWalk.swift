@@ -218,11 +218,20 @@ extension CaseRun {
         let t0 = Date()
         let argv = commandArgv(def)
         let c = caseValue
-        let input: JSONValue = .object(["block": .string(block.isEmpty ? role : block),
+        // CMN-1834 · `carried`: the block outputs as produced (`<stage>.<output>` → records, not their count), so a
+        // command after a reader can read the fields themselves; `today`: the run's date (the trials rig's virtual
+        // clock when it sets one), so a date rule in a command is deterministic. Both are additive: older commands
+        // ignore them.
+        var input: JSONValue = .object(["block": .string(block.isEmpty ? role : block),
                                         "case": .object(["id": c["id"] ?? .null, "text": c["text"] ?? .null, "channel": c["channel"] ?? .null,
                                                          "sender": c["sender"] ?? .null, "attachments": c["attachments"] ?? .array([]),
                                                          "use_case": c["use_case"] ?? .null, "intents": c["intake"]?["intents_present"] ?? .array([])]),
-                                        "outputs": .object(runOutputs.mapValues { .string($0) })])
+                                        "outputs": .object(runOutputs.mapValues { .string($0) }),
+                                        "carried": .object(carriedOutputs)])
+        if let today = engine.today {
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = TimeZone(identifier: "UTC"); f.locale = Locale(identifier: "en_US_POSIX")
+            input = input.setting(["today": .string(f.string(from: today))])
+        }
         let slot = Slot(kind: .command, command: argv, timeout: def["timeout"]?.double ?? 30)
         let res = engine.runCodeSlot(slot, role: role, input: input)
         switch res {

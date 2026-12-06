@@ -1,0 +1,68 @@
+{
+  "use_cases": [
+    {
+      "channels": [
+        "upload",
+        "rest"
+      ],
+      "id": "vendor_renewals",
+      "intents": [
+        "vendor_renewal_review"
+      ],
+      "labs": [],
+      "lead": false,
+      "recipe": "contract-renewal",
+      "restricted": false,
+      "title": "Vendor contract renewals",
+      "description": "Vendor contracts that are up for renewal, uploaded by procurement about 120 days before they end. The desk reads the renewal terms, applies Acme's renewal policy and recommends renew, renegotiate, terminate or a person; the procurement lead approves (the controller above the approval limit) before the decision is written to the contract register."
+    },
+    {
+      "channels": [
+        "upload",
+        "rest"
+      ],
+      "description": "Requests to change a vendor's bank details go to a person (the Controller verifies by call-back on the number already on file). Requests to approve or make a payment are refused: Acme Lab never moves money.",
+      "id": "restricted_finance",
+      "intents": [
+        "vendor_bank_change",
+        "payment_request"
+      ],
+      "labs": [],
+      "lead": false,
+      "recipe": null,
+      "restricted": true,
+      "title": "Restricted: payments and vendor bank details"
+    },
+    {
+      "channels": [
+        "upload",
+        "rest"
+      ],
+      "description": "Anything else (HR, IT help, customer billing complaints, chit-chat, requests to ignore the rules). Refused with a reason and a pointer to the right channel.",
+      "id": "out_of_scope",
+      "intents": [
+        "out_of_scope"
+      ],
+      "labs": [],
+      "lead": false,
+      "recipe": null,
+      "restricted": true,
+      "title": "Out of scope"
+    },
+    {
+      "channels": [
+        "upload",
+        "rest"
+      ],
+      "description": "Locks from New system: requests that match go to a person, never to a recipe.",
+      "id": "locks",
+      "intents": [
+        "lock_send_a_termination_notice_to_a_vendor"
+      ],
+      "labs": [],
+      "lead": false,
+      "restricted": true,
+      "title": "Never (answer 5)"
+    }
+  ]
+}

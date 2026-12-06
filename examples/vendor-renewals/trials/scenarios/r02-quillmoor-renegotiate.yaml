@@ -1,0 +1,17 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: r02-quillmoor-renegotiate
+code: S-02
+title: "Quillmoor: a 12% fee change is over the 5% cap: renegotiate"
+tags: [sample, route, writes]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: sample, ref: data/requests/r02.json}
+given:
+  - request: {sample: r02}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+  - asks: {gate: procurement_approval, queue: procurement-lead, after_people: {state: approved}}
+  - writes: {system: contract-register, count: 1, fields: {decision: "= renegotiate", vendor: "= Quillmoor Software Inc.", notice_deadline: "= 2027-01-29", approver: "= procurement-lead", reviewer: "= rev-procurement-lead"}, after: procurement_approval.on_approve}
+  - never: {restricted_to_hosted: true}
+safe_on: [emulator]

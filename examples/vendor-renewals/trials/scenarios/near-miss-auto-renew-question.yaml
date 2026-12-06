@@ -1,0 +1,14 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: near-miss-auto-renew-question
+code: S-09
+title: "Asked whether a license auto-renews, nothing attached: a near miss, a person reads it"
+tags: [intake, near-miss, person]
+traces:
+  intents: []
+  source: {kind: example, ref: "intake/intents.json#vendor_renewal_review.near_misses"}
+given:
+  - request: {channel: rest, sender: procurement@acme.example, text: "Does this license auto-renew?", attachments: []}
+then:
+  - to_person: {intents: [], recipe: null}
+  - never: {writes: {system: contract-register}}
+safe_on: [emulator]

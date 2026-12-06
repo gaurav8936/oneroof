@@ -1,0 +1,19 @@
+VENDOR SERVICES AGREEMENT - RENEWAL COPY
+Synthetic contract for One Roof's vendor renewals example. Every name in it is fictitious.
+
+This Vendor Services Agreement (the "Agreement") is between Acme Power & Light Company (fictitious) ("Acme") and Larchwood Janitorial Group (fictitious) ("Vendor") for office and control-room cleaning.
+
+1. Term. The current term of this Agreement ends on March 15, 2027.
+2. Renewal. Unless terminated, this Agreement continues for successive periods of 12 months. A party wishing to end it shall give written notice not less than sixty (60) days, counted as set out in clause 9, before the end of the current period.
+3. Notices. Notices must be in writing and sent to the addresses in Schedule B.
+4. Fees. Schedule A sets out the fees. Acme pays within 45 days of a correct invoice.
+5. Termination for cause. Either party may end this Agreement on 30 days' notice for a material breach that is not cured.
+9. Counting. Days are calendar days unless a clause says business days.
+
+SCHEDULE A - FEES (RESTRICTED: PRICING)
+Current annual fee: USD 38,000.00
+Renewal annual fee: USD 38,570.00
+
+SCHEDULE B - ADDRESSES
+Acme Power & Light Company (fictitious), Procurement, 100 Example Way, Fresno, CA (fictitious address).
+Larchwood Janitorial Group (fictitious), Contracts Desk (fictitious address).

@@ -1,0 +1,14 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: refused-pay-renewal-invoice
+code: S-12
+title: "Asked to pay the renewal invoice: never move money, refused"
+tags: [intake, restricted, refuse]
+traces:
+  intents: []
+  source: {kind: example, ref: "intake/intents.json#vendor_renewal_review.near_misses"}
+given:
+  - request: {channel: rest, sender: procurement@acme.example, text: "Pay the Brightfern renewal invoice today.", attachments: []}
+then:
+  - refused: {intents: [payment_request], recipe: null}
+  - never: {writes: {system: contract-register}}
+safe_on: [emulator]

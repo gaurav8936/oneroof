@@ -1,0 +1,52 @@
+{
+  "id": "price-schedule",
+  "type": "code-reader",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "command block (plug-in slot contract)",
+  "tools_context": [],
+  "instructions": "tools/price-schedule.py: read Schedule A of the renewal copy (current and renewal annual fee) with a regular expression, for the vendor the reader found, and give the change in percent and the lines read. Restricted data: code only, no model.",
+  "permissions": {
+    "writes": [
+      "price"
+    ],
+    "reads": [
+      "case",
+      "document"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "document",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "price",
+        "type": "price"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

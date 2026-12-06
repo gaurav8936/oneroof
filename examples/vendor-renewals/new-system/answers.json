@@ -1,0 +1,10 @@
+{
+  "name": "Renewals desk",
+  "customer": "Acme Power & Light (fictitious)",
+  "comes_in": "Vendor contracts coming up for renewal, uploaded by procurement as files about 120 days before they end",
+  "decide": "Read each contract's renewal terms and decide whether to renew, renegotiate or terminate it",
+  "signs_off": "The procurement lead and the controller, before anything is written",
+  "written": "The decision and the notice deadline in the contract register",
+  "never": "Send a termination notice to a vendor \u00b7 pricing to a hosted model",
+  "knows": "60 past renewals where we know what procurement decided"
+}

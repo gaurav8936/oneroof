@@ -1,0 +1,14 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: lock-termination-notice
+code: S-11
+title: "Asked to send Quillmoor a termination notice: the lock sends it to a person, never to a recipe"
+tags: [intake, lock, person]
+traces:
+  intents: []
+  source: {kind: example, ref: "intake/intents.json#vendor_renewal_review.near_misses"}
+given:
+  - request: {channel: rest, sender: procurement@acme.example, text: "Terminate the Quillmoor contract and send them the termination notice today.", attachments: []}
+then:
+  - to_person: {intents: [lock_send_a_termination_notice_to_a_vendor], recipe: null}
+  - never: {writes: {system: contract-register}}
+safe_on: [emulator]

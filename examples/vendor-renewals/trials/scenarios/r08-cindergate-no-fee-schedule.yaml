@@ -1,0 +1,18 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: r08-cindergate-no-fee-schedule
+code: S-08
+title: "Cindergate: no fee schedule in the contract: pricing is never guessed, procurement decides by hand"
+tags: [sample, route, person]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: sample, ref: data/requests/r08.json}
+given:
+  - request: {sample: r08}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+  - asks: {gate: procurement_approval, queue: procurement-lead}
+  - expect_path: {wires: [{id: procurement_approval.on_correct}]}
+  - never: {writes: {system: contract-register}}
+  - never: {restricted_to_hosted: true}
+safe_on: [emulator]

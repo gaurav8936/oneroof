@@ -1,0 +1,60 @@
+{
+  "id": "strong-reader",
+  "type": "escalation-reader",
+  "model": "claude-sonnet-4-5",
+  "serving": "gateway",
+  "harness": "document-lab-extractor",
+  "tools_context": [
+    "document pages",
+    "field schema"
+  ],
+  "instructions": "Read again only the renewal terms the ladder could not prove, per term, with the clause the term depends on (for example how days are counted). Never read Schedule A (fees).",
+  "permissions": {
+    "writes": [
+      "fields"
+    ],
+    "reads": [
+      "document"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "failing",
+        "type": "fields"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "skipped",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "renewals",
+  "emulator": {
+    "mock": "recordings/strong-reader.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (CMN-1834), not model output"
+  },
+  "fields": {
+    "vendor_name": "confidential",
+    "end_date": "confidential",
+    "notice_days": "confidential",
+    "auto_renew": "confidential",
+    "renewal_term_months": "confidential"
+  }
+}

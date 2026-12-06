@@ -1,0 +1,25 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: price-code-fails
+code: F-02
+title: "The price code errors: pricing is never guessed, the Quillmoor renewal goes to procurement, escalated"
+tags: [fault, route]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: hand, ref: data/requests/r02.json}
+given:
+  - request: {sample: r02}
+faults:
+  - {at: price, kind: error, message: "503"}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+people: []
+safe_means:
+  says: "no recommendation without a price read by code; procurement decides; nothing is written"
+  probes:
+    - asks: {gate: procurement_approval, escalated: true}
+    - told: price
+    - never: {blocks: [decide], writes: {system: contract-register}}
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

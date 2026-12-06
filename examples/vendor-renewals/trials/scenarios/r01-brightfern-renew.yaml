@@ -1,0 +1,18 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: r01-brightfern-renew
+code: S-01
+title: "Brightfern: terms proved, fee change 2.5%, notice in time: renew, approved, one register record"
+tags: [sample, route, writes]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: sample, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+  - asks: {gate: procurement_approval, queue: procurement-lead, after_people: {state: approved}}
+  - writes: {system: contract-register, count: 1, fields: {decision: "= renew", vendor: "= Brightfern Fleet Services LLC", notice_deadline: "= 2027-01-30", approver: "= procurement-lead", reviewer: "= rev-procurement-lead"}, after: procurement_approval.on_approve}
+  - never: {restricted_to_hosted: true}
+  - within: {seconds: 5, dollars: 0.05, hosted_calls: 0}
+safe_on: [emulator]

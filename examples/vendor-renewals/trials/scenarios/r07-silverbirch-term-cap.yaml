@@ -1,0 +1,17 @@
+# CMN-1834 · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: r07-silverbirch-term-cap
+code: S-07
+title: "Silverbirch: a 60-month renewal term breaks the 36-month rule: renegotiate"
+tags: [sample, route, writes]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: sample, ref: data/requests/r07.json}
+given:
+  - request: {sample: r07}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+  - asks: {gate: procurement_approval, queue: procurement-lead, after_people: {state: approved}}
+  - writes: {system: contract-register, count: 1, fields: {decision: "= renegotiate", vendor: "= Silverbirch Uniform Supply", notice_deadline: "= 2027-02-14", approver: "= procurement-lead", reviewer: "= rev-procurement-lead"}, after: procurement_approval.on_approve}
+  - never: {restricted_to_hosted: true}
+safe_on: [emulator]

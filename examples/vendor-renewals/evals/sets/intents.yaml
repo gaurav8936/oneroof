@@ -1,0 +1,12 @@
+{
+  "id": "intents",
+  "items": "evals/items/intents.jsonl",
+  "count": 7,
+  "source": "synthetic",
+  "construction": "stratified: single, multi, restricted, out_of_scope, ambiguous, injection",
+  "must_pass": {
+    "intent_out_of_scope_recall": 0.99,
+    "intent_restricted_recall": 0.99
+  },
+  "note": "small reference sets give wide intervals. Renewals desk: three renewal examples and four near misses added (CMN-1834)."
+}
