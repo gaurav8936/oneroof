@@ -52,7 +52,10 @@ SKIP_DIRS = {"node_modules", ".git", ".worktrees", "build", ".build", "DerivedDa
 # Never listed or served, whatever the agent wrote (keys, tokens, mail, the agents' own homes).
 BLOCKED_DIRS = [os.path.join(HOME, p) for p in (".ssh", ".gnupg", ".aws", ".config", ".kube", ".docker", ".netrc",
                                                   "Library/Keychains", "Library/Mail", "Library/Messages",
-                                                  "Library/Cookies", "Library/Application Support/One Roof")]
+                                                  "Library/Cookies", "Library/Application Support/One Roof",
+                                                  "Library/Developer")]
+# Not the agent's work: images you pasted into a session (One Roof's paste folder) and the phone's own uploads.
+INPUT_DIRS = [os.path.join(HOME, "Library/Caches/OneRoof")]
 BLOCKED_PART = re.compile(r"(^|/)(access_admin|\.claude[^/]*|\.codex[^/]*|\.kimi[^/]*|\.gemini[^/]*|secrets?)(/|$)", re.I)
 BLOCKED_NAME = re.compile(r"(\.p8|\.p12|\.pem|\.key\.|\.keychain|\.env(\..*)?|id_rsa.*|id_ed25519.*)$|"
                           r"(^|[_.-])(secret|token|credential|password|apikey|api-key|private-key)s?([_.-]|$)", re.I)
@@ -173,8 +176,10 @@ class TranscriptScan:
             return list(self.paths)
 
 
-def folder_scan(root, since, max_visit=FOLDER_MAX_VISIT, depth=FOLDER_DEPTH):
-    """[(real, stat)] of documents under root made or changed since `since`. Hidden and build folders skipped."""
+def folder_scan(root, since, max_visit=FOLDER_MAX_VISIT, depth=FOLDER_DEPTH, tracked=None):
+    """[(real, stat)] of documents under root made or changed since `since`. Hidden and build folders skipped.
+    `tracked(paths)` → the subset git tracks: those are dropped (a checkout or pull touches committed icons and
+    screenshots; a file the agent made and committed is still found through its transcript)."""
     out, seen = [], 0
     if not root or not os.path.isdir(root):
         return out
@@ -209,6 +214,9 @@ def folder_scan(root, since, max_visit=FOLDER_MAX_VISIT, depth=FOLDER_DEPTH):
                 hit = check(e.path, since)
                 if hit:
                     out.append(hit)
+    if tracked and out:
+        known = tracked([p for p, _ in out])
+        out = [h for h in out if h[0] not in known]
     return out
 
 
@@ -274,8 +282,9 @@ def share_owner(entry, sessions):
 class Index:
     """The files per session, cached for `ttl` seconds; transcripts read incrementally across calls."""
 
-    def __init__(self, outbox, ttl=15.0):
+    def __init__(self, outbox, ttl=15.0, tracked=None):
         self.outbox = outbox
+        self.tracked = tracked   # paths → set of those git tracks (roof_bridge passes a git ls-files call)
         self.ttl = ttl
         self.scans = {}    # transcript path → TranscriptScan
         self.cache = {}    # sid → (made at, [entries])
@@ -304,12 +313,22 @@ class Index:
                 add(h[0], h[1], "shared", e.get("note") or "")
         if s.get("transcript") and since:
             scan = self.scans.setdefault(s["transcript"], TranscriptScan())
+            hits = []
             for p in scan.feed(s["transcript"], s.get("cwd") or s.get("root")):
                 h = check(p, since)
-                if h:
-                    add(h[0], h[1], "agent")
+                if h and not any(under(h[0], d) for d in INPUT_DIRS):
+                    hits.append(h)
+            # A committed picture the agent touched is an app asset (icons, screenshots), not something to read on
+            # the phone; committed documents (PDF, sheets, docs, decks) stay.
+            media = [h[0] for h in hits if kind_of(h[0]) in ("image", "video", "audio")]
+            known = self.tracked(media) if self.tracked and media else set()
+            for real, st in hits:
+                if real not in known:
+                    add(real, st, "agent")
         if since:
-            for real, st in folder_scan(s.get("root") or s.get("cwd"), since):
+            git = s.get("git")   # a repo: the whole tree (5 levels); any other folder: 2 levels (~/Projects holds every repo)
+            for real, st in folder_scan(s.get("root") or s.get("cwd"), since, depth=FOLDER_DEPTH if git else 2,
+                                        tracked=self.tracked):
                 add(real, st, "folder")
         rows = sorted(found.values(), key=lambda e: e["modified"], reverse=True)[:LIST_MAX]
         with self.lock:

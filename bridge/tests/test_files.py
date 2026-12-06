@@ -164,6 +164,29 @@ class IndexAndChunks(unittest.TestCase):
         with self.assertRaises(ValueError):
             af.read_chunk(p, st, 2000, 10)
 
+    def test_committed_pictures_and_pasted_images_are_not_artifacts(self):
+        icon = touch(os.path.join(self.d, "Assets/icon.png"), b"png")
+        shot = touch(os.path.join(self.d, "out/run.png"), b"png")
+        pdf = touch(os.path.join(self.d, "docs/committed.pdf"))
+        pasted = os.path.join(af.INPUT_DIRS[0], "pastes", "x.png")
+        tr = os.path.join(self.d, "t.jsonl")
+        with open(tr, "w") as f:
+            f.write(json.dumps({"text": "edited %s and %s and %s, looked at %s" % (icon, shot, pdf, pasted)}) + "\n")
+        idx = af.Index(self.outbox, ttl=0, tracked=lambda ps: {p for p in ps if "/Assets/" in p or "/docs/" in p})
+        names = {r["name"]: r["source"] for r in idx.for_session(self.spec(transcript=tr))}
+        self.assertNotIn("icon.png", names)          # a committed picture: an app asset
+        self.assertEqual(names.get("run.png"), "agent")
+        self.assertEqual(names.get("committed.pdf"), "agent")   # committed documents stay
+        self.assertNotIn("x.png", names)
+
+    def test_folder_scan_drops_tracked_and_stays_shallow_outside_git(self):
+        touch(os.path.join(self.d, "a/b/c/deep.pdf"))
+        touch(os.path.join(self.d, "top.pdf"))
+        touch(os.path.join(self.d, "tracked.pdf"))
+        idx = af.Index(self.outbox, ttl=0, tracked=lambda ps: {p for p in ps if p.endswith("tracked.pdf")})
+        self.assertEqual(sorted(r["name"] for r in idx.for_session(self.spec())), ["top.pdf"])   # not a repo: 2 levels
+        self.assertEqual(sorted(r["name"] for r in idx.for_session(self.spec(git=True))), ["deep.pdf", "top.pdf"])
+
     def test_merge_dedupes_across_sessions(self):
         a = {"id": "x", "source": "folder", "modified": 1, "sid": "s1"}
         b = {"id": "x", "source": "agent", "modified": 1, "sid": "s2"}
@@ -220,6 +243,7 @@ class BridgeFiles(unittest.TestCase):
         rb.OUTBOX = os.path.join(self.d, "shared.jsonl")
         rb.FILES = af.Index(rb.OUTBOX, ttl=0)
         rb._spec_cache = {}
+        rb._all_files.update(at=0.0, out=None, busy=False)
         rb.DEVICES = os.path.join(self.d, "devices.json")
         self.repo = os.path.join(self.d, "repo")
         os.makedirs(self.repo)

@@ -1653,7 +1653,22 @@ def attach(sid, ctype, data, type_it):
 # incrementally from the last byte offset as the file grows; the step detail re-reads only its own lines.
 # ─────────────────────────────── LAB-2825/2826/2827 · Files ───────────────────────────────
 OUTBOX = os.environ.get("ROOF_OUTBOX") or os.path.join(SUPPORT, "bridge", "shared.jsonl")   # roof-share writes here
-FILES = artifacts.Index(OUTBOX)
+def git_tracked(paths):
+    """The subset of `paths` that git tracks (grouped by repo; one ls-files per repo). Read only."""
+    out, by_repo = set(), {}
+    for p in paths:
+        r = git_root(os.path.dirname(p))
+        if r:
+            by_repo.setdefault(os.path.realpath(r), []).append(p)
+    for repo, ps in by_repo.items():
+        rels = [os.path.relpath(p, repo) for p in ps]
+        code, raw = _git(repo, "ls-files", "-z", "--", *rels, timeout=5)
+        if code == 0:
+            out |= {os.path.join(repo, x) for x in raw.decode("utf-8", "replace").split("\0") if x}
+    return out
+
+
+FILES = artifacts.Index(OUTBOX, tracked=git_tracked)
 FILES_DAYS = 3          # the inbox looks at sessions active in the last 3 days
 FILES_SESSIONS = 30     # and at most this many of them
 _spec_cache = {}        # sid → (made at, spec): the transcript, launch time and folder rarely change
@@ -1667,10 +1682,11 @@ def files_spec(sid, row=None):
     agent, path, launched = find_transcript(sid)
     info, d = _live_info(sid), _saved_for(sid) or {}
     cwd = os.path.expanduser(_info_cwd(info) or d.get("repoPath") or (row or {}).get("cwd") or "")
-    root = session_repo(sid) or cwd
+    repo = session_repo(sid)
+    root = repo or cwd
     launched = launched or (info or {}).get("created") or (row or {}).get("created")
     spec = {"sid": sid, "name": (row or {}).get("name") or d.get("name") or (info or {}).get("label") or sid,
-            "transcript": path, "launched": launched, "root": os.path.realpath(root) if root else "",
+            "transcript": path, "launched": launched, "root": os.path.realpath(root) if root else "", "git": bool(repo),
             "cwd": os.path.realpath(cwd) if cwd else ""}
     _spec_cache[sid] = (time.time(), spec)
     return spec
@@ -1703,8 +1719,40 @@ def session_files(sid):
     return {"files": _tag(FILES.for_session(spec, owned.get(sid, [])), spec), "session": sid}
 
 
+_all_files = {"at": 0.0, "out": None, "busy": False}
+_all_lock = threading.Lock()
+ALL_FILES_FRESH = 20     # seconds a result is served as is; older: served while a new scan runs behind it
+
+
 def all_files():
-    """GET /api/files: every recent session's files in one list (+ files shared from a plain shell)."""
+    """GET /api/files: the last scan at once (a first scan of every session can take seconds, more than the phone
+    waits), refreshed in the background when it is older than 20 s; the first call ever scans while it waits."""
+    now = time.time()
+    with _all_lock:
+        out, age, busy = _all_files["out"], now - _all_files["at"], _all_files["busy"]
+        if out is not None and age >= ALL_FILES_FRESH and not busy:
+            _all_files["busy"] = True
+            threading.Thread(target=_rescan_files, daemon=True).start()
+    if out is not None:
+        return out
+    return _rescan_files()
+
+
+def _rescan_files():
+    try:
+        out = _scan_all_files()
+        with _all_lock:
+            _all_files.update(at=time.time(), out=out)
+        return out
+    except Exception as e:
+        log("files: %s" % e)
+        raise
+    finally:
+        with _all_lock:
+            _all_files["busy"] = False
+
+
+def _scan_all_files():
     specs = [files_spec(r["id"], r) for r in _files_rows()]
     owned, loose = _shares_by_owner(specs)
     lists = [_tag(FILES.for_session(s, owned.get(s["sid"], [])), s) for s in specs]
@@ -3441,6 +3489,7 @@ def main():
         log("helper: keys mode off (%s); token pairing only" % keys().reason)
     start_relay()   # LAB-2807: one outbound connection to the relay (phones away from home, alerts without apns.env)
     threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
+    threading.Thread(target=lambda: (time.sleep(3), _rescan_files()), daemon=True).start()   # LAB-2826: warm the Files list
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
     sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s, auth %s, relay %s)\n"

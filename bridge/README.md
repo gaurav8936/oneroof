@@ -344,3 +344,60 @@ WSOK kept, typing, revoke closes it), a refused live view, reconnect after the r
 fallback order, stream layer, relay links, the extension's decrypt; `seal_tests.swift`: the app's `BridgeClient` with
 every address dead, through the fake relay to a real helper: sealed hello, input, screen, live view, a 40 KB request,
 and the push box Python ↔ Swift).
+
+### 0.10.0 · Files on the phone (LAB-2825, LAB-2826, LAB-2827, iPhone 1.2)
+
+The files your agents make on this Mac (a PDF report, a spreadsheet, a deck, charts) listed on the phone and opened
+there. The file stays on the Mac; the phone fetches it, sealed like any other call, only when you open or share it.
+Code: `artifacts.py` (finding, checking, chunking, thumbnails) and the Files glue in `roof_bridge.py`.
+
+**How a file is found** (all read-only; only files made or changed after the session started):
+
+1. **agent** — a path the agent wrote or named in its transcript (any folder: the repo, `~/Downloads`, `/tmp`). Paths
+   without spaces; relative paths are resolved against the session's folder. Images you pasted into the session
+   (`~/Library/Caches/OneRoof`) are your input, not its output, and committed pictures (app icons, screenshots in git)
+   are assets: both are left out. Committed documents (PDF, sheets, docs, decks) stay.
+2. **folder** — a new document under the session's folder that git does not track (scripts the agent ran). A git repo
+   is scanned 5 levels deep, any other folder 2 levels (`~/Projects` holds every repo); hidden and build folders
+   (`node_modules`, `.git`, `build`, `DerivedData`, …) are skipped; at most 6,000 entries per scan.
+3. **shared** — `roof-share <file> [--note "…"]` (installed into `~/.local/bin`): one line in
+   `~/Library/Application Support/One Roof/bridge/shared.jsonl`. It belongs to the session in `ROOF_SESSION`, else
+   the newest session whose folder holds the current folder, else it is listed on its own ("From a terminal"). This
+   is the only source that sends an alert.
+
+Kinds: PDF, sheets (xlsx, xls, csv, tsv, numbers), docs (docx, pages, rtf, epub), slides (pptx, key), images, video,
+audio, zip. Text kinds (md, txt, json, html, …) only when shared (a repo is full of them). **Never listed or served:**
+`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config`, `~/.kube`, `~/.docker`, Keychains, Mail, Messages, Cookies,
+`Library/Developer`, One Roof's own support folder, any `access_admin`, `secret(s)`, `.claude*`, `.codex*`, `.kimi*`,
+`.gemini*` folder, and names that look like keys or tokens (`.p8`, `.pem`, `.env`, `id_rsa`, `*token*`, `*secret*`,
+`*password*`, …). Symlinks are resolved first, so a link can't reach a blocked file.
+
+**Routes** (token or sealed; through the relay inside `/api/s` like everything else):
+
+- `GET /api/files` → `{files: [file], sessions}`: every session active in the last 3 days (at most 30), one entry per
+  file (best source wins: shared > agent > folder), newest first, at most 300. The first scan of every session can
+  take seconds, so the helper warms it 3 s after start and then answers from the last scan, rescanning behind it when
+  that is older than 20 s.
+- `GET /api/sessions/<id>/files` → `{files, session}`: one session's.
+- file = `{id (20 hex), name, path (~/…), ext, kind, mime, size, modified, version ("<size>-<mtime_ns>"), source,
+  sid, note, sessionName, sharedAt?}`.
+- `GET /api/files/<id>` → the file's entry now (404 `{"code":"gone"}` when it moved or was deleted).
+- `GET /api/files/<id>/content?offset=&length=` → `{offset, length, size, version, data (base64), done}`; length
+  default 384 KB, at most 1 MB. Only ids the index has listed are served. Through the relay, files over **25 MB** are
+  refused (413 `{"code":"relay_size"}`; the relay carries 50 MB a day per Mac); direct and Tailscale have no cap
+  (500 MB max). The first chunk writes one `file` line to the audit log.
+- `GET /api/files/<id>/thumb?size=` → `{id, png (base64) | null}`: the Mac's Quick Look picture (`qlmanage -t`),
+  cached in `~/Library/Caches/OneRoof/thumbs` by file version.
+
+**Alert.** A new line in `shared.jsonl` sends `📄 <name>` with the note (or "From <session>") to every iPhone that
+registered with `kinds.file` on (the default); category `FILE`, payload `{sid, file}`. Through the relay it goes as
+kind `file` (the relay shows "A file is ready"; the real text is sealed); a relay older than that answers `bad_kind`
+and the helper sends it again as `finished` (the sealed text is the same). The watcher seeds the line count on its
+first beat, so old shares never alert.
+
+**Tests.** `tests/test_files.py` (20): path finding (absolute, `~`, relative, JSON-escaped), the blocked folders and
+names, a symlink out, incremental transcript reads, the folder scan (skipped folders, tracked files dropped, shallow
+outside git), source ranking, only listed ids served, chunks round trip, the relay cap, roof-share (CLI, refusals,
+owner by `ROOF_SESSION` and by folder), the alert (kinds respected, once only, sealed through the relay) and the
+`bad_kind` fallback. Phone side: `ios/Tests/run.sh` (`demo_mac_tests.swift`: the list decodes, a PDF downloads in
+chunks byte for byte into the cache, filters, day groups, folder folding).
