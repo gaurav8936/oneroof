@@ -1728,18 +1728,37 @@ def all_files():
     """GET /api/files: the last scan at once (a first scan of every session can take seconds, more than the phone
     waits), refreshed in the background when it is older than 20 s; the first call ever scans while it waits."""
     with _all_cv:
-        out = _all_files["out"]
+        out, at = _all_files["out"], _all_files["at"]
         if out is not None:
-            if time.time() - _all_files["at"] >= ALL_FILES_FRESH and not _all_files["busy"]:
+            if time.time() - at >= ALL_FILES_FRESH and not _all_files["busy"]:
                 _all_files["busy"] = True
                 threading.Thread(target=_rescan_files, daemon=True).start()
-            return out
+    if out is not None:
+        return _with_new_shares(out, at)
+    with _all_cv:
         if _all_files["busy"]:   # the first scan is running (the warm-up or another call): wait for it, not a second scan
             _all_cv.wait_for(lambda: not _all_files["busy"], timeout=60)
             if _all_files["out"] is not None:
                 return _all_files["out"]
         _all_files["busy"] = True
     return _rescan_files()
+
+
+def _with_new_shares(out, since):
+    """The last scan plus files shared after it, so a roof-share shows on the phone at once (not after the rescan)."""
+    new = [e for e in artifacts.read_outbox(OUTBOX) if (e.get("at") or 0) >= since - 1]
+    if not new:
+        return out
+    specs = [s for _, s in _spec_cache.values()]
+    owned, loose = {}, []
+    for e in new:
+        o = artifacts.share_owner(e, specs)
+        (owned.setdefault(o, []) if o else loose).append(e)
+    extra = [FILES.unowned(loose)]
+    for sid, es in owned.items():
+        spec = next(s for s in specs if s["sid"] == sid)
+        extra.append([dict(r, sid=sid) for r in _tag(FILES.unowned(es), spec)])
+    return dict(out, files=artifacts.merge([out["files"]] + extra))
 
 
 def _start_files_scan():

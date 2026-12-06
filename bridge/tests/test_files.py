@@ -353,6 +353,16 @@ class BridgeFiles(unittest.TestCase):
             rb.share_events(st2, specs_fn=bad)
         self.assertEqual(len(rb.share_events(st2)), 1)   # not lost: alerted on the next beat
 
+    def test_a_new_share_shows_before_the_rescan(self):
+        rb.all_files()                       # the scan the next calls are served from
+        pdf = touch(os.path.join(self.repo, "fresh.pdf"))
+        rb._all_files["at"] = time.time() - 1   # still fresh: no rescan
+        af.write_share(rb.OUTBOX, pdf, sid="s1", note="now")
+        got = {f["name"]: f for f in rb.all_files()["files"]}
+        self.assertEqual((got["fresh.pdf"]["source"], got["fresh.pdf"]["sid"], got["fresh.pdf"]["sessionName"]),
+                         ("shared", "s1", "Tax summary"))
+        self.assertIsNotNone(rb.file_chunk(got["fresh.pdf"]["id"], 0, 10))   # and it can be fetched
+
     def test_one_first_scan_for_many_callers(self):
         import threading
         calls = []
