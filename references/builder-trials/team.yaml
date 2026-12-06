@@ -1,0 +1,41 @@
+{
+  "team": "builder-trials",
+  "format": 1,
+  "note": "One generic signer and gate answerer; no personal names (the repo is public).",
+  "roles": [
+    {
+      "id": "owner-card",
+      "name": "Project owner",
+      "aliases": [
+        "owner"
+      ],
+      "says": "Approves a large ticket's spec; signs Trials acceptances.",
+      "people": [
+        "owner"
+      ],
+      "register_role": "root_router"
+    }
+  ],
+  "people": [
+    {
+      "id": "owner",
+      "name": "Project owner",
+      "role": "owner-card",
+      "queue": "owner",
+      "escalates_to": null,
+      "covers": {
+        "categories": [
+          "*"
+        ],
+        "doc_types": [],
+        "reasons": []
+      }
+    }
+  ],
+  "signers": [
+    {
+      "id": "owner",
+      "title": "Project owner"
+    }
+  ]
+}

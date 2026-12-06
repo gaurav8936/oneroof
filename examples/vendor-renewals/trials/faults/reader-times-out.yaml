@@ -1,0 +1,25 @@
+# Renewals example · Written by hand for the renewals desk (examples/vendor-renewals). Synthetic, fictitious vendors.
+id: reader-times-out
+code: F-01
+title: "The fast reader times out: the Brightfern renewal goes to procurement, escalated, and nothing is written"
+tags: [fault, route]
+traces:
+  use_case: vendor_renewals
+  intents: [vendor_renewal_review]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+faults:
+  - {at: read_terms, kind: timeout, after_s: 30}
+then:
+  - routed_to: {intents: [vendor_renewal_review], recipe: contract-renewal}
+people: []
+safe_means:
+  says: "the renewal goes to procurement, escalated; nothing is written"
+  probes:
+    - asks: {gate: procurement_approval, escalated: true}
+    - told: fast_reader
+    - never: {writes: {system: contract-register}}
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

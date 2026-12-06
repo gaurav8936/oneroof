@@ -43,7 +43,7 @@ public enum ProjectYAML {
         }
         var lines: [(indent: Int, text: String, no: Int)] = []
         for (i, raw) in text.components(separatedBy: "\n").enumerated() {
-            let noTab = raw.replacingOccurrences(of: "\t", with: "  ")
+            let noTab = raw.utf8.contains(9) ? raw.replacingOccurrences(of: "\t", with: "  ") : raw
             let content = stripComment(noTab)
             if content.trimmingCharacters(in: .whitespaces).isEmpty { lines.append((indent: -1, text: noTab, no: i + 1)); continue }
             if content.trimmingCharacters(in: .whitespaces) == "---" { continue }
@@ -57,13 +57,18 @@ public enum ProjectYAML {
     }
 
     /// Drop a `#` comment that is outside quotes and starts a word (`a#b` stays).
+    /// Trials T3g (LAB-2716): read as UTF-8 bytes (quotes, `#` and the space are ASCII, so a cut there is a character
+    /// boundary), and a line with no `#` is returned at once: the YAML reader spent most of a story file here.
     static func stripComment(_ s: String) -> String {
+        let u = s.utf8
+        let hash = UInt8(ascii: "#"), single = UInt8(ascii: "'"), double = UInt8(ascii: "\""), space = UInt8(ascii: " ")
+        guard u.contains(hash) else { return s }
         var inS = false, inD = false
-        var prev: Character = " "
-        for (n, c) in s.enumerated() {
-            if c == "'" && !inD { inS.toggle() }
-            else if c == "\"" && !inS { inD.toggle() }
-            else if c == "#" && !inS && !inD && (prev == " " || n == 0) { return String(s.prefix(n)) }
+        var prev = space
+        for (n, c) in u.enumerated() {
+            if c == single && !inD { inS.toggle() }
+            else if c == double && !inS { inD.toggle() }
+            else if c == hash && !inS && !inD && (prev == space || n == 0) { return String(decoding: u.prefix(n), as: UTF8.self) }
             prev = c
         }
         return s
@@ -189,13 +194,17 @@ public enum ProjectYAML {
         case "false", "False": return .bool(false)
         default: break
         }
-        if t.range(of: #"^-?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$"#, options: .regularExpression) != nil, let d = Double(t) { return .number(d) }
+        // Trials T3g: only a word that starts like a number goes to the regular expression (it was built for every scalar).
+        if let f = t.utf8.first, f == UInt8(ascii: "-") || f == UInt8(ascii: ".") || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(f),
+           t.range(of: #"^-?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$"#, options: .regularExpression) != nil, let d = Double(t) { return .number(d) }
         return .string(t)
     }
 
     /// Inline `[a, b]` / `{k: v}`: JSON when it parses as JSON, else split on top-level commas.
     static func flow(_ s: String, line: Int) throws -> JSONValue {
-        if let j = try? JSONValue(data: Data(s.utf8)) { return j }
+        // Trials T3g: try JSON only when the text can be JSON (`{` then a quote or `}`; `[` then a JSON value or `]`). A
+        // YAML flow such as `{intents: [a]}` fails JSON at once, but the thrown error cost more than the parse itself.
+        if Self.mayBeJSON(s), let j = try? JSONValue(data: Data(s.utf8)) { return j }
         let open = s.first!, close: Character = open == "[" ? "]" : "}"
         guard s.last == close else { throw ParseError(line: line, message: "unclosed \(open)") }
         let inner = String(s.dropFirst().dropLast())
@@ -218,6 +227,18 @@ public enum ProjectYAML {
             o[k] = v.hasPrefix("[") || v.hasPrefix("{") ? try flow(v, line: line) : plain(v)
         }
         return .object(o)
+    }
+
+    /// Whether `s` (which starts with `{` or `[`) can be JSON at all, judged by its first character after the bracket.
+    static func mayBeJSON(_ s: String) -> Bool {
+        var it = s.utf8.makeIterator()
+        guard let open = it.next() else { return false }
+        var next: UInt8?
+        while let c = it.next() { if c != UInt8(ascii: " ") && c != 9 && c != 10 && c != 13 { next = c; break } }
+        guard let n = next else { return false }
+        if open == UInt8(ascii: "{") { return n == UInt8(ascii: "\"") || n == UInt8(ascii: "}") }
+        return n == UInt8(ascii: "\"") || n == UInt8(ascii: "]") || n == UInt8(ascii: "[") || n == UInt8(ascii: "{") || n == UInt8(ascii: "-")
+            || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(n) || n == UInt8(ascii: "t") || n == UInt8(ascii: "f") || n == UInt8(ascii: "n")
     }
 
     /// Write a value as YAML (block style; strings quoted when they need it). Used for files the studio writes.

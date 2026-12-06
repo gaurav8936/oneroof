@@ -1,0 +1,24 @@
+{
+  "id": "r04",
+  "channel": "upload",
+  "sender": "procurement@acme.example",
+  "text": "Renewal coming up: please review the attached Ospreyridge Telemetry Ltd. agreement and recommend renew, renegotiate or terminate.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ren-ospreyridge-0004",
+      "doc_type": "renewal",
+      "path": "renewal/ren-ospreyridge-0004.txt"
+    }
+  ],
+  "teaches": "person: the notice deadline (2026-11-16) has passed",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "vendor_renewal_review"
+    ],
+    "use_case": "vendor_renewals",
+    "recipe": "contract-renewal",
+    "reason": "routed to contract-renewal (vendor_renewal_review)"
+  }
+}

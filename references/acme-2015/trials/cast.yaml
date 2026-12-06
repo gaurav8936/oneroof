@@ -1,0 +1,67 @@
+# Generated from team.yaml by tools/reference_scenarios.py (Scenarios H1, LAB-2547; Trials T0f, LAB-2695; Trials T2h,
+# LAB-2710; design 08_trials § 8, D47, D74). How each person answers the gates they play when a scenario has no
+# `people:` of its own: rules top to bottom, the first that holds answers; no rule = the scenario fails (never a guessed
+# answer). People are never invented here: every id is a person in the team registry (data/register/reviewers.json
+# without one).
+people:
+  - who: rev-acme-regaff
+    plays: [review]
+    rules:
+      - {when: {review.escalated: true}, answer: approve, note: "the deputy takes what came up the chain"}
+    no_match: fail
+  - who: rev-acme-gc-reg
+    plays: [review]
+    rules:
+      - {when: {warrant.citations: ">= 1"}, answer: approve, note: "the warrant cites the docket"}
+      - {when: {warrant.citations: 0}, answer: reject, note: "no citation: nothing to approve"}
+    no_match: fail
+  - who: rev-acme-vp-rates
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-vp-asset
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-vp-ops
+    plays: [review]
+    rules:
+      - {when: always, answer: none, note: "away: the review gate reminds at 72 h, then the deputy takes the case"}
+    no_match: fail
+  - who: rev-acme-dir-compliance
+    plays: [review]
+    rules:
+      - {when: {warrant.citations: ">= 1"}, answer: approve, note: "the register answer cites its obligations"}
+    no_match: fail
+  - who: rev-acme-env
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-ap
+    plays: [review]
+    rules:
+      - {when: always, answer: correct, note: "fixes the PO number"}
+    no_match: fail
+  - who: rev-acme-procurement
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail
+  - who: rev-acme-ciso
+    plays: [review]
+    rules:
+      - {when: always, answer: escalate, note: "a stale SOC 2 goes up before the vendor is renewed"}
+    no_match: fail
+  - who: rev-acme-controller
+    plays: [review]
+    rules:
+      - {when: always, answer: reject, note: "never changes bank details from an email"}
+    no_match: fail
+  - who: rev-acme-cro
+    plays: [review]
+    rules:
+      - {when: always, answer: approve}
+    no_match: fail

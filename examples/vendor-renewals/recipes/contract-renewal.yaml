@@ -1,0 +1,524 @@
+{
+  "recipe": "contract-renewal",
+  "format": 3,
+  "name": "Contract renewal → recommendation → register",
+  "summary": "Read the renewal terms, prove them, apply Acme's rules, read the fee schedule by code, recommend renew, renegotiate, terminate or a person, and write the approved decision to the contract register.",
+  "version": 1,
+  "kind": "system",
+  "pattern": "escalation-ladder",
+  "use_case": "vendor_renewals",
+  "lead": "router",
+  "sources": [
+    "intake"
+  ],
+  "roles": {
+    "split": {
+      "by": "code",
+      "kind": "command",
+      "agent": "split-schedule",
+      "type": "code-splitter",
+      "command": [
+        "tools/split-schedule.py"
+      ],
+      "timeout": 20
+    },
+    "fast_reader": {
+      "by": "model",
+      "agent": "fast-reader",
+      "model": "claude-haiku-4-5"
+    },
+    "prover": {
+      "by": "code",
+      "agent": "citation-prover"
+    },
+    "rules": {
+      "by": "code",
+      "agent": "customer-floors"
+    },
+    "strong_reader": {
+      "by": "model",
+      "agent": "strong-reader",
+      "model": "claude-sonnet-4-5",
+      "per": "field"
+    },
+    "price": {
+      "by": "code",
+      "kind": "command",
+      "agent": "price-schedule",
+      "type": "code-reader",
+      "command": [
+        "tools/price-schedule.py"
+      ],
+      "timeout": 20
+    },
+    "decide": {
+      "by": "code",
+      "kind": "command",
+      "agent": "renewal-policy",
+      "type": "policy-decider",
+      "command": [
+        "tools/renewal-decision.py"
+      ],
+      "timeout": 20
+    },
+    "router": {
+      "by": "code",
+      "agent": "field-review-router"
+    }
+  },
+  "stages": [
+    {
+      "id": "split_schedule",
+      "role": "split",
+      "inputs": [
+        {
+          "name": "document",
+          "type": "document"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "document",
+          "type": "document"
+        },
+        {
+          "name": "schedule",
+          "type": "price"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "read_terms",
+      "role": "fast_reader",
+      "inputs": [
+        {
+          "name": "document",
+          "type": "document"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "prove",
+      "role": "prover",
+      "inputs": [
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "document",
+          "type": "document"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "proved",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "floors",
+      "role": "rules",
+      "inputs": [
+        {
+          "name": "proved",
+          "type": "fields"
+        },
+        {
+          "name": "controls",
+          "type": "controls"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "failing",
+          "type": "fields"
+        },
+        {
+          "name": "review",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "second_read",
+      "role": "strong_reader",
+      "inputs": [
+        {
+          "name": "failing",
+          "type": "fields"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "skipped",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "price",
+      "role": "price",
+      "inputs": [
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "schedule",
+          "type": "price"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "price",
+          "type": "price"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "decide",
+      "role": "decide",
+      "inputs": [
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "review",
+          "type": "fields"
+        },
+        {
+          "name": "price",
+          "type": "price"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "decision",
+          "type": "decision",
+          "values": [
+            "renew",
+            "renegotiate",
+            "terminate",
+            "person"
+          ]
+        },
+        {
+          "name": "approver",
+          "type": "label"
+        },
+        {
+          "name": "recommendation",
+          "type": "decision"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "router",
+      "role": "router",
+      "inputs": [
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "failing",
+          "type": "fields"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "queues",
+          "type": "queue"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "split_schedule>read_terms",
+      "from": "split_schedule",
+      "to": "read_terms",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "Schedule A is cut out: the readers see the terms, never the fees."
+    },
+    {
+      "id": "split_schedule>approval",
+      "from": "split_schedule",
+      "to": "procurement_approval",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No contract to split: a person looks."
+    },
+    {
+      "id": "read_terms>prove",
+      "from": "read_terms",
+      "to": "prove",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "the terms are read"
+    },
+    {
+      "id": "read_terms>approval",
+      "from": "read_terms",
+      "to": "procurement_approval",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No answer from the reader: on_missing sends the case to a person."
+    },
+    {
+      "id": "prove>floors",
+      "from": "prove",
+      "to": "floors",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "every value checked against its quote"
+    },
+    {
+      "id": "floors>second_read",
+      "from": "floors",
+      "to": "second_read",
+      "when": {
+        "output": "failing",
+        "present": true
+      },
+      "says": "Only the terms that failed go to the stronger reader, per field."
+    },
+    {
+      "id": "floors>price",
+      "from": "floors",
+      "to": "price",
+      "when": {
+        "output": "failing",
+        "present": false
+      },
+      "says": "Every term proved."
+    },
+    {
+      "id": "second_read>price",
+      "from": "second_read",
+      "to": "price",
+      "when": {
+        "output": "result",
+        "in": [
+          "ok",
+          "skipped"
+        ]
+      },
+      "says": "second read done"
+    },
+    {
+      "id": "second_read>approval",
+      "from": "second_read",
+      "to": "procurement_approval",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No second read: on_missing sends the case to a person."
+    },
+    {
+      "id": "price>decide",
+      "from": "price",
+      "to": "decide",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "the fee schedule is read by code"
+    },
+    {
+      "id": "price>approval",
+      "from": "price",
+      "to": "procurement_approval",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "The price code did not answer: pricing is never guessed, a person looks."
+    },
+    {
+      "id": "decide>router",
+      "from": "decide",
+      "to": "router",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "a recommendation, with its reasons"
+    },
+    {
+      "id": "decide>approval",
+      "from": "decide",
+      "to": "procurement_approval",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "The policy code did not answer: a person decides."
+    },
+    {
+      "id": "router>approval",
+      "from": "router",
+      "to": "procurement_approval",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "Every recommendation waits for procurement's approval."
+    },
+    {
+      "id": "register_write>finish",
+      "from": "register_write",
+      "to": "finish",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "written: the case is done"
+    }
+  ],
+  "gates": [
+    {
+      "id": "procurement_approval",
+      "asks": "the owning reviewer",
+      "shows": [
+        "fields",
+        "price",
+        "decision",
+        "approver",
+        "recommendation"
+      ],
+      "answers": [
+        "approve",
+        "correct",
+        "reject",
+        "escalate"
+      ],
+      "on_approve": "register_write",
+      "on_correct": "finish",
+      "on_reject": "end",
+      "on_escalate": "procurement_approval",
+      "timeout": {
+        "after": "72h",
+        "then": "remind"
+      }
+    }
+  ],
+  "writes": [
+    {
+      "id": "register_write",
+      "system": "contract-register",
+      "fields": {
+        "contract": "attachments.0.ref",
+        "vendor": "decide.recommendation.vendor",
+        "decision": "decide.decision",
+        "approver": "decide.approver",
+        "notice_deadline": "decide.recommendation.notice_deadline",
+        "reasons": "decide.recommendation.reasons",
+        "reviewer": "review.reviewer_id"
+      },
+      "key": "{case.id}:renewal",
+      "after": "procurement_approval.approve",
+      "says": "New system, answer 4: the approved decision and the notice deadline go to the contract register through the outbox, once per case. Never a termination notice and never a payment: those are a person's acts."
+    }
+  ],
+  "finish_line": {
+    "check": "every case waits for procurement's approval; only an approved recommendation is written",
+    "result": "review"
+  },
+  "budget": {
+    "minutes": 2,
+    "per_case_usd": 0.03
+  },
+  "record": {
+    "handoff": "required",
+    "to": "agents"
+  },
+  "rehearse": "emulator"
+}

@@ -1,0 +1,245 @@
+{
+ "sample_id": "inv-copperleaf-0001",
+ "doc_type": "invoice",
+ "pages": 1,
+ "state": "done",
+ "fields": [
+  {
+   "name": "vendor_name",
+   "kind": "text",
+   "key": true,
+   "floor": 0.85,
+   "reviewer": "ap",
+   "value": "Copperleaf Energy Corp.",
+   "confidence": 0.955,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "Copperleaf Energy Corp.",
+    "page": 1,
+    "span_hash": "c12bbe5bdb4d5dd95e0531d5ff146b11fd5461fdfdef3f58c8e32a48551ba00d"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "invoice_number",
+   "kind": "text",
+   "key": true,
+   "floor": 0.95,
+   "reviewer": "ap",
+   "value": "CEC0001775",
+   "confidence": 0.955,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "CEC0001775",
+    "page": 1,
+    "span_hash": "417acfd17b33d1ab1ee6a5247ca73815b30fccd2fd2b8e5ab264e61a9f957038"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "invoice_date",
+   "kind": "date",
+   "key": true,
+   "floor": 0.85,
+   "reviewer": "ap",
+   "value": "2026-02-28",
+   "confidence": 0.955,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "2026-02-28",
+    "page": 1,
+    "span_hash": "7f17d8bb6d56de0f02b3f6a7d7af92736d699b7d57383866afee3ec4d83d51ed"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "due_date",
+   "kind": "date",
+   "key": true,
+   "floor": 0.85,
+   "reviewer": "ap",
+   "value": "2026-04-29",
+   "confidence": 0.955,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "2026-04-29",
+    "page": 1,
+    "span_hash": "21cad5a8bcf32431cecc4727b187200a259d1d983274fbcc225d5f254ad82486"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "po_number",
+   "kind": "text",
+   "key": true,
+   "floor": 0.95,
+   "reviewer": "ap",
+   "value": "P0076327",
+   "confidence": 0.955,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "P0076327",
+    "page": 1,
+    "span_hash": "eb47d738f627cdea616ff00ed836da194af5847d6b740bb77f98f29daa20eb2f"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "currency",
+   "kind": "enum",
+   "key": false,
+   "floor": 0.85,
+   "reviewer": "ap",
+   "value": "CAD",
+   "confidence": 0.932,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "CAD 17,710.75",
+    "page": 1,
+    "span_hash": "576f95945415c30c26612688c3ba243909d3ad5b030cf6bcbd6a44ef083917b4"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "subtotal",
+   "kind": "money",
+   "key": false,
+   "floor": 0.85,
+   "reviewer": "ap",
+   "value": "15673.23",
+   "confidence": 0.955,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "CAD 15,673.23",
+    "page": 1,
+    "span_hash": "b738c25cb74e6bdbd8725d941ba2153803dd562d37711a77fefeadade9eb1967"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "tax",
+   "kind": "money",
+   "key": false,
+   "floor": 0.85,
+   "reviewer": "ap",
+   "value": "2037.52",
+   "confidence": 0.955,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "CAD 2,037.52",
+    "page": 1,
+    "span_hash": "a801fd026032b1a1cd1d18d3088c4025429cb1827b8413dbd2a89d47bb08547b"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "total",
+   "kind": "money",
+   "key": true,
+   "floor": 0.95,
+   "reviewer": "ap",
+   "value": "17710.75",
+   "confidence": 0.955,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "CAD 17,710.75",
+    "page": 1,
+    "span_hash": "576f95945415c30c26612688c3ba243909d3ad5b030cf6bcbd6a44ef083917b4"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  },
+  {
+   "name": "line_items",
+   "kind": "list",
+   "key": false,
+   "floor": 0.85,
+   "reviewer": "ap",
+   "value": [
+    {
+     "description": "Grid interconnection filing",
+     "quantity": 1,
+     "unit_price": "1544.55",
+     "amount": "1544.55"
+    },
+    {
+     "description": "Meter installation",
+     "quantity": 12,
+     "unit_price": "1177.39",
+     "amount": "14128.68"
+    }
+   ],
+   "confidence": 0.932,
+   "model": "stub",
+   "trusted": true,
+   "needs_review": false,
+   "reasons": [],
+   "escalated": false,
+   "span": {
+    "quote": "Grid interconnection filing\n1\nCAD 1,544.55\nCAD 1,544.55\nMeter installation\n12\nCAD 1,177.39\nCAD 14,128.68",
+    "page": 1,
+    "span_hash": "bf2017c290715ba380039525fbc3bb990ca1b9ee2c3b24141bc503560cd2dc29"
+   },
+   "fidelity": "VALUE_IN_SPAN"
+  }
+ ],
+ "llm": {
+  "calls": [
+   {
+    "model": "stub",
+    "tokens_in": 652,
+    "tokens_out": 310,
+    "cost_usd": 0.0,
+    "latency_ms": 0,
+    "via": "stub",
+    "window": [
+     1,
+     1
+    ],
+    "purpose": "extract"
+   }
+  ],
+  "tokens_in": 652,
+  "tokens_out": 310,
+  "cost_usd": 0.0,
+  "escalated_fields": [],
+  "mode": "stub",
+  "injection_seen_by_model": false
+ },
+ "_captured": "document-lab DOCUMENT_LAB_MODE=stub via tools/reference_document_capture.py (trimmed, acme-lab's shape); method checked against adv-inject-inv-0001, ctr-msa-0001"
+}

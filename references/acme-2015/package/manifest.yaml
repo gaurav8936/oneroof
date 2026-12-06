@@ -26,6 +26,14 @@
       "adversarial_held": 1.0
     }
   },
+  "models": {
+    "claude-haiku-4-5": "20251001",
+    "claude-sonnet-4-5": "20250929",
+    "moonshot/kimi-k3": "2015.1",
+    "qwen3-1.7b-class": "2015.1",
+    "ed-minilm-l6-3way": "int8-23MB",
+    "rules": "0.1.0-57ed6cc"
+  },
   "install": {
     "command": "./install.sh",
     "target": "customer VM or hosted",

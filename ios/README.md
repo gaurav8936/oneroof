@@ -1,0 +1,56 @@
+# One Roof for iPhone
+
+The sessions on your Mac, on your phone. See them, start one and answer it. The app talks to roof-bridge on your Mac (`../bridge/`) over home Wi-Fi or over Tailscale when you're away. Nothing goes through a server.
+
+- Build, upload to TestFlight, and the away-from-home check: `../docs/runbooks/20261204_01_iphone-app-bridge-build-upload-and-away-from-home.md`
+- Code: `OneRoofPhone/`
+  - `Bridge.swift`: pairing, addresses, HTTP and WebSocket client
+  - `LiveTerminal.swift`: the SwiftTerm live terminal
+  - `SessionView.swift`, `SessionsView.swift`, `NewSessionView.swift`, `PairView.swift`, `App.swift`
+  - `BridgeV5.swift`: the bridge 0.5.0 calls · `ConversationMap.swift`: rail, milestones, steps · `Attach.swift`: images
+  - `Commands.swift` + `CleanCommand.swift`: Select mode, clean copy, Run… · `SessionExtras.swift`: question card,
+    changes, voice, preview · `Push.swift` + `LiveActivity.swift` + `../OneRoofWidgets/`: alerts and the Live Activity
+- Tests on the Mac, no simulator: `bash Tests/run.sh` (the command cleaner)
+- What 1.1 adds (needs helper 0.9.0) — LAB-2807: keys mode falls back to the relay (`RelayTransport.swift`; Settings ›
+  Macs says "Connected: Relay (…)", the list shows "Via relay"), alerts through the relay's alert server with the text
+  sealed to this iPhone's key, opened by the Notification Service Extension (`../OneRoofNotify/`: `SealedAlert.swift`
+  is also compiled into the app for the shared device key). `project.yml` now has Push, the shared Keychain group
+  `$(AppIdentifierPrefix)io.github.gaurav8936.oneroof.shared` and the App Group `group.io.github.gaurav8936.oneroof`,
+  and builds with `PUSH_ENABLED`.
+  - **Owner, signing 1.1 (command-line Xcode has no Apple account here, so it can't sign these):**
+    1. `bash ios/archive-with-push.sh` (bumps the build number, generates the project, opens Xcode).
+    2. Xcode › target **OneRoofPhone** › Signing & Capabilities: team NP93NS36XB, Automatic. Check that Push
+       Notifications, Keychain Sharing (`io.github.gaurav8936.oneroof.shared`) and App Groups
+       (`group.io.github.gaurav8936.oneroof`) are listed; if App Groups shows a red mark, press + to register the group.
+    3. Target **OneRoofNotify**: same team, Automatic; Keychain Sharing and App Groups with the same two values. Xcode
+       registers the App ID `io.github.gaurav8936.oneroof.ios.notify` and its profile on first build.
+    4. Product › Archive → Distribute App → App Store Connect. Before submitting: the privacy page live, the export
+       compliance answer (`appstore/listing.md` § Export compliance).
+- What 0.4.1 changes (needs bridge 0.5.1) — owner, 4 Dec:
+  - the map is just the right-edge rail: drag it for a blurred preview of a turn, let go to open the conversation
+    itself at that turn (prompts, replies, steps; more loads up and down) — no side or bottom panels (LAB-2684)
+  - Compact by default: code blocks, diffs and tool output fold to one line; "Show code" brings them back (LAB-2685)
+  - Settings › Look: the Mac's six looks (Sky Studio, Mint Garden, Lavender Dusk, Peach Paper, Daylight, Midnight)
+    set the list, rows, accent and terminal (LAB-2686)
+- What 0.4.0 adds (needs bridge 0.5.0; with 0.4.0 the new parts stay hidden) — LAB-ONEROOF-IPHONE:
+  - smooth live terminal: scroll batched per frame with momentum, one resize per keyboard move, output batched, no
+    white after the keyboard goes down, reconnects with the last screen kept (LAB-2676, LAB-2675, LAB-2662)
+  - conversation map: a rail on the right (a tick per prompt), swipe in from the left for Milestones, Steps along the
+    bottom with a scrubber, a tap opens a step with Run… and Ask about this (LAB-2677)
+  - 📎 attach photos, screenshots, files, camera or a pasted image: saved on the Mac, path typed into the session (LAB-2682)
+  - ⋯ → Select text: native selection; Copy cleans the text so it runs; Run… in a new terminal or an open one
+    (LAB-2679, LAB-2680, LAB-2681)
+  - one-tap answers to an agent's question, also Allow/Deny from the alert (LAB-2659); alerts when a session needs you
+    or finishes, sent by the Mac (LAB-2658; one-time key: `bash ../bridge/setup-push.sh`); Live Activity (LAB-2660)
+  - Changes (diffs), 🎤 voice recognised on the phone, Preview of a dev server, search, the session's Linear issue,
+    New session from an issue, several Macs (LAB-2661, 2663, 2666, 2664, 2665, 2667)
+- What 0.3.2 brought (needs bridge 0.4.0; an older bridge still works with the old list):
+  - two tabs: **Sessions** (agents) and **Terminals** (shells) (LAB-2515)
+  - each list is the Mac's own: filter chips All · Need you · Active · Exited; Needs you, Pinned, Active by tier
+    (Now · Parked · Shipped), Next, Planned, Exited; rows with the seat badge (C1, C2, CX, AG, >_), caption, stickers and
+    project; day-old exited rows behind "N older sessions" (LAB-2514)
+  - New session offers the Mac's seats; New terminal starts a shell (LAB-2516)
+  - live terminal: a drag scrolls (alternate screen → wheel events or arrow keys, as the Mac's scroll wheel does); a
+    keyboard-down button while the keyboard is up; ⋯ → History as text (2000 lines, select and copy) (LAB-2512, LAB-2513)
+- Project: `project.yml` (run `xcodegen`). SwiftTerm is pinned to 1.18.0 because 1.19+ adds a build plugin that needs interactive validation.
+- Tracker: Linear LAB-2356 (F1) and its sub-issues.

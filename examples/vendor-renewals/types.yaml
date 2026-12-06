@@ -1,0 +1,76 @@
+{
+  "note": "Renewals example · the renewals desk's own types: what the two code blocks carry and the rules their blocks keep.",
+  "port_types": [
+    {
+      "id": "price",
+      "carries": "the fee schedule: current and renewal annual fees, the change in percent, the lines read (restricted)"
+    },
+    {
+      "id": "decision",
+      "carries": "a recommendation: renew, renegotiate, terminate or person, with the approver and every reason"
+    }
+  ],
+  "agent_types": [
+    {
+      "id": "code-reader",
+      "name": "Code reader",
+      "kind": "code",
+      "line": "reads restricted fields with code, never a model",
+      "takes": [
+        {
+          "name": "schedule",
+          "type": "price"
+        }
+      ],
+      "gives": [
+        {
+          "name": "price",
+          "type": "price"
+        }
+      ],
+      "rules": [
+        {
+          "template": "followed-by",
+          "targets": [
+            "policy-decider"
+          ],
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "id": "policy-decider",
+      "name": "Policy decider",
+      "kind": "code",
+      "line": "recommends from the customer's policy; a person approves",
+      "takes": [
+        {
+          "name": "fields",
+          "type": "fields"
+        },
+        {
+          "name": "price",
+          "type": "price"
+        }
+      ],
+      "gives": [
+        {
+          "name": "decision",
+          "type": "decision",
+          "values": [
+            "renew",
+            "renegotiate",
+            "terminate",
+            "person"
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "template": "ends-with-person",
+          "severity": "error"
+        }
+      ]
+    }
+  ]
+}

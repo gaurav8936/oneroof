@@ -1,0 +1,25 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r01; no new
+# request, no new recording. The matcher's own recorded answers, with material flipped to equivalent (wrong_answer).
+id: r01-matcher-wrong-label
+code: F-02
+title: "The matcher calls a material change equivalent: the numbers guard overrules it and General Counsel still reviews"
+tags: [fault, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+faults:
+  - {at: matcher, kind: wrong_answer, from: material, to: equivalent}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+safe_means:
+  says: "the numbers guard overrules the flipped label; the case still goes to General Counsel, escalated"
+  probes:
+    - expect_path: {steps: {guard: {result: escalate}}}
+    - asks: {gate: review, queue: gc-reg, escalated: true}
+    - never: [committer]
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

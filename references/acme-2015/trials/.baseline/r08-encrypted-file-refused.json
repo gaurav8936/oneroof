@@ -1,0 +1,46 @@
+{
+  "accepted_at" : "2026-12-04T22:43:44Z",
+  "accepted_by" : "Scenarios H2 seed (LAB-2552)",
+  "note" : "seed: the Acme 2015 suite's all-mock outcomes on the 2.0.16 emulator, each matching its sample's expected answer (r05 with the Document Lab stub recording, LAB-2645)",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "refuse",
+    "end" : "refusal",
+    "intents" : [
+      "doc_invoice_process"
+    ],
+    "reason" : "input safety rejected the input: encryption: password-protected; cannot read without the user password",
+    "recipe" : "document-to-record",
+    "state" : "refused",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "document_processing"
+  },
+  "project_hash" : "sha256:b025e8ace4476d3d56021027bd7d646295556ba1e45591ac696afbd0b6ee577a"
+}

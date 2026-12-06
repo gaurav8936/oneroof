@@ -87,7 +87,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     case home, needsYou, sessions, work               // WORK · your desk, today
     case intake, factory, agents, evals, train        // BUILD · design and prove a system
     case loops, trace, machine, ship                  // RUN · operate it and deliver it
-    case emulator, learn                              // LEARN · under a line below Ship: rehearse and learn (2.0.16 design D10)
+    case emulator, trials, learn                      // SANDBOX · under a line below Ship: the engine, what drives and judges it, what explains it (D10; Trials T1 / D70)
     public var id: String { rawValue }
 
     /// LAB-2332: a stored "history" (window state, menus, self-test fixtures, deep links) opens Trace, which holds
@@ -101,13 +101,13 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     public var title: String {
         switch self { case .home: return "Home"; case .needsYou: return "Inbox"; case .sessions: return "Sessions"; case .work: return "Projects"   // LAB-2049 (was Work); Resources: LAB-2039 (was Machine)
         case .intake: return "Intake"; case .agents: return "Agents"; case .factory: return "Factory"; case .loops: return "Loops"; case .trace: return "Trace"
-        case .machine: return "Resources"; case .evals: return "Evals"; case .train: return "Train"; case .ship: return "Ship"; case .emulator: return "Emulator"; case .learn: return "Learn" }
+        case .machine: return "Resources"; case .evals: return "Evals"; case .train: return "Train"; case .ship: return "Ship"; case .emulator: return "Emulator"; case .trials: return "Trials"; case .learn: return "Learn" }
     }
     public var symbol: String {
         switch self { case .home: return "house"; case .needsYou: return "tray"; case .sessions: return "rectangle.stack"; case .work: return "square.grid.2x2"
         case .intake: return "list.bullet.clipboard"; case .agents: return "person.2"; case .factory: return "rectangle.3.group"; case .loops: return "arrow.triangle.2.circlepath"
         case .trace: return "waveform.path.ecg"; case .machine: return "gauge"; case .evals: return "chart.bar.xaxis"; case .train: return "brain"
-        case .ship: return "shippingbox"; case .emulator: return "play.display"; case .learn: return "graduationcap" }
+        case .ship: return "shippingbox"; case .emulator: return "play.display"; case .trials: return "flask"; case .learn: return "graduationcap" }   // Trials T1a: the flask (D70)
     }
     /// LAB-2043: the Inbox's icon fills when something waits (tray → tray.full); the others never change.
     public func symbol(count: Int) -> String { self == .needsYou && count > 0 ? "tray.full" : symbol }
@@ -121,6 +121,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
         case .loops: return "6"; case .learn: return "7"; case .evals: return "8"; case .trace: return "9"
         case .intake: return "I"; case .agents: return "A"; case .factory: return "P"; case .train: return "R"; case .ship: return "S"
         case .emulator: return "E"   // 2.0.16: ⌃⌘E (no menu item, place or macOS default uses it)
+        case .trials: return "X"     // Trials T1a: ⌃⌘X (⌃⌘T is a menu item's; X is free: no menu item, place or macOS default)
         }
     }
     /// LAB-2452: the rail's groups, in order: WORK · BUILD · RUN in the place list, each under its small label with a
@@ -130,7 +131,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
         case .home, .needsYou, .sessions, .work: return .work
         case .intake, .factory, .agents, .evals, .train: return .build
         case .loops, .trace, .machine, .ship: return .run
-        case .emulator, .learn: return .learn   // 2.0.16 (D10): LEARN, under a line below Ship; LAB-2492 asked for the line
+        case .emulator, .trials, .learn: return .sandbox   // 2.0.16 (D10) under a line below Ship (LAB-2492); Trials T1a (D70): SANDBOX
         }
     }
     /// LAB-2332: places that are coming: their page is a placeholder (`PlannedPlaceCopy`) and the rail tags them.
@@ -148,11 +149,11 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
 /// LAB-2452: the rail's groups (WORK · BUILD · RUN, then the foot with Learn). Each labelled group shows its micro-label
 /// over its places; the foot has no label and sits next to Settings.
 public enum PlaceGroup: String, CaseIterable, Sendable {
-    case work, build, run, learn, foot
+    case work, build, run, sandbox, foot
     public var places: [Place] { Place.allCases.filter { $0.group == self } }
     /// The rail's micro-label (nil: the foot). LEARN also has a full-width line above it (`lineAbove`).
     public var label: String? {
-        switch self { case .work: return "WORK"; case .build: return "BUILD"; case .run: return "RUN"; case .learn: return "LEARN"; case .foot: return nil }
+        switch self { case .work: return "WORK"; case .build: return "BUILD"; case .run: return "RUN"; case .sandbox: return "SANDBOX"; case .foot: return nil }
     }
     /// What the group is for (the label's help and VoiceOver hint).
     public var purpose: String {
@@ -160,13 +161,13 @@ public enum PlaceGroup: String, CaseIterable, Sendable {
         case .work: return "Your desk, today"
         case .build: return "Design and prove a system"
         case .run: return "Operate it and deliver it"
-        case .learn: return "Rehearse on the emulator and learn how the pieces fit"
+        case .sandbox: return "A copy of the system: the emulator runs it, Trials drives and judges it, Learn explains it"
         case .foot: return "Settings"
         }
     }
     public var isLabelled: Bool { label != nil }
-    /// LAB-2492 / D10: the line above the LEARN group, marking where learning and rehearsal begin.
-    public var lineAbove: Bool { self == .learn }
+    /// LAB-2492 / D10: the line above the SANDBOX group (LEARN until Trials T1a, D70), where the copy of the system begins.
+    public var lineAbove: Bool { self == .sandbox }
     public static var linesAbove: Int { allCases.filter(\.lineAbove).count }
     /// The groups drawn in the rail's place list, in order.
     public static var labelled: [PlaceGroup] { allCases.filter(\.isLabelled) }

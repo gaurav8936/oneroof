@@ -1,5 +1,6 @@
 {
   "id": "register-lookup",
+  "type": "lookup",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,31 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "question",
+        "type": "request"
+      },
+      {
+        "name": "register",
+        "type": "register"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "obligations",
+        "type": "register"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

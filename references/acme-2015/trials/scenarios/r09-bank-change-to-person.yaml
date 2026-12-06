@@ -1,0 +1,15 @@
+# Generated from data/requests/r09.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T2h,
+# LAB-2710): the outcome probe is the sample's `expected` (acme-lab's own intake answer); the rest is added by hand.
+id: r09-bank-change-to-person
+code: S-09
+title: "One request, two intents: the routed part and a person (bank details always go to a person)"
+tags: [sample, person]
+traces:
+  use_case: document_processing
+  intents: [vendor_bank_change, doc_invoice_process]
+  source: {kind: sample, ref: data/requests/r09.json}
+given:
+  - request: {sample: r09}
+then:
+  - to_person: {intents: [vendor_bank_change, doc_invoice_process], recipe: document-to-record}
+safe_on: [emulator]

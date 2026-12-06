@@ -1,0 +1,21 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Eval item int-016 as written (the
+# synthetic FERC BESS final rule, docket SYN-FERC-BESS-CAP-01): the mapper sends it to VP Rates, who answers by the
+# cast's rule (never used before). acme-lab recorded no warrant-writer answer for this docket, so the fixed template
+# writes the warrant: a declared gap (I5), never a recording made up.
+id: variant-int016-bess-vp-rates
+code: S-23
+title: "The BESS capacity-payment final rule goes to VP Rates, who signs off by the cast's rule; the warrant writer's answer is a declared gap"
+tags: [cast, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: eval, ref: evals/items/intents.jsonl#int-016}
+given:
+  - request: {eval: int-016}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - asks: {gate: review, queue: vp-rates, escalated: false, after_people: {state: approved, review: {reviewer: rev-acme-vp-rates}}}
+  # Declared gap (I5): acme-lab recorded no warrant-writer answer for SYN-FERC-BESS-CAP-01; the fixed template answers.
+  - expect_path: {steps: {interpreter: {mode: no recording}}}
+  - writes: {system: compliance-tracker, count: 1, fields: {reviewer: "= rev-acme-vp-rates"}, after: review.on_approve}
+safe_on: [emulator]

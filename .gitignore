@@ -5,8 +5,6 @@ __pycache__/
 app/.build/
 app/build/
 app/Vendor/
-# UI mockups — local + Dropbox backup only, never GitHub (too heavy)
-ui_mockups/
 # parallel worktrees (wt-new.sh)
 .worktrees/
 
@@ -19,3 +17,14 @@ dist/
 app/roofd/RoofVT/ghostty
 app/roofd/RoofVT/.zig-cache/
 app/roofd/RoofVT/zig-out/
+
+# Design: UI mockups and markups live in the top-level design/ folder (local + backup only, never pushed: too large)
+/design/
+# Old names, any depth (kept so a stray folder is never published)
+ui_mockups/
+ui-mockups/
+ui_markups/
+ui-markups/
+
+# LAB-2776 · roof-seal built from bridge/seal/roof-seal.swift (install.sh builds its own copy)
+bridge/seal/roof-seal

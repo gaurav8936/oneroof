@@ -1,0 +1,17 @@
+{
+  "kill_switch": false,
+  "intent_threshold": 0.85,
+  "restricted_threshold": 0.6,
+  "allowed_models": {
+    "synthetic": [
+      "rules",
+      "claude",
+      "codex",
+      "sonnet",
+      "opus"
+    ]
+  },
+  "budgets": {
+    "daily_usd": 20
+  }
+}

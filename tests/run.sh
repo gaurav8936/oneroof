@@ -143,6 +143,32 @@ echo "== eval engine (roof eval: unit tests, offline)"
 python3 "$ROOT/tests/test_eval_engine.py" > "$SANDBOX/evals.log" 2>&1; check "eval engine: intervals, prices, caps, key handling, redaction, starter shelf" test $? -eq 0
 "$ROOF" eval help > "$SANDBOX/eval-help.log" 2>&1; check "roof eval help lists the commands" grep -q "estimate <task>" "$SANDBOX/eval-help.log"
 
+echo "== trials (roof trials and its old name roof scenarios forward to oneroof-trials; the runner itself is tested by swift test)"
+printf '#!/usr/bin/env bash\necho "ARGS $*"\nexit 3\n' > "$SANDBOX/fakebin/oneroof-trials"; chmod +x "$SANDBOX/fakebin/oneroof-trials"
+ONEROOF_TRIALS_BIN="$SANDBOX/fakebin/oneroof-trials" "$ROOF" trials run --mode mock > "$SANDBOX/trl.log" 2>&1; trl=$?
+check "roof trials passes the exit code through (3 = over budget)" test "$trl" -eq 3
+check "roof trials passes the arguments through" grep -q "ARGS run --mode mock" "$SANDBOX/trl.log"
+ONEROOF_TRIALS_BIN="$SANDBOX/fakebin/oneroof-trials" "$ROOF" scenarios migrate --dry-run > "$SANDBOX/scn.log" 2>&1; scn=$?
+check "roof scenarios (the old name) forwards to the same runner" sh -c "test $scn -eq 3 && grep -q 'ARGS migrate --dry-run' '$SANDBOX/scn.log'"
+ONEROOF_SCENARIOS_BIN="$SANDBOX/fakebin/oneroof-trials" "$ROOF" trials check > "$SANDBOX/scn2.log" 2>&1
+check "the old ONEROOF_SCENARIOS_BIN is still read" grep -q "ARGS check" "$SANDBOX/scn2.log"
+check "roof help lists trials and the scenarios alias" sh -c "'$ROOF' | grep -q 'roof trials <command>' && '$ROOF' | grep -q 'roof scenarios <command>' && '$ROOF' | grep -q 'roof check <project>'"
+
+echo "== check (roof check forwards to oneroof-check; the checks themselves are tested by swift test)"
+printf '#!/usr/bin/env bash\necho "ARGS $*"\nexit 1\n' > "$SANDBOX/fakebin/oneroof-check"; chmod +x "$SANDBOX/fakebin/oneroof-check"
+ONEROOF_CHECK_BIN="$SANDBOX/fakebin/oneroof-check" "$ROOF" check acme-2015 --json > "$SANDBOX/chk.log" 2>&1; chk=$?
+check "roof check passes the exit code through (1 = errors)" test "$chk" -eq 1
+check "roof check passes the arguments through" grep -q "ARGS acme-2015 --json" "$SANDBOX/chk.log"
+check "roof help lists check" sh -c "'$ROOF' | grep -q 'roof check <project>'"
+
+echo "== new-system (roof new-system forwards to oneroof-new-system; New system itself is tested by swift test)"
+printf '#!/usr/bin/env bash\necho "ARGS $*"\nexit 1\n' > "$SANDBOX/fakebin/oneroof-new-system"; chmod +x "$SANDBOX/fakebin/oneroof-new-system"
+ONEROOF_NEW_SYSTEM_BIN="$SANDBOX/fakebin/oneroof-new-system" "$ROOF" new-system --example --out /tmp/x > "$SANDBOX/ns.log" 2>&1; ns=$?
+check "roof new-system passes the exit code through (1 = failed)" test "$ns" -eq 1
+check "roof new-system passes the arguments through" grep -q "ARGS --example --out /tmp/x" "$SANDBOX/ns.log"
+check "roof help lists new-system" sh -c "'$ROOF' | grep -q 'roof new-system --answers'"
+check "roof help lists trials rehearse (LAB-2687)" sh -c "'$ROOF' help | grep -q 'roof trials <command>.*rehearse'"
+
 echo ""
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

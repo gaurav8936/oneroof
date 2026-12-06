@@ -1,5 +1,6 @@
 {
   "id": "intent-refiner",
+  "type": "intent-recogniser",
   "model": "qwen3-1.7b-class",
   "serving": "inference-server",
   "harness": "labs-core-classifier",
@@ -19,8 +20,31 @@
       "confidential"
     ]
   },
+  "ports": {
+    "inputs": [
+      {
+        "name": "request",
+        "type": "request"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "intents",
+        "type": "intents"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
+    ]
+  },
+  "exam": "intents",
   "emulator": {
     "mock": "recordings/intent-refiner.jsonl",
-    "on_missing": "keep-rules-score"
+    "on_missing": "keep-rules-score",
+    "no_recordings": "the lab ran with this model off; a miss keeps the rules score (by design, not a gap)"
   }
 }

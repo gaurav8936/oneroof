@@ -1,0 +1,38 @@
+{
+  "archetypes" : [
+    "documents"
+  ],
+  "customer" : "Acme Power & Light (fictitious)",
+  "data_classes" : [
+    "confidential",
+    "restricted",
+    "synthetic"
+  ],
+  "drafted_by" : "New system (six questions, V2 F8)",
+  "id" : "renewals-desk",
+  "name" : "Renewals desk",
+  "purpose" : "Decide: Read each contract's renewal terms and decide whether to renew, renegotiate or terminate it",
+  "read_only" : false,
+  "reference" : "acme-2015",
+  "regulators" : [
+
+  ],
+  "reviewers" : [
+    "procurement lead",
+    "controller"
+  ],
+  "version" : "2015.1",
+  "writes" : [
+    {
+      "after" : "sign-off",
+      "blocks" : [
+        "documents-to-record#register_decision_and"
+      ],
+      "idempotency_key" : "case id",
+      "label" : "register decision and…",
+      "through" : "outbox",
+      "what" : "The decision and the notice deadline in the contract register",
+      "where" : "contract register"
+    }
+  ]
+}

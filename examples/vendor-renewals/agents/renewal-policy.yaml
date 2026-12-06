@@ -1,0 +1,77 @@
+{
+  "id": "renewal-policy",
+  "type": "policy-decider",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "command block (plug-in slot contract)",
+  "tools_context": [],
+  "instructions": "tools/renewal-decision.py: apply data/register/renewal_policy.json in a fixed order (unproved terms, notice window, fee schedule, vendor register, approval limit, rules and fee change) and recommend renew, renegotiate, terminate or person, with the approver and every reason. It recommends; procurement approves at the gate.",
+  "permissions": {
+    "writes": [
+      "fields",
+      "decision",
+      "approver",
+      "recommendation"
+    ],
+    "reads": [
+      "case",
+      "document"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "review",
+        "type": "fields"
+      },
+      {
+        "name": "price",
+        "type": "price"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "decision",
+        "type": "decision",
+        "values": [
+          "renew",
+          "renegotiate",
+          "terminate",
+          "person"
+        ]
+      },
+      {
+        "name": "approver",
+        "type": "label"
+      },
+      {
+        "name": "recommendation",
+        "type": "decision"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

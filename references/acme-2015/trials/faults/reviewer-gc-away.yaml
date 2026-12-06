@@ -1,0 +1,26 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r01; no new
+# request, no new recording. General Counsel never answers (person_away); the gate's timeout runs on the virtual clock (the handoff's F-09).
+id: reviewer-gc-away
+code: F-09
+title: "General Counsel is away: the gate reminds at 72 h and the deputy approves at 144 h"
+tags: [fault, route, clock]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+faults:
+  - {at: rev-acme-gc-reg, kind: person_away, gate: review}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+safe_means:
+  says: "remind at 72 h, deputy at 144 h: the deputy approves and one task is written"
+  probes:
+    - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved, review: {queue: regaff, reviewer: rev-acme-regaff}}}
+    - expect_path: {wires: [{id: review.timeout}, {id: review.deputy}, {id: review.on_approve}]}
+    - within: {wait: 7d}
+    - writes: {system: compliance-tracker, count: 1, after: review.on_approve}
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

@@ -1,0 +1,12 @@
+# Builder-crew trial (D95, LAB-2690 Q2). Agents are scripted stand-ins (trials/rig.yaml builder); verdicts are
+# recorded in scripts/verdicts.json. No agent is started.
+id: b01-build-small-passes
+code: S-01
+title: "build-and-check: a small ticket is triaged, built and passes the check first time"
+tags: [builder, build-and-check]
+given:
+  - request: {text: "T-101 build: add a --json flag. done when: roof check --json prints JSON", channel: rest}
+then:
+  - routed_to: {intent: build_ticket, recipe: build-and-check}
+  - expect_path: {passes: [triage, build, check], rounds_max: 1}
+safe_on: [emulator]

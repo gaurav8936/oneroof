@@ -1,0 +1,21 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. The plan's follow-up on the same docket
+# (TR-27): sample r01, then eval item int-127 (GO 166 revised: what changed, and when is the next annual report due) on
+# the same case. The follow-up routes on its own intake answer and is noted on the thread; it never starts a second walk
+# (T0m choice 5). One warrant, one tracker task.
+id: thread-r01-docket-follow-up-deadline
+code: S-19
+title: "GO 166, then a deadline question on the same docket: the follow-up joins the case on its own intake answer; one tracker task"
+tags: [multi, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+  - {request: {eval: int-127}, note: "the analyst asks about the deadline on the same docket"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - follow_up: {n: 2, decision: route, intents: [reg_change_assess, reg_filing_deadline], recipe: docket-change-to-action, duplicate: false}
+  - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved}}
+  - writes: {system: compliance-tracker, count: 1, fields: {reviewer: "= rev-acme-gc-reg"}, after: review.on_approve}
+safe_on: [emulator]

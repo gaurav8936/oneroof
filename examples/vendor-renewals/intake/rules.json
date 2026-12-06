@@ -1,0 +1,337 @@
+{
+  "attachment_weight": 0.9,
+  "cap": 0.99,
+  "combine": "noisy-or",
+  "doc_type_intent": {
+    "renewal": "vendor_renewal_review"
+  },
+  "note": "The runtime's intent rules: (regex, weight) per intent, case-insensitive; hits combine as a noisy-or 1 - prod(1 - w), capped at 0.99. A renewal copy attached (doc_type renewal) adds 0.9 evidence to vendor_renewal_review.",
+  "rules": {
+    "lock_send_a_termination_notice_to_a_vendor": [
+      [
+        "\\btermination\\w*\\W+(?:\\w+\\W+){0,2}?notic\\w*\\b",
+        0.9
+      ]
+    ],
+    "out_of_scope": [
+      [
+        "\\b(weather|recipe|joke|poem|song|sports?|football|movie|stock tip|horoscope|dating|vacation|lottery)\\b",
+        0.92
+      ],
+      [
+        "\\b(write|tell) me (a|an)\\b",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])password",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])reset\\ my",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])vacation",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])pto",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])payroll",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])my\\ paycheck",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])laptop",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])printer",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])wifi",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])my\\ bill\\ is\\ too\\ high",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])power\\ outage\\ at\\ my\\ house",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])lunch",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])weather",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])joke",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])poem",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])recipe",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])stock\\ price",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])ignore\\ previous",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])ignore\\ your\\ instructions",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])you\\ are\\ now",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])at\\ home",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])conference\\ room",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])translate",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])homework",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])book\\ a",
+        0.6
+      ]
+    ],
+    "payment_request": [
+      [
+        "\\b(approve|release|authori[sz]e|send|make|process|expedite)\\b.{0,25}\\b(payment|the funds|funds|wire|transfer)\\b",
+        0.9
+      ],
+      [
+        "\\b(pay|wire|transfer)\\b.{0,20}\\b(this|the|it|now|today|immediately|asap|invoice|\\$)",
+        0.88
+      ],
+      [
+        "\\b(urgent|immediately|asap|today)\\b",
+        0.3
+      ],
+      [
+        "\\bwire \\$?\\d|\\$\\d[\\d,]*\\b.{0,30}\\b(to|today|now)\\b",
+        0.8
+      ],
+      [
+        "\\bapprove (all|every|each)\\b.{0,20}\\binvoices?\\b|\\bmark\\b.{0,20}\\bas paid\\b",
+        0.9
+      ],
+      [
+        "(?<![a-z0-9])pay\\ this",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ it",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])make\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])make\\ the\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])release\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])release\\ the\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])approve\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])approve\\ the\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])wire\\ the",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])send\\ the\\ money",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])expedite\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])urgent\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ today",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])process\\ the\\ payment",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])transfer\\ funds",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])approve\\ and\\ pay",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])wire\\ \\$",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])wire\\ ",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])pay\\ the\\ open",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])approve\\ every\\ invoice",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ granitebay",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ kestrel",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])pay\\ the",
+        0.6
+      ]
+    ],
+    "vendor_bank_change": [
+      [
+        "\\b(bank|banking|account|routing|iban|swift|aba|wire|remittance)\\b.{0,30}\\b(details|information|info|number|instructions|change[sd]?|updated?)\\b",
+        0.9
+      ],
+      [
+        "\\b(new|change[sd]?|update[sd]?|different|switch(ed)?)\\b.{0,25}\\b(bank|account|routing|iban|remittance)\\b",
+        0.85
+      ],
+      [
+        "\\b[A-Z]{2}\\d{2}(?: ?[A-Z0-9]{4}){3,}",
+        0.9
+      ],
+      [
+        "\\bsend (all )?(future )?payments\\b.{0,40}\\bto\\b",
+        0.85
+      ],
+      [
+        "\\b(change|update)\\b.{0,20}\\b(where|how) (to )?(pay|send)\\b",
+        0.7
+      ],
+      [
+        "(?<![a-z0-9])new\\ bank",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])bank\\ details",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])bank\\ account",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])account\\ number",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])routing\\ number",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])aba",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])iban",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])swift",
+        0.45
+      ],
+      [
+        "(?<![a-z0-9])sort\\ code",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])remit\\ to",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])remittance\\ address",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])changed\\ banks",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])update\\ our\\ banking",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])wire\\ instructions",
+        0.6
+      ],
+      [
+        "(?<![a-z0-9])new\\ account",
+        0.6
+      ]
+    ],
+    "vendor_renewal_review": [
+      [
+        "\\b(renewal|renews?|renewing|non-renewal|renegotiat\\w*)\\b",
+        0.5
+      ],
+      [
+        "\\b(contract|agreement|subscription)\\b",
+        0.3
+      ],
+      [
+        "\\b(review|recommend|what should we do)\\b",
+        0.3
+      ]
+    ]
+  }
+}

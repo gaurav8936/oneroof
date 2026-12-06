@@ -1,0 +1,13 @@
+{
+  "note": "Acme's renewal rules (fictitious). A failed rule sends the field to review and names its id; the decide block reads the ids.",
+  "rules": [
+    {
+      "id": "term-cap",
+      "doc_type": "renewal",
+      "field": "renewal_term_months",
+      "max_value": 36,
+      "reviewer": "procurement-lead",
+      "detail": "a renewal term longer than 36 months is renegotiated"
+    }
+  ]
+}

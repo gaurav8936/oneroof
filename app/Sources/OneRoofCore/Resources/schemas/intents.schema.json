@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:intents@1",
+  "title": "Intake › Intents: the intent catalogue and thresholds",
+  "x-oneroof-files": [
+    "intake/intents.json"
+  ],
+  "$defs": {
+    "intent": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "use_case": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "risk": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "restricted": {
+          "type": "boolean"
+        },
+        "restriction": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decision": {
+          "enum": [
+            "route",
+            "person",
+            "refuse"
+          ]
+        },
+        "recipe": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "examples": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fields": {
+          "type": "object",
+          "description": "LAB-2799 · per-field data classes: field name → class (null: the class comes from the intents that route here)",
+          "additionalProperties": {
+            "enum": [
+              "public",
+              "internal",
+              "confidential",
+              "restricted",
+              "synthetic",
+              null
+            ]
+          }
+        }
+      }
+    }
+  },
+  "type": "object",
+  "required": [
+    "intents"
+  ],
+  "properties": {
+    "threshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "restricted_threshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "intents": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/intent"
+      }
+    }
+  }
+}

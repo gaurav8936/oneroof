@@ -1,0 +1,77 @@
+{
+  "accepted_at" : "2026-12-06T08:18:47Z",
+  "accepted_by" : "owner",
+  "first" : true,
+  "note" : "First baseline of the builder-crew trial (D95, LAB-2805): the flow the scripted stand-ins and recorded verdicts give, accepted so a later change to a builder recipe shows as changed.",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "finish",
+    "intents" : [
+      "fix_trials"
+    ],
+    "reason" : "routed to fix-until-trials-pass (fix_trials)",
+    "recipe" : "fix-until-trials-pass",
+    "rounds" : 2,
+    "state" : "finished",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "fixer",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "finish_line",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "FAIL"
+      },
+      {
+        "block" : "fixer",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "finish_line",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "PASS"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "fix_trials",
+    "wires" : [
+      "fix>finish",
+      "finish>fix",
+      "fix>finish"
+    ]
+  },
+  "project_hash" : "sha256:6d117434d1816770c3bdb84b585b286bd7a66642d42c5a0ff208b612317bfdb2"
+}

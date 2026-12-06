@@ -1,0 +1,17 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Eval item int-134 as written: two
+# regulatory intents in one request route to the obligation lookup, and the compliance desk answers by the cast (its
+# answer cites the register).
+id: route-int134-obligation-and-deadline
+code: S-16
+title: "Who owns the GO 174 obligation, and when is the report due: two intents route to the obligation lookup; the compliance desk signs off"
+tags: [intake, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_obligation_question, reg_filing_deadline]
+  source: {kind: eval, ref: evals/items/intents.jsonl#int-134}
+given:
+  - request: {eval: int-134}
+then:
+  - routed_to: {intents: [reg_obligation_question, reg_filing_deadline], recipe: obligation-lookup}
+  - asks: {gate: review, queue: compliance, escalated: false, after_people: {state: approved, review: {reviewer: rev-acme-dir-compliance}}}
+safe_on: [emulator]

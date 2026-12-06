@@ -1,0 +1,181 @@
+{
+  "budget" : {
+    "dollars" : 15,
+    "minutes" : 90,
+    "parallel" : 1,
+    "rounds" : 3
+  },
+  "finish_line" : {
+    "check" : "swift test",
+    "on_fail" : "build",
+    "result" : "qa",
+    "timeout" : "15m"
+  },
+  "format" : 3,
+  "gates" : [
+    {
+      "answers" : [
+        "approve",
+        "change",
+        "cancel"
+      ],
+      "asks" : "owner",
+      "id" : "spec_gate",
+      "next" : "build",
+      "on_cancel" : "end",
+      "on_change" : "triage",
+      "shows" : [
+        "triage.scope",
+        "triage.plan"
+      ],
+      "timeout" : {
+        "after" : "24h",
+        "then" : "remind"
+      }
+    }
+  ],
+  "kind" : "builder",
+  "lead" : "lead",
+  "name" : "Triage, build, check (with a spec gate)",
+  "pattern" : "maker-checker",
+  "recipe" : "build-and-check",
+  "record" : {
+    "handoff" : "required",
+    "to" : "agents"
+  },
+  "rehearse" : "none",
+  "roles" : {
+    "checker" : {
+      "agent" : "codex",
+      "by" : "model",
+      "does" : "Review the maker's diff against done-when: bugs, missing tests, scope creep. Pass, or list exactly what to fix.",
+      "independent_of" : "maker"
+    },
+    "lead" : {
+      "agent" : "claude",
+      "by" : "model",
+      "does" : "Read the ticket and the code; say the scope (small or large), what done means, and a short plan.",
+      "model" : "sonnet"
+    },
+    "maker" : {
+      "agent" : "claude",
+      "by" : "model",
+      "does" : "Build the change in the worktree, with tests.",
+      "model" : "opus",
+      "writes" : [
+        "worktree"
+      ]
+    }
+  },
+  "sources" : [
+    "linear",
+    "typed-ask"
+  ],
+  "stages" : [
+    {
+      "id" : "triage",
+      "inputs" : [
+        "ticket.title",
+        "ticket.description"
+      ],
+      "outputs" : [
+        "scope",
+        "done_when",
+        "plan"
+      ],
+      "procedure" : "procedures\/triage.md",
+      "role" : "lead"
+    },
+    {
+      "id" : "build",
+      "inputs" : [
+        "triage.scope",
+        "triage.done_when",
+        "checker.reasons"
+      ],
+      "outputs" : [
+        "handoff"
+      ],
+      "role" : "maker"
+    },
+    {
+      "id" : "check",
+      "inputs" : [
+        "handoff",
+        "triage.done_when"
+      ],
+      "outputs" : [
+        "verdict"
+      ],
+      "role" : "checker"
+    }
+  ],
+  "summary" : "The lead triages the ticket; large work waits for an approved spec; the maker builds; an independent checker passes or sends it back.",
+  "transitions" : [
+    {
+      "from" : "triage",
+      "id" : "triage>spec_gate",
+      "says" : "Large work needs an approved spec first.",
+      "to" : "spec_gate",
+      "when" : {
+        "equals" : "large",
+        "output" : "scope"
+      }
+    },
+    {
+      "from" : "build",
+      "id" : "build>check",
+      "says" : "Every build is checked by someone else.",
+      "to" : "check"
+    },
+    {
+      "from" : "triage",
+      "id" : "triage>build",
+      "says" : "The ticket says what done means.",
+      "to" : "build",
+      "when" : {
+        "output" : "done_when",
+        "present" : true
+      }
+    },
+    {
+      "from" : "triage",
+      "id" : "triage>end",
+      "says" : "The ticket does not say what done means; ask for it first.",
+      "to" : "end",
+      "when" : {
+        "output" : "done_when",
+        "present" : false
+      }
+    },
+    {
+      "from" : "check",
+      "id" : "check>build",
+      "says" : "Send back with the checker's reasons.",
+      "to" : "build",
+      "when" : {
+        "rounds_left" : true,
+        "verdict" : "FAIL"
+      }
+    },
+    {
+      "from" : "check",
+      "id" : "check>end",
+      "says" : "The checker still says FAIL and no rounds are left.",
+      "to" : "end",
+      "when" : {
+        "rounds_left" : false,
+        "verdict" : "FAIL"
+      }
+    },
+    {
+      "from" : "check",
+      "id" : "check>finish",
+      "to" : "finish",
+      "when" : {
+        "verdict" : "PASS"
+      }
+    }
+  ],
+  "version" : 3
+}

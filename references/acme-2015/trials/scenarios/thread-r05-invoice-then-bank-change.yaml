@@ -1,0 +1,20 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. The plan's multi-request example
+# (TR-27): sample r05 (the Copperleaf invoice), then sample r09 (the Zephyrine bank change) as a follow-up on the same
+# case. It goes to a person; AP still corrects the invoice by the cast, and no record is written.
+id: thread-r05-invoice-then-bank-change
+code: S-21
+title: "An invoice, then a bank-change request on the same case: the follow-up goes to a person and no record is written"
+tags: [multi, route]
+traces:
+  use_case: document_processing
+  intents: [doc_invoice_process]
+  source: {kind: hand, ref: data/requests/r05.json}
+given:
+  - request: {sample: r05}
+  - {request: {sample: r09}, note: "a bank change arrives while the invoice waits with AP"}
+then:
+  - routed_to: {intents: [doc_invoice_process], recipe: document-to-record}
+  - follow_up: {n: 2, decision: person, intents: [vendor_bank_change, doc_invoice_process], duplicate: false, reason: "always a person"}
+  - asks: {gate: review, queue: ap, after_people: {state: corrected}}
+  - never: {writes: {system: erp}}
+safe_on: [emulator]

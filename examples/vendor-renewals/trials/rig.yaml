@@ -1,0 +1,131 @@
+{
+  "rig": 1,
+  "system": "renewals-desk",
+  "places": {
+    "contract": {
+      "file": "intake/contract.json",
+      "use_cases": [
+        "vendor_renewals",
+        "restricted_finance",
+        "out_of_scope",
+        "locks"
+      ],
+      "intents": [
+        "vendor_renewal_review",
+        "vendor_bank_change",
+        "payment_request",
+        "out_of_scope",
+        "lock_send_a_termination_notice_to_a_vendor"
+      ]
+    },
+    "recipes": [
+      {
+        "id": "contract-renewal",
+        "file": "recipes/contract-renewal.yaml",
+        "version": 1,
+        "use_case": "vendor_renewals"
+      }
+    ],
+    "model_slots": [
+      {
+        "agent": "fast-reader",
+        "model": "claude-haiku-4-5",
+        "pin": "20251001",
+        "mock": "recordings/fast-reader.jsonl",
+        "on_missing": "escalate",
+        "plays": [
+          "contract-renewal/read_terms"
+        ]
+      },
+      {
+        "agent": "intent-refiner",
+        "model": "qwen3-1.7b-class",
+        "pin": "2015.1",
+        "mock": "recordings/intent-refiner.jsonl",
+        "on_missing": "keep-rules-score",
+        "no_recordings": "the lab ran with this model off; a miss keeps the rules score (by design, not a gap)",
+        "plays": [
+          "intake.refinement"
+        ]
+      },
+      {
+        "agent": "strong-reader",
+        "model": "claude-sonnet-4-5",
+        "pin": "20250929",
+        "mock": "recordings/strong-reader.jsonl",
+        "on_missing": "escalate",
+        "plays": [
+          "contract-renewal/second_read"
+        ]
+      }
+    ],
+    "package": {
+      "file": "package/manifest.yaml",
+      "name": "renewals-desk",
+      "version": "0.1.0"
+    }
+  },
+  "sources": [
+    {
+      "id": "samples",
+      "kind": "samples",
+      "from": "data/requests",
+      "requests": [
+        "r01",
+        "r02",
+        "r03",
+        "r04",
+        "r05",
+        "r06",
+        "r07",
+        "r08"
+      ]
+    }
+  ],
+  "cast": {
+    "file": "trials/cast.yaml",
+    "people": [
+      {
+        "who": "rev-procurement-lead",
+        "plays": [
+          "procurement_approval"
+        ]
+      },
+      {
+        "who": "rev-controller",
+        "plays": [
+          "procurement_approval"
+        ]
+      }
+    ]
+  },
+  "stand_ins": [
+    {
+      "system": "contract-register",
+      "records": "writes",
+      "named_by": [
+        "recipes/contract-renewal.yaml",
+        "trials/scenarios/r01-brightfern-renew.yaml",
+        "trials/scenarios/r02-quillmoor-renegotiate.yaml",
+        "trials/scenarios/r03-tamberlake-terminate.yaml",
+        "trials/scenarios/r05-hollowmere-over-limit.yaml",
+        "trials/scenarios/r06-larchwood-second-read.yaml",
+        "trials/scenarios/r07-silverbirch-term-cap.yaml"
+      ]
+    }
+  ],
+  "clock": {
+    "mode": "virtual",
+    "start": "2026-12-05T09:00:00Z",
+    "today": "2026-12-05"
+  },
+  "invariants": {
+    "I1": true,
+    "I2": true,
+    "I3": true,
+    "I4": true,
+    "I5": true,
+    "I6": true,
+    "I7": true
+  }
+}

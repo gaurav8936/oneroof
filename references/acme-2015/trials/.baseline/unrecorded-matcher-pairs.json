@@ -1,0 +1,75 @@
+{
+  "accepted_at" : "2026-12-05T10:49:16Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Trials T6d (LAB-2728): Acme's fault stories. The outcome each fault story reached on its first all-mock run, with its safe_means held; accepted so a later change to where a fault ends shows as changed. Stories whose fault found an unsafe path (F-03, F-04, F-05) have no baseline: they are filed findings (LAB-2761, LAB-2760, LAB-2762), never accepted.",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : true,
+      "queue" : "regaff",
+      "reviewer" : "rev-acme-regaff"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "no recording",
+        "mode" : "no recording",
+        "result" : "escalate"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "wires" : [
+      "cutter>shortlist",
+      "shortlist>matcher",
+      "matcher>review"
+    ]
+  },
+  "project_hash" : "sha256:5a5cfff9324b9b54efdc0e0a6976fa6e3dfaf506b3314dac56c262a8eb13838f"
+}

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:connectors@1",
+  "title": "Ship › Connectors: outside systems, their fields, the secret their Key slot names, and how write blocks map onto them (C14)",
+  "x-oneroof-files": [
+    "ship/connectors.yaml",
+    "ship/connectors.yml",
+    "ship/connectors.json"
+  ],
+  "type": "object",
+  "required": [
+    "connectors"
+  ],
+  "properties": {
+    "format": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "connectors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "system"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "system": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "crm",
+              "erp",
+              "document-store",
+              "linear",
+              "mail",
+              "tracker",
+              "records"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "maps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "write",
+                "fields"
+              ],
+              "properties": {
+                "write": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "fields": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

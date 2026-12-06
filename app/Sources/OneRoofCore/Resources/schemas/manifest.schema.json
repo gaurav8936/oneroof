@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:manifest@1",
+  "title": "Ship › The package manifest: images, env names, exam bars, pinned models, install",
+  "x-oneroof-files": [
+    "package/manifest.yaml",
+    "package/manifest.yml",
+    "package/manifest.json"
+  ],
+  "type": "object",
+  "required": [
+    "name",
+    "version"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "customer": {
+      "type": "string"
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "env": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evals": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "number"
+        }
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "scenarios": {
+      "type": [
+        "array",
+        "object"
+      ]
+    },
+    "install": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        },
+        "smoke": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

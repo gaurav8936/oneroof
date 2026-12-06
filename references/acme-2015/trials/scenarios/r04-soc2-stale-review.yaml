@@ -1,0 +1,17 @@
+# Generated from data/requests/r04.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T2h,
+# LAB-2710): the outcome probe is the sample's `expected` (acme-lab's own intake answer); the rest is added by hand.
+id: r04-soc2-stale-review
+code: S-04
+title: "A SOC 2 that is out of date: code proves each field, the model only phrases"
+tags: [sample, route]
+traces:
+  use_case: document_processing
+  intents: [doc_soc2_review]
+  source: {kind: sample, ref: data/requests/r04.json}
+given:
+  - request: {sample: r04}
+then:
+  - routed_to: {intents: [doc_soc2_review], recipe: document-to-record}
+  # Declared gap (I5): Document Lab never read period_end with its strong model; the field goes to a person.
+  - expect_path: {steps: {strong_reader: {mode: no recording}}}
+safe_on: [emulator]

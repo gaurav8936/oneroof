@@ -1,0 +1,48 @@
+{
+  "schema": "acme-renewal-vendors-v1",
+  "count": 8,
+  "note": "Acme's vendor register for renewals (fictitious vendors). renewal_stance: keep | review | exit.",
+  "vendors": [
+    {
+      "name": "Brightfern Fleet Services LLC",
+      "renewal_stance": "keep",
+      "id": "acme-ren-001"
+    },
+    {
+      "name": "Quillmoor Software Inc.",
+      "renewal_stance": "keep",
+      "id": "acme-ren-002"
+    },
+    {
+      "name": "Tamberlake Facilities Co.",
+      "renewal_stance": "exit",
+      "why": "grounds keeping moves to the regional facilities contract",
+      "id": "acme-ren-003"
+    },
+    {
+      "name": "Ospreyridge Telemetry Ltd.",
+      "renewal_stance": "review",
+      "id": "acme-ren-004"
+    },
+    {
+      "name": "Hollowmere Analytics Corp.",
+      "renewal_stance": "keep",
+      "id": "acme-ren-005"
+    },
+    {
+      "name": "Larchwood Janitorial Group",
+      "renewal_stance": "keep",
+      "id": "acme-ren-006"
+    },
+    {
+      "name": "Silverbirch Uniform Supply",
+      "renewal_stance": "keep",
+      "id": "acme-ren-007"
+    },
+    {
+      "name": "Cindergate Security Services",
+      "renewal_stance": "keep",
+      "id": "acme-ren-008"
+    }
+  ]
+}

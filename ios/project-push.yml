@@ -1,0 +1,6 @@
+# LAB-2658 · The same app with the Push Notifications capability (alerts). LAB-2807 (1.1): project.yml itself now has
+# Push, the shared Keychain group, the App Group and the Notification Service Extension (1.1 is the first App Store
+# build with alerts), so this file only includes it; archive-with-push.sh keeps using it. Signing needs the Apple
+# account that only Xcode's window has: bash ios/archive-with-push.sh (opens Xcode → Product → Archive).
+include:
+  - project.yml

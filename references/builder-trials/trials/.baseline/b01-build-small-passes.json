@@ -1,0 +1,71 @@
+{
+  "accepted_at" : "2026-12-06T08:18:46Z",
+  "accepted_by" : "owner",
+  "first" : true,
+  "note" : "First baseline of the builder-crew trial (D95, LAB-2805): the flow the scripted stand-ins and recorded verdicts give, accepted so a later change to a builder recipe shows as changed.",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "finish",
+    "intents" : [
+      "build_ticket"
+    ],
+    "reason" : "routed to build-and-check (build_ticket)",
+    "recipe" : "build-and-check",
+    "rounds" : 1,
+    "state" : "finished",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "lead",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "maker",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "stand-in",
+        "mode" : "stand-in",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "build_and_check",
+    "wires" : [
+      "triage>build",
+      "build>check",
+      "check>finish"
+    ]
+  },
+  "project_hash" : "sha256:6d117434d1816770c3bdb84b585b286bd7a66642d42c5a0ff208b612317bfdb2"
+}
