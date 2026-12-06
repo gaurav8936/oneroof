@@ -47,6 +47,12 @@ final class AppModel {
     var openSessions = 0
     /// LAB-2658: an alert was tapped: the list opens this session.
     var openSessionId: String?
+    /// LAB-2828: every paired Mac's files (the Files tab), and a file an alert asked to open (LAB-2830).
+    var files: [RoofFile] = []
+    var filesLoaded = false
+    var filesOldHelper: Set<String> = []
+    var filesError: String?
+    var openFile: String?
     private var learnedHosts: Set<String> = []
 
     init() {
@@ -190,6 +196,7 @@ struct OneRoofPhoneApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
     @AppStorage("tab") private var tab: ListKind = .sessions
+    @AppStorage("filesSeenAt") private var filesSeenAt: Double = 0
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue   // LAB-2785
 
     var body: some Scene {
@@ -207,6 +214,11 @@ struct OneRoofPhoneApp: App {
                         SessionsView(kind: .terminals)
                             .tabItem { Label("Terminals", systemImage: "apple.terminal") }
                             .tag(ListKind.terminals)
+                        // LAB-2828: what the agents made on the Mac; the badge counts files sent with roof-share.
+                        FilesTab()
+                            .tabItem { Label("Files", systemImage: "doc.on.doc") }
+                            .badge(tab == .files ? 0 : model.newFiles(since: filesSeenAt))
+                            .tag(ListKind.files)
                     }
                     .task { AppDelegate.model = model; await Push.shared.start() }
                     .task {
@@ -215,14 +227,24 @@ struct OneRoofPhoneApp: App {
                             try? await Task.sleep(for: .seconds(model.openSessions > 0 ? 10 : 3))
                         }
                     }
+                    .task {   // LAB-2828: the Files badge (the tab itself refreshes every 15 s while open)
+                        while !Task.isCancelled {
+                            if tab != .files { await model.refreshFiles() }
+                            try? await Task.sleep(for: .seconds(60))
+                        }
+                    }
+                    .onChange(of: model.openFile) { if model.openFile != nil { tab = .files } }
                 }
             }
             .environment(model)
             .preferredColorScheme(Look(stored: lookName).scheme)
             .tint(Look(stored: lookName).accent)
             .onOpenURL { url in
-                // oneroof://session/<id> opens a session (alerts, Live Activity); oneroof://pair?… pairs a Mac.
-                if url.host == "session", let id = url.pathComponents.dropFirst().first { model.openSessionId = id } else { _ = model.pair(url) }
+                // oneroof://session/<id> opens a session (alerts, Live Activity); oneroof://file/<id> opens a file;
+                // oneroof://pair?… pairs a Mac.
+                if url.host == "session", let id = url.pathComponents.dropFirst().first { model.openSessionId = id }
+                else if url.host == "file", let id = url.pathComponents.dropFirst().first { model.openFile = id }   // LAB-2830
+                else { _ = model.pair(url) }
             }
         }
     }

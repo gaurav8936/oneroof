@@ -133,9 +133,9 @@ extension BridgeClient {
     private struct IssueList: Codable { let issues: [Ticket] }
     private struct PreviewURL: Codable { let url: String }
 
-    func register(device token: String, sandbox: Bool, liveActivityToken: String? = nil, needsYou: Bool, finished: Bool) async throws {
+    func register(device token: String, sandbox: Bool, liveActivityToken: String? = nil, needsYou: Bool, finished: Bool, files: Bool = true) async throws {
         var body: [String: Any] = ["token": token, "env": sandbox ? "sandbox" : "production", "name": "iPhone",
-                                   "kinds": ["needsYou": needsYou, "finished": finished]]
+                                   "kinds": ["needsYou": needsYou, "finished": finished, "file": files]]
         if let liveActivityToken { body["liveActivityToken"] = liveActivityToken }
         let _: OKv5 = try await request("POST", "/api/devices", body: body)
     }

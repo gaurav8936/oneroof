@@ -7,7 +7,7 @@ out=$(mktemp -d)
 { cat OneRoofPhone/CleanCommand.swift; sed '/^import Foundation$/d' Tests/clean_command_tests.swift; } > "$out/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -O -o "$out/t" "$out/main.swift" && "$out/t"
 mkdir -p "$out/demo"
-cp OneRoofPhone/Bridge.swift OneRoofPhone/BridgeV5.swift OneRoofPhone/BridgeKeys.swift OneRoofPhone/Seal.swift OneRoofPhone/RelayTransport.swift OneRoofNotify/SealedAlert.swift OneRoofPhone/DemoMac.swift OneRoofPhone/CleanCommand.swift "$out/demo/"
+cp OneRoofPhone/Bridge.swift OneRoofPhone/BridgeV5.swift OneRoofPhone/BridgeKeys.swift OneRoofPhone/Seal.swift OneRoofPhone/RelayTransport.swift OneRoofNotify/SealedAlert.swift OneRoofPhone/DemoMac.swift OneRoofPhone/CleanCommand.swift OneRoofPhone/FilesCore.swift "$out/demo/"
 cp Tests/demo_mac_tests.swift "$out/demo/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -o "$out/d" "$out/demo/"*.swift && "$out/d"
 # LAB-2782 / 2783 · polish logic

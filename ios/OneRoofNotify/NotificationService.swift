@@ -35,8 +35,9 @@ final class NotificationService: UNNotificationServiceExtension {
         ui["mac"] = a.mac
         if let n = a.choices { ui["choices"] = n }
         if a.risky { ui["risky"] = true }
+        if let f = a.file { ui["file"] = f }   // LAB-2830
         c.userInfo = ui
-        c.threadIdentifier = a.sid
+        c.threadIdentifier = a.file != nil ? "files" : a.sid
         if !a.category.isEmpty { c.categoryIdentifier = a.category }
     }
 

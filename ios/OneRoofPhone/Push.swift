@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             UNNotificationCategory(identifier: "QUESTION_OPEN", actions: [open], intentIdentifiers: []),
             // LAB-2778: a risky question has no Allow on the alert; yes is given in the app, behind Face ID.
             UNNotificationCategory(identifier: "QUESTION_RISKY", actions: [deny, open], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "FILE", actions: [open], intentIdentifiers: []),   // LAB-2830
         ])
         return true
     }
@@ -44,6 +45,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        if let file = r.notification.request.content.userInfo["file"] as? String {   // LAB-2830: open the file
+            await MainActor.run { Self.model?.openFile = file }
+            return
+        }
         guard let sid = r.notification.request.content.userInfo["sid"] as? String else { return }
         switch r.actionIdentifier {
         case "ALLOW", "DENY":
@@ -83,6 +88,7 @@ final class Push {
 
     @ObservationIgnored @AppStorage("pushNeedsYou") var needsYou = true
     @ObservationIgnored @AppStorage("pushFinished") var finished = true
+    @ObservationIgnored @AppStorage("pushFiles") var files = true   // LAB-2830
 
     /// Asks once (after pairing), then registers for remote notifications every launch.
     func start() async {
@@ -107,7 +113,7 @@ final class Push {
         for client in model.allClients where !client.pairing.isDemo {
             do {
                 try await client.register(device: token, sandbox: sandbox, liveActivityToken: liveActivityToken,
-                                          needsYou: needsYou, finished: finished)
+                                          needsYou: needsYou, finished: finished, files: files)
                 macState = try? await client.pushState()
                 lastError = nil
             } catch {
@@ -122,11 +128,13 @@ struct AlertsSection: View {
     @State private var push = Push.shared
     @AppStorage("pushNeedsYou") private var needsYou = true
     @AppStorage("pushFinished") private var finished = true
+    @AppStorage("pushFiles") private var files = true
 
     var body: some View {
         Section {
             Toggle("When a session needs you", isOn: $needsYou)
             Toggle("When a session finishes", isOn: $finished)
+            Toggle("When an agent sends you a file", isOn: $files)   // LAB-2830
             if !push.authorized {
                 Button("Allow notifications") {
                     if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
@@ -149,6 +157,7 @@ struct AlertsSection: View {
         }
         .onChange(of: needsYou) { Task { await push.registerWithMacs() } }
         .onChange(of: finished) { Task { await push.registerWithMacs() } }
+        .onChange(of: files) { Task { await push.registerWithMacs() } }
         .task { await push.start() }
     }
 }

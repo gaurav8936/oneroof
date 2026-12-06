@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Which tab a list serves (LAB-2515): agent sessions, or plain terminals.
-enum ListKind: String { case sessions, terminals }
+enum ListKind: String { case sessions, terminals, files }   // files: LAB-2828
 
 /// The Mac's filter chips (WindowState: All · Need you · Active · Exited).
 enum ListFilter: String, CaseIterable { case all = "All", needs = "Need you", active = "Active", exited = "Exited" }
@@ -384,6 +384,7 @@ struct SettingsView: View {
                 Section("Look") { LookPicker() }   // LAB-2686
                 if Push.available {
                     AlertsSection()
+                    FilesSettingsSection()   // LAB-2829
                 } else {   // LAB-2790
                     Section("Alerts") {
                         Text("Alerts when a session needs you are coming in a later version. Until then, the list shows who needs you.")

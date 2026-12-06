@@ -17,6 +17,7 @@ struct SealedAlert: Equatable {
     var mac: String
     var choices: Int?
     var risky: Bool
+    var file: String? = nil   // LAB-2830: a file sent with roof-share; a tap opens it
 
     static let label = Data("oneroof/2 push".utf8)
 
@@ -35,7 +36,7 @@ struct SealedAlert: Equatable {
               let title = j["title"] as? String, let sid = j["sid"] as? String else { return nil }
         return SealedAlert(title: title, body: j["body"] as? String ?? "", sid: sid, kind: j["kind"] as? String ?? "needsYou",
                            category: j["category"] as? String ?? "", mac: j["mac"] as? String ?? "",
-                           choices: j["choices"] as? Int, risky: j["risky"] as? Bool ?? false)
+                           choices: j["choices"] as? Int, risky: j["risky"] as? Bool ?? false, file: j["file"] as? String)
     }
 
     /// The other direction (the helper does this in Python; the tests check both ends agree).
@@ -50,7 +51,9 @@ struct SealedAlert: Equatable {
     }
 
     /// What the extension shows when it can't open the alert (no key yet, a key from before a reinstall).
-    static func generic(kind: String?) -> String { kind == "finished" ? "A session finished" : "A session needs you" }
+    static func generic(kind: String?) -> String {
+        kind == "finished" ? "A session finished" : kind == "file" ? "A file is ready" : "A session needs you"
+    }
 
     static func b64u(_ d: Data) -> String {
         d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
