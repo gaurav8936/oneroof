@@ -311,7 +311,7 @@ struct InspectorView: View {
         let o = model.graph.block(w.from.block)?.ports.output(w.from.port)?.type
         let i = model.graph.block(w.to.block)?.ports.input(w.to.port)?.type
         if let o, let i {
-            let ok = o.feeds(i)
+            let ok = model.portTypes.feeds(o, i)
             Text(verbatim: "Type check \(ok ? "passes" : "fails"): \(o.rawValue) → \(i.rawValue)")
                 .wbFont(12.5, .semibold).foregroundStyle((ok ? t.diffAddText : t.needsText).color)
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading)

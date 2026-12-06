@@ -171,3 +171,27 @@ public enum DrawRepo {
         try RecipeCodec().graph(from: BuildPlaceFiles.data(recipe(id: id, name: name)))
     }
 }
+
+// MARK: - LAB-2799 · The Designer's "Draw this repo" button
+
+/// The drafter the app's button uses when no builder crew is connected: the importers' merged draft as it is (no
+/// agent, nothing paid). The proposal then holds exactly what the importers read, ghosts and all, and the person (or a
+/// builder crew run from Library › Templates…) finishes it.
+public struct ImportsOnlyDrafter: DrawRepoDrafter {
+    public init() {}
+    public func draft(_ base: Graph, scan: DrawRepo.Scan, problems: [CanvasProblem], round: Int) throws -> Graph { base }
+}
+
+public extension DrawRepo {
+    /// The repository a project lives in: the nearest folder upward that holds `.git` (a folder or a worktree's file),
+    /// else the project itself.
+    static func repoRoot(near project: String) -> String {
+        var dir = (project as NSString).standardizingPath
+        let fm = FileManager.default
+        while dir != "/" && !dir.isEmpty {
+            if fm.fileExists(atPath: (dir as NSString).appendingPathComponent(".git")) { return dir }
+            dir = (dir as NSString).deletingLastPathComponent
+        }
+        return (project as NSString).standardizingPath
+    }
+}

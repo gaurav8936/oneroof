@@ -265,7 +265,7 @@ struct BlockView: View {
 
     @ViewBuilder private func port(_ p: OneRoofCore.Port, _ a: PortAnchor, input: Bool) -> some View {
         let live = model.liveWire
-        let compatible = input && live.map { $0.from.block != placed.block.id && $0.type.feeds(p.type) } ?? false
+        let compatible = input && live.map { $0.from.block != placed.block.id && model.portTypes.feeds($0.type, p.type) } ?? false
         let target = live?.target == PortRef(placed.block.id, p.name)
         PortView(port: p, highlighted: compatible && (target || live != nil), dimmed: live != nil && input && !compatible,
                  warning: model.portWarning(placed.block.id, p.name)?.message)
@@ -281,7 +281,7 @@ struct BlockView: View {
         return DragGesture(minimumDistance: 1, coordinateSpace: .named(WorkbenchCanvas.space))
             .onChanged { v in
                 let g = model.toGraph(v.location)
-                let target = model.scene.nearestInput(to: g, from: from, in: model.graph, radius: CanvasMetrics.portSnap / model.zoom)
+                let target = model.portTypes.run { model.scene.nearestInput(to: g, from: from, in: model.graph, radius: CanvasMetrics.portSnap / model.zoom) }
                 model.liveWire = LiveWire(from: from, type: p.type, start: a.point, normal: a.normal, end: g, target: target)
             }
             .onEnded { _ in

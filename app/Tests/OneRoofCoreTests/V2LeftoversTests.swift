@@ -204,8 +204,13 @@ final class V2LeftoversTests: XCTestCase {
             XCTAssertTrue((e as? IntakeRefusal)?.message.contains("role card field-owner") ?? false, "\(e)")
         }
         try b.setApprovalLimit("invoice_usd", 25000)   // the default: no key written
-        try b.setDataClass(useCase: "regulatory_dockets", "confidential")
-        XCTAssertEqual(b.lanes.first { $0.id == "regulatory_dockets" }?.dataClass, "confidential")
+        // LAB-2799: a raise is checked against the recipes the lane routes to (C2) right on the board: the docket's
+        // matcher agent may see public data only, so regulatory_dockets cannot carry confidential data yet.
+        XCTAssertThrowsError(try b.setDataClass(useCase: "regulatory_dockets", "confidential")) { e in
+            XCTAssertEqual((e as? IntakeRefusal)?.check, "C2")
+            XCTAssertTrue((e as? IntakeRefusal)?.message.hasPrefix("regulatory_dockets cannot carry confidential data yet: docket-change-to-action: ") ?? false, "\(e)")
+        }
+        XCTAssertEqual(b.lanes.first { $0.id == "regulatory_dockets" }?.dataClass, "public", "refused: nothing changed")
         XCTAssertThrowsError(try b.setDataClass(useCase: "document_processing", "public")) { e in XCTAssertEqual((e as? IntakeRefusal)?.check, "C16") }
         XCTAssertThrowsError(try b.setDataClass(useCase: "document_processing", "secret"))
         // Back to the default removes the key, so the default applies.

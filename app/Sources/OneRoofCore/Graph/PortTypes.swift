@@ -74,7 +74,9 @@ public struct PortType: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     ]
 
     /// Is this a type One Roof knows (a declared type outside the registry is a problem in the file)?
-    public var isRegistered: Bool { Self.registry[self] != nil || ProjectPortTypes.shared.contains(self) }   // + a loaded project's types (LAB-2655)
+    /// A project's own types count only inside that project's scope (`PortTypeScope.current`, LAB-2798): R0 and the
+    /// canvas run in the scope of the project they check, never a process-wide union.
+    public var isRegistered: Bool { Self.registry[self] != nil || PortTypeScope.current.declares(self) }
 
     /// Declared widenings: an output of the key type may feed an input of each listed type (§ 5.3: `verified` →
     /// `citations`, proved spans are still spans). Add a row only with a reason.
@@ -84,7 +86,11 @@ public struct PortType: RawRepresentable, Codable, Hashable, Sendable, CustomStr
     /// wildcard (`any`, and `untyped` for files written before v3).
     public func feeds(_ input: PortType) -> Bool {
         self == input || [self, input].contains(where: { $0 == .any || $0 == .untyped }) || (Self.widenings[self]?.contains(input) ?? false)
+            || PortTypeScope.current.widens(self, to: input)
     }
+
+    /// What it carries: the registry's words, else the current project's.
+    public var carries: String? { Self.registry[self] ?? PortTypeScope.current.type(self)?.carries }
 
     /// The pre-v3 guess: names recipes used for what a port carries (F0's table, unchanged so files written before v3
     /// draw as they did). Never used for a port whose type is declared in the file or by its engine part.

@@ -742,7 +742,7 @@ struct WireInspector: View {
 
     private var typeCheck: some View {
         let o = from?.ports.output(wire.from.port)?.type, i = to?.ports.input(wire.to.port)?.type
-        let ok = o.flatMap { a in i.map { a.feeds($0) } } ?? true
+        let ok = o.flatMap { a in i.map { model.portTypes.feeds(a, $0) } } ?? true
         let text = o.flatMap { a in i.map { "\(a.rawValue) → \($0.rawValue)" } } ?? "\(wire.from.port) → \(wire.to.port)"
         return Text(verbatim: "Type check \(ok ? "passes" : "fails"): \(text)")
             .wbFont(12.5, .semibold).foregroundStyle((ok ? t.diffAddText : t.needsText).color)
@@ -1012,6 +1012,10 @@ struct StoreInspector: View {
             FieldBox(text: block.properties["path"]?.string ?? "", placeholder: "data/register", mono: true, interactive: interactive) { model.setStorePath(block.id, $0) }
             InspectorRow(key: "Out", value: block.ports.outputs.map(\.type.rawValue).joined(separator: " · "))
             InspectorRow(key: "Read by", value: readers.isEmpty ? "no step yet: wire its output into one" : readers.joined(separator: ", "))
+            if let missing = block.properties[RecipeCodec.missingReaders]?.strings, !missing.isEmpty {   // LAB-2799
+                Text("Named in read_by but not a step here: \(missing.joined(separator: ", ")). Kept in the file; add the step or remove the name.")
+                    .wbFont(12).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+            }
             ChecksBox(problems: model.problems.filter { $0.blocks.contains(block.id) }, passing: "a step reads it")
             SmallButton(title: "Remove", destructive: true, interactive: interactive) { model.selection = .block(block.id); model.deleteSelection() }
         }
@@ -1291,6 +1295,7 @@ struct RecipeSettingsInspector: View {
                 .background(t.diffDelFill.color, in: RoundedRectangle(cornerRadius: 10))
             }
             if let r = model.saveRefusal, model.readOnly { Text(r).wbFont(12).foregroundStyle(t.mockInk.color).fixedSize(horizontal: false, vertical: true) }
+            if model.designer { DrawRepoBox(model: model, interactive: interactive) }   // LAB-2799
         }
     }
 

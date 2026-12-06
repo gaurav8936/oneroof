@@ -28,6 +28,10 @@ public final class AgentTypeEditorModel {
     public var rules: [TypeRule] = []
     public var newPortId = ""
     public var newPortCarries = ""
+    /// LAB-2799: the widenings typed for the port type in the form (comma-separated port types).
+    public var newPortWidens = ""
+    /// LAB-2799: the port type being edited (nil: a new one).
+    public private(set) var editingPort: String?
     public private(set) var message: String?
     public private(set) var messageIsError = false
     /// The type being edited (nil: a new one).
@@ -71,16 +75,67 @@ public final class AgentTypeEditorModel {
         ["person", "gate", "code", "small", "lm"] + AgentType.all.map(\.id) + types.agentTypes.map(\.id).filter { $0 != draft.id }
     }
 
+    /// Adds the port type in the form, or (LAB-2799) replaces the one being edited. Renaming one in use is refused.
     public func addPortType() {
-        let t = ProjectPortType(id: newPortId.trimmingCharacters(in: .whitespaces), carries: newPortCarries)
+        let widens = newPortWidens.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let t = ProjectPortType(id: newPortId.trimmingCharacters(in: .whitespaces), carries: newPortCarries, widensTo: widens)
         var next = types
-        next.portTypes.removeAll { $0.id == t.id }
-        next.portTypes.append(t)
+        if let old = editingPort, old != t.id {
+            let used = usesOfPortType(old)
+            if !used.isEmpty { message = "Port type \(old) is used by \(used.joined(separator: ", ")): it keeps its id"; messageIsError = true; return }
+            next.portTypes.removeAll { $0.id == old }
+        }
+        if let i = next.portTypes.firstIndex(where: { $0.id == t.id }) { next.portTypes[i] = t } else { next.portTypes.append(t) }
         let ps = next.validate().filter { $0.hasPrefix("port type \(t.id)") || $0.hasPrefix("port type \"") }
         if let first = ps.first { message = first; messageIsError = true; return }
+        let edited = editingPort != nil
         types = next
-        newPortId = ""; newPortCarries = ""
-        message = "Port type \(t.id) added: save to keep it"; messageIsError = false
+        newPortId = ""; newPortCarries = ""; newPortWidens = ""; editingPort = nil
+        message = "Port type \(t.id) \(edited ? "changed" : "added"): save to keep it"; messageIsError = false
+    }
+
+    /// LAB-2799: loads a project port type into the form.
+    public func editPortType(_ id: String) {
+        guard let p = types.portTypes.first(where: { $0.id == id }) else { return }
+        editingPort = p.id; newPortId = p.id; newPortCarries = p.carries; newPortWidens = p.widensTo.joined(separator: ", ")
+        message = nil
+    }
+
+    public func cancelPortEdit() { editingPort = nil; newPortId = ""; newPortCarries = ""; newPortWidens = "" }
+
+    /// Where a port type is used: the project's types, the form's ports, and the project's recipes and agent files.
+    public func usesOfPortType(_ id: String) -> [String] {
+        var out = types.uses(ofPortType: id, project: project)
+        if (takes + gives).contains(where: { $0.type == id }), !out.contains(where: { $0.hasPrefix("agent type \(draft.id) ") }) {
+            out.append("the type in the form")
+        }
+        return out
+    }
+
+    /// LAB-2799: deletes a project port type, refused (with every use named) while anything uses it.
+    @discardableResult
+    public func deletePortType(_ id: String) -> Bool {
+        guard types.portTypes.contains(where: { $0.id == id }) else { return false }
+        let used = usesOfPortType(id)
+        if !used.isEmpty {
+            message = "Port type \(id) is in use, so it stays: \(used.joined(separator: ", "))"; messageIsError = true
+            return false
+        }
+        types.portTypes.removeAll { $0.id == id }
+        if editingPort == id { cancelPortEdit() }
+        message = "Port type \(id) deleted: save to keep it"; messageIsError = false
+        return true
+    }
+
+    /// Writes the port types (and the agent types as they are) to `types.yaml`, without the form's draft.
+    @discardableResult
+    public func savePortTypes() -> Bool {
+        guard let project else { message = "Open a project of your own to declare types"; messageIsError = true; return false }
+        do { try types.save(project: project) } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsError = true; return false
+        }
+        message = "Saved the port types to types.yaml"; messageIsError = false
+        return true
     }
 
     public func addRule(_ template: RuleTemplate, targets: [String] = [], count: Int? = nil) {
@@ -122,6 +177,9 @@ public final class AgentTypeEditorModel {
 public extension WorkbenchModel {
     /// The project's own types: their palette section ("Your types") and their rules as canvas checks (`T:<type>`).
     func useProjectTypes(_ types: ProjectTypes) {
+        var ctx = checkContext
+        ctx.portTypes = types.scope   // LAB-2798: this workbench's project, never a process-wide list
+        checkContext = ctx
         guard !types.isEmpty else { return }
         palette.removeAll { $0.section == "Your types" }
         if let s = types.paletteSection { palette.append(s) }
@@ -264,7 +322,7 @@ public struct AgentTypeEditorView: View {
                         Picker("", selection: $row.type) { ForEach(model.portTypeChoices, id: \.self) { Text($0).tag($0) } }
                             .labelsHidden().frame(width: 150)
                     }
-                    if ProjectPortTypes.shared.contains(PortType(row.type)) || model.types.portTypes.contains(where: { $0.id == row.type }) {
+                    if model.types.portTypes.contains(where: { $0.id == row.type }) {
                         Text("project").wbFont(10).foregroundStyle(t.accentText.color)
                     }
                     Spacer()
@@ -295,6 +353,13 @@ public struct AgentTypeEditorView: View {
         }
     }
 
+    private func portAction(_ title: String, id: String, destructive: Bool = false, _ action: @escaping () -> Void) -> some View {
+        let label = Text(title).wbFont(11.5, .semibold).foregroundStyle((destructive ? t.needsText : t.accentText).color)
+        return Group {
+            if snapshot { label } else { Button(action: action) { label }.buttonStyle(.plain).accessibilityLabel("\(title) port type").accessibilityIdentifier(id) }
+        }
+    }
+
     private var yourTypes: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading("Your types", "In the Designer's palette under Your types.")
@@ -320,16 +385,38 @@ public struct AgentTypeEditorView: View {
         VStack(alignment: .leading, spacing: 10) {
             heading("Port types", "What a port carries. A project's own types join the built-in ones.")
             ForEach(model.types.portTypes) { p in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(p.id).wbFont(12.5, .semibold, mono: true).foregroundStyle(t.text.color)
-                    Text(p.carries).wbFont(11.5).foregroundStyle(t.text2.color)
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(p.id).wbFont(12.5, .semibold, mono: true).foregroundStyle(t.text.color)
+                        Text(p.carries).wbFont(11.5).foregroundStyle(t.text2.color)
+                        if !p.widensTo.isEmpty {
+                            Text("also feeds " + p.widensTo.joined(separator: ", ")).wbFont(11, mono: true).foregroundStyle(t.text3.color)
+                        }
+                        let used = model.usesOfPortType(p.id)
+                        Text(used.isEmpty ? "not used yet" : "used by \(used.count): \(used.prefix(2).joined(separator: ", "))\(used.count > 2 ? " …" : "")")
+                            .wbFont(10.5).foregroundStyle(t.text3.color).lineLimit(2)
+                    }
+                    Spacer()
+                    // LAB-2799: edit and delete (delete refused while in use; the reason shows under the form).
+                    portAction("Edit", id: "portEdit.\(p.id)") { model.editPortType(p.id) }
+                    portAction("Delete", id: "portDelete.\(p.id)", destructive: true) { model.deletePortType(p.id) }
                 }
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading)
-                .background(t.surface.color, in: RoundedRectangle(cornerRadius: 9))
+                .background((model.editingPort == p.id ? t.accent.color.opacity(0.08) : t.surface.color), in: RoundedRectangle(cornerRadius: 9))
             }
-            field("NEW PORT TYPE", $model.newPortId, mono: true, id: "portId")
+            field(model.editingPort == nil ? "NEW PORT TYPE" : "PORT TYPE (EDITING \(model.editingPort!.uppercased()))", $model.newPortId, mono: true, id: "portId")
             field("IT CARRIES", $model.newPortCarries, id: "portCarries")
-            if !snapshot { Button("Add port type") { model.addPortType() }.buttonStyle(.plain).wbFont(12.5, .semibold).foregroundStyle(t.accentText.color) }
+            field("ALSO FEEDS (PORT TYPES, COMMA-SEPARATED)", $model.newPortWidens, mono: true, id: "portWidens")
+            if !snapshot {
+                HStack(spacing: 14) {
+                    Button(model.editingPort == nil ? "Add port type" : "Change port type") { model.addPortType() }
+                        .buttonStyle(.plain).wbFont(12.5, .semibold).foregroundStyle(t.accentText.color)
+                    if model.editingPort != nil {
+                        Button("Cancel") { model.cancelPortEdit() }.buttonStyle(.plain).wbFont(12.5).foregroundStyle(t.text2.color)
+                    }
+                    Button("Save port types") { model.savePortTypes() }.buttonStyle(.plain).wbFont(12.5, .semibold).foregroundStyle(t.accentText.color)
+                }
+            }
             Divider()
             Text("BUILT IN").wbFont(10.5, .semibold).foregroundStyle(t.text3.color)
             Text(PortType.registry.keys.map(\.rawValue).filter { !["any", "answer", "untyped"].contains($0) }.sorted().joined(separator: " · "))

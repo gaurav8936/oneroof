@@ -133,6 +133,20 @@
           "minLength": 1
         }
       }
+    },
+    "fields": {
+      "type": "object",
+      "description": "LAB-2799 · per-field data classes: field name → class (null: the class comes from the intents that route here)",
+      "additionalProperties": {
+        "enum": [
+          "public",
+          "internal",
+          "confidential",
+          "restricted",
+          "synthetic",
+          null
+        ]
+      }
     }
   }
 }

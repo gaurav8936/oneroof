@@ -84,13 +84,17 @@ public struct AgentFileRecord: Equatable, Sendable {
     public var dataClasses: [String]
     /// The golden set that examines it (`exam`).
     public var exam: String?
-    public init(id: String, type: String? = nil, model: String? = nil, dataClasses: [String] = [], exam: String? = nil) {
-        self.id = id; self.type = type; self.model = model; self.dataClasses = dataClasses; self.exam = exam
+    /// LAB-2799 · per-field data classes: the fields the agent is given (`fields:`), each with its class when the agent
+    /// file declares one ("" when the class comes from the intents that route here). Empty: nothing declared.
+    public var fields: [String: String] = [:]
+    public init(id: String, type: String? = nil, model: String? = nil, dataClasses: [String] = [], exam: String? = nil, fields: [String: String] = [:]) {
+        self.id = id; self.type = type; self.model = model; self.dataClasses = dataClasses; self.exam = exam; self.fields = fields
     }
     public init?(json a: JSONValue) {
         guard let id = a["id"]?.string else { return nil }
         self.init(id: id, type: a["type"]?.string, model: a["model"]?.string,
-                  dataClasses: a["permissions"]?["data_classes"]?.array.compactMap(\.string) ?? [], exam: a["exam"]?.string)
+                  dataClasses: a["permissions"]?["data_classes"]?.array.compactMap(\.string) ?? [], exam: a["exam"]?.string,
+                  fields: DataFields.read(a["fields"]))
     }
 }
 
@@ -103,8 +107,10 @@ public struct IntakeModel: Equatable, Sendable {
         /// V2 F5: the recipe the intent names and its own confidence dial (`intents.json`).
         public var recipe: String? = nil
         public var threshold: Double? = nil
-        public init(id: String, useCase: String?, decision: String, recipe: String? = nil, threshold: Double? = nil) {
-            self.id = id; self.useCase = useCase; self.decision = decision; self.recipe = recipe; self.threshold = threshold
+        /// LAB-2799 · per-field data classes: the request's fields this intent carries, each with its class (`fields:`).
+        public var fields: [String: String] = [:]
+        public init(id: String, useCase: String?, decision: String, recipe: String? = nil, threshold: Double? = nil, fields: [String: String] = [:]) {
+            self.id = id; self.useCase = useCase; self.decision = decision; self.recipe = recipe; self.threshold = threshold; self.fields = fields
         }
     }
     public struct Restriction: Equatable, Sendable { public var id: String; public var intents: [String]; public var decision: String }
@@ -123,7 +129,8 @@ public struct IntakeModel: Equatable, Sendable {
         runtimeIntents = (i?["intents"]?.array ?? []).compactMap { x in
             guard let id = x["id"]?.string else { return nil }
             let d = x["decision"]?.string ?? (x["restricted"]?.bool == true ? (x["restriction"]?.string ?? "person") : "route")
-            return Intent(id: id, useCase: x["use_case"]?.string, decision: d, recipe: x["recipe"]?.string, threshold: x["threshold"]?.double)
+            return Intent(id: id, useCase: x["use_case"]?.string, decision: d, recipe: x["recipe"]?.string, threshold: x["threshold"]?.double,
+                          fields: DataFields.read(x["fields"]))
         }
         useCases = (u?["use_cases"]?.array ?? []).compactMap { x in
             guard let id = x["id"]?.string else { return nil }
@@ -133,12 +140,27 @@ public struct IntakeModel: Equatable, Sendable {
         intents = (c?["intents"]?.array ?? []).compactMap { x in
             guard let id = x["id"]?.string else { return nil }
             return Intent(id: id, useCase: x["use_case"]?.string, decision: x["decision"]?.string ?? "route", recipe: x["recipe"]?.string,
-                          threshold: x["threshold"]?.double)
+                          threshold: x["threshold"]?.double, fields: DataFields.read(x["fields"]))
         }
         restrictions = (r?["restrictions"]?.array ?? []).compactMap { x in
             guard let id = x["id"]?.string else { return nil }
             return Restriction(id: id, intents: x["intents"]?.array.compactMap(\.string) ?? [], decision: x["decision"]?.string ?? "person")
         }
+    }
+
+    /// LAB-2799: the class each field has in the requests that reach `recipe` (the strictest any intent routed there
+    /// declares). An intent reaches a recipe when it names it, or its use case names it, or (named by neither) its use
+    /// case is the recipe's own `use_case`. Both intent files are read; the runtime's wins where they differ.
+    public func fieldClasses(recipe: String, recipeUseCase: String?) -> [String: String] {
+        var out: [String: String] = [:]
+        let byUC = Dictionary(useCases.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var seen = Set<String>()
+        for i in runtimeIntents + intents where seen.insert(i.id).inserted && i.decision == "route" && !i.fields.isEmpty {
+            let target = i.recipe ?? i.useCase.flatMap { byUC[$0]?.recipe }
+            guard target == recipe || (target == nil && i.useCase != nil && i.useCase == recipeUseCase) else { continue }
+            for (f, c) in i.fields where !c.isEmpty { out[f] = DataFields.stricter(out[f], c) }
+        }
+        return out
     }
 
     /// Intents a restriction or the contract sends to a person or refuses: never routed to a recipe.
@@ -147,6 +169,42 @@ public struct IntakeModel: Equatable, Sendable {
         for i in intents where i.decision != "route" { out[i.id] = "the contract says \(i.decision)" }
         for r in restrictions { for i in r.intents { out[i] = "restriction \(r.id) says \(r.decision)" } }
         return out
+    }
+}
+
+// MARK: Per-field data classes (LAB-2799)
+
+/// The minimal file form for per-field data classes: a `fields:` block on an intent (`intake/intents.json`,
+/// `intake/contract.json`) or an agent (`agents/<id>.yaml`), a map from a field name to its class:
+///
+///   "fields": {"account_number": "restricted", "amount": "internal"}      (an intent: the request carries these)
+///   "fields": {"account_number": null, "notes": "confidential"}           (an agent: it is given these)
+///
+/// C2 checks per field where it is declared: a model block whose agent is given a field must be allowed the field's
+/// class (the agent's own, else the strictest an intent routed to the recipe gives it). Nothing else changes: a
+/// project that declares no fields is checked per recipe, exactly as before.
+public enum DataFields {
+    public static let classes = ["public", "internal", "confidential", "restricted", "synthetic"]
+
+    /// `{field: class}` (a null or missing class reads as ""); a list of names reads as fields without a class.
+    public static func read(_ v: JSONValue?) -> [String: String] {
+        if case .array(let names)? = v { return Dictionary(names.compactMap { $0.string.map { ($0, "") } }, uniquingKeysWith: { a, _ in a }) }
+        guard case .object(let o)? = v else { return [:] }
+        var out: [String: String] = [:]
+        for (k, c) in o { out[k] = c.string ?? "" }
+        return out
+    }
+
+    public static func stricter(_ a: String?, _ b: String) -> String {
+        guard let a, !a.isEmpty else { return b }
+        return ControlsModel.rank(b) > ControlsModel.rank(a) ? b : a
+    }
+
+    /// Why a `fields:` block is wrong (an unknown class).
+    public static func problems(_ v: JSONValue?, owner: String) -> [String] {
+        read(v).sorted { $0.key < $1.key }.compactMap { f, c in
+            c.isEmpty || classes.contains(c) ? nil : "\(owner): field \(f) has class \(c), which is not one of \(classes.joined(separator: ", "))"
+        }
     }
 }
 
@@ -273,9 +331,11 @@ public extension CheckContext {
             guard let id = z["id"]?.string else { return nil }
             return .init(id: id, location: z["location"]?.string ?? "", allows: z["allows"]?.array.compactMap(\.string) ?? [])
         }
-        return CheckContext(place: place, registry: CheckModelRegistry(json: read("models.yaml")), agents: agents, exams: exams,
+        var ctx = CheckContext(place: place, registry: CheckModelRegistry(json: read("models.yaml")), agents: agents, exams: exams,
                             team: TeamRegistry.load(project: project), intake: intake, controls: controls,
                             package: read("package/manifest.yaml"), environments: EnvironmentsModel(json: read(EnvironmentsModel.file)),
                             training: (jobs.isEmpty && datasets.isEmpty && zones == nil) ? nil : TrainingModel(jobs: jobs, datasets: datasets, zones: zones))
+        ctx.portTypes = ProjectTypes.scope(project: project)   // LAB-2798
+        return ctx
     }
 }

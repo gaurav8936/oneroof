@@ -15,7 +15,7 @@ import Foundation
 // Targets name agent types (built-in or the project's) or block kinds (`person`, `gate`, `code`, `small`, `lm` …).
 // The file is `types.yaml` at the project root:
 //
-//   port_types:  [{id, carries}]
+//   port_types:  [{id, carries, widens_to}]
 //   agent_types: [{id, name, kind, line, takes: [{name, type, values}], gives: [...], rules: [{template, targets, count, severity}]}]
 //
 // The type appears in the Designer's palette (section "Your types"); a block made from it carries the type on its role
@@ -26,7 +26,38 @@ import Foundation
 public struct ProjectPortType: Equatable, Sendable, Identifiable {
     public var id: String
     public var carries: String
-    public init(id: String, carries: String) { self.id = id; self.carries = carries }
+    /// Declared widenings (LAB-2798): an output of this type may also feed an input of each listed type, in this
+    /// project only (`widens_to` in `types.yaml`; the built-in `verified → citations` is the model).
+    public var widensTo: [String]
+    public init(id: String, carries: String, widensTo: [String] = []) { self.id = id; self.carries = carries; self.widensTo = widensTo }
+}
+
+/// The port types one project declares, as R0 and the canvas read them (LAB-2798). There is no process-wide list: a
+/// check, a loader pass or a workbench edit runs inside its project's scope (`run`), so two projects open at once that
+/// declare the same name with different meanings each resolve their own. Outside any scope only the built-ins count.
+public struct PortTypeScope: Equatable, Sendable {
+    public var types: [String: ProjectPortType]
+    public init(_ ts: [ProjectPortType] = []) {
+        var d: [String: ProjectPortType] = [:]
+        for t in ts where d[t.id] == nil { d[t.id] = t }
+        types = d
+    }
+    public static let builtIn = PortTypeScope()
+
+    /// The scope the current call runs in (a task-local value: set by `run`, empty elsewhere).
+    @TaskLocal public static var current = PortTypeScope()
+
+    public var isEmpty: Bool { types.isEmpty }
+    public func declares(_ t: PortType) -> Bool { types[t.rawValue] != nil }
+    public func type(_ t: PortType) -> ProjectPortType? { types[t.rawValue] }
+    public func widens(_ o: PortType, to i: PortType) -> Bool { types[o.rawValue]?.widensTo.contains(i.rawValue) ?? false }
+    /// Is `t` a port type here (built-in or this project's)?
+    public func isRegistered(_ t: PortType) -> Bool { run { t.isRegistered } }
+    /// May an output of `o` feed an input of `i` here?
+    public func feeds(_ o: PortType, _ i: PortType) -> Bool { run { o.feeds(i) } }
+
+    /// Runs `body` with this scope as `current`.
+    public func run<T>(_ body: () throws -> T) rethrows -> T { try Self.$current.withValue(self, operation: body) }
 }
 
 public enum RuleTemplate: String, CaseIterable, Sendable, Identifiable {
@@ -108,20 +139,6 @@ public struct ProjectAgentType: Equatable, Sendable, Identifiable {
     public var asAgentType: AgentType { AgentType(id: id, name: name, takes: takes.map(\.decl.type), gives: gives.map(\.decl.type), rule: ruleLine) }
 }
 
-/// Port types a loaded project declares. `PortType.isRegistered` reads this, so the file rules (R0) accept a declared
-/// project type; the union of every project loaded in this process is kept (a type is a name, the check `T0` says
-/// which project declares it).
-public final class ProjectPortTypes: @unchecked Sendable {
-    public static let shared = ProjectPortTypes()
-    private let lock = NSLock()
-    private var names: [String: String] = [:]
-    public func register(_ ts: [ProjectPortType]) { lock.lock(); for t in ts { names[t.id] = t.carries }; lock.unlock() }
-    public func contains(_ t: PortType) -> Bool { lock.lock(); defer { lock.unlock() }; return names[t.rawValue] != nil }
-    public func carries(_ t: PortType) -> String? { lock.lock(); defer { lock.unlock() }; return names[t.rawValue] }
-    /// Tests only.
-    public func removeAll() { lock.lock(); names = [:]; lock.unlock() }
-}
-
 public struct ProjectTypes: Equatable, Sendable {
     public static let file = "types.yaml"
     public var portTypes: [ProjectPortType]
@@ -136,7 +153,9 @@ public struct ProjectTypes: Equatable, Sendable {
     // MARK: Reading and writing
 
     public init(json v: JSONValue) {
-        portTypes = (v["port_types"]?.array ?? []).compactMap { p in p["id"]?.string.map { ProjectPortType(id: $0, carries: p["carries"]?.string ?? "") } }
+        portTypes = (v["port_types"]?.array ?? []).compactMap { p in
+            p["id"]?.string.map { ProjectPortType(id: $0, carries: p["carries"]?.string ?? "", widensTo: p["widens_to"]?.strings ?? []) }
+        }
         func ports(_ a: JSONValue?) -> [NamedPortDecl] {
             (a?.array ?? []).compactMap { p in p["name"]?.string.map { NamedPortDecl($0, PortType(p["type"]?.string ?? "untyped"), values: p["values"]?.arrayValue?.compactMap(\.string)) } }
         }
@@ -158,7 +177,9 @@ public struct ProjectTypes: Equatable, Sendable {
             .array(ps.map { p in RecipeTypes.obj([("name", .string(p.name)), ("type", .string(p.decl.type.rawValue)), ("values", p.decl.values.map(RecipeTypes.arr))]) })
         }
         return .object([
-            "port_types": .array(portTypes.map { .object(["id": .string($0.id), "carries": .string($0.carries)]) }),
+            "port_types": .array(portTypes.map { p in
+                RecipeTypes.obj([("id", .string(p.id)), ("carries", .string(p.carries)), ("widens_to", p.widensTo.isEmpty ? nil : RecipeTypes.arr(p.widensTo))])
+            }),
             "agent_types": .array(agentTypes.map { a in
                 RecipeTypes.obj([("id", .string(a.id)), ("name", .string(a.name)), ("kind", .string(a.kind.rawValue)), ("line", a.line.isEmpty ? nil : .string(a.line)),
                                  ("takes", ports(a.takes)), ("gives", ports(a.gives)),
@@ -170,13 +191,16 @@ public struct ProjectTypes: Equatable, Sendable {
         ])
     }
 
-    /// The project's types (empty when it has no `types.yaml`); its port types are registered for the file rules.
+    /// The project's types (empty when it has no `types.yaml`). Pure: nothing is registered anywhere (LAB-2798); the
+    /// port types count where `scope` is run.
     public static func load(project: String) -> ProjectTypes {
         guard let v = SystemProjectChecks.read(project, file) else { return ProjectTypes() }
-        let t = ProjectTypes(json: v)
-        ProjectPortTypes.shared.register(t.portTypes)
-        return t
+        return ProjectTypes(json: v)
     }
+
+    /// The scope R0 and the canvas read this project's port types in.
+    public var scope: PortTypeScope { PortTypeScope(portTypes) }
+    public static func scope(project: String) -> PortTypeScope { load(project: project).scope }
 
     /// Writes `types.yaml` (refused on a read-only project or when the types do not validate).
     public func save(project: String) throws {
@@ -186,10 +210,43 @@ public struct ProjectTypes: Equatable, Sendable {
         let problems = validate()
         if let first = problems.first { throw Refusal(message: first) }
         try BuildPlaceFiles.write(json, project: project, rel: Self.file)
-        ProjectPortTypes.shared.register(portTypes)
         if FileManager.default.fileExists(atPath: (project as NSString).appendingPathComponent("data/MANIFEST.yaml")) {
             _ = try? ProjectManifest.refresh(project: project, paths: [Self.file],
                                              added: [Self.file: .init(path: Self.file, dataClass: "synthetic", source: "the project's agent and port types", licence: "same as the project")])
+        }
+    }
+
+    // MARK: Where a port type is used (LAB-2799)
+
+    /// Every place `id` is used: this file's agent types and widenings, and (with a project) the ports its recipes and
+    /// agent files declare. A port type in use cannot be deleted or renamed.
+    public func uses(ofPortType id: String, project: String? = nil) -> [String] {
+        var out: [String] = []
+        for a in agentTypes { for p in a.takes + a.gives where p.decl.type.rawValue == id { out.append("agent type \(a.id) (port \(p.name))") } }
+        for p in portTypes where p.id != id && p.widensTo.contains(id) { out.append("port type \(p.id) widens to it") }
+        guard let project else { return out }
+        let fm = FileManager.default
+        for dir in ["recipes", "agents"] {
+            let files = ((try? fm.contentsOfDirectory(atPath: (project as NSString).appendingPathComponent(dir))) ?? [])
+                .filter { $0.hasSuffix(".yaml") || $0.hasSuffix(".json") }.sorted()
+            for f in files {
+                guard let v = SystemProjectChecks.read(project, "\(dir)/\(f)") else { continue }
+                var names: [String] = []
+                Self.declaredPorts(v, type: id, into: &names)
+                for n in names { out.append("\(dir)/\(f) (port \(n))") }
+            }
+        }
+        return out
+    }
+
+    /// Port declarations (`{name, type}`) of `type` anywhere in a file.
+    static func declaredPorts(_ v: JSONValue, type: String, into out: inout [String]) {
+        switch v {
+        case .object(let o):
+            if o["type"]?.string == type, let n = o["name"]?.string { out.append(n) }
+            for (_, c) in o.sorted(by: { $0.key < $1.key }) { declaredPorts(c, type: type, into: &out) }
+        case .array(let a): for c in a { declaredPorts(c, type: type, into: &out) }
+        default: break
         }
     }
 
@@ -208,6 +265,7 @@ public struct ProjectTypes: Equatable, Sendable {
             if PortType.registry[PortType(p.id)] != nil { out.append("port type \(p.id) is a built-in type") }
             if !seen.insert("port:" + p.id).inserted { out.append("port type \(p.id) is declared twice") }
             if p.carries.trimmingCharacters(in: .whitespaces).isEmpty { out.append("port type \(p.id): say what it carries") }
+            for w in p.widensTo where w == p.id || !knownPort(PortType(w)) { out.append("port type \(p.id) widens to \(w), which is not another port type") }
         }
         for a in agentTypes {
             if a.id.isEmpty || !a.id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) { out.append("agent type \"\(a.id)\": an id is letters, digits, - and _") }

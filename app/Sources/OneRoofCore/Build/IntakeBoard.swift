@@ -480,7 +480,59 @@ public struct IntakeBoard: Sendable {
     /// A use case's data class (`data_classes.<use case>`). Lower than the default is refused (C16: a class only goes up).
     public mutating func setDataClass(useCase: String, _ cls: String) throws {
         guard Self.dataClasses.contains(cls) else { throw IntakeRefusal(check: "C16", message: "a data class is one of \(Self.dataClasses.joined(separator: ", "))") }
+        let before = files, beforeDirty = dirty
         try setCustomer(["data_classes", useCase], .string(cls), default: controls?.defaults["data_classes"]?[useCase], what: useCase)
+        // LAB-2799: checked right here against the recipes the lane routes to (C2). A raise that lets a model see a class
+        // it may not is refused in C2's words, and nothing changes: pick a model that may see it in the Factory first.
+        let was = Set(laneC2Problems(useCase, files: before).map(\.id))
+        if let bad = laneC2Problems(useCase, files: files).first(where: { !was.contains($0.id) }) {
+            files = before; dirty = beforeDirty
+            throw IntakeRefusal(check: "C2", message: "\(useCase) cannot carry \(cls) data yet: \(bad.message). Give that step a model that may see \(cls) data in the Factory first")
+        }
+    }
+
+    /// LAB-2799 · X1 on the board: a routable lane whose recipe serves another use case gets the one-click fix "Add
+    /// <lane> to <recipe>'s use cases" (the recipe's `use_cases`, so the lane it already serves keeps working). The fix
+    /// edits the recipe file in place (`ProjectFixes.apply`), the Factory's file, so it is applied at once, not staged.
+    public func recipeUseCaseFix(_ lane: String) -> Fix? {
+        guard let l = lanes.first(where: { $0.id == lane }), !l.restricted, let rid = l.recipe, !rid.isEmpty else { return nil }
+        for rel in ProjectCheck.recipeFiles(project.root) {
+            guard let v = SystemProjectChecks.read(project.root, "recipes/\((rel as NSString).lastPathComponent)") else { continue }
+            let r = CrossPlaceFacts.Recipe(file: "recipes/\((rel as NSString).lastPathComponent)", id: v["recipe"]?.string ?? v["id"]?.string ?? "", json: v)
+            guard r.id == rid, r.useCase != nil, !r.serves(lane) else { continue }
+            return X1RoutedIntentNamesARecipe.addUseCase(lane, to: r)
+        }
+        return nil
+    }
+
+    /// The recipes a lane routes to: its own recipe and its cards' (LAB-2799).
+    public func routedRecipes(_ lane: String) -> [String] {
+        var out: [String] = []
+        if let r = lanes.first(where: { $0.id == lane })?.recipe, !r.isEmpty { out.append(r) }
+        for c in cards where c.useCase == lane { if case .recipe(let r) = c.target, !out.contains(r) { out.append(r) } }
+        return out
+    }
+
+    /// C2 on every recipe the lane routes to, with the lane's class (as `files` set it) flowing in: each recipe is
+    /// checked at the stricter of its own class and the lane's. Recipe name prefixed to each message.
+    public func laneC2Problems(_ lane: String, files fs: [String: JSONValue]) -> [CanvasProblem] {
+        let root = project.root
+        var ctx = CheckContext.load(project: root, place: .design)
+        if let d = fs[ControlsModel.defaultsFile] { ctx.controls = ControlsModel(defaults: d, customer: fs[ControlsModel.customerFile]) }
+        guard let laneClass = ctx.controls?.dataClass(useCase: lane) else { return [] }
+        let wanted = Set(routedRecipes(lane))
+        var out: [CanvasProblem] = []
+        for rel in ProjectCheck.recipeFiles(root) {
+            guard var g = try? ProjectCheck.graph(root, rel) else { continue }
+            let rid = g.settings["recipe"]?.string ?? g.settings["id"]?.string ?? ""
+            guard wanted.contains(rid) else { continue }
+            let own = GraphFacts(g).dataClass(ctx)
+            g.settings["data_class"] = .string(DataFields.stricter(own, laneClass))
+            out += C2RestrictedDataNeverReachesAHostedModel().run(g, ctx).filter { $0.severity == .error }.map {
+                CanvasProblem(check: "C2", at: $0.at, message: "\(rid): \($0.message)", fixes: $0.fixes, key: "\(rid):\($0.id)")
+            }
+        }
+        return out
     }
 
     public static let dataClasses = ["public", "internal", "confidential", "restricted"]

@@ -145,6 +145,12 @@ public enum SystemProjectChecks {
                 }
             }
         }
+        // LAB-2799: a per-field class is one the controls know.
+        for file in ["intake/intents.json", "intake/contract.json"] {
+            for i in read(project, file)?["intents"]?.array ?? [] {
+                for m in DataFields.problems(i["fields"], owner: "intent \(i["id"]?.string ?? "?")") { out.append(ProjectFinding(ok: false, file: file, message: m)) }
+            }
+        }
         if let ctl = read(project, "intake/controls.defaults.yaml") {
             let thr = ctl["intent_threshold"]?.double ?? 0, rthr = ctl["restricted_threshold"]?.double ?? 0
             if !(0.5...0.99).contains(thr) { out.append(ProjectFinding(ok: false, file: "intake/controls.defaults.yaml", message: "intent_threshold must be between 0.5 and 0.99")) }
@@ -154,7 +160,12 @@ public enum SystemProjectChecks {
     }
 
     /// Factory: each recipe's stages use declared roles; transitions and gates name stages that exist; a budget stops it.
+    /// Runs in the project's own port-type scope (LAB-2798).
     public static func checkRecipes(_ project: String) -> [ProjectFinding] {
+        ProjectTypes.scope(project: project).run { checkRecipesInScope(project) }
+    }
+
+    static func checkRecipesInScope(_ project: String) -> [ProjectFinding] {
         let dir = (project as NSString).appendingPathComponent("recipes")
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".yaml") || $0.hasSuffix(".json") }.sorted()
         if files.isEmpty { return [ProjectFinding(ok: false, file: "recipes/", message: "no recipes")] }
@@ -200,7 +211,12 @@ public enum SystemProjectChecks {
     }
 
     /// Agents: the six parts; a mocked role names its recordings and what happens on a miss.
+    /// Runs in the project's own port-type scope (LAB-2798).
     public static func checkAgents(_ project: String) -> [ProjectFinding] {
+        ProjectTypes.scope(project: project).run { checkAgentsInScope(project) }
+    }
+
+    static func checkAgentsInScope(_ project: String) -> [ProjectFinding] {
         let dir = (project as NSString).appendingPathComponent("agents")
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".yaml") }.sorted()
         let models = Set((read(project, "models.yaml")?["models"]?.array ?? []).compactMap { $0["id"]?.string })
@@ -224,6 +240,7 @@ public enum SystemProjectChecks {
             if let m = a["model"]?.string, !models.isEmpty, !models.contains(m) { bad.append("model \(m) is not in models.yaml") }
             // Format v3: typed ports name known port types; the agent type is a known one.
             if let t = a["type"]?.string, AgentType.named(t) == nil { bad.append("type \(t) is not an agent type") }
+            bad += DataFields.problems(a["fields"], owner: "fields")   // LAB-2799
             for side in ["inputs", "outputs"] {
                 for p in a["ports"]?[side]?.array ?? [] where !PortType(p["type"]?.string ?? "").isRegistered {
                     bad.append("port \(p["name"]?.string ?? "?") is declared as \(p["type"]?.string ?? "nothing"), which is not a port type")

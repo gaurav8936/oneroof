@@ -58,8 +58,10 @@ struct GraphFacts {
     /// The recipe's data class: its own `data_class`, else its use case's class in the customer's controls.
     func dataClass(_ ctx: CheckContext) -> String? {
         if let c = g.settings["data_class"]?.string { return c }
-        guard let uc = g.settings["use_case"]?.string else { return nil }
-        return ctx.controls?.dataClass(useCase: uc)
+        // LAB-2799: a recipe that serves more use cases (`use_cases`) carries the strictest of their classes.
+        let ucs = ([g.settings["use_case"]?.string].compactMap { $0 } + (g.settings["use_cases"]?.strings ?? []))
+        guard !ucs.isEmpty else { return nil }
+        return ucs.compactMap { ctx.controls?.dataClass(useCase: $0) }.max { ControlsModel.rank($0) < ControlsModel.rank($1) }
     }
 
     /// Where the request enters: role blocks no other block feeds (a send-back does not count; nor does a request

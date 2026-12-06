@@ -89,6 +89,11 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public var runReplay: RunReplayModel?
     /// V2 F9 batch 4 (LAB-2656): presentation mode, a read-only annotated walk through the graph.
     public var presenting: PresentationModel?
+    /// LAB-2799: the Designer's "Draw this repo" run (`LastExtras/DrawRepoPanel.swift`), the folder picked for it, and
+    /// the drafter (no agent by default; tests set a scripted one).
+    public var drawn: DrawRepoRun?
+    public var drawRepoPick: String?
+    @ObservationIgnored public var drawRepoDrafter: DrawRepoDrafter = ImportsOnlyDrafter()
     /// V2 F9 batch 1 (LAB-2633, LAB-2650): a drag ended; a build place whose file decides membership (a person into a
     /// role card, a file into a class zone) takes it and returns true, and the move itself is not made.
     @ObservationIgnored public var onBlocksDropped: (([BlockID: GraphPoint]) -> Bool)?
@@ -140,6 +145,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
     @ObservationIgnored public var checks: [any CanvasCheck] = CanvasChecks.standard { didSet { checkNow(announce: false) } }
     /// What the checks read besides the graph (the project's registry, team, controls …).
     @ObservationIgnored public internal(set) var checkContext = CheckContext()
+    /// LAB-2798: the port types this workbench's project declares (its own scope; edits and wire checks run in it).
+    public var portTypes: PortTypeScope { checkContext.portTypes }
     @ObservationIgnored var checkTask: Task<Void, Never>?
     @ObservationIgnored var checkGeneration = 0
     /// Everything announced to VoiceOver, newest last (kept for tests and the help line; 20 at most).
@@ -292,6 +299,16 @@ public final class WorkbenchModel: CanvasProblemsSource {
         zoom = f.zoom; pan = CGSize(width: f.panX, height: f.panY)
     }
 
+    /// LAB-2799: shows `r` (zoomed to fit it, up to `maxZoom`); presentation mode follows its current block with it.
+    public func reveal(_ r: CanvasRect, maxZoom: Double) { show(r, maxZoom: maxZoom) }
+
+    /// The zoom `fit()` would give for the whole graph at this viewport.
+    public var fitZoom: Double {
+        let b = scene.bounds
+        guard b.width > 0, b.height > 0 else { return 1 }
+        return CanvasNavigation.fit(b, viewport: (Double(viewport.width), Double(viewport.height)), minZoom: Self.minZoom, maxZoom: 1.25).zoom
+    }
+
     /// Fit the whole graph in the viewport (never above 125 %, so a small recipe stays readable).
     public func fit() {
         // LAB-2687: while rehearsing, the intake lane left of the recipe is part of the picture.
@@ -421,7 +438,7 @@ public final class WorkbenchModel: CanvasProblemsSource {
 
     @discardableResult
     func fail<T>(_ body: () throws -> T) -> T? {
-        do { let r = try body(); message = nil; messageIsWarning = false; return r }
+        do { let r = try portTypes.run(body); message = nil; messageIsWarning = false; return r }
         catch {
             let s = (error as? LocalizedError)?.errorDescription ?? "\(error)"
             message = s; messageIsWarning = false

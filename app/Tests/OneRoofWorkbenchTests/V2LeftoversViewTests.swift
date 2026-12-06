@@ -195,7 +195,9 @@ final class V2LeftoversViewTests: XCTestCase {
         XCTAssertTrue(m.message?.hasPrefix("C16 refuses") ?? false, m.message ?? "")
         XCTAssertFalse(m.setApprovalLimit("invoice_usd", 10000), "the field owners' role card approves up to 25,000")
         XCTAssertTrue(m.message?.contains("role card field-owner") ?? false, m.message ?? "")
-        XCTAssertTrue(m.setDataClass("document_processing", "restricted"))
+        // LAB-2799: checked against the recipes the lane routes to (C2): document-to-record's readers run on hosted models.
+        XCTAssertFalse(m.setDataClass("document_processing", "restricted"))
+        XCTAssertTrue(m.message?.contains("document-to-record") ?? false, m.message ?? "")
         XCTAssertTrue(m.save())
         XCTAssertEqual(SystemProjectChecks.read(p, "intake/controls.yaml")?["budgets"]?["per_case_usd"]?.double, 0.25)
         for (theme, suffix) in themes {

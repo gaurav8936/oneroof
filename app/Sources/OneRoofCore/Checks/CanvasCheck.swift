@@ -140,6 +140,9 @@ public struct CheckContext: Sendable {
     /// Scenarios H3 (LAB-2554): every exchanged file, read once, for the cross-place checks X1–X10. nil on the canvas
     /// (a recipe check never needs it); `CheckContext.loadWithCrossPlace(project:)` fills it.
     public var crossPlace: CrossPlaceFacts? = nil
+    /// LAB-2798: the project's own port types (`types.yaml`); every check runs inside this scope, so R0 and the wire
+    /// rules read this project's declarations and widenings, not another open project's.
+    public var portTypes: PortTypeScope = .builtIn
 
     public init(place: Place = .factory, registry: CheckModelRegistry = CheckModelRegistry(), agents: [String: AgentFileRecord] = [:],
                 exams: [String: Set<String>] = [:], team: TeamRegistry? = nil, intake: IntakeModel? = nil, controls: ControlsModel? = nil,
@@ -186,12 +189,12 @@ public enum CanvasChecks {
     /// Every recipe check on one graph, sorted: errors first, then by check order, then by id. Pure and Sendable: the
     /// canvas calls it off the main actor.
     public static func run(_ g: Graph, _ ctx: CheckContext, checks: [any CanvasCheck] = standard) -> [CanvasProblem] {
-        sorted(checks.flatMap { $0.run(g, ctx) }, checks: checks)
+        ctx.portTypes.run { sorted(checks.flatMap { $0.run(g, ctx) }, checks: checks) }
     }
 
     /// Every project check.
     public static func runProject(_ ctx: CheckContext, checks: [any CanvasCheck] = standard) -> [CanvasProblem] {
-        sorted(checks.flatMap { $0.runProject(ctx) }, checks: checks)
+        ctx.portTypes.run { sorted(checks.flatMap { $0.runProject(ctx) }, checks: checks) }
     }
 
     static func sorted(_ ps: [CanvasProblem], checks: [any CanvasCheck]) -> [CanvasProblem] {

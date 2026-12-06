@@ -182,6 +182,8 @@ public struct RecipeCodec: GraphCodec {
     static let writeOrder = ["id", "system", "inputs", "outputs", "fields", "key", "after", "says"]
     // LAB-2740: data store entries.
     static let storeOrder = ["id", "kind", "path", "outputs", "read_by", "says"]
+    /// LAB-2799: a store block's property holding `read_by` names that match no block (kept for save, shown as problems).
+    public static let missingReaders = "_read_by_missing"
     static let roleOrder = ["id", "role", "by", "agent", "model", "does", "writes", "independent_of"]
     static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out", "recorded_only", "retries", "timeout", "retrieval"]
     static let transitionOrder = ["id", "from", "to", "when", "says"]
@@ -428,7 +430,17 @@ public struct RecipeCodec: GraphCodec {
 
         // LAB-2740: a store's readers, as wires into the input its kind feeds (else the reader's edge).
         for (sid, port, reader) in storeReaders {
-            guard let rb = g.block(reader), let out = g.block(sid)?.ports.output(port) else { unmodelled.append("stores.\(sid).read_by"); continue }
+            guard let rb = g.block(reader), let out = g.block(sid)?.ports.output(port) else {
+                // LAB-2799: a reader that names no block is kept (written back on save) and shown as a problem (R0
+                // "store … is read by …, which is not a stage"), never silently dropped.
+                unmodelled.append("stores.\(sid).read_by")
+                if let i = g.blocks.firstIndex(where: { $0.id == sid }) {
+                    var missing = g.blocks[i].properties[Self.missingReaders]?.strings ?? []
+                    if !missing.contains(reader) { missing.append(reader) }
+                    g.blocks[i].properties[Self.missingReaders] = .array(missing.map { .string($0) })
+                }
+                continue
+            }
             let into = rb.ports.inputs.first { out.type.feeds($0.type) || $0.name == port }?.name ?? port
             g.wires.append(GraphWire(id: "reads:\(sid)>\(reader)", from: PortRef(sid, port), to: PortRef(reader, into), source: .reads))
         }
@@ -595,7 +607,9 @@ public struct RecipeCodec: GraphCodec {
         let stores = g.blocks.filter { $0.typeRef?.part == .store }
         if !stores.isEmpty {
             top["stores"] = .list(stores.map { b in
-                var v = nodes(b.properties)
+                var props = b.properties
+                let missing = props.removeValue(forKey: Self.missingReaders)?.strings ?? []
+                var v = nodes(props)
                 v["id"] = .string(b.id)
                 let kind = b.properties["kind"]?.string ?? "register"
                 if v["kind"] == nil { v["kind"] = .string(kind) }
@@ -605,6 +619,7 @@ public struct RecipeCodec: GraphCodec {
                 }
                 var readers: [String] = []
                 for w in wires where w.from.block == b.id && w.source == .reads && !readers.contains(w.to.block) { readers.append(w.to.block) }
+                for r in missing where !readers.contains(r) { readers.append(r) }   // LAB-2799: kept, not dropped
                 if !readers.isEmpty { v["read_by"] = .strings(readers) }
                 return .map(ordered(v, storeOrder))
             })

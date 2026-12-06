@@ -13,7 +13,12 @@ public struct RecipeFileRules: CanvasCheck {
     public func run(_ g: Graph, _ ctx: CheckContext) -> [CanvasProblem] {
         guard g.blocks.contains(where: { $0.typeRef?.part == .role }) else { return [] }
         do {
-            return try RecipeCodec.recipe(from: g).problems.map { CanvasProblem(check: id, at: [], message: $0, key: $0) }
+            // LAB-2799: a store's problem points at the store block, so its inspector and badge show it.
+            let stores = g.blocks.filter { $0.typeRef?.part == .store }.map(\.id)
+            return try RecipeCodec.recipe(from: g).problems.map { m in
+                let at: [GraphRef] = stores.first { m.hasPrefix("store \($0) ") }.map { [.block($0)] } ?? []
+                return CanvasProblem(check: id, at: at, message: m, key: m)
+            }
         } catch {
             let m = "the recipe cannot be read: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"
             return [CanvasProblem(check: id, at: [], message: m, key: "unreadable")]
@@ -66,7 +71,8 @@ public struct C2RestrictedDataNeverReachesAHostedModel: CanvasCheck {
     public init() {}
     public func run(_ g: Graph, _ ctx: CheckContext) -> [CanvasProblem] {
         let f = GraphFacts(g)
-        guard let raw = f.dataClass(ctx) else { return [] }
+        let fields = fieldProblems(g, f, ctx)   // LAB-2799: per field, where a field is declared
+        guard let raw = f.dataClass(ctx) else { return fields }
         let cls = raw == "synthetic" ? "public" : raw
         var out: [CanvasProblem] = []
         for b in f.checked(ctx) where GraphFacts.isModel(b) {
@@ -92,6 +98,44 @@ public struct C2RestrictedDataNeverReachesAHostedModel: CanvasCheck {
             out.append(CanvasProblem(check: id, at: [.block(b.id)] + (f.incoming[b.id] ?? []).map { .wire($0.id) },
                                message: "\(cls.capitalized) data reaches \(b.label) on \(modelId)\(hosted ? ", a hosted model" : ""): " + why.joined(separator: "; "),
                                fixes: fixes, key: "block:\(b.id)"))
+        }
+        // A field stricter than the recipe's class is its own problem; one no stricter is already covered above.
+        return out + fields.filter { p in ControlsModel.rank(p.id.split(separator: ":").last.map(String.init) ?? "") > ControlsModel.rank(cls) }
+    }
+
+    /// Why `model` (on agent `a`) may not see `cls`, or [] when it may.
+    func why(_ cls: String, model: String, agent a: String?, _ ctx: CheckContext) -> [String] {
+        let entry = ctx.registry.entry(model)
+        let modelId = entry?.id ?? model
+        var why: [String] = []
+        if let e = entry, !e.dataClasses.isEmpty, !e.dataClasses.contains(cls) { why.append("the registry lets \(e.id) see \(e.dataClasses.joined(separator: ", ")) only") }
+        if let allowed = ctx.controls?.allowedModels(cls), !allowed.contains(modelId) { why.append("the customer's controls allow \(allowed.isEmpty ? "no model" : allowed.joined(separator: ", ")) for \(cls) data") }
+        if let a, let rec = ctx.agents[a], !rec.dataClasses.isEmpty, !rec.dataClasses.contains(cls), !(cls == "public" && rec.dataClasses.contains("synthetic")) {
+            why.append("agent \(a) may see \(rec.dataClasses.joined(separator: ", ")) only")
+        }
+        return why
+    }
+
+    /// LAB-2799 · per-field data classes: each field a model block's agent is given (`fields:` in its agent file), at
+    /// the agent's class for it or the strictest an intent routed to this recipe declares. Key `field:<block>:<field>:<class>`.
+    func fieldProblems(_ g: Graph, _ f: GraphFacts, _ ctx: CheckContext) -> [CanvasProblem] {
+        let recipe = g.settings["recipe"]?.string ?? g.settings["id"]?.string ?? ""
+        let fromIntents = ctx.intake?.fieldClasses(recipe: recipe, recipeUseCase: g.settings["use_case"]?.string) ?? [:]
+        var out: [CanvasProblem] = []
+        for b in f.checked(ctx) where GraphFacts.isModel(b) {
+            guard let a = f.agent(of: b), let rec = ctx.agents[a], !rec.fields.isEmpty, let model = f.model(of: b, ctx) else { continue }
+            for (field, own) in rec.fields.sorted(by: { $0.key < $1.key }) {
+                let declared = DataFields.stricter(own.isEmpty ? nil : own, fromIntents[field] ?? "")
+                guard !declared.isEmpty else { continue }
+                let cls = declared == "synthetic" ? "public" : declared
+                let reasons = why(cls, model: model, agent: a, ctx)
+                guard !reasons.isEmpty else { continue }
+                let where_ = own.isEmpty || ControlsModel.rank(fromIntents[field] ?? "") > ControlsModel.rank(own) ? "an intent routed here marks it \(cls)" : "agent \(a) marks it \(cls)"
+                out.append(CanvasProblem(check: id, at: [.block(b.id)],
+                                         message: "Field \(field) (\(cls): \(where_)) reaches \(b.label) on \(ctx.registry.entry(model)?.id ?? model): " + reasons.joined(separator: "; "),
+                                         fixes: [Fix(id: "C2.field.\(b.id).\(field)", title: "Drop \(field) before this block, or give it a model that may see \(cls) data", safe: false, action: .advice)],
+                                         key: "field:\(b.id):\(field):\(cls)"))
+            }
         }
         return out
     }

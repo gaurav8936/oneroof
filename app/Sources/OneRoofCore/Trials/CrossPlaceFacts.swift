@@ -16,6 +16,10 @@ public struct CrossPlaceFacts: Sendable {
         public var id: String
         public var json: JSONValue
         public var useCase: String? { json["use_case"]?.string }
+        /// LAB-2799: further use cases the recipe serves (`use_cases`), beside its `use_case`.
+        public var useCases: [String] { json["use_cases"]?.strings ?? [] }
+        /// Does the recipe serve `uc` (its `use_case` or one of its `use_cases`)?
+        public func serves(_ uc: String) -> Bool { useCase == uc || useCases.contains(uc) }
         public var stages: [JSONValue] { json["stages"]?.array ?? [] }
         public var gates: [JSONValue] { json["gates"]?.array ?? [] }
         public var transitions: [JSONValue] { json["transitions"]?.array ?? [] }

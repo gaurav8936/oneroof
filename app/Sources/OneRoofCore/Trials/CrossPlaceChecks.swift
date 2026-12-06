@@ -149,6 +149,15 @@ public struct X1RoutedIntentNamesARecipe: CrossPlaceCheck {
     public let title = "Every routed intent names a recipe that exists and whose use_case matches"
     public init() {}
 
+    /// LAB-2799: the one-click fix for a new lane routed to a recipe that already serves another use case: the recipe
+    /// serves both (`use_cases`), so the lane it already serves keeps working. Listed first, before "Set use_case".
+    public static func addUseCase(_ uc: String, to r: CrossPlaceFacts.Recipe) -> Fix {
+        var list = r.useCases
+        if !list.contains(uc) { list.append(uc) }
+        return Fix(id: "X1.add.\(r.id).\(uc)", title: "Add \(uc) to \(r.id)'s use cases", safe: false,
+                   action: .file(FileEdit(file: r.file, path: ["use_cases"], value: .array(list.map { .string($0) }))))
+    }
+
     public func runProject(_ ctx: CheckContext) -> [CanvasProblem] {
         guard let f = ctx.crossPlace else { return [] }
         let recipes = f.recipesById
@@ -176,10 +185,11 @@ public struct X1RoutedIntentNamesARecipe: CrossPlaceCheck {
                                          fixes: [Fix(id: "X1.pick.\(iid)", title: "Pick a recipe (\(pick(uc)))", safe: false, action: .advice), toPerson(iid)]))
                 continue
             }
-            if let uc, let ruc = r.useCase, ruc != uc {
+            if let uc, let ruc = r.useCase, !r.serves(uc) {
                 out.append(CanvasProblem(check: id, at: at + [.file(r.file, key: "use_case")],
                                          message: "intent \(iid) (use case \(uc)) routes to \(rid), whose use_case is \(ruc)",
-                                         fixes: [Fix(id: "X1.usecase.\(rid).\(uc)", title: "Set \(rid)'s use_case to \(uc)", safe: false,
+                                         fixes: [Self.addUseCase(uc, to: r),
+                                                 Fix(id: "X1.usecase.\(rid).\(uc)", title: "Set \(rid)'s use_case to \(uc)", safe: false,
                                                      action: .file(FileEdit(file: r.file, path: ["use_case"], value: .string(uc)))),
                                                  Fix(id: "X1.pick.\(iid)", title: "Pick a recipe (\(pick(uc)))", safe: false, action: .advice)]))
             }
@@ -188,9 +198,9 @@ public struct X1RoutedIntentNamesARecipe: CrossPlaceCheck {
             guard let uid = u["id"]?.string, let rid = u["recipe"]?.string else { continue }
             let at: [GraphRef] = [.file("intake/use_cases.json", key: "use_cases[id=\(uid)]")]
             if let r = recipes[rid] {
-                if let ruc = r.useCase, ruc != uid {
+                if let ruc = r.useCase, !r.serves(uid) {
                     out.append(CanvasProblem(check: id, at: at + [.file(r.file, key: "use_case")], message: "use case \(uid) routes to \(rid), whose use_case is \(ruc)",
-                                             fixes: [Fix(id: "X1.usecase.\(rid).\(uid)", title: "Set \(rid)'s use_case to \(uid)", safe: false,
+                                             fixes: [Self.addUseCase(uid, to: r), Fix(id: "X1.usecase.\(rid).\(uid)", title: "Set \(rid)'s use_case to \(uid)", safe: false,
                                                          action: .file(FileEdit(file: r.file, path: ["use_case"], value: .string(uid))))]))
                 }
             } else {

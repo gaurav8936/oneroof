@@ -15,6 +15,13 @@ public final class PresentationModel {
     @ObservationIgnored weak var workbench: WorkbenchModel?
     @ObservationIgnored var saved: (states: [BlockID: BlockState], tokens: [BlockID: String], zoom: Double, pan: CGSize, selection: WorkbenchSelection, lock: String?)?
 
+    /// LAB-2799: follow the current block (scroll and zoom to it and the blocks that led there) instead of fitting the
+    /// whole graph. On by default when the whole graph fits only below `followBelowZoom` (a large graph), off for
+    /// a small one; the header's Follow toggles it.
+    public var follow = false { didSet { if follow != oldValue { frame() } } }
+    /// Below this fit zoom the whole graph is too small to read (wire chips hide below 60 %).
+    public static let followBelowZoom = 0.6
+
     public init(_ p: Presentation) { presentation = p }
 
     public var step: PresentationStep { presentation.steps[min(cursor, presentation.steps.count - 1)] }
@@ -30,6 +37,7 @@ public final class PresentationModel {
     public func move(to i: Int) {
         cursor = max(0, min(count - 1, i))
         apply()
+        frame()
         workbench?.announce("Step \(cursor) of \(count - 1): \(step.title). \(step.note)")
     }
 
@@ -46,6 +54,19 @@ public final class PresentationModel {
         var tokens: [BlockID: String] = [:]
         if let b = s.block { tokens[b] = "\(s.n)" }
         wb.tokens = tokens
+    }
+
+    /// The view for this step: following, the current block and the blocks whose wires brought the walk there, at a
+    /// readable zoom; otherwise (or on the opening and closing cards) the whole graph.
+    func frame() {
+        guard let wb = workbench else { return }
+        let s = step
+        guard follow, let b = s.block else { wb.fit(); return }
+        var ids: Set<BlockID> = [b]
+        for w in s.arriving { if let ww = wb.graph.wire(w) { ids.insert(ww.from.block) } }
+        guard let r = CanvasNavigation.bounds(of: ids, in: wb.scene) else { wb.fit(); return }
+        let pad = 80.0
+        wb.reveal(CanvasRect(x: r.x - pad, y: r.y - pad, width: r.width + 2 * pad, height: r.height + 2 * pad), maxZoom: 1.0)
     }
 
     /// The step each walked wire was first walked at (for its chip).
@@ -75,6 +96,7 @@ public extension WorkbenchModel {
         editor.structureLock = "Presentation mode is read-only: press Esc to edit"
         selection = .none
         presenting = p
+        p.follow = fitZoom < PresentationModel.followBelowZoom   // LAB-2799: a large graph follows its current block
         p.move(to: 0)
         return p
     }
@@ -116,7 +138,7 @@ struct PresentationView: View {
 
     private func fit(_ size: CGSize) {
         model.viewport = size
-        model.fit()
+        presentation.frame()   // LAB-2799: fits, or follows the current block on a large graph
     }
 
     private var header: some View {
@@ -129,6 +151,8 @@ struct PresentationView: View {
             Text(presentation.step.n == 0 ? "Opening" : presentation.atEnd ? "Closing" : "Step \(presentation.step.n) of \(presentation.count - 2)")
                 .wbFont(12, .semibold, mono: true).foregroundStyle(t.text2.color)
                 .accessibilityIdentifier("presentation.position")
+            control(presentation.follow ? "Follow ✓" : "Follow", disabled: false) { presentation.follow.toggle() }
+                .accessibilityIdentifier("presentation.follow")
             control("← Back", disabled: presentation.atStart) { presentation.back() }
             control(presentation.atEnd ? "Done" : "Next →", disabled: false, primary: true) { presentation.atEnd ? model.stopPresentation() : presentation.next() }
             control("Exit", disabled: false) { model.stopPresentation() }
@@ -139,7 +163,7 @@ struct PresentationView: View {
 
     private func control(_ s: String, disabled: Bool, primary: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(s).wbFont(12.5, .semibold).foregroundStyle((primary ? t.runBarInk : t.text).color)
+            Text(s).wbFont(12.5, .semibold).foregroundStyle((primary ? t.runBarInk : t.text).color).lineLimit(1).fixedSize()
                 .padding(.horizontal, 12).padding(.vertical, 5)
                 .background((primary ? t.accent : t.control).color, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(t.separator.color, lineWidth: primary ? 0 : 1))

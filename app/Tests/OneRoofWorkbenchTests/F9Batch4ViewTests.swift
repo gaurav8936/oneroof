@@ -24,7 +24,7 @@ final class F9Batch4ViewTests: XCTestCase {
         tmp = FileManager.default.temporaryDirectory.appendingPathComponent("f9b4v-\(UUID().uuidString.prefix(8))").path
         try FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
     }
-    override func tearDownWithError() throws { try? FileManager.default.removeItem(atPath: tmp); ProjectPortTypes.shared.removeAll() }
+    override func tearDownWithError() throws { try? FileManager.default.removeItem(atPath: tmp) }
 
     func acmeCopy() throws -> String {
         let p = tmp + "/acme-\(UUID().uuidString.prefix(6))"

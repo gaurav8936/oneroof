@@ -500,6 +500,18 @@ struct LaneInspector: View {
         } else {
             BuildNote(tone: .warn, title: "Restricted lane", text: "Its cards are locks: wired to a person or a refusal, always. It has no switch.")
         }
+        if let fix = model.board.recipeUseCaseFix(lane.id) {   // LAB-2799: X1, fixed in one click
+            BuildNote(tone: .warn, title: "X1 · \(lane.recipe ?? "") serves another use case",
+                      text: "This lane routes to \(lane.recipe ?? ""), whose use_case is another lane. Adding this use case to the recipe keeps both lanes working.")
+            if interactive {
+                Button(fix.title) { model.applyRecipeFix(lane.id) }
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+                    .accessibilityIdentifier("intake.lane.x1fix")
+            } else {
+                Text(fix.title).wbFont(12.5, .semibold).foregroundStyle(t.onAccent.color)
+                    .padding(.horizontal, 10).padding(.vertical, 5).background(t.accent.color, in: RoundedRectangle(cornerRadius: 7))
+            }
+        }
         LaneControlsEditor(model: model, lane: lane, interactive: interactive)
     }
 }
@@ -531,7 +543,8 @@ struct LaneControlsEditor: View {
                     Text("\(lane.dataClass ?? "not set") ▾").wbFont(12.5, mono: true).foregroundStyle(t.text.color)
                 }
             }
-            Text("A class only goes up (C16).").wbFont(11).foregroundStyle(t.text3.color)
+            Text("A class only goes up (C16), and only as far as the models of the recipes it routes to may see (C2, checked here).")
+                .wbFont(11).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
         }
         section(.approval, focus) {
             ForEach(b.approvalLimits, id: \.key) { l in number(l.key, l.value, ceiling: l.ceiling, decimals: 0) { model.setApprovalLimit(l.key, $0) } }

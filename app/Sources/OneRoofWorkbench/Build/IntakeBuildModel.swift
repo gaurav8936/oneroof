@@ -178,7 +178,20 @@ public final class IntakeBuildModel {
     }
     @discardableResult public func setApprovalLimit(_ key: String, _ v: Double) -> Bool { perform("\(key) ≤ \(Int(v))") { try $0.setApprovalLimit(key, v) } }
     @discardableResult public func setBudget(_ key: String, _ v: Double) -> Bool { perform("\(key) \(String(format: "%.2f", v))") { try $0.setBudget(key, v) } }
-    @discardableResult public func setDataClass(_ useCase: String, _ c: String) -> Bool { perform("\(useCase) carries \(c) data") { try $0.setDataClass(useCase: useCase, c) } }
+    /// LAB-2799: the X1 one-click fix for a lane (see `IntakeBoard.recipeUseCaseFix`), applied to the recipe file now.
+    @discardableResult public func applyRecipeFix(_ lane: String) -> Bool {
+        guard let fix = board.recipeUseCaseFix(lane) else { return false }
+        if readOnly { message = "The example is read-only: copy it to a project of your own to change its recipes"; messageIsRefusal = true; return false }
+        do {
+            try ProjectFixes.apply(fix, project: board.project.root)
+            message = fix.title.replacingOccurrences(of: "Add ", with: "Added ") + " (the recipe file is written now)"; messageIsRefusal = false
+            return true
+        } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsRefusal = true
+            return false
+        }
+    }
+        @discardableResult public func setDataClass(_ useCase: String, _ c: String) -> Bool { perform("\(useCase) carries \(c) data") { try $0.setDataClass(useCase: useCase, c) } }
 
     /// The control a palette item opened in the lane's inspector, edited in place there (LAB-2735).
     public var editingControl: IntakeControlItem?

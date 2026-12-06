@@ -269,7 +269,6 @@ final class F9Batch4Tests: XCTestCase {
     }
 
     func testANewAgentTypeIsInThePaletteAndItsRuleRunsAsACanvasCheck() throws {
-        defer { ProjectPortTypes.shared.removeAll() }
         let p = try acmeCopy()
         XCTAssertTrue(ProjectTypes.load(project: p).isEmpty)
         XCTAssertEqual(ProjectTypes.load(project: p).allChecks.count, CanvasChecks.standard.count, "no types.yaml: the standard list only")
@@ -289,7 +288,8 @@ final class F9Batch4Tests: XCTestCase {
         XCTAssertEqual(ed.graph.block(id)?.ports.output("summary")?.type, PortType("summary"))
         XCTAssertEqual(ed.graph.block(id)?.ports.output("summary")?.origin, .declared)
         XCTAssertEqual(ed.graph.role(id)?.properties["type"]?.string, "summariser")
-        let ctx = CheckContext(place: .design)
+        var ctx = CheckContext(place: .design)
+        ctx.portTypes = loaded.scope   // LAB-2798: the project's scope, not a process-wide list
         let ps = CanvasChecks.run(ed.graph, ctx, checks: loaded.allChecks)
         XCTAssertFalse(ps.contains { $0.check == "R0" && $0.message.contains("summary") }, "the project's port type is a port type")
         let mine = ps.filter { $0.check == "T:summariser" }
@@ -308,7 +308,6 @@ final class F9Batch4Tests: XCTestCase {
     }
 
     func testEveryRuleTemplateFindsItsCaseAndBadTypesAreRefused() throws {
-        defer { ProjectPortTypes.shared.removeAll() }
         let (g, l) = try docket()
         // Make the checker a "proof" type, the interpreter a "phraser" type, and try each template on them.
         func typed(_ g0: Graph) -> Graph {
