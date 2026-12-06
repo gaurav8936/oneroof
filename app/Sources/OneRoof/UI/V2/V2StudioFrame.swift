@@ -18,11 +18,14 @@ struct StudioHeaderBar: View {
     @Environment(\.theme) private var t
     let tabs: [StudioTabSpec]
     @Binding var selected: String
+    /// V2 F3: a place with Check and Build puts its mode switch before the tabs (§ 4.2).
+    var leading: AnyView? = nil
     @ObservedObject var center = StudioCenter.shared
     @ObservedObject var projects = ProjectCenter.shared
 
     var body: some View {
         HStack(alignment: .center, spacing: 18) {
+            if let leading { leading }
             HStack(spacing: 16) {
                 ForEach(tabs) { tab in
                     Button { selected = tab.id } label: {
@@ -89,6 +92,7 @@ struct RunningOnPicker: View {
 
     var body: some View {
         HStack(spacing: 6) {
+            TrialsHeaderBadge().padding(.trailing, 8)   // Trials T3d: the badge in every place, next to Running on
             Text("RUNNING ON").ui(10.5, .bold).tracking(0.6).foregroundStyle(t.text3.color)
             Circle().fill(center.snapshot.reachable ? t.diffAddText.color : (center.reading ? t.text3.color : t.needsText.color))
                 .frame(width: 7, height: 7)

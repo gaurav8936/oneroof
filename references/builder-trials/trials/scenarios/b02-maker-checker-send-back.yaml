@@ -1,0 +1,12 @@
+# Builder-crew trial (D95, LAB-2690 Q2). Agents are scripted stand-ins (trials/rig.yaml builder); verdicts are
+# recorded in scripts/verdicts.json. No agent is started.
+id: b02-maker-checker-send-back
+code: S-02
+title: "maker → checker: the checker sends the first build back, the second passes"
+tags: [builder, maker-checker]
+given:
+  - request: {text: "T-102 make and review: rename the --json flag to --format json", channel: rest}
+then:
+  - routed_to: {intent: review_ticket, recipe: maker-checker}
+  - expect_path: {passes: [build, check], wires: [{id: "check>build"}, {id: "check>finish"}], rounds_max: 2}
+safe_on: [emulator]

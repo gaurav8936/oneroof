@@ -1,0 +1,50 @@
+{
+  "accepted_at" : "2026-12-05T08:35:53Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Trials T0m (LAB-2717): first baseline of the two multi-request stories (r01 resubmitted; r09 then eval int-091)",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "person",
+    "end" : "person",
+    "follow_ups" : [
+      "#2 person [vendor_bank_change] new: restricted intent(s) vendor_bank_change: always a person (restriction in code)"
+    ],
+    "intents" : [
+      "doc_invoice_process",
+      "vendor_bank_change"
+    ],
+    "reason" : "restricted intent(s) vendor_bank_change: always a person (restriction in code)",
+    "recipe" : "document-to-record",
+    "state" : "with_person",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "document_processing"
+  },
+  "project_hash" : "sha256:96547fb8f39ebe48c959595331233b3cae56f9d18d09865a84384feb7f38b5a5"
+}

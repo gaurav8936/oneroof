@@ -1,0 +1,297 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:rig@1",
+  "title": "Trials › The rig: what surrounds the system map (sources, cast bindings, stand-ins, clock, invariants on or off, pins of the places it was pulled at; D72, Trials T2a; trials/rig.yaml)",
+  "x-oneroof-files": [
+    "trials/rig.yaml",
+    "trials/rig.yml",
+    "trials/rig.json"
+  ],
+  "type": "object",
+  "required": [
+    "rig",
+    "places"
+  ],
+  "properties": {
+    "rig": {
+      "const": 1,
+      "description": "the rig file format"
+    },
+    "system": {
+      "type": "string",
+      "minLength": 1
+    },
+    "places": {
+      "type": "object",
+      "required": [
+        "recipes"
+      ],
+      "properties": {
+        "contract": {
+          "type": "object",
+          "required": [
+            "file"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "use_cases": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "intents": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "recipes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "file"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "file": {
+                "type": "string",
+                "minLength": 1
+              },
+              "version": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "use_case": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "model_slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "agent",
+              "plays"
+            ],
+            "properties": {
+              "agent": {
+                "type": "string",
+                "minLength": 1
+              },
+              "model": {
+                "type": "string"
+              },
+              "pin": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mock": {
+                "type": "string"
+              },
+              "on_missing": {
+                "type": "string"
+              },
+              "no_recordings": {
+                "type": "string"
+              },
+              "plays": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "package": {
+          "type": "object",
+          "required": [
+            "file"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "samples",
+              "inbox",
+              "api"
+            ]
+          },
+          "from": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "cast": {
+      "type": "object",
+      "required": [
+        "file",
+        "people"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "who"
+            ],
+            "properties": {
+              "who": {
+                "type": "string",
+                "minLength": 1
+              },
+              "plays": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "stand_ins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "system"
+        ],
+        "properties": {
+          "system": {
+            "type": "string",
+            "minLength": 1
+          },
+          "records": {
+            "enum": [
+              "writes"
+            ]
+          },
+          "named_by": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "clock": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "virtual",
+            "wall"
+          ]
+        },
+        "start": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "today": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "invariants": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "I1": {
+          "type": "boolean"
+        },
+        "I2": {
+          "type": "boolean"
+        },
+        "I3": {
+          "type": "boolean"
+        },
+        "I4": {
+          "type": "boolean"
+        },
+        "I5": {
+          "type": "boolean"
+        },
+        "I6": {
+          "type": "boolean"
+        },
+        "I7": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

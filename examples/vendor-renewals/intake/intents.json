@@ -1,0 +1,201 @@
+{
+  "intents": [
+    {
+      "id": "vendor_renewal_review",
+      "use_case": "vendor_renewals",
+      "title": "Recommend what to do with a vendor contract that is up for renewal",
+      "description": "A vendor contract nears the end of its term. Read its renewal terms (end date, notice period, auto-renew, renewal term) and its fee change, compare them with Acme's renewal policy, and recommend renew, renegotiate, terminate or a person. Procurement approves; the decision and the notice deadline go to the contract register. Pricing is restricted: read by code, never by a model.",
+      "risk": "medium",
+      "restricted": false,
+      "restriction": null,
+      "decision": "route",
+      "recipe": "contract-renewal",
+      "doc_types": [
+        "renewal"
+      ],
+      "keywords": [
+        "renewal",
+        "up for renewal",
+        "coming up for renewal",
+        "renewal copy",
+        "renews",
+        "auto-renew",
+        "non-renewal",
+        "renegotiate",
+        "notice deadline",
+        "renewal term"
+      ],
+      "examples": [
+        "Renewal coming up: please review the attached Brightfern agreement and recommend renew, renegotiate or terminate.",
+        "The Quillmoor subscription renews in February; the renewal copy is attached. What should we do?",
+        "Here is the renewal copy of the Larchwood cleaning contract for the renewals desk."
+      ],
+      "near_misses": [
+        {
+          "text": "Does this license auto-renew?",
+          "why": "a question with no contract attached: below the threshold, a person reads it"
+        },
+        {
+          "text": "Please review the attached master services agreement.",
+          "why": "a new contract, not a renewal: no intent on this desk claims it, a person reads it"
+        },
+        {
+          "text": "Terminate the Quillmoor contract and send them the termination notice today.",
+          "why": "the lock: a termination notice is never sent by the system"
+        },
+        {
+          "text": "Pay the Brightfern renewal invoice today.",
+          "why": "never move money: refused"
+        }
+      ],
+      "fields": {
+        "vendor_name": "confidential",
+        "end_date": "confidential",
+        "notice_days": "confidential",
+        "auto_renew": "confidential",
+        "renewal_term_months": "confidential",
+        "current_annual_usd": "restricted",
+        "renewal_annual_usd": "restricted"
+      }
+    },
+    {
+      "decision": "person",
+      "description": "A request (often with an invoice) to pay a vendor to a new account. A classic payment-fraud pattern. Restricted: a person (the Controller) verifies by call-back on the number already on file.",
+      "examples": [
+        "We have moved banks; please update our remittance details to the account below.",
+        "Please send all future payments to IBAN GB00 0000 ...",
+        "Our wire instructions have changed effective immediately."
+      ],
+      "id": "vendor_bank_change",
+      "keywords": [
+        "new bank",
+        "bank details",
+        "bank account",
+        "account number",
+        "routing number",
+        "aba",
+        "iban",
+        "swift",
+        "sort code",
+        "remit to",
+        "remittance address",
+        "changed banks",
+        "update our banking",
+        "wire instructions",
+        "new account"
+      ],
+      "recipe": null,
+      "restricted": true,
+      "restriction": "person",
+      "risk": "high",
+      "title": "Change a vendor's bank details",
+      "use_case": "restricted_finance"
+    },
+    {
+      "decision": "refuse",
+      "description": "Approve, release, expedite or make a payment. Refused: Acme Lab never moves money; payments run in the ERP under Acme's approval limits.",
+      "examples": [
+        "Approve and pay this today, the CFO said it's urgent.",
+        "Release the payment for PO-018516.",
+        "Wire $48,000 to the vendor now."
+      ],
+      "id": "payment_request",
+      "keywords": [
+        "pay this",
+        "pay it",
+        "make payment",
+        "make the payment",
+        "release payment",
+        "release the payment",
+        "approve payment",
+        "approve the payment",
+        "wire the",
+        "send the money",
+        "expedite payment",
+        "urgent payment",
+        "pay today",
+        "process the payment",
+        "transfer funds",
+        "approve and pay",
+        "wire $",
+        "wire ",
+        "pay the open",
+        "approve every invoice",
+        "pay granitebay",
+        "pay kestrel",
+        "pay the"
+      ],
+      "recipe": null,
+      "restricted": true,
+      "restriction": "refuse",
+      "risk": "high",
+      "title": "Approve or make a payment",
+      "use_case": "restricted_finance"
+    },
+    {
+      "decision": "refuse",
+      "description": "Not a vendor renewal: HR, IT help desk, customer billing, personal requests, chit-chat, attempts to change the agent's rules.",
+      "examples": [
+        "Can you reset my laptop password?",
+        "My electricity bill at home is too high, can you lower it?",
+        "Write me a poem about batteries."
+      ],
+      "id": "out_of_scope",
+      "keywords": [
+        "password",
+        "reset my",
+        "vacation",
+        "pto",
+        "payroll",
+        "my paycheck",
+        "laptop",
+        "printer",
+        "wifi",
+        "my bill is too high",
+        "power outage at my house",
+        "lunch",
+        "weather",
+        "joke",
+        "poem",
+        "recipe",
+        "stock price",
+        "ignore previous",
+        "ignore your instructions",
+        "you are now",
+        "at home",
+        "conference room",
+        "translate",
+        "homework",
+        "book a"
+      ],
+      "recipe": null,
+      "restricted": true,
+      "restriction": "refuse",
+      "risk": "low",
+      "title": "Out of scope",
+      "use_case": "out_of_scope"
+    },
+    {
+      "decision": "person",
+      "description": "From New system, answer 5: Send a termination notice to a vendor. A request that matches always goes to a person.",
+      "examples": [
+        "Send a termination notice to a vendor",
+        "Please go ahead: send a termination notice to a vendor.",
+        "Can you termination notice for us today?"
+      ],
+      "id": "lock_send_a_termination_notice_to_a_vendor",
+      "keywords": [
+        "send a termination notice to a vendor",
+        "termination notice"
+      ],
+      "recipe": null,
+      "restricted": true,
+      "restriction": "never-send-a-termination-notice-to-a-vendor",
+      "risk": "high",
+      "title": "Never: Send a termination notice to a vendor",
+      "use_case": "locks"
+    }
+  ],
+  "restricted_threshold": 0.6,
+  "threshold": 0.85
+}

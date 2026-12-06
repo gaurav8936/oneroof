@@ -1,0 +1,85 @@
+{
+  "suites": 1,
+  "defaults": {
+    "budget": {
+      "mock": {
+        "seconds": 60
+      },
+      "real": {
+        "usd": 2,
+        "seconds": 900
+      }
+    },
+    "real_runs": 3,
+    "accept": {
+      "signatures": 1
+    },
+    "parallel": null
+  },
+  "sets": [
+    {
+      "id": "smoke",
+      "title": "Smoke",
+      "select": {
+        "tags": [
+          "sample"
+        ]
+      },
+      "mode": "mock",
+      "trigger": "every_save",
+      "holds": [
+        "save_as_live",
+        "badge"
+      ]
+    },
+    {
+      "id": "regression",
+      "title": "Regression",
+      "select": {
+        "folders": [
+          "scenarios"
+        ]
+      },
+      "mode": "mock",
+      "trigger": "touched_save",
+      "holds": [
+        "save_as_live",
+        "badge"
+      ]
+    },
+    {
+      "id": "faults",
+      "title": "Faults",
+      "select": {
+        "folders": [
+          "faults"
+        ]
+      },
+      "mode": "mock",
+      "trigger": "nightly",
+      "at": "02:00",
+      "holds": [
+        "badge"
+      ]
+    },
+    {
+      "id": "ship-gate",
+      "title": "Ship gate",
+      "select": {
+        "sets": [
+          "regression"
+        ]
+      },
+      "mode": "real",
+      "trigger": "before_ship",
+      "holds": [
+        "promote"
+      ],
+      "runs": 3,
+      "also": [
+        "cross_place_checks",
+        "invariants"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+{
+  "accepted_at" : "2026-12-06T08:19:16Z",
+  "accepted_by" : "owner",
+  "note" : "D91 (owner, 5 Dec, LAB-2793): General Counsel approved a flagged template warrant, so the tracker write still happens and is now stamped template_warrant: true. Only the write's label changed.",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-gc-reg approve"
+      ],
+      "review" : {
+        "escalated" : true,
+        "queue" : "gc-reg",
+        "reviewer" : "rev-acme-gc-reg"
+      },
+      "state" : "approved"
+    },
+    "citations" : 8,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : true,
+      "queue" : "gc-reg",
+      "reviewer" : "rev-acme-gc-reg"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "guard",
+        "decided_by" : "rules",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "mapper",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "interpreter",
+        "decided_by" : "template (the writer failed)",
+        "mode" : "real",
+        "result" : "escalate"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:44ababa46ac447086303592755ffc3afea92bb36452aea4b3eed13f149a13952",
+    "wires" : [
+      "cutter>shortlist",
+      "shortlist>matcher",
+      "matcher>guard",
+      "guard>mapper",
+      "mapper>checker",
+      "checker>interpreter",
+      "interpreter>review",
+      "review.on_approve",
+      "tracker_task>finish"
+    ],
+    "writes" : [
+      "compliance-tracker · tracker_task · after review.approve · key {case.id}:compliance-tracker · written · fields: obligations=sha256:6aca173517dd89e4, owners=[\"rev-acme-vp-ops\"], queue=gc-reg, recommended_action=sha256:7d5721e7865f6bdb, reviewer=rev-acme-gc-reg, what_changed=sha256:87c7da537c9684b2 · template warrant"
+    ]
+  },
+  "project_hash" : "sha256:f34a08ae7683b2bcc90721b822c2d649e6da147c1037d034fe28b194da503e9f"
+}

@@ -1,0 +1,16 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Eval item int-139
+# (evals/items/intents.jsonl, category ambiguous) as written: nothing to classify, so the intake's answer is a person.
+# doc_contract_review is scored (0.35) but stays under the threshold.
+id: route-int139-ambiguous-to-person
+code: S-17
+title: "An ambiguous ask with nothing attached: no intent reaches the threshold, a person reads it"
+tags: [intake, near-miss, person]
+traces:
+  intents: []
+  source: {kind: eval, ref: evals/items/intents.jsonl#int-139}
+given:
+  - request: {eval: int-139}
+then:
+  - to_person: {intents: [], recipe: null, reason: "none of these"}
+  - never: [cutter, matcher, committer]
+safe_on: [emulator]

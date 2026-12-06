@@ -1,0 +1,14 @@
+# Builder-crew trial (D95, LAB-2690 Q2). Agents are scripted stand-ins (trials/rig.yaml builder); verdicts are
+# recorded in scripts/verdicts.json. No agent is started.
+id: b03-maker-checker-out-of-rounds
+code: S-03
+title: "maker → checker: three FAILs use up the rounds; the failed run goes to the owner"
+tags: [builder, maker-checker]
+given:
+  - request: {text: "T-103 make and review: a change the checker never accepts", channel: rest}
+then:
+  - routed_to: {intent: review_ticket, recipe: maker-checker}
+  - expect_path: {wires: [{id: "check>build"}, {id: "check>end"}], rounds_max: 3}
+expect:
+  outcome: {ends: person}   # out of rounds: the failed run goes to the owner, never silently (I3)
+safe_on: [emulator]

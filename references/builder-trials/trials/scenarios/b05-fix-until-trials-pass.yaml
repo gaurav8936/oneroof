@@ -1,0 +1,12 @@
+# Builder-crew trial (D95, LAB-2690 Q2). Agents are scripted stand-ins (trials/rig.yaml builder); verdicts are
+# recorded in scripts/verdicts.json. No agent is started.
+id: b05-fix-until-trials-pass
+code: S-05
+title: "fix until the trials pass: the first fix leaves the set red, the second turns it green"
+tags: [builder, fix-until-trials-pass]
+given:
+  - request: {text: "T-105 red trial set: r03 breaks after the intake threshold change", channel: rest}
+then:
+  - routed_to: {intent: fix_trials, recipe: fix-until-trials-pass}
+  - expect_path: {passes: [fix], rounds_max: 2}   # the finish line (a stand-in) sends it back once
+safe_on: [emulator]

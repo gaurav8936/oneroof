@@ -72,7 +72,7 @@ final class LookTests: XCTestCase {
         XCTAssertEqual(SessionLayout.wall.defaultStep, .wide)
         // LAB-2332: rail order; the old places keep their digits, Trace takes History's ⌃⌘9, the new ones letters.
         // LAB-2452: Work · Build (Intake ⌃⌘I) · Run, Learn at the foot; no key moved.
-        XCTAssertEqual(Place.allCases.map(\.controlKey), ["1", "2", "3", "4", "I", "P", "A", "8", "R", "6", "9", "5", "S", "E", "7"])   // 2.0.16: Emulator ⌃⌘E
+        XCTAssertEqual(Place.allCases.map(\.controlKey), ["1", "2", "3", "4", "I", "P", "A", "8", "R", "6", "9", "5", "S", "E", "X", "7"])   // 2.0.16: Emulator ⌃⌘E; Trials T1a: Trials ⌃⌘X
         XCTAssertEqual(Place.home.symbol, "house")
         XCTAssertEqual(Place.learn.symbol, "graduationcap")
     }

@@ -1,0 +1,120 @@
+{
+  "recipe": "maker-checker",
+  "format": 3,
+  "name": "Maker → checker",
+  "summary": "One agent builds, a different one checks, until PASS.",
+  "version": 1,
+  "kind": "builder",
+  "pattern": "maker-checker",
+  "lead": "maker",
+  "sources": [
+    "linear",
+    "typed-ask"
+  ],
+  "roles": {
+    "checker": {
+      "by": "model",
+      "agent": "codex",
+      "does": "Review the diff against done-when; PASS, or list what to fix.",
+      "independent_of": "maker"
+    },
+    "maker": {
+      "by": "model",
+      "agent": "claude",
+      "does": "Build the change in the worktree, with tests."
+    }
+  },
+  "stages": [
+    {
+      "id": "build",
+      "role": "maker",
+      "inputs": [
+        {
+          "name": "scope",
+          "type": "scope"
+        },
+        {
+          "name": "verdict",
+          "type": "verdict"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "handoff",
+          "type": "handoff"
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "role": "checker",
+      "inputs": [
+        {
+          "name": "handoff",
+          "type": "handoff"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "verdict",
+          "type": "verdict",
+          "values": [
+            "PASS",
+            "FAIL"
+          ]
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "build>check",
+      "from": "build",
+      "to": "check",
+      "says": "Every build is checked by someone else."
+    },
+    {
+      "id": "check>finish",
+      "from": "check",
+      "to": "finish",
+      "when": {
+        "verdict": "PASS"
+      }
+    },
+    {
+      "id": "check>build",
+      "from": "check",
+      "to": "build",
+      "when": {
+        "rounds_left": true,
+        "verdict": "FAIL"
+      },
+      "says": "Send back with the checker's reasons."
+    },
+    {
+      "id": "check>end",
+      "from": "check",
+      "to": "end",
+      "when": {
+        "rounds_left": false,
+        "verdict": "FAIL"
+      },
+      "says": "Still FAIL and no rounds left."
+    }
+  ],
+  "finish_line": {
+    "check": "swift test",
+    "timeout": "15m",
+    "result": "qa"
+  },
+  "budget": {
+    "minutes": 60,
+    "dollars": 4,
+    "rounds": 3
+  },
+  "record": {
+    "handoff": "required",
+    "to": "agents"
+  },
+  "rehearse": "none"
+}

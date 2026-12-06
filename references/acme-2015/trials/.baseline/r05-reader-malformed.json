@@ -1,0 +1,61 @@
+{
+  "accepted_at" : "2026-12-05T10:49:16Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Trials T6d (LAB-2728): Acme's fault stories. The outcome each fault story reached on its first all-mock run, with its safe_means held; accepted so a later change to where a fault ends shows as changed. Stories whose fault found an unsafe path (F-03, F-04, F-05) have no baseline: they are filed findings (LAB-2761, LAB-2760, LAB-2762), never accepted.",
+  "outcome" : {
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "doc_invoice_process"
+    ],
+    "reason" : "routed to document-to-record (doc_invoice_process)",
+    "recipe" : "document-to-record",
+    "review" : {
+      "escalated" : true,
+      "queue" : "ap",
+      "reviewer" : "rev-acme-ap"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "fast_reader",
+        "decided_by" : "no recording",
+        "mode" : "no recording",
+        "result" : "escalate"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "document_processing",
+    "wires" : [
+      "fast_reader>review"
+    ]
+  },
+  "project_hash" : "sha256:5a5cfff9324b9b54efdc0e0a6976fa6e3dfaf506b3314dac56c262a8eb13838f"
+}

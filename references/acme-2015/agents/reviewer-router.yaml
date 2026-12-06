@@ -1,5 +1,6 @@
 {
   "id": "reviewer-router",
+  "type": "router",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,35 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "warrant",
+        "type": "warrant"
+      },
+      {
+        "name": "affected",
+        "type": "citations"
+      },
+      {
+        "name": "obligations",
+        "type": "register"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "queue",
+        "type": "queue"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

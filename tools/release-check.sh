@@ -24,6 +24,12 @@ scan_app() {   # scan_app <path.app> → 0 clean, 1 hits (printed)
   local app="$1" exe hits n=0
   exe="$app/Contents/MacOS/OneRoof"
   [ -f "$exe" ] || { echo "FAIL no executable in $app"; return 1; }
+  # LAB-2668 · the headless Trials runner ships in the bundle (and `oneroof-scenarios`, its old name), so `roof trials`
+  # never needs a checkout or SwiftPM on an installed Mac.
+  local tool; for tool in oneroof-trials oneroof-scenarios; do
+    if [ -x "$app/Contents/MacOS/$tool" ] && file -b "$app/Contents/MacOS/$tool" | grep -q "Mach-O"; then echo "ok   $tool in the bundle"
+    else echo "FAIL $tool missing from Contents/MacOS (app/scripts/bundle.sh builds it)"; n=1; fi
+  done
   # Home folders, zig's default cache, the hostname, and absolute Swift source paths (#filePath: they give away where
   # the app was built, even from a neutral folder).
   hits="$(strings -a "$exe" > "${TMPDIR:-/tmp}/oneroof-strings.$$"

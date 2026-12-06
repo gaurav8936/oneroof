@@ -1,4 +1,5 @@
 import AppKit
+import Vision
 import SwiftUI
 import WebKit
 import OneRoofCore
@@ -631,6 +632,19 @@ enum SelfTest {
         }
         let text = app.main.terminalArea.visibleText() ?? "(no terminal)"
         try? text.write(toFile: out + ".txt", atomically: true, encoding: .utf8)
+        // LAB-ONEROOF-TESTS · C7: the window's visible words (<out>.page.txt), read from the capture with the system's
+        // on-device text recognition, so the test suite can check what a page says, not only that it drew.
+        if let view = app.main.window?.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            if let cg = rep.cgImage {
+                let req = VNRecognizeTextRequest()
+                req.recognitionLevel = .accurate
+                req.usesLanguageCorrection = false
+                try? VNImageRequestHandler(cgImage: cg).perform([req])
+                let lines = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+                try? lines.joined(separator: "\n").write(toFile: out + ".page.txt", atomically: true, encoding: .utf8)
+            }
+        }
         let rows = app.model.items.map { i -> [String: String] in
             ["name": i.session.name, "status": i.status.rawValue, "agent": i.session.agent.rawValue,
              "account": i.account ?? "", "repo": i.repoLabel, "workstream": i.session.workstream ?? "",

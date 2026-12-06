@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:cast@1",
+  "title": "Trials › The cast: how each person answers the gates they play (D47, D74; trials/cast.yaml, old: scenarios/cast.yaml)",
+  "x-oneroof-files": [
+    "trials/cast.yaml",
+    "trials/cast.yml",
+    "trials/cast.json",
+    "scenarios/cast.yaml",
+    "scenarios/cast.yml",
+    "scenarios/cast.json"
+  ],
+  "type": "object",
+  "required": [
+    "people"
+  ],
+  "properties": {
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "who"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "default"
+            ]
+          },
+          {
+            "required": [
+              "rules"
+            ]
+          }
+        ],
+        "properties": {
+          "who": {
+            "type": "string",
+            "minLength": 1
+          },
+          "default": {
+            "enum": [
+              "approve",
+              "correct",
+              "reject",
+              "escalate",
+              "none"
+            ],
+            "description": "the H1 form: one rule `when: always`"
+          },
+          "note": {
+            "type": "string"
+          },
+          "plays": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            ],
+            "description": "the gates this person answers (absent = any gate)"
+          },
+          "answers_after": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+          },
+          "mode": {
+            "enum": [
+              "script",
+              "pause",
+              "record"
+            ],
+            "description": "who answers: script (the rules, default), pause (Pause and ask me: the run stops at the gate in the app; the CLI and CI fail the scenario), record (Record my answers: the owner's answers in a paused run become rules)"
+          },
+          "no_match": {
+            "enum": [
+              "fail"
+            ],
+            "description": "no rule matches = the scenario fails; Trials never guesses an answer"
+          },
+          "rules": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "answer"
+              ],
+              "properties": {
+                "when": {
+                  "anyOf": [
+                    {
+                      "const": "always"
+                    },
+                    {
+                      "type": "object"
+                    }
+                  ]
+                },
+                "answer": {
+                  "enum": [
+                    "approve",
+                    "correct",
+                    "reject",
+                    "escalate",
+                    "none"
+                  ]
+                },
+                "answers_after": {
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "corrections": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

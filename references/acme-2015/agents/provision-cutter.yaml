@@ -1,5 +1,6 @@
 {
   "id": "provision-cutter",
+  "type": "cutter",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,31 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "docket.old",
+        "type": "document"
+      },
+      {
+        "name": "docket.new",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "provisions",
+        "type": "document"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

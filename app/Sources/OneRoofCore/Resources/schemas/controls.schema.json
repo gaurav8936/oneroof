@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:controls@1",
+  "title": "Intake › Controls (the defaults, and the customer's own, which only tighten)",
+  "x-oneroof-files": [
+    "intake/controls.defaults.yaml",
+    "intake/controls.yaml"
+  ],
+  "type": "object",
+  "properties": {
+    "note": {
+      "type": "string"
+    },
+    "kill_switch": {
+      "type": "boolean"
+    },
+    "use_cases": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "boolean"
+      }
+    },
+    "intent_threshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "restricted_threshold": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "llm_refinement": {
+      "type": "boolean"
+    },
+    "approval_limits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "data_classes": {
+      "type": "object",
+      "additionalProperties": {
+        "enum": [
+          "public",
+          "synthetic",
+          "internal",
+          "confidential",
+          "restricted"
+        ]
+      }
+    },
+    "allowed_models": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "properties": {
+        "daily_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "per_case_usd": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

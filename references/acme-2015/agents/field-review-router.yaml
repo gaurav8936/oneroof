@@ -1,5 +1,6 @@
 {
   "id": "field-review-router",
+  "type": "router",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,31 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "failing",
+        "type": "fields"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "queues",
+        "type": "queue"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

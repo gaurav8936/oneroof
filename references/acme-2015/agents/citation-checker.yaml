@@ -1,5 +1,6 @@
 {
   "id": "citation-checker",
+  "type": "verifier",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,36 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "affected",
+        "type": "citations"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "verified",
+        "type": "verified"
+      },
+      {
+        "name": "escalate",
+        "type": "flag",
+        "values": [
+          "true",
+          "false"
+        ]
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
     ]
   },
   "emulator": {

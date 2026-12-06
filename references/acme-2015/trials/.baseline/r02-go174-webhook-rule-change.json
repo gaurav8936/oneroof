@@ -1,0 +1,127 @@
+{
+  "accepted_at" : "2026-12-05T06:18:29Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Trials T0j (LAB-2699): post-gate writes added. The approved case now writes once through the outbox to its stand-in (compliance-tracker for dockets, records for documents); the only differences are the write's own wire (tracker_task>finish / record_write>finish) and the new writes line. Where every case ends is unchanged.",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-vp-asset approve"
+      ],
+      "review" : {
+        "escalated" : false,
+        "queue" : "vp-asset",
+        "reviewer" : "rev-acme-vp-asset"
+      },
+      "state" : "approved"
+    },
+    "citations" : 4,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : false,
+      "queue" : "vp-asset",
+      "reviewer" : "rev-acme-vp-asset"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "guard",
+        "decided_by" : "rules",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "mapper",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "interpreter",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:a76ddb036169ce08a89cc6cb0e551af0c68ebcd61ed76514c5e573c1e2d657bf",
+    "wires" : [
+      "cutter>shortlist",
+      "shortlist>matcher",
+      "matcher>guard",
+      "guard>mapper",
+      "mapper>checker",
+      "checker>interpreter",
+      "interpreter>router",
+      "router>review",
+      "review.on_approve",
+      "tracker_task>finish"
+    ],
+    "writes" : [
+      "compliance-tracker · tracker_task · after review.approve · key {case.id}:compliance-tracker · written · fields: obligations=[\"acme-obl-cpuc-go174-01\",\"acme-obl-cpuc-go174-03\"], owners=[\"rev-acme-vp-asset\"], queue=vp-asset, recommended_action=sha256:e2170827de4e4244, reviewer=rev-acme-vp-asset, what_changed=sha256:6f001cce10c87337"
+    ]
+  },
+  "project_hash" : "sha256:abfcf6bf9f99c50437cbfca0f9a142ff1fd94e8a915c890565148c63be256310"
+}

@@ -1,0 +1,56 @@
+{
+  "models" : [
+    {
+      "cost_tier" : "low",
+      "data_classes" : [
+        "confidential",
+        "public"
+      ],
+      "id" : "claude-haiku-4-5",
+      "kind" : "closed",
+      "serving" : "gateway",
+      "versions" : [
+        "20251001"
+      ]
+    },
+    {
+      "cost_tier" : "medium",
+      "data_classes" : [
+        "confidential",
+        "public"
+      ],
+      "id" : "claude-sonnet-4-5",
+      "kind" : "closed",
+      "serving" : "gateway",
+      "versions" : [
+        "20250929"
+      ]
+    },
+    {
+      "cost_tier" : "lowest",
+      "data_classes" : [
+        "public"
+      ],
+      "id" : "qwen3-1.7b-class",
+      "kind" : "open-weight",
+      "serving" : "inference-server",
+      "versions" : [
+        "2015.1"
+      ]
+    },
+    {
+      "cost_tier" : "free",
+      "data_classes" : [
+        "confidential",
+        "public",
+        "restricted"
+      ],
+      "id" : "rules",
+      "kind" : "code",
+      "serving" : "in-process",
+      "versions" : [
+        "0.1.0-57ed6cc"
+      ]
+    }
+  ]
+}

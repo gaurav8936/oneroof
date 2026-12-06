@@ -1,0 +1,53 @@
+{
+  "threshold": 0.85,
+  "intents": [
+    {
+      "id": "build_ticket",
+      "use_case": "build_and_check",
+      "risk": "low",
+      "decision": "route",
+      "recipe": "build-and-check",
+      "rules": [
+        {
+          "pattern": "\\bbuild\\b",
+          "weight": 0.9
+        }
+      ],
+      "examples": [
+        "T-101 build: add a --json flag. done when: roof check --json prints JSON"
+      ]
+    },
+    {
+      "id": "review_ticket",
+      "use_case": "maker_checker",
+      "risk": "low",
+      "decision": "route",
+      "recipe": "maker-checker",
+      "rules": [
+        {
+          "pattern": "\\b(make|review)\\b",
+          "weight": 0.9
+        }
+      ],
+      "examples": [
+        "T-102 make and review: rename the flag"
+      ]
+    },
+    {
+      "id": "fix_trials",
+      "use_case": "fix_trials",
+      "risk": "low",
+      "decision": "route",
+      "recipe": "fix-until-trials-pass",
+      "rules": [
+        {
+          "pattern": "\\bred trial set\\b",
+          "weight": 0.95
+        }
+      ],
+      "examples": [
+        "T-105 red trial set: r03 breaks after the threshold change"
+      ]
+    }
+  ]
+}

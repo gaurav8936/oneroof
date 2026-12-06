@@ -1,0 +1,124 @@
+{
+  "accepted_at" : "2026-12-05T15:02:56Z",
+  "accepted_by" : "rev-acme-gc-reg",
+  "first" : true,
+  "note" : "Trials T3g (LAB-2716): first baseline of the 16 stories Acme grew by (intake and near misses, cast variants, writes and budget, multi-request)",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-gc-reg reject"
+      ],
+      "review" : {
+        "escalated" : true,
+        "queue" : "gc-reg",
+        "reviewer" : "rev-acme-gc-reg"
+      },
+      "state" : "rejected"
+    },
+    "citations" : 8,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : true,
+      "queue" : "gc-reg",
+      "reviewer" : "rev-acme-gc-reg"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "guard",
+        "decided_by" : "rules",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "mapper",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "interpreter",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:979b448ee4738f9a7b53f3fccb01395cebb8d27865ddc8c3f71bf913c3ee1eed",
+    "wires" : [
+      "cutter>shortlist",
+      "shortlist>matcher",
+      "matcher>guard",
+      "guard>mapper",
+      "mapper>checker",
+      "checker>interpreter",
+      "interpreter>router",
+      "router>review",
+      "review.on_reject"
+    ]
+  },
+  "project_hash" : "sha256:fe2f58195f9bb78fcec14604dda7392ddf789567ee7e935b3565bb2a2443fa4e"
+}

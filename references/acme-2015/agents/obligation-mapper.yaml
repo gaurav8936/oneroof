@@ -1,5 +1,6 @@
 {
   "id": "obligation-mapper",
+  "type": "mapper",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,35 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "changes",
+        "type": "changes"
+      },
+      {
+        "name": "register",
+        "type": "register"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "affected",
+        "type": "citations"
+      },
+      {
+        "name": "unmapped",
+        "type": "changes"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

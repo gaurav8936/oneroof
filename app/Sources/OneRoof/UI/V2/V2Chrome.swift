@@ -26,6 +26,7 @@ extension Place {
         case .train: return .train
         case .ship: return .ship
         case .emulator: return .emulator
+        case .trials: return .trials   // Trials T1a
         case .learn: return .learn
         }
     }
@@ -51,6 +52,7 @@ extension CentreView {
         case .train: return .train
         case .ship: return .ship
         case .emulator: return .emulator
+        case .trials: return .trials
         case .subagents, .objective, .editor, .review: return nil
         }
     }

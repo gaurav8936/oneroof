@@ -1,5 +1,61 @@
 # Changelog
 
+## 2.1.0 — Building with blocks, and Trials (6 Dec 2026)
+
+A system is now built the way it is drawn: blocks on a canvas, wired by type, checked as you go, rehearsed before it
+runs and tried against stories before it ships. Design notes: `docs/projects/lab-oneroof-studio-v2/` and
+`docs/projects/lab-oneroof-trials/`.
+
+- **The canvas and Build mode in every place.** Intake, Factory, Agents, Evals, Train and Ship each have Check | Build.
+  Build is a canvas of blocks, ports and typed wires with frames and zones, a palette (Patterns, Models, Data and ends),
+  ⌘K, keyboard wiring, Finder drops, multi-select, Tidy layout, a minimap, and Graph | YAML with one undo. Recipes keep
+  their YAML (byte-identical round trip; format v3 with a port-type registry and stable wire ids). The Designer has
+  block and wire inspectors; Intake gets a contract board and an input-gate strip; Agents an agent builder (six slots,
+  model compare, permission tiles); Evals a golden-set builder and exam workbench; Train a training pipeline; Ship a
+  package composer with two gates. (LAB-2518–2524, LAB-2582, LAB-2683)
+- **Canvas checks as you type:** R0 and C1–C17 with fixes and Fix all safe, the cross-place checks X1–X12, a run bar
+  with badges, and `oneroof-check` / `roof check` on the command line and in CI. (LAB-2520, LAB-2554)
+- **Rehearse:** run a recipe by its wires on stand-in recordings: scenario chips, step or run all, the lit path,
+  expected vs actual, fault marks, and Make this a scenario. `roof scenarios rehearse` shares the same core.
+  (LAB-2522, LAB-2583, LAB-2540, LAB-2550)
+- **In flight:** a live overlay of a running system (tokens, stage tiles, gate answers inline, the budget arc), and a
+  Factory In flight tab. (LAB-2525)
+- **The system map:** the emulator's read-only structure with editable slots and zones and a data-boundary overlay;
+  double-click opens the Designer. (LAB-2525, LAB-2524)
+- **New system:** six answers draw a first system graph with a reason on every block; Create project writes a complete
+  folder that passes the checks, with draft trials from answer six. `roof new-system` does the same. (LAB-2526)
+- **The SANDBOX rail and Trials** (flask, ⌃⌘X): try a system against written stories before it ships. Ten tabs: the
+  rig workbench (sources, clock, the system, the cast, stand-ins that record writes), the Cast page with timing on a
+  virtual clock, scenarios with probes, faults (wrong answer, poisoned document, person away, two at once), suites
+  with a hold on Save as live, an impact planner (what a change touches, re-run, better / worse / changed / same),
+  efficacy with Wilson intervals, coverage and fidelity, mixed and real modes (three real runs must agree), an
+  on-save runner and stored runs replayed on the system map. Acme 2015 ships with 31 stories (45 with faults).
+  (Trials M1–M3: LAB-2558, LAB-2692–2729, LAB-2567, LAB-2716, LAB-2768)
+- **The F9–F15 group:** graph diff and history (Compare, git History, What changed), a versioned parts library and
+  project-wide block search (⇧⌘K); the Team workbench, labelling queue and run replay; the Ship path (environments as
+  zones, promotion wires with exam, package and trials gates, canary, rollback), secret and connector blocks, a model
+  catalogue with a fallback ladder; Evals › Watch (drift, shadow, exam schedule), a capability overlay with projected
+  cost, Harness hooks; import from a lab pipeline, a state graph or a crew, Draw this repo, copy and paste blocks as
+  YAML, agent-type and port-type editors, presentation mode, block templates. (LAB-2630–2653, LAB-2671, LAB-2788,
+  LAB-2798, LAB-2802)
+- **Owner decisions of 5 December:** a time limit on real mode, the template-warrant stamp, Acme's owner signer, the
+  every-item rule for 100% bars, intent fields traced from the request block, builder-crew Trials 6/6 (decision record
+  D90–D97). A code block can now cut restricted fields out before hosted readers see them. (LAB-2805)
+- **Matcher v2 retrained:** passes Acme's 0.70 conformance bar, held-out 34/34, the Ship-gate stand-in real run
+  31/31. (LAB-2804)
+- **A second example, `examples/vendor-renewals`:** a contract-renewals desk built from New system's six answers, with
+  intake, a recipe, agents, a golden set, trials (12 stories, 3 faults) and a Ship path.
+- **Fixes and leftovers folded in:** New system names, root and ids (LAB-2813–2815), floors in rules.json honoured
+  (LAB-2816), trials impact sees command-block files (LAB-2817), rehearse --sample prefers a non-fault story (LAB-2818),
+  hold --changed crosses by file (LAB-2809), checks accept built-in recipe forms and a ceiling of 0 (LAB-2820), two
+  Acme answer keys corrected (LAB-2796); the scenario workbench (LAB-2562), cast import from Intake approval limits
+  (LAB-2753), deploy smoke on a connected target with a contract check and canary compare (LAB-2574/2575/2577), a
+  snapshot undo service (LAB-2591), Parts › Bump all users with a preview (LAB-2672), and the headless Trials runner
+  (`oneroof-trials`, old name `oneroof-scenarios`) bundled in the app, so `roof trials` works without a checkout
+  (LAB-2668).
+- **Also in this release:** the Mac helper for One Roof for iPhone 1.1 (relay fallback, per-device keys, sealed
+  alerts), the iPhone help and privacy pages, and the Agents-muted logo decision. (LAB-2807, LAB-2776, LAB-2789)
+
 ## 2.0.16 — The studio redesigned: design a system, run it on the emulator (4 Dec 2026)
 
 One Roof now designs agent systems; a running runtime is a target, not the home screen. Design reference:

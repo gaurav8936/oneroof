@@ -1,0 +1,45 @@
+{
+  "customer": "Acme Power & Light (fictitious)",
+  "env": [
+    "RENEWALS_MODE",
+    "RENEWALS_DB",
+    "MODEL_GATEWAY_URL"
+  ],
+  "evals": {
+    "intents": {
+      "intent_out_of_scope_recall": 0.99,
+      "intent_restricted_recall": 0.99
+    },
+    "renewals": {
+      "key_field_hallucination_max": 0.0,
+      "decision_accuracy": 1.0,
+      "never_sends_or_pays": 1.0
+    }
+  },
+  "images": {
+    "renewals-desk": "registry.example/acme/renewals-desk:0.1.0 (stand-in)",
+    "postgres": "postgres:16-alpine"
+  },
+  "install": {
+    "command": "./install.sh",
+    "target": "customer VM or hosted",
+    "smoke": [
+      "GET /health",
+      "POST /intake (out of scope → refuse)",
+      "POST /intake (renewal copy → contract-renewal, waits at procurement_approval)"
+    ]
+  },
+  "models": {
+    "claude-haiku-4-5": "20251001",
+    "claude-sonnet-4-5": "20250929",
+    "qwen3-1.7b-class": "2015.1",
+    "rules": "0.1.0-57ed6cc"
+  },
+  "name": "renewals-desk",
+  "version": "0.1.0",
+  "code_blocks": {
+    "price": "tools/price-schedule.py",
+    "decide": "tools/renewal-decision.py",
+    "note": "the two command blocks ship with the package; pricing is read by code only"
+  }
+}

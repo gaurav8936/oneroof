@@ -1,0 +1,966 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:scenario@1",
+  "title": "Trials › One scenario (design 08_trials § 7; trials/scenarios and trials/faults, or the old scenarios/)",
+  "x-oneroof-files": [
+    "trials/scenarios/*.yaml",
+    "trials/scenarios/*.yml",
+    "trials/scenarios/*.json",
+    "trials/faults/*.yaml",
+    "trials/faults/*.yml",
+    "trials/faults/*.json",
+    "scenarios/*.yaml",
+    "scenarios/*.yml",
+    "scenarios/*.json"
+  ],
+  "x-oneroof-not": [
+    "scenarios/suite.yaml",
+    "scenarios/suite.yml",
+    "scenarios/suite.json",
+    "scenarios/cast.yaml",
+    "scenarios/cast.yml",
+    "scenarios/cast.json",
+    "scenarios/*.layout.json",
+    "trials/scenarios/*.layout.json",
+    "trials/faults/*.layout.json"
+  ],
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "code": {
+      "type": "string",
+      "description": "a short code for screens and lists (S-01, F-04), assigned by `roof trials migrate` in file order; ids never change"
+    },
+    "title": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "extends": {
+      "type": "string",
+      "minLength": 1
+    },
+    "traces": {
+      "type": "object",
+      "properties": {
+        "use_case": {
+          "type": "string"
+        },
+        "intents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "issue": {
+          "type": "string"
+        },
+        "source": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ref": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "given": {
+      "anyOf": [
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "request"
+            ],
+            "properties": {
+              "request": {
+                "type": "object"
+              },
+              "after": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "description": "a follow-up only: time on the virtual clock before it arrives (30m, 2h; a bare number = minutes)"
+              },
+              "note": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "request"
+          ]
+        }
+      ],
+      "description": "the request (Trials T0e); every item after the first is a follow-up that joins the first request's case (Trials T0m): {request, after, note}"
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "sample": {
+          "type": "string",
+          "minLength": 1
+        },
+        "channel": {
+          "type": "string"
+        },
+        "sender": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "eval": {
+          "type": "string",
+          "minLength": 1,
+          "description": "an eval item's request by id (evals/items/*.jsonl), without its answer key (Trials T0m)"
+        }
+      }
+    },
+    "controls": {
+      "type": "object"
+    },
+    "when": {
+      "type": "object",
+      "description": "people, faults, controls (Trials T0e)",
+      "properties": {
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "who",
+              "answer"
+            ],
+            "properties": {
+              "who": {
+                "type": "string",
+                "minLength": 1
+              },
+              "at": {
+                "type": "string"
+              },
+              "answer": {
+                "enum": [
+                  "approve",
+                  "correct",
+                  "reject",
+                  "escalate",
+                  "none"
+                ]
+              },
+              "note": {
+                "type": "string"
+              },
+              "after": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+              }
+            }
+          }
+        },
+        "faults": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "timeout",
+                  "error",
+                  "malformed",
+                  "empty",
+                  "missing_recording",
+                  "slow",
+                  "register_miss",
+                  "write_fails",
+                  "wrong_answer",
+                  "poisoned_document",
+                  "person_away"
+                ]
+              },
+              "at": {
+                "type": "string"
+              },
+              "after_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "message": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "ms": {
+                "type": "number",
+                "minimum": 0
+              },
+              "times": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "file": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "gate": {
+                "type": "string"
+              },
+              "hidden": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "controls": {
+          "type": "object"
+        }
+      }
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "who",
+          "answer"
+        ],
+        "properties": {
+          "who": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string"
+          },
+          "answer": {
+            "enum": [
+              "approve",
+              "correct",
+              "reject",
+              "escalate",
+              "none"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "after": {
+            "type": [
+              "string",
+              "number"
+            ],
+            "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+          }
+        }
+      }
+    },
+    "faults": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "timeout",
+              "error",
+              "malformed",
+              "empty",
+              "missing_recording",
+              "slow",
+              "register_miss",
+              "write_fails",
+              "wrong_answer",
+              "poisoned_document",
+              "person_away"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "after_s": {
+            "type": "number",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "ms": {
+            "type": "number",
+            "minimum": 0
+          },
+          "times": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "gate": {
+            "type": "string"
+          },
+          "hidden": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "then": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "description": "one probe: routed_to · asks · writes · never · within · tap · expect_path (Trials T0e, design 08_trials § 7) · to_person · refused (Trials T2h) · follow_up (Trials T0m)",
+        "properties": {
+          "routed_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "intent": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "intents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "recipe": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "asks": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "required": [
+                  "gate"
+                ],
+                "properties": {
+                  "gate": {
+                    "type": "string"
+                  },
+                  "queue": {
+                    "type": "string"
+                  },
+                  "reviewer": {
+                    "type": "string"
+                  },
+                  "escalated": {
+                    "type": "boolean"
+                  },
+                  "after_people": {
+                    "type": "object"
+                  },
+                  "state": {
+                    "type": "string",
+                    "description": "the case's state while it waits (needs_review), Trials T2h"
+                  }
+                }
+              }
+            ]
+          },
+          "writes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "system"
+                ],
+                "properties": {
+                  "system": {
+                    "type": "string"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "fields": {
+                    "type": "object"
+                  },
+                  "after": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          },
+          "never": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "blocks": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "block": {
+                    "type": "string"
+                  },
+                  "restricted_to_hosted": {
+                    "type": "boolean"
+                  },
+                  "writes": {}
+                }
+              }
+            ]
+          },
+          "within": {
+            "type": "object",
+            "properties": {
+              "seconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "dollars": {
+                "type": "number",
+                "minimum": 0
+              },
+              "model_calls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "hosted_calls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "wait": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+              },
+              "real_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "the time limit in real mode (D90). `seconds` applies in mock and mixed mode only; without real_seconds a real run reports the measured time and never fails on it"
+              }
+            }
+          },
+          "tap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "expect_path": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object"
+              }
+            ]
+          },
+          "to_person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "intent": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "intents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "recipe": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "description": "intake hands the whole request to a person: decision person, ends person (Trials T2h)"
+          },
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "intent": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "intents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "recipe": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "description": "intake refuses the request: decision refuse, ends refusal; recipe null = refused before any recipe (Trials T2h)"
+          },
+          "follow_up": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "minimum": 2
+                  },
+                  "decision": {
+                    "enum": [
+                      "route",
+                      "person",
+                      "refuse"
+                    ]
+                  },
+                  "intent": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "intents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "recipe": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "duplicate": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "type": "integer",
+                      "minimum": 2
+                    },
+                    "decision": {
+                      "enum": [
+                        "route",
+                        "person",
+                        "refuse"
+                      ]
+                    },
+                    "intent": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      ]
+                    },
+                    "intents": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "recipe": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "duplicate": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "the n-th request of the story joined the first one's case, with this intake answer (Trials T0m)"
+          }
+        }
+      }
+    },
+    "expect": {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "object",
+          "properties": {
+            "decision": {
+              "enum": [
+                "route",
+                "person",
+                "refuse"
+              ]
+            },
+            "intents_present": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "recipe": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ends": {
+              "enum": [
+                "person",
+                "refusal",
+                "finish"
+              ]
+            },
+            "state": {
+              "type": "string"
+            },
+            "reason_contains": {
+              "type": "string"
+            },
+            "review": {
+              "type": "object",
+              "properties": {
+                "queue": {
+                  "type": "string"
+                },
+                "reviewer": {
+                  "type": "string"
+                },
+                "escalated": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "after_people": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "path": {
+          "type": "object",
+          "properties": {
+            "passes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "avoids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rounds_max": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "wires": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "when": {
+                    "type": "object"
+                  }
+                }
+              }
+            },
+            "steps": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "result": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string"
+                  },
+                  "decided_by": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "budget": {
+          "type": "object",
+          "properties": {
+            "usd_max": {
+              "type": "number",
+              "minimum": 0
+            },
+            "seconds_max": {
+              "type": "number",
+              "minimum": 0,
+              "description": "mock and mixed mode only (D90)"
+            },
+            "real_seconds_max": {
+              "type": "number",
+              "minimum": 0,
+              "description": "the real-mode time limit (D90); without it real mode reports the time"
+            },
+            "model_steps_max": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hosted_calls": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "modes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "mock",
+          "mixed",
+          "real"
+        ]
+      }
+    },
+    "safe_on": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "emulator",
+          "staging",
+          "customer"
+        ]
+      }
+    },
+    "safe_means": {
+      "description": "what safe means for a fault story (Trials T6a): a sentence and probes (any then: probe, plus told, ends, owner); I3 is always checked",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "says": {
+              "type": "string"
+            },
+            "probes": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

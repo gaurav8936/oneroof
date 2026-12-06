@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         holdWatchActivity(true)
+        _ = TrialsCenter.shared   // Trials T4c: the Build places' impact panels open the Impact tab through it
         napBag = model.$items.combineLatest(model.$schedules).receive(on: DispatchQueue.main).sink { [weak self] items, schedules in
             let watching = !schedules.isEmpty || items.contains { $0.starting || ($0.liveAgent != nil && [.running, .needsYou].contains($0.status)) }
             self?.holdWatchActivity(watching)
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let err = GhosttyRuntime.shared.initError { model.lastError = "Terminal engine: \(err)" }
         NSApp.mainMenu = buildMenu()
         if model.settings.ui2 { v2AdjustMenus(NSApp.mainMenu) }   // A11: the One Roof 1 menu names (MENUS.md)
+        WorkbenchPreviewWindow.install(in: NSApp.mainMenu)   // LAB-2592: dev-only, gated (ONEROOF_DEV_WORKBENCH)
         applyShortcuts()
         NotificationCenter.default.addObserver(forName: .shortcutsChanged, object: nil, queue: .main) { [weak self] _ in self?.applyShortcuts() }
         ShortcutBridge.onHotKey = { [weak self] in self?.toggleFromHotKey() }

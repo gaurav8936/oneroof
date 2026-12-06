@@ -1,0 +1,54 @@
+{
+  "rig": 1,
+  "system": "builder-trials",
+  "places": {
+    "recipes": [
+      {
+        "id": "build-and-check",
+        "file": "recipes/build-and-check.yaml",
+        "version": 3,
+        "use_case": "build_and_check"
+      },
+      {
+        "id": "maker-checker",
+        "file": "recipes/maker-checker.yaml",
+        "version": 1,
+        "use_case": "maker_checker"
+      },
+      {
+        "id": "fix-until-trials-pass",
+        "file": "recipes/fix-until-trials-pass.yaml",
+        "version": 1,
+        "use_case": "fix_trials"
+      }
+    ]
+  },
+  "invariants": {},
+  "builder": {
+    "note": "D95: the builder crews' agents and the fix loop's finish line, played by scripted stand-ins with recorded verdicts (scripts/verdicts.json). No agent is started.",
+    "roles": {
+      "lead": [
+        "scripts/standin.py",
+        "lead"
+      ],
+      "maker": [
+        "scripts/standin.py",
+        "maker"
+      ],
+      "checker": [
+        "scripts/standin.py",
+        "checker"
+      ],
+      "fixer": [
+        "scripts/standin.py",
+        "fixer"
+      ]
+    },
+    "finish_lines": {
+      "fix-until-trials-pass": [
+        "scripts/standin.py",
+        "finish"
+      ]
+    }
+  }
+}

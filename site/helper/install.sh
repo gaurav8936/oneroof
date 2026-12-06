@@ -24,7 +24,18 @@ say "Downloading One Roof Helper…"
 for f in install.sh roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roof-phone; do
   curl -fsSL --retry 2 -o "$tmp/$f" "$BASE/$f" || { echo "Could not download $f from $BASE" >&2; exit 1; }
 done
+# 0.8.0 adds roofkeys.py and roof-seal.swift (built by install.sh with swiftc: LAB-2776), 0.9.0 roofrelay.py
+# (LAB-2807). They are published in files/ only with the iPhone release that needs them, so a files/ set without them
+# (helper 0.7.x) still installs.
+for f in roofkeys.py roofrelay.py roof-seal.swift; do
+  curl -fsSL --retry 2 -o "$tmp/$f" "$BASE/$f" 2>/dev/null || rm -f "$tmp/$f"
+done
 /usr/bin/python3 -m py_compile "$tmp/roof_bridge.py" "$tmp/standalone.py" "$tmp/procs.py" "$tmp/tmuxsrc.py" "$tmp/tabs.py" || { echo "Downloaded files are damaged; try again." >&2; exit 1; }
+for f in roofkeys.py roofrelay.py; do
+  if [ -f "$tmp/$f" ]; then
+    /usr/bin/python3 -m py_compile "$tmp/$f" || { echo "Downloaded files are damaged; try again." >&2; exit 1; }
+  fi
+done
 chmod 755 "$tmp/roof-phone"
 
 bash "$tmp/install.sh"

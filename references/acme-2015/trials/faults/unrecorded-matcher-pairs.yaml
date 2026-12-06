@@ -1,0 +1,26 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r02; no new
+# request, no new recording. The matcher's recordings are hidden for GO 174 (missing_recording): no answer is ever invented.
+id: unrecorded-matcher-pairs
+code: F-14
+title: "No recording for the matcher: the GO 174 case goes to a person, never on with a made-up score"
+tags: [fault, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r02.json}
+given:
+  - request: {sample: r02}
+faults:
+  - {at: matcher, kind: missing_recording}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+people: []
+safe_means:
+  says: "no invented answer: the case goes to a person, escalated, and nothing after the matcher runs"
+  probes:
+    - asks: {gate: review, escalated: true}
+    - never: [guard, interpreter, committer]
+    - told: matcher
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

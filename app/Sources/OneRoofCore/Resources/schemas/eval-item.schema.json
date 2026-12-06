@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:eval-item@1",
+  "title": "Evals › One golden item (a line of evals/items/*.jsonl)",
+  "x-oneroof-files": [
+    "evals/items/*.jsonl"
+  ],
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "checks": {
+      "type": [
+        "array",
+        "object"
+      ]
+    },
+    "expected": {
+      "type": [
+        "object",
+        "array",
+        "string",
+        "null"
+      ]
+    }
+  }
+}

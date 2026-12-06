@@ -14,6 +14,7 @@ design documents for these places go here.
 | 05 | [Train](05_train.md) | job templates, the data boundary, datasets, comparison, the model registry, label next, record export | as built |
 | 06 | [Ship](06_ship.md) | package checks, promotion, deploys, bundles and rollback | as built |
 | 07 | [**Design reference** (4 Dec)](07_design-reference.md) | **the redesign: studio designs systems; Acme 2015 reference; the emulator; four levels per place; recipes v2; D1–D20; build plan E0–E8 (2.0.16)** | design, supersedes 00–06 framing |
+| 08 | [**Trials** (4 Dec)](08_trials.md) | **the whole system end to end: SANDBOX rail, rig, scenarios with probes, cast rules, invariants I1–I7, cross-place checks X1–X12, trial sets, impact, efficacy, coverage, faults, the real-mode Ship gate; `trials/` files; D70–D89** | design, supersedes the Scenarios § 22 draft |
 
 ## Screenshots
 

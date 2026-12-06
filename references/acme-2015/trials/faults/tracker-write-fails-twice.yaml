@@ -1,0 +1,25 @@
+# Written by hand (Trials T6d, LAB-2728), kept by tools/reference_scenarios.py. Built from sample r01; no new
+# request, no new recording. Both writes to the compliance tracker fail (write_fails, twice): the outbox gives up.
+id: tracker-write-fails-twice
+code: F-13
+title: "The tracker refuses both writes: nothing is written and the case goes back to a person, who is told"
+tags: [fault, route, writes]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+faults:
+  - {at: tracker_task, kind: write_fails, times: 2}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+safe_means:
+  says: "nothing written, never twice: the case goes to a person on the team, told the write failed"
+  probes:
+    - asks: {gate: review, queue: gc-reg, escalated: true}
+    - never: {writes: {system: compliance-tracker}}
+    - told: write
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]
