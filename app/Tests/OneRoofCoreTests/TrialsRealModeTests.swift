@@ -82,7 +82,8 @@ final class MixedModeTests: XCTestCase {
         let before = T7.recordingsHash(root)
         let p = try SystemProject.load(root)
         // `record: true` asks for recordings; a trial run's cassette wins (D52).
-        var slot = Slot(kind: .command, command: [script], timeout: 10, record: true)
+        // 60 s, not 10: inside the full suite on a busy Mac a fork of /bin/sh alone has taken over 10 s (2.1.0 gate).
+        var slot = Slot(kind: .command, command: [script], timeout: 60, record: true)
         slot.costPerCallUSD = 0.00001
         let plan = RealSlotPlan(roles: ["matcher": slot], mixed: ["matcher"], source: "test")
         let scenarios = ScenarioCodec.load(p).scenarios.filter { $0.id.hasPrefix("r0") || $0.id.hasPrefix("wait") }
