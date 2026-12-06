@@ -251,6 +251,12 @@ case "${1:-help}" in
         [ -x "$c" ] && { [ -z "$bin" ] || [ "$c" -nt "$bin" ]; } && bin="$c"
       done
     fi
+    # LAB-2668 · no build in this checkout: the one the installed app ships (app/scripts/bundle.sh), before SwiftPM.
+    if [ -z "$bin" ]; then
+      for c in "/Applications/One Roof.app/Contents/MacOS/oneroof-trials"; do
+        [ -x "$c" ] && { bin="$c"; break; }
+      done
+    fi
     if [ -n "$bin" ]; then exec "$bin" "$@"; fi
     command -v swift >/dev/null 2>&1 || { echo "roof trials: no oneroof-trials build and no swift to build one (set ONEROOF_TRIALS_BIN)" >&2; exit 2; }
     exec swift run --package-path "$ROOF_HOME/app" oneroof-trials "$@" ;;

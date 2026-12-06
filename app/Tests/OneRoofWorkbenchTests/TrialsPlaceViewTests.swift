@@ -83,9 +83,9 @@ final class TrialsPlaceViewTests: XCTestCase {
 
     func testTheShellHasTenTabsCheckBuildAndTheSentence() throws {
         XCTAssertEqual(TrialsTab.allCases.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
-        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, [.overview, .rig, .cast, .suites, .runs, .efficacy, .coverage, .faults, .impact],
-                       "Overview and Runs are built in T1, the Rig in T2b, Cast in T2g, Suites in T3b, Efficacy and Coverage in T5, Impact in T4, Faults in T6")
-        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), ["T2"])
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, TrialsTab.allCases,
+                       "Overview and Runs are built in T1, the Rig in T2b, Scenarios in T2e, Cast in T2g, Suites in T3b, Efficacy and Coverage in T5, Impact in T4, Faults in T6")
+        XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), [])
         XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .build }, [.rig, .scenarios, .cast, .suites, .faults])
         XCTAssertEqual(TrialsSentence.text, "Exams test parts · Trials test the whole · Rehearse runs one recipe")
         let m = TrialsPlaceModel(projectRoot: Self.reference, base: runs)
@@ -100,7 +100,7 @@ final class TrialsPlaceViewTests: XCTestCase {
         m.onPlace?("evals")
         XCTAssertEqual(opened, ["evals"])
         m.tab = .scenarios
-        try render(page(m, .daylight), "trials-0-scenarios-comes-in-t2-light")
+        try render(page(m, .daylight), "trials-0-scenarios-light")
     }
 
     // MARK: T1b · the Overview, T1c · Runs, Failure replayed

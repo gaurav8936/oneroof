@@ -30,6 +30,11 @@ public protocol ScenarioTarget: AnyObject {
     func advanceClock(by seconds: Double) throws
     /// Trials T0h: seconds until the gate the case waits at times out; nil when it waits for ever (or nowhere).
     func timeoutLeft(case id: String) throws -> Double?
+    /// LAB-2574: what the target's stand-ins recorded for the case (Trials T0i); nil when it has none to show (a
+    /// connected runtime writes to real systems, so `writes` probes are not checkable there).
+    func standInWrites(case id: String) -> [StandInWrite]?
+    /// LAB-2574: `GET /control`, for the rules' context (null when the target does not say).
+    func control() -> JSONValue
 }
 
 public final class EmulatorTarget: ScenarioTarget {
@@ -71,4 +76,6 @@ public final class EmulatorTarget: ScenarioTarget {
     public func setFaults(_ plan: FaultPlan?) throws { engine.setFaults(plan) }
     public func advanceClock(by seconds: Double) throws { engine.advanceClock(by: seconds) }
     public func timeoutLeft(case id: String) throws -> Double? { engine.timeoutLeft(case: id) }
+    public func standInWrites(case id: String) -> [StandInWrite]? { engine.standInWrites(case: id) }
+    public func control() -> JSONValue { engine.call("GET", "/control") }
 }
