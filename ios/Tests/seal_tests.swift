@@ -188,6 +188,17 @@ let farClient = BridgeClient(pairing: away)
 let farHello = try? await farClient.hello()
 ok(farHello?.you == paired?.device && farClient.onRelay && farClient.connectedVia?.hasPrefix("Relay") == true,
    "no address answers: sealed /api/hello through the relay, Settings says Relay")
+
+// LAB-2823: an address that hangs (a home address seen from cellular: no refusal, just silence) must not hold the list
+// for its whole timeout; the relay joins 1.5 s in and wins.
+var hanging = paired!
+hanging.hosts = ["10.255.255.1:3972"]   // non-routable: the connection attempt just waits
+let hangClient = BridgeClient(pairing: hanging)
+let hangStart = Date()
+let hangHello = try? await hangClient.hello()
+let hangSecs = Date().timeIntervalSince(hangStart)
+ok(hangHello?.you == paired?.device && hangClient.onRelay && hangSecs < 5,
+   "a hanging address: the relay answers in \(String(format: "%.1f", hangSecs)) s (< 5 s, was ~6–20 s)")
 if let sid = made?.id {
     try? await farClient.send(sid, text: "echo relay-$((6*7))", submit: true)
     try? await Task.sleep(nanoseconds: 800_000_000)

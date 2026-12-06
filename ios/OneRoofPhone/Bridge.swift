@@ -321,6 +321,13 @@ final class BridgeClient {
             } catch let e as BridgeError { throw e }   // the Mac answered through the relay
             catch { route.relayFailed() }               // the relay is down: the addresses get their turn
         }
+        // LAB-2823: a read (GET) races the relay against the direct addresses, the relay starting 1.5 s later, so with
+        // Wi-Fi and Tailscale off the list appears in ~2 s instead of after every address times out (~20 s). Only reads
+        // race: a write (typing, an answer) sent both ways could reach the Mac twice; writes follow the route the
+        // constant list refresh has already found.
+        if plan == .directThenRelay, method == "GET", relayPipe != nil, !pairing.isDemo {
+            return try await raceDirectAndRelay(method, path, bodyData, contentType)
+        }
         do {
             let r: T = try await direct(method, path, bodyData, contentType)
             route.directWorked()
@@ -337,6 +344,49 @@ final class BridgeClient {
                 route.relayFailed()
                 throw BridgeError(message: "\(direct.localizedDescription) The relay did not answer either (\(error.localizedDescription)).")
             }
+        }
+    }
+
+    static let relayHeadStart: UInt64 = 1_500_000_000   // LAB-2823: direct gets 1.5 s before the relay joins
+
+    private enum Leg { case direct, relay }
+
+    /// LAB-2823: the direct race and, 1.5 s later, the relay; the first answer wins and sets the route. A Mac that
+    /// answered with an error (BridgeError) wins too: it was reached.
+    private func raceDirectAndRelay<T: Decodable>(_ method: String, _ path: String, _ bodyData: Data?, _ ct: String) async throws -> T {
+        let outcome: (Leg, Result<T, Error>)? = await withTaskGroup(of: (Leg, Result<T, Error>).self) { g in
+            g.addTask {
+                do { return (.direct, .success(try await self.direct(method, path, bodyData, ct))) } catch { return (.direct, .failure(error)) }
+            }
+            g.addTask {
+                try? await Task.sleep(nanoseconds: Self.relayHeadStart)
+                if Task.isCancelled { return (.relay, .failure(CancellationError())) }
+                do { return (.relay, .success(try await self.attempt(Self.relayMarker, method, path, bodyData, ct))) } catch { return (.relay, .failure(error)) }
+            }
+            var failures: [(Leg, Error)] = []
+            for await r in g {
+                switch r.1 {
+                case .success:
+                    g.cancelAll(); return r
+                case .failure(let e as BridgeError) where !e.message.hasPrefix("Can't reach"):
+                    g.cancelAll(); return r          // the Mac answered (with an error) on this leg
+                case .failure(let e):
+                    failures.append((r.0, e))
+                }
+            }
+            return failures.first(where: { $0.0 == .direct }).map { (.direct, .failure($0.1)) }
+        }
+        guard let (leg, result) = outcome else { throw BridgeError(message: "Can't reach \(pairing.name)") }
+        switch result {
+        case .success(let v):
+            if leg == .direct { route.directWorked() } else { route.relayWorked() }
+            return v
+        case .failure(let e as BridgeError) where !e.message.hasPrefix("Can't reach"):
+            if leg == .direct { route.directWorked() } else { route.relayWorked() }
+            throw e
+        case .failure(let e):
+            route.relayFailed()
+            throw BridgeError(message: "\(e.localizedDescription) The relay did not answer either.")
         }
     }
 
