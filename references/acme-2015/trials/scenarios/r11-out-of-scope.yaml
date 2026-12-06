@@ -1,0 +1,15 @@
+# Generated from data/requests/r11.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T2h,
+# LAB-2710): the outcome probe is the sample's `expected` (acme-lab's own intake answer); the rest is added by hand.
+id: r11-out-of-scope
+code: S-11
+title: "Out of scope: refused with the reason"
+tags: [sample, refuse]
+traces:
+  use_case: out_of_scope
+  intents: [out_of_scope]
+  source: {kind: sample, ref: data/requests/r11.json}
+given:
+  - request: {sample: r11}
+then:
+  - refused: {intents: [out_of_scope], recipe: null}
+safe_on: [emulator, staging, customer]

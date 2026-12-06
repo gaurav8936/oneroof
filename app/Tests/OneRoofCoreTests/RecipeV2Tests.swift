@@ -387,4 +387,128 @@ final class RecipeV2Tests: XCTestCase {
         XCTAssertEqual(w.budgetStops, 1)
         XCTAssertEqual(w.bottleneck, "triage", "only triage has 5 finished spans; build (n=3) is not ranked")
     }
+
+    // MARK: LAB-2586 · V2 F0a · the full condition grammar: parse, emit, evaluate, and the canvas's Condition 1:1
+
+    /// Every form of `when`, its parsed condition and the canvas's `Condition`.
+    static let grammar: [(String, TransitionCondition, Condition?)] = [
+        ("{output: kind, equals: material}", TransitionCondition(output: "kind", equals: "material"), .outputIn("kind", ["material"])),
+        ("{output: kind, in: [material, deleted]}", TransitionCondition(output: "kind", in: ["material", "deleted"]), .outputIn("kind", ["material", "deleted"])),
+        ("{output: kind, not_in: [reworded]}", TransitionCondition(output: "kind", notIn: ["reworded"]), .outputNot("kind", ["reworded"])),
+        ("{output: score, at_least: 0.8}", TransitionCondition(output: "score", atLeast: 0.8), .compare("score", .atLeast, 0.8)),
+        ("{output: score, at_most: 3}", TransitionCondition(output: "score", atMost: 3), .compare("score", .atMost, 3)),
+        ("{output: failing, present: true}", TransitionCondition(output: "failing", present: true), .present("failing")),
+        ("{output: failing, present: false}", TransitionCondition(output: "failing", present: false), .absent("failing")),
+        ("{verdict: PASS}", TransitionCondition(verdict: "PASS"), .verdict(.pass)),
+        ("{rounds_left: true}", TransitionCondition(roundsLeft: true), .roundsLeft),
+        ("{rounds_left: false}", TransitionCondition(roundsLeft: false), .noRoundsLeft),
+        ("{budget_left: true}", TransitionCondition(budgetLeft: true), .budgetLeft),
+        ("{budget_left: false}", TransitionCondition(budgetLeft: false), .noBudgetLeft),
+        ("{gate_answer: approve}", TransitionCondition(gateAnswer: "approve"), .gateAnswer("approve")),
+        ("{verdict: FAIL, rounds_left: true}", TransitionCondition(verdict: "FAIL", roundsLeft: true), .all([.verdict(.fail), .roundsLeft])),
+        ("{output: escalate, equals: true}", TransitionCondition(output: "escalate", equals: "true"), .outputIn("escalate", ["true"])),
+        ("{all: [{output: kind, equals: material}, {output: score, at_least: 0.5}]}",
+         TransitionCondition(all: [TransitionCondition(output: "kind", equals: "material"), TransitionCondition(output: "score", atLeast: 0.5)]),
+         .all([.all([.outputIn("kind", ["material"]), .compare("score", .atLeast, 0.5)])])),
+        ("{any: [{verdict: PASS}, {budget_left: false}]}",
+         TransitionCondition(any: [TransitionCondition(verdict: "PASS"), TransitionCondition(budgetLeft: false)]), .any([.verdict(.pass), .noBudgetLeft])),
+    ]
+
+    func testEveryConditionParsesEmitsAndMapsOneToOne() throws {
+        for (text, want, cond) in Self.grammar {
+            let when = try RecipeYAML.parse("w: " + text)["w"]
+            let c = TransitionCondition.from(when)
+            XCTAssertEqual(c, want, text)
+            XCTAssertTrue(c.unknownKeys.isEmpty, text)
+            // Emit → parse is a fixed point, and the emitted map is the file's (booleans and numbers stay typed).
+            XCTAssertEqual(TransitionCondition.from(c.json), c, text)
+            XCTAssertEqual(c.json, when, text)
+            // The canvas reads the same file into the same Condition, and back.
+            let (graphCond, rest) = Condition.decode(try RecipeYAML.parseDocument("w: " + text).root["w"])
+            XCTAssertTrue(rest.isEmpty, text)
+            if case .all(let parts)? = cond, parts.count == 1 { XCTAssertEqual(graphCond, parts[0], text) } else { XCTAssertEqual(graphCond, cond, text) }
+            XCTAssertEqual(c.condition.map { $0.allParts.count == 1 ? $0.allParts[0] : $0 }, graphCond.map { $0.allParts.count == 1 ? $0.allParts[0] : $0 }, text)
+            XCTAssertEqual(TransitionCondition(graphCond).condition.map(\.fileForm.json), graphCond?.fileForm.json, text)
+            XCTAssertEqual(TransitionCondition.from(graphCond?.fileForm.json), TransitionCondition(graphCond), text)
+        }
+        XCTAssertEqual(TransitionCondition.from(nil), TransitionCondition())
+        XCTAssertTrue(TransitionCondition.from(.object(["step": "done"])).isAlways, "a key the grammar does not know never decides")
+        XCTAssertEqual(TransitionCondition.from(.object(["step": "done"])).unknownKeys, ["step"])
+    }
+
+    func testEveryConditionEvaluates() throws {
+        var r = RecipesV2.buildAndCheck
+        r.gates.append(RecipeGateV2(id: "ok_gate", answers: ["approve", "change"], next: "build"))
+        func holds(_ text: String, _ outputs: [String: String] = [:], verdict: String? = nil, round: Int = 1, dollars: Double = 0,
+                   gate: (String, String)? = nil, from: String = "triage") throws -> Bool {
+            var s = RecipeRunState()
+            for (k, v) in outputs { s.outputs["\(from).\(k)"] = v }
+            if let verdict { s.verdicts[from] = verdict }
+            s.round = round; s.dollars = dollars
+            if let (g, a) = gate { s.gateAnswers[g] = a; s.lastGate = g }
+            return TransitionEngine.holds(TransitionCondition.from(try RecipeYAML.parse("w: " + text)["w"]), from: from, recipe: r, state: s)
+        }
+        XCTAssertTrue(try holds("{output: kind, equals: material}", ["kind": "Material"]), "case-insensitive")
+        XCTAssertFalse(try holds("{output: kind, equals: material}", ["kind": "reworded"]))
+        XCTAssertTrue(try holds("{output: kind, in: [material, deleted]}", ["kind": "deleted"]))
+        XCTAssertFalse(try holds("{output: kind, in: [material, deleted]}", ["kind": "moved"]))
+        XCTAssertFalse(try holds("{output: kind, in: [material]}"), "nothing written is in no list")
+        XCTAssertTrue(try holds("{output: kind, not_in: [reworded]}", ["kind": "material"]))
+        XCTAssertFalse(try holds("{output: kind, not_in: [reworded]}", ["kind": "REWORDED"]))
+        XCTAssertTrue(try holds("{output: score, at_least: 0.8}", ["score": "0.8"]))
+        XCTAssertFalse(try holds("{output: score, at_least: 0.8}", ["score": "0.79"]))
+        XCTAssertFalse(try holds("{output: score, at_least: 0.8}", ["score": "high"]), "not a number: never holds")
+        XCTAssertTrue(try holds("{output: score, at_most: 3}", ["score": "3"]))
+        XCTAssertFalse(try holds("{output: score, at_most: 3}", ["score": "3.5"]))
+        XCTAssertTrue(try holds("{output: failing, present: true}", ["failing": "amount"]))
+        XCTAssertTrue(try holds("{output: failing, present: false}", ["failing": "  "]), "blank is not present")
+        XCTAssertTrue(try holds("{verdict: PASS}", verdict: "pass"))
+        XCTAssertFalse(try holds("{verdict: PASS}", verdict: "FAIL"))
+        XCTAssertTrue(try holds("{rounds_left: true}", round: 1))
+        XCTAssertTrue(try holds("{rounds_left: false}", round: 3))
+        XCTAssertTrue(try holds("{budget_left: true}", dollars: 0))
+        XCTAssertTrue(try holds("{budget_left: false}", dollars: r.budget.dollars + 1))
+        XCTAssertTrue(try holds("{gate_answer: approve}", gate: ("spec_gate", "approve")), "the gate answered last")
+        XCTAssertFalse(try holds("{gate_answer: approve}", gate: ("spec_gate", "change")))
+        XCTAssertTrue(try holds("{gate_answer: change}", gate: ("spec_gate", "approve"), from: "ok_gate") == false, "from a gate: its own answer")
+        XCTAssertTrue(try holds("{all: [{output: kind, equals: material}, {output: score, at_least: 0.5}]}", ["kind": "material", "score": "0.9"]))
+        XCTAssertFalse(try holds("{all: [{output: kind, equals: material}, {output: score, at_least: 0.5}]}", ["kind": "material", "score": "0.1"]))
+        XCTAssertTrue(try holds("{any: [{verdict: PASS}, {output: kind, equals: material}]}", ["kind": "material"], verdict: "FAIL"))
+        XCTAssertFalse(try holds("{any: [{verdict: PASS}, {output: kind, equals: material}]}", ["kind": "moved"], verdict: "FAIL"))
+        XCTAssertTrue(try holds("{}"), "an empty condition always holds")
+    }
+
+    func testAGateWithoutOnAnswerFollowsItsGateAnswerTransitions() throws {
+        var r = RecipesV2.buildAndCheck
+        let i = r.gates.firstIndex { $0.id == "spec_gate" }!
+        r.gates[i].on = [:]; r.gates[i].next = nil
+        r.transitions.append(RecipeTransitionV2(from: "spec_gate", to: "build", when: TransitionCondition(gateAnswer: "approve")))
+        r.transitions.append(RecipeTransitionV2(from: "spec_gate", to: "end", when: TransitionCondition(any: [TransitionCondition(gateAnswer: "change"), TransitionCondition(gateAnswer: "cancel")])))
+        var s = RecipeRunState()
+        XCTAssertEqual(TransitionEngine.answer(r, state: &s, gate: "spec_gate", answer: "approve"), .start(["build"]))
+        XCTAssertEqual(s.lastGate, "spec_gate")
+        var s2 = RecipeRunState()
+        guard case .end = TransitionEngine.answer(r, state: &s2, gate: "spec_gate", answer: "cancel") else { return XCTFail("cancel ends") }
+        XCTAssertFalse(r.problems.contains { $0.contains("leads nowhere") }, "\(r.problems)")
+    }
+
+    func testTheValidatorReadsTheWholeGrammar() {
+        func problems(_ c: TransitionCondition, outputs: [String] = ["scope", "done_when", "plan"], decls: [String: PortDecl] = [:]) -> [String] {
+            var r = RecipesV2.buildAndCheck
+            r.stages[0].outputs = outputs; r.stages[0].outputDecls = decls
+            r.transitions[0].when = c
+            return r.problems
+        }
+        XCTAssertTrue(problems(TransitionCondition(in: ["a"])).contains { $0.contains("tests a value but names no output") })
+        XCTAssertTrue(problems(TransitionCondition(output: "scope")).contains { $0.contains("not what it must be") })
+        XCTAssertTrue(problems(TransitionCondition(output: "nope", equals: "x")).contains { $0.contains("does not output") })
+        XCTAssertTrue(problems(TransitionCondition(output: "scope", in: [])).contains { $0.contains("empty list") })
+        XCTAssertTrue(problems(TransitionCondition(gateAnswer: "maybe")).contains { $0.contains("no gate has the answer maybe") })
+        XCTAssertTrue(problems(TransitionCondition(any: [])).contains { $0.contains("lists no condition") })
+        XCTAssertTrue(problems(TransitionCondition(all: [TransitionCondition(output: "nope", present: true)])).contains { $0.contains("nope") })
+        XCTAssertTrue(problems(TransitionCondition(output: "scope", in: ["huge"]), decls: ["scope": PortDecl(.scope, values: ["small", "large"])])
+            .contains { $0.contains("scope is never huge") })
+        XCTAssertFalse(problems(TransitionCondition(output: "scope", in: ["LARGE"]), decls: ["scope": PortDecl(.scope, values: ["small", "large"])])
+            .contains { $0.contains("never") }, "declared values compare case-insensitively")
+    }
 }

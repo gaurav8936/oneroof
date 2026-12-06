@@ -1,0 +1,47 @@
+# trials-nightly: One Roof Trials' nightly trial set (LAB-2727, Trials T6c; design 08_trials § 5.5, § 11). Every night
+# at 02:00 it runs each project's nightly sets (Acme: Faults, the 14 fault stories) all-mock and stores the run, which
+# feeds the Trials badge and the Overview's safe-under-faults tile. It never holds a save and never edits a project.
+# Ships OFF and starts in SHADOW: copy it into your loops folder, then `ae loops on trials-nightly` (three dry nights,
+# what it would do goes to the journal). It is a loop of your own (origin: user), so after three clean nights it stages
+# a promotion and waits for the owner: never `ae loops live` without the owner's OK.
+name: trials-nightly
+origin: user
+version: 1
+title: Trials nightly set
+kind: prober
+goal: Every night each project's nightly trial set (Acme's Faults) has run all-mock and is stored, and every fault story
+  ended at a person or a refusal with what safe means held, or its unsafe result is a filed finding.
+inputs: []
+check:
+  run: bash $HOME/Projects/labs/oneroof/app/scripts/trials-nightly.sh
+  pass: exit 0
+stop:
+  when: check passes
+  max_iterations: 1
+  max_minutes: 10
+cost_cap:
+  usd: 0.0
+schedule:
+  cron: 0 2 * * *
+trigger:
+  when: quiet
+  max_wait_minutes: 120
+agent:
+  use: none
+  profile: strict
+  headless: true
+act:
+  by: issue
+  min_severity: high
+writes:
+- runs
+notify: on-breach
+guards:
+- inside-workspace
+- no-network
+tags:
+- trials
+- oneroof
+notes: All-mock only (recordings, stand-ins, the virtual clock), so it costs nothing and reaches no network. A new unsafe
+  fault or a regression exits 1; a failure the story already names as a filed finding does not fail the night again.
+dry_run: Prints each roof trials run command it would run (trials-nightly.sh --dry-run); runs nothing and stores nothing.

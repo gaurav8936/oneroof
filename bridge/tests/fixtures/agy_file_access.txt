@@ -1,0 +1,5 @@
+Allow access to this file?
+> 1. Yes, allow access
+2. No, deny access
+↑/↓ Navigate
+[Gemini] owner@example · Google AI Pro · Gemini 4 Neon (High)

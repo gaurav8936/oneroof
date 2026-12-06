@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "note": "The renewals desk's path: local → staging → Acme's VM. Every wire keeps the exam bar, the package check and the trials gate; going to Acme's VM also needs a 24-hour soak on staging and the root reviewer's approval (the controller), with a 10% canary. Promotion is permission, not deployment.",
+  "environments": [
+    {
+      "id": "local",
+      "kind": "local",
+      "title": "This Mac (emulator)",
+      "promotes_to": [
+        "staging"
+      ]
+    },
+    {
+      "id": "staging",
+      "kind": "staging",
+      "title": "Staging (stand-in register)",
+      "promotes_to": [
+        "customer-vm"
+      ],
+      "rollback": "previous-freight",
+      "secrets": [
+        {
+          "name": "MODEL_GATEWAY_URL",
+          "ref": "cluster-secret:renewals-staging/gateway"
+        }
+      ],
+      "config": {
+        "contract_register": "stand-in",
+        "data_residency": "us-west"
+      }
+    },
+    {
+      "id": "customer-vm",
+      "kind": "customer-vm",
+      "title": "Acme's VM (fictitious)",
+      "promotes_to": [],
+      "rollback": "previous-freight",
+      "secrets": [
+        {
+          "name": "MODEL_GATEWAY_URL",
+          "ref": "vault:acme/renewals/gateway"
+        },
+        {
+          "name": "RENEWALS_DB",
+          "ref": "vault:acme/renewals/db"
+        }
+      ],
+      "config": {
+        "contract_register": "acme-contract-register (connector)",
+        "data_residency": "us-west"
+      }
+    }
+  ],
+  "promotions": [
+    {
+      "from": "local",
+      "to": "staging",
+      "conditions": [
+        "exam_bar",
+        "package_check",
+        "trials_gate"
+      ]
+    },
+    {
+      "from": "staging",
+      "to": "customer-vm",
+      "conditions": [
+        "exam_bar",
+        "package_check",
+        "trials_gate",
+        {
+          "soak_hours": 24
+        },
+        {
+          "approved_by": "renewals-root"
+        }
+      ],
+      "canary": {
+        "percent": 10,
+        "error_max": 0.02
+      }
+    }
+  ]
+}

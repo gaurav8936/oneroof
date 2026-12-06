@@ -1,0 +1,55 @@
+{
+  "id": "customer-floors",
+  "type": "field-check",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Acme's floors per renewal term and its renewal rules (data/register/rules.json): a failed rule names its id and sends the term to review. Floors only tighten.",
+  "permissions": {
+    "writes": [
+      "failing",
+      "review"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "proved",
+        "type": "fields"
+      },
+      {
+        "name": "controls",
+        "type": "controls"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "failing",
+        "type": "fields"
+      },
+      {
+        "name": "review",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

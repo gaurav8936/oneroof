@@ -107,7 +107,18 @@ func main() {
 
 	if *hold > 0 {
 		fmt.Printf("── idle hold %v (proxy timeouts)\n", *hold)
+		// A real client always keeps a receive pending: WebSocket libraries answer the relay's pings only while
+		// reading. So the phone waits in Recv for the whole hold (that is also what answers the pings).
+		type rx struct {
+			b   []byte
+			err error
+		}
+		got1 := make(chan rx, 1)
+		go func() { b, err := phone.Recv(within(*hold + 30*time.Second)); got1 <- rx{b, err} }()
 		time.Sleep(*hold)
+		mac.Send(within(5*time.Second), sid, []byte("after hold back"))
+		r1 := <-got1
+		check(r1.err == nil && string(r1.b) == "after hold back", "Mac → phone after %v idle (%v)", *hold, r1.err)
 		phone.Send(within(5*time.Second), []byte("after hold"))
 		var f client.Frame
 		select {
@@ -115,9 +126,6 @@ func main() {
 		case <-time.After(5 * time.Second):
 		}
 		check(string(f.Payload) == "after hold", "phone → Mac after %v idle", *hold)
-		mac.Send(within(5*time.Second), sid, []byte("after hold back"))
-		got, err := phone.Recv(within(5 * time.Second))
-		check(err == nil && string(got) == "after hold back", "Mac → phone after %v idle (%v)", *hold, err)
 	}
 
 	fmt.Println("── limits")

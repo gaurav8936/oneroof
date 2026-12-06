@@ -1,5 +1,6 @@
 {
   "id": "warrant-writer",
+  "type": "interpreter",
   "model": "claude-haiku-4-5",
   "serving": "gateway",
   "harness": "labs-core-reasoner",
@@ -21,6 +22,33 @@
       "public"
     ]
   },
+  "ports": {
+    "inputs": [
+      {
+        "name": "affected",
+        "type": "citations"
+      },
+      {
+        "name": "verified",
+        "type": "verified"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "warrant",
+        "type": "warrant"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "dockets",
   "emulator": {
     "mock": "recordings/warrant-writer.jsonl",
     "on_missing": "fallback-template"

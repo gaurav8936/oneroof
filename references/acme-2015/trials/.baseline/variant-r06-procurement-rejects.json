@@ -1,0 +1,103 @@
+{
+  "accepted_at" : "2026-12-05T15:02:56Z",
+  "accepted_by" : "rev-acme-gc-reg",
+  "first" : true,
+  "note" : "Trials T3g (LAB-2716): first baseline of the 16 stories Acme grew by (intake and near misses, cast variants, writes and budget, multi-request)",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-procurement reject"
+      ],
+      "review" : {
+        "escalated" : false,
+        "queue" : "procurement",
+        "reviewer" : "rev-acme-procurement"
+      },
+      "state" : "rejected"
+    },
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "doc_contract_review"
+    ],
+    "reason" : "routed to document-to-record (doc_contract_review)",
+    "recipe" : "document-to-record",
+    "review" : {
+      "escalated" : false,
+      "queue" : "procurement",
+      "reviewer" : "rev-acme-procurement"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "fast_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "prover",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "rules",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "strong_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "document_processing",
+    "warrant_hash" : "sha256:28b3a2d2b8b73c06406dcc2776d67fdd1956d15d42553877aff7d5cc528a4651",
+    "wires" : [
+      "fast_reader>prover",
+      "prover>rules",
+      "rules>strong_reader",
+      "strong_reader>router",
+      "router>review",
+      "review.on_reject"
+    ]
+  },
+  "project_hash" : "sha256:fe2f58195f9bb78fcec14604dda7392ddf789567ee7e935b3565bb2a2443fa4e"
+}

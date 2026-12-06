@@ -1,5 +1,6 @@
 {
   "id": "citation-prover",
+  "type": "field-check",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,31 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "fields",
+        "type": "fields"
+      },
+      {
+        "name": "document",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "proved",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
     ]
   },
   "emulator": {

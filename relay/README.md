@@ -102,7 +102,8 @@ Refusals before the upgrade (JSON body `{"error":"<code>"}`, so the phone can fa
 `429 rate_limited` (per-IP limit; `Retry-After: 10`) · `503 shutting_down`.
 
 After the upgrade the phone sends and receives **binary messages only**, each one an opaque payload of at most 16384
-bytes; the relay adds/strips the 4-byte stream id. Order is kept in both directions. A text message → close **4002**;
+bytes; the relay adds/strips the 4-byte stream id. **Keep a receive pending at all times** (as for the Mac): the
+relay's pings are answered only while the client is reading, and an unanswered ping closes the stream (4011). Order is kept in both directions. A text message → close **4002**;
 a payload over 16384 bytes → close **1009**. The relay pings the phone every 25 s (ping timeout → **4011**). No data
 either way for 10 minutes → close **4008**. The Mac's connection ends → every stream on it gets close **4004**.
 
@@ -218,7 +219,7 @@ routing by mac id first.
 - **Ship:** `bash ~/Projects/_common/scripts/ci/cicd-trace.sh --repo oneroof …` with a targeted `CICD_LIFT` (oneroof's live
   holds other sessions' work; never a Rule-4 reset of oneroof).
 - **APNs key:** `bash relay/scripts/add-apns-key.sh` writes Secret `oneroof-relay-apns` (key.p8, key_id, team_id) in both
-  namespaces from `~/Projects/_common/access_admin/*AuthKey_<KEYID>.p8`. Rotate: new key file, run it again, revoke the
+  namespaces from `$ONEROOF_KEY_DIR/*AuthKey_<KEYID>.p8` (the owner's private key folder). Rotate: new key file, run it again, revoke the
   old key in the developer portal.
 - **Check it live:** `cd relay && go run ./cmd/relay-probe -url https://relay.zibajoon.com -want-push` (test Mac + test
   phone: frames both ways, limits, a push to a fake token that must come back `400 BadDeviceToken`; `-hold 90s` for

@@ -1,0 +1,116 @@
+{
+  "accepted_at" : "2026-12-06T11:29:49Z",
+  "accepted_by" : "rev-procurement-lead",
+  "note" : "Blueprint v2: split_schedule now runs first and cuts Schedule A (the fees) out of the text the hosted readers see; the path gains that code step, every decision and write is unchanged.",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "procurement_approval: rev-procurement-lead correct"
+      ],
+      "review" : {
+        "escalated" : false,
+        "queue" : "procurement-lead",
+        "reviewer" : "rev-procurement-lead"
+      },
+      "state" : "corrected"
+    },
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "vendor_renewal_review"
+    ],
+    "reason" : "routed to contract-renewal (vendor_renewal_review)",
+    "recipe" : "contract-renewal",
+    "review" : {
+      "escalated" : false,
+      "queue" : "procurement-lead",
+      "reviewer" : "rev-procurement-lead"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "split",
+        "decided_by" : "command",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "fast_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "prover",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "rules",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "price",
+        "decided_by" : "command",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "decide",
+        "decided_by" : "command",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "vendor_renewals",
+    "warrant_hash" : "sha256:4e92e786fadd8b54ff9401794f8eca24797ac4b8fa7efcc720b758ff485d96fd",
+    "wires" : [
+      "split_schedule>read_terms",
+      "read_terms>prove",
+      "prove>floors",
+      "floors>price",
+      "price>decide",
+      "decide>router",
+      "router>approval",
+      "procurement_approval.on_correct"
+    ]
+  },
+  "project_hash" : "sha256:3432ff9833e200c8be0d2d41aa0780ec61a93f748ce082546f05db92170992a2"
+}

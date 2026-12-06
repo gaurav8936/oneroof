@@ -1,0 +1,15 @@
+{
+  "id": "builder-trials",
+  "name": "Builder crews (Trials)",
+  "version": "1",
+  "purpose": "One Roof's own builder crews put through Trials: build-and-check, maker → checker and fix until the trials pass, each agent played by a scripted stand-in (D95). No paid agent is ever started.",
+  "customer": "One Roof (its own builder crews)",
+  "archetypes": [
+    "builder"
+  ],
+  "data_classes": [
+    "synthetic"
+  ],
+  "read_only": true,
+  "note": "Recipes are the built-in builder recipes as One Roof writes them (BuilderTrials.recipes); scripts/ are the stand-ins; trials/rig.yaml binds them."
+}

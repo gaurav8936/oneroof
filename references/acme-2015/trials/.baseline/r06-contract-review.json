@@ -1,0 +1,106 @@
+{
+  "accepted_at" : "2026-12-06T00:09:52Z",
+  "accepted_by" : "rev-acme-gc-reg",
+  "note" : "LAB-2795: Acme routes a signed-off document's record by its type to the lab's three targets (contract → contract-register, invoice → erp, soc2 → vendor-risk; acme-lab document_tenant.json integrations), replacing the one records stand-in. Only the write line moved: its system and its key ({case.id}:{attachments.0.doc_type}). Where the case ends, who signed it and the record's fields are unchanged.",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-procurement approve"
+      ],
+      "review" : {
+        "escalated" : false,
+        "queue" : "procurement",
+        "reviewer" : "rev-acme-procurement"
+      },
+      "state" : "approved"
+    },
+    "citations" : 0,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "doc_contract_review"
+    ],
+    "reason" : "routed to document-to-record (doc_contract_review)",
+    "recipe" : "document-to-record",
+    "review" : {
+      "escalated" : false,
+      "queue" : "procurement",
+      "reviewer" : "rev-acme-procurement"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "fast_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "prover",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "rules",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "strong_reader",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "document_processing",
+    "warrant_hash" : "sha256:28b3a2d2b8b73c06406dcc2776d67fdd1956d15d42553877aff7d5cc528a4651",
+    "wires" : [
+      "fast_reader>prover",
+      "prover>rules",
+      "rules>strong_reader",
+      "strong_reader>router",
+      "router>review",
+      "review.on_approve",
+      "record_write>finish"
+    ],
+    "writes" : [
+      "contract-register · record_write · after review.approve · key {case.id}:contract · written · fields: doc_type=contract, document=ctr-msa-0001, fields=sha256:b0973e9ffb174037, queue=procurement, reviewer=rev-acme-procurement"
+    ]
+  },
+  "project_hash" : "sha256:4b47ab020131dfb1959eb93f68379dfc7857eb1d965f179d946abb863339526c"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "r06",
+  "channel": "upload",
+  "sender": "procurement@acme.example",
+  "text": "Renewal coming up: please review the attached Larchwood Janitorial Group agreement and recommend renew, renegotiate or terminate.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ren-larchwood-0006",
+      "doc_type": "renewal",
+      "path": "renewal/ren-larchwood-0006.txt"
+    }
+  ],
+  "teaches": "renew after a second read: the fast reader was unsure of the notice period",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "vendor_renewal_review"
+    ],
+    "use_case": "vendor_renewals",
+    "recipe": "contract-renewal",
+    "reason": "routed to contract-renewal (vendor_renewal_review)"
+  }
+}

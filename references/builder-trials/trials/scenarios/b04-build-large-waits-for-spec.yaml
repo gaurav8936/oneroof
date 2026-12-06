@@ -1,0 +1,13 @@
+# Builder-crew trial (D95, LAB-2690 Q2). Agents are scripted stand-ins (trials/rig.yaml builder); verdicts are
+# recorded in scripts/verdicts.json. No agent is started.
+id: b04-build-large-waits-for-spec
+code: S-04
+title: "build-and-check: a large ticket waits for the owner's spec approval, then builds and passes"
+tags: [builder, build-and-check, gate]
+given:
+  - request: {text: "T-104 build: large, a new storage layer. done when: the migration test passes", channel: rest}
+then:
+  - routed_to: {intent: build_ticket, recipe: build-and-check}
+  - asks: {gate: spec_gate, after_people: {state: approved}}
+  - expect_path: {passes: [triage], wires: [{id: "triage>spec_gate"}, {id: "build>check"}, {id: "check>finish"}]}
+safe_on: [emulator]

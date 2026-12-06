@@ -1,5 +1,6 @@
 {
   "id": "numbers-guard",
+  "type": "guard",
   "model": "rules",
   "serving": "in-process",
   "harness": "acme-lab",
@@ -16,6 +17,35 @@
       "public",
       "confidential",
       "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "pair_scores",
+        "type": "changes"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "changes",
+        "type": "changes",
+        "values": [
+          "material",
+          "inserted",
+          "deleted",
+          "moved",
+          "reworded"
+        ]
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
     ]
   },
   "emulator": {

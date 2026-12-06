@@ -1,10 +1,13 @@
 <!doctype html>
+<!-- LAB-2807 · draft text for iPhone 1.1 (alerts + relay). Written to stay true for 1.0 as well ("from version 1.1"),
+     so publishing it early is not wrong; the owner publishes it with the 1.1 submission. Matches relay/README.md
+     § "Logs and what the relay keeps" and bridge/README.md § 0.9.0. -->
 <html lang="en" data-theme="porcelain">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>One Roof for iPhone · Privacy</title>
-<meta name="description" content="One Roof for iPhone collects no data. It talks only to the helper on your own Mac.">
+<meta name="description" content="One Roof for iPhone collects no data. It talks to the helper on your own Mac; from version 1.1, alerts and away-from-home connections go through our relay sealed end to end, so we can't read them.">
 <link rel="icon" type="image/png" href="../assets/favicon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&amp;family=JetBrains+Mono:wght@400&amp;display=swap">
 <link rel="stylesheet" href="../assets/style.css">
@@ -14,20 +17,32 @@
 <main class="doc">
 <p class="small"><a href="../">One Roof</a> › <a href="./">iPhone</a> › Privacy</p>
 <h1>Privacy policy</h1>
-<p class="lede">One Roof for iPhone · last updated 5 December 2026</p>
+<p class="lede">One Roof for iPhone · last updated 6 December 2026 (alerts and the relay, version 1.1)</p>
 
 <h2>The short version</h2>
-<p>We collect nothing. The app has no account, no analytics, no ads and no tracking. It talks only to the helper you install on your own Mac.</p>
+<p>We collect nothing. The app has no account, no analytics, no ads and no tracking. It talks to the helper you install on your own Mac. From version 1.1, when your iPhone can't reach your Mac directly, and for alerts, the two talk through a relay we run, sealed end to end with keys only your iPhone and your Mac hold: the relay passes along bytes it cannot read.</p>
 
 <h2>What the app sends, and where</h2>
 <ul>
-  <li><b>To your Mac only:</b> what you type or say into a session, your answers to an agent's questions, and any photo or screenshot you choose to attach. These go straight from your iPhone to the helper on your Mac over your network (or your Tailscale network). They never pass through a server of ours; we don't run one.</li>
-  <li><b>Nothing else.</b> This version sends no notifications and uses no push service. If a later version adds alerts, this policy will say exactly what they send before that version ships.</li>
+  <li><b>To your Mac:</b> what you type or say into a session, your answers to an agent's questions, and any photo or screenshot you choose to attach. On your home network or your Tailscale network these go straight from your iPhone to the helper on your Mac.</li>
+  <li><b>Sealed end to end (from version 1.1):</b> when you pair, your iPhone makes its own key, which never leaves it, and learns your Mac's key from the QR code. Every request and every frame of the live terminal is then encrypted (X25519, ChaCha20-Poly1305, fresh keys per connection) so that only your Mac can read what your iPhone sends, and only your iPhone can read the answers. You can see and remove paired iPhones on the Mac (<code>roof-phone devices</code>, <code>roof-phone revoke</code>) or in the app, and the Mac keeps a log of every iPhone action in <code>audit.log</code> on the Mac.</li>
+  <li><b>Through our relay, only when needed (from version 1.1):</b> if none of your Mac's addresses answers (for example on cellular without Tailscale), the app connects to <code>relay.zibajoon.com</code>, which your Mac's helper also keeps a connection to. The relay forwards the already-sealed bytes between the two. It sees that a connection exists, its size and timing, and a routing id for your Mac (derived from your Mac's public key); it cannot read, change, replay or reorder what passes through. Your Mac only connects out; you can turn the relay off on the Mac (<code>ROOF_RELAY=off</code>), and then the app works directly only, as in version 1.0.</li>
+  <li><b>Alerts (from version 1.1):</b> when a session needs you or finishes, your Mac sends the alert through our alert server (the same relay) to Apple's push service. The alert's text is sealed to your iPhone's key; the server and Apple see only "One Roof · A session needs you" (or "… finished"), your iPhone's push token, and whether it is a debug or App Store build. Your iPhone opens the real text itself. The push token goes from your iPhone to your Mac (sealed), and from your Mac to the alert server with each alert. If your Mac has its own Apple push key set up, it sends alerts to Apple directly instead and nothing goes through our server.</li>
+  <li><b>Nothing else.</b> No analytics, crash reporting or advertising services.</li>
+</ul>
+
+<h2>What the relay and alert server keep (from version 1.1)</h2>
+<ul>
+  <li><b>Nothing on disk.</b> No database and no stored messages; a restart loses only live connections.</li>
+  <li><b>Logs:</b> per Mac routing id and per hour, counts only: connections, streams, messages and bytes each way, alerts sent and failed. Also when a Mac connects or disconnects, and Apple's status code when it refuses an alert.</li>
+  <li><b>Never logged:</b> the content of anything that passes through, alert text, push tokens, keys, and IP addresses. IP addresses are held in memory only for rate limits and dropped after 10 idle minutes (always within 24 hours).</li>
+  <li>The relay is open source (<code>relay/</code> in the One Roof repository) and you can run your own with one container.</li>
 </ul>
 
 <h2>What stays on the iPhone</h2>
 <ul>
-  <li>The pairing details for your Mac (its address and a token), kept in the iPhone's Keychain.</li>
+  <li>The pairing details for your Mac (its addresses, its public key or, before 1.1, a token), kept in the iPhone's Keychain.</li>
+  <li>From version 1.1, your iPhone's own key, kept in the Keychain on this iPhone only (not in backups, not moved to a new phone); the app's notification extension reads it to open alerts.</li>
   <li>Your settings (look, text size, saved snippets).</li>
   <li>Voice input is turned into text on the iPhone itself (Apple's on-device speech recognition); the audio is not sent anywhere.</li>
 </ul>

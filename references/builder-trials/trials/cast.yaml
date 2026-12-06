@@ -1,0 +1,7 @@
+# Who answers the builder crews' gates (D95): the build-and-check spec gate asks the owner, who approves.
+people:
+  - who: owner
+    plays: [spec_gate]
+    rules:
+      - {when: always, answer: approve, note: "the spec reads right"}
+    no_match: fail

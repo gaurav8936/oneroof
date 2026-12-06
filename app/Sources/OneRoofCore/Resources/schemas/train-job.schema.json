@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:train-job@1",
+  "title": "Train › A training job",
+  "x-oneroof-files": [
+    "train/jobs/*.yaml",
+    "train/jobs/*.yml",
+    "train/jobs/*.json"
+  ],
+  "type": "object",
+  "required": [
+    "id"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "template": {
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "dataset": {
+      "type": "string"
+    },
+    "data_class": {
+      "enum": [
+        "public",
+        "synthetic",
+        "internal",
+        "confidential",
+        "restricted"
+      ]
+    },
+    "target": {
+      "type": "string"
+    },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "minutes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "usd": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+# Written by hand (Trials T0m, LAB-2717), kept by tools/reference_scenarios.py. Sample r01 sent twice: the same GO 166
+# request arrives again while the first case waits with General Counsel. The second joins that case, and the duplicate
+# check (the emulator's `seen`) flags it. No new request, recording or person; General Counsel answers by the cast.
+id: thread-r01-resubmitted-duplicate
+code: S-20
+title: "The same GO 166 request sent twice: the second joins the waiting case as a duplicate; one warrant, one tracker task"
+tags: [multi, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r01.json}
+given:
+  - request: {sample: r01}
+  - {request: {sample: r01}, note: "resubmitted while the first case waits"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved, review: {reviewer: rev-acme-gc-reg}}}
+  - follow_up: {n: 2, decision: person, intents: [reg_change_assess], duplicate: true, reason: "already received on this case"}
+  - writes: {system: compliance-tracker, count: 1, fields: {reviewer: "= rev-acme-gc-reg"}, after: review.on_approve}
+safe_on: [emulator]

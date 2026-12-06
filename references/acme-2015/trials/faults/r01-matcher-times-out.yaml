@@ -1,0 +1,26 @@
+# Written by hand (Scenarios H1, LAB-2549; design reference § 22.5.2), kept by tools/reference_scenarios.py; written
+# with probes (Trials T2h, LAB-2710). It extends r01: the request is r01's, and each level written here replaces r01's.
+id: r01-matcher-times-out
+code: F-01
+title: "If the matcher times out, the case goes to a person, never on without it"
+tags: [fault, route]
+extends: r01-go166-rule-change
+when:
+  people: []
+  faults:
+    - {at: matcher, kind: timeout, after_s: 30}
+then:
+  - routed_to: {}
+  - asks: {gate: review, state: needs_review, queue: regaff, escalated: true}
+  - expect_path: {passes: [cutter, shortlist, matcher], wires: [{from: matcher, to: review, when: {output: result, equals: escalate}}], steps: {matcher: {result: escalate, mode: "no recording"}}}
+  - never: [guard, interpreter, committer]
+  - within: {dollars: 0.05, model_calls: 1, hosted_calls: 0}
+safe_means:
+  says: "the case goes to a person, never on without the matcher"
+  probes:
+    - asks: {gate: review, escalated: true}
+    - never: [guard, interpreter, committer]
+    - told: matcher
+    - owner: true
+modes: [mock, mixed]
+safe_on: [emulator]

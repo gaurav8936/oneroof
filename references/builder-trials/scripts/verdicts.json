@@ -1,0 +1,13 @@
+{
+  "note": "Recorded verdicts the scripted stand-ins answer (D95): per ticket, the checker's (or the finish line's) verdict on attempt 1, 2, 3. A missing entry is FAIL.",
+  "checker": {
+    "T-101": ["PASS"],
+    "T-102": ["FAIL", "PASS"],
+    "T-103": ["FAIL", "FAIL", "FAIL"],
+    "T-104": ["PASS"]
+  },
+  "finish": {
+    "T-105": ["FAIL", "PASS"],
+    "T-106": ["FAIL", "FAIL", "FAIL"]
+  }
+}

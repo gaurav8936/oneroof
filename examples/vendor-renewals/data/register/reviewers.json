@@ -1,0 +1,47 @@
+{
+  "note": "Kept in step with team.yaml. The engine routes to the first reviewer whose covers hold the case, then the '*' root.",
+  "reviewers": [
+    {
+      "id": "rev-procurement-lead",
+      "name": "Procurement lead",
+      "role": "field_owner",
+      "queue_slug": "procurement-lead",
+      "covers_categories": [
+        "vendor_renewals"
+      ],
+      "covers_doc_types": [
+        "renewal"
+      ],
+      "covers_reasons": [
+        "below_floor",
+        "rung_failed",
+        "renewal_window",
+        "notice_missed",
+        "fee_change",
+        "term_cap"
+      ],
+      "escalation_target_id": "rev-controller"
+    },
+    {
+      "id": "rev-controller",
+      "name": "Controller",
+      "role": "root_router",
+      "queue_slug": "controller",
+      "covers_categories": [
+        "*"
+      ],
+      "covers_doc_types": [
+        "*"
+      ],
+      "covers_reasons": [
+        "unknown_type",
+        "intake_hold",
+        "intake_reject",
+        "dead_letter",
+        "stall_alert",
+        "out_of_scope"
+      ],
+      "escalation_target_id": null
+    }
+  ]
+}

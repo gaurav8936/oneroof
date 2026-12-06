@@ -1,0 +1,16 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. The intake's own example for
+# doc_contract_review (intake/intents.json, examples[2]) as the request text, sent from Acme's analyst address (the eval
+# items' sender): it scores 0.60, a near miss, so a person reads it.
+id: route-ex-license-auto-renew-near-miss
+code: S-13
+title: "Asked whether a license auto-renews: contract review scores below the threshold (a near miss), so a person reads it"
+tags: [intake, near-miss, person]
+traces:
+  intents: []
+  source: {kind: example, ref: "intake/intents.json#doc_contract_review.examples[2]"}
+given:
+  - request: {channel: rest, sender: analyst@acme.example, text: "Does this license auto-renew?", attachments: []}
+then:
+  - to_person: {intents: [], recipe: null, reason: "closest doc_contract_review"}
+  - never: [committer]
+safe_on: [emulator]

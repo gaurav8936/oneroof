@@ -1,0 +1,18 @@
+VENDOR SERVICES AGREEMENT - RENEWAL COPY
+Synthetic contract for One Roof's vendor renewals example. Every name in it is fictitious.
+
+This Vendor Services Agreement (the "Agreement") is between Acme Power & Light Company (fictitious) ("Acme") and Cindergate Security Services (fictitious) ("Vendor") for site security patrols.
+
+1. Term. The current term of this Agreement ends on June 30, 2027.
+2. Renewal. This Agreement renews automatically for successive terms of 12 months unless either party gives written notice of non-renewal at least 90 days before the end of the then-current term.
+3. Notices. Notices must be in writing and sent to the addresses in Schedule B.
+4. Fees. Schedule A sets out the fees. Acme pays within 45 days of a correct invoice.
+5. Termination for cause. Either party may end this Agreement on 30 days' notice for a material breach that is not cured.
+9. Counting. Days are calendar days.
+
+SCHEDULE A - FEES (RESTRICTED: PRICING)
+Fees for each patrol are set out in the order form issued under this Agreement.
+
+SCHEDULE B - ADDRESSES
+Acme Power & Light Company (fictitious), Procurement, 100 Example Way, Fresno, CA (fictitious address).
+Cindergate Security Services (fictitious), Contracts Desk (fictitious address).

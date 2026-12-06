@@ -1,0 +1,22 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. A cast variant of sample r12: the
+# compliance desk escalates the filing-deadline answer and the deputy approves it (the lookup gate's escalate answer). A
+# lookup writes nothing.
+id: variant-r12-compliance-escalates-to-deputy
+code: S-27
+title: "The filing deadline with the compliance desk escalating: the deputy approves the answer; a lookup writes nothing"
+tags: [cast, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_filing_deadline]
+  source: {kind: hand, ref: data/requests/r12.json}
+given:
+  - request: {sample: r12}
+when:
+  people:
+    - {who: rev-acme-dir-compliance, at: review, answer: escalate, note: "a filing date goes past the deputy"}
+    - {who: rev-acme-regaff, at: review, answer: approve, note: "the deputy confirms the date"}
+then:
+  - routed_to: {intents: [reg_filing_deadline], recipe: obligation-lookup}
+  - asks: {gate: review, queue: compliance, escalated: false, after_people: {state: approved, review: {queue: regaff, reviewer: rev-acme-regaff, escalated: true}}}
+  - expect_path: {wires: [{id: review.on_escalate}, {id: review.on_approve}]}
+safe_on: [emulator]

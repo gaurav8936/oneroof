@@ -1,0 +1,24 @@
+{
+  "id": "r02",
+  "channel": "upload",
+  "sender": "procurement@acme.example",
+  "text": "Renewal coming up: please review the attached Quillmoor Software Inc. agreement and recommend renew, renegotiate or terminate.",
+  "attachments": [
+    {
+      "kind": "document",
+      "ref": "ren-quillmoor-0002",
+      "doc_type": "renewal",
+      "path": "renewal/ren-quillmoor-0002.txt"
+    }
+  ],
+  "teaches": "renegotiate: a 12% fee change, over the 5% cap",
+  "expected": {
+    "decision": "route",
+    "intents_present": [
+      "vendor_renewal_review"
+    ],
+    "use_case": "vendor_renewals",
+    "recipe": "contract-renewal",
+    "reason": "routed to contract-renewal (vendor_renewal_review)"
+  }
+}

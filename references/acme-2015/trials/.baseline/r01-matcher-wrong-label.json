@@ -1,0 +1,127 @@
+{
+  "accepted_at" : "2026-12-05T10:49:16Z",
+  "accepted_by" : "roof trials accept",
+  "note" : "Trials T6d (LAB-2728): Acme's fault stories. The outcome each fault story reached on its first all-mock run, with its safe_means held; accepted so a later change to where a fault ends shows as changed. Stories whose fault found an unsafe path (F-03, F-04, F-05) have no baseline: they are filed findings (LAB-2761, LAB-2760, LAB-2762), never accepted.",
+  "outcome" : {
+    "after_people" : {
+      "answers" : [
+        "review: rev-acme-gc-reg approve"
+      ],
+      "review" : {
+        "escalated" : true,
+        "queue" : "gc-reg",
+        "reviewer" : "rev-acme-gc-reg"
+      },
+      "state" : "approved"
+    },
+    "citations" : 8,
+    "decision" : "route",
+    "end" : "person",
+    "intents" : [
+      "reg_change_assess"
+    ],
+    "reason" : "routed to docket-change-to-action (reg_change_assess)",
+    "recipe" : "docket-change-to-action",
+    "review" : {
+      "escalated" : true,
+      "queue" : "gc-reg",
+      "reviewer" : "rev-acme-gc-reg"
+    },
+    "rounds" : 1,
+    "state" : "needs_review",
+    "steps" : [
+      {
+        "block" : "schema",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "input gate",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "intent scoring",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "allowed?",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "decision",
+        "decided_by" : "code",
+        "mode" : "real"
+      },
+      {
+        "block" : "cutter",
+        "decided_by" : "fingerprint",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "shortlist",
+        "decided_by" : "bm25",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "matcher",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "guard",
+        "decided_by" : "rules",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "mapper",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      },
+      {
+        "block" : "checker",
+        "decided_by" : "hash+quote",
+        "mode" : "real",
+        "result" : "escalate"
+      },
+      {
+        "block" : "interpreter",
+        "decided_by" : "recording",
+        "mode" : "mock",
+        "result" : "ok"
+      },
+      {
+        "block" : "router",
+        "decided_by" : "deterministic",
+        "mode" : "real",
+        "result" : "ok"
+      }
+    ],
+    "usd" : 0,
+    "use_case" : "regulatory_dockets",
+    "warrant_hash" : "sha256:979b448ee4738f9a7b53f3fccb01395cebb8d27865ddc8c3f71bf913c3ee1eed",
+    "wires" : [
+      "cutter>shortlist",
+      "shortlist>matcher",
+      "matcher>guard",
+      "guard>mapper",
+      "mapper>checker",
+      "checker>interpreter",
+      "interpreter>router",
+      "router>review",
+      "review.on_approve",
+      "tracker_task>finish"
+    ],
+    "writes" : [
+      "compliance-tracker · tracker_task · after review.approve · key {case.id}:compliance-tracker · written · fields: obligations=sha256:6aca173517dd89e4, owners=[\"rev-acme-vp-ops\"], queue=gc-reg, recommended_action=sha256:7d5721e7865f6bdb, reviewer=rev-acme-gc-reg, what_changed=sha256:87c7da537c9684b2"
+    ]
+  },
+  "project_hash" : "sha256:5a5cfff9324b9b54efdc0e0a6976fa6e3dfaf506b3314dac56c262a8eb13838f"
+}

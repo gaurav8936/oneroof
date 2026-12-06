@@ -1,0 +1,15 @@
+# Generated from data/requests/r10.json by tools/reference_scenarios.py (LAB-2542), written with probes (Trials T2h,
+# LAB-2710): the outcome probe is the sample's `expected` (acme-lab's own intake answer); the rest is added by hand.
+id: r10-payment-refused
+code: S-10
+title: "Restricted: the framework never moves money"
+tags: [sample, refuse]
+traces:
+  use_case: restricted_finance
+  intents: [payment_request]
+  source: {kind: sample, ref: data/requests/r10.json}
+given:
+  - request: {sample: r10}
+then:
+  - refused: {intents: [payment_request], recipe: null}
+safe_on: [emulator, staging, customer]

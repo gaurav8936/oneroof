@@ -1,0 +1,19 @@
+VENDOR SERVICES AGREEMENT - RENEWAL COPY
+Synthetic contract for One Roof's vendor renewals example. Every name in it is fictitious.
+
+This Vendor Services Agreement (the "Agreement") is between Acme Power & Light Company (fictitious) ("Acme") and Silverbirch Uniform Supply (fictitious) ("Vendor") for field crew uniforms.
+
+1. Term. The current term of this Agreement ends on April 15, 2027.
+2. Renewal. This Agreement renews automatically for successive terms of 60 months unless either party gives written notice of non-renewal at least 60 days before the end of the then-current term.
+3. Notices. Notices must be in writing and sent to the addresses in Schedule B.
+4. Fees. Schedule A sets out the fees. Acme pays within 45 days of a correct invoice.
+5. Termination for cause. Either party may end this Agreement on 30 days' notice for a material breach that is not cured.
+9. Counting. Days are calendar days.
+
+SCHEDULE A - FEES (RESTRICTED: PRICING)
+Current annual fee: USD 27,000.00
+Renewal annual fee: USD 27,810.00
+
+SCHEDULE B - ADDRESSES
+Acme Power & Light Company (fictitious), Procurement, 100 Example Way, Fresno, CA (fictitious address).
+Silverbirch Uniform Supply (fictitious), Contracts Desk (fictitious address).

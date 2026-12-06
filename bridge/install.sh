@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # LAB-2356 · install roof-bridge as a login item (launchd user agent) so the One Roof iPhone app can reach this Mac.
-# Copies roof_bridge.py to ~/Library/Application Support/One Roof/bridge/ (never runs from a git checkout), writes the
-# agent, (re)starts it and checks /health. Idempotent: run it again after changing roof_bridge.py.
+# Copies roof_bridge.py, standalone.py (LAB-2749: the built-in backend for Macs without One Roof) and roof-phone
+# (LAB-2750) to ~/Library/Application Support/One Roof/bridge/ (never runs from a git checkout), links roof-phone into
+# ~/.local/bin, writes the agent, (re)starts it and checks /health. Idempotent: run it again after changing the files.
+# 0.7.0 also copies procs.py, tmuxsrc.py and tabs.py (tmux sessions, Terminal/iTerm2 tabs: LAB-2751, LAB-2773).
+# 0.8.0 copies roofkeys.py and builds roof-seal (CryptoKit, for per-device keys: LAB-2776) with swiftc -O from
+# seal/roof-seal.swift (or roof-seal.swift next to this file); a prebuilt roof-seal next to this file is used as is.
+# Without either, the helper runs in token mode only and says so in /api/hello. 0.9.0 also copies roofrelay.py (LAB-2807).
+# Path-agnostic: it only needs these files next to itself, so a downloaded copy installs the same way.
 #   bash bridge/install.sh            install or update
-#   bash bridge/install.sh --remove   stop and remove
+#   bash bridge/install.sh --remove   stop and remove (roof-phone uninstall does the same)
 set -euo pipefail
 LABEL=io.github.gaurav8936.oneroof.bridge
 DEST="$HOME/Library/Application Support/One Roof/bridge"
@@ -14,12 +20,31 @@ DOMAIN="gui/$(id -u)"
 if [ "${1:-}" = --remove ]; then
   launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
   rm -f "$PLIST"
+  [ -L "$HOME/.local/bin/roof-phone" ] && rm -f "$HOME/.local/bin/roof-phone"
   echo "roof-bridge removed (token kept in ~/.config/oneroof/bridge-token)"
   exit 0
 fi
 
-mkdir -p "$DEST" "$HOME/Library/LaunchAgents"
-cp "$(dirname "$0")/roof_bridge.py" "$DEST/roof_bridge.py"
+SRC="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
+for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roofrelay.py roof-phone; do
+  [ -f "$SRC/$f" ] || { echo "missing $SRC/$f" >&2; exit 1; }
+  cp "$SRC/$f" "$DEST/$f"
+done
+chmod 755 "$DEST/roof-phone"
+SEALSRC=""
+for c in "$SRC/seal/roof-seal.swift" "$SRC/roof-seal.swift"; do [ -f "$c" ] && { SEALSRC="$c"; break; }; done
+if [ -n "$SEALSRC" ] && PATH=/usr/bin:/bin swiftc -O -o "$DEST/roof-seal.new" "$SEALSRC" 2>/dev/null; then
+  mv -f "$DEST/roof-seal.new" "$DEST/roof-seal"   # a running helper keeps the old binary until it restarts
+  cp "$SEALSRC" "$DEST/roof-seal.swift"
+elif [ -x "$SRC/roof-seal" ]; then
+  cp "$SRC/roof-seal" "$DEST/roof-seal"
+else
+  rm -f "$DEST/roof-seal.new"
+  echo "note: could not build roof-seal (needs swiftc: xcode-select --install); per-device keys are off, the token link still works"
+fi
+ln -sf "$DEST/roof-phone" "$HOME/.local/bin/roof-phone"
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "note: add ~/.local/bin to your PATH to run roof-phone" ;; esac
 /usr/bin/python3 "$DEST/roof_bridge.py" --print-token >/dev/null   # makes the token on first install
 
 cat > "$PLIST" <<PLIST

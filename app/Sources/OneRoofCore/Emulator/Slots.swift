@@ -12,7 +12,15 @@ import Security
 // Every slot answer is labelled real. With `record` on, it is also kept as a new recording so the run can be replayed.
 
 public struct Slot: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, CaseIterable, Sendable { case off, localFile = "local-file", hosted, command }
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        case off, localFile = "local-file", hosted, command
+        /// Run-only (LAB-2549, § 22.8): a scenario's fault answers for the role. Never saved, never set over HTTP.
+        case fault
+        /// Trials T7 (LAB-2730): a labelled stand-in for a real model where no local one exists. It answers inside the
+        /// emulator from the role's recordings, but counts as a real slot (its answers go to the cassette, carry
+        /// `stand_in`, and cost `costPerCallUSD`, a stand-in figure, never a quoted price). For proving real mode only.
+        case standIn = "stand-in"
+    }
 
     public var kind: Kind
     /// local-file: the model file.
@@ -27,9 +35,21 @@ public struct Slot: Codable, Equatable, Sendable {
     public var model: String?
     /// command: the executable and its arguments.
     public var command: [String]?
+    /// command (LAB-2804): keep one process up and send it one JSON line per request (it answers one JSON line each),
+    /// instead of starting the executable for every request. Off (nil) = one process per request, as before.
+    public var persistent: Bool?
     public var timeout: Double?
     /// Keep each real answer as a recording (off by default).
     public var record: Bool?
+    /// fault: the fault's kind (timeout, error, malformed, empty) and what it answers.
+    public var fault: String?
+    public var faultMessage: String?
+    public var faultText: String?
+    /// Trials T7: dollars one answer costs (a stand-in figure for a command, local or stand-in slot; nil = 0). Real mode
+    /// meters it against the suite budget, and Efficacy plots it as cost a case.
+    public var costPerCallUSD: Double?
+    /// Trials T7: the slot's pinned model and version as the package names it (`matcher@v2`), for the Ship gate's rows.
+    public var pin: String?
 
     public init(kind: Kind, path: String? = nil, runner: String? = nil, provider: String? = nil, keyName: String? = nil,
                 model: String? = nil, command: [String]? = nil, timeout: Double? = nil, record: Bool? = nil) {
@@ -61,7 +81,12 @@ public struct Slot: Codable, Equatable, Sendable {
             if !sensitive.isEmpty { out.append("this role sees \(sensitive.joined(separator: ", ")) data: a hosted model may not (use local-file or command)") }
         case .command:
             if (command ?? []).isEmpty { out.append("a command slot needs the executable") }
+        case .fault:
+            if fault == nil { out.append("a fault slot needs its fault") }
+        case .standIn:
+            break
         }
+        if let c = costPerCallUSD, c < 0 { out.append("a slot's cost a call cannot be below 0") }
         return out
     }
 }
@@ -81,20 +106,51 @@ public final class SlotRunner: @unchecked Sendable {
     private var servers: [String: (Process, Int)] = [:]
     private let lock = NSLock()
 
+    /// Trials T7 (tests): answers a slot call before the slot runs (nil = run the slot). Never set in the app.
+    public var stub: (@Sendable (_ slot: Slot, _ role: String, _ input: JSONValue) -> Result<JSONValue, SlotError>?)?
+
     public init() {}
 
-    deinit { for (p, _) in servers.values where p.isRunning { p.terminate() } }
+    /// LAB-2804: persistent command processes, by their argv.
+    private var lineProcesses: [[String]: LineProcess] = [:]
+
+    deinit {
+        for (p, _) in servers.values where p.isRunning { p.terminate() }
+        for lp in lineProcesses.values { lp.stop() }
+    }
 
     /// The answer for `input` (`role` is passed on so one command can serve several roles).
     public func run(_ slot: Slot, role: String, input: JSONValue, instructions: String? = nil, dataClasses: [String] = []) -> Result<JSONValue, SlotError> {
         let p = slot.problems(dataClasses: dataClasses)
         if !p.isEmpty { return .failure(SlotError(p.joined(separator: "; "))) }
+        if let stub, let r = stub(slot, role, input) { return r }
         let request: JSONValue = .object(["role": .string(role), "input": input])
         switch slot.kind {
         case .off: return .failure(SlotError("the slot is off"))
-        case .command: return runCommand(slot.command ?? [], stdin: request, timeout: slot.timeout ?? 60)
+        case .command:
+            if slot.persistent == true { return runPersistent(slot.command ?? [], request: request, timeout: slot.timeout ?? 60) }
+            return runCommand(slot.command ?? [], stdin: request, timeout: slot.timeout ?? 60)
         case .hosted: return runHosted(slot, request: request, instructions: instructions)
         case .localFile: return runLocal(slot, request: request, instructions: instructions)
+        case .fault: return Self.runFault(slot)
+        case .standIn: return .failure(SlotError("a stand-in slot answers inside the emulator, from the role's recordings"))
+        }
+    }
+
+    // MARK: fault (run-only)
+
+    /// A fault slot's answer: it never waits, it says what a broken model would have done.
+    static func runFault(_ slot: Slot) -> Result<JSONValue, SlotError> {
+        switch slot.fault ?? "" {
+        case "timeout": return .failure(SlotError("did not answer in \(Int(slot.timeout ?? 60)) s (fault: timeout)"))
+        case "error": return .failure(SlotError((slot.faultMessage ?? "the model answered an error") + " (fault: error)"))
+        case "malformed":
+            switch answer(from: slot.faultText ?? "Sure! Here is my answer, in prose rather than JSON.") {
+            case .success(let v): return .success(v)
+            case .failure(let e): return .failure(SlotError(e.message + " (fault: malformed)"))
+            }
+        case "empty": return .success(.object([:]))
+        default: return .failure(SlotError("fault \(slot.fault ?? "?") does not answer for a model role"))
         }
     }
 
@@ -129,6 +185,39 @@ public final class SlotRunner: @unchecked Sendable {
         let line = text.split(separator: "\n").last.map(String.init) ?? text
         guard let v = try? JSONValue(data: Data(line.utf8)) else { return .failure(SlotError("\(exe) did not print one JSON answer")) }
         return .success(v)
+    }
+
+    // MARK: persistent command (LAB-2804)
+
+    /// One request through the slot's long-lived process: started on first use, restarted once if it has gone away,
+    /// stopped (and started afresh next time) after a timeout or a broken answer.
+    func runPersistent(_ argv: [String], request: JSONValue, timeout: Double) -> Result<JSONValue, SlotError> {
+        guard let exe = argv.first else { return .failure(SlotError("no executable")) }
+        let body = (try? JSONSerialization.data(withJSONObject: request.any)) ?? Data("{}".utf8)
+        for attempt in 0..<2 {
+            lock.lock()
+            var lp = lineProcesses[argv]
+            if lp == nil || !(lp!.alive) {
+                lp?.stop()
+                switch LineProcess.start(argv) {
+                case .success(let p): lp = p; lineProcesses[argv] = p
+                case .failure(let e): lineProcesses[argv] = nil; lock.unlock(); return .failure(e)
+                }
+            }
+            lock.unlock()
+            switch lp!.ask(body, timeout: timeout) {
+            case .success(let line):
+                guard let v = try? JSONValue(data: Data(line.utf8)) else {
+                    lp!.stop(); return .failure(SlotError("\(exe) did not print one JSON answer"))
+                }
+                return .success(v)
+            case .failure(let e):
+                lp!.stop()
+                lock.lock(); if lineProcesses[argv] === lp { lineProcesses[argv] = nil }; lock.unlock()
+                if e.message.contains("did not answer in") || attempt == 1 { return .failure(e) }
+            }
+        }
+        return .failure(SlotError("\(exe) stopped answering"))
     }
 
     // MARK: hosted
@@ -246,5 +335,84 @@ public final class SlotRunner: @unchecked Sendable {
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
         return String(data: d, encoding: .utf8)
+    }
+}
+
+/// LAB-2804 · A child process spoken to in lines: one JSON request line in, one JSON answer line out, for as long as it
+/// lives. Requests to one process go one at a time.
+final class LineProcess: @unchecked Sendable {
+    let process: Process
+    let input: FileHandle
+    private let cond = NSCondition()
+    private var buffer = Data()
+    private var errTail = Data()
+    private var closed = false
+    private let askLock = NSLock()
+    let exe: String
+
+    private init(process: Process, input: FileHandle, exe: String) { self.process = process; self.input = input; self.exe = exe }
+
+    static func start(_ argv: [String]) -> Result<LineProcess, SlotError> {
+        guard let exe = argv.first else { return .failure(SlotError("no executable")) }
+        let p = Process()
+        if exe.contains("/") { p.executableURL = URL(fileURLWithPath: exe); p.arguments = Array(argv.dropFirst()) }
+        else { p.executableURL = URL(fileURLWithPath: "/usr/bin/env"); p.arguments = argv }
+        let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
+        p.standardInput = inPipe; p.standardOutput = outPipe; p.standardError = errPipe
+        // A write to a process that has gone away must fail, not raise SIGPIPE in One Roof.
+        _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        let lp = LineProcess(process: p, input: inPipe.fileHandleForWriting, exe: exe)
+        outPipe.fileHandleForReading.readabilityHandler = { [weak lp] h in
+            let d = h.availableData
+            guard let lp else { return }
+            lp.cond.lock()
+            if d.isEmpty { lp.closed = true; h.readabilityHandler = nil } else { lp.buffer.append(d) }
+            lp.cond.broadcast()
+            lp.cond.unlock()
+        }
+        errPipe.fileHandleForReading.readabilityHandler = { [weak lp] h in
+            let d = h.availableData
+            guard let lp else { return }
+            lp.cond.lock()
+            if d.isEmpty { h.readabilityHandler = nil } else { lp.errTail.append(d); if lp.errTail.count > 2000 { lp.errTail = lp.errTail.suffix(2000) } }
+            lp.cond.unlock()
+        }
+        do { try p.run() } catch { return .failure(SlotError("could not start \(exe): \(error.localizedDescription)")) }
+        return .success(lp)
+    }
+
+    var alive: Bool { cond.lock(); defer { cond.unlock() }; return !closed && process.isRunning }
+
+    func ask(_ request: Data, timeout: Double) -> Result<String, SlotError> {
+        askLock.lock(); defer { askLock.unlock() }
+        do { try input.write(contentsOf: request + Data("\n".utf8)) } catch {
+            return .failure(SlotError("\(exe) is not running: \(stderrText())"))
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        cond.lock(); defer { cond.unlock() }
+        while true {
+            if let i = buffer.firstIndex(of: 0x0A) {
+                let line = String(decoding: buffer[buffer.startIndex..<i], as: UTF8.self)
+                buffer.removeSubrange(buffer.startIndex...i)
+                if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+                return .success(line)
+            }
+            if closed {
+                let e = String(decoding: errTail, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                return .failure(SlotError("\(exe) exited" + (e.isEmpty ? "" : ": " + String(e.suffix(300)))))
+            }
+            if !cond.wait(until: deadline) { return .failure(SlotError("\(exe) did not answer in \(Int(timeout)) s")) }
+        }
+    }
+
+    private func stderrText() -> String {
+        cond.lock(); defer { cond.unlock() }
+        return String(decoding: errTail, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Closes its stdin (the predictor's loop ends) and stops it.
+    func stop() {
+        try? input.close()
+        if process.isRunning { process.terminate() }
     }
 }

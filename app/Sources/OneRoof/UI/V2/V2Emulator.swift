@@ -20,9 +20,16 @@ struct V2EmulatorPage: View {
          .init(id: "capabilities", title: "Capabilities", count: Blueprint.all.count)]
     }
 
+    /// V2 F6 · LAB-2689: Build mode is the system map (double-click opens the Factory Designer).
+    @ObservedObject var buildPlaces = BuildPlacesCenter.shared
+
     var body: some View {
+        if buildPlaces.mode("emulator") == .build { BuildPlacePage(place: "emulator") } else { checkPage }
+    }
+
+    private var checkPage: some View {
         VStack(spacing: 0) {
-            StudioHeaderBar(tabs: tabs, selected: $tab).padding(.horizontal, 24).padding(.top, 12)
+            StudioHeaderBar(tabs: tabs, selected: $tab, leading: AnyView(BuildPlaceModeSwitch(place: "emulator"))).padding(.horizontal, 24).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     if let e = emu.error { Text(e).ui(12.5).foregroundStyle(t.needsText.color) }

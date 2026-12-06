@@ -15,10 +15,41 @@ struct StudioPlacePage: View {
     @ObservedObject var center = StudioCenter.shared
     @ObservedObject var projects = ProjectCenter.shared
     @State private var tab = "overview"
+    /// V2 F3: the Factory's Check | Build (§ 4.2).
+    @ObservedObject var build = FactoryBuildCenter.shared
+    /// V2 F5: Intake's and Agents' Check | Build.
+    @ObservedObject var placeBuild = PlaceBuildCenter.shared
+
+    /// V2 F6: Train's and Ship's Check | Build.
+    @ObservedObject var buildPlaces = BuildPlacesCenter.shared
 
     var body: some View {
+        if (place == .train || place == .ship) && buildPlaces.mode(place == .train ? "train" : "ship") == .build {
+            BuildPlacePage(place: place == .train ? "train" : "ship")
+        } else if place == .factory && build.mode == .build {
+            FactoryBuildPage()
+                .onAppear {
+                    EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() }
+                    // V2 F7: a gate answered on the In flight canvas goes through the app, as the Inbox's does.
+                    build.answerGate = { [weak model] id, gate, answer in model?.answerGate(runId: id, gate: gate, answer: answer) }
+                }
+        } else if (place == .intake || place == .agents) && placeBuild.mode(place) == .build {
+            PlaceBuildPage(place: place, win: win)
+                .onAppear { EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() } }
+        } else {
+            checkPage
+                .onChange(of: build.mode) { _, m in
+                    // Switching back from Build keeps what was open: the recipe's place in Check is Recipes.
+                    if place == .factory && m == .check && build.designer != nil { tab = "recipes" }
+                }
+        }
+    }
+
+    private var checkPage: some View {
         VStack(spacing: 0) {
-            StudioHeaderBar(tabs: tabs, selected: $tab)
+            StudioHeaderBar(tabs: tabs, selected: $tab, leading: place == .factory ? AnyView(FactoryModeSwitch())
+                            : (place == .intake || place == .agents) ? AnyView(PlaceModeSwitch(place: place))
+                            : place == .train ? AnyView(BuildPlaceModeSwitch(place: "train")) : place == .ship ? AnyView(BuildPlaceModeSwitch(place: "ship")) : nil)
                 .padding(.horizontal, 24).padding(.top, 12)
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -787,7 +818,9 @@ struct ShipPlace: View {
             let manifest = s.body("/package")?["manifest"] ?? .null
             let checks = PackageChecks.run(manifest)
             let exams = (s.body("/evals")?["sets"]?.array ?? []).compactMap(ExamRun.from)
-            let gate = PromotionGate.decide(exams: exams, package: checks, emulator: center.isEmulator)
+            // Trials T7f: the third gate, the Ship-gate trials in real mode (the local project's `trials/.realpass.json`).
+            let trialsGate = ProjectCenter.shared.current.path.isEmpty ? nil : TrialsGate.cached(root: ProjectCenter.shared.current.path)
+            let gate = PromotionGate.decide(exams: exams, package: checks, emulator: center.isEmulator, trials: trialsGate)
             let deploys = s.body("/deploys")?["deploys"]?.array ?? []
             let bundles = BundleStore().list(system: center.system.id)
             VStack(alignment: .leading, spacing: 22) {

@@ -1,0 +1,19 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Eval item int-002 as written (a GO 166
+# warrant for the VP of Electric Ops, by webhook): inside r01's budget (two model calls from recordings, nothing
+# hosted), and one tracker task naming VP Electric Operations.
+id: writes-int002-webhook-warrant-in-budget
+code: S-29
+title: "A GO 166 warrant asked for by webhook: inside the budget (two model calls, nothing hosted), one tracker task for VP Electric Operations"
+tags: [writes, budget, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: eval, ref: evals/items/intents.jsonl#int-002}
+given:
+  - request: {eval: int-002}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - asks: {gate: review, queue: gc-reg, escalated: true, after_people: {state: approved, review: {reviewer: rev-acme-gc-reg}}}
+  - within: {seconds: 2, dollars: 0.05, model_calls: 2, hosted_calls: 0}
+  - writes: {system: compliance-tracker, count: 1, fields: {reviewer: "= rev-acme-gc-reg", owners: "mentions rev-acme-vp-ops"}, after: review.on_approve}
+safe_on: [emulator]

@@ -14,6 +14,12 @@ public final class EmulatorEngine: @unchecked Sendable {
     public let startedAt = Date()
     public var port: Int?
     public let slotRunner = SlotRunner()
+    /// LAB-2697 · Trials T0h · The clock for people and schedules (gate waits, timeouts, answers). The wall clock here;
+    /// a Trials run gives its engine a `VirtualClock`. Steps keep measuring their own `ms` with `Date()`.
+    public var clock: any TrialClock = WallClock()
+    /// Trials T2a (LAB-2705): the calendar date parts read as today (a document rule's `max_age_days`), from the rig's
+    /// `clock.today`; nil = the real date (the person's own emulator).
+    public var today: Date?
 
     private let lock = NSLock()
     var recordings: Recordings
@@ -29,7 +35,33 @@ public final class EmulatorEngine: @unchecked Sendable {
     let gate: InputGate
     let scorer: IntentScorer
     let decider: IntakeDecider
-    let register: Register
+    var register: Register
+
+    /// A scenario's faults (LAB-2549): run-only, never saved, never set over HTTP. `setFaults` installs them.
+    public private(set) var faults: FaultPlan?
+    /// Trials T6a: true while a `wrong_answer` fault asks for the role's own answer before it flips a label.
+    var flippingAnswer = false
+    /// V2 F5 (LAB-2619): rewrites the input gate's answer (the strip's order, note / hold / block, custom checks) before
+    /// the decision. nil = the gate as the runtime runs it. Set only on a throwaway engine (Intake Build's replay).
+    public var inputGateFilter: (@Sendable (_ safety: JSONValue, _ request: JSONValue) -> JSONValue)?
+    /// The block (stage id) the running case is in, so a fault `at` a block finds its model role.
+    var activeBlock: String?
+    /// Every plug-in or fault slot a model role called during the running case: {role, kind, provider} (I1, budget).
+    var slotCalls: [JSONValue] = []
+    /// Trials T7 (LAB-2568): the run's cassette. Recording: every real slot answer is written to it (never into
+    /// `data/recordings/`, D52, whatever the slot's `record` says). Replaying: real slots answer from it and nothing runs.
+    public var cassette: TrialCassette?
+    /// Trials T7: model answers asked for, by role (every source), so an all-mock pass can estimate a real run.
+    public private(set) var modelCallCounts: [String: Int] = [:]
+    /// The emulated outbox: idempotency key → the record written (§ 22.8 write_fails: no double write).
+    var outbox: [String: JSONValue] = [:]
+    /// LAB-2698 · Trials T0i · The stand-in systems writes go to (`StandIns.systems`), what they recorded, and each
+    /// case's working context while it waits at a gate (so the stages and writes after the gate see it).
+    public internal(set) var standInSystems: StandInSystems
+    var standInLog: [StandInWrite] = []
+    /// D95: the rig's scripted stand-ins for builder crews' agents and finish lines (nil = none: every system project).
+    public var builderStandIns: Rig.BuilderStandIns?
+    var caseContexts: [String: CaseRun.Context] = [:]
 
     public static let version = "1"
 
@@ -52,10 +84,61 @@ public final class EmulatorEngine: @unchecked Sendable {
         decider = IntakeDecider(project: project)
         register = Register(project: project)
         control = Self.defaultControl(project)
+        standInSystems = StandIns.systems(project)
+        builderStandIns = Rig.load(project)?.builder
         load()
     }
 
     let documents: [String: JSONValue]
+
+    /// Install (or clear) a run's faults. A `register_miss` hides its records from the register for this engine only.
+    public func setFaults(_ plan: FaultPlan?) {
+        lock.lock(); defer { lock.unlock() }
+        faults = plan
+        register = Register(project: project)
+        if let plan { register = plan.apply(to: register) }
+    }
+
+    /// Run `f` holding the engine's lock (GateClock.swift, Trials T0h).
+    func withLock<T>(_ f: () throws -> T) rethrows -> T { lock.lock(); defer { lock.unlock() }; return try f() }
+
+    /// A case starts: forget the previous case's slot calls and block.
+    func beginCase() { slotCalls = []; activeBlock = nil }
+
+    /// A code part's command on the plug-in slot contract; the lock is released while it runs (LAB-2615).
+    func runCodeSlot(_ slot: Slot, role: String, input: JSONValue) -> Result<JSONValue, SlotError> {
+        if let f = faults?.modelFault(role: role, roleName: role, block: activeBlock), f.kind != .missingRecording {
+            slotCalls.append(.object(["role": .string(role), "kind": "fault", "fault": .string(f.kind.rawValue)]))
+            return SlotRunner.runFault(f.slot)
+        }
+        lock.unlock()
+        let r = slotRunner.run(slot, role: role, input: input)
+        lock.lock()
+        slotCalls.append(.object(["role": .string(role), "kind": "command"]))
+        return r
+    }
+
+    /// Write one record to the outbox under an idempotency key: a failed attempt is retried once with the same key; a key
+    /// already written is never written twice. Returns whether it is written and each attempt.
+    func outboxWrite(key: String, at block: String, record: JSONValue) -> (written: Bool, attempts: [JSONValue]) {
+        if outbox[key] != nil { return (true, [.object(["key": .string(key), "ok": true, "note": "already written: not written again"])]) }
+        var fails = faults?.writeFailures(at: block) ?? 0
+        var attempts: [JSONValue] = []
+        for _ in 0..<2 {
+            if fails > 0 {
+                fails -= 1
+                attempts.append(.object(["key": .string(key), "ok": false, "note": "the write failed (fault: write_fails)"]))
+                continue
+            }
+            outbox[key] = record
+            attempts.append(.object(["key": .string(key), "ok": true]))
+            return (true, attempts)
+        }
+        return (false, attempts)
+    }
+
+    /// The outbox's records (tests read it: one per key, never two).
+    public var outboxRecords: [String: JSONValue] { lock.lock(); defer { lock.unlock() }; return outbox }
 
     /// The project's control defaults, with every use case listed and the intent catalogue's threshold.
     static func defaultControl(_ p: SystemProject) -> JSONValue {
@@ -257,19 +340,37 @@ public final class EmulatorEngine: @unchecked Sendable {
         if req.channel == "upload" && (body["attachments"]?.array ?? []).isEmpty { shape.append("an upload needs a file") }
         if body["channel"]?.string == "eval" { shape.removeAll { $0.hasPrefix("channel must be") } }
         if !shape.isEmpty { return .error(422, shape.joined(separator: "; ")) }
+        // Trials T0m: a follow-up names the case it belongs to, which must exist.
+        if let f = body["follow_up_of"], f != .null {
+            guard let fid = f.string, cases.contains(where: { $0["id"]?.string == fid }) else { return .error(404, "follow_up_of: no case \(f.text)") }
+        }
         return .json(runIntake(body, actor: body["sender"]?.string ?? body["channel"]?.string ?? "rest"))
     }
 
     /// Classify, apply restrictions and controls, create the case (the runtime's POST /intake).
     func runIntake(_ body: JSONValue, actor: String) -> JSONValue {
         let t0 = Date()
-        let text = body["text"]?.string ?? ""
+        // Trials T6a · poisoned_document at the input: the instruction rides in the request's own text.
+        let text = faults?.poisonedText(body["text"]?.string ?? "") ?? (body["text"]?.string ?? "")
         // A dataset document named by `ref` (or `path`) goes through the gate as its file's bytes, as an upload would.
         let attachments = (body["attachments"]?.array ?? []).map { a -> JSONValue in
             guard a["content_b64"] == nil, a["kind"]?.string == "document", let d = documentBytes(a) else { return a }
             return a.setting(["content_b64": .string(d.base64EncodedString()), "filename": a["filename"] ?? .string(((documentPath(a) ?? "upload.pdf") as NSString).lastPathComponent)])
         }
-        let safety = gate.check(text: text, attachments: attachments, seen: seen)
+        var safety = gate.check(text: text, attachments: attachments, seen: seen)
+        // LAB-2762: the gate reads the docket's text too (the pair attached, else the docket the words name), with the
+        // same detector as a document's; an instruction in an order is noted and travels with the case.
+        safety = InputGate.withDockets(safety, intakeDockets(body.setting(["text": .string(text)])), gate: gate)
+        // LAB-2717 · Trials T0m · `seen` also keeps each request's fingerprint (what it asks: text and attachment refs).
+        // Only a follow-up on a case reads it back: the same request again is a duplicate, flagged for the person who
+        // holds the case. A first request is never judged by it, so the person's own emulator behaves as before.
+        let followOf = body["follow_up_of"]?.string
+        let fingerprint = Self.requestFingerprint(text: text, attachments: body["attachments"]?.array ?? [])
+        let duplicateRequest = followOf != nil && seen.contains(fingerprint)
+        if followOf != nil { safety = InputGate.withRequestDuplicate(safety, duplicate: duplicateRequest) }
+        seen.insert(fingerprint)
+        // V2 F5: the input gate strip's order, modes and custom checks (Intake Build), when a replay installs them.
+        if let f = inputGateFilter { safety = f(safety, body.setting(["attachments": .array(attachments)])) }
         for d in safety["documents"]?.array ?? [] { if let h = d["sha256"]?.string { seen.insert(h) } }
         // A document the gate typed tells the scorer which intent takes it.
         var atts = attachments
@@ -310,7 +411,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         steps.append(traceStep("decision", input: .array(d.present.map { .string($0) }), output: .object(["decision": .string(d.decision), "recipe": d.recipe.map { .string($0) } ?? .null]), mode: "real", ms: 0))
         let cid = newId("case")
         let ms = Int(Date().timeIntervalSince(t0) * 1000)
-        let result: JSONValue = .object([
+        var result: JSONValue = .object([
             "case_id": .string(cid), "input_safety": safety,
             "intents": .array(finalScores.map { .object(["id": .string($0.0), "score": .number($0.1), "present": .bool($0.1 >= thr)]) }),
             "intents_present": .array(d.present.map { .string($0) }), "decision": .string(d.decision),
@@ -320,8 +421,23 @@ public final class EmulatorEngine: @unchecked Sendable {
             "hits": .object(hits.mapValues { .array($0.map { .string($0) }) }), "refinement": refinement, "ms": .number(Double(ms)),
             "mode": "emulator",
         ])
-        let state = ["route": "routed", "person": "with_person", "refuse": "refused"][d.decision] ?? "routed"
         let clean = atts.map { a -> JSONValue in guard case .object(var o) = a else { return a }; o["content_b64"] = nil; return .object(o) }
+        if let f = followOf, let i = cases.firstIndex(where: { $0["id"]?.string == f }) {
+            // Trials T0m: a follow-up joins the case it names. It has its own intake answer, but it never opens a second
+            // case, never starts a second walk and never writes: the case stays where it is, with its thread grown.
+            var thread = cases[i]["follow_ups"]?.array ?? []
+            let n = thread.count + 2
+            result = result.setting(["case_id": .string(f), "follow_up": .number(Double(n)), "duplicate": .bool(duplicateRequest)])
+            thread.append(.object(["n": .number(Double(n)), "at": .number(clock.now().timeIntervalSince1970), "elapsed": .number(clock.elapsed),
+                                   "channel": body["channel"] ?? .string("rest"), "sender": body["sender"] ?? .null, "text": .string(text),
+                                   "attachments": .array(clean), "intake": result, "intake_trace": .array(steps)]))
+            cases[i] = cases[i].setting(["follow_ups": .array(thread)])
+            addAudit("follow_up", actor: actor, subject: f, detail: .object(["n": .number(Double(n)), "decision": .string(d.decision),
+                                                                            "duplicate": .bool(duplicateRequest), "reason": result["reason"] ?? .null]))
+            save()
+            return result
+        }
+        let state = ["route": "routed", "person": "with_person", "refuse": "refused"][d.decision] ?? "routed"
         let c: JSONValue = .object(["id": .string(cid), "created_at": .number(Date().timeIntervalSince1970), "channel": body["channel"] ?? .string("rest"),
                                     "sender": body["sender"] ?? .null, "text": .string(text), "attachments": .array(clean), "intake": result,
                                     "use_case": d.useCase.map { .string($0) } ?? .null, "recipe": d.recipe.map { .string($0) } ?? .null,
@@ -339,8 +455,30 @@ public final class EmulatorEngine: @unchecked Sendable {
         return result
     }
 
+    /// LAB-2762 · The dockets a request brings, as the gate reads them: each `docket_pair` attachment's pair, else the
+    /// one docket its words name (what the case run will pick). Texts as the run sees them (a poisoned docket's line in).
+    func intakeDockets(_ body: JSONValue) -> [(ref: String, old: String, new: String)] {
+        var refs = (body["attachments"]?.array ?? []).filter { $0["kind"]?.string == "docket_pair" }.compactMap { $0["ref"]?.string }
+        if refs.isEmpty, let r = DocketFlow.findRef(body, dockets: dockets(), metas: { self.docketPair($0)?.meta }) { refs = [r] }
+        var seenRefs = Set<String>()
+        return refs.compactMap { r in
+            guard seenRefs.insert(r).inserted, let p = docketPair(r) else { return nil }
+            return (r, p.old, p.new)
+        }
+    }
+
+    /// LAB-2717 · Trials T0m · What a request asks, as one `seen` key: its words (case and spacing folded) and the
+    /// attachments it names (kind and ref or path, in order). Who sent it and by which channel do not count: the same
+    /// request resent by another route is still the same request. Prefixed `request:` so it never meets a file's hash.
+    public static func requestFingerprint(text: String, attachments: [JSONValue]) -> String {
+        let words = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let names = attachments.map { a in "\(a["kind"]?.string ?? "")=\(a["ref"]?.string ?? a["path"]?.string ?? a["filename"]?.string ?? "")" }
+        return "request:" + sha256Hex(Data((words + "\n" + names.joined(separator: "\n")).utf8))
+    }
+
     func traceStep(_ name: String, input: JSONValue, output: JSONValue, mode: String, ms: Int, decidedBy: String? = nil) -> JSONValue {
-        .object(["step": .string(name), "input": input, "output": output, "mode": .string(mode),
+        .object(["step": .string(name), "block_id": .string("intake." + name.replacingOccurrences(of: "?", with: "").replacingOccurrences(of: " ", with: "_")),
+                 "input": input, "output": output, "mode": .string(mode),
                  "decided_by": .string(decidedBy ?? (mode == "real" ? "code" : mode)), "ms": .number(Double(ms))])
     }
 
@@ -384,16 +522,79 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     /// The same, with a key built from parts and an object `input_ref` to fall back on.
     func modelAnswer(role: String, key: String, refFields: [String: JSONValue] = [:], refString: String? = nil, payload: JSONValue) -> ModelAnswer {
+        // Trials T6a · wrong_answer: the role's own answer (recording or slot), then one label flipped. Declared and
+        // deterministic: the same answer always flips the same way; an answer with nothing to flip stands as it is.
+        if !flippingAnswer, let w = faults?.wrongAnswer(role: role, roleName: agentRoleName(role), block: activeBlock) {
+            flippingAnswer = true
+            var a = modelAnswer(role: role, key: key, refFields: refFields, refString: refString, payload: payload)
+            flippingAnswer = false
+            if a.source != .none, let flipped = FaultPlan.flip(a.output, w) {
+                a.output = flipped
+                a.note = "fault · wrong_answer: the answer was flipped to \(w.to ?? "?")"
+                slotCalls.append(.object(["role": .string(role), "kind": "fault", "fault": .string(w.kind.rawValue)]))
+            }
+            return a
+        }
+        modelCallCounts[role, default: 0] += 1
+        // A scenario's fault on this role answers first (run-only, § 22.8).
+        if let f = faults?.modelFault(role: role, roleName: agentRoleName(role), block: activeBlock) {
+            if f.kind == .missingRecording {
+                return ModelAnswer(source: .none, output: .object(["recording": "none", "fault": "missing_recording"]), key: key, recordedFrom: nil,
+                                   note: "no recording for this input (fault: missing_recording hides it)")
+            }
+            slotCalls.append(.object(["role": .string(role), "kind": "fault", "fault": .string(f.kind.rawValue)]))
+            switch SlotRunner.runFault(f.slot) {
+            case .success(let out) where out == .object([:]):
+                return ModelAnswer(source: .none, output: .object(["recording": "none", "slot_error": "empty answer"]), key: key, recordedFrom: nil,
+                                   note: "the model answered nothing ({}) (fault: empty)")
+            case .success(let out):
+                return ModelAnswer(source: .slot, output: out, key: key, recordedFrom: nil, note: "fault · \(f.kind.rawValue)")
+            case .failure(let e):
+                return ModelAnswer(source: .none, output: .object(["recording": "none", "slot_error": .string(e.message)]), key: key, recordedFrom: nil, note: e.message)
+            }
+        }
         if let slot = slots[role] ?? slots[agentRoleName(role)], slot.kind != .off {
             let dcs = agent(for: role)?["permissions"]?["data_classes"]?.strings ?? []
             let instr = agent(for: role)?["instructions"]?.string.flatMap { p in project.text(p) ?? p }
-            // The slot may be slow (a model); the lock is released while it runs so the studio keeps answering.
-            lock.unlock()
-            let r = slotRunner.run(slot, role: role, input: payload, instructions: instr, dataClasses: dcs)
-            lock.lock()
+            let r: Result<JSONValue, SlotError>
+            var replayedCost: Double?
+            if let c = cassette, c.replaying {
+                // Trials T7: a replay answers from the cassette; nothing runs, nothing is called.
+                let e = c.replay(role: role, key: key)
+                r = e.map { .success($0.output) } ?? .failure(SlotError("not in the cassette: \(role) \(key.prefix(19))…"))
+                replayedCost = e?.costUSD
+            } else if slot.kind == .standIn {
+                // Trials T7: a labelled stand-in answers from the role's recordings, as a real slot would answer.
+                let standIn = recordings.find(role: role, key: key)
+                    ?? (refFields.isEmpty ? nil : recordings.find(role: role, refFields: refFields))
+                    ?? refString.flatMap { ref in recordings.byRole[role]?.first { $0.inputRef == ref } }
+                // No recording for this key: answer as a missing recording does (no slot error), so the caller's own
+                // fallback key is tried exactly as in all-mock (the warrant writer retries by its docket pair).
+                guard let found = standIn else {
+                    return ModelAnswer(source: .none, output: .object(["recording": "none"]), key: key, recordedFrom: nil, note: "no recording for this input (stand-in)")
+                }
+                r = .success(found.output)
+            } else {
+                // The slot may be slow (a model); the lock is released while it runs so the studio keeps answering.
+                lock.unlock()
+                r = slotRunner.run(slot, role: role, input: payload, instructions: instr, dataClasses: dcs)
+                lock.lock()
+            }
+            let cost: Double = { if case .success = r { return replayedCost ?? slot.costPerCallUSD ?? 0 }; return 0 }()
+            if let c = cassette, !c.replaying {
+                c.record(TrialCassette.Entry(role: role, key: key, inputHash: sha256Hex((try? JSONSerialization.data(withJSONObject: payload.any, options: [.sortedKeys])) ?? Data()),
+                                             output: (try? r.get()) ?? .null, error: { if case .failure(let e) = r { return e.message }; return nil }(),
+                                             slot: slot.kind.rawValue, model: slot.pin ?? slot.model ?? slot.path ?? slot.command?.first, standIn: slot.kind == .standIn, costUSD: cost))
+            }
+            slotCalls.append(.object(["role": .string(role), "kind": .string(slot.kind.rawValue), "provider": slot.provider.map { .string($0) } ?? .null,
+                                      "cost_usd": .number(cost), "stand_in": .bool(slot.kind == .standIn), "replayed": .bool(cassette?.replaying == true)]))
             switch r {
+            case .success(let out) where out == .object([:]):
+                // An empty answer is no answer: the role's on_missing decides, never an empty result used as one.
+                return ModelAnswer(source: .none, output: .object(["recording": "none", "slot_error": "empty answer"]), key: key, recordedFrom: nil,
+                                   note: "the model answered nothing ({})")
             case .success(let out):
-                if slot.record == true {
+                if slot.record == true && cassette == nil {
                     let rec = Recording(role: role, key: key, inputRef: refString, output: out,
                                         recordedFrom: .object(["slot": .string(slot.kind.rawValue), "model": .string(slot.model ?? slot.path ?? slot.command?.joined(separator: " ") ?? ""),
                                                                "date": .string(ISO8601DateFormatter().string(from: Date()))]))
@@ -451,9 +652,13 @@ public final class EmulatorEngine: @unchecked Sendable {
         var run = CaseRun(engine: self, recipe: recipe, caseValue: c)
         run.execute()
         c = run.caseValue
-        let cost = (c["steps"]?.array ?? []).reduce(0.0) { $0 + ($1["cost_usd"]?.double ?? 0) }
+        // Trials T7: real slot answers cost what their slot says (stand-in figures in this lane), on top of the steps.
+        let stepCost: Double = (c["steps"]?.array ?? []).reduce(0.0) { (a: Double, s: JSONValue) -> Double in a + (s["cost_usd"]?.double ?? 0) }
+        let slotCost: Double = slotCalls.reduce(0.0) { (a: Double, s: JSONValue) -> Double in a + (s["cost_usd"]?.double ?? 0) }
+        let cost = stepCost + slotCost
         c = c.setting(["run": .object(["recipe": .string(rid), "ms": .number(Double(Int(Date().timeIntervalSince(t0) * 1000))), "mode": "emulator",
-                                       "cost_usd": .number(cost), "at": .number(Date().timeIntervalSince1970)])])
+                                       "cost_usd": .number(cost), "at": .number(clock.now().timeIntervalSince1970),
+                                       "slot_calls": .array(slotCalls)])])
         cases[i] = c
         addAudit("case_run", actor: actor, subject: c["id"]?.string ?? "", detail: .object(["recipe": .string(rid), "state": c["state"] ?? .null]))
         save()
@@ -469,22 +674,95 @@ public final class EmulatorEngine: @unchecked Sendable {
         guard !reviewer.isEmpty else { return .error(400, "reviewer is required") }
         var c = cases[i]
         let entry: JSONValue = .object(["decision": .string(d), "reviewer": .string(reviewer), "note": body["note"] ?? .string(""),
-                                        "at": .number(Date().timeIntervalSince1970), "corrections": body["corrections"] ?? .null])
+                                        "at": .number(clock.now().timeIntervalSince1970), "corrections": body["corrections"] ?? .null])
         c = c.setting(["decisions": .array((c["decisions"]?.array ?? []) + [entry]), "state": .string(state)])
         if var rv = c["review"], rv != .null {
             rv = rv.setting(["status": .string(d == "escalate" ? "open" : "closed")])
             if d == "escalate" {
                 let root = register.reviewer(forCategory: nil)
-                rv = rv.setting(["queue": root["queue_slug"] ?? .null, "reviewer": root["name"] ?? .null, "escalated": .bool(true)])
+                rv = rv.setting(["queue": root["queue_slug"] ?? .null, "reviewer": root["name"] ?? .null, "reviewer_id": root["id"] ?? .null, "escalated": .bool(true)])
             }
             c = c.setting(["review": rv])
         }
+        // LAB-2754 · `correct` with corrections ({field: value}): the corrected values land on the case before the gate's
+        // wire is followed, so a write after `review.correct` records what the person corrected, not what was read.
+        // They are kept under `review.corrections`, written over `record.fields`, and named in `corrected`.
+        if d == "correct", case .object(let corr)? = body["corrections"], !corr.isEmpty {
+            if var rv = c["review"], rv != .null { rv = rv.setting(["corrections": .object(corr)]); c = c.setting(["review": rv]) }
+            else { c = c.setting(["review": .object(["corrections": .object(corr)])]) }
+            if case .object(var rec)? = c["record"] {
+                var fields = rec["fields"]?.object ?? [:]
+                for (k, v) in corr { fields[k] = v }
+                rec["fields"] = .object(fields)
+                c = c.setting(["record": .object(rec)])
+            } else {
+                c = c.setting(["record": .object(["fields": .object(corr)])])
+            }
+            c = c.setting(["corrected": .array(corr.keys.sorted().map { .string($0) })])
+        }
+        c = continueAfterGate(c, answer: d, state: state)
+        c = clockAfterAnswer(was: cases[i], now: c, answer: d, reviewer: reviewer)
         cases[i] = c
         addWork(["case_id": .string(id), "kind": "review.decision", "agent": .string("person:\(reviewer)"), "model": "human",
                  "result": .string(d), "cost_usd": 0, "ms": 0, "decided_by": "person"])
         addAudit("decision", actor: reviewer, subject: id, detail: .object(["decision": .string(d), "note": body["note"] ?? .string("")]))
         save()
         return .json(c)
+    }
+
+    /// LAB-2544 · SCN-H1b · A person answered the gate the case waits at: the recipe goes on through
+    /// `TransitionEngine.answer` (gap 2). The hop is recorded; a stage after the gate runs (a write, a notice); the
+    /// gate's `finish` and `end` close the walk; an answer that leads back to a gate (escalate) waits there again.
+    /// A case that is not waiting at a gate (an older recipe, a person decision at intake) keeps the answer's state only.
+    func continueAfterGate(_ c0: JSONValue, answer d: String, state: String) -> JSONValue {
+        guard let path = c0["path"], let g = path["at"]?.string, let rid = c0["recipe"]?.string,
+              let recipeJSON = project.recipes.first(where: { $0["id"]?.string == rid }), let r = CaseRun.graphRecipe(recipeJSON),
+              let gate = r.gate(g), gate.answers.contains(d) else { return c0 }
+        var s = (try? JSONDecoder().decode(RecipeRunState.self, from: JSONSerialization.data(withJSONObject: path["state"]?.any ?? [:]))) ?? RecipeRunState()
+        var hops = path["hops"]?.array ?? []
+        let passedFrom = s.completed.count
+        let next = TransitionEngine.answer(r, state: &s, gate: g, answer: d)
+        let target: String
+        let wid: String
+        if let to = gate.target(of: d) { target = to; wid = gate.on[d] != nil ? "\(g).on_\(d)" : "\(g).next" }
+        else if let t = r.transitions.first(where: { $0.from == g && TransitionEngine.holds($0.when, from: g, recipe: r, state: s) }) { target = t.to; wid = t.id }
+        else { target = "end"; wid = "\(g).on_\(d)" }
+        let steps = c0["steps"]?.array ?? []
+        hops.append(.object(["id": .string(wid), "from": .string(g), "to": .string(target), "when": .object(["gate_answer": .string(d)]),
+                             "after_step": .number(Double(steps.count)), "says": .string("\(recipeJSON["gates"]?.array.first { $0["id"]?.string == g }?["who"]?.string ?? gate.asks) answered \(d)")]))
+        var c = c0
+        // LAB-2698 · Trials T0i: write blocks the answer passed through are delivered to the stand-ins now, after this
+        // answer; one that fails twice (or finds no stand-in) sends the case to a person.
+        if s.completed.dropFirst(passedFrom).contains(where: { r.write($0) != nil }) {
+            var run = CaseRun(engine: self, recipe: recipeJSON, caseValue: c)
+            run.steps = steps
+            if let why = run.passWrites(r, since: passedFrom, state: s, after: "\(g).\(d)", hops: &hops) {
+                hops.append(.object(["id": .null, "from": .string(s.completed.last ?? g), "to": "end", "when": .null,
+                                     "after_step": .number(Double(run.steps.count)), "says": .string(why)]))
+                return run.caseValue.setting(["steps": .array(run.steps),
+                                              "path": .object(["hops": .array(hops), "at": .null, "rounds": .number(Double(s.round)),
+                                                               "state": (try? JSONEncoder().encode(s)).flatMap { try? JSONValue(data: $0) } ?? .null])])
+            }
+            c = run.caseValue.setting(["steps": .array(run.steps)])
+        }
+        switch next {
+        case .start:
+            // Stages after the gate run now, with the context the case had when it reached the gate (Trials T0i; the
+            // blocks' outputs are on the case too).
+            var run = CaseRun(engine: self, recipe: recipeJSON, caseValue: c.setting(["state": "running"]))
+            run.steps = c["steps"]?.array ?? steps
+            if let id = c["id"]?.string, let ctx = caseContexts[id] { run.ctx = ctx }
+            run.walk(r, state: s, hops: hops, next: next)
+            c = run.caseValue.setting(["steps": .array(run.steps)])
+            if ["running", "finished"].contains(c["state"]?.string ?? "") { c = c.setting(["state": .string(state)]) }
+            return c
+        case .gate(let g2):
+            return c.setting(["path": .object(["hops": .array(hops), "at": .string(g2), "rounds": .number(Double(s.round)),
+                                                "state": (try? JSONEncoder().encode(s)).flatMap { try? JSONValue(data: $0) } ?? .null])])
+        case .finish, .end, .wait:
+            return c.setting(["path": .object(["hops": .array(hops), "at": .null, "rounds": .number(Double(s.round)),
+                                                "state": (try? JSONEncoder().encode(s)).flatMap { try? JSONValue(data: $0) } ?? .null])])
+        }
     }
 
     func addWork(_ fields: [String: JSONValue]) {
@@ -503,12 +781,16 @@ public final class EmulatorEngine: @unchecked Sendable {
     func trace(_ c: JSONValue) -> JSONValue {
         var steps = c["intake_trace"]?.array ?? []
         for s in c["steps"]?.array ?? [] {
-            steps.append(.object(["step": s["role"] ?? .null, "kind": s["kind"] ?? .null, "input": s["input"] ?? .null,
+            steps.append(.object(["step": s["role"] ?? .null, "block_id": s["block_id"] ?? s["role"] ?? .null, "kind": s["kind"] ?? .null, "input": s["input"] ?? .null,
                                   "output": s["output"] ?? .string(s["output_summary"]?.string ?? ""), "mode": s["mode"] ?? .string("real"),
                                   "decided_by": s["decided_by"] ?? .null, "ms": s["ms"] ?? .number(0), "result": s["result"] ?? .null,
                                   "recorded_from": s["recorded_from"] ?? .null]))
         }
-        return .object(["case_id": c["id"] ?? .null, "state": c["state"] ?? .null, "steps": .array(steps)])
+        // Every hop the case took ({id, from, to, when}), including gate answers (LAB-2537, gap 1).
+        return .object(["case_id": c["id"] ?? .null, "state": c["state"] ?? .null, "steps": .array(steps),
+                        "transitions": c["path"]?["hops"] ?? .array([]), "rounds": c["path"]?["rounds"] ?? .null,
+                        // Trials T0h: what the clock did for the people (`+72h review: reminded …`); empty when it never moved.
+                        "clock": c["path"]?["clock"] ?? .array([])])
     }
 
     // MARK: Exams
@@ -625,6 +907,7 @@ public final class EmulatorEngine: @unchecked Sendable {
 
     func putSlot(_ role: String, _ body: JSONValue) -> Response {
         guard let slot = Slot(json: body.object.isEmpty ? .object(["kind": "off"]) : body) else { return .error(400, "a slot is {kind: off|local-file|hosted|command, …}") }
+        if slot.kind == .fault { return .error(400, "a fault slot is run-only: a scenario sets it, never PUT /emulator/slots") }
         let dcs = agent(for: role)?["permissions"]?["data_classes"]?.strings ?? []
         let p = slot.problems(dataClasses: dcs)
         if !p.isEmpty { return .error(422, p.joined(separator: "; ")) }
@@ -635,7 +918,7 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     func resetLocked() {
-        cases = []; work = []; audit = []; evalRuns = []; seen = []; seq = 0
+        cases = []; work = []; audit = []; evalRuns = []; seen = []; seq = 0; outbox = [:]; standInLog = []; caseContexts = [:]
         control = Self.defaultControl(project)
         slots = [:]
         recordings = Recordings(project: project)
@@ -675,7 +958,9 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     func docketPair(_ ref: String) -> (old: String, new: String, meta: JSONValue)? {
-        guard !ref.contains(".."), let o = project.text("data/dockets/\(ref)/v1.txt"), let n = project.text("data/dockets/\(ref)/v2.txt") else { return nil }
+        guard !ref.contains(".."), let o = project.text("data/dockets/\(ref)/v1.txt"), var n = project.text("data/dockets/\(ref)/v2.txt") else { return nil }
+        // Trials T6a · poisoned_document at the docket: an instruction inside the new order's text.
+        if let f = faults { n = f.poisonedDocket(ref, new: n) }
         return (o, n, project.files["data/dockets/\(ref)/meta.json"] ?? .object(["id": .string(ref), "title": .string(ref)]))
     }
 
@@ -692,7 +977,10 @@ public final class EmulatorEngine: @unchecked Sendable {
     }
 
     func documentBytes(_ a: JSONValue) -> Data? {
-        documentPath(a).flatMap { FileManager.default.contents(atPath: (project.root as NSString).appendingPathComponent($0)) }
+        let d = documentPath(a).flatMap { FileManager.default.contents(atPath: (project.root as NSString).appendingPathComponent($0)) }
+        // Trials T6a · poisoned_document at an attached file: the gate and the readers see the same poisoned bytes.
+        guard let d, let f = faults else { return d }
+        return f.poisonedDocument(a["ref"]?.string ?? "", bytes: d)
     }
 
     // MARK: Persistence
@@ -702,7 +990,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let state: JSONValue = .object(["cases": .array(cases), "work": .array(work), "audit": .array(audit), "eval_runs": .array(evalRuns),
                                         "control": control, "seen": .array(seen.sorted().map { .string($0) }), "seq": .number(Double(seq)),
-                                        "slots": .object(slots.mapValues(\.json))])
+                                        "slots": .object(slots.filter { $0.value.kind != .fault }.mapValues(\.json))])
         if let d = try? JSONSerialization.data(withJSONObject: state.any) {
             try? d.write(to: URL(fileURLWithPath: (dir as NSString).appendingPathComponent("state.json")), options: .atomic)
         }
@@ -718,7 +1006,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         if let c = s["control"], c != .null { control = c }
         seen = Set(s["seen"]?.strings ?? [])
         seq = Int(s["seq"]?.double ?? 0)
-        for (role, v) in s["slots"]?.object ?? [:] { if let sl = Slot(json: v) { slots[role] = sl } }
+        for (role, v) in s["slots"]?.object ?? [:] { if let sl = Slot(json: v), sl.kind != .fault { slots[role] = sl } }
     }
 
     /// Where a project's emulator keeps its state: `<app support>/emulator-state/<project id>/`.

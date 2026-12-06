@@ -1,0 +1,23 @@
+# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. A cast variant of sample r02: VP Asset
+# Management escalates, so the case goes up to the root reviewer (the Director, Regulatory Affairs, the deputy), who
+# approves. One tracker task, signed off by the deputy.
+id: variant-r02-vp-asset-escalates-to-deputy
+code: S-25
+title: "GO 174 with VP Asset Management escalating: the case goes up to the Director, Regulatory Affairs, who approves; one tracker task"
+tags: [cast, route]
+traces:
+  use_case: regulatory_dockets
+  intents: [reg_change_assess]
+  source: {kind: hand, ref: data/requests/r02.json}
+given:
+  - request: {sample: r02}
+when:
+  people:
+    - {who: rev-acme-vp-asset, at: review, answer: escalate, note: "wants the deputy to read it"}
+    - {who: rev-acme-regaff, at: review, answer: approve, note: "the deputy takes what came up the chain"}
+then:
+  - routed_to: {intents: [reg_change_assess], recipe: docket-change-to-action}
+  - asks: {gate: review, queue: vp-asset, escalated: false, after_people: {state: approved, review: {queue: regaff, reviewer: rev-acme-regaff, escalated: true}}}
+  - expect_path: {wires: [{id: review.on_escalate}, {id: review.on_approve}]}
+  - writes: {system: compliance-tracker, count: 1, fields: {reviewer: "= rev-acme-regaff"}, after: review.on_approve}
+safe_on: [emulator]

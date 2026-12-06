@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:notes@1",
+  "title": "A notes sidecar: one note per block, by stable block id (D64)",
+  "x-oneroof-files": [
+    "recipes/*.notes.json"
+  ],
+  "type": "object",
+  "additionalProperties": {
+    "type": "string"
+  }
+}

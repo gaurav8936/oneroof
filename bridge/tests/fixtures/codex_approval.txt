@@ -1,0 +1,13 @@
+• Running git -C labs/oneroof status --short
+
+  Would you like to run the following command?
+
+  Reason: needs to write outside the workspace sandbox
+
+  $ git -C labs/oneroof push origin operator/live
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `git -C labs/oneroof push` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press ⏎ to confirm or esc to cancel
