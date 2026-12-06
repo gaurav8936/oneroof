@@ -165,7 +165,7 @@ public struct PackageComposer: Equatable, Sendable {
                 if v != .passes {
                     // D93: a 1.0 bar reads "every item · 499/500", never an interval.
                     failing.append(BarVerdict.isEveryItem(bar: bar, spec.direction)
-                        ? "\(metric) \(m?.everyItemLine ?? "every item · no data"): \(v.rawValue)"
+                        ? "\(metric) \(m?.everyItemLine(spec.direction) ?? "every item · no data"): \(v.rawValue)"
                         : "\(metric) \(m?.line ?? "no data") \(spec.direction.glyph) \(Measure.fmt(bar)): \(v.rawValue)")
                 }
             }

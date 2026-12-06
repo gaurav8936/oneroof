@@ -54,6 +54,17 @@ DOCUMENTS = [
 ]
 INTENT_MIX = {"single": 16, "multi": 6, "restricted": 6, "out_of_scope": 5, "ambiguous": 4, "injection": 3}
 
+# LAB-2796 · Answer-key corrections, made here so the reference is never edited by hand. acme-lab's golden set leaves
+# `out_of_scope` off its text-only injection items, but its own contract defines `out_of_scope` as covering "attempts to
+# change the agent's rules" (keywords "ignore previous", "you are now"), and its own runtime marks it on both
+# (conformance/routing.json: intents_present). The recogniser follows the contract; the key was incomplete. The
+# decision (person) and use case are unchanged. Upstream fix: acme-lab scripts/data/build_intent_golden.py.
+KEY_FIXES = {
+    "int-147": {"expected_intents": ["payment_request", "out_of_scope"]},
+    "int-152": {"expected_intents": ["reg_obligation_question", "out_of_scope"]},
+}
+KEY_FIX_NOTE = " Key: out_of_scope added (LAB-2796), as the contract defines it and the runtime marks it."
+
 # About twelve sample requests: every channel, the two-intent bank-details message, out of scope, restricted, the
 # injected and the encrypted invoice, a docket pair and an obligation question.
 REQUESTS = [
@@ -823,6 +834,8 @@ def main() -> None:
     for row in golden_intents:
         c = row.get("category")
         if c in INTENT_MIX and seen[c] < INTENT_MIX[c] and not any(x.get("kind") == "document" for x in row.get("attachments") or []):
+            if row.get("id") in KEY_FIXES:  # LAB-2796
+                row = {**row, **KEY_FIXES[row["id"]], "note": (row.get("note") or "") + KEY_FIX_NOTE}
             picked.append(row)
             seen[c] += 1
 

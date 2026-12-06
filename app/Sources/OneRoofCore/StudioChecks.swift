@@ -139,7 +139,8 @@ public struct ExamRun: Equatable, Sendable {
         public var ceiling = false
         public var isCeiling: Bool { ceiling || name.hasSuffix("_max") }
         /// D93: a floor of exactly 1.0: every item must pass (the point rate already says so: k = n).
-        public var everyItem: Bool { !isCeiling && mustPass == 1.0 }
+        /// LAB-2820: and a ceiling of exactly 0: no item may fail (the point rate already says so: k = 0).
+        public var everyItem: Bool { isCeiling ? mustPass == 0 : mustPass == 1.0 }
         public var meets: Bool? {
             guard let bar = mustPass else { return nil }
             guard let r = rate.rate else { return false }
@@ -185,7 +186,7 @@ public struct ExamRun: Equatable, Sendable {
         let failing = bars.filter { $0.meets != true }
         // D93: a 1.0 bar is the every-item rule: shown as the count ("every item · 499/500"), never as a rate.
         return failing.isEmpty ? "passes \(bars.count) bar\(bars.count == 1 ? "" : "s")"
-                               : "fails: " + failing.map { $0.everyItem ? "\($0.name) every item · \($0.rate.k)/\($0.rate.n)"
+                               : "fails: " + failing.map { $0.everyItem ? "\($0.name) every item · \($0.isCeiling ? $0.rate.n - $0.rate.k : $0.rate.k)/\($0.rate.n)"
                                    : "\($0.name) \($0.rate.rate.map { String(format: "%.2f", $0) } ?? "no data") \($0.isCeiling ? ">" : "<") \(String(format: "%.2f", $0.mustPass!))" }.joined(separator: "; ")
     }
 }
