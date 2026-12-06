@@ -160,3 +160,53 @@ Stays `status: draft`; the daily pass (LAB-2742) keeps it current; publish only 
 compromised relay, stolen APNs key), the handshake and frame format as one spec shared by the direct path and the relay,
 the relay's hosting (cluster, domain, rate limits, retention), the alert server's data (device token, kind, sealed text)
 and its failure behaviour, and what the App Store build claims at each release.
+
+## 6 · Release 1.1 spec: keys + alerts + relay as one release (owner, 5 Dec evening; LAB-2791)
+
+Owner: build 1.1 and 1.2 as **one release** (iPad and 1.3 dropped for now); full authority to create the relay domain
+on zibajoon.com, deploy and test it. The security protocol (keys, sealed requests, sealed live view) is built (helper
+0.8.0, `bridge/README.md` § 0.8.0). The relay and the alert server carry those frames unchanged.
+
+### 6.1 Threat model (what each part must survive)
+
+| Threat | Defence |
+|---|---|
+| Lost or stolen phone | Revoke from the Mac (`roof-phone revoke`) or another phone; device key never leaves the phone (Keychain, this-device-only); Face ID for risky answers |
+| Hostile Wi-Fi / cellular | Every request and terminal frame sealed (X25519 + ChaCha20-Poly1305), replay counters; token mode removed in the release after 1.1 |
+| Compromised relay | Sees only ciphertext, sizes, timing, routing ids; cannot forge (no keys), replay (counters) or reorder (in-order nonces) frames; worst case it drops traffic (denial of service), which the direct path still survives |
+| Stolen APNs key (on the cluster) | Lets an attacker send alerts to known device tokens, never read sessions; alert text is sealed to the phone's key so the attacker can't learn content; rotate by revoking the key in the developer portal |
+| Relay abuse (bandwidth) | Per-Mac and per-IP rate limits, frame size cap, idle timeouts, no storage |
+
+### 6.2 Relay (`relay.zibajoon.com`)
+
+- **Service:** `roof-relay`, a small stateless WebSocket pipe (its own repo folder `relay/` in oneroof, open source,
+  self-hostable with one container). Deployed through the standard path (Woodpecker → Kargo → Argo CD) on the Zibajoon
+  cluster, TLS from the cluster's issuer, host `relay.zibajoon.com`.
+- **Mac side:** the helper keeps one outbound WebSocket: `wss://relay.zibajoon.com/v1/mac` with header
+  `X-Roof-Mac: <mac id>` (= first 16 hex of SHA-256(M)) and a signed hello proving it holds M (relay verifies nothing
+  cryptographic beyond "the same Mac id can't connect twice"; the end-to-end layer is the real authentication).
+- **Phone side:** when every direct address fails, the phone opens `wss://relay.zibajoon.com/v1/phone?mac=<mac id>`.
+  The relay tells the Mac "new phone stream n" over its control channel; frames are multiplexed as
+  `stream id (4 bytes) ‖ opaque payload`. Inside each stream the phone speaks exactly the sealed protocol of § 0.8.0
+  (session-key, sealed requests, sealed live view), so the helper runs the same code for direct and relayed traffic.
+- **Discovery:** the pairing link gains `relay=relay.zibajoon.com` (the helper's setting; never hard-coded in the app),
+  and `/api/hello` reports it, so a future One Roof domain needs no app update.
+- **Limits:** 16 KB frames, 4 phone streams per Mac, 50 MB/day per Mac (soft, logged), idle close after 10 min.
+  Logs: counts and byte totals per Mac id per hour; no payloads, no IPs kept beyond 24 h.
+
+### 6.3 Alert server (same service, `relay.zibajoon.com/v1/push`)
+
+- Holds the APNs key (cluster Secret). The Mac POSTs `{device token, kind, sealed}` over its relay connection (so only a
+  connected Mac can push); `sealed` = alert text sealed to the phone's device key (X25519 box, like pairing v2).
+- The phone's **Notification Service Extension** opens `sealed` with its device key from the shared Keychain group and
+  shows the real text; on failure it shows "A session needs you". Categories as today (QUESTION, QUESTION_RISKY).
+- The relay sends `apns-push-type: alert`, `mutable-content: 1`, topic `io.github.gaurav8936.oneroof.ios`, production
+  for App Store/TestFlight, sandbox for debug builds (the phone says which when it registers).
+- The owner's own Mac may keep signing locally (its own key) when the helper has `apns.env`; otherwise it uses the relay.
+
+### 6.4 What each build claims
+
+- **1.0 (in review):** no alerts; direct only (home Wi-Fi, Tailscale).
+- **1.0.1:** connection-drop fix.
+- **1.1:** per-phone keys, revoke, activity log, alerts for everyone, works anywhere (relay fallback), end to end
+  encrypted; listing and privacy page updated *before* submission to say exactly what the relay and alert server see.
