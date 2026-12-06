@@ -28,6 +28,8 @@ public struct TeamGate: Equatable, Sendable, Identifiable {
 public struct TeamDesign: Equatable, Sendable {
     public var registry: TeamRegistry
     public var note: String?
+    /// LAB-2764 (D92): `signers:` as written (ids that sign a Trials acceptance, `{id, title}`); kept on every save.
+    public var signers: JSONValue?
     public var gates: [TeamGate]
     /// The customer's caps (`approval_limits` in the controls the customer may only tighten), by kind.
     public var customerLimits: [String: Double]
@@ -68,8 +70,10 @@ public struct TeamDesign: Equatable, Sendable {
         let ctx = CheckContext.load(project: project)
         var caps: [String: Double] = [:]
         for (k, v) in ctx.controls?.value("approval_limits")?.object ?? [:] { if let n = v.double, case .number = v { caps[k] = n } }
-        return TeamDesign(registry: reg, note: raw?["note"]?.string, gates: gates(project: project), customerLimits: caps,
-                          readOnly: readOnly ?? (sys?["read_only"]?.bool ?? false), projectName: sys?["name"]?.string ?? (project as NSString).lastPathComponent)
+        var d = TeamDesign(registry: reg, note: raw?["note"]?.string, gates: gates(project: project), customerLimits: caps,
+                           readOnly: readOnly ?? (sys?["read_only"]?.bool ?? false), projectName: sys?["name"]?.string ?? (project as NSString).lastPathComponent)
+        if let sg = raw?["signers"], sg != .null { d.signers = sg }
+        return d
     }
 
     /// Every gate and person block in the project's recipes (C8's subjects), in file order.
@@ -269,7 +273,7 @@ public struct TeamDesign: Equatable, Sendable {
 
     // MARK: The file
 
-    /// `team.yaml` in F2's shape and key order (`team`, `format`, `note`, `roles`, `people`).
+    /// `team.yaml` in F2's shape and key order (`team`, `format`, `note`, `roles`, `people`, `signers`).
     public var doc: DocFile {
         func strs(_ xs: [String]) -> DocNode { .list(xs.map { .string($0) }) }
         let roles: [DocNode] = registry.roles.map { r in
@@ -296,6 +300,7 @@ public struct TeamDesign: Equatable, Sendable {
         var top = [DocEntry("team", .string(registry.team)), DocEntry("format", .scalar(.number(Double(TeamRegistry.formatVersion))))]
         if let n = note { top.append(DocEntry("note", .string(n))) }
         top += [DocEntry("roles", .list(roles)), DocEntry("people", .list(people))]
+        if let sg = signers { top.append(DocEntry("signers", DocNode.from(sg))) }
         return DocFile(root: .map(top), syntax: .json(indent: 2))
     }
 

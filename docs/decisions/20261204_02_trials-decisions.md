@@ -1,18 +1,19 @@
-# Trials: the place, the ids, the files and the names (D70–D89)
+# Trials: the place, the ids, the files and the names (D70–D97)
 
-**Status:** ACCEPTED in part · PROVISIONAL in part (see § 7) · **Date:** 2026-12-04 · **Workstream:** LAB-ONEROOF-TRIALS
-(Trials T0a, LAB-2690)
+**Status:** ACCEPTED (the six provisional answers accepted by the owner, 5 Dec; D90–D97 added, § 9) · **Date:** 2026-12-04, amended 2026-12-05 · **Workstream:** LAB-ONEROOF-TRIALS
+(Trials T0a, LAB-2690; owner decisions LAB-2805)
 
 > **One line:** The system test built as "Scenarios" becomes the place **Trials** in a new **SANDBOX** group (Emulator ·
 > Trials · Learn). Invariants are I1–I7 and cross-place checks X1–X12. The files live in `trials/`. The command is
 > `roof trials`, and `roof scenarios` stays as a permanent alias. Accepting a result takes one signature, by a
-> `team.yaml` id. These decisions continue the project's one sequence as D70–D89.
+> `team.yaml` id. These decisions continue the project's one sequence as D70–D89, and the owner's 5 Dec answers add
+> D90–D97 (§ 9).
 
 The owner decided four things on 4 Dec 2026: the name Trials with the group SANDBOX, a hard Save-as-live hold, the
 Ship-gate rule (scenarios that cross changes since their last real pass, 3 runs each, all 3 agree) and one signature
 to accept a result. Everything else here follows the reconciliation in
-`docs/projects/lab-oneroof-trials/20261204_02_reconciliation.md`. The six open questions are adopted as recommended,
-**provisionally**, until the owner confirms them (§ 7).
+`docs/projects/lab-oneroof-trials/20261204_02_reconciliation.md`. The six open questions were adopted as recommended,
+provisionally, and the owner accepted all six on 5 Dec (§ 7).
 
 Design reference: `docs/architecture/studio/08_trials.md`. Build plan: `docs/projects/lab-oneroof-trials/`.
 
@@ -154,19 +155,20 @@ Two acts, both one click, both signed, both counted in the "accepted without a f
 free-text name. The repo is public and the release check scans it for names. In a private project the team card can
 map that id to a person. One signature is enough; `suites.yaml` holds `accept: {signatures: 1}`.
 
-## 7. Provisional answers (owner to confirm)
+## 7. The six answers (accepted by the owner, 5 Dec)
 
 The six questions in `docs/projects/lab-oneroof-trials/20261204_04_questions.md` were not answered before the build
-started. Each recommendation is adopted so the work can go on, and each can be reversed cheaply.
+started, so each recommendation was adopted provisionally. The owner accepted all six on 5 Dec 2026 (LAB-2805). Q2's
+second half, Trials for the builder crews themselves, is built now (D95).
 
 | Q | Question | Adopted answer | Status |
 |---|---|---|---|
-| Q1 | Scenarios from production | Not automatic and not in M1–M3. After M3, "Make a scenario" on one real case is an explicit click, after redaction by the input gate (D57), refused when the case's data class may not sit in the repo, and marked `source: failed_case`. | provisional (owner to confirm) |
-| Q2 | Trials for One Roof's own builder crews | Split: the ninth recipe type "Fix until the trials pass" ships in M3. Scenarios that test the builder crews themselves come after M3. | provisional (owner to confirm) |
-| Q3 | How far the virtual clock reaches | People and schedules only, in every mode: gate waits, timeouts, reminders, deputies, cast timing, nightly logic. Model and code step time stays measured. Real mode uses the clock for people too. | provisional (owner to confirm) |
-| Q4 | A fidelity indicator | Yes, in Trials T5, as a column per mocked slot, never a gate: the share of calls answered by a content-keyed recording no older than the agent's pin. Request-keyed answers count as low and template fallbacks as zero. | provisional (owner to confirm) |
-| Q5 | What "all 3 agree" means | All 3 runs agree on every probe and every invariant, path probes included. Details no probe states are shown but do not block. Real mode never compares against the mock baseline. Disagreement is *unsteady* and holds Promote. | provisional (owner to confirm) |
-| Q6 | Does a *changed* result hold Save as live? | No. The hold applies to failures in a must-pass set. A changed story shows in the Impact panel, and saving offers "Save and accept n differences", signed. | provisional (owner to confirm) |
+| Q1 | Scenarios from production | Not automatic and not in M1–M3. After M3, "Make a scenario" on one real case is an explicit click, after redaction by the input gate (D57), refused when the case's data class may not sit in the repo, and marked `source: failed_case`. | accepted by the owner, 5 Dec |
+| Q2 | Trials for One Roof's own builder crews | Split: the ninth recipe type "Fix until the trials pass" ships in M3. Scenarios that test the builder crews themselves come after M3. | accepted by the owner, 5 Dec |
+| Q3 | How far the virtual clock reaches | People and schedules only, in every mode: gate waits, timeouts, reminders, deputies, cast timing, nightly logic. Model and code step time stays measured. Real mode uses the clock for people too. | accepted by the owner, 5 Dec |
+| Q4 | A fidelity indicator | Yes, in Trials T5, as a column per mocked slot, never a gate: the share of calls answered by a content-keyed recording no older than the agent's pin. Request-keyed answers count as low and template fallbacks as zero. | accepted by the owner, 5 Dec |
+| Q5 | What "all 3 agree" means | All 3 runs agree on every probe and every invariant, path probes included. Details no probe states are shown but do not block. Real mode never compares against the mock baseline. Disagreement is *unsteady* and holds Promote. | accepted by the owner, 5 Dec |
+| Q6 | Does a *changed* result hold Save as live? | No. The hold applies to failures in a must-pass set. A changed story shows in the Impact panel, and saving offers "Save and accept n differences", signed. | accepted by the owner, 5 Dec |
 
 ## 8. Choices made while building Trials T0
 
@@ -184,3 +186,19 @@ Recorded so the owner can overrule them:
   trial-set format of Trials T3a. The runner reads the budget from either place.
 - **`code:` is added only to YAML-syntax stories** that have a top-level `id:` line and no `code:` yet. A story in JSON
   syntax keeps its bytes. Codes are numbered separately for scenarios (S-01…) and faults (F-01…), in file-name order.
+
+## 9. The owner's decisions of 5 Dec (D90–D97)
+
+The owner answered the open issues of the Trials and Studio lanes on 5 Dec 2026 (LAB-2805). They continue the one
+sequence. Build notes: `docs/projects/lab-oneroof-trials/20261205_21_owner-decisions-notes.md`.
+
+| # | Decision | Issue | Supersedes / extends |
+|---|---|---|---|
+| D90 | **A story's time limit by mode.** `within.seconds` (`budget.seconds_max`) applies in mock and mixed mode. Real mode reads an optional `within.real_seconds` (`budget.real_seconds_max`); without it the measured time is reported (`budget.real_seconds`, "reported, not a limit") and never fails the story. | LAB-2765b | extends D73, D77 |
+| D91 | **A template warrant is written, stamped.** When a person approves a flagged template warrant (the warrant writer failed, LAB-2760), the tracker write still happens. It carries `template_warrant: true` and reads "template warrant" wherever writes are shown: Rehearse, the run replay, the stand-in record. A recording gap's template is not flagged and not stamped. | LAB-2793 | extends D84 |
+| D92 | **Acme signs as `owner`.** Acme's `team.yaml` carries `signers: [{id: owner, title: "Project owner"}]`, written by the exporter. No personal name: the repo is public. | LAB-2764 | applies D89 |
+| D93 | **The every-item rule.** A bar of exactly 1.0 means zero tolerance: it passes only when all n items pass, with no interval, and shows "every item · n/n". It holds in Evals' golden-set bars, Ship's exam gate (`PromotionGate` / `PackageComposer`) and Efficacy. Every other bar keeps D39's whole-interval rule. | LAB-2736 | amends D39, D80 for a 1.0 bar |
+| D94 | **Intent fields enter at the request.** A field an intent carries enters at the recipe's request block (its request data block, else the blocks the request enters), so C2 checks every model the field reaches (`FieldTrace.trace`). A real finding is fixed in the data class or the routing, never by weakening the check. | LAB-2802 follow-up | amends the polish lane's choice 3 |
+| D95 | **Builder crews have Trials.** `references/builder-trials/` is a Trials project whose recipes are the builder recipes as One Roof writes them (build-and-check, maker → checker, fix until the trials pass), and whose rig plays every agent and the fix loop's finish line with scripted stand-ins answering recorded verdicts. No paid agent is ever started. | LAB-2690 Q2 | completes Q2 (§ 7) |
+| D96 | **Keep SF Symbols; the glyph rule is unchanged.** | LAB-2648 | — |
+| D97 | **Keep Acme's 0.70 conformance bar; retrain matcher v2.** The bar is not lowered for a model that does not clear it. | LAB-2765 | keeps T7's plug-in acceptance |

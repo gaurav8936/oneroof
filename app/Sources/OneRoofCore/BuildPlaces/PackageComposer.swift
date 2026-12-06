@@ -162,7 +162,12 @@ public struct PackageComposer: Equatable, Sendable {
                 let base = metric.hasSuffix("_max") ? String(metric.dropLast(4)) : metric
                 let m = real.run.metrics.first { $0.name == metric || $0.name == base }.flatMap { Measure($0.rate) }
                 let v = BarVerdict.judge(m, bar: bar, spec.direction)
-                if v != .passes { failing.append("\(metric) \(m?.line ?? "no data") \(spec.direction.glyph) \(Measure.fmt(bar)): \(v.rawValue)") }
+                if v != .passes {
+                    // D93: a 1.0 bar reads "every item · 499/500", never an interval.
+                    failing.append(BarVerdict.isEveryItem(bar: bar, spec.direction)
+                        ? "\(metric) \(m?.everyItemLine ?? "every item · no data"): \(v.rawValue)"
+                        : "\(metric) \(m?.line ?? "no data") \(spec.direction.glyph) \(Measure.fmt(bar)): \(v.rawValue)")
+                }
             }
             if failing.isEmpty { ok.append("\(set) passed in real mode · \(real.source)") } else { why.append("\(set): " + failing.joined(separator: "; ")) }
         }

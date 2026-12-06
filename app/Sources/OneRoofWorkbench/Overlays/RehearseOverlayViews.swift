@@ -234,7 +234,7 @@ struct RehearseChipsLayer: View {
         case "fault": return "FAULT · \(s.fault ?? "")".uppercased()
         case "missing": return "NO RECORDING"
         case "plug-in": return "PLUG-IN"
-        case "stand-in": return "STAND-IN"
+        case "stand-in": return s.output.contains(StandInWrite.templateWarrantLabel) ? "STAND-IN · TEMPLATE WARRANT" : "STAND-IN"
         default: return s.tag.uppercased()
         }
     }
@@ -353,7 +353,8 @@ struct RehearseInspector: View {
 
     private func tagBadge(_ s: RehearsalStep) -> some View {
         let c = t.rehearseTag(s.tag)
-        return Text(s.tag == "fault" ? "fault" : s.tag == "missing" ? "no recording" : s.tag)
+        let label = s.tag == "stand-in" && s.output.contains(StandInWrite.templateWarrantLabel) ? "stand-in · \(StandInWrite.templateWarrantLabel)" : s.tag
+        return Text(s.tag == "fault" ? "fault" : s.tag == "missing" ? "no recording" : label)
             .wbFont(10, .bold, mono: true)
             .foregroundStyle(c.ink.color)
             .padding(.horizontal, 5).padding(.vertical, 1)

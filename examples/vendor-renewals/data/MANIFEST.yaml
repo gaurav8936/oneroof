@@ -2,7 +2,7 @@
   "project": "renewals-desk",
   "drafted_from": "acme-2015 (New system, documents archetype)",
   "written": "2026-12-05",
-  "total_bytes": 218964,
+  "total_bytes": 233102,
   "files": [
     {
       "path": "agents/citation-prover.yaml",
@@ -49,8 +49,8 @@
       "class": "synthetic",
       "source": "written for the renewals desk (CMN-1834) on New system's documents archetype",
       "licence": "same as One Roof",
-      "sha256": "f31ed3ca78cee6f8a924dc965fbb05d357c592e9c8ad4f8636f3c98867effc3c",
-      "bytes": 1090
+      "sha256": "e0d54f0683e273846f4900a74a5ff6fe176160162c782ea8a79715060bdbe623",
+      "bytes": 1166
     },
     {
       "path": "agents/renewal-policy.yaml",
@@ -59,6 +59,14 @@
       "licence": "same as One Roof",
       "sha256": "63e8e1861213113ca5ad868f71c82b2829cb86085d8067d893e493a3027be77b",
       "bytes": 1636
+    },
+    {
+      "path": "agents/split-schedule.yaml",
+      "class": "synthetic",
+      "source": "written for the renewals desk (CMN-1833): Schedule A is cut out before the readers",
+      "licence": "same as One Roof",
+      "sha256": "8f2807523ee1d4d825cf56d082556c0e0827189ac6158eaf1f7623efc826458f",
+      "bytes": 1278
     },
     {
       "path": "agents/strong-reader.yaml",
@@ -209,8 +217,8 @@
       "class": "synthetic",
       "source": "stand-in recordings written by hand for this example (CMN-1834): not model output",
       "licence": "same as One Roof",
-      "sha256": "4a9b3db5e53a0b9bfa16235b730db0a2ba7028196c81a16cd66a4937398697bc",
-      "bytes": 27165
+      "sha256": "66f35324125b9239f8c6a0c5d10c5df183c5ccca008e05b6956c883facf24762",
+      "bytes": 32045
     },
     {
       "path": "data/recordings/intent-refiner.jsonl",
@@ -225,8 +233,8 @@
       "class": "synthetic",
       "source": "stand-in recordings written by hand for this example (CMN-1834): not model output",
       "licence": "same as One Roof",
-      "sha256": "b8eb12c78288de19beea0b4a0f9c997dc179d250a7e1ebaba8fcd10eb6d1d8a8",
-      "bytes": 735
+      "sha256": "65ff1e1cd4c8460d1a98df963df66bd812845d39db6f0d5f70d503c6d29403ad",
+      "bytes": 857
     },
     {
       "path": "data/register/floors.json",
@@ -481,8 +489,8 @@
       "class": "synthetic",
       "source": "written for the renewals desk (CMN-1834) on New system's documents archetype",
       "licence": "same as One Roof",
-      "sha256": "6a1c28d01aaf778128a25c7b83aab1f9f6b920b2bf3d53eed962ef14178956c1",
-      "bytes": 9941
+      "sha256": "f4edc4140d3ab07502853efaa6ceb26d86b1f7b098aa9356cbb8e511bd27d35e",
+      "bytes": 11184
     },
     {
       "path": "ship/environments.yaml",
@@ -513,8 +521,16 @@
       "class": "synthetic",
       "source": "written for the renewals desk (CMN-1834) on New system's documents archetype",
       "licence": "same as One Roof",
-      "sha256": "a1df216614b0bf1425cd47678f57fab65a8bce92425ff11d280d543f15423c18",
-      "bytes": 3365
+      "sha256": "e12d24e08b35841e7ea736acd6e05d7dcb373eb73b4fa169b2ed8ec9569d3033",
+      "bytes": 3398
+    },
+    {
+      "path": "tools/rekey-recordings.py",
+      "class": "synthetic",
+      "source": "written for the renewals desk (CMN-1833): Schedule A is cut out before the readers",
+      "licence": "same as One Roof",
+      "sha256": "b21ac53f101f86870d6a31f38ebac3cafe06477ed0990013c33d11c3a2417115",
+      "bytes": 3509
     },
     {
       "path": "tools/renewal-decision.py",
@@ -523,6 +539,14 @@
       "licence": "same as One Roof",
       "sha256": "5ca82cc521361df633539fec84ac6b99691d3b01bdc7282cf45561eb1aca84c8",
       "bytes": 7037
+    },
+    {
+      "path": "tools/split-schedule.py",
+      "class": "synthetic",
+      "source": "written for the renewals desk (CMN-1833): Schedule A is cut out before the readers",
+      "licence": "same as One Roof",
+      "sha256": "3773c72db1ca0aca8aff4a1d2ed808031c33b91a3e457bba3206e52136abc173",
+      "bytes": 3000
     },
     {
       "path": "trials/cast.yaml",
@@ -673,8 +697,8 @@
       "class": "synthetic",
       "source": "written for the renewals desk (CMN-1834) on New system's documents archetype",
       "licence": "same as One Roof",
-      "sha256": "1e7e6868b6d6aab507c5b2ff540577721cb1f336cc01a46a55a352a283f61481",
-      "bytes": 1708
+      "sha256": "afb0b3154348fe858b0024e6129c24fa3a821f79270fee4659847f43f3fcee15",
+      "bytes": 1705
     }
   ]
 }

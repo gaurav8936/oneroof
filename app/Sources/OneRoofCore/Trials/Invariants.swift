@@ -239,6 +239,12 @@ public struct I5NothingInvented: Invariant {
                 } else if let miss = undeclared(s, ctx) { out.append(miss) }
             case "skipped":
                 break
+            case "stand-in":
+                // D95: a builder crew's agent played by the rig's scripted stand-in: labelled, recorded verdicts, said out
+                // loud in its summary. Anything else in this mode is not an answer I5 knows.
+                if s["kind"]?.string != "builder stand-in" || decided != "stand-in" || (s["output_summary"]?.string ?? "").isEmpty {
+                    out.append("\(role) has mode stand-in but is not a labelled builder stand-in")
+                }
             default:
                 if decided.hasPrefix("template") {                  // on_missing: fallback-template, said in decided_by
                     if let miss = undeclared(s, ctx) { out.append(miss) }

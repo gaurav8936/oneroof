@@ -59,6 +59,8 @@ public final class EmulatorEngine: @unchecked Sendable {
     /// case's working context while it waits at a gate (so the stages and writes after the gate see it).
     public internal(set) var standInSystems: StandInSystems
     var standInLog: [StandInWrite] = []
+    /// D95: the rig's scripted stand-ins for builder crews' agents and finish lines (nil = none: every system project).
+    public var builderStandIns: Rig.BuilderStandIns?
     var caseContexts: [String: CaseRun.Context] = [:]
 
     public static let version = "1"
@@ -83,6 +85,7 @@ public final class EmulatorEngine: @unchecked Sendable {
         register = Register(project: project)
         control = Self.defaultControl(project)
         standInSystems = StandIns.systems(project)
+        builderStandIns = Rig.load(project)?.builder
         load()
     }
 

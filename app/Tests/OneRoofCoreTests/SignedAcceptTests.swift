@@ -75,16 +75,17 @@ final class SignedAcceptTests: XCTestCase {
         let none = cli(["accept", "--behaviour", "r11-out-of-scope", "--project", p, "--note", "it routes now"])
         XCTAssertEqual(none.code, 2, none.all)
         XCTAssertTrue(none.all.contains("an acceptance is signed: give --by <team id>"), none.all)
-        let base = cli(["accept", "r03-obligation-lookup", "--project", p, "--note", "n", "--by", "owner"])
-        XCTAssertEqual(base.code, 2, "Acme's team.yaml has no `owner`: a signer id must be there")
+        let base = cli(["accept", "r03-obligation-lookup", "--project", p, "--note", "n", "--by", "nobody"])
+        XCTAssertEqual(base.code, 2, "`nobody` is not in Acme's team.yaml: a signer id must be there")
         XCTAssertEqual(try text("trials/scenarios/r11-out-of-scope.yaml"), before, "a refused accept writes nothing")
 
         // A person's id, a role card's id and a `signers:` id all sign.
         let project = try SystemProject.load(p)
         XCTAssertEqual(try Signers.check(["rev-acme-gc-reg"], project: project), ["rev-acme-gc-reg"])
         XCTAssertEqual(try Signers.check(["escalation"], project: project), ["escalation"])
-        try edit("team.yaml", "\"roles\": [", "\"signers\": [{\"id\": \"owner\", \"says\": \"signs; reviews nothing\"}],\n  \"roles\": [")
-        XCTAssertEqual(try Signers.check(["owner"], project: try SystemProject.load(p)), ["owner"])
+        // LAB-2764 (D92): Acme's team.yaml carries the generic `owner` signer (written by the exporter), no personal name.
+        XCTAssertEqual(try Signers.check(["owner"], project: project), ["owner"])
+        XCTAssertEqual(Signers.all(project).first { $0.id == "owner" }?.what, "signer · Project owner")
     }
 
     func testTwoSignaturesWhenTheProjectAsksForTwo() throws {
@@ -228,7 +229,7 @@ final class SignedAcceptTests: XCTestCase {
     /// without a fix" count leaves it out; Acme's 16 T3g stories were accepted this way. A later difference counts.
     func testAFirstBaselineIsNotAnAcceptanceWithoutAFix() throws {
         XCTAssertEqual(Set(SignedAccept.history(try SystemProject.load(p)).map(\.scenario)), Set(Self.acmeSigned),
-                       "Acme's first baselines (H2 unsigned, T3g first) count nothing; LAB-2795's three signed differences do")
+                       "Acme's first baselines (H2 unsigned, T3g first) count nothing; LAB-2795's three signed differences and F-04's do")
         for id in ["variant-r01-gc-rejects", "route-int139-ambiguous-to-person"] {
             XCTAssertEqual(try Baselines.load(try SystemProject.load(p), id)?.first, true, id)
         }
@@ -249,5 +250,6 @@ final class SignedAcceptTests: XCTestCase {
 
     /// LAB-2795: the three Acme baselines re-accepted, signed, when records were routed by document type (a deliberate
     /// difference, so they count as accepted without a fix).
-    static let acmeSigned = ["r04-soc2-stale-review", "r06-contract-review", "writes-r05-approved-one-record"]
+    /// Acme's signed differences: LAB-2795's three, and F-04's template-warrant stamp signed `owner` (D91, LAB-2805).
+    static let acmeSigned = ["r04-soc2-stale-review", "r06-contract-review", "writes-r05-approved-one-record", "r01-writer-down"]
 }

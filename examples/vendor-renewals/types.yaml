@@ -18,8 +18,8 @@
       "line": "reads restricted fields with code, never a model",
       "takes": [
         {
-          "name": "document",
-          "type": "document"
+          "name": "schedule",
+          "type": "price"
         }
       ],
       "gives": [

@@ -1,15 +1,15 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 2785521,
+  "total_bytes": 2785764,
   "files": [
     {
       "path": "REFERENCE.md",
       "class": "synthetic",
       "source": "written for the reference",
       "licence": "same as One Roof",
-      "sha256": "d1dff1cc159d35b3da66ecf070f48437feeddfc6b0886c2ce6ff47b33ce539bf",
-      "bytes": 5042
+      "sha256": "79765c417cf5a42cb73b3f5d07fc4b8e942ef0f36bb4d0834f8a33f5b5c9bb19",
+      "bytes": 5201
     },
     {
       "path": "agents/bm25-shortlist.yaml",
@@ -1336,8 +1336,8 @@
       "class": "synthetic",
       "source": "written for the reference from data/register/reviewers.json (tools/export-reference.py reference_team)",
       "licence": "same as One Roof",
-      "sha256": "20e443df099f02fe393ab81221f0618f0619a5ebe26eddc93e96c060b85362f4",
-      "bytes": 7721
+      "sha256": "7c831dcd805ffdda9d53bad144b80afca915f532b57ab51c84d42bea52683f8b",
+      "bytes": 7805
     },
     {
       "path": "train/datasets.yaml",

@@ -19,7 +19,7 @@ something to run, and anyone can learn how an agent system fits together. Export
 
 ## People (`team.yaml`)
 
-`team.yaml` is the team: 12 people (fictitious roles, not real people) on 5 role cards, each with who it escalates to and what it covers. Recipes' review gates ask a role card by name; Trials' cast (`trials/cast.yaml`) and every `people:` line name only people on it. The engine still reads `data/register/reviewers.json`, which One Roof rebuilds from `team.yaml`.
+`team.yaml` is the team: 12 people (fictitious roles, not real people) on 5 role cards, each with who it escalates to and what it covers. Recipes' review gates ask a role card by name; Trials' cast (`trials/cast.yaml`) and every `people:` line name only people on it. The engine still reads `data/register/reviewers.json`, which One Roof rebuilds from `team.yaml`. Trials acceptances are signed by a team id; `signers:` adds `owner` (Project owner), a generic id with no personal name (`roof trials accept … --by owner`).
 
 | Role card | People | Approves up to |
 |---|---|---|

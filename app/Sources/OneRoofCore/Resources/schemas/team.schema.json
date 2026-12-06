@@ -109,6 +109,28 @@
           }
         }
       }
+    },
+    "signers": {
+      "type": "array",
+      "description": "ids that sign a Trials acceptance (D89, D92): a generic id such as owner, never a personal name",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "says": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

@@ -542,6 +542,11 @@
                   "number"
                 ],
                 "description": "a time on the virtual clock: 2h, 30m, 1h30m (a bare number = minutes)"
+              },
+              "real_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "the time limit in real mode (D90). `seconds` applies in mock and mixed mode only; without real_seconds a real run reports the measured time and never fails on it"
               }
             }
           },
@@ -888,7 +893,13 @@
             },
             "seconds_max": {
               "type": "number",
-              "minimum": 0
+              "minimum": 0,
+              "description": "mock and mixed mode only (D90)"
+            },
+            "real_seconds_max": {
+              "type": "number",
+              "minimum": 0,
+              "description": "the real-mode time limit (D90); without it real mode reports the time"
             },
             "model_steps_max": {
               "type": "integer",

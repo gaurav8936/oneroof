@@ -34,6 +34,13 @@ public struct StandInSystems: Equatable, Sendable {
 public enum StandIns {
     public static let rigFile = "trials/rig.yaml"
 
+    /// LAB-2793 (D91): the case carries a flagged template warrant: the warrant writer was called and failed, so a code
+    /// template stood in and the case went to a person (LAB-2760, `warrant.flagged`). A recording gap (the emulator's,
+    /// declared under I5) is marked `template` but not flagged, and is not stamped.
+    public static func flaggedTemplateWarrant(_ c: JSONValue) -> Bool {
+        c["warrant"]?["template"]?.bool == true && c["warrant"]?["flagged"]?.bool == true
+    }
+
     /// The stand-ins a rig declares (`stand_ins: [{system, …}]` or `[system, …]`); nil when the rig has no such list.
     public static func declared(inRig rig: JSONValue?) -> [String]? {
         guard let list = rig?["stand_ins"], list != .null else { return nil }
@@ -166,6 +173,7 @@ public enum StandIns {
         if w.attempts > 1 { s += " after \(w.attempts) attempts" }
         if !w.fields.isEmpty { s += " · fields: " + w.fields.keys.sorted().map { "\($0)=\(show(w.fields[$0]!))" }.joined(separator: ", ") }
         if !w.missing.isEmpty { s += " · missing: " + w.missing.joined(separator: ", ") }
+        if w.templateWarrant { s += " · " + StandInWrite.templateWarrantLabel }
         return s
     }
 }
@@ -190,7 +198,8 @@ extension EmulatorEngine {
         }
         let k = StandIns.key(w.key, case: c, outputs: outputs, state: state)
         var rec = StandInWrite(system: system, key: k.key, fields: fields, after: after, block: w.id, caseId: c["id"]?.string,
-                               status: .written, attempts: 0, missing: missing, unresolvedKey: k.unresolved)
+                               status: .written, attempts: 0, missing: missing, unresolvedKey: k.unresolved,
+                               templateWarrant: StandIns.flaggedTemplateWarrant(c))
         if !standInSystems.has(system) {
             rec.status = .blocked
         } else {
@@ -242,6 +251,7 @@ extension CaseRun {
             let summary: String
             switch rec.status {
             case .written: summary = "wrote to the \(rec.system) stand-in" + (rec.attempts > 1 ? " after \(rec.attempts) attempts, same key" : "")
+                + (rec.templateWarrant ? " · \(StandInWrite.templateWarrantLabel): a person approved a flagged template" : "")
             case .duplicate: summary = "already written to \(rec.system) under this key: not written again"
             case .failed: summary = "the write to \(rec.system) failed twice with the same key: nothing written, sent to a person"
             case .blocked: summary = "\(rec.system) has no stand-in: nothing written (Trials never writes to a real system)"

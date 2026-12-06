@@ -287,7 +287,7 @@ public struct ScenarioRunner: Sendable {
         writes(x.outcome?.extra["writes"]?.array ?? [], never: false)
         f += FollowUpExpect.checkAll(x.outcome?.extra["follow_ups"]?.array ?? [], e)
         if var p = path ?? x.extra["path"].flatMap({ try? PathExpect.from($0) }) { p.realMode = runMode != .mock; f += p.check(e) }
-        if let b = budget ?? x.extra["budget"].flatMap({ try? BudgetExpect.from($0) }) { f += b.check(e) }
+        if let b = budget ?? x.extra["budget"].flatMap({ try? BudgetExpect.from($0) }) { f += b.check(e, mode: runMode) }
         if let n = x.extra["never"] {
             if n["restricted_to_hosted"]?.bool == true {
                 let i1 = rules.first { $0.id == "I1" }

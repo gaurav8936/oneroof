@@ -84,7 +84,7 @@ final class F9Batch2ViewTests: XCTestCase {
         var manifest = try XCTUnwrap(SystemProjectChecks.read(p, "package/manifest.yaml"))
         manifest = manifest.setting(["evals": .object(["intents": .object(["intent_out_of_scope_recall": 0.99, "intent_restricted_recall": 0.99]),
                                                        "dockets": .object(["docket_f1": 0.85]),
-                                                       "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 0.99])])])
+                                                       "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 1.0])])])
         try BuildPlaceFiles.write(manifest, project: p, rel: "package/manifest.yaml")
         let sp = try SystemProject.load(p)
         let all = ScenarioCodec.load(sp).scenarios
@@ -154,7 +154,7 @@ final class F9Batch2ViewTests: XCTestCase {
         var manifest = try XCTUnwrap(SystemProjectChecks.read(p, "package/manifest.yaml"))
         manifest = manifest.setting(["evals": .object(["intents": .object(["intent_out_of_scope_recall": 0.99, "intent_restricted_recall": 0.99]),
                                                        "dockets": .object(["docket_f1": 0.85]),
-                                                       "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 0.99])])])
+                                                       "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 1.0])])])
         try BuildPlaceFiles.write(manifest, project: p, rel: "package/manifest.yaml")
         let held = PromotionPathModel(project: p, readOnly: false, evidence: F6Example.evidence())
         XCTAssertEqual(held.headline, "2015.1 held before Staging")

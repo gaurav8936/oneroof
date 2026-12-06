@@ -2,7 +2,8 @@ import XCTest
 @testable import OneRoofCore
 
 /// CMN-1834 · The renewals desk (`examples/vendor-renewals`): a brand-new use case built on New system's documents
-/// archetype and extended by hand (two command blocks, a renewal intent, per-field data classes, a cast with rules).
+/// archetype and extended by hand (three command blocks, a renewal intent, per-field data classes, a cast with rules;
+/// CMN-1833: `split_schedule` cuts the fees out before the hosted readers).
 /// It stays green: the six answers still choose the archetype, the project checks clean with no warnings, every trial
 /// passes and every fault is safe, five runs give the same outcome, each contract gets its decision, pricing never
 /// reaches a model, a command block sees the carried outputs and the rig's date, and the manifest lists every file.
@@ -163,6 +164,74 @@ final class RenewalsUseCaseTests: XCTestCase {
         let r = ProjectCheck.run(project: p)
         XCTAssertGreaterThan(r.errors, 0, r.text)
         XCTAssertTrue(r.text.contains("C2"), r.text)
+    }
+
+    // MARK: CMN-1833 · the fees never reach a hosted block
+
+    /// D94's request-block trace found the first build's leak: the restricted fees came in with the request (inside the
+    /// contract text, Schedule A) and reached both hosted readers. `split_schedule` (code) now cuts Schedule A out before
+    /// the readers and hands it only to `price`. Proved two ways: C2 on the request-block trace, and what the readers are
+    /// actually sent.
+    func testTheFeesNeverReachAHostedBlockAndTheReadersNeverSeeScheduleA() throws {
+        let ctx = CheckContext.load(project: Self.project)
+        let g = try RecipeCodec().load(URL(fileURLWithPath: Self.project + "/recipes/contract-renewal.yaml")).graph
+        let trace = FieldTrace.trace(g, ctx)
+        for fee in ["current_annual_usd", "renewal_annual_usd"] {
+            let f = try XCTUnwrap(trace.field(fee), fee)
+            XCTAssertEqual(f.dataClass, "restricted")
+            XCTAssertEqual(f.entries.first, "split_schedule", "the request enters at the split")
+            for hosted in ["read_terms", "second_read"] { XCTAssertFalse(f.reached.contains(hosted), "\(fee) never reaches \(hosted)") }
+            XCTAssertTrue(f.reached.contains("price"), "\(fee) reaches the price code")
+        }
+        XCTAssertTrue(CanvasChecks.run(g, ctx).filter { $0.check == "C2" }.isEmpty)
+        // Without the split's route the same trace flags both readers (the first build's finding).
+        let p = try copy("no-split")
+        var a = try XCTUnwrap(SystemProjectChecks.read(p, "agents/split-schedule.yaml")?.object)
+        a["field_routes"] = nil
+        try Data(JSONValue.object(a).text.utf8).write(to: URL(fileURLWithPath: p + "/agents/split-schedule.yaml"))
+        let leak = CanvasChecks.run(try RecipeCodec().load(URL(fileURLWithPath: p + "/recipes/contract-renewal.yaml")).graph, CheckContext.load(project: p))
+            .filter { $0.check == "C2" }
+        XCTAssertEqual(Set(leak.flatMap(\.blocks)), ["read_terms", "second_read"], leak.map(\.message).joined(separator: "\n"))
+
+        // What the readers are shown: every reader step carries the cut text, and it holds no Schedule A and no fee.
+        let project0 = try SystemProject.load(Self.project)
+        let runs = ScenarioRunner(project: project0).run(ScenarioCodec.load(project0).scenarios.filter { ["r01-brightfern-renew", "r06-larchwood-second-read"].contains($0.id) })
+        XCTAssertEqual(runs.runs.count, 2)
+        for run in runs.runs {
+            let steps = run.evidence?.finalCase["steps"]?.array ?? []
+            let readers = steps.filter { ["fast_reader", "strong_reader"].contains($0["role"]?.string ?? "") && $0["mode"]?.string != "skipped" }
+            XCTAssertFalse(readers.isEmpty, run.scenario)
+            for st in readers {
+                let shown = st["input"]?["shown"]
+                XCTAssertEqual(shown?["by"]?.string, "split_schedule", "\(run.scenario): shown by the split")
+                let text = try XCTUnwrap(shown?["text"]?.string, run.scenario)
+                // Clause 4 may still say "Schedule A sets out the fees"; the schedule itself (its heading and lines) is gone.
+                XCTAssertFalse(text.contains("SCHEDULE A - FEES"), "\(run.scenario) \(st["role"]?.string ?? ""): never sees Schedule A")
+                XCTAssertFalse(text.contains("annual fee") || text.contains("USD "), "\(run.scenario): never sees a fee")
+            }
+            let price = try XCTUnwrap(steps.first { $0["role"]?.string == "price" }, run.scenario)
+            XCTAssertTrue(price["input"]?["carried"]?["split_schedule.schedule"]?["lines"]?.text.contains("annual fee: USD") == true, "\(run.scenario): the price code gets the schedule")
+        }
+        // And a real reader slot is sent only the cut text (captured from the slot call, nothing answered by a model).
+        final class Seen: @unchecked Sendable { let lock = NSLock(); var payloads: [JSONValue] = []; func add(_ v: JSONValue) { lock.lock(); payloads.append(v); lock.unlock() } }
+        let seen = Seen()
+        let project = try SystemProject.load(Self.project)
+        var plan = RealSlotPlan.standIns(project: project)
+        plan.roles["fast-reader"] = Slot(kind: .command, command: ["/bin/cat"])
+        var runner = RealModeRunner(project: project, mode: .mixed, plan: plan)
+        runner.skipAcceptance = true
+        runner.stub = { _, _, role, input in
+            guard role == "fast-reader" else { return nil }
+            seen.add(input)
+            return .failure(SlotError("captured"))
+        }
+        _ = runner.run(ScenarioCodec.load(project).scenarios.filter { $0.id == "r01-brightfern-renew" })
+        XCTAssertFalse(seen.payloads.isEmpty, "the reader slot was called")
+        for v in seen.payloads {
+            let text = try XCTUnwrap(v["text"]?.string, "the reader slot is sent the shown text")
+            XCTAssertTrue(text.contains("renews automatically"))
+            XCTAssertFalse(text.contains("SCHEDULE A - FEES") || text.contains("84,000") || text.contains("86,100"), text)
+        }
     }
 
     // MARK: Intake · near misses stay with a person

@@ -32,9 +32,12 @@ import Foundation
 //   never: <block> | [blocks] | {blocks, restricted_to_hosted, writes}
 //                                                          → path.avoids; never.restricted_to_hosted (invariant I1
 //                                                            restated); never.writes (stand-ins, T0i)
-//   within: {seconds, dollars, model_calls, hosted_calls, wait}
+//   within: {seconds, dollars, model_calls, hosted_calls, wait, real_seconds}
 //                                                          → budget.seconds_max, usd_max, model_steps_max, hosted_calls,
-//                                                            wait_max (people time on the virtual clock, T0h)
+//                                                            wait_max (people time on the virtual clock, T0h),
+//                                                            real_seconds_max (D90: `seconds` holds in mock and mixed
+//                                                            mode; real mode reads only `real_seconds`, and without it
+//                                                            reports the measured time, never fails on it)
 //   tap: <block>.<value> | [..]                            → taps: recorded into the run, never a finding
 //   expect_path: [blocks] | {passes, wires, avoids, steps, rounds_max}
 //                                                          → path.*
@@ -119,11 +122,20 @@ public struct StandInWrite: Equatable, Sendable {
     public var missing: [String]
     /// `{…}` parts of the key that resolved to nothing.
     public var unresolvedKey: [String]
+    /// LAB-2793 (owner, 5 Dec · D91): the write carries a flagged template warrant (the warrant writer failed, a code
+    /// template stood in, and a person approved it anyway). The write still happens; it is stamped and labelled
+    /// "template warrant" wherever writes are shown.
+    public var templateWarrant: Bool = false
     public init(system: String, key: String = "", fields: [String: JSONValue] = [:], after: String? = nil, block: String = "",
-                caseId: String? = nil, status: Status = .written, attempts: Int = 1, missing: [String] = [], unresolvedKey: [String] = []) {
+                caseId: String? = nil, status: Status = .written, attempts: Int = 1, missing: [String] = [], unresolvedKey: [String] = [],
+                templateWarrant: Bool = false) {
         self.system = system; self.key = key; self.fields = fields; self.after = after
         self.block = block; self.caseId = caseId; self.status = status; self.attempts = attempts; self.missing = missing; self.unresolvedKey = unresolvedKey
+        self.templateWarrant = templateWarrant
     }
+
+    /// The label a template-warrant write carries wherever writes are shown (Rehearse, the run replay, the stand-in record).
+    public static let templateWarrantLabel = "template warrant"
 
     /// A record read back from `json` (a stored run).
     public init?(json v: JSONValue) {
@@ -131,7 +143,8 @@ public struct StandInWrite: Equatable, Sendable {
         let after: String? = v["after"]?.string
         self.init(system: sys, key: v["key"]?.string ?? "", fields: v["fields"]?.object ?? [:], after: after, block: v["block"]?.string ?? "",
                   caseId: v["case_id"]?.string, status: st, attempts: Int(v["attempts"]?.double ?? 1),
-                  missing: v["missing"]?.array.compactMap(\.string) ?? [], unresolvedKey: v["unresolved_key"]?.array.compactMap(\.string) ?? [])
+                  missing: v["missing"]?.array.compactMap(\.string) ?? [], unresolvedKey: v["unresolved_key"]?.array.compactMap(\.string) ?? [],
+                  templateWarrant: v["template_warrant"]?.bool == true)
     }
 
     /// The record as the trace and the JSON report show it.
@@ -142,6 +155,7 @@ public struct StandInWrite: Equatable, Sendable {
         if let caseId { o["case_id"] = .string(caseId) }
         if !missing.isEmpty { o["missing"] = .array(missing.map { .string($0) }) }
         if !unresolvedKey.isEmpty { o["unresolved_key"] = .array(unresolvedKey.map { .string($0) }) }
+        if templateWarrant { o["template_warrant"] = .bool(true) }
         return .object(o)
     }
 }
@@ -403,7 +417,8 @@ public enum ProbeCompiler {
             return out
         case .within:
             let o = try map()
-            let names = ["seconds": "seconds_max", "dollars": "usd_max", "model_calls": "model_steps_max", "hosted_calls": "hosted_calls", "wait": "wait_max"]
+            let names = ["seconds": "seconds_max", "dollars": "usd_max", "model_calls": "model_steps_max", "hosted_calls": "hosted_calls", "wait": "wait_max",
+                         "real_seconds": "real_seconds_max"]
             var out: [String: JSONValue] = [:]
             for (k, x) in o {
                 guard let to = names[k] else { throw Problem("\(key): within has no \(k) (" + names.keys.sorted().joined(separator: ", ") + ")") }

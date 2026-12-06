@@ -157,7 +157,7 @@ final class FinalFollowupsTests: XCTestCase {
         var manifest = try XCTUnwrap(SystemProjectChecks.read(p, "package/manifest.yaml"))
         manifest = manifest.setting(["evals": .object(["intents": .object(["intent_out_of_scope_recall": 0.99, "intent_restricted_recall": 0.99]),
                                                        "dockets": .object(["docket_f1": 0.85]),
-                                                       "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 0.99])])])
+                                                       "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 1.0])])])
         try BuildPlaceFiles.write(manifest, project: p, rel: "package/manifest.yaml")
         try T7.passAllInReal(p)
         let c = PackageComposer.load(project: p, evidence: F6BuildPlacesTests.realEvidence())

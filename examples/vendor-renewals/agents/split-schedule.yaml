@@ -1,0 +1,65 @@
+{
+  "id": "split-schedule",
+  "type": "code-splitter",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "command block (plug-in slot contract)",
+  "tools_context": [],
+  "instructions": "tools/split-schedule.py: cut Schedule A (the fees) out of the contract text the readers are shown and hand its lines only to price. Restricted data: code only, no model (CMN-1833).",
+  "permissions": {
+    "writes": [
+      "document",
+      "schedule"
+    ],
+    "reads": [
+      "case",
+      "document"
+    ],
+    "data_classes": [
+      "public",
+      "confidential",
+      "restricted"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "document",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "document",
+        "type": "document"
+      },
+      {
+        "name": "schedule",
+        "type": "price"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "fields": {
+    "current_annual_usd": "restricted",
+    "renewal_annual_usd": "restricted"
+  },
+  "field_routes": {
+    "current_annual_usd": [
+      "price"
+    ],
+    "renewal_annual_usd": [
+      "price"
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

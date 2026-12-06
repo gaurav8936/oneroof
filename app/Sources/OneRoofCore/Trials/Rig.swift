@@ -138,6 +138,30 @@ public struct Rig: Equatable, Sendable {
 
     // MARK: Load
 
+    /// LAB-2690 Q2 (owner, 5 Dec · D95): scripted stand-ins for a builder crew's agents, so One Roof's own builder
+    /// recipes can be put through Trials without starting a paid agent. `builder: {roles: {<role>: <command>},
+    /// finish_lines: {<recipe>: <command>}}`; a command is a path (relative to the project) or an argv list, run on the
+    /// plug-in slot contract (one JSON request on stdin, one JSON answer on stdout). A role stand-in answers
+    /// `{result, outputs…, verdict}`; a finish-line stand-in answers `{verdict: PASS|FAIL, reasons}` (a recorded verdict).
+    public struct BuilderStandIns: Equatable, Sendable {
+        public var roles: [String: [String]] = [:]
+        public var finishLines: [String: [String]] = [:]
+        public var isEmpty: Bool { roles.isEmpty && finishLines.isEmpty }
+    }
+
+    /// D95: the rig's builder stand-ins (kept with the keys this version reads as extra), nil when it declares none.
+    public var builder: BuilderStandIns? {
+        guard let v = extra.first(where: { $0.0 == "builder" })?.1 else { return nil }
+        func argv(_ x: JSONValue) -> [String]? {
+            if let s = x.string { let a = s.split(separator: " ").map(String.init); return a.isEmpty ? nil : a }
+            let a = x.array.compactMap(\.string); return a.isEmpty ? nil : a
+        }
+        var b = BuilderStandIns()
+        for (k, x) in v["roles"]?.object ?? [:] { if let a = argv(x) { b.roles[k] = a } }
+        for (k, x) in v["finish_lines"]?.object ?? [:] { if let a = argv(x) { b.finishLines[k] = a } }
+        return b.isEmpty ? nil : b
+    }
+
     /// The project's rig (`trials/rig.yaml`), nil when it has none or it does not read.
     public static func load(_ p: SystemProject) -> Rig? {
         guard let v = p.files[file] ?? p.files["trials/rig.yml"] ?? p.files["trials/rig.json"] else { return nil }

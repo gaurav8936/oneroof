@@ -1,0 +1,67 @@
+{
+  "recipe": "fix-until-trials-pass",
+  "format": 3,
+  "name": "Fix until the trials pass",
+  "summary": "Loop until every trial passes all-mock, within 3 rounds.",
+  "version": 1,
+  "kind": "builder",
+  "pattern": "loop-until-check",
+  "lead": "fixer",
+  "sources": [
+    "linear",
+    "typed-ask"
+  ],
+  "roles": {
+    "fixer": {
+      "by": "model",
+      "agent": "claude",
+      "does": "Make the failing trials pass by changing the system, never a scenario's expectations."
+    }
+  },
+  "stages": [
+    {
+      "id": "fix",
+      "role": "fixer",
+      "inputs": [
+        {
+          "name": "ticket",
+          "type": "request"
+        },
+        {
+          "name": "verdict",
+          "type": "verdict"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "handoff",
+          "type": "handoff"
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "fix>finish",
+      "from": "fix",
+      "to": "finish",
+      "says": "Run the trials all-mock."
+    }
+  ],
+  "finish_line": {
+    "check": "roof trials run --mode mock --verdict trials.verdict",
+    "timeout": "10m",
+    "result": "qa",
+    "on_fail": "fix"
+  },
+  "budget": {
+    "minutes": 45,
+    "dollars": 3,
+    "rounds": 3
+  },
+  "record": {
+    "handoff": "required",
+    "to": "agents"
+  },
+  "rehearse": "none"
+}

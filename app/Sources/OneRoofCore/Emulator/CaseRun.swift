@@ -33,6 +33,10 @@ struct CaseRun {
         var escalate = false, why: [String] = [], highFrames: [String] = []
         var verified = 0, checked = 0
         var docRef: String?, docType: String?, docSha: String?
+        /// CMN-1833 · the document text the readers are shown when a code block cut part of it out (`document: {text,
+        /// withheld}` in its answer, e.g. the renewals desk's `split_schedule`); nil = the whole file. `docSha` is then
+        /// this text's hash, so the readers' answers are keyed by what they were shown.
+        var docShownText: String?, docShownBy: String?, docWithheld: [String] = []
         var fields: [JSONValue] = []
         var docIntake: JSONValue = .null
         var docValidation: [JSONValue] = []
@@ -130,6 +134,12 @@ struct CaseRun {
     }
 
     mutating func run(kind: String, role: String, def: JSONValue) {
+        // D95: a builder crew's agent, played by the rig's scripted stand-in (never a paid agent). It comes first: a
+        // builder role may share a name with a system part (`checker`), and the rig says who plays it.
+        if let argv = engine.builderStandIns?.roles[role] {
+            command(role, def.merging(["command": .array(argv.map { .string($0) })]), standIn: true)
+            return
+        }
         switch kind {
         case "cutter": cutter(role, def)
         case "shortlist": shortlist(role, def)
@@ -396,6 +406,8 @@ struct CaseRun {
                                             "reasoning": .string(facts.reasoning), "text": .string(text), "citations": .array(cites), "mode": .string(mode)]
         if let s = why ?? gap.map({ "the \(writer) has no recording for this input (\($0)): a code template stands in" }) {
             warrant["template"] = true; warrant["stand_in"] = .string(s)
+            // LAB-2793 (D91): a failed writer's template is flagged; a write after a person approves it is stamped.
+            if why != nil { warrant["flagged"] = true }
         }
         caseValue = caseValue.setting(["warrant": .object(warrant)])
         step(role, kind: "interpreter", def: def, t0: t0, summary: String(((why.map { "\($0) · " } ?? "") + text).prefix(300)), input: .string(String(input.prefix(400))),
@@ -535,8 +547,10 @@ struct CaseRun {
         var from: JSONValue?
         for f in names {
             let key = "sha256:" + sha256Hex(Data("\(ctx.docSha ?? "")|\(f)".utf8))
-            let ans = engine.modelAnswer(role: agent, key: key, refFields: ["document": .string(ref), "field": .string(f)],
-                                         payload: .object(["document": .string(ref), "doc_type": ctx.docType.map { .string($0) } ?? .null, "field": .string(f)]))
+            var payload: [String: JSONValue] = ["document": .string(ref), "doc_type": ctx.docType.map { .string($0) } ?? .null, "field": .string(f)]
+            // CMN-1833: when a code block cut the document, the reader is sent only the text it may see.
+            if let shown = ctx.docShownText { payload["text"] = .string(shown) }
+            let ans = engine.modelAnswer(role: agent, key: key, refFields: ["document": .string(ref), "field": .string(f)], payload: .object(payload))
             switch ans.source {
             case .none: noAnswer.append(f)
             case .recording: mock += 1; from = from ?? ans.recordedFrom
@@ -558,7 +572,9 @@ struct CaseRun {
         let mode = real > 0 ? (mock > 0 ? "real + mock" : "real") : (mock > 0 ? "mock" : "no recording")
         step(role, kind: "reader", def: def, t0: t0,
              summary: "\(got.count) of \(names.count) field(s) read (\(mode))" + (noAnswer.isEmpty ? "" : "; no recording for \(noAnswer.joined(separator: ", ")) → review"),
-             input: .object(["ref": .string("documents/\(ref)"), "fields": .array(names.map { .string($0) })]),
+             input: .object(["ref": .string("documents/\(ref)"), "fields": .array(names.map { .string($0) })]
+                .merging(ctx.docShownText.map { t in ["shown": .object(["by": .string(ctx.docShownBy ?? ""), "sha256": .string(ctx.docSha ?? ""),
+                                                                        "withheld": .array(ctx.docWithheld.map { .string($0) }), "text": .string(t)])] } ?? [:]) { a, _ in a }),
              output: .object(["fields": .array(got)]),
              citations: Array(got.filter { $0["span"]?["quote"]?.string != nil }.map { .object(["field": $0["name"] ?? .null, "quote": $0["span"]?["quote"] ?? .null]) }.prefix(12)),
              decidedBy: mode == "mock" ? "recording" : mode == "no recording" ? "no recording" : "model", mode: mode, recordedFrom: from)

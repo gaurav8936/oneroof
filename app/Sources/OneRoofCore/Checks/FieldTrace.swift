@@ -5,9 +5,15 @@ import Foundation
 // block downstream of where it enters. Here a field **enters** at each block whose agent declares it (`fields:` in
 // `agents/*.yaml`: "this agent is given these fields"), and **reaches** every block those blocks feed along forward
 // wires (send-backs and store reads are not followed: a send-back carries the verdict back, a read carries the store's
-// rows). Its class is the strictest any declaring agent or any intent routed to the recipe gives it. An intent's field
-// that no agent on the recipe is given enters nowhere: the request carries it, but no block is shown it, so there is
-// nothing to check (recorded in the polish notes). C2 reads the trace; the canvas draws it as per-field zones.
+// rows). Its class is the strictest any declaring agent or any intent routed to the recipe gives it.
+//
+// LAB-2805 (owner, 5 Dec · D94): an intent's fields enter at the **request block**: the request carries them, so every
+// block the request reaches is shown them, and C2 checks every model they reach. The request block is the recipe's
+// request data block (`request`, from intake) when the graph draws one, else the role blocks the request enters
+// (`GraphFacts.entries`). (Before D94 an intent field that no agent was given entered nowhere.) CMN-1833: a code
+// block may split its input (`field_routes` on its agent): a routed field then goes on only to the blocks named,
+// never along the block's other wires. C2 reads the trace;
+// the canvas draws it as per-field zones.
 
 public struct FieldTrace: Equatable, Sendable {
     public struct Field: Equatable, Sendable, Identifiable {
@@ -45,11 +51,22 @@ public struct FieldTrace: Equatable, Sendable {
                 if !c.isEmpty, ControlsModel.rank(c) > ControlsModel.rank(own[name]?.cls ?? "") || own[name] == nil { own[name] = (c, a) }
             }
         }
+        // D94: the intent fields enter where the request enters.
+        let requestBlocks = Self.requestBlocks(g, f, blocks)
+        for (name, c) in fromIntents where !c.isEmpty {
+            for b in requestBlocks where !(entries[name]?.contains(b) ?? false) { entries[name, default: []].append(b) }
+        }
         var out: [Field] = []
         for name in entries.keys.sorted() {
             let ins = entries[name]!.sorted { (order[$0] ?? 0) < (order[$1] ?? 0) }
             var seen = Set(ins), stack = ins
             while let v = stack.popLast() {
+                // CMN-1833: a code block that splits its input names where this field goes next; it goes nowhere else.
+                // Only a code block can split (a model block passes on what it is shown).
+                if let b = f.blocks[v], b.kind == .code, let a = f.agent(of: b), let to = ctx.agents[a]?.fieldRoutes[name] {
+                    for t in to where f.blocks[t] != nil && seen.insert(t).inserted { stack.append(t) }
+                    continue
+                }
                 for w in f.outgoing[v] ?? [] where !w.isSendBack && seen.insert(w.to.block).inserted { stack.append(w.to.block) }
             }
             let downstream = seen.subtracting(ins).filter { order[$0] != nil }.sorted { order[$0]! < order[$1]! }
@@ -63,5 +80,14 @@ public struct FieldTrace: Equatable, Sendable {
             out.append(Field(name: name, dataClass: cls, source: source, entries: ins, reached: ins + downstream))
         }
         return FieldTrace(fields: out)
+    }
+
+    /// D94: where the request enters the recipe: its request data block(s) (`request`, from intake), else the role
+    /// blocks no other block feeds (`GraphFacts.entries`).
+    static func requestBlocks(_ g: Graph, _ f: GraphFacts, _ blocks: [Block]) -> [BlockID] {
+        let drawn = blocks.filter { b in
+            b.typeRef?.part == .data && (b.id == "request" || b.typeRef?.name == "request" || b.typeRef?.outputs.contains("request") == true)
+        }.map(\.id)
+        return drawn.isEmpty ? f.entries.filter { id in blocks.contains { $0.id == id } } : drawn
     }
 }

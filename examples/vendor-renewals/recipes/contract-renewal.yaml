@@ -12,6 +12,16 @@
     "intake"
   ],
   "roles": {
+    "split": {
+      "by": "code",
+      "kind": "command",
+      "agent": "split-schedule",
+      "type": "code-splitter",
+      "command": [
+        "tools/split-schedule.py"
+      ],
+      "timeout": 20
+    },
     "fast_reader": {
       "by": "model",
       "agent": "fast-reader",
@@ -57,6 +67,34 @@
     }
   },
   "stages": [
+    {
+      "id": "split_schedule",
+      "role": "split",
+      "inputs": [
+        {
+          "name": "document",
+          "type": "document"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "document",
+          "type": "document"
+        },
+        {
+          "name": "schedule",
+          "type": "price"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
     {
       "id": "read_terms",
       "role": "fast_reader",
@@ -173,8 +211,8 @@
           "type": "fields"
         },
         {
-          "name": "document",
-          "type": "document"
+          "name": "schedule",
+          "type": "price"
         }
       ],
       "outputs": [
@@ -271,6 +309,26 @@
     }
   ],
   "transitions": [
+    {
+      "id": "split_schedule>read_terms",
+      "from": "split_schedule",
+      "to": "read_terms",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "Schedule A is cut out: the readers see the terms, never the fees."
+    },
+    {
+      "id": "split_schedule>approval",
+      "from": "split_schedule",
+      "to": "procurement_approval",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No contract to split: a person looks."
+    },
     {
       "id": "read_terms>prove",
       "from": "read_terms",

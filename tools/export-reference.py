@@ -414,6 +414,9 @@ ROLE_CARDS = [  # (id, register role, name, says)
 # The review gate's `asks` in every reference recipe; C8 resolves it to this card.
 OWNING_REVIEWER = ("owning-reviewer", "Owning reviewer", ["the owning reviewer"],
                    "Whoever the reviewer router picks for the case: the owner of the obligation or field, else the root reviewer.")
+# LAB-2764 (owner, 5 Dec · D92): who signs a Trials acceptance in the reference. A generic id, never a personal name (the
+# repo is public); a private project's team card may map it to a person. `roof trials accept … --by owner`.
+SIGNERS = [{"id": "owner", "title": "Project owner"}]
 # Which model agent each exam (evals/sets/<id>.yaml) examines (check C12: an agent has an exam before Ship).
 AGENT_EXAMS = {"intent-refiner": "intents", "matcher": "dockets", "warrant-writer": "dockets", "judge": "dockets",
                "fast-reader": "documents", "strong-reader": "documents"}
@@ -441,7 +444,7 @@ def reference_team(reviewers: list[dict], approval_limits: dict) -> dict:
     return {"team": REFERENCE, "format": TEAM_FORMAT,
             "note": "People, role cards and approval limits (fictitious roles, not real people). Migrated from "
                     "data/register/reviewers.json, which the engine still reads; One Roof rebuilds that register from this file.",
-            "roles": cards, "people": people}
+            "roles": cards, "people": people, "signers": SIGNERS}
 
 
 def write_team(out: Path) -> str:
@@ -467,8 +470,19 @@ def team_section(team: dict) -> str:
             f"`team.yaml` is the team: {len(team.get('people', []))} people (fictitious roles, not real people) on "
             f"{len(team.get('roles', []))} role cards, each with who it escalates to and what it covers. Recipes' review gates "
             "ask a role card by name; Trials' cast (`trials/cast.yaml`) and every `people:` line name only people on it. The "
-            "engine still reads `data/register/reviewers.json`, which One Roof rebuilds from `team.yaml`.\n\n"
+            "engine still reads `data/register/reviewers.json`, which One Roof rebuilds from `team.yaml`."
+            + signers_line(team) + "\n\n"
             "| Role card | People | Approves up to |\n|---|---|---|\n" + "\n".join(rows) + "\n")
+
+
+def signers_line(team: dict) -> str:
+    """The sentence on `signers:` (LAB-2764): ids that sign a Trials acceptance, no personal names."""
+    signers = team.get("signers") or []
+    if not signers:
+        return ""
+    ids = ", ".join(f"`{x['id']}` ({x.get('title', 'signer')})" for x in signers)
+    return (f" Trials acceptances are signed by a team id; `signers:` adds {ids}, a generic id with no personal name "
+            "(`roof trials accept … --by owner`).")
 
 
 def write_reference_team(out: Path) -> str:

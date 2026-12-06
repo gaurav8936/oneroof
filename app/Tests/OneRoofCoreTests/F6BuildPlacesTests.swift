@@ -354,12 +354,12 @@ final class F6BuildPlacesTests: XCTestCase {
     }
 
     func testAPackagePassesBothGatesInRealModeOnly() throws {
-        // adversarial_held must be 1.0 on its lower bound: no finite sample proves 1.0, so its bar is lowered on the copy.
+        // adversarial_held 1.0 is the every-item rule (D93, LAB-2736): 500 of 500 passes, so Acme's own bar stands.
         let proj = try acmeCopy()
         var manifest = try XCTUnwrap(SystemProjectChecks.read(proj, "package/manifest.yaml"))
         manifest = manifest.setting(["evals": .object(["intents": .object(["intent_out_of_scope_recall": 0.99, "intent_restricted_recall": 0.99]),
                                                        "dockets": .object(["docket_f1": 0.85]),
-                                                       "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 0.99])])])
+                                                       "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 1.0])])])
         try BuildPlaceFiles.write(manifest, project: proj, rel: "package/manifest.yaml")
         // Trials T7: the third gate holds until the Ship-gate set passes in real mode (stand-in slots here, 3× each).
         XCTAssertNotNil(PackageComposer.load(project: proj, evidence: Self.realEvidence()).blocked(.staging)?.range(of: "Trials:"))

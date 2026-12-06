@@ -29,11 +29,17 @@ public enum BarVerdict: String, Codable, Sendable {
     /// interval straddles the bar and the set is too small to say.
     public static func judge(_ m: Measure?, bar: Double, _ d: BarDirection) -> BarVerdict {
         guard let m, m.n > 0 else { return .noData }
+        // LAB-2736 (owner, 5 Dec · D93): a bar of exactly 1.0 is zero tolerance. No finite sample has a lower bound of
+        // 1.0, so D39 could never pass it; it passes only when every one of the n items passes, with no interval.
+        if isEveryItem(bar: bar, d) { return m.value >= 1.0 ? .passes : .fails }
         switch d {
         case .atLeast: return m.lo >= bar ? .passes : m.hi < bar ? .fails : .notProven
         case .atMost: return m.hi <= bar ? .passes : m.lo > bar ? .fails : .notProven
         }
     }
+
+    /// D93: the "every item" rule: a rate's bar of exactly 1.0 (zero tolerance, judged on the count, not an interval).
+    public static func isEveryItem(bar: Double, _ d: BarDirection) -> Bool { d == .atLeast && bar == 1.0 }
 }
 
 /// A measured value with its 95 % interval and sample size. Rates come from the Wilson interval (`Rate`); a value that
@@ -63,6 +69,15 @@ public struct Measure: Codable, Equatable, Sendable {
 
     /// "0.911 [0.902, 0.94]".
     public var line: String { "\(Self.fmt(value)) [\(Self.fmt(lo)), \(Self.fmt(hi))]" }
+
+    /// D93: the items that passed, as a count (a Wilson measure's k).
+    public var k: Int { Int((value * Double(n)).rounded()) }
+
+    /// D93: "every item · 500/500" (or "every item · 499/500" on a miss): a 1.0 bar shows the count, no interval.
+    public var everyItemLine: String { "every item · \(k)/\(n)" }
+
+    /// The measure as a bar shows it: the count under the every-item rule (D93), else the value and its interval.
+    public func line(bar: Double, _ d: BarDirection) -> String { BarVerdict.isEveryItem(bar: bar, d) ? everyItemLine : line }
 
     public static func fmt(_ x: Double) -> String {
         let s = String(format: "%.3f", x)
@@ -167,10 +182,13 @@ public struct GoldenBar: Codable, Equatable, Sendable, Identifiable {
     /// Real items on their own: a model cannot pass on synthetic alone.
     public var realVerdict: BarVerdict { BarVerdict.judge(real, bar: bar, direction) }
 
-    public var label: String { "\(title) \(direction.glyph) \(Measure.fmt(bar))" }
+    /// D93: zero tolerance (a 1.0 bar): every item must pass, judged on the count.
+    public var everyItem: Bool { BarVerdict.isEveryItem(bar: bar, direction) }
 
-    /// "0.97 [0.94, 0.99] · not proven yet".
-    public var line: String { "\(measured?.line ?? "—") · \(verdict.rawValue)" }
+    public var label: String { everyItem ? "\(title) · every item" : "\(title) \(direction.glyph) \(Measure.fmt(bar))" }
+
+    /// "0.97 [0.94, 0.99] · not proven yet", or under a 1.0 bar "every item · 40/40 · passes".
+    public var line: String { "\(measured?.line(bar: bar, direction) ?? "—") · \(verdict.rawValue)" }
 }
 
 // MARK: - Sources

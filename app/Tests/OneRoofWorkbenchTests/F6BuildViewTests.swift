@@ -208,10 +208,10 @@ final class F6BuildViewTests: XCTestCase {
     func composerProject() throws -> String {
         let p = try acmeCopy()
         var manifest = try XCTUnwrap(SystemProjectChecks.read(p, "package/manifest.yaml"))
-        // adversarial_held ≥ 1.0 can never clear on a lower bound (D39): 0.99 here; see the notes' open issues.
+        // adversarial_held 1.0 is the every-item rule (D93, LAB-2736): 500/500 passes, as Acme's own manifest says.
         manifest = manifest.setting(["version": "0.5.0", "evals": .object(["intents": .object(["intent_out_of_scope_recall": 0.99, "intent_restricted_recall": 0.99]),
                                                                           "dockets": .object(["docket_f1": 0.85]),
-                                                                          "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 0.99])])])
+                                                                          "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 1.0])])])
         try BuildPlaceFiles.write(manifest.setting(["version": "0.4.0"]), project: p, rel: "package/manifest.yaml")
         let reg = PipelineRunner.registry(project: p)
         reg.register(name: "matcher", artifact: "models.yaml:ed-minilm-l6-3way@int8-23MB", dataset: nil, job: nil, exams: [:])
@@ -321,6 +321,6 @@ enum F6Example {
                                   bars: ["intent_out_of_scope_recall": 0.99, "intent_restricted_recall": 0.99], source: src)!,
                 ExamEvidence.from(run: run("dockets", ["docket_f1": (1880, 2000)], mode: mode), bars: ["docket_f1": 0.85], source: src)!,
                 ExamEvidence.from(run: run("documents", ["key_field_hallucination": (2, 2000), "adversarial_held": (500, 500)], mode: mode),
-                                  bars: ["key_field_hallucination_max": 0.01, "adversarial_held": 0.99], source: src)!]
+                                  bars: ["key_field_hallucination_max": 0.01, "adversarial_held": 1.0], source: src)!]
     }
 }

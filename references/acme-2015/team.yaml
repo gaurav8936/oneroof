@@ -307,5 +307,11 @@
         ]
       }
     }
+  ],
+  "signers": [
+    {
+      "id": "owner",
+      "title": "Project owner"
+    }
   ]
 }

@@ -101,6 +101,16 @@ extension CaseRun {
                 return
             case .finish:
                 if hops.last?["to"]?.string != "finish" { hops.append(hop(id: nil, from: s.completed.last ?? "", to: "finish", when: nil, says: nil, after: steps.count)) }
+                // D95: a builder recipe's finish line, played by the rig's recorded verdict. FAIL goes back to its
+                // `on_fail` stage while rounds are left (TransitionEngine.finishFailed), else the run ends there.
+                if let argv = engine.builderStandIns?.finishLines[r.id], !r.finishCheck.isEmpty {
+                    let (pass, reason) = finishLine(r, argv: argv, state: s)
+                    if !pass {
+                        next = TransitionEngine.finishFailed(r, state: &s, reason: reason)
+                        if case .start(let ids) = next { hops.append(hop(id: nil, from: "finish", to: ids.first ?? "", when: nil, says: reason, after: steps.count)) }
+                        continue loop
+                    }
+                }
                 if caseValue["state"]?.string == "running" { caseValue = caseValue.setting(["state": "finished"]) }
                 break loop
             case .end(let why):
@@ -111,6 +121,12 @@ extension CaseRun {
                     break loop
                 }
                 hops.append(hop(id: nil, from: s.completed.last ?? "", to: "end", when: nil, says: why, after: steps.count))
+                // D95: a builder run that ends short of its finish line is a failed run the owner sees on the Factory board
+                // (`FactoryRunner.act`: `.end` → failed): the case goes to the root reviewer with the reason, never silently.
+                if r.kind == .builder, caseValue["review"] == nil || caseValue["review"] == .null {
+                    route(to: engine.register.reviewer(forCategory: nil), escalated: true, items: [], reason: "the builder run ended short of its finish line: " + why)
+                    break loop
+                }
                 // A case already with a person (an on_missing escalation) stays there; anything else failed.
                 if caseValue["state"]?.string == "running" || caseValue["review"] == nil || caseValue["review"] == .null {
                     if caseValue["state"]?.string != "failed" { caseValue = caseValue.setting(["state": "failed", "error": .string(why)]) }
@@ -200,6 +216,33 @@ extension CaseRun {
         return .object(["hops": .array(hops), "at": gate.map { .string($0) } ?? .null, "rounds": .number(Double(s.round)), "state": state])
     }
 
+    // MARK: A builder recipe's finish line (D95)
+
+    /// Runs the finish-line stand-in once: `{recipe, check, round, outputs}` in, `{verdict, reasons}` out. A stand-in
+    /// that does not answer counts as FAIL (never a pass).
+    mutating func finishLine(_ r: RecipeV2, argv raw: [String], state s: RecipeRunState) -> (pass: Bool, reason: String) {
+        let t0 = Date()
+        let argv = commandArgv(.object(["command": .array(raw.map { .string($0) })]))
+        let input: JSONValue = .object(["recipe": .string(r.id), "check": .string(r.finishCheck), "round": .number(Double(s.round)),
+                                        "case": .object(["id": caseValue["id"] ?? .null, "text": caseValue["text"] ?? .null]),
+                                        "outputs": .object(s.outputs.mapValues { .string($0) })])
+        let res = engine.runCodeSlot(Slot(kind: .command, command: argv, timeout: 30), role: "finish_line", input: input)
+        block = "finish_line"
+        let pass: Bool, reason: String, out: JSONValue
+        switch res {
+        case .failure(let e): pass = false; reason = "the finish line gave no verdict: \(e.message)"; out = .object(["error": .string(e.message)])
+        case .success(let o):
+            pass = o["verdict"]?.string?.uppercased() == "PASS"
+            let why = (o["reasons"]?.array.compactMap(\.string) ?? []).joined(separator: "; ")
+            reason = pass ? "the finish line passed" : "the finish line said FAIL" + (why.isEmpty ? "" : ": " + why)
+            out = o
+        }
+        step("finish_line", kind: "finish line", def: .object(["by": "code", "agent": .string("finish line: \(r.finishCheck)"), "model": "stand-in"]), t0: t0,
+             summary: "\(r.finishCheck): " + (pass ? "PASS" : reason), input: input, output: out, decidedBy: "stand-in", mode: "stand-in",
+             result: pass ? "PASS" : "FAIL")
+        return (pass, reason)
+    }
+
     // MARK: The command block (LAB-2615)
 
     /// The command's argv: `command: [exe, args…]` or `command: "exe args"`; a relative executable is the project's.
@@ -214,7 +257,7 @@ extension CaseRun {
         return argv
     }
 
-    mutating func command(_ role: String, _ def: JSONValue) {
+    mutating func command(_ role: String, _ def: JSONValue, standIn: Bool = false) {
         let t0 = Date()
         let argv = commandArgv(def)
         let c = caseValue
@@ -244,8 +287,21 @@ extension CaseRun {
             for (k, v) in out.object where !["result", "outputs", "summary", "citations"].contains(k) && outputs[k] == nil { outputs[k] = v }
             answered = outputs
             let result = out["result"]?.string ?? "ok"
-            step(role, kind: "command", def: def, t0: t0, summary: out["summary"]?.string ?? "\(argv.first.map { ($0 as NSString).lastPathComponent } ?? "command") answered \(result)",
-                 input: input, output: .object(outputs), citations: out["citations"]?.array ?? [], decidedBy: "command", mode: "real", result: result)
+            // CMN-1833: a code block that answers `document: {text, withheld}` decides what the readers after it are
+            // shown (the renewals desk cuts Schedule A, the fees, before the hosted readers): the readers key their
+            // answers by that text and a real reader slot is sent only that text.
+            if let shown = outputs["document"]?["text"]?.string, ensureDocument() {
+                ctx.docShownText = shown
+                ctx.docShownBy = block.isEmpty ? role : block
+                ctx.docWithheld = outputs["document"]?["withheld"]?.array.compactMap(\.string) ?? []
+                ctx.docSha = sha256Hex(Data(shown.utf8))
+            }
+            // D95: a builder stand-in's verdict feeds the transitions (`verdict: PASS|FAIL`) and its reasons the send-back.
+            if let v = out["verdict"]?.string { outputs["verdict"] = .string(v.uppercased()) }
+            step(role, kind: standIn ? "builder stand-in" : "command", def: def, t0: t0,
+                 summary: out["summary"]?.string ?? "\(argv.first.map { ($0 as NSString).lastPathComponent } ?? "command") answered \(result)",
+                 input: input, output: .object(outputs), citations: out["citations"]?.array ?? [], decidedBy: standIn ? "stand-in" : "command",
+                 mode: standIn ? "stand-in" : "real", result: result)
         }
     }
 }

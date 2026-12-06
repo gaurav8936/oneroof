@@ -26,7 +26,7 @@ public enum Signers {
         var out: [(String, String)] = []
         var seen = Set<String>()
         func add(_ id: String?, _ what: String) { if let id, !id.isEmpty, seen.insert(id).inserted { out.append((id, what)) } }
-        for s in team["signers"]?.array ?? [] { add(s["id"]?.string, "signer" + (s["says"]?.string.map { " · \($0)" } ?? "")) }
+        for s in team["signers"]?.array ?? [] { add(s["id"]?.string, "signer" + ((s["title"]?.string ?? s["says"]?.string).map { " · \($0)" } ?? "")) }
         for r in team["people"]?.array ?? [] { add(r["id"]?.string, "person" + (r["name"]?.string.map { " · \($0)" } ?? "")) }
         for r in team["roles"]?.array ?? [] { add(r["id"]?.string, "role card" + (r["name"]?.string.map { " · \($0)" } ?? "")) }
         return out
@@ -194,7 +194,8 @@ public enum SignedAccept {
                 if v != path { was.append("expect.path \(Probe.flow(path))"); now.append("expect.path \(Probe.flow(v))"); ex["path"] = v }
             }
             if let b = ex["budget"], broken.contains(where: { $0.hasPrefix("budget.") }) {
-                let keys = ["seconds_max": "seconds", "usd_max": "dollars", "model_steps_max": "model_calls", "hosted_calls": "hosted_calls", "wait_max": "wait"]
+                let keys = ["seconds_max": "seconds", "usd_max": "dollars", "model_steps_max": "model_calls", "hosted_calls": "hosted_calls", "wait_max": "wait",
+                            "real_seconds_max": "real_seconds"]
                 var w: [String: JSONValue] = [:]
                 for (k, v) in b.object { if let m = keys[k] { w[m] = v } }
                 guard let nw = derive(.within, .object(w), o, e) else { throw Refusal("\(s.id): expect.budget cannot be rewritten") }
@@ -287,6 +288,7 @@ public enum SignedAccept {
             guard case .object(var m) = v else { return nil }
             func up(_ x: Double, _ step: Double) -> Double { (x / step).rounded(.up) * step }
             if let old = m["seconds"]?.double, let s = e?.seconds, s > old { m["seconds"] = .number(up(s, 0.1)) }
+            if let old = m["real_seconds"]?.double, let s = e?.seconds, s > old { m["real_seconds"] = .number(up(s, 0.1)) }
             if let old = m["dollars"]?.double, o.usd > old { m["dollars"] = .number(up(o.usd, 0.0001)) }
             if let old = m["model_calls"]?.double, let n = e?.modelSteps, Double(n) > old { m["model_calls"] = .number(Double(n)) }
             if m["hosted_calls"] != nil, let n = e?.hostedCalls { m["hosted_calls"] = .number(Double(n)) }

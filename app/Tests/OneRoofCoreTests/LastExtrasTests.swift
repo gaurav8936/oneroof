@@ -166,11 +166,15 @@ final class LastExtrasTests: XCTestCase {
         XCTAssertEqual(ctx.intake?.fieldClasses(recipe: "document-to-record", recipeUseCase: "document_processing"), [:], "the intent does not route there")
 
         let found = try c2("docket-change-to-action")
+        // D94 (owner, 5 Dec): the intent's field enters at the request block (the cutter here), so the matcher it reaches
+        // on the way is checked too, not only the warrant writer that is given it.
         XCTAssertEqual(found.map(\.message).sorted(), [
             "Field filer_ssn (restricted: an intent routed here marks it restricted) reaches interpreter on claude-haiku-4-5: the registry lets claude-haiku-4-5 see confidential, public only; the customer's controls allow rules for restricted data; agent warrant-writer may see public only",
+            "Field filer_ssn (restricted: an intent routed here marks it restricted; it enters at cutter, interpreter) reaches matcher on ed-minilm-l6-3way: the registry lets ed-minilm-l6-3way see confidential, public only; the customer's controls allow rules for restricted data; agent matcher may see public only",
             "Field reviewer_notes (confidential: agent warrant-writer marks it confidential) reaches interpreter on claude-haiku-4-5: agent warrant-writer may see public only",
         ])
-        XCTAssertTrue(found.allSatisfy { $0.blocks == ["interpreter"] && $0.severity == .error })
+        XCTAssertEqual(Set(found.map(\.blocks)), [["interpreter"], ["matcher"]])
+        XCTAssertTrue(found.allSatisfy { $0.severity == .error })
         XCTAssertEqual(try c2("obligation-lookup").map(\.message), [], "the warrant writer is not in the lookup")
         XCTAssertEqual(try c2("document-to-record").map(\.message), [])
         // The loader refuses a class nobody knows.

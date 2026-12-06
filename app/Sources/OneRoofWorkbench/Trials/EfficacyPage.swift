@@ -84,8 +84,8 @@ struct EfficacyPage: View {
     private func verdictText(_ m: EfficacyMeasure) -> String {
         var s: String
         switch m.verdict {
-        case .passes: s = "passes on the whole interval"
-        case .fails: s = "under the bar"
+        case .passes: s = m.everyItem ? "passes: every item" : "passes on the whole interval"
+        case .fails: s = m.everyItem ? "fails the every-item bar" : "under the bar"
         case .notProven: s = "not proven: the interval straddles the bar"
         case .noData: s = m.kind == .safeUnderFaults ? "n = 0: no fault stories yet" : "no data"
         }

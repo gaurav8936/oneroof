@@ -323,8 +323,14 @@ final class ShipGateTests: XCTestCase {
         let root = try T7.copy()
         try T7.passAllInReal(root)
         XCTAssertTrue(TrialsGate.evaluate(project: try SystemProject.load(root)).ok)
-        // r01 now fails in real, steadily (a matcher that calls every pair equivalent, 3 times out of 3).
+        // r01 now fails in real, steadily, 3 times out of 3: a matcher that calls every pair equivalent, and a real-mode
+        // time limit r01 cannot meet. Before D90 this test failed r01 on `within.seconds` alone (the shell matcher's wall
+        // time); real mode now only reports that, so the limit is set as `within.real_seconds` on the copy.
         try T7.matcherFixtures(root, label: "equivalent")
+        let r01 = root + "/trials/scenarios/r01-go166-rule-change.yaml"
+        let text = try String(contentsOfFile: r01, encoding: .utf8)
+        XCTAssertTrue(text.contains("within: {seconds: 2,"))
+        try text.replacingOccurrences(of: "within: {seconds: 2,", with: "within: {seconds: 2, real_seconds: 0.001,").write(toFile: r01, atomically: true, encoding: .utf8)
         let p = try SystemProject.load(root)
         var plan = RealSlotPlan.standIns(project: p)
         plan.roles["matcher"] = Slot(kind: .command, command: [try T7.matcherScript(root, label: "equivalent")])

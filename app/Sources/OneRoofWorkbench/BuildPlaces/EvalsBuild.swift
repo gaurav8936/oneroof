@@ -242,7 +242,7 @@ struct BarsPanel: View {
                 model.setBar(b.metric, b.bar + (dir == .increment ? step : -step))
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(b.measured?.line ?? "no data").wbFont(12, mono: true).foregroundStyle(t.text.color)
+                Text(b.measured?.line(bar: b.bar, b.direction) ?? "no data").wbFont(12, mono: true).foregroundStyle(t.text.color)
                 Text(b.verdict.rawValue).wbFont(12, .semibold).foregroundStyle(color(b.verdict).color)
             }
             .frame(width: 170, alignment: .leading)
@@ -300,7 +300,7 @@ struct GoldenSetInspector: View {
                     Slider(value: Binding(get: { b.bar }, set: { model.setBar(b.metric, $0) }), in: min(spec.scale.lowerBound, b.bar)...max(spec.scale.upperBound, b.bar))
                         .accessibilityLabel("Bar for \(b.title)")
                 }
-                InspectorRow(key: "Measured", value: b.measured.map { "\($0.line) · n=\($0.n)" } ?? "no data")
+                InspectorRow(key: "Measured", value: b.measured.map { b.everyItem ? $0.everyItemLine : "\($0.line) · n=\($0.n)" } ?? "no data")
                 InspectorRow(key: "Real only", value: b.real.map { "\($0.line) · n=\($0.n)" } ?? "—")
                 InspectorRow(key: "Synthetic only", value: b.synthetic.map { "\($0.line) · n=\($0.n)" } ?? "—")
                 InspectorRow(key: "Verdict", value: b.verdict.rawValue, tint: b.verdict == .passes ? t.diffAddText : b.verdict == .fails ? t.needsText : t.mockInk)

@@ -203,9 +203,10 @@ final class TrialsPlaceViewTests: XCTestCase {
         XCTAssertTrue(m.acceptOutput.first?.contains("Write why") ?? false, "\(m.acceptOutput)")
         m.acceptNote = "two intents are right for this request"
         m.accept()
-        XCTAssertTrue(m.acceptOutput.contains { $0.hasPrefix("accepted new behaviour of r03-obligation-lookup, signed rev-acme-regaff") }, "\(m.acceptOutput)")
+        // D92: Acme's `signers:` comes first in the signer list, so the default signer is the generic `owner`.
+        XCTAssertTrue(m.acceptOutput.contains { $0.hasPrefix("accepted new behaviour of r03-obligation-lookup, signed owner") }, "\(m.acceptOutput)")
         XCTAssertTrue(m.acceptOutput.contains { $0.contains("1 new behaviour(s) accepted, 0 refused") }, "\(m.acceptOutput)")
-        XCTAssertEqual(m.history("r03-obligation-lookup").first?.by, "rev-acme-regaff")
+        XCTAssertEqual(m.history("r03-obligation-lookup").first?.by, "owner")
 
         // Re-run failed stores run #3 with only the four that failed.
         m.closeReplay()

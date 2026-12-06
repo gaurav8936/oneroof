@@ -304,6 +304,10 @@ Files keep `mock | mixed | real`; `all-mock` is accepted as an alias.
   `timeout.after` / `then`, reminders, deputies, cast `answers_after`, and nightly logic inside a run. Model and code
   step time stays measured, so `within: {seconds}` and time to outcome mean something. Real mode uses the clock for
   people too: a Ship-gate run never waits 48 hours.
+- **Time limits by mode** (D90, owner 5 Dec, LAB-2765b): `within.seconds` is the limit in mock and mixed mode. Real
+  mode reads an optional `within.real_seconds`; without it the real run reports the measured time
+  (`budget.real_seconds`, "reported, not a limit") and never fails on it, since real wall time depends on the real
+  slots (a python matcher, a hosted model's queue).
 - **Determinism.** In all-mock, the same project and recordings give the same normalised outcome byte for byte (audited
   12 × 10). Each run stores the project commit, the unsaved-diff hash, the recordings set hash and the seed.
 - **Isolation.** A fresh in-process engine per scenario (`stateDir: nil`, D51), with fresh stand-ins.
@@ -341,7 +345,7 @@ then:
 | `asks: <gate>` | `path.passes` (the gate) + `outcome.review` | none |
 | `writes: {system, count, fields, after}` | a new `outcome.writes` entry, read from the stand-in's write log | stand-ins, write blocks, post-gate context |
 | `never: {…}` | `path.avoids` for blocks; a condition over the write log or the trace for the rest | the general form |
-| `within: {seconds, dollars, model_calls}` | `budget` | none |
+| `within: {seconds, dollars, model_calls, hosted_calls, wait, real_seconds}` | `budget` (`seconds` holds in mock and mixed mode; real mode checks only `real_seconds` and otherwise reports the measured time, D90) | none |
 | `tap: <block>.output` | a recorded value in the run; no finding | small |
 | `expect_path: [...]` | `path.passes` + `path.wires` | none |
 | `to_person: {intents, recipe, reason}` | `outcome.decision: person`, `ends: person` (intake hands the request to a person) | Trials T2h |
@@ -619,9 +623,10 @@ accept (D85); ids (D86); `trials/` (D87); names (D88); signed by a team id (D89)
 The handoff's six open questions (group name, a second signature, real-mode scope, scenarios from production,
 flakiness in real runs, builder crews) are settled: the first three and the fifth by the owner on 4 Dec (D70, D85,
 D77), the others provisionally. The six questions of the plan (`docs/projects/lab-oneroof-trials/20261204_04_questions.md`)
-are adopted as recommended, **provisional (owner to confirm)**: no automatic production feed (Q1); the fix-loop recipe
-in M3, crew trials later (Q2); the clock covers people and schedules (Q3); fidelity per slot, never a gate (Q4); all
-3 runs agree on every probe and invariant (Q5); *changed* does not hold Save as live (Q6).
+were adopted as recommended and **accepted by the owner on 5 Dec** (LAB-2805): no automatic production feed (Q1); the
+fix-loop recipe in M3, and crew trials in `references/builder-trials/` (Q2, D95); the clock covers people and schedules
+(Q3); fidelity per slot, never a gate (Q4); all 3 runs agree on every probe and invariant (Q5); *changed* does not hold
+Save as live (Q6). The owner's other 5 Dec answers are D90–D97 in `docs/decisions/20261204_02_trials-decisions.md`.
 
 ## 21. Build plan
 

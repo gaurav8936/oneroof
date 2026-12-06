@@ -53,15 +53,18 @@ public struct EfficacyMeasure: Equatable, Sendable, Identifiable {
     public var measure: Measure? { Measure(rate) }
     /// D39: passes only when the whole interval clears the bar.
     public var verdict: BarVerdict { BarVerdict.judge(measure, bar: bar, .atLeast) }
+    /// D93: a 1.0 bar is zero tolerance: every scenario must pass, judged on the count.
+    public var everyItem: Bool { BarVerdict.isEveryItem(bar: bar, .atLeast) }
     public var small: Bool { n < smallN }
 
     /// The fewest scenarios that would prove the bar at the current rate (the lower bound clears it), or nil when the
     /// current rate is at or under the bar (no number of scenarios proves it) or there is no data.
-    public var needed: Int? { Efficacy.scenariosNeeded(rate: rate.rate, bar: bar, from: n) }
+    public var needed: Int? { everyItem ? nil : Efficacy.scenariosNeeded(rate: rate.rate, bar: bar, from: n) }
 
     /// `29/31 = 94% [0.79, 0.98]`, or for small n `12 of 13 [0.67, 0.99]`, or `n = 0`.
     public var text: String {
         guard n > 0, let lo = rate.lo, let hi = rate.hi else { return "n = 0" }
+        if everyItem { return "every item · \(k)/\(n)" }
         let ci = "[\(Efficacy.two(lo)), \(Efficacy.two(hi))]"
         if small { return "\(k) of \(n) \(ci)" }
         return "\(k)/\(n) = \(Efficacy.pct(rate.rate ?? 0)) \(ci)"
@@ -337,6 +340,12 @@ public enum Efficacy {
     public static func sampleNote(_ m: EfficacyMeasure, bar: Double) -> (title: String, text: String) {
         guard m.n > 0, let r = m.rate.rate, let lo = m.rate.lo else {
             return ("No scenarios yet", "Right outcome has no scenarios in this run, so there is nothing to tell apart.")
+        }
+        if m.everyItem {
+            // D93: zero tolerance: the count decides, never the interval.
+            return m.verdict == .passes
+                ? ("Every one of \(m.n) scenarios passes", "A 1.00 bar is the every-item rule: right outcome holds on \(m.k)/\(m.n), no interval needed.")
+                : ("Right outcome misses the every-item bar", "A 1.00 bar is the every-item rule: \(m.n - m.k) of \(m.n) scenarios failed; fixing them is the only way to pass.")
         }
         switch m.verdict {
         case .passes:
