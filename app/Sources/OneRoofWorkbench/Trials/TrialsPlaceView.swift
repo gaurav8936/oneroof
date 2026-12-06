@@ -40,6 +40,8 @@ public struct TrialsPlaceView: View {
                 case .suites:
                     if let s = model.suitesPageModel { SuitesPage(model: s, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 case .faults: FaultsWorkbenchPage(trials: model, snapshot: snapshot)
+                case .scenarios:   // Trials T2e
+                    if let s = model.scenariosPageModel { ScenarioWorkbenchPage(model: s, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 default: TrialsComingPage(tab: model.tab)
                 }
             }

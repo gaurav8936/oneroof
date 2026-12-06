@@ -367,7 +367,16 @@ struct PartsPaletteSection: View {
             }
             HStack(spacing: 4) {
                 ForEach(p.versions.map(\.version), id: \.self) { v in chip(p, v) }
+                Spacer(minLength: 2)
+                if interactive && p.latest > 1 {
+                    Button { model.previewBumpAll(p.id) } label: {
+                        Text("Bump all users").wbFont(10.5, .semibold).foregroundStyle(t.accentText.color)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Bump every recipe using \(p.name) to v\(p.latest): shows each recipe's diff first")
+                }
             }
+            if let plan = model.versions.bumpPlan, plan.part == p.id { bumpPreview(plan) }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(t.surface.color, in: RoundedRectangle(cornerRadius: 9))
@@ -375,6 +384,27 @@ struct PartsPaletteSection: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Part \(p.name), latest v\(p.latest)")
         .accessibilityIdentifier("palette.part.\(p.id)")
+    }
+
+    /// LAB-2672: each recipe's diff before anything is written; Bump applies, one undo per recipe.
+    private func bumpPreview(_ plan: PartsBump.Plan) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(plan.summary).wbFont(11, .semibold).foregroundStyle(t.text.color).fixedSize(horizontal: false, vertical: true)
+            ForEach(plan.items, id: \.recipe) { item in
+                Text(item.preview).wbFont(10, mono: true).foregroundStyle(t.text2.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(6).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityLabel("Diff for \(item.name): \(item.diff.summary)")
+            }
+            if interactive {
+                HStack(spacing: 8) {
+                    Button("Bump") { model.applyBumpAll() }.accessibilityLabel("Bump these recipes")
+                    Button("Cancel") { model.cancelBumpAll() }
+                }
+                .font(.system(size: 11.5))
+            }
+        }
+        .padding(.top, 4)
     }
 
     private func chip(_ p: Part, _ v: Int) -> some View {

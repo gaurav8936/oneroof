@@ -38,6 +38,13 @@ if [ -e Vendor/RoofVT.xcframework ]; then
 else
   echo "⚠ Vendor/RoofVT.xcframework missing — roofd not bundled (run roofd/build-roofvt.sh)"
 fi
+# LAB-2668 · the headless Trials runner (OneRoofCore only, no libghostty), so `roof trials` works from an installed app
+# without a checkout or SwiftPM; `oneroof-scenarios` is its old name (Trials T0c, D88), kept for scripts written before
+# the rename. tools/sign-and-notarize.sh signs every Mach-O in the bundle, so both are signed like roofd.
+for tool in oneroof-trials oneroof-scenarios; do
+  swift build -c "$CONF" --product "$tool" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
+  cp "$(dirname "$BIN")/$tool" "$APP/Contents/MacOS/$tool"
+done
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 

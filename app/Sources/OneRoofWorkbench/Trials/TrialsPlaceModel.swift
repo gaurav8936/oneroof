@@ -19,7 +19,7 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
     public var comes: String? {
         switch self {
         case .overview, .runs, .cast, .rig, .efficacy, .coverage, .suites, .faults: return nil
-        case .scenarios: return "T2"
+        case .scenarios: return nil   // Trials T2e (ScenarioWorkbenchPage, LAB-2562)
         case .impact: return nil   // Trials T4 (ImpactPage)
         }
     }
@@ -68,6 +68,7 @@ public final class TrialsPlaceModel {
             if tab == .efficacy || tab == .coverage { t5.completePages() }   // Trials T5: by run, fidelity, heat canvas
             if tab == .impact { openImpact() }   // Trials T4b
             if tab == .suites { _ = suitesPage }   // Trials T3b
+            if tab == .scenarios { _ = scenariosPage }   // Trials T2e
             if tab == .faults { faults.open(project: project, store: store, selected: run) }   // Trials T6b
         }
     }
@@ -110,6 +111,8 @@ public final class TrialsPlaceModel {
     public private(set) var impactPageModel: ImpactPageModel?
     /// Trials T3b: the Suites page (made on first use, reloaded with the place).
     public private(set) var suitesPageModel: SuitesPageModel?
+    /// Trials T2e (LAB-2562): the scenario workbench (made on first use, kept while the place is open).
+    public private(set) var scenariosPageModel: ScenarioWorkbenchPageModel?
     /// Trials T3f: who signs an acceptance (a team.yaml id).
     public var acceptSigner = ""
     /// Trials T6b: the Faults workbench (FaultsWorkbench.swift), read when the tab opens.
@@ -279,6 +282,16 @@ public final class TrialsPlaceModel {
         c.place = self
         castPageModel = c
         return c
+    }
+
+    /// The scenario workbench for this project (made once).
+    public var scenariosPage: ScenarioWorkbenchPageModel? {
+        if let s = scenariosPageModel { return s }
+        guard project != nil else { return nil }
+        let s = ScenarioWorkbenchPageModel(projectRoot: projectRoot, base: base)
+        s.load()
+        scenariosPageModel = s
+        return s
     }
 
     /// The Suites page for this project (made once; "Run <set>" runs that set's members).
