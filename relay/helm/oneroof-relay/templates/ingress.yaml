@@ -1,0 +1,18 @@
+{{- if .Values.ingress.host }}
+# Traefik passes WebSocket upgrades through as is; TLS from cert-manager (ClusterIssuer letsencrypt-prod, HTTP-01).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: oneroof-relay
+  labels: {{- include "relay.labels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: traefik
+  tls: [{ hosts: [{{ .Values.ingress.host | quote }}], secretName: oneroof-relay-tls }]
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: oneroof-relay, port: { name: http } } } }
+{{- end }}

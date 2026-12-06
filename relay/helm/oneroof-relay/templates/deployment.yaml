@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oneroof-relay
+  labels: {{- include "relay.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  # A new pod listens before the old one stops; the old one tells each Mac "1001, reconnect" as it goes.
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector:
+    matchLabels: { app.kubernetes.io/name: oneroof-relay }
+  template:
+    metadata:
+      labels: {{- include "relay.labels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- range . }}
+        - name: {{ . }}
+      {{- end }}
+      {{- end }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: relay
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - { name: RELAY_ADDR, value: ":8080" }
+            - { name: RELAY_TRUST_PROXY, value: "1" }   # client IP for the per-IP limit = last X-Forwarded-For (Traefik)
+            - { name: APNS_DIR, value: /secrets/apns }
+            {{- range $k, $v := .Values.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          volumeMounts: [{ name: apns, mountPath: /secrets/apns, readOnly: true }]
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20, failureThreshold: 3 }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      volumes:
+        - name: apns
+          secret: { secretName: {{ .Values.apnsSecret }}, optional: true, defaultMode: 0440 }   # group 65532 (fsGroup) may read; nobody else

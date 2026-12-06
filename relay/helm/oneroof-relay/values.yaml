@@ -1,0 +1,19 @@
+# roof-relay chart (LAB-2806). Kargo (project oneroof-relay) copies this chart into gaurav8936/oneroof-deploy
+# oneroof-relay/<stage>/chart and sets image.tag in oneroof-relay/<stage>/values.yaml on every promotion.
+image:
+  repository: 110894606152.dkr.ecr.us-east-1.amazonaws.com/oneroof/relay
+  tag: ""                  # oss-b<unix time>-<sha12>, set per stage by Kargo
+imagePullSecrets: [ecr-pull]   # refreshed every 6 h by the platform ECR refresher
+# ONE replica on purpose: a Mac's connection lives in one process, so a phone must reach the same pod. Scaling out
+# needs routing by mac id first (README § Run).
+replicas: 1
+resources:
+  requests: { cpu: 10m, memory: 32Mi }
+  limits: { memory: 128Mi }
+# Public host on the platform cluster (Traefik + Let's Encrypt HTTP-01). Set per stage in values-<stage>.yaml.
+ingress:
+  host: ""
+# Secret with key.p8, key_id, team_id (relay/scripts/add-apns-key.sh). Optional: without it push is off and
+# /v1/info says push:false; the relay re-reads the folder every minute, so adding the Secret needs no restart.
+apnsSecret: oneroof-relay-apns
+env: {}                    # extra RELAY_* settings (README § Run)
