@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "oneroof:recipe@1",
-  "title": "A recipe (format 3: blocks are stages, wires are transitions; request and write blocks)",
+  "title": "A recipe (format 3: blocks are stages, wires are transitions; request, write and data store blocks)",
   "x-oneroof-files": [
     "recipes/*.yaml",
     "recipes/*.yml",
@@ -181,6 +181,42 @@
           "type": "string"
         }
       }
+    },
+    "store": {
+      "type": "object",
+      "required": [
+        "id",
+        "path"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "register",
+            "index"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outputs": {
+          "$ref": "#/$defs/portList"
+        },
+        "read_by": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "says": {
+          "type": "string"
+        }
+      }
     }
   },
   "type": "object",
@@ -237,6 +273,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/request"
+      }
+    },
+    "stores": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/store"
       }
     },
     "roles": {

@@ -36,7 +36,8 @@ public enum RunTag: String, Codable, Sendable { case mock, real, plugIn = "plug-
 
 /// What a block is an instance of. Its ports are derived from it (§ 5.3: declared by the type, never by hand).
 public struct TypeRef: Codable, Equatable, Sendable {
-    public enum Part: String, Codable, Sendable { case role, gate, finish, end, data, write }
+    /// LAB-2740: `store` is a data store a step reads (a register, a search index), drawn as a data block.
+    public enum Part: String, Codable, Sendable { case role, gate, finish, end, data, write, store }
     public var part: Part
     /// The role that plays a stage (or the gate's id, `finish`, `end`).
     public var name: String
@@ -140,7 +141,7 @@ public struct Ports: Codable, Equatable, Sendable {
                         origin: .guessed)
         }
         switch t.part {
-        case .role, .data, .write:
+        case .role, .data, .write, .store:
             return Ports(inputs: t.inputs.map { port($0, .input) }, outputs: t.outputs.map { port($0, .output) })
         case .gate:
             let answers = t.outputs.isEmpty ? ["approve"] : t.outputs
@@ -231,6 +232,8 @@ public enum WireSource: String, Codable, Sendable {
     case transition, gateAnswer = "on", gateNext = "next", finishOnFail = "on_fail"
     /// V2 F3 (LAB-2612): a gate's `timeout.then` when it names a block (the review queue's SLA wire); `remind` draws none.
     case gateTimeout = "timeout"
+    /// LAB-2740: a data store read by a step (the store's `read_by`): data, not flow; no work moves along it.
+    case reads = "read_by"
 }
 
 /// A connection from an output port to an input port (§ 6).

@@ -1,15 +1,15 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1996512,
+  "total_bytes": 1997218,
   "files": [
     {
       "path": "REFERENCE.md",
       "class": "synthetic",
       "source": "written for the reference",
       "licence": "same as One Roof",
-      "sha256": "d46430b198de9918ab0c350027fca293f32436ac151a656c4c2b8926728cbf60",
-      "bytes": 4336
+      "sha256": "d1dff1cc159d35b3da66ecf070f48437feeddfc6b0886c2ce6ff47b33ce539bf",
+      "bytes": 5042
     },
     {
       "path": "agents/bm25-shortlist.yaml",

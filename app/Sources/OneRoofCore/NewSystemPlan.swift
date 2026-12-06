@@ -390,7 +390,8 @@ public struct NewSystemPlan: Equatable, Sendable {
             col: 1, row: 0)
         wire("request", "input_gate")
         let intents = archetypes.flatMap(\.intents)
-        add("intent", .lm, "intent", intents.first.map(Self.shortIntent) ?? "contract", answer: answers.answered(2) ? 2 : 1,
+        // LAB-2737: the sub lists every intent the contract routes (not only the first).
+        add("intent", .lm, "intent", intents.isEmpty ? "contract" : intents.map(Self.shortIntent).joined(separator: " · "), answer: answers.answered(2) ? 2 : 1,
             "From answers 1 and 2: the contract's intents decide which recipe takes the case (\(intents.joined(separator: ", "))); anything else is out of scope and refused.",
             type: "intent-recogniser", agent: "intent-refiner", col: 2, row: 0)
         wire("input_gate", "intent")

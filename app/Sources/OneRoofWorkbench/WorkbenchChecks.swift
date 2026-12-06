@@ -64,6 +64,12 @@ extension WorkbenchModel {
     /// The wire's stroke when a check fails on it (§ 6.1 "refused": solid red).
     func refused(_ w: WireID) -> Bool { severity(ofWire: w) == .error }
 
+    /// LAB-2671: the warning on one port (C7's "never read" and any other check that points at a port), for the port's
+    /// amber glyph. An error on the port is drawn by its block's red state instead.
+    public func portWarning(_ block: BlockID, _ port: String) -> CanvasProblem? {
+        problems.first { $0.severity == .warning && $0.at.contains(.port(block, port)) }
+    }
+
     /// The run bar's colour: problems red, warnings amber, else ready blue.
     func runBarColour(_ t: ThemeTokens) -> RGB {
         problems.contains { $0.severity == .error } ? t.runBarProblems : problems.isEmpty ? t.runBarReady : t.runBarWarnings

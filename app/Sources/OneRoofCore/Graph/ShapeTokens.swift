@@ -121,6 +121,8 @@ public extension ThemeTokens {
     var minimapEdge: RGB { isDark ? RGB(0x48484D) : RGB(0xD2D2D7) }
     var minimapViewport: RGB { ring(.selected)! }
     var problemDot: RGB { ring(.error)! }
+    /// LAB-2671: the glyph on a port a check warns about (amber; at least 3:1 on the canvas in both themes).
+    var portWarning: RGB { isDark ? Self.lighten(RGB(0xE8A33D), until: 3, on: canvas) : RGB(0xB4690E) }
 
     /// The run bar (§ 4.1): dark blue ready, dark red problems, dark amber warnings, dark green running.
     var runBarReady: RGB { RGB(0x0E2A5C) }

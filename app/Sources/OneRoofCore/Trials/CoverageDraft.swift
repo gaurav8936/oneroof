@@ -66,7 +66,7 @@ public enum CoverageDraft {
         guard let rid = recipe(for: run, project: project) else { throw RehearseError("\(project.name) has no recipe to rehearse on") }
         let session = try RehearseSession.open(projectRoot: project.root, recipe: rid)
         let reh = Rehearse.rehearse(v, session: session, run: run)
-        var d = Rehearse.draft(from: reh, scenario: v, existing: Set(all.map(\.id)))
+        var d = Rehearse.draft(from: reh, scenario: v, existing: Set(all.map(\.id)), level: .full)   // LAB-2687: a gap's draft holds the path it covers
         // The F4 draft names it `<id>-rehearsed` and sources it to the rehearsal; a coverage draft keeps the gap's name.
         var s = d.scenario
         s.id = v.id

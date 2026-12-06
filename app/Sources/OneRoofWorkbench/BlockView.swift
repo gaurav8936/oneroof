@@ -148,18 +148,24 @@ struct PortView: View {
     let port: OneRoofCore.Port
     let highlighted: Bool
     let dimmed: Bool
+    /// LAB-2671: a check's warning on this port (amber glyph, the message in the tooltip).
+    var warning: String? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
-        let d = highlighted ? 16.0 : CanvasMetrics.portDiameter
+        let warn = warning != nil && !highlighted
+        let d = highlighted ? 16.0 : warn ? CanvasMetrics.portDiameter + 3 : CanvasMetrics.portDiameter
+        let fill = highlighted ? t.wireLive : warn ? t.portWarning : t.portFill
+        let edge = highlighted ? t.wireLive : warn ? t.portWarning : t.portEdge
         Circle()
-            .fill(highlighted ? t.wireLive.color : t.portFill.color)
-            .overlay(Circle().stroke(highlighted ? t.wireLive.color : t.portEdge.color, lineWidth: 1.2))
+            .fill(fill.color)
+            .overlay(Circle().stroke(edge.color, lineWidth: warn ? 2 : 1.2))
+            .overlay { if warn { Circle().stroke(t.portWarning.opacity(0.35).color, lineWidth: 3).frame(width: d + 6, height: d + 6) } }
             .frame(width: d, height: d)
             .opacity(dimmed ? 0.3 : 1)
             .frame(width: CanvasMetrics.portDragTarget, height: CanvasMetrics.portDragTarget)
             .contentShape(Circle())
-            .help("\(port.name) · \(port.type.rawValue)")
+            .help("\(port.name) · \(port.type.rawValue)" + (warning.map { "\nwarning: \($0)" } ?? ""))
     }
 }
 
@@ -261,7 +267,8 @@ struct BlockView: View {
         let live = model.liveWire
         let compatible = input && live.map { $0.from.block != placed.block.id && $0.type.feeds(p.type) } ?? false
         let target = live?.target == PortRef(placed.block.id, p.name)
-        PortView(port: p, highlighted: compatible && (target || live != nil), dimmed: live != nil && input && !compatible)
+        PortView(port: p, highlighted: compatible && (target || live != nil), dimmed: live != nil && input && !compatible,
+                 warning: model.portWarning(placed.block.id, p.name)?.message)
             .position(x: a.point.x - placed.rect.x, y: a.point.y - placed.rect.y)
             .gesture(input || !interactive ? nil : wireGesture(p, a))
             .accessibilityHidden(true)

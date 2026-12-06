@@ -171,15 +171,17 @@ public struct RecipeCodec: GraphCodec {
     // MARK: Vocabulary (§ 9.2 and the keys the runtime reads)
 
     static let topOrder = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "pattern_stages", "use_case", "data_class",
-                           "lead", "sources", "requests", "roles", "stages", "groups", "transitions", "gates", "writes", "finish_line", "budget", "record", "rehearse"]
+                           "lead", "sources", "requests", "stores", "roles", "stages", "groups", "transitions", "gates", "writes", "finish_line", "budget", "record", "rehearse"]
     static let knownTop: Set<String> = ["recipe", "id", "format", "name", "summary", "version", "kind", "pattern", "pattern_stages", "data_class",
-                                        "lead", "sources", "requests", "roles", "stages", "groups", "transitions", "gates", "writes", "finish_line", "budget",
+                                        "lead", "sources", "requests", "stores", "roles", "stages", "groups", "transitions", "gates", "writes", "finish_line", "budget",
                                         "record", "rehearse"]
     static let canvasTop: Set<String> = ["pattern", "pattern_stages", "roles", "stages", "groups", "transitions", "gates", "finish_line", "budget",
-                                         "requests", "writes"]
+                                         "requests", "writes", "stores"]
     // LAB-2683: request and write block entries.
     static let requestOrder = ["id", "from", "use_case", "outputs", "says"]
     static let writeOrder = ["id", "system", "inputs", "outputs", "fields", "key", "after", "says"]
+    // LAB-2740: data store entries.
+    static let storeOrder = ["id", "kind", "path", "outputs", "read_by", "says"]
     static let roleOrder = ["id", "role", "by", "agent", "model", "does", "writes", "independent_of"]
     static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out", "recorded_only", "retries", "timeout", "retrieval"]
     static let transitionOrder = ["id", "from", "to", "when", "says"]
@@ -384,7 +386,22 @@ public struct RecipeCodec: GraphCodec {
                                        label: rid.replacingOccurrences(of: "_", with: " "),
                                        sub: it["from"]?.scalarValue?.string.map { "from \($0)" }, properties: json(it.entries, except: ["id", "outputs"])))
         }
-        g.blocks.insert(contentsOf: requestBlocks, at: 0)
+        // LAB-2740: data stores, after the requests (data blocks); `read_by` becomes their wires once the stages exist.
+        var storeBlocks: [Block] = []
+        var storeReaders: [(store: String, port: String, reader: String)] = []
+        for (i, it) in (root["stores"]?.items ?? []).enumerated() {
+            guard let sid = it["id"]?.scalarValue?.string else { throw GraphCodecError.notARecipe("store \(i + 1) has no id") }
+            let kind = it["kind"]?.scalarValue?.string ?? "register"
+            let d = EndBlockPorts.storeOutputs(kind)
+            let names = it["outputs"].map(strings) ?? d.map(\.name)
+            let decls = it["outputs"].map(portDecls) ?? Dictionary(uniqueKeysWithValues: d.map { ($0.name, $0.decl) })
+            unknown(it.entries, Set(storeOrder), "stores.\(sid).")
+            storeBlocks.append(Block(id: sid, kind: .data, typeRef: TypeRef(.store, sid, outputs: names, outputDecls: decls),
+                                     label: sid.replacingOccurrences(of: "_", with: " "), sub: it["path"]?.scalarValue?.string,
+                                     properties: json(it.entries, except: ["id", "outputs", "read_by"])))
+            for r in strings(it["read_by"]) { storeReaders.append((sid, names.first ?? kind, r)) }
+        }
+        g.blocks.insert(contentsOf: requestBlocks + storeBlocks, at: 0)
         for (i, it) in (root["writes"]?.items ?? []).enumerated() {
             guard let wid = it["id"]?.scalarValue?.string else { throw GraphCodecError.notARecipe("write \(i + 1) has no id") }
             let di = EndBlockPorts.writeInputs, dout = EndBlockPorts.writeOutputs
@@ -407,6 +424,13 @@ public struct RecipeCodec: GraphCodec {
             let back = order[p.to] != nil && (pos(p.from).map { order[p.to]! <= $0 } ?? false)
             g.wires.append(GraphWire(id: p.id, from: PortRef(p.from, fp), to: PortRef(p.to, tp), when: p.when, says: p.says,
                                 isSendBack: back, source: p.source, properties: p.props))
+        }
+
+        // LAB-2740: a store's readers, as wires into the input its kind feeds (else the reader's edge).
+        for (sid, port, reader) in storeReaders {
+            guard let rb = g.block(reader), let out = g.block(sid)?.ports.output(port) else { unmodelled.append("stores.\(sid).read_by"); continue }
+            let into = rb.ports.inputs.first { out.type.feeds($0.type) || $0.name == port }?.name ?? port
+            g.wires.append(GraphWire(id: "reads:\(sid)>\(reader)", from: PortRef(sid, port), to: PortRef(reader, into), source: .reads))
         }
 
         // Frames: the pattern, the groups, the budget.
@@ -565,6 +589,24 @@ public struct RecipeCodec: GraphCodec {
                     v["outputs"] = portList(t.outputs, t.outputDecls)
                 }
                 return .map(ordered(v, requestOrder))
+            })
+        }
+        // LAB-2740: data stores, their readers from the wires out of them.
+        let stores = g.blocks.filter { $0.typeRef?.part == .store }
+        if !stores.isEmpty {
+            top["stores"] = .list(stores.map { b in
+                var v = nodes(b.properties)
+                v["id"] = .string(b.id)
+                let kind = b.properties["kind"]?.string ?? "register"
+                if v["kind"] == nil { v["kind"] = .string(kind) }
+                if v["path"] == nil { v["path"] = .string("") }
+                if let t = b.typeRef, !EndBlockPorts.isDefault(t.outputs, t.outputDecls, EndBlockPorts.storeOutputs(kind)) {
+                    v["outputs"] = portList(t.outputs, t.outputDecls)
+                }
+                var readers: [String] = []
+                for w in wires where w.from.block == b.id && w.source == .reads && !readers.contains(w.to.block) { readers.append(w.to.block) }
+                if !readers.isEmpty { v["read_by"] = .strings(readers) }
+                return .map(ordered(v, storeOrder))
             })
         }
         let writes = g.blocks.filter { $0.typeRef?.part == .write }

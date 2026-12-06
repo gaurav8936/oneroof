@@ -143,6 +143,7 @@ public struct IntakeBuildView: View {
                 BuildPalette(sections: [
                     ("Cards", [
                         BuildPaletteRow(id: "intake.intent", kind: .lm, label: "Intent", sub: "keywords + examples", payload: "intake.intent"),
+                        BuildPaletteRow(id: "intake.usecase", kind: .data, label: "Use case", sub: "a new lane", payload: "intake.usecase"),
                         BuildPaletteRow(id: "intake.lock", kind: .gate, label: "Restriction lock", sub: "never routes", payload: "intake.lock"),
                         BuildPaletteRow(id: "intake.person", kind: .person, label: "Hand to a person", sub: "decision", payload: "intake.person"),
                         BuildPaletteRow(id: "intake.refuse", kind: .code, label: "Refuse", sub: "with the reason", payload: "intake.refuse"),
@@ -170,10 +171,18 @@ public struct IntakeBuildView: View {
         case let p where p.hasPrefix("gate:"): model.tab = .gate; model.selectedCheck = String(p.dropFirst(5))
         case "intake.lock", "intake.person", "intake.refuse":
             if let c = model.selectedCard { model.drop(r.payload, on: "card:\(c)") } else { model.message = "Select a card first, or drag onto one" }
-        case "intake.intent": model.message = "New intents start in Check › Design a contract; the board wires and tunes them"
+        // LAB-2735: new intents and use cases are made on the board; the controls are edited in place in the lane.
+        case "intake.intent":
+            let lane = model.selectedLane ?? model.selected?.useCase ?? model.board.lanes.first { !$0.restricted }?.id
+            model.creating = .intent(lane: lane)
+            model.message = "New intent: name it and pick its lane; it routes to the lane's recipe"
+        case "intake.usecase":
+            model.creating = .useCase
+            model.message = "New use case: a lane of its own, routed to a recipe or restricted"
         default:
-            if let c = model.selected { model.select(lane: c.useCase) }
-            model.message = "Approval limits, budgets and data classes are the customer's controls: see the lane's inspector"
+            let lane = model.selectedLane ?? model.selected?.useCase ?? model.board.lanes.first?.id
+            if let lane { model.drop(r.payload, on: "lane:\(lane)") }
+            model.message = "\(IntakeControlItem(payload: r.payload)?.title ?? "Control"): edit it in place in the lane's inspector (controls only tighten)"
         }
     }
 
@@ -240,7 +249,8 @@ public struct IntakeBuildView: View {
                 case .gate: GateInspector(model: model, interactive: interactive)
                 case .rehearse: RehearseIntakeInspector(model: model)
                 default:
-                    if let l = model.selectedLane, let lane = model.board.lanes.first(where: { $0.id == l }) { LaneInspector(model: model, lane: lane, interactive: interactive) }
+                    if let c = model.creating { CreateCardInspector(model: model, what: c, interactive: interactive) }
+                    else if let l = model.selectedLane, let lane = model.board.lanes.first(where: { $0.id == l }) { LaneInspector(model: model, lane: lane, interactive: interactive) }
                     else if let c = model.selected { CardInspector(model: model, card: c, interactive: interactive) }
                     else { BuildInspectorHeader(what: "NOTHING SELECTED", tag: nil); Text("Click a card or a lane.").wbFont(12.5).foregroundStyle(t.text2.color) }
                 }
@@ -308,7 +318,9 @@ struct ContractBoardCanvas: View {
                             if id.hasPrefix("card:") || id.hasPrefix("target:") { model.select(card: String(id.split(separator: ":", maxSplits: 1)[1])) }
                         },
                         tapFrame: { id in model.select(lane: String(id.dropFirst("lane:".count))) },
-                        drop: { payload, id in model.drop(payload, on: id) })
+                        drop: { payload, id in model.drop(payload, on: id) },
+                        drag: { id in id.hasPrefix("card:") ? id : nil },          // LAB-2735: a card drags to another lane
+                        dropFrame: { payload, id in model.drop(payload, on: id) })
             if !rehearsing {
                 ForEach(l.switches, id: \.lane) { s in
                     LaneSwitch(on: s.on, interactive: interactive) { model.setUseCase(s.lane, on: !s.on) }
@@ -382,6 +394,7 @@ struct CardInspector: View {
         VStack(spacing: 0) {
             BuildInspectorRow(key: "Examples", value: card.exampleCounts)
             routesRow
+            laneRow
             BuildInspectorRow(key: "Data class", value: lane?.dataClass ?? "not set")
             BuildInspectorRow(key: "Approval limit", value: Self.approval(b, card))
         }
@@ -430,6 +443,28 @@ struct CardInspector: View {
         }
     }
 
+    /// LAB-2735: the card's lane; picking another moves it (a drag onto the lane does the same).
+    @ViewBuilder private var laneRow: some View {
+        let lanes = model.board.lanes
+        if interactive {
+            HStack {
+                Text("Lane").wbFont(12.5).foregroundStyle(t.text2.color)
+                Spacer()
+                Menu {
+                    ForEach(lanes) { l in
+                        Button(l.title + (l.restricted ? " (restricted)" : "")) { model.moveIntent(card.id, toLane: l.id) }.disabled(l.id == card.useCase)
+                    }
+                } label: { Text(card.useCase).wbFont(12.5, mono: true) }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("Move \(card.id) to another lane")
+            }
+            .padding(.vertical, 5)
+            .overlay(alignment: .bottom) { Rectangle().fill(t.separator.color).frame(height: 1) }
+        } else {
+            BuildInspectorRow(key: "Lane", value: "\(card.useCase) ▾", mono: true)
+        }
+    }
+
     static func approval(_ b: IntakeBoard, _ c: IntakeCard) -> String {
         let limits = b.edited.controlDefaults["approval_limits"]?.object ?? [:]
         if case .recipe = c.target {
@@ -464,6 +499,157 @@ struct LaneInspector: View {
                 .wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
         } else {
             BuildNote(tone: .warn, title: "Restricted lane", text: "Its cards are locks: wired to a person or a refusal, always. It has no switch.")
+        }
+        LaneControlsEditor(model: model, lane: lane, interactive: interactive)
+    }
+}
+
+/// LAB-2735: the customer's controls on a lane, edited in place: the lane's data class, the approval limits and the
+/// budgets. Each edit lays a value over `intake/controls.yaml`; C16 refuses one that loosens the defaults.
+struct LaneControlsEditor: View {
+    @Bindable var model: IntakeBuildModel
+    let lane: IntakeLane
+    var interactive: Bool
+    @State private var drafts: [String: String] = [:]
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        let b = model.board
+        let focus = model.editingControl
+        Text("CONTROLS · EDIT IN PLACE").wbFont(11, .bold).foregroundStyle(t.text2.color).kerning(0.6).padding(.top, 8)
+        section(.dataClass, focus) {
+            HStack {
+                Text("Data class").wbFont(12.5).foregroundStyle(t.text2.color)
+                Spacer()
+                if interactive {
+                    Menu {
+                        ForEach(IntakeBoard.dataClasses, id: \.self) { c in Button(c) { model.setDataClass(lane.id, c) } }
+                    } label: { Text(lane.dataClass ?? "not set").wbFont(12.5, mono: true) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .accessibilityLabel("Data class of \(lane.id)")
+                } else {
+                    Text("\(lane.dataClass ?? "not set") ▾").wbFont(12.5, mono: true).foregroundStyle(t.text.color)
+                }
+            }
+            Text("A class only goes up (C16).").wbFont(11).foregroundStyle(t.text3.color)
+        }
+        section(.approval, focus) {
+            ForEach(b.approvalLimits, id: \.key) { l in number(l.key, l.value, ceiling: l.ceiling, decimals: 0) { model.setApprovalLimit(l.key, $0) } }
+            if b.approvalLimits.isEmpty { Text("No approval limits in the defaults.").wbFont(12).foregroundStyle(t.text2.color) }
+            Text("A limit only tightens: at most the default.").wbFont(11).foregroundStyle(t.text3.color)
+        }
+        section(.budget, focus) {
+            ForEach(b.budgets, id: \.key) { l in number(l.key, l.value, ceiling: l.ceiling, decimals: 2) { model.setBudget(l.key, $0) } }
+            if b.budgets.isEmpty { Text("No budgets in the defaults.").wbFont(12).foregroundStyle(t.text2.color) }
+            Text("Per day and per case, in dollars; at most the default.").wbFont(11).foregroundStyle(t.text3.color)
+        }
+    }
+
+    @ViewBuilder private func section<C: View>(_ item: IntakeControlItem, _ focus: IntakeControlItem?, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.title).wbFont(12.5, .semibold).foregroundStyle(t.text.color)
+            content()
+        }
+        .padding(8)
+        .background((focus == item ? t.control : t.canvas.opacity(0)).color, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke((focus == item ? t.ring(.selected)! : t.separator).color, lineWidth: focus == item ? 2 : 1))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("intake.control.\(item.rawValue)")
+    }
+
+    @ViewBuilder private func number(_ key: String, _ value: Double, ceiling: Double?, decimals: Int, set: @escaping (Double) -> Void) -> some View {
+        let shown = String(format: "%.\(decimals)f", value)
+        HStack {
+            Text(key).wbFont(12.5, mono: true).foregroundStyle(t.text2.color)
+            Spacer()
+            if interactive {
+                TextField(key, text: Binding(get: { drafts[key] ?? shown }, set: { drafts[key] = $0 }))
+                    .textFieldStyle(.roundedBorder).frame(width: 90).multilineTextAlignment(.trailing)
+                    .onSubmit { if let v = Double((drafts[key] ?? shown).replacingOccurrences(of: ",", with: "")) { set(v) }; drafts[key] = nil }
+                    .accessibilityLabel(key)
+            } else {
+                Text(shown).wbFont(12.5, mono: true).foregroundStyle(t.text.color)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(t.separatorStrong.color, lineWidth: 1))
+            }
+            if let c = ceiling { Text("≤ " + String(format: "%.\(decimals)f", c)).wbFont(11).foregroundStyle(t.text3.color) }
+        }
+    }
+}
+
+/// LAB-2735: the form for a new intent (its id, title, lane and first keywords) or a new use case (id, title, recipe or
+/// restricted), made on the board. Refusals come back in the check's words.
+struct CreateCardInspector: View {
+    @Bindable var model: IntakeBuildModel
+    let what: IntakeCreate
+    var interactive: Bool
+    @State private var id = ""
+    @State private var title = ""
+    @State private var keywords = ""
+    @State private var lane: String?
+    @State private var recipe: String?
+    @State private var restricted = false
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        let b = model.board
+        switch what {
+        case .intent(let initial):
+            let l = lane ?? initial ?? b.lanes.first?.id ?? ""
+            let dest = b.lanes.first { $0.id == l }
+            BuildInspectorHeader(what: "NEW INTENT", tag: model.readOnly ? "EXAMPLE DATA" : nil)
+            field("Id", $id, "e.g. rate_case_question")
+            field("Title", $title, "what people ask for")
+            field("Keywords", $keywords, "comma separated")
+            HStack {
+                Text("Lane").wbFont(12.5).foregroundStyle(t.text2.color)
+                Spacer()
+                if interactive {
+                    Menu { ForEach(b.lanes) { x in Button(x.title) { lane = x.id } } } label: { Text(l).wbFont(12.5, mono: true) }.menuStyle(.borderlessButton).fixedSize()
+                } else { Text("\(l) ▾").wbFont(12.5, mono: true).foregroundStyle(t.text.color) }
+            }
+            BuildNote(tone: .info, title: dest?.restricted == true ? "A lock" : "Routes to \(dest?.recipe ?? "the lane's recipe")",
+                      text: dest?.restricted == true ? "A card in a restricted lane is a lock: a person decides, always (C3)."
+                                                     : "It takes the lane's wire; re-route it on the card afterwards.")
+            buttons("Add intent") {
+                model.addIntent(id, title: title, lane: l, keywords: keywords.split(separator: ",").map(String.init))
+            }
+        case .useCase:
+            BuildInspectorHeader(what: "NEW USE CASE", tag: model.readOnly ? "EXAMPLE DATA" : nil)
+            field("Id", $id, "e.g. rate_cases")
+            field("Title", $title, "what the lane is for")
+            HStack {
+                Text("Routes to").wbFont(12.5).foregroundStyle(t.text2.color)
+                Spacer()
+                if interactive {
+                    Menu {
+                        ForEach(b.recipes, id: \.self) { r in Button(r) { recipe = r; restricted = false } }
+                        Divider()
+                        Button("Restricted (a person or a refusal)") { restricted = true; recipe = nil }
+                    } label: { Text(restricted ? "restricted" : (recipe ?? b.recipes.first ?? "a recipe")).wbFont(12.5, mono: true) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                } else { Text("\(restricted ? "restricted" : (recipe ?? b.recipes.first ?? "a recipe")) ▾").wbFont(12.5, mono: true).foregroundStyle(t.text.color) }
+            }
+            buttons("Add use case") {
+                model.addUseCase(id, title: title, recipe: restricted ? nil : (recipe ?? b.recipes.first), restricted: restricted)
+            }
+        }
+    }
+
+    @ViewBuilder private func field(_ k: String, _ v: Binding<String>, _ hint: String) -> some View {
+        HStack {
+            Text(k).wbFont(12.5).foregroundStyle(t.text2.color).frame(width: 70, alignment: .leading)
+            if interactive { TextField(hint, text: v).textFieldStyle(.roundedBorder).accessibilityLabel(k) }
+            else { Text(v.wrappedValue.isEmpty ? hint : v.wrappedValue).wbFont(12.5).foregroundStyle((v.wrappedValue.isEmpty ? t.text3 : t.text).color) }
+        }
+    }
+
+    @ViewBuilder private func buttons(_ title: String, _ add: @escaping () -> Void) -> some View {
+        if interactive {
+            HStack {
+                BuildButton(title, primary: true) { add() }
+                BuildButton("Cancel") { model.creating = nil; model.message = nil }
+            }.padding(.top, 6)
         }
     }
 }

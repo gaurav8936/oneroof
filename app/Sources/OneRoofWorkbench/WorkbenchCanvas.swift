@@ -25,6 +25,7 @@ struct WorkbenchCanvas: View {
                 blocks(viewport: geo.size)
                 chips
                 RehearseChipsLayer(model: model)   // V2 F4: fired wires' condition chips, rehearsed blocks' marks
+                RehearseIntakeLayer(model: model)  // LAB-2687: the intake's steps as blocks left of the recipe while rehearsing
                 InFlightCanvasLayer(model: model, interactive: interactive)   // V2 F7: budget arcs, inline gate answers, boundary chips
                 LiveWireLayer(model: model)
                 MarqueeLayer(model: model)

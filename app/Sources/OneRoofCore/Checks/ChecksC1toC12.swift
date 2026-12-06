@@ -421,7 +421,10 @@ public struct C10EveryBlockIsReachable: CanvasCheck {
             let ghost = f.ghosts.contains(b.id)
             var why: [String] = []
             if ghost { why.append("is a ghost (a suggestion): confirm it or delete it before Rehearse") }
-            else {
+            else if b.typeRef?.part == .store {
+                // LAB-2740: a data store is not on the path; it counts when a step reads it.
+                if !g.wires.contains(where: { $0.from.block == b.id && $0.source == .reads }) { why.append("is a data store no step reads (wire it into the step that reads it)") }
+            } else {
                 if !fromRequest.contains(b.id) { why.append("cannot be reached from the request") }
                 if b.kind != .finish && !finishes.isEmpty && !toFinish.contains(b.id) { why.append("never reaches a finish") }
                 if finishes.isEmpty && b.typeRef?.part == .role && (f.outgoing[b.id] ?? []).isEmpty { why.append("never reaches a finish (the recipe has none)") }

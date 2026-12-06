@@ -440,6 +440,39 @@ def write_team(out: Path) -> str:
 
 TEAM_SOURCE = "written for the reference from data/register/reviewers.json (tools/export-reference.py reference_team)"
 
+TEAM_HEADING = "## People (`team.yaml`)"
+
+
+def team_section(team: dict) -> str:
+    """REFERENCE.md's section on team.yaml (LAB-2671): the role cards, how many people sit in each, approval limits."""
+    rows = []
+    for r in team.get("roles", []):
+        limits = " · ".join(f"{k} {v:,}" if isinstance(v, (int, float)) and not isinstance(v, bool) else f"{k} {v}"
+                            for k, v in sorted((r.get("approval_limits") or {}).items())) or "none"
+        rows.append(f"| {r.get('name', r['id'])} (`{r['id']}`) | {len(r.get('people', []))} | {limits} |")
+    return (f"{TEAM_HEADING}\n\n"
+            f"`team.yaml` is the team: {len(team.get('people', []))} people (fictitious roles, not real people) on "
+            f"{len(team.get('roles', []))} role cards, each with who it escalates to and what it covers. Recipes' review gates "
+            "ask a role card by name; Trials' cast (`trials/cast.yaml`) and every `people:` line name only people on it. The "
+            "engine still reads `data/register/reviewers.json`, which One Roof rebuilds from `team.yaml`.\n\n"
+            "| Role card | People | Approves up to |\n|---|---|---|\n" + "\n".join(rows) + "\n")
+
+
+def write_reference_team(out: Path) -> str:
+    """Refresh REFERENCE.md's team.yaml section in an existing export (the --recipes-only path; no labs needed)."""
+    rp = out / "REFERENCE.md"
+    text = rp.read_text(encoding="utf-8")
+    section = team_section(json.loads((out / "team.yaml").read_text(encoding="utf-8")))
+    if TEAM_HEADING in text:
+        start = text.index(TEAM_HEADING)
+        end = text.index("\n## ", start + len(TEAM_HEADING)) + 1
+        text = text[:start] + section + "\n" + text[end:]
+    else:
+        at = text.index("## Recordings")
+        text = text[:at] + section + "\n" + text[at:]
+    rp.write_text(text, encoding="utf-8")
+    return "REFERENCE.md"
+
 # ── Model pins (Scenarios H3, LAB-2555, gap 4): check X3 needs every model a recipe or agent names pinned in the package.
 # Each model gets one registry version in models.yaml (`versions`) and the package pins it (`package/manifest.yaml`
 # `models:`). Where a pin comes from: the matcher's from its recordings' `recorded_from.version`; the hosted Claude models
@@ -501,6 +534,7 @@ def refresh_recipes_and_agents(out: Path) -> None:
     for g in reference_agents():
         write_json(out / f"agents/{g['id']}.yaml", g); rels.append(f"agents/{g['id']}.yaml")
     rels.append(write_team(out))
+    rels.append(write_reference_team(out))
     rels += write_pins(out)
     total = update_manifest(out, rels)
     mp = out / "data/MANIFEST.yaml"
@@ -707,7 +741,7 @@ def main() -> None:
     ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "references" / REFERENCE))
     ap.add_argument("--date", default=TODAY)
     ap.add_argument("--recipes-only", action="store_true",
-                    help="rewrite only recipes/, agents/, team.yaml and the model pins (models.yaml, package/manifest.yaml) in an existing reference (no labs needed) and refresh their manifest entries")
+                    help="rewrite only recipes/, agents/, team.yaml (and REFERENCE.md's section on it) and the model pins (models.yaml, package/manifest.yaml) in an existing reference (no labs needed) and refresh their manifest entries")
     a = ap.parse_args()
     if a.recipes_only:
         refresh_recipes_and_agents(Path(a.out))
@@ -1082,7 +1116,8 @@ def main() -> None:
     rec_counts = {p.stem: sum(1 for _ in p.open()) for p in rec_dir.glob("*.jsonl")}
     ref = REFERENCE_MD.format(date=date, intents=counts["intents"], dockets=counts["dockets"], documents=counts["documents"],
                               requests=len(REQUESTS), recs="\n".join(f"| `{k}` | {v} |" for k, v in sorted(rec_counts.items())),
-                              scorer=el2_cap["scorer"], obligations=obl["count"])
+                              scorer=el2_cap["scorer"], obligations=obl["count"],
+                              team=team_section(json.loads((out / "team.yaml").read_text(encoding="utf-8"))))
     (out / "REFERENCE.md").write_text(ref, encoding="utf-8")
     add("REFERENCE.md", "synthetic", "written for the reference", "same as One Roof")
 
@@ -1143,6 +1178,7 @@ something to run, and anyone can learn how an agent system fits together. Export
 | Register obligations | {obligations} (those the reference dockets touch) |
 | Golden sets | intents {intents} · dockets {dockets} (NERC held out) · documents {documents} (adversarial included) |
 
+{team}
 ## Recordings (every model answer the emulator replays)
 
 | Role | Answers |

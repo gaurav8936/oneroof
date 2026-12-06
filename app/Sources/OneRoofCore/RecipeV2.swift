@@ -385,6 +385,31 @@ public struct RecipeRequestV2: Equatable, Sendable {
     }
 }
 
+/// LAB-2740 · A data store a step reads (a register of obligations and owners, a search index): `stores:` in the file.
+///
+///     "stores": [{"id": "register", "kind": "register", "path": "data/register", "read_by": ["mapper", "lookup"]}]
+///
+/// It is data, not flow: no transition goes into or out of it; `read_by` names the stages that read it (drawn as wires).
+public struct RecipeStoreV2: Equatable, Sendable {
+    public var id: String
+    /// register · index
+    public var kind: String
+    /// Where it lives in the project (a folder or a file).
+    public var path: String
+    public var outputs: [String]
+    public var outputDecls: [String: PortDecl]
+    public var readBy: [String]
+    public var says: String?
+
+    public init(id: String, kind: String = "register", path: String, outputs: [String]? = nil, outputDecls: [String: PortDecl]? = nil,
+                readBy: [String] = [], says: String? = nil) {
+        self.id = id; self.kind = kind; self.path = path; self.readBy = readBy; self.says = says
+        let d = EndBlockPorts.storeOutputs(kind)
+        self.outputs = outputs ?? d.map(\.name)
+        self.outputDecls = outputDecls ?? (outputs == nil ? Dictionary(uniqueKeysWithValues: d.map { ($0.name, $0.decl) }) : [:])
+    }
+}
+
 /// One field a write sends: its name in the system and where its value comes from in the case (`warrant.title`).
 public struct RecipeWriteField: Equatable, Sendable {
     public var name: String
@@ -451,6 +476,13 @@ public struct RecipeWriteV2: Equatable, Sendable {
     }
 }
 
+/// LAB-2671: the file text a recipe was parsed from. Two recipes are equal whatever text they came from.
+public struct RecipeSourceText: Equatable, Sendable {
+    public var text: String?
+    public init(_ text: String? = nil) { self.text = text }
+    public static func == (_: RecipeSourceText, _: RecipeSourceText) -> Bool { true }
+}
+
 public struct RecipeV2: Equatable, Sendable, Identifiable {
     public enum Kind: String, Sendable { case builder, system }
 
@@ -500,6 +532,11 @@ public struct RecipeV2: Equatable, Sendable, Identifiable {
     /// LAB-2683: what starts the recipe (request blocks) and what it writes (write blocks); empty in files without them.
     public var requests: [RecipeRequestV2] = []
     public var writes: [RecipeWriteV2] = []
+    /// LAB-2740: the data stores the stages read (none in files without them).
+    public var stores: [RecipeStoreV2] = []
+    /// LAB-2671: the text the recipe was read from (`parse`), so its checks see the file as the codec does (keys this
+    /// struct does not model, such as `recorded_only`, and no filled-in default `dollars`). Never part of equality.
+    public var source = RecipeSourceText()
 
     /// Where a request block's work may come from: the system sources, plus a timer and the inbound channels.
     public static let requestSources = systemSources + ["schedule", "webhook", "email", "upload"]
@@ -523,6 +560,7 @@ public struct RecipeV2: Equatable, Sendable, Identifiable {
     public func group(_ id: String) -> RecipeGroupV2? { groups.first { $0.id == id } }
     public func request(_ id: String) -> RecipeRequestV2? { requests.first { $0.id == id } }
     public func write(_ id: String) -> RecipeWriteV2? { writes.first { $0.id == id } }
+    public func store(_ id: String) -> RecipeStoreV2? { stores.first { $0.id == id } }
 
     /// The role that plays a stage (its own, or its group's coordinator).
     public func player(of stage: RecipeStageV2) -> RecipeRoleV2? {
@@ -735,8 +773,18 @@ extension RecipeV2 {
     func endBlockProblems(stageIds: [String], gateIds: [String]) -> [String] {
         var out: [String] = []
         let taken = Set(stageIds + gateIds + ["finish", "end"])
-        let ids = requests.map(\.id) + writes.map(\.id)
+        let ids = requests.map(\.id) + writes.map(\.id) + stores.map(\.id)
         for d in Set(ids) where ids.filter({ $0 == d }).count > 1 { out.append("two request or write blocks share the name \(d)") }
+        // LAB-2740: a data store names where it lives and what kind it is, and only stages read it.
+        for st in stores {
+            if st.path.trimmingCharacters(in: .whitespaces).isEmpty { out.append("store \(st.id) names no path (where it lives in the project)") }
+            if !EndBlockPorts.storeKinds.contains(st.kind) { out.append("store \(st.id): kind \(st.kind) is not a store kind (\(EndBlockPorts.storeKinds.joined(separator: ", ")))") }
+            for r in st.readBy where stage(r) == nil { out.append("store \(st.id) is read by \(r), which is not a stage") }
+            if transitions.contains(where: { $0.from == st.id || $0.to == st.id }) { out.append("store \(st.id) is data, not a step: no transition goes into or out of it (list the stages that read it in read_by)") }
+            for (n, d) in st.outputDecls.sorted(by: { $0.key < $1.key }) where !d.type.isRegistered && d.type != .any {
+                out.append("store \(st.id): port \(n) is declared as \(d.type), which is not a port type")
+            }
+        }
         for id in ids {
             if !Self.validStageId(id.replacingOccurrences(of: "-", with: "_")) {
                 out.append("block id \"\(id)\": lower-case letters, digits, _ and - (starting with a letter)")
@@ -1153,7 +1201,9 @@ extension RecipeV2 {
         } else {
             tree = try RecipeYAML.parse(text)
         }
-        return try from(tree: tree)
+        var r = try from(tree: tree)
+        r.source = RecipeSourceText(text)
+        return r
     }
 
     /// Is this file a v2 recipe (has stages) rather than v1?
@@ -1270,6 +1320,11 @@ extension RecipeV2 {
             return RecipeRequestV2(id: rid, from: v["from"]?.string ?? "intake", outputs: v["outputs"].map(strings),
                                    outputDecls: v["outputs"].map(portDecls), says: v["says"]?.string)
         }
+        recipe.stores = (t["stores"]?.array ?? []).compactMap { v -> RecipeStoreV2? in
+            guard let sid = v["id"]?.string else { return nil }
+            return RecipeStoreV2(id: sid, kind: v["kind"]?.string ?? "register", path: v["path"]?.string ?? "", outputs: v["outputs"].map(strings),
+                                 outputDecls: v["outputs"].map(portDecls), readBy: strings(v["read_by"]), says: v["says"]?.string)
+        }
         recipe.writes = (t["writes"]?.array ?? []).compactMap { v -> RecipeWriteV2? in
             guard let wid = v["id"]?.string else { return nil }
             return RecipeWriteV2(id: wid, system: v["system"]?.string ?? "", inputs: v["inputs"].map(strings), inputDecls: v["inputs"].map(portDecls),
@@ -1329,6 +1384,7 @@ extension RecipeV2 {
                                     ("rounds", .number(Double(budget.rounds))), ("parallel", .number(Double(budget.maxParallel)))])),
                     ("record", obj([("to", .string(recordTo)), ("handoff", .string(handoff))])), ("rehearse", s(rehearse)),
                     ("requests", requests.isEmpty ? nil : .array(requests.map(Self.requestTree))),
+                    ("stores", stores.isEmpty ? nil : .array(stores.map(Self.storeTree))),
                     ("writes", writes.isEmpty ? nil : .array(writes.map(Self.writeTree)))])
     }
 
@@ -1337,6 +1393,15 @@ extension RecipeV2 {
         var o: [String: JSONValue] = ["id": .string(r.id), "from": .string(r.from)]
         if !EndBlockPorts.isDefault(r.outputs, r.outputDecls, EndBlockPorts.requestOutputs) { o["outputs"] = portList(r.outputs, r.outputDecls) }
         if let x = r.says { o["says"] = .string(x) }
+        return .object(o)
+    }
+
+    /// LAB-2740: a data store as the file writes it; default ports are left out.
+    static func storeTree(_ st: RecipeStoreV2) -> JSONValue {
+        var o: [String: JSONValue] = ["id": .string(st.id), "kind": .string(st.kind), "path": .string(st.path)]
+        if !EndBlockPorts.isDefault(st.outputs, st.outputDecls, EndBlockPorts.storeOutputs(st.kind)) { o["outputs"] = portList(st.outputs, st.outputDecls) }
+        if !st.readBy.isEmpty { o["read_by"] = .array(st.readBy.map { .string($0) }) }
+        if let x = st.says { o["says"] = .string(x) }
         return .object(o)
     }
 

@@ -294,7 +294,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
 
     /// Fit the whole graph in the viewport (never above 125 %, so a small recipe stays readable).
     public func fit() {
-        let b = scene.bounds
+        // LAB-2687: while rehearsing, the intake lane left of the recipe is part of the picture.
+        let b = rehearse?.intakeLane?.bounds.map { scene.bounds.union($0) } ?? scene.bounds
         guard b.width > 0, b.height > 0 else { zoom = 1; pan = CGSize(width: 32, height: 32); return }
         show(b, maxZoom: 1.25)
     }

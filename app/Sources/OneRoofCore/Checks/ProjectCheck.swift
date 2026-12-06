@@ -314,10 +314,22 @@ public extension SystemProjectChecks {
 public extension RecipeV2 {
     /// The recipe's problems from the one check list (`CanvasChecks.standard`, R0 = `problems`), on the graph the
     /// canvas would draw. `problems` stays the file rules alone, for its existing callers.
+    ///
+    /// LAB-2671: a recipe read from a file (`parse`) and not changed since is checked on the codec's graph of that file,
+    /// so it sees what the canvas, the loader and `oneroof-check` see (`recorded_only`, the file's own budget). A recipe
+    /// built in code, or edited after it was read, is checked on its own tree.
     func checkProblems(_ ctx: CheckContext = CheckContext()) -> [CanvasProblem] {
-        guard let g = try? RecipeCodec.graph(from: DocNode.from(tree)) else {
+        guard let g = codecGraph ?? (try? RecipeCodec.graph(from: DocNode.from(tree))) else {
             return problems.map { CanvasProblem(check: "R0", at: [], message: $0, key: $0) }
         }
         return CanvasChecks.run(g, ctx)
+    }
+
+    /// The codec's graph of the file this recipe was read from, while the recipe still equals that file (nil otherwise).
+    var codecGraph: Graph? {
+        guard let text = source.text, var fresh = try? RecipeV2.parse(text) else { return nil }
+        fresh.builtIn = builtIn
+        guard fresh == self else { return nil }
+        return try? RecipeCodec().graph(from: Data(text.utf8))
     }
 }

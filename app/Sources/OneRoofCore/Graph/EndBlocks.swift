@@ -4,8 +4,9 @@ import Foundation
 // retrieval block's settings (the build plan's F3 row "retrieval block settings"; gap analysis row 24: method chips
 // BM25 / vector / hybrid, a k dial, an index). Every edit is one undo step on the editor's stack.
 
-/// A retrieval block's settings, kept on its stage as `retrieval: {method, k, index}` (absent = BM25, top 5: what the
-/// Acme shortlist does, so an untouched file keeps its bytes).
+/// A retrieval block's settings, kept on its stage as `retrieval: {method, k, index}` (absent = BM25, top 4: what the
+/// Acme shortlist does, so an untouched file keeps its bytes). LAB-2740: the emulator reads them (it ran top 4 already;
+/// the default here said 5 until the runtime read the setting).
 public struct RetrievalSettings: Equatable, Sendable {
     public enum Method: String, CaseIterable, Sendable {
         case bm25, vector, hybrid
@@ -16,7 +17,7 @@ public struct RetrievalSettings: Equatable, Sendable {
     /// The index it searches (a data store's id); nil = the provisions the step is given.
     public var index: String?
 
-    public init(method: Method = .bm25, k: Int = 5, index: String? = nil) { self.method = method; self.k = k; self.index = index }
+    public init(method: Method = .bm25, k: Int = 4, index: String? = nil) { self.method = method; self.k = k; self.index = index }
 
     public static let key = "retrieval"
     public static let kRange = 1...50
@@ -35,7 +36,7 @@ public struct RetrievalSettings: Equatable, Sendable {
     public static func of(_ b: Block) -> RetrievalSettings {
         guard case .object(let o)? = b.properties[key] else { return RetrievalSettings() }
         return RetrievalSettings(method: o["method"]?.string.flatMap(Method.init(rawValue:)) ?? .bm25,
-                                 k: o["k"]?.double.map { Int($0) } ?? 5, index: o["index"]?.string)
+                                 k: o["k"]?.double.map { Int($0) } ?? 4, index: o["index"]?.string)
     }
 
     public var json: JSONValue {
@@ -117,6 +118,71 @@ public extension GraphEditor {
     /// The event the wire into a write says it comes after (a gate answer wired into it), when `after` is not set.
     static func impliedAfter(_ block: BlockID, in g: Graph) -> String? {
         g.wires.first { $0.to.block == block && ($0.source == .gateAnswer || $0.source == .gateNext) }.map { "\($0.from.block).\($0.from.port)" }
+    }
+
+    /// LAB-2740 · The retrieval block's index as a drop slot: a data store dropped on it becomes the index, and the store
+    /// reads into the block (one wire, the store's `read_by`). nil clears the index (the wire stays: a read is a read).
+    /// One undo step. A name that is not a store of this recipe is refused.
+    func setRetrievalIndex(_ block: BlockID, store: String?) throws {
+        guard let b = graph.block(block), RetrievalSettings.isRetrieval(b, in: graph) else { throw GraphEditError.unknownBlock(block) }
+        var s = RetrievalSettings.of(b)
+        if let store {
+            guard let st = graph.block(store), st.typeRef?.part == .store else {
+                throw GraphEditError.noMatchingPorts("\(store) is not a data store of this recipe: drop a Register or Search index block on the slot.")
+            }
+            s.index = st.id
+        } else { s.index = nil }
+        if let why = s.refusal { throw GraphEditError.noMatchingPorts(why) }
+        let settings = s
+        try apply(store.map { "Search \($0)" } ?? "No index") { g, _ in
+            let i = g.blocks.firstIndex { $0.id == block }!
+            g.blocks[i].properties[RetrievalSettings.key] = settings.json
+            if let store, !g.wires.contains(where: { $0.from.block == store && $0.to.block == block && $0.source == .reads }),
+               let out = g.block(store)?.ports.outputs.first {
+                let into = g.blocks[i].ports.inputs.first { out.type.feeds($0.type) }?.name ?? out.name
+                g.wires.append(GraphWire(id: GraphEditor.freshWireId(store, block, in: g), from: PortRef(store, out.name), to: PortRef(block, into), source: .reads))
+            }
+        }
+    }
+
+    /// The data stores a retrieval index slot offers (the recipe's store blocks).
+    static func stores(in g: Graph) -> [BlockID] { g.blocks.filter { $0.typeRef?.part == .store }.map(\.id) }
+
+    // MARK: Data stores (LAB-2740)
+
+    private func storeBlock(_ id: BlockID) throws -> Block {
+        guard let b = graph.block(id), b.typeRef?.part == .store else { throw GraphEditError.unknownBlock(id) }
+        return b
+    }
+
+    /// Where the store lives in the project (`data/register`); it is also the block's one line. Blank is refused.
+    func setStorePath(_ block: BlockID, _ path: String) throws {
+        _ = try storeBlock(block)
+        let p = path.trimmingCharacters(in: .whitespaces)
+        guard !p.isEmpty else { throw GraphEditError.noMatchingPorts("A data store names where it lives in the project (a folder or a file).") }
+        guard !p.hasPrefix("/"), !p.contains("..") else { throw GraphEditError.noMatchingPorts("A store's path is inside the project (no leading / and no ..).") }
+        try apply("Store at \(p)") { g, _ in
+            let i = g.blocks.firstIndex { $0.id == block }!
+            g.blocks[i].properties["path"] = .string(p)
+            g.blocks[i].sub = p
+        }
+    }
+
+    /// A register or a search index; the output port follows the kind.
+    func setStoreKind(_ block: BlockID, _ kind: String) throws {
+        let b = try storeBlock(block)
+        guard EndBlockPorts.storeKinds.contains(kind) else { throw GraphEditError.noMatchingPorts("A store is one of \(EndBlockPorts.storeKinds.joined(separator: ", ")).") }
+        guard b.properties["kind"]?.string != kind else { return }
+        try apply("A \(kind)") { g, _ in
+            let i = g.blocks.firstIndex { $0.id == block }!
+            let old = g.blocks[i].ports.outputs.first?.name
+            var t = g.blocks[i].typeRef!
+            let d = EndBlockPorts.storeOutputs(kind)
+            t.outputs = d.map(\.name); t.outputDecls = Dictionary(uniqueKeysWithValues: d.map { ($0.name, $0.decl) })
+            g.blocks[i].typeRef = t
+            g.blocks[i].properties["kind"] = .string(kind)
+            for w in g.wires.indices where g.wires[w].from.block == block && g.wires[w].from.port == old { g.wires[w].from.port = d[0].name }
+        }
     }
 
     // MARK: Request blocks

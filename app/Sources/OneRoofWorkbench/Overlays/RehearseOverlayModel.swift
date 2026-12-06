@@ -34,6 +34,8 @@ public final class RehearseOverlayModel {
     /// The last "Make this a scenario" draft and what happened to it.
     public private(set) var draft: ScenarioDraft?
     public private(set) var draftMessage: String?
+    /// LAB-2687: how strict "Make this a scenario" is (outcome only by default; full pins the path and budget).
+    public var draftLevel: DraftLevel = .outcome
     @ObservationIgnored weak var workbench: WorkbenchModel?
     @ObservationIgnored private var cache: [ScenarioID: Rehearsal] = [:]
 
@@ -178,7 +180,7 @@ public final class RehearseOverlayModel {
     public func makeScenario(write: Bool = true) -> ScenarioDraft? {
         guard let r = rehearsal else { return nil }
         do {
-            let d = try session.draft(r.scenario, rehearsal: r)
+            let d = try session.draft(r.scenario, rehearsal: r, level: draftLevel)
             draft = d
             if write {
                 do {

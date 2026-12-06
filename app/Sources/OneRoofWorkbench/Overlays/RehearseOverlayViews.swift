@@ -423,6 +423,22 @@ struct RehearseInspector: View {
         .buttonStyle(.plain)
         .padding(.top, 6)
         .accessibilityIdentifier("rehearse.makeScenario")
+        // LAB-2687: a draft holds the outcome only unless the path is pinned too (drawn by hand: snapshots skip toggles).
+        Button { rehearse.draftLevel = rehearse.draftLevel == .full ? .outcome : .full } label: {
+            HStack(spacing: 6) {
+                Text(rehearse.draftLevel == .full ? "✓" : " ").wbFont(11, .bold).foregroundStyle(t.text.color)
+                    .frame(width: 14, height: 14)
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(t.separatorStrong.color, lineWidth: 1))
+                Text("Pin the path and budget too").wbFont(12).foregroundStyle(t.text.color)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Pin the path and budget too")
+        .accessibilityValue(rehearse.draftLevel == .full ? "on" : "off")
+        .accessibilityIdentifier("rehearse.draftLevel")
+        Text(rehearse.draftLevel == .full ? "The draft holds the outcome, the path and the budget it took."
+             : "The draft holds the outcome only: where the case ended and who reviewed it.")
+            .wbFont(11).foregroundStyle(t.text2.color)
         if let m = rehearse.draftMessage { Text(m).wbFont(12).foregroundStyle(t.text2.color) }
         if let d = rehearse.draft, rehearse.draftMessage?.hasPrefix("Saved") != true {
             Text(d.yaml).wbFont(10.5, mono: true).foregroundStyle(t.text.color).textSelection(.enabled)

@@ -22,6 +22,7 @@ enum NewSystemWindow {
         let model = NewSystemModel()
         model.create = { a in create(a, model: model) }
         model.startFromReference = { startFromReference(model) }
+        model.referencePath = reference   // LAB-2737: Rehearse in the window drafts from the same reference
         let page = NewSystemHost(model: model, classic: { showClassic(theme: theme) }).themed(theme)
         let host = NSHostingController(rootView: page)
         host.sizingOptions = []

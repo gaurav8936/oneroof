@@ -8,6 +8,7 @@ import Foundation
 //   rehearse RECIPE --all [--json]           every scenario that touches the recipe (the overlay's chips), as a list
 //   rehearse RECIPE --list                   the chips: id, expected outcome
 //   rehearse RECIPE --sample ID --draft      "Make this a scenario": print the ghost scenario's YAML (--write saves it)
+//                                           outcome only by default; --full also pins the path and budget (LAB-2687)
 //
 // Exit: 0 the rehearsal matched its scenario · 1 it diverged (or a draft could not be written) · 2 usage · 4 refused
 // (ghost blocks or error problems: nothing ran).
@@ -17,7 +18,7 @@ public extension TrialsCLI {
 
     func rehearseCommand(_ args: [String]) -> Int32 {
         var project = ".", sample: String?, out: String?
-        var json = false, all = false, list = false, draft = false, write = false, quiet = false
+        var json = false, all = false, list = false, draft = false, write = false, quiet = false, full = false
         var positional: [String] = []
         var i = 0
         func value(_ name: String) -> String? {
@@ -36,6 +37,7 @@ public extension TrialsCLI {
             case "--all": all = true
             case "--list": list = true
             case "--draft": draft = true
+            case "--full": full = true
             case "--write": write = true
             case "--quiet": quiet = true
             default:
@@ -51,6 +53,7 @@ public extension TrialsCLI {
         guard modes == 1 else { return usageError("rehearse", modes == 0 ? "give --sample ID, --all or --list" : "--sample, --all and --list go one at a time") }
         if draft && sample == nil { return usageError("rehearse", "--draft drafts from one rehearsal: give --sample ID") }
         if write && !draft { return usageError("rehearse", "--write saves a draft: add --draft") }
+        if full && !draft { return usageError("rehearse", "--full pins a draft's path and budget: add --draft") }
 
         let session: RehearseSession
         do { session = try RehearseSession.open(projectRoot: absolute(project), recipe: recipe) }
@@ -99,7 +102,7 @@ public extension TrialsCLI {
         }
         if draft {
             do {
-                let d = try session.draft(sample!, rehearsal: r)
+                let d = try session.draft(sample!, rehearsal: r, level: full ? .full : .outcome)
                 if write {
                     let path = try session.write(d)
                     if !quiet { self.out("wrote \(d.file) (a ghost scenario: delete `ghost: true` to make it count) → \(path)") }

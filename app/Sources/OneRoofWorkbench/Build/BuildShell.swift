@@ -305,6 +305,9 @@ struct BoardCanvas: View {
     var tap: (String) -> Void = { _ in }
     var tapFrame: (String) -> Void = { _ in }
     var drop: ((String, String) -> Bool)? = nil
+    /// LAB-2735: the payload a block drags with (nil = it does not drag), and drops onto a frame (a lane).
+    var drag: ((String) -> String?)? = nil
+    var dropFrame: ((String, String) -> Bool)? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -336,6 +339,7 @@ struct BoardCanvas: View {
         }
         .frame(width: f.rect.width, height: f.rect.height)
         .opacity(f.dimmed ? 0.55 : 1)
+        .modifier(FrameDrop(id: f.id, drop: interactive ? dropFrame : nil))
         .offset(x: f.rect.minX, y: f.rect.minY)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(f.label)
@@ -421,10 +425,29 @@ struct BoardCanvas: View {
             if let drop {
                 v.onTapGesture { tap(b.id) }.accessibilityAction { tap(b.id) }
                     .dropDestination(for: String.self) { items, _ in items.first.map { drop($0, b.id) } ?? false }
+                    .modifier(BlockDrag(payload: drag?(b.id)))
             } else {
                 v.onTapGesture { tap(b.id) }.accessibilityAction { tap(b.id) }
             }
         } else { v }
+    }
+}
+
+/// LAB-2735: a frame that takes drops (a lane a card is dragged onto).
+struct FrameDrop: ViewModifier {
+    let id: String
+    let drop: ((String, String) -> Bool)?
+    func body(content: Content) -> some View {
+        if let drop { content.dropDestination(for: String.self) { items, _ in items.first.map { drop($0, id) } ?? false } }
+        else { content }
+    }
+}
+
+/// LAB-2735: a block that drags with a payload.
+struct BlockDrag: ViewModifier {
+    let payload: String?
+    func body(content: Content) -> some View {
+        if let payload { content.draggable(payload) } else { content }
     }
 }
 

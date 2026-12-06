@@ -204,6 +204,13 @@ public enum SystemProjectChecks {
         let dir = (project as NSString).appendingPathComponent("agents")
         let files = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".yaml") }.sorted()
         let models = Set((read(project, "models.yaml")?["models"]?.array ?? []).compactMap { $0["id"]?.string })
+        // LAB-2671: the golden sets an agent's `exam` may name (by id, else the file's name), with the agents each lists.
+        let setsDir = (project as NSString).appendingPathComponent("evals/sets")
+        var exams: [String: [String]?] = [:]
+        for s in ((try? FileManager.default.contentsOfDirectory(atPath: setsDir)) ?? []).filter({ $0.hasSuffix(".yaml") }).sorted() {
+            let v = read(project, "evals/sets/\(s)")
+            exams.updateValue(v?["agents"]?.array.compactMap(\.string), forKey: v?["id"]?.string ?? (s as NSString).deletingPathExtension)
+        }
         var out: [ProjectFinding] = []
         for f in files {
             let rel = "agents/\(f)"
@@ -230,8 +237,21 @@ public enum SystemProjectChecks {
                     bad.append("on_missing must say what a miss does: fallback-template, escalate, fail or keep-rules-score")
                 }
             }
+            // LAB-2671: `exam` (the golden set C12 asks for before Ship) names a set this project has.
+            if let e = a["exam"] {
+                let id = a["id"]?.string ?? (f as NSString).deletingPathExtension
+                if case .string(let n) = e, !n.trimmingCharacters(in: .whitespaces).isEmpty {
+                    if let listed = exams[n] {
+                        if let agents = listed, !agents.isEmpty, !agents.contains(id) { bad.append("its exam \(n) lists \(agents.joined(separator: ", ")), not \(id)") }
+                    } else {
+                        bad.append("its exam \(n) is not a golden set in evals/sets" + (exams.isEmpty ? " (the project has none)" : " (\(exams.keys.sorted().joined(separator: ", ")))"))
+                    }
+                } else {
+                    bad.append("exam must name a golden set in evals/sets")
+                }
+            }
             out += bad.map { ProjectFinding(ok: false, file: rel, message: $0) }
-            if bad.isEmpty { out.append(ProjectFinding(ok: true, file: rel, message: "six parts")) }
+            if bad.isEmpty { out.append(ProjectFinding(ok: true, file: rel, message: a["exam"]?.string.map { "six parts · exam \($0)" } ?? "six parts")) }
         }
         return out
     }

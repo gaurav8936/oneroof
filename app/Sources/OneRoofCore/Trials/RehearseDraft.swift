@@ -20,19 +20,41 @@ public struct ScenarioDraft: Equatable, Sendable {
     public var yaml: String
 }
 
+/// LAB-2687 · How much of a rehearsal a draft holds the run to. A draft is loose by default: the outcome only (where the
+/// case ended, who reviewed it, the recipe it reached), so a reroute that ends the same way still passes; the path (the
+/// blocks, the wires that fired, each model step's mode) and the budget are written only when asked for.
+public enum DraftLevel: String, CaseIterable, Sendable {
+    case outcome
+    /// The outcome, the path and the budget: the run exactly as it went (the drafts before LAB-2687).
+    case full
+
+    public var title: String { self == .outcome ? "outcome only" : "outcome, path and budget" }
+}
+
 public extension Rehearse {
     /// The draft's comment header (also how a reader tells a draft from a hand-written scenario at a glance).
-    static func draftHeader(_ r: Rehearsal) -> String {
-        """
-        # Drafted by Rehearse from \(r.scenario) on \(r.recipe) ("Make this a scenario", SCN-H5d).
-        # A ghost scenario: the suite skips it until you delete the `ghost: true` line. Its expectations are what the
-        # rehearsal did; loosen them to what matters before you accept it.
+    static func draftHeader(_ r: Rehearsal, level: DraftLevel = .outcome) -> String {
+        switch level {
+        case .outcome:
+            return """
+            # Drafted by Rehearse from \(r.scenario) on \(r.recipe) ("Make this a scenario", SCN-H5d).
+            # A ghost scenario: the suite skips it until you delete the `ghost: true` line. It holds the outcome only (where the
+            # case ended and who reviewed it); the path and budget are optional: draft with --full to pin them too.
 
-        """
+            """
+        case .full:
+            return """
+            # Drafted by Rehearse from \(r.scenario) on \(r.recipe) ("Make this a scenario", SCN-H5d).
+            # A ghost scenario: the suite skips it until you delete the `ghost: true` line. Its expectations are what the
+            # rehearsal did; loosen them to what matters before you accept it.
+
+            """
+        }
     }
 
     /// A ghost scenario drafted from a rehearsal. `existing` are the ids already taken (the draft's id avoids them).
-    static func draft(from r: Rehearsal, scenario s: Scenario, existing: Set<ScenarioID>) -> ScenarioDraft {
+    /// LAB-2687: `level` says how strict it is; outcome only by default.
+    static func draft(from r: Rehearsal, scenario s: Scenario, existing: Set<ScenarioID>, level: DraftLevel = .outcome) -> ScenarioDraft {
         var id = "\(s.id)-rehearsed", n = 2
         while existing.contains(id) { id = "\(s.id)-rehearsed-\(n)"; n += 1 }
         var d = Scenario(id: id)
@@ -69,8 +91,8 @@ public extension Rehearse {
         }
         d.expect.outcome = o
 
-        // Path: the recipe blocks in order, every wire that fired by id, each model step's mode and result.
-        if r.reachesRecipe {
+        // Path: the recipe blocks in order, every wire that fired by id, each model step's mode and result (full only).
+        if r.reachesRecipe && level == .full {
             // The steps before the people: `passes` and `steps` read the run's trace up to the gate; a stage or write
             // after a gate answer (Trials T0i) shows in the wires that fired instead.
             let firstGate = r.steps.firstIndex { $0.phase == .gate } ?? r.steps.count
@@ -91,17 +113,17 @@ public extension Rehearse {
                                                "hosted_calls": .number(Double(r.summary.hostedCalls))])
         }
         d.extra["ghost"] = .bool(true)
-        return ScenarioDraft(scenario: d, file: "\(TrialsLayout.scenariosFolder)/\(id).yaml", yaml: draftHeader(r) + ScenarioCodec.yaml(d))
+        return ScenarioDraft(scenario: d, file: "\(TrialsLayout.scenariosFolder)/\(id).yaml", yaml: draftHeader(r, level: level) + ScenarioCodec.yaml(d))
     }
 }
 
 public extension RehearseSession {
     /// Drafts a ghost scenario from a rehearsal of `key` (the rehearsal is run again unless given).
-    func draft(_ key: String, rehearsal: Rehearsal? = nil) throws -> ScenarioDraft {
+    func draft(_ key: String, rehearsal: Rehearsal? = nil, level: DraftLevel = .outcome) throws -> ScenarioDraft {
         guard let s = scenario(key) else { throw RehearseError("no scenario or sample \(key) in \(project.name)") }
         let r = try rehearsal ?? rehearse(key)
         guard r.refused.isEmpty else { throw RehearseError("Rehearse refused \(recipe): " + r.refused.joined(separator: "; ")) }
-        return Rehearse.draft(from: r, scenario: s, existing: Set(all.map(\.id)))
+        return Rehearse.draft(from: r, scenario: s, existing: Set(all.map(\.id)), level: level)
     }
 
     /// Writes the draft into the project's `trials/scenarios/` folder. A read-only project (a reference) refuses, and so

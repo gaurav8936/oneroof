@@ -43,6 +43,8 @@ struct CaseRun {
         /// LAB-2762: what the input gate noted about the docket (an instruction in an order). It travels with the case:
         /// whoever the case is routed to is told, escalated.
         var gateNotes: [String] = []
+        /// LAB-2740: the shortlist's top-k when its stage sets `retrieval` (the matcher aligns with the same k).
+        var shortlistK: Int?
     }
 
     init(engine: EmulatorEngine, recipe: JSONValue, caseValue: JSONValue) {
@@ -186,14 +188,31 @@ struct CaseRun {
              input: .string("dockets/\(ctx.docketRef!)"), output: .object(["old": Self.provisionsJSON(ctx.old), "new": Self.provisionsJSON(ctx.new)]), decidedBy: "fingerprint")
     }
 
+    /// LAB-2740: the running stage's retrieval settings (`retrieval: {method, k, index}`), when its file sets them.
+    var retrieval: JSONValue? { recipe["stages"]?.array.first { $0["id"]?.string == block }?["retrieval"] }
+
     mutating func shortlist(_ role: String, _ def: JSONValue) {
         let t0 = Date()
         guard ensureDocket() else { return }
-        let dry = Aligner.align(old: ctx.old, new: ctx.new) { _, _ in nil }
+        // LAB-2740: the runtime reads the retrieval block's settings: its top-k (the matcher then aligns with the same k)
+        // and the index it searches. The emulator holds no embeddings, so vector and hybrid run BM25 and say so. A stage
+        // without settings runs as before (BM25, top 4).
+        let r = retrieval
+        let k = r?["k"]?.double.map { max(1, Int($0)) }
+        ctx.shortlistK = k
+        let dry = Aligner.align(old: ctx.old, new: ctx.new, k: k ?? 4) { _, _ in nil }
         let pairs = dry.candidates.values.reduce(0) { $0 + $1.count }
-        step(role, kind: "shortlist", def: def, t0: t0, summary: "\(dry.candidates.count) provision(s) left after fingerprints, \(pairs) candidate pair(s) by BM25",
-             output: .object(["candidates": .object(Dictionary(uniqueKeysWithValues: dry.candidates.map { (String($0.key), JSONValue.array($0.value.map { .number(Double($0)) })) })),
-                              "pairs": .number(Double(pairs))]), decidedBy: "bm25")
+        var summary = "\(dry.candidates.count) provision(s) left after fingerprints, \(pairs) candidate pair(s) by BM25"
+        var out: [String: JSONValue] = ["candidates": .object(Dictionary(uniqueKeysWithValues: dry.candidates.map { (String($0.key), JSONValue.array($0.value.map { .number(Double($0)) })) })),
+                                        "pairs": .number(Double(pairs))]
+        if let r {
+            let method = r["method"]?.string ?? "bm25"
+            summary += " top \(k ?? 4)"
+            if method != "bm25" { summary += "; \(method) search needs embeddings the emulator does not hold, so BM25 ran" }
+            if let index = r["index"]?.string { summary += "; index \(index)"; out["index"] = .string(index) }
+            out["k"] = .number(Double(k ?? 4)); out["method"] = .string(method); out["ran"] = .string("bm25")
+        }
+        step(role, kind: "shortlist", def: def, t0: t0, summary: summary, output: .object(out), decidedBy: "bm25")
     }
 
     mutating func matcher(_ role: String, _ def: JSONValue) {
@@ -203,7 +222,7 @@ struct CaseRun {
         var firstFrom: JSONValue?, mock = 0, real = 0
         var slotError: String?
         let eng = engine
-        let res = Aligner.align(old: ctx.old, new: ctx.new) { o, n in
+        let res = Aligner.align(old: ctx.old, new: ctx.new, k: ctx.shortlistK ?? 4) { o, n in   // LAB-2740: the shortlist's k
             let ans = eng.modelAnswer(role: agent, key: Aligner.pairKey(old: o, new: n),
                                       refFields: ["old": .string("sha256:" + o.hash), "new": .string("sha256:" + n.hash)],
                                       payload: .object(["old": .string(o.body), "new": .string(n.body)]))

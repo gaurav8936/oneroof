@@ -18,7 +18,8 @@ struct GraphFacts {
         blocks = bs
         roles = Dictionary(g.roles.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var o: [BlockID: [GraphWire]] = [:], i: [BlockID: [GraphWire]] = [:]
-        for w in g.wires { o[w.from.block, default: []].append(w); i[w.to.block, default: []].append(w) }
+        // LAB-2740: a store's `read_by` wire is data, not flow: the walks (reach, entries, loops) never follow it.
+        for w in g.wires where w.source != .reads { o[w.from.block, default: []].append(w); i[w.to.block, default: []].append(w) }
         outgoing = o; incoming = i
         ghosts = Set(g.ghosts.map(\.id))
     }

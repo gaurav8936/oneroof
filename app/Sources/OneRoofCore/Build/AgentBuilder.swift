@@ -93,6 +93,62 @@ public struct PermissionTile: Equatable, Sendable, Identifiable {
     public var why: String?
 }
 
+/// LAB-2735 · "Compare with vN": an earlier prompt against the current one, line by line.
+public struct PromptVersionDiff: Equatable, Sendable {
+    public enum Change: String, Sendable { case same, removed, added }
+    public struct Line: Equatable, Sendable, Identifiable {
+        public var id: Int
+        public var change: Change
+        public var text: String
+    }
+    public var from: Int
+    public var to: Int
+    public var lines: [Line]
+    /// The current text is unsaved (the edit makes version `to + 1` on save).
+    public var edited: Bool
+
+    public init(from: Int, to: Int, old: String, new: String, edited: Bool = false) {
+        self.from = from; self.to = to; self.edited = edited
+        let a = Self.split(old), b = Self.split(new)
+        var out: [Line] = []
+        // A longest-common-subsequence walk keeps the lines in reading order.
+        let n = a.count, m = b.count
+        var lcs = Array(repeating: Array(repeating: 0, count: m + 1), count: n + 1)
+        for i in stride(from: n - 1, through: 0, by: -1) {
+            for j in stride(from: m - 1, through: 0, by: -1) {
+                lcs[i][j] = a[i] == b[j] ? lcs[i + 1][j + 1] + 1 : max(lcs[i + 1][j], lcs[i][j + 1])
+            }
+        }
+        var i = 0, j = 0
+        while i < n || j < m {
+            if i < n, j < m, a[i] == b[j] { out.append(Line(id: out.count, change: .same, text: a[i])); i += 1; j += 1 }
+            else if j < m, i == n || lcs[i][j + 1] >= lcs[i + 1][j] { out.append(Line(id: out.count, change: .added, text: b[j])); j += 1 }
+            else { out.append(Line(id: out.count, change: .removed, text: a[i])); i += 1 }
+        }
+        lines = out
+    }
+
+    /// Sections (`## ` headings) and sentences, so a reworded clause shows as one line.
+    static func split(_ s: String) -> [String] {
+        s.components(separatedBy: "\n").flatMap { l -> [String] in
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { return [] }
+            if t.hasPrefix("#") || t.hasPrefix("-") || t.hasPrefix("*") { return [t] }
+            return t.replacingOccurrences(of: ". ", with: ".\n").replacingOccurrences(of: "; ", with: ";\n").components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+    }
+
+    public var added: Int { lines.filter { $0.change == .added }.count }
+    public var removed: Int { lines.filter { $0.change == .removed }.count }
+    /// "v1 → v2: 1 line added, 1 removed" · "v1 → v2: the same text".
+    public var summary: String {
+        let head = "v\(from) → v\(to)\(edited ? " (unsaved)" : "")"
+        if added == 0 && removed == 0 { return "\(head): the same text" }
+        return "\(head): \(added) line\(added == 1 ? "" : "s") added, \(removed) removed"
+    }
+}
+
 public struct AgentRefusal: Error, Equatable, Sendable, LocalizedError {
     public var message: String
     public init(_ m: String) { message = m }
@@ -115,6 +171,8 @@ public struct AgentBuilder: Sendable {
     var promptFileText: String?
     /// The model being compared on the Model slot (nothing changes until it is picked).
     public var comparing: String?
+    /// LAB-2735: the model catalogue as edited here (the Model slot's fallback ladder), written to `models.yaml` on save.
+    public private(set) var catalogueEdit: ModelCatalogueDesign?
 
     public init(project: SystemProject, agent id: String) throws {
         guard let f = project.folder("agents").first(where: { ($0.value["id"]?.string ?? SystemProject.stem($0.path)) == id }) else {
@@ -307,6 +365,77 @@ public struct AgentBuilder: Sendable {
         }
         comparing = nil
         dirty = true
+    }
+
+    // MARK: The fallback ladder on the Model slot (LAB-2735; F9 batch 2's gateway ladder)
+
+    /// The catalogue as this builder sees it: edited here, else `models.yaml` as saved.
+    public var catalogueDesign: ModelCatalogueDesign { catalogueEdit ?? ModelCatalogueDesign.load(project: project.root, readOnly: project.readOnly) }
+
+    /// The models a gateway call for this agent's model falls back to, in order (empty = no ladder).
+    public var fallbackLadder: [String] { catalogueDesign.ladder(for: model)?.rungs ?? [] }
+
+    /// Why `rung` cannot go under the last model of this agent's ladder (nil = it can): the gateway's own rule (a rung may
+    /// see every class the one above it sees, so a fallback never widens where data goes) and the Model slot's data check
+    /// (C2 on every recipe role this agent plays, and the agent's own data classes).
+    public func fallbackRefusal(_ rung: String) -> String? {
+        let cat = catalogueDesign
+        guard cat.model(model) != nil else { return "\(model) is not in models.yaml, so it has no ladder" }
+        if rung == model { return "a model can't fall back to itself" }
+        if fallbackLadder.contains(rung) { return "\(rung) is already on \(model)'s ladder" }
+        if let why = cat.rungRefusal(rung, under: ([model] + fallbackLadder).last!) { return why }
+        let check = modelCheck(rung)
+        if !check.passes { return "C2 refuses \(rung) as a fallback for \(agentId): " + check.problems.joined(separator: "; ") }
+        return nil
+    }
+
+    /// The models that could go next on the ladder (the catalogue's, minus code and those refused), for the palette.
+    public var fallbackCandidates: [String] {
+        catalogueDesign.models.filter { $0.kind != "code" }.map(\.id).filter { fallbackRefusal($0) == nil }
+    }
+
+    /// Adds a rung under the ladder's last model (the ladder and the default breaker start when there is none).
+    public mutating func addFallback(_ rung: String) throws {
+        if let why = fallbackRefusal(rung) { throw AgentRefusal(why) }
+        var cat = catalogueDesign
+        do { try cat.addRung(rung, to: model) } catch { throw AgentRefusal((error as? LocalizedError)?.errorDescription ?? "\(error)") }
+        catalogueEdit = cat
+        dirty = true
+    }
+
+    /// Takes a rung off (refused when the rung under it could not then catch for the one above).
+    public mutating func removeFallback(_ rung: String) throws {
+        var cat = catalogueDesign
+        do { try cat.removeRung(rung, from: model) } catch { throw AgentRefusal((error as? LocalizedError)?.errorDescription ?? "\(error)") }
+        catalogueEdit = cat
+        dirty = true
+    }
+
+    /// Replays outcomes through the ladder and its breaker (no model is called): which model served each call.
+    public func fallbackReplay(_ calls: [GatewayBreaker.Call]) -> [GatewayBreaker.Served] {
+        let cat = catalogueDesign
+        var g = GatewayBreaker(ladder: cat.ladder(for: model) ?? FallbackLadder(primary: model, rungs: []), breaker: cat.breaker ?? CircuitBreaker())
+        return g.run(calls)
+    }
+
+    // MARK: Compare with an earlier version (LAB-2735)
+
+    /// The versions this agent's prompt has (the earlier ones in `instructions_history`, then the current one).
+    public var promptVersions: [Int] {
+        let earlier = (agent["instructions_history"]?.array ?? []).compactMap { $0["version"]?.double.map { Int($0) } }
+        return Array(Set(earlier + [version])).sorted()
+    }
+
+    /// The prompt as it was at version `v` (the current text for the current version; nil when it was never kept).
+    public func instructions(at v: Int) -> String? {
+        if v == version { return instructionsEdited ? (instructionsFile.flatMap { project.text($0) } ?? originalInstructions) : instructionsText }
+        return (agent["instructions_history"]?.array ?? []).last { $0["version"]?.double.map { Int($0) } == v }?["instructions"]?.string
+    }
+
+    /// The prompt of version `v` against the current one, line by line (same, removed, added), and a one-line summary.
+    public func compare(version v: Int) -> PromptVersionDiff? {
+        guard let old = instructions(at: v) else { return nil }
+        return PromptVersionDiff(from: v, to: instructionsEdited ? version + 1 : version, old: old, new: instructionsText, edited: instructionsEdited)
     }
 
     // MARK: Harness, context, exam, data classes
@@ -557,6 +686,7 @@ public struct AgentBuilder: Sendable {
         var out: [String: Data?] = [:]
         for (rel, v) in files { if let t = try ProjectEdits.text(project: project.root, rel: rel, value: v) { out[rel] = Data(t.utf8) } }
         for (rel, t) in extra { out[rel] = Data(t.utf8) }
+        if let cat = catalogueEdit { out[ModelCatalogueDesign.file] = Data(cat.text.utf8) }   // LAB-2735: the ladder
         return out
     }
 
@@ -596,6 +726,11 @@ public struct AgentBuilder: Sendable {
         let (a, files, extra) = pending()
         if project.readOnly { throw ProjectEdits.SaveError.readOnly(project.root) }
         var written = try ProjectEdits.save(files, project: project.root)
+        // LAB-2735: the Model slot's fallback ladder lives in models.yaml (F9 batch 2's gateway).
+        if let cat = catalogueEdit {
+            do { written += try cat.save(project: project.root) } catch { throw AgentRefusal((error as? LocalizedError)?.errorDescription ?? "\(error)") }
+            catalogueEdit = nil
+        }
         for (rel, text) in extra.sorted(by: { $0.key < $1.key }) {
             try text.write(toFile: (project.root as NSString).appendingPathComponent(rel), atomically: true, encoding: .utf8)
             written.append(rel)

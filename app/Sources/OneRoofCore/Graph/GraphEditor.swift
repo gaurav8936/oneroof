@@ -50,6 +50,12 @@ public struct BlockTemplate: Codable, Equatable, Hashable, Sendable, Identifiabl
             t.name = id
             declare(EndBlockPorts.requestOutputs, outputs, into: &t.outputDecls)
             props = ["from": .string(from ?? "intake")]
+        case .store:
+            // LAB-2740: a data store starts as a register in data/register (`from` carries the kind).
+            t.name = id
+            let kind = from ?? "register"
+            declare(EndBlockPorts.storeOutputs(kind), outputs, into: &t.outputDecls)
+            props = ["kind": .string(kind), "path": .string(kind == "index" ? "data/index" : "data/register")]
         default: break
         }
         if let decls {
@@ -93,6 +99,11 @@ public struct BlockTemplate: Codable, Equatable, Hashable, Sendable, Identifiabl
                               outputs: EndBlockPorts.requestOutputs.map(\.name), from: "intake"),
                 BlockTemplate(id: "schedule", kind: .data, label: "Schedule", sub: "a timer starts it", part: .data,
                               outputs: EndBlockPorts.requestOutputs.map(\.name), from: "schedule"),
+                // LAB-2740: data stores a step reads (a register, a search index).
+                BlockTemplate(id: "register", kind: .data, label: "Register", sub: "a data store a step reads", part: .store,
+                              outputs: EndBlockPorts.storeOutputs("register").map(\.name), from: "register"),
+                BlockTemplate(id: "index", kind: .data, label: "Search index", sub: "what a retrieval step searches", part: .store,
+                              outputs: EndBlockPorts.storeOutputs("index").map(\.name), from: "index"),
                 BlockTemplate(id: "write", kind: .write, label: "Write", sub: "to a system, through the outbox", part: .write,
                               inputs: EndBlockPorts.writeInputs.map(\.name), outputs: EndBlockPorts.writeOutputs.map(\.name)),
                 BlockTemplate(id: "finish", kind: .finish, label: "Finish line", sub: "a check that exits 0", part: .finish),
@@ -322,6 +333,11 @@ public final class GraphEditor {
         if let r = Self.refusal(from, to, in: graph) { throw r }
         return try apply("Wire \(from.block) → \(to.block)") { g, _ in
             let id = Self.freshWireId(from.block, to.block, in: g)
+            // LAB-2740: a wire out of a data store is a read (the store's `read_by`), never a send-back.
+            if g.block(from.block)?.typeRef?.part == .store {
+                g.wires.append(GraphWire(id: id, from: from, to: to, source: .reads))
+                return id
+            }
             g.wires.append(GraphWire(id: id, from: from, to: to, when: when, says: says, isSendBack: Self.reaches(to.block, from.block, in: g)))
             return id
         }

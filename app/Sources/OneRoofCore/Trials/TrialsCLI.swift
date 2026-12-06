@@ -23,7 +23,7 @@ public struct TrialsCLI {
       accept   ID… | --all  --note "why" --by TEAM_ID [--project DIR]   accept the differences: write trials/.baseline/<id>.json
       accept   --behaviour ID… --note "why" --by TEAM_ID [--project DIR]  accept new behaviour: edit the broken probes, append accepted:
     \(suitesUsage)
-      rehearse RECIPE (--sample ID | --all | --list) [--project DIR] [--json] [--out FILE] [--draft [--write]]
+      rehearse RECIPE (--sample ID | --all | --list) [--project DIR] [--json] [--out FILE] [--draft [--full] [--write]]
                                                 the Rehearse overlay's step list, headless (exit 4 = refused)
       check    [--project DIR] [--json OUT]     cross-place checks \(TrialsCLI.checkRange) on the files (no run)
       migrate  [--project DIR] [--dry-run] [--no-git]   move the old scenarios/ folder into trials/ (git mv)

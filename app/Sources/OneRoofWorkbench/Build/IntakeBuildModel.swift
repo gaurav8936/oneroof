@@ -6,6 +6,23 @@ import OneRoofCore
 // open project, the replay of its samples after every change (the run bar's sentence), the selection, refusals in the
 // check's words, undo, Intake Rehearse's cursor, and save. Pure state over OneRoofCore; the views only call these.
 
+/// LAB-2735: the three control palette items, each edited in place in the lane's inspector.
+public enum IntakeControlItem: String, CaseIterable, Sendable {
+    case approval, budget, dataClass = "class"
+    public init?(payload: String) {
+        guard payload.hasPrefix("control.") else { return nil }
+        self.init(rawValue: String(payload.dropFirst(8)))
+    }
+    public var title: String { switch self { case .approval: return "Approval limit"; case .budget: return "Budget"; case .dataClass: return "Data class" } }
+}
+
+/// LAB-2735: what the inspector's "new" form makes.
+public enum IntakeCreate: Equatable, Sendable {
+    /// A new intent card in a lane.
+    case intent(lane: String?)
+    case useCase
+}
+
 public enum IntakeBuildTab: String, CaseIterable, Sendable {
     case board, gate, examples, rehearse
     public var title: String {
@@ -128,8 +145,8 @@ public final class IntakeBuildModel {
         }
     }
 
-    public func select(card id: String) { selectedCard = id; selectedLane = nil }
-    public func select(lane id: String) { selectedLane = id; selectedCard = nil }
+    public func select(card id: String) { selectedCard = id; selectedLane = nil; creating = nil; editingControl = nil }
+    public func select(lane id: String) { selectedLane = id; selectedCard = nil; creating = nil }
 
     @discardableResult public func route(_ id: String, to t: IntakeTarget) -> Bool { perform("\(id) → \(t.label)") { try $0.route(id, to: t) } }
     @discardableResult public func setThreshold(_ id: String, _ v: Double) -> Bool { perform("\(id) routes from \(String(format: "%.2f", v))") { try $0.setThreshold(id, v) } }
@@ -141,8 +158,49 @@ public final class IntakeBuildModel {
     @discardableResult public func removeExample(_ id: String, _ text: String) -> Bool { perform("example removed") { try $0.removeExample(id, text) } }
     @discardableResult public func setKeywords(_ id: String, _ ks: [String]) -> Bool { perform("keywords changed") { try $0.setKeywords(id, ks) } }
 
-    /// A palette card dropped on a card: lock it to a person, hand it to a person, or refuse it.
+    // LAB-2735: lanes, new cards and the controls, edited on the board.
+    @discardableResult public func moveIntent(_ id: String, toLane lane: String) -> Bool {
+        let ok = perform("\(id) moved to \(lane)") { try $0.moveIntent(id, toLane: lane) }
+        if ok { select(card: id) }
+        return ok
+    }
+    @discardableResult public func addIntent(_ id: String, title: String = "", lane: String, keywords: [String] = []) -> Bool {
+        let slug = IntakeBoard.slugId(id)
+        let ok = perform("intent \(slug) added to \(lane)") { try $0.addIntent(id: id, title: title, lane: lane, keywords: keywords) }
+        if ok { select(card: slug) }
+        return ok
+    }
+    @discardableResult public func addUseCase(_ id: String, title: String = "", recipe: String?, restricted: Bool) -> Bool {
+        let slug = IntakeBoard.slugId(id)
+        let ok = perform("use case \(slug) added") { try $0.addUseCase(id: id, title: title, recipe: recipe, restricted: restricted) }
+        if ok { select(lane: slug) }
+        return ok
+    }
+    @discardableResult public func setApprovalLimit(_ key: String, _ v: Double) -> Bool { perform("\(key) ≤ \(Int(v))") { try $0.setApprovalLimit(key, v) } }
+    @discardableResult public func setBudget(_ key: String, _ v: Double) -> Bool { perform("\(key) \(String(format: "%.2f", v))") { try $0.setBudget(key, v) } }
+    @discardableResult public func setDataClass(_ useCase: String, _ c: String) -> Bool { perform("\(useCase) carries \(c) data") { try $0.setDataClass(useCase: useCase, c) } }
+
+    /// The control a palette item opened in the lane's inspector, edited in place there (LAB-2735).
+    public var editingControl: IntakeControlItem?
+    /// LAB-2735: a new intent or use case being made on the board (the inspector shows its form).
+    public var creating: IntakeCreate?
+
+    /// A palette card dropped on a card: lock it to a person, hand it to a person, or refuse it. LAB-2735: a card
+    /// dragged onto another lane (its frame or one of its cards) moves there; a control opens in that lane's inspector.
     @discardableResult public func drop(_ payload: String, on target: String) -> Bool {
+        if payload.hasPrefix("card:") {
+            let id = String(payload.dropFirst(5))
+            let lane: String? = target.hasPrefix("lane:") ? String(target.dropFirst(5))
+                : board.card(String(target.split(separator: ":", maxSplits: 1).last ?? ""))?.useCase
+            guard let lane, lane != board.card(id)?.useCase else { return false }
+            return moveIntent(id, toLane: lane)
+        }
+        if let c = IntakeControlItem(payload: payload) {
+            let lane = target.hasPrefix("lane:") ? String(target.dropFirst(5)) : board.card(String(target.split(separator: ":", maxSplits: 1).last ?? ""))?.useCase
+            if let lane { select(lane: lane) }
+            editingControl = c
+            return true
+        }
         guard target.hasPrefix("card:") || target.hasPrefix("target:") else { return false }
         let id = String(target.split(separator: ":", maxSplits: 1).last ?? "")
         switch payload {

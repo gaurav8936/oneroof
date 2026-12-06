@@ -79,6 +79,14 @@ public struct IntakeCard: Equatable, Sendable, Identifiable {
     }
 }
 
+/// LAB-2735: one numeric control as it applies (the customer's value, else the default) and its ceiling (the default).
+public struct IntakeControlValue: Equatable, Sendable, Identifiable {
+    public var key: String
+    public var value: Double
+    public var ceiling: Double?
+    public var id: String { key }
+}
+
 /// What the board refused, in the check's words.
 public struct IntakeRefusal: Error, Equatable, Sendable, LocalizedError {
     public var check: String
@@ -339,6 +347,158 @@ public struct IntakeBoard: Sendable {
         let unique = ks.filter { seen.insert($0).inserted }
         let (next, touched) = withIntent(id) { $0.setting(["keywords": .array(unique.map { .string($0) })]) }
         try propose(next, touching: touched)
+    }
+
+    // MARK: Lanes, new cards and the controls in place (LAB-2735)
+
+    /// The use cases in both files with `f` applied (contract.json only when it lists use cases).
+    func withUseCases(_ next: inout [String: JSONValue], _ touched: inout Set<String>, _ f: ([JSONValue]) -> [JSONValue]) {
+        for file in [Self.useCasesFile, Self.contractFile] {
+            guard let v = next[file] ?? files[file], let list = v["use_cases"]?.array else { continue }
+            next[file] = v.setting(["use_cases": .array(f(list))])
+            touched.insert(file)
+        }
+    }
+
+    /// A use case's `intents` list without `id`, or with it appended (only where the file keeps such a list).
+    static func listing(_ list: [JSONValue], intent id: String, in lane: String?) -> [JSONValue] {
+        list.map { u in
+            guard let ids = u["intents"]?.strings else { return u }
+            var xs = ids.filter { $0 != id }
+            if u["id"]?.string == lane { xs.append(id) }
+            return xs == ids ? u : u.setting(["intents": .array(xs.map { .string($0) })])
+        }
+    }
+
+    /// Move a card to another lane (its use case). Into a restricted lane, a card that routed to a recipe becomes a lock
+    /// a person decides (stricter, never refused). Into a routable lane, a card that followed its old lane's recipe
+    /// follows the new lane's; a lock stays a lock (moving never loosens a route: re-route it on its own, and C3 checks it).
+    public mutating func moveIntent(_ id: String, toLane lane: String) throws {
+        guard let c = card(id) else { throw IntakeRefusal(check: "board", message: "no intent \(id) on the board") }
+        guard let dest = lanes.first(where: { $0.id == lane }) else { throw IntakeRefusal(check: "board", message: "no use case \(lane) on the board") }
+        guard c.useCase != lane else { return }
+        let oldRecipe = lanes.first { $0.id == c.useCase }?.recipe
+        var target = c.target
+        if dest.restricted, case .recipe = target { target = .person(nil) }
+        if !dest.restricted, case .recipe(let r) = target, r.isEmpty || r == oldRecipe, let nr = dest.recipe, !nr.isEmpty { target = .recipe(nr) }
+        var (next, touched) = withIntent(id) { i in
+            var o = i.setting(["use_case": .string(lane), "decision": .string(target.decision)])
+            switch target {
+            case .recipe(let r): o = o.setting(["recipe": .string(r)])
+            case .person, .refuse: o = o.removing("recipe")
+            }
+            if i["restricted"] != nil { o = o.setting(["restricted": .bool(target.decision != "route")]) }
+            if i["restriction"] != nil, target.decision != "route" { o = o.setting(["restriction": .string(target.decision)]) }
+            return o
+        }
+        withUseCases(&next, &touched) { Self.listing($0, intent: id, in: lane) }
+        try propose(next, touching: touched, stricter: dest.restricted)
+    }
+
+    /// A new use case (a lane). A routable lane names the recipe its cards route to; a restricted lane has none.
+    public mutating func addUseCase(id raw: String, title: String, recipe: String?, restricted: Bool) throws {
+        let id = Self.slugId(raw)
+        guard !id.isEmpty else { throw IntakeRefusal(check: "board", message: "a use case needs an id") }
+        guard !lanes.contains(where: { $0.id == id }) else { throw IntakeRefusal(check: "board", message: "the use case \(id) is already on the board") }
+        let r = restricted ? nil : recipe?.trimmingCharacters(in: .whitespaces)
+        if !restricted && (r ?? "").isEmpty { throw IntakeRefusal(check: "board", message: "a routable use case names the recipe its cards route to (or make it restricted)") }
+        if let r, !recipes.isEmpty, !recipes.contains(r) { throw IntakeRefusal(check: "board", message: "\(r) is not a recipe of this project (\(recipes.joined(separator: ", ")))") }
+        var next = files
+        var touched: Set<String> = []
+        let name = title.trimmingCharacters(in: .whitespaces).isEmpty ? id : title.trimmingCharacters(in: .whitespaces)
+        for file in [Self.useCasesFile, Self.contractFile] {
+            guard let v = files[file] ?? (file == Self.useCasesFile ? .object(["use_cases": .array([])]) : nil), v["use_cases"] != nil || file == Self.useCasesFile else { continue }
+            let list = v["use_cases"]?.array ?? []
+            var o: [String: JSONValue] = ["id": .string(id), "title": .string(name), "description": .string("Added on the contract board."),
+                                          "restricted": .bool(restricted)]
+            if let r { o["recipe"] = .string(r) }
+            if list.contains(where: { $0["intents"] != nil }) || (file == Self.useCasesFile && list.isEmpty) { o["intents"] = .array([]) }
+            if let ch = list.first?["channels"] { o["channels"] = ch }
+            next[file] = v.setting(["use_cases": .array(list + [.object(o)])])
+            touched.insert(file)
+        }
+        try propose(next, touching: touched)
+    }
+
+    /// A new intent card in `lane`: it routes to the lane's recipe, or (a restricted lane) is a lock a person decides.
+    /// The id is a snake-case slug; keywords are what the runtime's scorer matches.
+    public mutating func addIntent(id raw: String, title: String, lane: String, keywords: [String] = [], description: String = "") throws {
+        let id = Self.slugId(raw)
+        guard !id.isEmpty else { throw IntakeRefusal(check: "board", message: "an intent needs an id") }
+        guard card(id) == nil else { throw IntakeRefusal(check: "board", message: "the intent \(id) is already on the board") }
+        guard let dest = lanes.first(where: { $0.id == lane }) else { throw IntakeRefusal(check: "board", message: "no use case \(lane) on the board") }
+        let ks = keywords.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        let target: IntakeTarget = dest.restricted || (dest.recipe ?? "").isEmpty ? .person(nil) : .recipe(dest.recipe!)
+        let name = title.trimmingCharacters(in: .whitespaces).isEmpty ? id.replacingOccurrences(of: "_", with: " ").capitalized : title.trimmingCharacters(in: .whitespaces)
+        var o: [String: JSONValue] = ["id": .string(id), "use_case": .string(lane), "title": .string(name),
+                                      "description": .string(description.isEmpty ? "Added on the contract board." : description),
+                                      "risk": .string(dest.restricted ? "high" : "medium"), "restricted": .bool(target.decision != "route"),
+                                      "decision": .string(target.decision), "keywords": .array(ks.map { .string($0) }), "examples": .array([])]
+        if case .recipe(let r) = target { o["recipe"] = .string(r) }
+        var next = files
+        var touched: Set<String> = [Self.intentsFile]
+        next[Self.intentsFile] = intentsJSON.setting(["intents": .array(intentList + [.object(o)])])
+        if let c = files[Self.contractFile], let list = c["intents"]?.array {
+            next[Self.contractFile] = c.setting(["intents": .array(list + [.object(o.filter { $0.key != "restricted" })])])
+            touched.insert(Self.contractFile)
+        }
+        withUseCases(&next, &touched) { Self.listing($0, intent: id, in: lane) }
+        try propose(next, touching: touched, stricter: target.decision != "route")
+    }
+
+    /// `Vendor payments` → `vendor_payments`.
+    public static func slugId(_ s: String) -> String {
+        s.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }.reduce(into: "") { $0.append($1) }
+            .split(separator: "_").joined(separator: "_")
+    }
+
+    /// The customer's controls with one value laid over them: the default's own value removes the key (so the default
+    /// applies), anything else is written. C16 refuses a value that loosens the default.
+    mutating func setCustomer(_ path: [String], _ value: JSONValue, default def: JSONValue?, what: String) throws {
+        var next = files
+        let cust = files[ControlsModel.customerFile] ?? .object(["note": "The customer's controls: they only tighten the defaults."])
+        guard let section = path.first, path.count == 2 else { return }
+        var o = cust[section]?.object ?? [:]
+        o[path[1]] = value == def ? nil : value
+        next[ControlsModel.customerFile] = o.isEmpty ? cust.removing(section) : cust.setting([section: .object(o)])
+        try propose(next, touching: [ControlsModel.customerFile])
+    }
+
+    /// An approval limit (`approval_limits.<key>`, e.g. `invoice_usd`), in the customer's controls. Higher than the
+    /// default is refused (C16: limits only tighten).
+    public mutating func setApprovalLimit(_ key: String, _ value: Double) throws {
+        guard value >= 0 else { throw IntakeRefusal(check: "C16", message: "an approval limit is 0 or more") }
+        try setCustomer(["approval_limits", key], .number(value), default: controls?.defaults["approval_limits"]?[key], what: key)
+    }
+
+    /// A budget (`budgets.daily_usd` or `budgets.per_case_usd`). Higher than the default is refused (C16).
+    public mutating func setBudget(_ key: String, _ value: Double) throws {
+        guard value > 0 else { throw IntakeRefusal(check: "C16", message: "a budget is more than 0") }
+        try setCustomer(["budgets", key], .number((value * 100).rounded() / 100), default: controls?.defaults["budgets"]?[key], what: key)
+    }
+
+    /// A use case's data class (`data_classes.<use case>`). Lower than the default is refused (C16: a class only goes up).
+    public mutating func setDataClass(useCase: String, _ cls: String) throws {
+        guard Self.dataClasses.contains(cls) else { throw IntakeRefusal(check: "C16", message: "a data class is one of \(Self.dataClasses.joined(separator: ", "))") }
+        try setCustomer(["data_classes", useCase], .string(cls), default: controls?.defaults["data_classes"]?[useCase], what: useCase)
+    }
+
+    public static let dataClasses = ["public", "internal", "confidential", "restricted"]
+
+    /// The controls a lane's inspector edits in place: the approval limits and budgets as they apply, and the lane's class.
+    public var approvalLimits: [IntakeControlValue] {
+        let d = controls?.defaults["approval_limits"]?.object ?? [:]
+        return d.keys.sorted().compactMap { k in
+            guard case .number(let cap)? = d[k] else { return nil }
+            return IntakeControlValue(key: k, value: controls?.value("approval_limits")?[k]?.double ?? cap, ceiling: cap)
+        }
+    }
+    public var budgets: [IntakeControlValue] {
+        let d = controls?.defaults["budgets"]?.object ?? [:]
+        return d.keys.sorted().compactMap { k in
+            guard let cap = d[k]?.double else { return nil }
+            return IntakeControlValue(key: k, value: controls?.value("budgets")?[k]?.double ?? cap, ceiling: cap)
+        }
     }
 
     // MARK: Examples, scored live (LAB-2620)

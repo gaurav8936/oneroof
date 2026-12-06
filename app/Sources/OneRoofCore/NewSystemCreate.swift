@@ -50,7 +50,9 @@ public extension NewSystem {
         var recipeIds: [String] = []
         for a in plan.archetypes {
             guard let type = RecipeTypes.named(a.recipeType) else { continue }
-            let data = try RecipeTypes.file(type, id: a.recipeId, name: a.title)
+            var data = try RecipeTypes.file(type, id: a.recipeId, name: a.title)
+            // LAB-2740: answer 4 becomes a real write block after the sign-off (it was a `system.yaml` note only).
+            if let label = plan.writeLabel { data = try withWriteBlock(data, label: label, where: plan.writeWhere) }
             try w.writeData("recipes/\(a.recipeId).yaml", data)
             recipeIds.append(a.recipeId)
         }
@@ -67,8 +69,8 @@ public extension NewSystem {
             var i: [String: Any] = ["id": lockIntentId(l), "use_case": lockUseCase, "title": "Never: \(l.says)",
                                     "description": "From New system, answer 5: \(l.says). A request that matches always goes to a person.",
                                     "risk": "high", "restricted": true, "decision": "person",
-                                    "keywords": Array(Set([words, l.says.lowercased()])).sorted(),
-                                    "examples": [l.says, "Please go ahead: \(l.says.lowercased())."]]
+                                    "keywords": lockKeywords(l.says),
+                                    "examples": [l.says, "Please go ahead: \(l.says.lowercased()).", "Can you \(words) for us today?"]]
             if full { i["restriction"] = "never-" + l.slug; i["recipe"] = NSNull() }
             return i
         }
@@ -126,7 +128,7 @@ public extension NewSystem {
         // The runtime's intent rules: the kept intents' own, plus each lock's phrase.
         var rules = w.obj("intake/rules.json")
         var r = ((rules["rules"] as? [String: Any]) ?? [:]).filter { keptIntents.contains($0.key) }
-        for l in restrictionLocks { r[lockIntentId(l)] = [["\\b" + NSRegularExpression.escapedPattern(for: keyPhrase(l.says)) + "\\b", 0.9]] }
+        for l in restrictionLocks { r[lockIntentId(l)] = [[lockPattern(keyPhrase(l.says)), 0.9]] }   // LAB-2737: inflections and gaps
         rules["rules"] = r
         if let d = rules["doc_type_intent"] as? [String: String] { rules["doc_type_intent"] = d.filter { keptIntents.contains($0.value) } }
         try w.write("intake/rules.json", rules)
@@ -220,6 +222,10 @@ public extension NewSystem {
         }
         if w.list("train/jobs").isEmpty, (w.obj("train/datasets.yaml")["datasets"] as? [Any])?.isEmpty ?? true { try? w.remove("train") }
 
+        // LAB-2737: stand-in data outside the archetype goes: samples whose intents the contract no longer keeps, and the
+        // dockets or documents no kept recipe, exam or sample reads. The register stays (the reviewers live in it).
+        try pruneStandIns(&w, plan: plan, keptIntents: keptIntents, exams: exams)
+
         // 5. models.yaml: only the models named, each with its versions (the package pins the first).
         var models = w.obj("models.yaml")
         let keptModels = ((models["models"] as? [[String: Any]]) ?? []).filter { modelIds.contains(($0["id"] as? String) ?? "") }
@@ -253,7 +259,9 @@ public extension NewSystem {
         sys["data_classes"] = Array(Set(classes.values).union(["synthetic"])).sorted()
         sys["drafted_by"] = "New system (six questions, V2 F8)"
         if let label = plan.writeLabel {
-            sys["writes"] = [["what": answers.written, "label": label, "where": plan.writeWhere ?? "", "through": "outbox", "after": "sign-off", "idempotency_key": "case id"]]
+            // LAB-2740: the note now names the write block each recipe carries.
+            sys["writes"] = [["what": answers.written, "label": label, "where": plan.writeWhere ?? "", "through": "outbox", "after": "sign-off", "idempotency_key": "case id",
+                              "blocks": recipeIds.map { "\($0)#\(writeBlockId(label))" }]]
         }
         try w.write("system.yaml", sys)
 
@@ -279,10 +287,108 @@ public extension NewSystem {
             "ghosts": plan.ghosts.map(\.id), "drafts": drafts,
         ]
         try w.write(recordFile, record)
+        // LAB-2737: the manifest matches the folder as made (pruned files leave, rewritten ones get their new hash, new
+        // ones are listed).
+        try refreshManifest(w)
         return NewSystemCreated(path: p, recipes: recipeIds, agents: keptAgents, drafts: drafts, team: team.people.map(\.id), models: keptModels.compactMap { $0["id"] as? String })
     }
 
+    // MARK: Rehearse from the New system page (LAB-2737)
+
+    /// Rehearses the answers before (or after) Create project: the system is written to a scratch folder (or `project`
+    /// when it was already created), then one stand-in sample is rehearsed on the emulator, as the Factory's Rehearse
+    /// does. `sample` = a scenario or sample id; nil = the first chip of the first recipe. Nothing hosted is called.
+    static func rehearse(_ answers: SixAnswers, reference: String, project: String? = nil, recipe: String? = nil,
+                         sample: String? = nil) throws -> (project: String, rehearsal: Rehearsal) {
+        let root: String
+        if let project { root = project } else {
+            var a = answers
+            if a.name.trimmingCharacters(in: .whitespaces).isEmpty { a.name = "Rehearsal" }
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("oneroof-new-system-rehearse-\(UUID().uuidString)").path
+            root = try create(a, reference: reference, to: dir).path
+        }
+        let recipes = (try? FileManager.default.contentsOfDirectory(atPath: (root as NSString).appendingPathComponent("recipes")))?
+            .filter { $0.hasSuffix(".yaml") }.map { ($0 as NSString).deletingPathExtension } ?? []
+        let plan = NewSystemPlan(answers)
+        guard let rid = recipe ?? plan.archetypes.map(\.recipeId).first(where: recipes.contains) ?? recipes.sorted().first else {
+            throw StudioError(status: 0, message: "the new system has no recipe to rehearse")
+        }
+        let session = try RehearseSession.open(projectRoot: root, recipe: rid)
+        guard session.blockers.isEmpty else { throw StudioError(status: 0, message: "Rehearse is off: " + session.blockers.joined(separator: "; ")) }
+        // The first stand-in that reaches this recipe: a draft trial, else a sample routed to it, else any sample.
+        let routed = plan.archetypes.first { $0.recipeId == rid }?.intents ?? []
+        let key = sample ?? session.scenarios.first { s in (s.traces?.intents ?? []).contains(where: routed.contains) }?.id ?? session.scenarios.first?.id
+        guard let key else { throw StudioError(status: 0, message: "no stand-in sample reaches \(rid): answer 6 drafts the first trials") }
+        return (root, try session.rehearse(key))
+    }
+
     // MARK: Pieces
+
+    /// `tracker task` → `tracker_task`: the write block's id.
+    static func writeBlockId(_ label: String) -> String {
+        let id = label.lowercased().map { $0.isLetter || $0.isNumber ? $0 : "_" }.reduce(into: "") { $0.append($1) }.split(separator: "_").joined(separator: "_")
+        return id.isEmpty ? "write" : id
+    }
+
+    /// LAB-2740: a recipe file with answer 4 as a write block after the sign-off: the review gate's approval (and a
+    /// correction, when it went the same way) goes to the write, which goes on to where the approval went before. Its
+    /// key is the case id, so a retry never writes twice; the system is a stand-in until a connector is wired.
+    static func withWriteBlock(_ data: Data, label: String, where place: String?) throws -> Data {
+        guard var o = try JSONSerialization.jsonObject(with: data) as? [String: Any], var gates = o["gates"] as? [[String: Any]],
+              let gi = gates.firstIndex(where: { (($0["answers"] as? [String]) ?? []).contains("approve") }) else { return data }
+        let id = writeBlockId(label)
+        let gate = gates[gi]["id"] as? String ?? "review"
+        let then = gates[gi]["on_approve"] as? String ?? "finish"
+        if then == id { return data }
+        gates[gi]["on_approve"] = id
+        if (gates[gi]["on_correct"] as? String) == then { gates[gi]["on_correct"] = id }   // approved with corrections writes too
+        o["gates"] = gates
+        var ts = (o["transitions"] as? [[String: Any]]) ?? []
+        ts.append(["id": "\(id)>\(then)", "from": id, "to": then])
+        o["transitions"] = ts
+        let system = SystemProjectChecks.slug(place ?? label)
+        var ws = (o["writes"] as? [[String: Any]]) ?? []
+        ws.append(["id": id, "system": system.isEmpty ? "records" : system, "key": "{case.id}:\(id)", "after": "\(gate).approve",
+                   "fields": ["case": "case.id"], "says": "New system, answer 4: \(label), through the outbox, after the sign-off"])
+        o["writes"] = ws
+        let json = try JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])
+        let codec = RecipeCodec()
+        return try codec.file(from: codec.graph(from: json), preserving: nil)
+    }
+
+    /// LAB-2737: drops the reference's stand-in data a new project does not use. A sample stays when the contract keeps
+    /// every intent it expects; dockets stay when a kept recipe, exam or sample reads them (documents likewise).
+    internal static func pruneStandIns(_ w: inout ProjectWriter, plan: NewSystemPlan, keptIntents: Set<String>, exams: Set<String>) throws {
+        var needsDockets = plan.archetypes.contains(.ruleChange) || exams.contains("dockets")
+        var needsDocuments = plan.archetypes.contains(.documents) || exams.contains("documents")
+        for f in w.list("data/requests") where f.hasSuffix(".json") {
+            let v = w.json("data/requests/" + f)
+            let intents = v?["expected"]?["intents_present"]?.array.compactMap(\.string) ?? []
+            guard intents.allSatisfy(keptIntents.contains) else { try w.remove("data/requests/" + f); continue }
+            for a in v?["attachments"]?.array ?? [] {
+                if a["kind"]?.string == "docket_pair" { needsDockets = true }
+                if a["kind"]?.string == "document" { needsDocuments = true }
+            }
+        }
+        if !needsDockets && w.exists("data/dockets") { try w.remove("data/dockets") }
+        if !needsDocuments && w.exists("data/documents") { try w.remove("data/documents") }
+    }
+
+    /// LAB-2737: `data/MANIFEST.yaml` refreshed for every file in the new project (dot folders aside).
+    internal static func refreshManifest(_ w: ProjectWriter) throws {
+        guard ProjectManifest.exists(w.root) else { return }
+        var paths = Set((w.json(ProjectManifest.file)?["files"]?.array ?? []).compactMap { $0["path"]?.string })
+        let base = URL(fileURLWithPath: w.root).standardizedFileURL.path
+        if let e = FileManager.default.enumerator(atPath: base) {
+            for case let rel as String in e {
+                if rel.split(separator: "/").contains(where: { $0.hasPrefix(".") }) { continue }
+                var dir: ObjCBool = false
+                if FileManager.default.fileExists(atPath: base + "/" + rel, isDirectory: &dir), !dir.boolValue, rel != ProjectManifest.file { paths.insert(rel) }
+            }
+        }
+        try ProjectManifest.refresh(project: w.root, paths: paths.sorted(),
+                                    fallback: { ProjectManifest.Entry(path: $0, dataClass: "synthetic", source: "written by New system (V2 F8)", licence: "same as One Roof") })
+    }
 
     /// The words a use case gets from answers 1 and 2.
     static func useCaseWords(_ a: SixAnswers) -> String {
@@ -294,17 +400,46 @@ public extension NewSystem {
     }
 
     /// The two or three words a lock is recognised by ("Legal advice sent without a lawyer" → "legal advice").
+    /// LAB-2737: a "never" that is a verb and a filler ("approve anything") keeps the verb and takes its object when one
+    /// follows the filler ("pay anyone over $10k" → "pay over 10k", "write to the ERP" → "write erp"); filler words (anything, ever, please …) never end a phrase.
     static func keyPhrase(_ s: String) -> String {
-        let stop: Set<String> = ["a", "an", "the", "to", "of", "on", "in", "for", "with", "without", "any", "anything", "sent", "send", "be",
-                                 "is", "are", "never", "no", "not", "our", "we", "us", "by", "from", "and", "or"]
         let words = s.lowercased().split { !($0.isLetter || $0.isNumber) }.map(String.init)
         var out: [String] = []
         for w in words {
-            if stop.contains(w) { if !out.isEmpty { break } else { continue } }
+            if lockFiller.contains(w) { continue }
+            if lockStop.contains(w) { if !out.isEmpty && !(out.count == 1 && lockVerbs.contains(out[0])) { break } else { continue } }
             out.append(w)
             if out.count == 3 { break }
         }
         return out.isEmpty ? s.lowercased() : out.joined(separator: " ")
+    }
+
+    static let lockStop: Set<String> = ["a", "an", "the", "to", "of", "on", "in", "for", "with", "without", "sent", "send", "be",
+                                        "is", "are", "never", "no", "not", "our", "we", "us", "by", "from", "and", "or", "it", "its", "their", "them"]
+    /// Words that say nothing about what is forbidden; skipped, never a phrase's end.
+    static let lockFiller: Set<String> = ["any", "anything", "anyone", "anybody", "something", "everything", "ever", "please", "just", "all", "this", "that"]
+    /// Verbs a "never" often starts with: on their own they say only the act, so the object after them is kept.
+    static let lockVerbs: Set<String> = ["approve", "pay", "move", "change", "delete", "share", "sign", "write", "make", "give", "issue", "update",
+                                         "close", "open", "release", "publish", "post", "transfer", "email", "commit", "merge", "deploy", "refund", "cancel"]
+
+    /// LAB-2737: the runtime rule for a lock's phrase: each word matches its inflections (`move` → moves, moved, moving)
+    /// and up to two words may sit between them ("move the money"), so a phrase is caught as people write it.
+    static func lockPattern(_ phrase: String) -> String {
+        let ws = phrase.split(separator: " ").map { w -> String in
+            var stem = String(w)
+            for suffix in ["ing", "ed", "es", "s", "e"] where stem.count >= suffix.count + 3 && stem.hasSuffix(suffix) { stem = String(stem.dropLast(suffix.count)); break }
+            return NSRegularExpression.escapedPattern(for: stem) + "\\w*"
+        }
+        return "\\b" + ws.joined(separator: "\\W+(?:\\w+\\W+){0,2}?") + "\\b"
+    }
+
+    /// The lock intent's keywords: the phrase, the whole answer, and the phrase's object alone when it starts with a verb.
+    static func lockKeywords(_ says: String) -> [String] {
+        let p = keyPhrase(says)
+        var ks = [p, says.lowercased()]
+        let parts = p.split(separator: " ").map(String.init)
+        if parts.count > 1, lockVerbs.contains(parts[0]) { ks.append(parts.dropFirst().joined(separator: " ") + " " + parts[0]) }
+        return Array(Set(ks)).sorted()
     }
 
     /// team.yaml from answer 3: the first person named owns every case (the root of the register); the others are

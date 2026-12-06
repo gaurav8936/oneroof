@@ -83,7 +83,7 @@ public final class AgentBuilderModel {
     public func open(_ agent: String) {
         do {
             builder = try AgentBuilder(project: builder.project, agent: agent)
-            history = []; message = nil; messageIsRefusal = false; selectedSlot = .model
+            history = []; message = nil; messageIsRefusal = false; selectedSlot = .model; comparingVersion = nil
             refresh()
             if saveAsLive != nil { openSavedDraft() }   // Trials T3c: a saved draft of this agent comes back
         } catch { message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsRefusal = true }
@@ -110,6 +110,23 @@ public final class AgentBuilderModel {
     @discardableResult public func moveSection(_ id: String, to i: Int) -> Bool { perform("section moved: a new version on save") { $0.moveSection(id, to: i) } }
     @discardableResult public func editSection(_ id: String, _ body: String) -> Bool { perform("section edited: a new version on save") { $0.editSection(id, body: body) } }
     @discardableResult public func addSection(_ body: String) -> Bool { perform("section added: a new version on save") { $0.addSection(body) } }
+    // LAB-2735: the Model slot's fallback ladder (models.yaml's gateway) and Compare with an earlier version.
+    @discardableResult public func addFallback(_ m: String) -> Bool { perform("\(m) catches \(builder.model)'s calls when it is down: saved to models.yaml") { try $0.addFallback(m) } }
+    @discardableResult public func removeFallback(_ m: String) -> Bool { perform("\(m) is off the ladder") { try $0.removeFallback(m) } }
+    /// The earlier version being compared with the prompt now (nil = none).
+    public var comparingVersion: Int?
+    public var versionDiff: PromptVersionDiff? { comparingVersion.flatMap { builder.compare(version: $0) } }
+    /// The version "Compare with" offers: the one before the current (or the saved text while the prompt is edited).
+    public var previousVersion: Int? {
+        let earlier = builder.promptVersions.filter { $0 < builder.version }
+        if let v = earlier.last { return v }
+        return builder.instructionsEdited ? builder.version : nil
+    }
+    public func compareWithVersion(_ v: Int?) {
+        comparingVersion = v
+        if v != nil { selectedSlot = .instructions }
+        message = versionDiff.map { "Compare with v\($0.from): " + $0.summary }; messageIsRefusal = false
+    }
 
     /// A palette block dropped on a slot (or clicked): a model compares, a harness sets, a tool joins the context,
     /// an eval set becomes the exam, a permission preset applies.
@@ -211,7 +228,11 @@ public struct AgentsBuildView: View {
                             ForEach(model.agents, id: \.self) { a in Button(a) { model.open(a) } }
                         } label: { Text("Open another agent ▾").wbFont(12.5, .medium) }.menuStyle(.borderlessButton).fixedSize()
                     }
-                    BuildButton("Compare with v\(max(1, model.builder.version - 1))", enabled: false) {}
+                    // LAB-2735: the prompt against an earlier version (instructions_history), in the Instructions slot.
+                    BuildButton(model.comparingVersion != nil ? "Stop comparing" : "Compare with v\(model.previousVersion ?? max(1, model.builder.version - 1))",
+                                enabled: model.previousVersion != nil || model.comparingVersion != nil) {
+                        model.compareWithVersion(model.comparingVersion != nil ? nil : model.previousVersion)
+                    }
                     Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
                         .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
                 }
@@ -351,7 +372,8 @@ struct AgentBuilderCanvas: View {
             var state: BlockState = model.selectedSlot == s ? .selected : .normal
             if st.problem != nil && (s == .exam || s == .model || s == .permissions || s == .instructions || s == .context) { state = model.selectedSlot == s ? .selected : .error }
             let tag: RunTag? = s == .model && b.agent["emulator"]?["mock"] != nil ? .mock : nil
-            blocks.append(BoardBlock(id: "slot:\(s.rawValue)", kind: kind, label: s.title, sub: st.value, rect: r, state: state, ghost: !st.filled, tag: tag,
+            let ladderSub = s == .model && !b.fallbackLadder.isEmpty ? " → " + b.fallbackLadder.joined(separator: " → ") : ""   // LAB-2735
+            blocks.append(BoardBlock(id: "slot:\(s.rawValue)", kind: kind, label: s.title, sub: st.value + ladderSub, rect: r, state: state, ghost: !st.filled, tag: tag,
                                      dark: s == .permissions && st.filled))
             let from = left ? r.rightMid : r.leftMid
             let to = CGPoint(x: left ? a.minX : a.maxX, y: a.midY + CGFloat(r.midY < a.midY ? -12 : r.midY > a.maxY ? 12 : 0))
@@ -396,7 +418,9 @@ struct AgentSlotInspector: View {
         case .harness:
             Text(b.agent["harness"]?.string ?? "no harness").wbFont(18, .semibold, mono: true).foregroundStyle(t.text.color)
             Text("The loop the agent runs in: plan, call, stop. Drop a harness from the left to change it.").wbFont(12).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
-        case .instructions: promptStrip(b)
+        case .instructions:
+            if let d = model.versionDiff { versionDiffView(d) }
+            promptStrip(b)
         case .context: context(b)
         case .permissions: permissions(b)
         case .exam:
@@ -436,9 +460,68 @@ struct AgentSlotInspector: View {
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             .background(t.control.color, in: RoundedRectangle(cornerRadius: 8))
         }
+        ladder(b)
         if let p = model.slots[.exam]?.problem, model.slots[.exam]?.filled == false {
             BuildNote(tone: .fail, title: "Exam slot is empty", text: p.prefix(1).uppercased() + p.dropFirst())
         }
+    }
+
+    /// LAB-2735: the fallback ladder for the slot's model (F9 batch 2's gateway): if it is down, then each rung in turn.
+    /// A rung must pass the slot's data check and may see every class the one above it sees.
+    @ViewBuilder private func ladder(_ b: AgentBuilder) -> some View {
+        let rungs = b.fallbackLadder
+        VStack(alignment: .leading, spacing: 6) {
+            Text("FALLBACK LADDER").wbFont(10.5, .bold).foregroundStyle(t.text2.color).kerning(0.6)
+            FlowLayout(spacing: 6) {
+                PillChip(text: b.model, mono: true)
+                ForEach(rungs, id: \.self) { r in
+                    if interactive {
+                        PillChip(text: "→ " + r, mono: true).contextMenu { Button("Take \(r) off the ladder") { model.removeFallback(r) } }
+                            .accessibilityAction(named: "Take off the ladder") { model.removeFallback(r) }
+                    } else { PillChip(text: "→ " + r, mono: true) }
+                }
+            }
+            if rungs.isEmpty { Text("No fallback: a call fails when \(b.model) is down.").wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true) }
+            let candidates = b.fallbackCandidates
+            if interactive {
+                Menu {
+                    ForEach(candidates, id: \.self) { m in Button(m) { model.addFallback(m) } }
+                    if candidates.isEmpty { Text("No model can catch for \(([b.model] + rungs).last!) here") }
+                } label: { Text("+ Add a fallback ▾").wbFont(12, .medium) }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel("Add a fallback model")
+            } else {
+                Text("+ Add a fallback ▾ · \(candidates.isEmpty ? "none fits" : candidates.joined(separator: ", "))").wbFont(12).foregroundStyle(t.text2.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(rungs.isEmpty ? "The gateway tries the next rung when a call times out or the server errors; a rung never widens where data goes (C2)."
+                 : (b.catalogueDesign.breaker?.line ?? "")).wbFont(11).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(t.control.color, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("agent.ladder")
+    }
+
+    /// LAB-2735: "Compare with vN": the earlier prompt against the current one, line by line.
+    @ViewBuilder private func versionDiffView(_ d: PromptVersionDiff) -> some View {
+        Text("COMPARE WITH V\(d.from)").wbFont(10.5, .bold).foregroundStyle(t.text2.color).kerning(0.6)
+        Text(d.summary).wbFont(12, .semibold).foregroundStyle(t.text.color)
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(d.lines) { l in
+                HStack(alignment: .top, spacing: 6) {
+                    Text(l.change == .added ? "+" : l.change == .removed ? "−" : " ").wbFont(12, .bold, mono: true)
+                        .foregroundStyle((l.change == .added ? t.diffAddText : l.change == .removed ? t.needsText : t.text3).color).frame(width: 10)
+                    Text(l.text).wbFont(11.5).foregroundStyle((l.change == .same ? t.text2 : t.text).color).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2).padding(.horizontal, 4)
+                .background((l.change == .added ? t.diffAddFill : l.change == .removed ? t.diffDelFill : t.canvas.opacity(0)).color, in: RoundedRectangle(cornerRadius: 4))
+            }
+        }
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .background(t.canvas.color, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("agent.versionDiff")
     }
 
     @ViewBuilder private func compareView(_ c: ModelCompare) -> some View {

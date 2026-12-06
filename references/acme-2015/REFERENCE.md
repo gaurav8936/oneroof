@@ -17,6 +17,18 @@ something to run, and anyone can learn how an agent system fits together. Export
 | Register obligations | 34 (those the reference dockets touch) |
 | Golden sets | intents 40 · dockets 12 (NERC held out) · documents 12 (adversarial included) |
 
+## People (`team.yaml`)
+
+`team.yaml` is the team: 12 people (fictitious roles, not real people) on 5 role cards, each with who it escalates to and what it covers. Recipes' review gates ask a role card by name; Trials' cast (`trials/cast.yaml`) and every `people:` line name only people on it. The engine still reads `data/register/reviewers.json`, which One Roof rebuilds from `team.yaml`.
+
+| Role card | People | Approves up to |
+|---|---|---|
+| Root reviewer (`regulatory-root`) | 1 | none |
+| Obligation owner (`obligation-owner`) | 5 | none |
+| Field owner (`field-owner`) | 3 | invoice_usd 25,000 |
+| Escalation reviewer (`escalation`) | 3 | none |
+| Owning reviewer (`owning-reviewer`) | 9 | none |
+
 ## Recordings (every model answer the emulator replays)
 
 | Role | Answers |

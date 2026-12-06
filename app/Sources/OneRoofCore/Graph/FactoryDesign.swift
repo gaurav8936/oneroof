@@ -378,6 +378,7 @@ public enum WireReading {
         case .gateNext: root = .map([DocEntry("next", .string(w.to.block))])
         case .gateTimeout: root = .map([DocEntry("timeout", .map([DocEntry("then", .string(w.to.block))], flow: true))])
         case .finishOnFail: root = .map([DocEntry("on_fail", .string(w.to.block))])
+        case .reads: root = .map([DocEntry("read_by", .list([.string(w.to.block)]))])   // LAB-2740: a store's reader
         }
         return DocFile(root: root, syntax: .json(indent: 2)).text.trimmingCharacters(in: .whitespacesAndNewlines)
     }

@@ -22,7 +22,7 @@ public enum NewSystemTab: String, CaseIterable, Sendable {
 
 @MainActor
 public final class NewSystemModel: ObservableObject {
-    @Published public var answers: SixAnswers { didSet { plan = NewSystemPlan(answers); if let s = selected, plan.block(s) == nil { selected = nil } } }
+    @Published public var answers: SixAnswers { didSet { plan = NewSystemPlan(answers); if let s = selected, plan.block(s) == nil { selected = nil }; if createdProject == nil { rehearsal = nil } } }
     @Published public private(set) var plan: NewSystemPlan
     @Published public var selected: String?
     @Published public var tab: NewSystemTab = .start
@@ -32,6 +32,29 @@ public final class NewSystemModel: ObservableObject {
     /// The host's Create project (writes the folder) and Start from Acme 2015 instead.
     public var create: (SixAnswers) -> Void = { _ in }
     public var startFromReference: () -> Void = {}
+    /// LAB-2737: the reference to draft from (the host's) and the project Create project wrote, for Rehearse.
+    public var referencePath: String?
+    @Published public var createdProject: String?
+    /// The last in-window rehearsal: one stand-in sample through the drafted system on the emulator.
+    @Published public private(set) var rehearsal: Rehearsal?
+    /// Where it ran (a scratch folder before Create project).
+    @Published public private(set) var rehearsedIn: String?
+
+    /// Rehearse: the answers as they stand, on the emulator with the archetype's stand-ins (a scratch copy until the
+    /// project is created; the created project after). Nothing is saved; nothing hosted is called.
+    public func rehearse() {
+        guard let ref = referencePath else { message = "This build has no reference to rehearse from."; return }
+        guard canCreate else { message = plan.problems.joined(separator: "; "); return }
+        do {
+            let r = try NewSystem.rehearse(answers, reference: ref, project: createdProject)
+            rehearsal = r.rehearsal; rehearsedIn = r.project
+            message = "Rehearsed \(r.rehearsal.chip) on \(r.rehearsal.recipe): \(r.rehearsal.steps.count) steps, " + (r.rehearsal.matches ? "matches its draft" : "does not match: \(r.rehearsal.actualOutcome)")
+                + (createdProject == nil ? " (a scratch copy; Create project keeps it)" : "")
+        } catch {
+            rehearsal = nil
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+        }
+    }
 
     public init(answers: SixAnswers = SixAnswers()) {
         self.answers = answers
@@ -109,6 +132,12 @@ struct NewSystemQuestions: View {
                         .accessibilityIdentifier("newsystem.reference")
                 }
                 .padding(.top, 4)
+                // LAB-2737: Rehearse in the window: one stand-in sample through the drafted system on the emulator.
+                HStack(spacing: 10) {
+                    BuildButton("Rehearse a sample", enabled: model.canCreate) { model.rehearse() }
+                        .accessibilityIdentifier("newsystem.rehearse")
+                    Text(model.createdProject == nil ? "on a scratch copy · stand-ins only" : "on the created project").wbFont(11.5).foregroundStyle(t.text3.color)
+                }
                 ForEach(model.plan.problems, id: \.self) { Text("✕ " + $0).wbFont(12).foregroundStyle(t.needsText.color) }
                 if let m = model.message { Text(m).wbFont(12).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true) }
             }
@@ -203,6 +232,7 @@ struct NewSystemDraft: View {
                 }
                 .frame(width: size.width, height: size.height, alignment: .topLeading)
                 if let b = model.selectedBlock { why(b) }
+                if let r = model.rehearsal { rehearsed(r) }
                 cards(p)
             }
             .padding(.horizontal, 24).padding(.vertical, 20)
@@ -224,6 +254,33 @@ struct NewSystemDraft: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(t.accent.color, lineWidth: 1.2))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("newsystem.why")
+    }
+
+    /// LAB-2737: the in-window rehearsal: the sample, every step with its mode, and expected against actual.
+    @ViewBuilder private func rehearsed(_ r: Rehearsal) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("REHEARSED · \(r.chip.uppercased()) ON \(r.recipe.uppercased())").wbFont(11, .bold).kerning(0.5).foregroundStyle(t.text2.color)
+                Text(r.matches ? "✓ matches" : "✕ does not match").wbFont(12, .semibold).foregroundStyle((r.matches ? t.diffAddText : t.needsText).color)
+                Spacer()
+                Text("\(r.summary.steps) steps · \(r.summary.mocks) mocks · " + (r.summary.hostedCalls == 0 ? "nothing hosted" : "\(r.summary.hostedCalls) hosted"))
+                    .wbFont(11.5).foregroundStyle(t.text2.color)
+            }
+            FlowLayout(spacing: 6) {
+                ForEach(r.steps, id: \.n) { s in
+                    Text("\(s.n) \(s.name)" + (s.result.map { " · \($0)" } ?? "")).wbFont(11, mono: true)
+                        .foregroundStyle((s.diverges ? t.needsText : t.text).color)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background((s.tag == "mock" ? t.mockFill : t.control).color, in: RoundedRectangle(cornerRadius: 6))
+                }
+            }
+            Text("Expected: \(r.expected.outcome) · actual: \(r.actualOutcome)").wbFont(12).foregroundStyle(t.text.color).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14).frame(maxWidth: 860, alignment: .leading)
+        .background(t.window.color, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke((r.matches ? t.diffAddText : t.needsText).color.opacity(0.6), lineWidth: 1.2))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("newsystem.rehearsal")
     }
 
     @ViewBuilder private func cards(_ p: NewSystemPlan) -> some View {

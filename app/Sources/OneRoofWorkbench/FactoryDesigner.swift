@@ -211,6 +211,19 @@ extension WorkbenchModel {
     public func setWriteAfter(_ b: BlockID, _ a: String?) { fail { try editor.setWriteAfter(b, a) } }
     public func setWriteField(_ b: BlockID, _ name: String, from: String?) { fail { try editor.setWriteField(b, name, from: from) } }
     public func setRequestFrom(_ b: BlockID, _ from: String) { fail { try editor.setRequestFrom(b, from) } }
+    // LAB-2740: data stores and the retrieval index slot.
+    public func setStorePath(_ b: BlockID, _ p: String) { fail { try editor.setStorePath(b, p) } }
+    public func setStoreKind(_ b: BlockID, _ k: String) { fail { try editor.setStoreKind(b, k) } }
+    public func setRetrievalIndex(_ b: BlockID, store: String?) { fail { try editor.setRetrievalIndex(b, store: store) } }
+    /// A Register or Search index dropped from the palette on a retrieval block's index slot: the store is added left
+    /// of the block and becomes its index (two undo steps: the block, then the index).
+    @discardableResult
+    public func dropIndex(_ t: BlockTemplate, on b: BlockID) -> BlockID? {
+        guard t.part == .store, let at = layout.positions[b] else { return nil }
+        guard let id = fail({ try editor.add(t, at: GraphPoint(x: at.x - 240, y: at.y + 120)) }) else { return nil }
+        setRetrievalIndex(b, store: id)
+        return id
+    }
 
     /// Collapse or open a frame (D61): a view change, not an edit.
     public func toggleCollapsed(_ f: FrameID) {
@@ -390,6 +403,7 @@ struct DesignerInspector: View {
                 if b.kind == .gate { ReviewQueueInspector(model: model, gate: b, interactive: interactive) }
                 else if b.typeRef?.part == .write { WriteInspector(model: model, block: b, interactive: interactive) }
                 else if b.typeRef?.part == .data { RequestInspector(model: model, block: b, interactive: interactive) }
+                else if b.typeRef?.part == .store { StoreInspector(model: model, block: b, interactive: interactive) }   // LAB-2740
                 else { BlockInspector(model: model, block: b, interactive: interactive) }
             }
         case .wire(let id):
@@ -923,16 +937,83 @@ struct RetrievalBox: View {
                 Text("\(s.k)").wbFont(12.5, .semibold, mono: true).foregroundStyle(t.text.color).frame(minWidth: 34)
                 SmallButton(title: "+", interactive: interactive) { var n = s; n.k = min(RetrievalSettings.kRange.upperBound, s.k + 1); model.setRetrieval(block.id, n) }
             }
-            HStack {
-                Text("Index").wbFont(12.5).foregroundStyle(t.text2.color)
-                Spacer()
-                FieldBox(text: s.index ?? "", placeholder: "the provisions it is given", mono: true, interactive: interactive) { v in
-                    var n = s; n.index = v.trimmingCharacters(in: .whitespaces).isEmpty ? nil : v; model.setRetrieval(block.id, n)
-                }
-                .frame(width: 170)
-            }
+            // LAB-2740: the index is a drop slot: drop a Search index (or Register) from the palette, or pick a store.
+            Text("Index").wbFont(12.5).foregroundStyle(t.text2.color)
+            IndexSlot(model: model, block: block, index: s.index, interactive: interactive)
             Text(s.method == .bm25 ? "Keyword search: exact, free, no index to build." : "Needs an index of embeddings; a vector search's misses are not exact.")
                 .wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// LAB-2740 · The retrieval block's index slot: a store's chip when set, else a dashed slot that takes a Register or
+/// Search index dropped from the palette; the stores already on the canvas are offered too. The emulator reads it.
+struct IndexSlot: View {
+    @Bindable var model: WorkbenchModel
+    let block: Block
+    let index: String?
+    var interactive = true
+    @State private var targeted = false
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        let stores = GraphEditor.stores(in: model.graph)
+        let shape = RoundedRectangle(cornerRadius: 9)
+        let slot = HStack(spacing: 8) {
+            if let index {
+                Text("▤ \(index)").wbFont(12.5, .semibold, mono: true).foregroundStyle(t.block(.data).border.color)
+                Text(model.graph.block(index)?.properties["path"]?.string ?? "").wbFont(11.5, mono: true).foregroundStyle(t.text2.color).lineLimit(1)
+                Spacer()
+                SmallButton(title: "✕", interactive: interactive) { model.setRetrievalIndex(block.id, store: nil) }
+            } else {
+                Text("drop a Search index or Register here").wbFont(12).foregroundStyle(t.text3.color)
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background((targeted ? t.control : t.canvas.opacity(0)).color, in: shape)
+        .overlay(shape.stroke((index == nil ? t.separatorStrong : t.block(.data).border).color, style: StrokeStyle(lineWidth: 1.2, dash: index == nil ? [5, 4] : [])))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(index.map { "Index \($0)" } ?? "Index slot, empty")
+        .accessibilityIdentifier("retrieval.indexSlot")
+        if interactive {
+            slot.dropDestination(for: BlockTemplateDrag.self) { items, _ in
+                guard let tpl = items.first?.template, tpl.part == .store else { return false }
+                return model.dropIndex(tpl, on: block.id) != nil
+            } isTargeted: { targeted = $0 }
+        } else { slot }
+        if !stores.isEmpty {
+            ChoiceBox(title: index ?? "or pick a store", options: stores.map { Option(id: $0, label: $0) }, interactive: interactive) {
+                model.setRetrievalIndex(block.id, store: $0)
+            }
+        }
+        Text("The emulator reads the top k and the index; vector and hybrid need embeddings it does not hold, so it runs BM25 and says so.")
+            .wbFont(11).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// LAB-2740 · A data store's inspector: what kind it is, where it lives, which steps read it.
+struct StoreInspector: View {
+    @Bindable var model: WorkbenchModel
+    let block: Block
+    var interactive = true
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        let kind = block.properties["kind"]?.string ?? "register"
+        let readers = model.graph.wires.filter { $0.from.block == block.id && $0.source == .reads }.map(\.to.block)
+        VStack(alignment: .leading, spacing: 12) {
+            InspectorHeader(title: kind == "index" ? "SEARCH INDEX" : "REGISTER", tag: "data store", tagTint: t.block(.data).border)
+            Text(block.label).wbFont(20, .semibold).foregroundStyle(t.text.color)
+            Text("Data a step reads, not a step. In the file: stores[] (\(block.id)).").wbFont(12.5).foregroundStyle(t.text2.color)
+            Text("Kind").wbFont(12.5, .semibold).foregroundStyle(t.text.color)
+            ChoiceBox(title: kind, options: EndBlockPorts.storeKinds.map { Option(id: $0, label: $0) }, interactive: interactive) { model.setStoreKind(block.id, $0) }
+            Text("Lives at").wbFont(12.5, .semibold).foregroundStyle(t.text.color)
+            FieldBox(text: block.properties["path"]?.string ?? "", placeholder: "data/register", mono: true, interactive: interactive) { model.setStorePath(block.id, $0) }
+            InspectorRow(key: "Out", value: block.ports.outputs.map(\.type.rawValue).joined(separator: " · "))
+            InspectorRow(key: "Read by", value: readers.isEmpty ? "no step yet: wire its output into one" : readers.joined(separator: ", "))
+            ChecksBox(problems: model.problems.filter { $0.blocks.contains(block.id) }, passing: "a step reads it")
+            SmallButton(title: "Remove", destructive: true, interactive: interactive) { model.selection = .block(block.id); model.deleteSelection() }
         }
     }
 }

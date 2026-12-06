@@ -254,6 +254,9 @@ public enum EngineParts {
 /// replace these; an entry whose ports equal them is written without them, so the minimal form round-trips.
 public enum EndBlockPorts {
     public static let requestOutputs = [NamedPortDecl("request", .request)]
+    /// LAB-2740: what a data store gives the steps that read it, by its kind (a register, a search index).
+    public static func storeOutputs(_ kind: String) -> [NamedPortDecl] { kind == "index" ? [NamedPortDecl("index", .any)] : [NamedPortDecl("register", .register)] }
+    public static let storeKinds = ["register", "index"]
     public static let writeInputs = [NamedPortDecl("record", .record)]
     /// A write's `result`: `ok` once the outbox holds it (it writes a key once). A `failed` write is the outbox's to
     /// retry, never a wire, as a failed step is never wired (`EngineParts`); a file may declare more values to wire.
