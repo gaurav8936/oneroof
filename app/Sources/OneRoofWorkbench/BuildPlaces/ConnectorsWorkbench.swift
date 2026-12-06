@@ -47,7 +47,7 @@ public final class ConnectorsModel {
         }
         var st: [BlockID: BlockState] = [:]
         for c in design.connectors where c.implied { st[ConnectorDesign.connectorBlock(c.id)] = .dim }
-        for w in design.writes where design.connector(serving: w).map({ !$0.implied && !$0.mapping(for: w.id).isEmpty }) == true { st[ConnectorDesign.writeBlock(w)] = .lit }
+        for w in design.writes where design.isMapped(w) { st[ConnectorDesign.writeBlock(w)] = .lit }   // LAB-2803: every routed system
         wb.states = st
         wb.onBlocksDropped = { [weak self] moves in self?.dropped(moves) ?? false }
         workbench = wb
@@ -124,14 +124,16 @@ public final class ConnectorsModel {
 
     var tone: BuildPlaceRunBar.Tone { design.problems.isEmpty ? .ready : design.problems.contains { $0.contains("no field") || $0.contains("no record field") } ? .problem : .warning }
     var headline: String {
-        let mapped = design.writes.filter { w in design.connector(serving: w).map { !$0.implied && !$0.mapping(for: w.id).isEmpty } ?? false }.count
+        let mapped = design.writes.filter(design.isMapped).count   // LAB-2803: a routed write counts once every system is mapped
         return "\(mapped) of \(design.writes.count) write blocks mapped"
     }
     var line: String { design.problems.first ?? "Every write goes to a connector; on the emulator, to its stand-in · \(readOnly ? "read-only reference" : savedFiles.isEmpty ? ConnectorDesign.file : "saved " + savedFiles.joined(separator: ", "))" }
 
     var palette: [(String, [BuildPaletteItem])] {
         let editable = !readOnly
-        let system = selectedWrite?.allSystems.first ?? selectedConnector?.system ?? design.writes.first?.allSystems.first ?? "crm"
+        // LAB-2803: for a routed write, the first of its systems that has no connector yet.
+        let unserved = selectedWrite.flatMap { w in w.allSystems.first { s in design.connectors.first { $0.system == s }?.implied ?? true } }
+        let system = unserved ?? selectedWrite?.allSystems.first ?? selectedConnector?.system ?? design.writes.first?.allSystems.first ?? "crm"
         return [("Connectors", Connector.kinds.map { k in
             BuildPaletteItem(id: "connector.\(k)", kind: .code, label: Connector.kindTitle(k) ?? k, sub: "for \(system)", enabled: editable) { [weak self] in self?.addConnector(system: system, kind: k) }
         }), ("Secrets", design.secrets.keys.sorted().map { n in
@@ -180,12 +182,26 @@ struct ConnectorsInspector: View {
     }
 
     private func write(_ w: WriteBlockRef, _ d: ConnectorDesign) -> some View {
-        let c = d.connector(serving: w)
-        let m = c?.mapping(for: w.id) ?? []
-        return BuildInspector(kicker: "Write block · field mapping", tag: d.readOnly ? "read-only" : nil, title: w.block, scrolls: scrolls) {
+        BuildInspector(kicker: "Write block · field mapping", tag: d.readOnly ? "read-only" : nil, title: w.block, scrolls: scrolls) {
             InspectorRow(key: "Recipe", value: w.recipe)
             InspectorRow(key: w.routed.isEmpty ? "Writes to" : "Writes to (by document type)", value: w.systemsLine)
             if let s = w.says { Text(s).wbFont(12).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true) }
+            // LAB-2803: one mapping strip per system the write names (a routed write names several).
+            let systems = w.allSystems
+            ForEach(systems, id: \.self) { sys in
+                systemMapping(w, sys, d, routed: systems.count > 1)
+            }
+        }
+    }
+
+    @ViewBuilder private func systemMapping(_ w: WriteBlockRef, _ sys: String, _ d: ConnectorDesign, routed: Bool) -> some View {
+        let c = d.connectors.first { $0.system == sys }
+        let m = c?.mapping(for: w.id) ?? []
+        VStack(alignment: .leading, spacing: 8) {
+            if routed {
+                Text("→ \(sys)").wbFont(12.5, .bold, mono: true).foregroundStyle(t.text.color).padding(.top, 4)
+                    .accessibilityIdentifier("connectors.route.\(sys)")
+            }
             if let c, !c.implied {
                 slot("Record field → \(c.name) field") {
                     ForEach(w.fields, id: \.self) { f in
@@ -202,13 +218,13 @@ struct ConnectorsInspector: View {
                     }
                 }
                 if interactive && !d.readOnly { SmallButton(title: "Map the same names") { model.mapSameNames(w.id, on: c.id) } }
-                if let rec = model.recorded[w.id], let payload = d.payload(for: rec, recipe: w.recipe) {
+                if let rec = model.recorded[w.id], rec.system == sys, let payload = d.payload(for: rec, recipe: w.recipe) {
                     slot("Would send (from the stand-in's last write)") {
                         ForEach(payload.keys.sorted(), id: \.self) { k in InspectorRow(key: k, value: String((payload[k]!.string ?? payload[k]!.text).prefix(48))) }
                     }
                 }
             } else {
-                BuildPlaceNote(tone: .caution, title: "Stand-in only", text: "\(w.systemsLine) has no connector yet. On the emulator the stand-in records the write; add a connector from the palette to map its fields.")
+                BuildPlaceNote(tone: .caution, title: "Stand-in only", text: "\(sys) has no connector yet. On the emulator the stand-in records the write; add a connector from the palette to map its fields.")
             }
         }
     }

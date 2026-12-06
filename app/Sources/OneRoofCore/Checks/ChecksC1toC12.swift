@@ -15,10 +15,18 @@ public struct RecipeFileRules: CanvasCheck {
         do {
             // LAB-2799: a store's problem points at the store block, so its inspector and badge show it.
             let stores = g.blocks.filter { $0.typeRef?.part == .store }.map(\.id)
-            return try RecipeCodec.recipe(from: g).problems.map { m in
+            let file = try RecipeCodec.recipe(from: g).problems.map { m in
                 let at: [GraphRef] = stores.first { m.hasPrefix("store \($0) ") }.map { [.block($0)] } ?? []
                 return CanvasProblem(check: id, at: at, message: m, key: m)
             }
+            // LAB-2802: the declared wire types join (measured clean on Acme and the F8 example before it was added).
+            let wires = RecipeWireTypes.mismatches(g).map { w in
+                CanvasProblem(check: id, at: [.wire(w.wire)], message: w.message,
+                              fixes: [Fix(id: "R0.wire.\(w.wire)", title: "Declare \(w.to.block).\(w.to.port) as \(w.fromType), or add a widening \(w.fromType) → \(w.toType) in types.yaml",
+                                          safe: false, action: .advice)],
+                              key: "wire:\(w.wire)")
+            }
+            return file + wires
         } catch {
             let m = "the recipe cannot be read: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"
             return [CanvasProblem(check: id, at: [], message: m, key: "unreadable")]
@@ -116,25 +124,24 @@ public struct C2RestrictedDataNeverReachesAHostedModel: CanvasCheck {
         return why
     }
 
-    /// LAB-2799 · per-field data classes: each field a model block's agent is given (`fields:` in its agent file), at
-    /// the agent's class for it or the strictest an intent routed to this recipe declares. Key `field:<block>:<field>:<class>`.
+    /// LAB-2799 · per-field data classes, LAB-2802 traced along wires (`FieldTrace`): every model block a field reaches
+    /// (where an agent is given it, and every block downstream), at the strictest class an agent or a routed intent
+    /// gives it. Key `field:<block>:<field>:<class>`.
     func fieldProblems(_ g: Graph, _ f: GraphFacts, _ ctx: CheckContext) -> [CanvasProblem] {
-        let recipe = g.settings["recipe"]?.string ?? g.settings["id"]?.string ?? ""
-        let fromIntents = ctx.intake?.fieldClasses(recipe: recipe, recipeUseCase: g.settings["use_case"]?.string) ?? [:]
+        let trace = FieldTrace.trace(g, ctx)
+        guard !trace.isEmpty else { return [] }
         var out: [CanvasProblem] = []
         for b in f.checked(ctx) where GraphFacts.isModel(b) {
-            guard let a = f.agent(of: b), let rec = ctx.agents[a], !rec.fields.isEmpty, let model = f.model(of: b, ctx) else { continue }
-            for (field, own) in rec.fields.sorted(by: { $0.key < $1.key }) {
-                let declared = DataFields.stricter(own.isEmpty ? nil : own, fromIntents[field] ?? "")
-                guard !declared.isEmpty else { continue }
-                let cls = declared == "synthetic" ? "public" : declared
-                let reasons = why(cls, model: model, agent: a, ctx)
+            guard let model = f.model(of: b, ctx) else { continue }
+            for field in trace.fields(reaching: b.id) where !field.dataClass.isEmpty {
+                let cls = field.dataClass == "synthetic" ? "public" : field.dataClass
+                let reasons = why(cls, model: model, agent: f.agent(of: b), ctx)
                 guard !reasons.isEmpty else { continue }
-                let where_ = own.isEmpty || ControlsModel.rank(fromIntents[field] ?? "") > ControlsModel.rank(own) ? "an intent routed here marks it \(cls)" : "agent \(a) marks it \(cls)"
+                let entered = field.entries.contains(b.id) ? "" : "; it enters at " + field.entries.compactMap { f.blocks[$0]?.label }.joined(separator: ", ")
                 out.append(CanvasProblem(check: id, at: [.block(b.id)],
-                                         message: "Field \(field) (\(cls): \(where_)) reaches \(b.label) on \(ctx.registry.entry(model)?.id ?? model): " + reasons.joined(separator: "; "),
-                                         fixes: [Fix(id: "C2.field.\(b.id).\(field)", title: "Drop \(field) before this block, or give it a model that may see \(cls) data", safe: false, action: .advice)],
-                                         key: "field:\(b.id):\(field):\(cls)"))
+                                         message: "Field \(field.name) (\(cls): \(field.source)\(entered)) reaches \(b.label) on \(ctx.registry.entry(model)?.id ?? model): " + reasons.joined(separator: "; "),
+                                         fixes: [Fix(id: "C2.field.\(b.id).\(field.name)", title: "Drop \(field.name) before this block, or give it a model that may see \(cls) data", safe: false, action: .advice)],
+                                         key: "field:\(b.id):\(field.name):\(cls)"))
             }
         }
         return out

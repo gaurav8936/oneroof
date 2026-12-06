@@ -349,6 +349,31 @@ public struct IntakeBoard: Sendable {
         try propose(next, touching: touched)
     }
 
+    // MARK: Per-field data classes (LAB-2802)
+
+    /// An intent's `fields:` as the board holds them (field → class, "" when no class is given).
+    public func fields(ofIntent id: String) -> [String: String] {
+        DataFields.read(intentList.first { $0["id"]?.string == id }?["fields"])
+    }
+
+    /// Sets one field of an intent's request (`fields:`) at a class ("" or nil: carried, no class), or removes it.
+    /// Staged like every board edit and written by Save; an unknown class is refused with the classes it may be.
+    public mutating func setField(intent id: String, _ field: String, class cls: String?, remove: Bool = false) throws {
+        let name = field.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { throw IntakeRefusal(check: "C2", message: "a field needs a name") }
+        let c = cls?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard c.isEmpty || DataFields.classes.contains(c) else {
+            throw IntakeRefusal(check: "C2", message: "field \(name) has class \(c), which is not one of \(DataFields.classes.joined(separator: ", "))")
+        }
+        guard intentList.contains(where: { $0["id"]?.string == id }) else { throw IntakeRefusal(check: "C2", message: "no intent \(id)") }
+        let (next, touched) = withIntent(id) { i in
+            var o = i["fields"]?.object ?? [:]
+            if remove { o[name] = nil } else { o[name] = c.isEmpty ? .null : .string(c) }
+            return o.isEmpty ? i.removing("fields") : i.setting(["fields": .object(o)])
+        }
+        try propose(next, touching: touched)
+    }
+
     // MARK: Lanes, new cards and the controls in place (LAB-2735)
 
     /// The use cases in both files with `f` applied (contract.json only when it lists use cases).

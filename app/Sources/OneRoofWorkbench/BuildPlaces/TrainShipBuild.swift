@@ -122,6 +122,13 @@ public final class TrainingPipelineModel {
                 BuildPaletteItem(id: "label_next", kind: .person, label: "Label next", sub: "disagreements first", enabled: editable) { [weak self] in self?.add(ds("label_next_\(Int.random(in: 100...999))", .labelNext, "confidential", 0, "disagreements first")) },
                 BuildPaletteItem(id: "synthetic", kind: .data, label: "Synthetic generator", sub: "by construction", enabled: editable) { [weak self] in self?.add(ds("synthetic_\(Int.random(in: 100...999))", .synthetic, "synthetic", 0, "by construction")) },
                 BuildPaletteItem(id: "hard_negatives", kind: .data, label: "Hard negatives", sub: "same docket", enabled: editable) { [weak self] in self?.add(ds("hard_negatives", .hardNegatives, "synthetic", 0, "same docket")) },
+                // LAB-2803: the labels the labelling queue collected, read from `<id>-labels.jsonl` (offered once one exists).
+                BuildPaletteItem(id: "labels", kind: .person, label: "Collected labels", sub: "from the labelling queue",
+                                 enabled: editable && project.flatMap { LabelsSource.dataset(project: $0, queue: LabellingQueue.load(project: $0)) } != nil) { [weak self] in
+                    guard let self, let p = self.project, let d = LabelsSource.dataset(project: p, queue: LabellingQueue.load(project: p)),
+                          !self.pipeline.datasets.contains(where: { $0.kind == .labels && $0.name == d.name }) else { return }
+                    self.add(d)
+                },
                 BuildPaletteItem(id: "restricted", kind: .data, label: "Customer cases", sub: "restricted · stays inside the customer", enabled: editable) { [weak self] in self?.add(ds("customer_cases", .recordExport, "restricted", 0, "restricted")) },
             ]),
             ("Methods (cheapest first)", MethodRung.allCases.map { r in

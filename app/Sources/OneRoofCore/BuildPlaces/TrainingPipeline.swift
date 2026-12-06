@@ -122,8 +122,11 @@ public enum MethodLadder {
 public struct PipelineDataset: Equatable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         case recordExport = "record_export", labelNext = "label_next", synthetic, hardNegatives = "hard_negatives"
+        /// LAB-2803: the labels a labelling queue collected (`train/labelling/<id>-labels.jsonl`, `LabelsSource`).
+        case labels
         public var title: String {
             switch self {
+            case .labels: return "collected labels"
             case .recordExport: return "record export"
             case .labelNext: return "label next"
             case .synthetic: return "synthetic"
@@ -350,6 +353,12 @@ public struct TrainingPipeline: Equatable, Sendable {
         if let saved = SystemProjectChecks.read(project, "train/pipelines/\(id).yaml") {
             let ds = (saved["datasets"]?.array ?? []).compactMap { d -> PipelineDataset? in
                 guard let k = d["kind"]?.string.flatMap(PipelineDataset.Kind.init(rawValue:)), let name = d["dataset"]?.string else { return nil }
+                if k == .labels {   // LAB-2803: counted from the labels file as it is now
+                    let n = LabelsSource.trainLabels(project: project, file: name).count
+                    return PipelineDataset(id: d["id"]?.string ?? "labels", kind: .labels, name: name, dataClass: d["class"]?.string ?? "confidential", items: n,
+                                           version: FileManager.default.contents(atPath: (project as NSString).appendingPathComponent(name)).map(ProjectManifest.sha256),
+                                           note: d["note"]?.string ?? "")
+                }
                 let c = chip(name)
                 return PipelineDataset(id: d["id"]?.string ?? k.rawValue, kind: k, name: name, dataClass: d["class"]?.string ?? c.2,
                                        items: c.0 == nil ? Int(d["items"]?.double ?? 0) : c.1, version: c.0 ?? d["version"]?.string, note: d["note"]?.string ?? "")
@@ -371,7 +380,7 @@ public struct TrainingPipeline: Equatable, Sendable {
                 PipelineDataset(id: "record_export", kind: .recordExport, name: "record-export", dataClass: "confidential", items: 0, note: "scrubbed, de-duplicated"),
                 PipelineDataset(id: "label_next", kind: .labelNext, name: "label-next", dataClass: "confidential", items: labelNext, note: "disagreements first"),
                 PipelineDataset(id: "pairs", kind: .synthetic, name: pairsName, dataClass: c.2, items: c.1, version: c.0, note: "the cross-encoder's labels"),
-            ],
+            ] + [LabelsSource.dataset(project: project, queue: LabellingQueue.load(project: project))].compactMap { $0 },   // LAB-2803, only once labels exist
             heldOut: c.3.isEmpty ? ["NERC"] : c.3, zones: zones, zone: zones.first { $0.location == "local" }?.id ?? "thisMac", verdicts: verdicts,
             examSet: "dockets", budgetMinutes: job?["budget"]?["minutes"]?.double ?? 30, registryName: "matcher", slot: "matcher")
     }
@@ -394,9 +403,16 @@ public struct PipelineRunResult: Equatable, Sendable {
     public var plugged: Bool
     public var seconds: Double
     public var refused: String?
+    /// LAB-2803: what the collected labels did (nil when the pipeline reads none).
+    public var labels: LabelUse? = nil
 
     public var line: String {
         if let r = refused { return r }
+        if let l = labels { return baseLine + " · " + l.line }
+        return baseLine
+    }
+
+    var baseLine: String {
         let a = Measure(agreement)?.line ?? "—"
         switch verdict {
         case .passes:
@@ -426,7 +442,13 @@ public enum PipelineRunner {
             res.refused = "\(p.method.title) runs on a GPU in \(p.methodZone?.title ?? p.zone): One Roof starts jobs on this Mac only; copy the job's command to that zone's console"
             return res
         }
-        let all = MatcherDataset.pairs(engine: engine, role: p.slot)
+        var all = MatcherDataset.pairs(engine: engine, role: p.slot)
+        // LAB-2803: each collected-labels dataset the pipeline reads puts the people's labels on the training pairs.
+        for ds in p.datasets where ds.kind == .labels {
+            let (relabelled, use) = LabelsSource.apply(LabelsSource.trainLabels(project: project, file: ds.name), to: all, engine: engine, heldOut: p.heldOut)
+            all = relabelled
+            res.labels = use
+        }
         let (train, exam) = MatcherDataset.split(all, heldOut: p.heldOut)
         res.trainPairs = train.count; res.examPairs = exam.count
         res.heldOutDockets = Array(Set(exam.map(\.docket))).sorted()

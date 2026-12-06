@@ -55,7 +55,13 @@ public final class IntakeBuildModel {
     public var rehearseSample: String?
     public var rehearseStep = 0
 
-    @ObservationIgnored var boardUndo: [IntakeBoard] = []
+    /// One board undo step: the board as it was, and (LAB-2802) a file the step wrote at once (the X1 fix edits the
+    /// recipe file, not the staged intake files) with its bytes before, put back by the undo.
+    struct BoardStep {
+        var board: IntakeBoard
+        var file: (rel: String, bytes: Data)? = nil
+    }
+    @ObservationIgnored var boardUndo: [BoardStep] = []
     @ObservationIgnored var stripUndo: [InputGateStrip] = []
     @ObservationIgnored let runner: GateCommandRunner
 
@@ -88,7 +94,7 @@ public final class IntakeBuildModel {
         var b = board
         do {
             try f(&b)
-            boardUndo.append(board); if boardUndo.count > 50 { boardUndo.removeFirst() }
+            boardUndo.append(BoardStep(board: board)); if boardUndo.count > 50 { boardUndo.removeFirst() }
             board = b
             message = what; messageIsRefusal = false
             rerun()
@@ -183,8 +189,13 @@ public final class IntakeBuildModel {
         guard let fix = board.recipeUseCaseFix(lane) else { return false }
         if readOnly { message = "The example is read-only: copy it to a project of your own to change its recipes"; messageIsRefusal = true; return false }
         do {
+            // LAB-2802: undoable. The recipe's bytes before are kept with the step, so ⌘Z puts the file back.
+            guard case .file(let e) = fix.action, let before = FileManager.default.contents(atPath: (board.project.root as NSString).appendingPathComponent(e.file)) else {
+                throw ProjectFixes.FixError.notAFileFix
+            }
             try ProjectFixes.apply(fix, project: board.project.root)
-            message = fix.title.replacingOccurrences(of: "Add ", with: "Added ") + " (the recipe file is written now)"; messageIsRefusal = false
+            boardUndo.append(BoardStep(board: board, file: (e.file, before))); if boardUndo.count > 50 { boardUndo.removeFirst() }
+            message = fix.title.replacingOccurrences(of: "Add ", with: "Added ") + " (the recipe file is written now; Undo puts it back)"; messageIsRefusal = false
             return true
         } catch {
             message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsRefusal = true
@@ -281,7 +292,16 @@ public final class IntakeBuildModel {
 
     public func undo() {
         if tab == .gate, let s = stripUndo.popLast() { strip = s; gateRerun = nil; rerun(); return }
-        if let b = boardUndo.popLast() { board = b; rerun(); message = "undone"; messageIsRefusal = false; return }
+        if let b = boardUndo.popLast() {
+            if let f = b.file {
+                do { try f.bytes.write(to: URL(fileURLWithPath: board.project.root).appendingPathComponent(f.rel), options: .atomic) } catch {
+                    boardUndo.append(b)
+                    message = "could not undo: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"; messageIsRefusal = true; return
+                }
+                message = "undone: \(f.rel) is as it was"
+            } else { message = "undone" }
+            board = b.board; rerun(); messageIsRefusal = false; return
+        }
         if let s = stripUndo.popLast() { strip = s; gateRerun = nil; rerun() }
     }
 
@@ -332,7 +352,7 @@ public final class IntakeBuildModel {
             } else if b.adoptDraft(rel, v) { took.append(rel) }
         }
         guard !took.isEmpty else { return [] }
-        boardUndo.append(board); stripUndo.append(strip)
+        boardUndo.append(BoardStep(board: board)); stripUndo.append(strip)
         board = b; strip = st
         rerun()
         message = "Opened the saved draft of " + took.joined(separator: ", ") + " (not live yet)"; messageIsRefusal = false

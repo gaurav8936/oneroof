@@ -114,7 +114,8 @@ final class SecretPlacementTests: XCTestCase {
         let g = back.graph()
         XCTAssertEqual(g.wire("maps:\(w)")?.properties["chip"]?.string, "3 of 6 fields")
         XCTAssertEqual(g.wire("key:\(id)")?.from.block, "secret:TRACKER_TOKEN")
-        XCTAssertEqual(g.wire("maps:document-to-record/record_write")?.properties["chip"]?.string, "stand-in")
+        // LAB-2803 (polish): a routed write has a wire per system it names, each with its own chip.
+        XCTAssertEqual(g.wire("maps:document-to-record/record_write@contract-register")?.properties["chip"]?.string, "contract-register: stand-in")
         XCTAssertTrue(SystemProjectChecks.checkManifest(p).ok)
         XCTAssertEqual(CrossPlaceChecks.run(project: p).problems.filter { $0.check == "X9" }.map(\.message), [], "ship/connectors.yaml matches its schema")
 

@@ -662,6 +662,26 @@ public struct AgentBuilder: Sendable {
         agent = agent.setting(["permissions": .object(p)]); dirty = true
     }
 
+    // MARK: Per-field data classes (LAB-2802)
+
+    /// The fields this agent is given (`fields:`), field → its own class ("" when it gives none).
+    public var fields: [String: String] { DataFields.read(agent["fields"]) }
+
+    /// Declares a field the agent is given, at a class ("" or nil: no class of its own), or removes it. An unknown class
+    /// is refused; the canvas's C2 then traces the field from this agent's block to every block downstream.
+    public mutating func setField(_ field: String, class cls: String?, remove: Bool = false) throws {
+        let name = field.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { throw AgentRefusal("a field needs a name") }
+        let c = cls?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard c.isEmpty || DataFields.classes.contains(c) else {
+            throw AgentRefusal("field \(name) has class \(c), which is not one of \(DataFields.classes.joined(separator: ", "))")
+        }
+        var o = agent["fields"]?.object ?? [:]
+        if remove { o[name] = nil } else { o[name] = c.isEmpty ? .null : .string(c) }
+        agent = o.isEmpty ? agent.removing("fields") : agent.setting(["fields": .object(o)])
+        dirty = true
+    }
+
     // MARK: Saving
 
     /// What `save()` writes: the agent value, the JSON files and the plain-text files (prompt).

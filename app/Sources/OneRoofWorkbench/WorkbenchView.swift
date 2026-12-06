@@ -43,6 +43,7 @@ public struct WorkbenchView: View {
                     }
                     .overlay { VersionsLayer(model: model, interactive: !snapshot) }   // V2 F9: compare, history, ⇧⌘K
                     .overlay(alignment: .bottomTrailing) { if model.showsCapabilities && model.viewMode == .graph { CapabilityLegendView(model: model) } }   // V2 F9 batch 3 (LAB-2638)
+                    .overlay(alignment: .bottomLeading) { if model.showsFieldZones && model.viewMode == .graph { FieldZoneLegend(model: model) } }   // LAB-2802 (polish)
                     if model.viewMode == .graph { if model.isRehearsing { RehearseSummaryCard(model: model) } else if model.isInFlight { InFlightHelpLine(model: model) } else { helpLine } }
                 }
                 Divider()
@@ -165,6 +166,7 @@ struct WorkbenchToolbar: View {
                 Button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)
                 Divider()
                 Button((model.showsCapabilities ? "✓ " : "") + "Capabilities") { model.toggleCapabilities() }
+                Button((model.showsFieldZones ? "✓ " : "") + "Field zones") { model.toggleFieldZones() }   // LAB-2802 (polish)
                 Button("Search ⇧⌘K") { model.openProjectSearch() }
             } label: { label }
             .menuStyle(.borderlessButton).fixedSize()

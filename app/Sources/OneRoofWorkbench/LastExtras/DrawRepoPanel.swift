@@ -9,6 +9,8 @@ import OneRoofCore
 // `ScriptedDrafter`); One Roof never calls a paid agent here. The result is a proposal card (the crew's log, the
 // verdict, what would change); "Apply as one undo step" puts the proposal on the canvas and opens Compare against the
 // recipe as it was, so ⌘Z gives the old recipe back.
+// LAB-2802 (polish): the button's scan runs off the main thread, with a progress line and Cancel
+// (`startDrawThisRepo`); `drawThisRepo()` stays the synchronous form for the Harness and tests.
 
 /// One run of the button: where it looked and what the crew proposed.
 public struct DrawRepoRun {
@@ -56,6 +58,67 @@ public extension WorkbenchModel {
     }
 
     func dismissDrawnRepo() { drawn = nil }
+
+    /// LAB-2802 · the button's run: the scan and the imports are read off the main thread (a progress line counts the
+    /// files looked at; Cancel stops it and changes nothing), then the drafter and the checks run here, as before.
+    /// `completion` is called on the main thread when the run has ended (a proposal, a refusal or a cancel).
+    func startDrawThisRepo(repo: String? = nil, completion: (() -> Void)? = nil) {
+        guard drawRepoScan == nil else { return }
+        guard let folder = repo ?? drawRepoFolder else {
+            drawn = DrawRepoRun(repo: "", proposal: nil, refusal: "Save the recipe in a project first, or pick a folder to read.")
+            completion?()
+            return
+        }
+        let token = DrawRepoScan.Token()
+        drawRepoScan = DrawRepoScan(repo: folder, looked: 0, token: token)
+        drawn = nil
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = Result { try DrawRepo.gather(repo: folder, progress: { n in
+                DispatchQueue.main.async { if self?.drawRepoScan?.token === token { self?.drawRepoScan?.looked = n } }
+            }, isCancelled: { token.isCancelled }) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                defer { completion?() }
+                guard self.drawRepoScan?.token === token else { return }
+                self.drawRepoScan = nil
+                if token.isCancelled {
+                    self.drawn = DrawRepoRun(repo: folder, proposal: nil, refusal: DrawRepo.cancelled)
+                    self.announce(DrawRepo.cancelled)
+                    return
+                }
+                do {
+                    let g = try result.get()
+                    let p = try self.portTypes.run {
+                        try DrawRepo.propose(gathered: g, current: self.graph, drafter: self.drawRepoDrafter, rounds: 2, context: self.checkContext)
+                    }
+                    self.drawn = DrawRepoRun(repo: folder, proposal: p)
+                    self.announce("Draw this repo: \(p.verdict.rawValue) after \(p.rounds) round\(p.rounds == 1 ? "" : "s"), \(p.diff.summary)")
+                } catch {
+                    let why = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                    self.drawn = DrawRepoRun(repo: folder, proposal: nil, refusal: why)
+                    self.announce(why)
+                }
+            }
+        }
+    }
+
+    /// Stops the scan; the run ends with "cancelled" and nothing on the canvas changes.
+    func cancelDrawThisRepo() { drawRepoScan?.token.cancel() }
+}
+
+/// LAB-2802 · a Draw this repo scan in progress.
+public struct DrawRepoScan {
+    public final class Token: @unchecked Sendable {
+        private let lock = NSLock()
+        private var flag = false
+        public var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+        public func cancel() { lock.lock(); flag = true; lock.unlock() }
+    }
+    public var repo: String
+    /// Files looked at so far (every `DrawRepo.progressEvery`).
+    public var looked: Int
+    public let token: Token
+    public var line: String { "Reading \((repo as NSString).abbreviatingWithTildeInPath): \(looked) file\(looked == 1 ? "" : "s") looked at" + (token.isCancelled ? " · cancelling" : "") }
 }
 
 /// The box in the recipe's settings.
@@ -74,8 +137,19 @@ struct DrawRepoBox: View {
                 Spacer()
                 SmallButton(title: "Choose…", interactive: interactive) { choose() }
             }
-            SmallButton(title: "Draw this repo", primary: true, interactive: interactive) { model.drawThisRepo() }
-                .accessibilityIdentifier("designer.drawRepo")
+            if let scan = model.drawRepoScan {
+                // LAB-2802: the scan runs off the main thread; the canvas stays live and Cancel stops it.
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(scan.line).wbFont(11.5, mono: true).foregroundStyle(t.text2.color).lineLimit(2)
+                        .accessibilityIdentifier("designer.drawRepo.progress")
+                }
+                SmallButton(title: "Cancel", interactive: interactive) { model.cancelDrawThisRepo() }
+                    .accessibilityIdentifier("designer.drawRepo.cancel")
+            } else {
+                SmallButton(title: "Draw this repo", primary: true, interactive: interactive) { model.startDrawThisRepo() }
+                    .accessibilityIdentifier("designer.drawRepo")
+            }
             if let run = model.drawn { result(run) }
         }
     }

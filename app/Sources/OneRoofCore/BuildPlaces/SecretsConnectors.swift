@@ -225,6 +225,18 @@ public struct ConnectorDesign: Equatable, Sendable {
     /// The connector that serves a write block's system.
     public func connector(serving w: WriteBlockRef) -> Connector? { connectors.first { w.allSystems.contains($0.system) } }
 
+    /// LAB-2803 · every connector a write block may write through: one per system it names (a routed write names
+    /// several), in the write's order. Each keeps its own field mapping for the write (`Connector.maps`).
+    public func connectors(serving w: WriteBlockRef) -> [Connector] {
+        w.allSystems.compactMap { sys in connectors.first { $0.system == sys } }
+    }
+
+    /// Mapped when every system the write names has a real connector with at least one field mapped for it.
+    public func isMapped(_ w: WriteBlockRef) -> Bool {
+        let cs = connectors(serving: w)
+        return !cs.isEmpty && cs.count == w.allSystems.count && cs.allSatisfy { !$0.implied && !$0.mapping(for: w.id).isEmpty }
+    }
+
     /// What is wrong: a write block whose system has no connector fields yet, a mapped field that is gone, a Key slot
     /// naming a secret no environment holds, a connector whose system nothing writes to.
     public var problems: [String] {
@@ -405,11 +417,16 @@ public struct ConnectorDesign: Equatable, Sendable {
         }
         if !names.isEmpty { frames.append(GraphFrame(id: "lane:secrets", kind: .lane, members: names.map(Self.secretBlock), properties: ["title": "SECRETS · FROM THE ENVIRONMENTS (BY REFERENCE)"])) }
         for w in writes {
-            guard let c = connector(serving: w) else { continue }
-            let m = c.mapping(for: w.id)
-            var wire = GraphWire(id: "maps:\(w.id)", from: PortRef(Self.writeBlock(w), "record"), to: PortRef(Self.connectorBlock(c.id), "record"))
-            wire.properties["chip"] = .string(c.implied ? "stand-in" : "\(m.count) of \(w.fields.count) fields")
-            wires.append(wire)
+            // LAB-2803: a routed write gets a wire to each of its systems' connectors, each with its own mapping's chip.
+            let cs = connectors(serving: w)
+            for c in cs {
+                let m = c.mapping(for: w.id)
+                let routed = cs.count > 1
+                var wire = GraphWire(id: routed ? "maps:\(w.id)@\(c.system)" : "maps:\(w.id)", from: PortRef(Self.writeBlock(w), "record"), to: PortRef(Self.connectorBlock(c.id), "record"))
+                let chip = c.implied ? "stand-in" : "\(m.count) of \(w.fields.count) fields"
+                wire.properties["chip"] = .string(routed ? "\(c.system): \(chip)" : chip)
+                wires.append(wire)
+            }
         }
         for c in connectors {
             guard let k = c.key, secrets[k] != nil else { continue }

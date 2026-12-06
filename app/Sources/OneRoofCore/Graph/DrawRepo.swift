@@ -62,15 +62,26 @@ public enum DrawRepo {
 
     /// The scan step: every .py / .yaml / .yml file (up to `limit`) whose content is a definition One Roof reads.
     public static func scan(_ repo: String, limit: Int = 2000) -> Scan {
+        (try? scan(repo, limit: limit, progress: nil, isCancelled: { false })) ?? Scan(repo: repo, found: [], looked: 0)
+    }
+
+    /// LAB-2802 · the same scan, off the main thread: `progress` is called with the files looked at so far (every
+    /// `progressEvery` files, and once at the end), and `isCancelled` is asked before each file; a cancelled scan
+    /// throws `Refusal(cancelled)` and returns nothing.
+    public static let cancelled = "Draw this repo was cancelled: nothing changed"
+    public static let progressEvery = 25
+    public static func scan(_ repo: String, limit: Int = 2000, progress: (@Sendable (Int) -> Void)?, isCancelled: @Sendable () -> Bool) throws -> Scan {
         var found: [Found] = [], looked = 0
         let fm = FileManager.default
         guard let e = fm.enumerator(atPath: repo) else { return Scan(repo: repo, found: [], looked: 0) }
         while let rel = e.nextObject() as? String {
+            if isCancelled() { throw Refusal(message: cancelled) }
             let name = (rel as NSString).lastPathComponent
             if skip.contains(name) { e.skipDescendants(); continue }
             guard ["py", "yaml", "yml"].contains((rel as NSString).pathExtension.lowercased()) else { continue }
             looked += 1
             if looked > limit { break }
+            if looked % progressEvery == 0 { progress?(looked) }
             guard let d = fm.contents(atPath: (repo as NSString).appendingPathComponent(rel)), d.count < 512 * 1024,
                   let text = String(data: d, encoding: .utf8), let f = CodeImport.detect(text, filename: name) else { continue }
             found.append(Found(path: rel, format: f))
@@ -78,7 +89,32 @@ public enum DrawRepo {
         // Lab plug-ins first (they hold the whole pipeline), then graphs, then crews; by path within a format.
         let rank: [CodeImport.Format: Int] = [.labPipeline: 0, .stateGraph: 1, .crew: 2]
         found.sort { (rank[$0.format]!, $0.path) < (rank[$1.format]!, $1.path) }
+        progress?(looked)
         return Scan(repo: repo, found: found, looked: looked)
+    }
+
+    /// What the crew reads before any agent step: the scan, each definition imported, and the log so far. Pure file
+    /// reads (no agent, no check), so the Designer runs it off the main thread and keeps the canvas responsive.
+    public struct Gathered: Sendable {
+        public var scan: Scan
+        public var imports: [CodeImport]
+        public var log: [String]
+    }
+
+    public static func gather(repo: String, limit: Int = 2000, progress: (@Sendable (Int) -> Void)? = nil,
+                              isCancelled: @Sendable () -> Bool = { false }) throws -> Gathered {
+        let s = try scan(repo, limit: limit, progress: progress, isCancelled: isCancelled)
+        var log = ["scan: \(s.found.count) definition(s) in \(s.looked) file(s)" + (s.found.isEmpty ? "" : " — " + s.found.map { "\($0.path) (\($0.format.rawValue))" }.joined(separator: ", "))]
+        guard !s.found.isEmpty else { throw Refusal(message: "no definition One Roof reads in \(repo): a lab plug-in, a Python state graph or a crew") }
+        var imports: [CodeImport] = []
+        for f in s.found {
+            if isCancelled() { throw Refusal(message: cancelled) }
+            guard let text = try? String(contentsOfFile: (repo as NSString).appendingPathComponent(f.path), encoding: .utf8) else { continue }
+            do { imports.append(try CodeImport.read(text, format: f.format, filename: (f.path as NSString).lastPathComponent)) }
+            catch { log.append("import \(f.path): \((error as? LocalizedError)?.errorDescription ?? "\(error)")") }
+        }
+        guard !imports.isEmpty else { throw Refusal(message: "the definitions found did not read") }
+        return Gathered(scan: s, imports: imports, log: log)
     }
 
     /// The merged draft the crew starts from: the first definition's graph, and each further one's blocks added beside
@@ -105,16 +141,14 @@ public enum DrawRepo {
     /// recipe the proposal is a diff against (nil: an empty recipe).
     public static func propose(repo: String, current: Graph? = nil, drafter: DrawRepoDrafter, rounds: Int = 2,
                                context: CheckContext = CheckContext(place: .design)) throws -> Proposal {
-        let s = scan(repo)
-        var log = ["scan: \(s.found.count) definition(s) in \(s.looked) file(s)" + (s.found.isEmpty ? "" : " — " + s.found.map { "\($0.path) (\($0.format.rawValue))" }.joined(separator: ", "))]
-        guard !s.found.isEmpty else { throw Refusal(message: "no definition One Roof reads in \(repo): a lab plug-in, a Python state graph or a crew") }
-        var imports: [CodeImport] = []
-        for f in s.found {
-            guard let text = try? String(contentsOfFile: (repo as NSString).appendingPathComponent(f.path), encoding: .utf8) else { continue }
-            do { imports.append(try CodeImport.read(text, format: f.format, filename: (f.path as NSString).lastPathComponent)) }
-            catch { log.append("import \(f.path): \((error as? LocalizedError)?.errorDescription ?? "\(error)")") }
-        }
-        guard !imports.isEmpty else { throw Refusal(message: "the definitions found did not read") }
+        try propose(gathered: gather(repo: repo), current: current, drafter: drafter, rounds: rounds, context: context)
+    }
+
+    /// The crew's draft and check rounds on what `gather` read (the drafter and the checks run on the caller's thread).
+    public static func propose(gathered: Gathered, current: Graph? = nil, drafter: DrawRepoDrafter, rounds: Int = 2,
+                               context: CheckContext = CheckContext(place: .design)) throws -> Proposal {
+        let s = gathered.scan, imports = gathered.imports
+        var log = gathered.log
         var g = base(imports)
         var problems: [CanvasProblem] = [], verdict = Condition.Verdict.fail, n = 0
         for round in 1...max(1, rounds) {

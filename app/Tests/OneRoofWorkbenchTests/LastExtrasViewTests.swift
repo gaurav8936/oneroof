@@ -197,8 +197,12 @@ final class LastExtrasViewTests: XCTestCase {
         XCTAssertEqual(e.editingPort, "summary")
         XCTAssertEqual(e.newPortCarries, "a summary")
         e.newPortId = "precis"; e.addPortType()
-        XCTAssertTrue(e.messageIsError, "renaming a port type in use is refused")
+        // LAB-2802 (polish): a rename of a type in use now rewrites every reference, as one undo step.
+        XCTAssertFalse(e.messageIsError, e.message ?? "")
+        XCTAssertTrue(e.types.portTypes.contains { $0.id == "precis" })
+        e.undo()
         XCTAssertTrue(e.types.portTypes.contains { $0.id == "summary" })
+        e.editPortType("summary")
         e.newPortId = "summary"; e.newPortCarries = "a one-paragraph summary a person can read"; e.newPortWidens = "document"
         try themes { theme, mode in
             try render(AgentTypeEditorView(model: e, theme: theme, snapshot: true), CGSize(width: 1440, height: 860), "lastx-port-edit-\(mode)")

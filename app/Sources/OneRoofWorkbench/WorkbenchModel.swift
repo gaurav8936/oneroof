@@ -94,6 +94,11 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public var drawn: DrawRepoRun?
     public var drawRepoPick: String?
     @ObservationIgnored public var drawRepoDrafter: DrawRepoDrafter = ImportsOnlyDrafter()
+    /// LAB-2802 (polish): Draw this repo's scan while it runs off the main thread (files looked at so far), and the
+    /// token its Cancel button sets. Nil when no scan runs.
+    public var drawRepoScan: DrawRepoScan?
+    /// LAB-2802 (polish): per-field zones drawn over the canvas (`Polish/FieldZones.swift`).
+    public var showsFieldZones = false
     /// V2 F9 batch 1 (LAB-2633, LAB-2650): a drag ended; a build place whose file decides membership (a person into a
     /// role card, a file into a class zone) takes it and returns true, and the move itself is not made.
     @ObservationIgnored public var onBlocksDropped: (([BlockID: GraphPoint]) -> Bool)?

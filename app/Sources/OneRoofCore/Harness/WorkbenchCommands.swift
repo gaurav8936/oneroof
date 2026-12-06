@@ -403,8 +403,20 @@ public final class HeadlessWorkbench: WorkbenchCommands {
         // A connected runtime says its own mode; one that says nothing is not assumed real (D18).
         let mode = r["mode"]?.string ?? (target == nil ? "emulator (mock)" : "connected (mode not stated)")
         events.publish(.examRan(set: set, passed: r["passed"]?.bool ?? false, mode: mode))
+        // LAB-2803: a connected target's real-mode exam is evidence for the package's exam gate, through the same path
+        // the app uses (`ExamEvidence.from`, the manifest's bars for the set). Mock, unstated or in-process runs never are.
+        var evidenceLine: JSONValue = .null
+        if target != nil, mode.lowercased() == "real" {
+            let bars = PackageComposer.load(project: project, store: store).bars[set] ?? [:]
+            if let ev = ExamEvidence.from(run: r.setting(["eval_set": r["eval_set"] ?? .string(set)]), bars: bars, source: targetLine) {
+                evidence.removeAll { $0.run.set == set && $0.source == ev.source }
+                evidence.append(ev)
+                evidenceLine = .string("\(set) · real · \(ev.source)")
+            }
+        }
         return HarnessResult(step: "exam", ok: true, json: .object(["set": .string(set), "run": r, "mode": .string(mode), "target": .string(targetLine),
-                                                                    "promotes": .bool(!mode.contains("mock") && !mode.contains("not stated"))]))
+                                                                    "promotes": .bool(!mode.contains("mock") && !mode.contains("not stated")),
+                                                                    "evidence": evidenceLine]))
     }
 
     public func package() -> HarnessResult {

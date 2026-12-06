@@ -188,6 +188,7 @@ struct BlockView: View {
             .contentShape(BlockShape(kind: b.kind, ghost: placed.isGhost))
             .overlay(alignment: .topLeading) { ports }
             .overlay(alignment: .bottomLeading) { if model.showsCapabilities { CapabilityBlockChip(model: model, block: b.id) } }   // V2 F9 batch 3 (LAB-2638)
+            .overlay(alignment: .topLeading) { if model.showsFieldZones { FieldZoneChips(model: model, block: b.id) } }   // LAB-2802 (polish)
     }
 
     @ViewBuilder private var ports: some View {

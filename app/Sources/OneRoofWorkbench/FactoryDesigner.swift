@@ -208,6 +208,9 @@ extension WorkbenchModel {
     public func setRetrieval(_ b: BlockID, _ s: RetrievalSettings) { fail { try editor.setRetrieval(b, s) } }
     public func setWriteSystem(_ b: BlockID, _ s: String) { fail { try editor.setWriteSystem(b, s) } }
     public func setWriteKey(_ b: BlockID, _ k: String) { fail { try editor.setWriteKey(b, k) } }
+    // LAB-2803: a routed write's route, edited in its inspector (each change one undo step).
+    public func setWriteRouteBy(_ b: BlockID, _ by: String) { fail { try editor.setWriteRouteBy(b, by) } }
+    public func setWriteRouteSystem(_ b: BlockID, value: String, system: String?) { fail { try editor.setWriteRouteSystem(b, value: value, system: system) } }
     public func setWriteAfter(_ b: BlockID, _ a: String?) { fail { try editor.setWriteAfter(b, a) } }
     public func setWriteField(_ b: BlockID, _ name: String, from: String?) { fail { try editor.setWriteField(b, name, from: from) } }
     public func setRequestFrom(_ b: BlockID, _ from: String) { fail { try editor.setRequestFrom(b, from) } }
@@ -1070,6 +1073,7 @@ struct WriteInspector: View {
                     model.setWriteSystem(block.id, $0)
                 }
             }
+            WriteRouteBox(model: model, block: block, interactive: interactive)   // LAB-2803 (polish)
             labelled("Idempotency key") {
                 FieldBox(text: block.properties["key"]?.string ?? "", placeholder: "{case.id}:\(block.id)", mono: true, interactive: interactive) {
                     model.setWriteKey(block.id, $0)
@@ -1296,6 +1300,7 @@ struct RecipeSettingsInspector: View {
             }
             if let r = model.saveRefusal, model.readOnly { Text(r).wbFont(12).foregroundStyle(t.mockInk.color).fixedSize(horizontal: false, vertical: true) }
             if model.designer { DrawRepoBox(model: model, interactive: interactive) }   // LAB-2799
+            if model.designer { FieldZonesBox(model: model, interactive: interactive) }   // LAB-2802 (polish)
         }
     }
 

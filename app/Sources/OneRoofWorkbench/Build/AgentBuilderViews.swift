@@ -671,6 +671,10 @@ struct AgentSlotInspector: View {
                 if interactive { Button { model.setDataClass(c, on: !on) } label: { v }.buttonStyle(.plain) } else { v }
             }
         }
+        // LAB-2802: the fields this agent is given, each at its own class (C2 traces them from this block downstream).
+        FieldsEditor(title: "Fields this agent is given", fields: b.fields, interactive: interactive && !model.readOnly,
+                     set: { model.setField($0, class: $1) }, remove: { model.removeField($0) })
+            .padding(.top, 4)
     }
 
     @ViewBuilder private func tileView(_ tile: PermissionTile, wide: Bool = false) -> some View {

@@ -82,7 +82,15 @@ public final class AgentTypeEditorModel {
         var next = types
         if let old = editingPort, old != t.id {
             let used = usesOfPortType(old)
-            if !used.isEmpty { message = "Port type \(old) is used by \(used.joined(separator: ", ")): it keeps its id"; messageIsError = true; return }
+            if !used.isEmpty {
+                // LAB-2802: a rename of a type in use rewrites every reference (types.yaml, recipes/, agents/) as one
+                // undo step. Only the form's unsaved ports cannot be rewritten: save or clear the form first.
+                if used.contains("the type in the form") {
+                    message = "Port type \(old) is used by the type in the form: save it or change its ports first, then rename"; messageIsError = true; return
+                }
+                renamePortType(old, to: t.id, carries: t.carries, widensTo: t.widensTo)
+                return
+            }
             next.portTypes.removeAll { $0.id == old }
         }
         if let i = next.portTypes.firstIndex(where: { $0.id == t.id }) { next.portTypes[i] = t } else { next.portTypes.append(t) }
@@ -92,6 +100,47 @@ public final class AgentTypeEditorModel {
         types = next
         newPortId = ""; newPortCarries = ""; newPortWidens = ""; editingPort = nil
         message = "Port type \(t.id) \(edited ? "changed" : "added"): save to keep it"; messageIsError = false
+    }
+
+    /// LAB-2802: the renames done here, newest last (each one undo step), with the types as they were.
+    public private(set) var renames: [(rename: PortTypeRename, types: ProjectTypes)] = []
+    public var canUndo: Bool { !renames.isEmpty }
+
+    /// Renames a port type in use: every reference is rewritten and written now (a rename cannot be staged: the
+    /// recipes and agents would name a type that does not exist). The form's carries and widenings go with it.
+    @discardableResult
+    public func renamePortType(_ old: String, to new: String, carries: String? = nil, widensTo: [String]? = nil) -> Bool {
+        guard let project else { message = "Open a project of your own to rename a port type"; messageIsError = true; return false }
+        var base = types
+        if let i = base.portTypes.firstIndex(where: { $0.id == old }) {
+            if let c = carries { base.portTypes[i].carries = c }
+            if let w = widensTo { base.portTypes[i].widensTo = w.map { $0 == new ? old : $0 } }
+        }
+        do {
+            let (renamed, r) = try ProjectTypes.renamePortType(old, to: new, in: base, project: project)
+            renames.append((r, types))
+            types = renamed
+            newPortId = ""; newPortCarries = ""; newPortWidens = ""; editingPort = nil
+            message = "Renamed \(old) to \(new) in \(r.rewrote.count) place\(r.rewrote.count == 1 ? "" : "s") (\(r.changedFiles.joined(separator: ", "))): ⌘Z undoes it"
+            messageIsError = false
+            return true
+        } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsError = true
+            return false
+        }
+    }
+
+    /// Undoes the last rename: every file it wrote goes back as it was, in one step.
+    public func undo() {
+        guard let project, let last = renames.popLast() else { return }
+        do {
+            try ProjectTypes.undo(last.rename, project: project)
+            types = last.types
+            message = "Undid the rename of \(last.rename.from) to \(last.rename.to)"; messageIsError = false
+        } catch {
+            renames.append(last)
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsError = true
+        }
     }
 
     /// LAB-2799: loads a project port type into the form.
@@ -210,7 +259,11 @@ public struct AgentTypeEditorView: View {
         .environment(\.colorScheme, t.isDark ? .dark : .light)
     }
 
-    @Environment(\.wbTheme) private var t
+    /// LAB-2802 (polish): the view's own theme. It used to read `wbTheme` from the environment, but the
+    /// `.environment(\.wbTheme, …)` set in `body` reaches only the children, so the headings drawn here took the parent's
+    /// (Daylight) ink on the Midnight window: about 1.2:1. The tokens are the theme's; headings are `text` (≥ 4.5:1) and
+    /// sub-lines `text2` (≥ 3:1) on `window` (`PolishViewTests` measures both themes).
+    private var t: ThemeTokens { theme.tokens }
 
     private func heading(_ s: String, _ sub: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {

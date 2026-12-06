@@ -84,6 +84,55 @@ public extension GraphEditor {
         }
     }
 
+    // MARK: Routed writes (LAB-2803)
+
+    /// A routed write's systems by value (`route.systems`), in key order.
+    static func writeRoute(_ b: Block) -> (by: String, systems: [(value: String, system: String)])? {
+        guard let r = b.properties["route"], let m = r["systems"]?.object else { return nil }
+        return (r["by"]?.string ?? "", m.keys.sorted().compactMap { k in m[k]?.string.map { (k, $0) } })
+    }
+
+    /// What a routed write reads to pick its system (`route.by`, e.g. `attachments.0.doc_type`). Refused when blank.
+    func setWriteRouteBy(_ block: BlockID, _ by: String) throws {
+        let b = try writeBlock(block)
+        let v = by.trimmingCharacters(in: .whitespaces)
+        guard !v.isEmpty else { throw GraphEditError.noMatchingPorts("A route reads a field of the case to pick the system, e.g. attachments.0.doc_type.") }
+        var r = b.properties["route"]?.object ?? [:]
+        r["by"] = .string(v)
+        if r["systems"] == nil { r["systems"] = .object([:]) }
+        try setRoute(block, .object(r), name: "Route by \(v)")
+    }
+
+    /// One value of the route and the system it goes to (nil removes the value). Removing the last value removes the
+    /// route; a write left with neither a system nor a route is refused (it would write nowhere).
+    func setWriteRouteSystem(_ block: BlockID, value: String, system: String?) throws {
+        let b = try writeBlock(block)
+        let k = value.trimmingCharacters(in: .whitespaces), sys = system?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard !k.isEmpty else { throw GraphEditError.noMatchingPorts("A route value needs a name (a document type, e.g. invoice).") }
+        if system != nil && sys.isEmpty { throw GraphEditError.noMatchingPorts("Value \(k) needs the system it writes to.") }
+        var r = b.properties["route"]?.object ?? [:]
+        var m = r["systems"]?.object ?? [:]
+        m[k] = sys.isEmpty ? nil : .string(sys)
+        if m.isEmpty {
+            guard let own = b.properties["system"]?.string, !own.isEmpty else {
+                throw GraphEditError.noMatchingPorts("This is the route's last value and the write names no system: it would write nowhere. Set the system first.")
+            }
+            try setRoute(block, nil, name: "No route: write to \(own)")
+            return
+        }
+        r["systems"] = .object(m)
+        if r["by"] == nil { r["by"] = .string("attachments.0.doc_type") }
+        try setRoute(block, .object(r), name: sys.isEmpty ? "Route: drop \(k)" : "Route: \(k) → \(sys)")
+    }
+
+    private func setRoute(_ block: BlockID, _ route: JSONValue?, name: String) throws {
+        try apply(name) { g, _ in
+            let i = g.blocks.firstIndex { $0.id == block }!
+            g.blocks[i].properties["route"] = route
+            g.blocks[i].sub = g.blocks[i].properties["system"]?.string ?? RecipeCodec.routedSub(route)
+        }
+    }
+
     /// The idempotency key: refused when blank (a retry could then write twice).
     func setWriteKey(_ block: BlockID, _ key: String) throws {
         _ = try writeBlock(block)

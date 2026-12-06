@@ -398,6 +398,11 @@ struct CardInspector: View {
             BuildInspectorRow(key: "Data class", value: lane?.dataClass ?? "not set")
             BuildInspectorRow(key: "Approval limit", value: Self.approval(b, card))
         }
+        if !card.isLock {
+            // LAB-2802: the request's fields this intent carries, each at its class (`fields:` in intents.json).
+            FieldsEditor(title: "Fields the request carries", fields: b.fields(ofIntent: card.id), interactive: interactive && !model.readOnly,
+                         set: { model.setField(intent: card.id, $0, class: $1) }, remove: { model.removeField(intent: card.id, $0) })
+        }
         Text("Confidence to route").wbFont(12.5, .semibold).foregroundStyle(t.text.color).padding(.top, 4)
         let range = b.dialRange(card), v = b.needed(card)
         StopDial(value: v, range: range, interactive: interactive) { model.setThreshold(card.id, $0) }

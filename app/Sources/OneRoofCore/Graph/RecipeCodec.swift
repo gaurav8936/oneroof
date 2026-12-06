@@ -495,7 +495,8 @@ public struct RecipeCodec: GraphCodec {
     /// LAB-2795 · a routed write's subtitle: the systems it may write to ("routed: contract-register · erp · vendor-risk").
     static func routedSub(_ route: JSONValue?) -> String? {
         guard let m = route?["systems"]?.object, !m.isEmpty else { return nil }
-        return "routed: " + m.keys.sorted().compactMap { m[$0]?.string }.joined(separator: " · ")
+        var seen = Set<String>()   // LAB-2803: two values may route to one system; it is named once
+        return "routed: " + m.keys.sorted().compactMap { m[$0]?.string }.filter { seen.insert($0).inserted }.joined(separator: " · ")
     }
 
     static func ordered(_ values: [String: DocNode], _ order: [String]) -> [DocEntry] {
