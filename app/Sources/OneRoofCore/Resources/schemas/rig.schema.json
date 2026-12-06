@@ -24,8 +24,7 @@
     "places": {
       "type": "object",
       "required": [
-        "recipes",
-        "model_slots"
+        "recipes"
       ],
       "properties": {
         "contract": {

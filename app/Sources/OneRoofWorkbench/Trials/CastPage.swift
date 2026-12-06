@@ -81,6 +81,7 @@ struct CastPage: View {
                         .accessibilityLabel("Add \(p.name) to the cast")
                 }
             }
+            approvals
             if let who = model.selected {
                 Text("CASE FIELDS").wbFont(11, .bold).foregroundStyle(t.text2.color).padding(.top, 10)
                 Text("what \(model.name(who))'s gate shows · tap to add a rule").wbFont(11).foregroundStyle(t.text3.color)
@@ -98,6 +99,38 @@ struct CastPage: View {
                             .buttonStyle(.plain).accessibilityLabel("Add a rule on \(f.key)")
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: Import from Intake approvals (LAB-2753)
+
+    @ViewBuilder private var approvals: some View {
+        let limits = model.approvalLimits
+        if !limits.isEmpty {
+            Text("IMPORT FROM INTAKE APPROVALS").wbFont(11, .bold).foregroundStyle(t.text2.color).padding(.top, 10)
+            Text("approval limits from Intake and team.yaml · pick the case field each is compared with").wbFont(11).foregroundStyle(t.text3.color)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(limits) { l in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(l.who.map(model.name) ?? "nobody carries it").wbFont(12, .semibold).foregroundStyle(t.text.color).lineLimit(1)
+                    Text("\(l.kind) ≤ \(CastApprovals.number(l.max))").wbFont(10.5, mono: true).foregroundStyle(t.text3.color)
+                    let fields = model.limitFields(l)
+                    if !snapshot && l.who != nil {
+                        if fields.isEmpty {
+                            Text("add them to the cast to pick a field").wbFont(10.5).foregroundStyle(t.text3.color)
+                        } else {
+                            Menu("Import on a field") {
+                                ForEach(fields.prefix(20), id: \.self) { f in Button(f) { model.importApproval(l, field: f) } }
+                            }
+                            .menuStyle(.borderlessButton).font(.system(size: 11))
+                            .accessibilityLabel("Import \(l.text) as two rules")
+                        }
+                    }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .background(t.control.color, in: RoundedRectangle(cornerRadius: 9))
+                .accessibilityElement(children: .contain)
             }
         }
     }

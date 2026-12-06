@@ -29,6 +29,10 @@ public final class WorkbenchVersions {
     /// The id typed for "Save frame as part".
     public var newPartId = ""
     public internal(set) var partsNote: String?
+    /// LAB-2672 · "Bump all users": the preview (each recipe's diff), shown before anything is written.
+    public internal(set) var bumpPlan: PartsBump.Plan?
+    /// The recipe files bumped from here, one undo step each.
+    @ObservationIgnored public let bumpSession = PartsBump.Session()
 
     // ⇧⌘K
     public var projectSearch: ProjectSearchState?
@@ -178,6 +182,53 @@ public extension WorkbenchModel {
         _ = fail { try editor.apply("Detach \(use.ref)") { g, _ in Parts.detach(use, in: &g) } }
         announce("Detached \(use.ref): the copy is the recipe's own now")
     }
+
+    // MARK: Bump all users (LAB-2672)
+
+    /// Plans bumping every recipe pinned to an older version of `id` to its latest: nothing is written yet; the
+    /// preview lists each recipe's diff. The recipe open here is bumped on the canvas instead (its own undo step,
+    /// saved with the canvas), so an unsaved edit is never overwritten from disk.
+    func previewBumpAll(_ id: String) {
+        guard let lib = partsLibrary else { message = "Parts need a project."; return }
+        do {
+            var plan = try PartsBump.plan(part: id, in: lib)
+            let open = recipeFile?.standardizedFileURL
+            plan.items.removeAll { $0.recipe.standardizedFileURL == open }
+            versions.bumpPlan = plan
+            let here = graph.partUses.filter { $0.ref.id == id && partStatus($0) != .current }.count
+            announce(plan.summary + (here > 0 ? " · and this recipe on the canvas" : ""))
+        } catch { message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsWarning = true }
+    }
+
+    /// Applies the previewed bump: the other recipes' files (one undo step each on the bump stack), then this
+    /// recipe's uses on the canvas (one undo step on the canvas stack).
+    func applyBumpAll() {
+        guard let plan = versions.bumpPlan else { return }
+        do { try versions.bumpSession.apply(plan) } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"; messageIsWarning = true; return
+        }
+        if let p = versions.parts.first(where: { $0.id == plan.part }) ?? partsLibrary?.part(plan.part) {
+            let behind = graph.partUses.filter { $0.ref.id == plan.part && $0.ref.version < p.latest && partStatus($0) != .current }
+            if !behind.isEmpty {
+                _ = fail { try editor.apply("Bump \(plan.part) in this recipe to v\(p.latest)") { g, l in
+                    for frame in behind.map(\.frame) {
+                        guard let u = g.partUses.first(where: { $0.frame == frame }) else { continue }
+                        if case .edited = Parts.status(u, in: g, part: p) { continue }
+                        _ = try Parts.update(u, to: p.latest, part: p, in: &g)
+                    }
+                    l = TidyLayout().layout(g, existing: l.pruned(to: g), scope: .unplaced)
+                    l.frames = FrameMembership.fitted(g, l)
+                } }
+            }
+        }
+        versions.bumpPlan = nil
+        announce("Bumped \(plan.items.count) recipe\(plan.items.count == 1 ? "" : "s") to \(PartRef(plan.part, plan.latest)); each is one undo")
+    }
+
+    func cancelBumpAll() { versions.bumpPlan = nil }
+
+    /// Undo the last recipe file bumped from here.
+    func undoLastBump() { versions.bumpSession.undo.undo() }
 
     // MARK: ⇧⌘K project search (LAB-2632)
 

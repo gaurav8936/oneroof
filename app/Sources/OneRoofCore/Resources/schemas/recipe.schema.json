@@ -340,16 +340,10 @@
             "type": "string"
           },
           "inputs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/port"
-            }
+            "$ref": "#/$defs/portList"
           },
           "outputs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/port"
-            }
+            "$ref": "#/$defs/portList"
           },
           "recorded_only": {
             "type": "array",

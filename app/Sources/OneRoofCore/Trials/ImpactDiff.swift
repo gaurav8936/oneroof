@@ -81,6 +81,9 @@ public struct ImpactSnapshot: Sendable {
     /// Files this side changed against the saved project (pending edits, or HEAD's versions): the only ones that can
     /// differ, so the diff never compares the other few hundred.
     public var touched: Set<String>
+    /// LAB-2817: this side's raw bytes for files it changed, when known (HEAD's copy from git; nil = the file is not
+    /// there). A command block reads project files from disk, so `onDisk` writes these on a scratch copy.
+    public var bytes: [String: Data?] = [:]
 
     public init(project: SystemProject, touched: Set<String> = []) { self.project = project; self.touched = touched }
 
@@ -100,7 +103,9 @@ public struct ImpactSnapshot: Sendable {
         guard let all = gitChanged(saved.root) else { return nil }
         let changed = only.map { all.filter($0) } ?? all
         var p = saved
+        var bytes: [String: Data?] = [:]
         for rel in changed {
+            bytes[rel] = RunStore.git(["show", "HEAD:./\(rel)"], in: saved.root).map { Data($0.utf8) }
             let ext = (rel as NSString).pathExtension.lowercased()
             guard ["json", "jsonl", "yaml", "yml"].contains(ext) else { continue }
             if let text = RunStore.git(["show", "HEAD:./\(rel)"], in: saved.root), let v = try? SystemProject.parseFile(Data(text.utf8), ext: ext) {
@@ -110,7 +115,71 @@ public struct ImpactSnapshot: Sendable {
             }
             if ["system.yaml", "system.yml", "system.json"].contains(rel) { p.system = p.files[rel] ?? .object([:]) }
         }
-        return ImpactSnapshot(project: p, touched: Set(changed))
+        var snap = ImpactSnapshot(project: p, touched: Set(changed))
+        snap.bytes = bytes
+        return snap
+    }
+
+    /// LAB-2817 · A side's project as a command block would see it. Both sides are in-memory copies over one root, but a
+    /// command block (and a command finish line) reads project files from disk, so a change only a command reads (the
+    /// renewals desk's `renewal_policy.json`) made no difference and impact said "no scenario changed". When the project
+    /// has a command and this side's files differ from the disk, they are written over a scratch copy of the project
+    /// and the side runs from there; `cleanup` removes it. Otherwise the side runs as it is (no copy is paid for).
+    public static func onDisk(_ snap: ImpactSnapshot) -> (project: SystemProject, cleanup: () -> Void) {
+        let none: () -> Void = {}
+        guard runsCommands(snap.project) else { return (snap.project, none) }
+        let root = snap.project.root, fm = FileManager.default
+        var writes: [String: Data?] = [:]
+        for rel in snap.touched.sorted() {
+            let disk = fm.contents(atPath: (root as NSString).appendingPathComponent(rel))
+            if let b = snap.bytes[rel] {
+                if b != disk { writes[rel] = b }
+                continue
+            }
+            let mine = snap.project.files[rel]
+            let theirs = disk.flatMap { try? parse($0, path: rel) }
+            guard mine != theirs else { continue }
+            writes[rel] = mine.map { serialise($0, path: rel) } ?? nil
+        }
+        guard !writes.isEmpty else { return (snap.project, none) }
+        let tmp = (NSTemporaryDirectory() as NSString).appendingPathComponent("oneroof-impact-\(UUID().uuidString)")
+        let cleanup = { _ = try? FileManager.default.removeItem(atPath: tmp) }
+        do {
+            try TrialHold.copyProject(root, to: tmp)
+            for (rel, data) in writes {
+                let path = (tmp as NSString).appendingPathComponent(rel)
+                if let data {
+                    try fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                    try data.write(to: URL(fileURLWithPath: path))
+                } else { try? fm.removeItem(atPath: path) }
+            }
+        } catch { cleanup(); return (snap.project, none) }
+        var p = snap.project
+        p.root = tmp
+        return (p, cleanup)
+    }
+
+    /// The project has a block (or finish line) that runs a command: some recipe holds a `command` key.
+    static func runsCommands(_ p: SystemProject) -> Bool {
+        func has(_ v: JSONValue) -> Bool {
+            switch v {
+            case .object(let o): return o["command"] != nil || o.values.contains(where: has)
+            case .array(let a): return a.contains(where: has)
+            default: return false
+            }
+        }
+        return p.files.contains { $0.key.hasPrefix("recipes/") && has($0.value) }
+    }
+
+    /// A parsed value back as file bytes: JSON (also for YAML, which reads JSON), one value a line for `.jsonl`.
+    static func serialise(_ v: JSONValue, path: String) -> Data {
+        func json(_ x: JSONValue, pretty: Bool) -> Data {
+            (try? JSONSerialization.data(withJSONObject: x.any, options: pretty ? [.prettyPrinted, .sortedKeys, .fragmentsAllowed] : [.sortedKeys, .fragmentsAllowed])) ?? Data()
+        }
+        if (path as NSString).pathExtension.lowercased() == "jsonl", case .array(let rows) = v {
+            return Data(rows.map { String(decoding: json($0, pretty: false), as: UTF8.self) }.joined(separator: "\n").utf8) + Data("\n".utf8)
+        }
+        return json(v, pretty: true)
     }
 
     /// Project-relative paths git sees as changed against HEAD (staged, unstaged, untracked, deleted); nil outside git.

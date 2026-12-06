@@ -18,8 +18,26 @@ public struct Register: Sendable {
         reviewers = project.register("reviewers")?.array ?? []
         let r = project.register("rules")
         rules = r?["rules"]?.array ?? r?.array ?? []
-        floors = r?["floors"] ?? project.register("floors") ?? .object([:])
+        // LAB-2816 · The format puts floors beside the rules (`rules.json`: {rules, floors}), but `register("rules")`
+        // returns the inner list, so floors there were ignored. Read the whole file; with `floors.json` too, each
+        // document type takes the stricter of the two (floors only tighten).
+        let whole = project.files["data/register/rules.json"] ?? project.files["data/register/rules.yaml"]
+        floors = Self.stricter(whole?["floors"], project.register("floors"))
         team = project.files[TeamRegistry.file].flatMap { try? TeamRegistry.parse($0) }
+    }
+
+    /// Two floor maps (`{doc_type: floor}`) as one: every key of either, the higher floor where both name it.
+    static func stricter(_ a: JSONValue?, _ b: JSONValue?) -> JSONValue {
+        var out = b?.object ?? [:]
+        for (k, v) in a?.object ?? [:] {
+            if let x = v.double, let y = out[k]?.double { out[k] = .number(max(x, y)) } else { out[k] = v }
+        }
+        return .object(out)
+    }
+
+    /// The confidence floor a key field of this document type must reach: its own, else `default`, else 0.85.
+    public func floor(for docType: String?) -> Double {
+        floors[docType ?? ""]?.double ?? floors["default"]?.double ?? 0.85
     }
 
     public func reviewer(_ id: String?) -> JSONValue {
@@ -103,7 +121,7 @@ public enum CitationVerifier {
 public enum DocumentRules {
     public static func apply(fields: [JSONValue], docType: String?, register: Register, control: JSONValue, now: Date = Date())
         -> (results: [JSONValue], review: [JSONValue], floor: Double) {
-        let floor = register.floors[docType ?? ""]?.double ?? register.floors["default"]?.double ?? 0.85
+        let floor = register.floor(for: docType)
         var by: [String: JSONValue] = [:]
         for f in fields { if let n = f["name"]?.string { by[n] = f } }
         var review: [JSONValue] = [], results: [JSONValue] = []

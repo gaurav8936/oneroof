@@ -263,6 +263,30 @@ public final class CastPageModel {
         selected = who; selectedRule = (doc.person(who)?.rules.count ?? 1) - 1
     }
 
+    // MARK: Import from Intake approvals (LAB-2753)
+
+    /// The approval limits Intake and the team declare, per person (CastApprovals).
+    public var approvalLimits: [CastApprovalLimit] { CastApprovals.limits(project) }
+
+    /// The fields a limit can be compared with: the person's case fields whose value reads as a number first.
+    public func limitFields(_ l: CastApprovalLimit) -> [String] {
+        guard let who = l.who else { return [] }
+        if doc.person(who) == nil { return [] }
+        let f = fieldChoices(who)
+        func numeric(_ v: JSONValue) -> Bool { if case .number = v { return true }; return v.string.flatMap { Double($0) } != nil }
+        return f.filter { numeric($0.value) }.map(\.key) + f.filter { !numeric($0.value) }.map(\.key)
+    }
+
+    /// Imports a limit as two rules on `field` (one undo step); a person not in the cast joins it.
+    public func importApproval(_ l: CastApprovalLimit, field: String) {
+        do {
+            var d = doc
+            try CastApprovals.importLimit(l, field: field, into: &d)
+            edit("\(l.who.map(name) ?? "nobody"): approval limit imported (\(l.kind) ≤ \(CastApprovals.number(l.max)) on \(field))", rule: l.who) { $0 = d }
+            if let who = l.who { selected = who; selectedRule = 0 }
+        } catch { message = (error as? LocalizedError)?.errorDescription ?? "\(error)" }
+    }
+
     public func removeRule(_ who: String, _ i: Int) {
         guard let p = doc.person(who), p.rules.indices.contains(i) else { return }
         guard p.rules.count > 1 else { message = "\(name(who)) needs at least one rule: set them to Pause and ask me instead, or remove them from the cast"; return }
