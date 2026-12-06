@@ -108,6 +108,8 @@ struct PushState: Codable {
     let enabled: Bool
     let reason: String?
     let devices: Int?
+    /// LAB-2807 (helper 0.9.0+): "mac" (signed by the Mac's own key) or "relay" (sealed, through the alert server).
+    var via: String?
 }
 
 struct Attached: Codable {

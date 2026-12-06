@@ -14,18 +14,13 @@ enum DeviceKey {
     /// Tests on the Mac: an in-memory key, never the Keychain.
     static var override: Curve25519.KeyAgreement.PrivateKey?
     private static var cached: Curve25519.KeyAgreement.PrivateKey?
-    private static let account = "device-key"
 
     static func key() throws -> Curve25519.KeyAgreement.PrivateKey {
         if let k = override ?? cached { return k }
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Keychain.service,
-                                   kSecAttrAccount as String: account]
-        var q = base
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: CFTypeRef?
-        if SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data,
-           let k = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: d) {
+        // LAB-2807: the key lives in the Keychain group shared with the Notification Service Extension, which opens
+        // sealed alerts with it (SealedAlert.swift); a key made by an earlier build moves there once.
+        SharedDeviceKey.migrateIfNeeded()
+        if let k = SharedDeviceKey.load(group: nil) {
             cached = k
             return k
         }
@@ -35,10 +30,7 @@ enum DeviceKey {
             return k
         }
         let k = Curve25519.KeyAgreement.PrivateKey()
-        var add = base
-        add[kSecValueData as String] = k.rawRepresentation
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        if SecItemAdd(add as CFDictionary, nil) != errSecSuccess {
+        if !SharedDeviceKey.store(k) {
             UserDefaults.standard.set(k.rawRepresentation, forKey: Keychain.fallbackKey + ".device")
         }
         cached = k
@@ -92,11 +84,20 @@ struct AuditEntry: Codable, Hashable, Identifiable {
 }
 
 /// A live-view WebSocket: the request, and in keys mode its sealed channel and the sealed "open" message to send first.
+/// LAB-2807: `relay` set = the same sealed live view through the relay (RelayTermSocket, `relayOpen` first).
 struct TerminalLink {
     let request: URLRequest
     var out: SealChannel?
     var inn: SealChannel?
     var open: Data?
+    var relay: URL?
+    var relayOpen: Data?
+
+    /// The socket LiveTerminal uses: a WebSocket to the Mac, or a stream through the relay.
+    func socket() -> TermSocket {
+        if let relay, let relayOpen { return RelayTermSocket(url: relay, open: relayOpen) }
+        return URLSession.shared.webSocketTask(with: request)
+    }
 }
 
 extension BridgeClient {
@@ -111,11 +112,22 @@ extension BridgeClient {
 
     /// A plain JSON POST (pairing and the handshake are the only unauthenticated calls).
     func plainPost(_ host: String, _ path: String, _ body: [String: Any]) async throws -> (Int, Data) {
+        try await post(host, path, headers: ["Content-Type": "application/json"], body: try JSONSerialization.data(withJSONObject: body))
+    }
+
+    /// One POST to the helper: straight to `host`, or (host = relayMarker, LAB-2807) through the relay with the same
+    /// path, headers and body. Only the sealed protocol uses it, so the relay sees nothing but ciphertext.
+    func post(_ host: String, _ path: String, headers: [String: String], body: Data, timeout: TimeInterval? = nil) async throws -> (Int, Data) {
+        if host == Self.relayMarker {
+            guard let pipe = relayPipe else { throw URLError(.cannotConnectToHost) }
+            return try await pipe.send(method: "POST", path: path, headers: headers, body: body, timeout: timeout ?? 20)
+        }
         guard let url = URL(string: "http://\(host)\(path)") else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        req.httpBody = body
+        if let timeout { req.timeoutInterval = timeout }
         let (data, resp) = try await urlSession(for: host).data(for: req)
         return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
     }
@@ -142,16 +154,11 @@ extension BridgeClient {
         for round in 0..<2 {
             let keys = try await sessionKeys(via: host, macKey: macKey)
             let seq = await link.next()
-            guard let url = URL(string: "http://\(host)/api/s") else { throw URLError(.badURL) }
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.setValue("Roof \(keys.sid)", forHTTPHeaderField: "Authorization")
-            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try keys.sealRequest(seq: seq, method: method, path: path, body: body, contentType: contentType)
-            if (body?.count ?? 0) > 1_000_000 { req.timeoutInterval = 60 }   // an image over cellular
-            let (data, resp) = try await urlSession(for: host).data(for: req)
-            preferred = host
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let sealed = try keys.sealRequest(seq: seq, method: method, path: path, body: body, contentType: contentType)
+            let (code, data) = try await post(host, "/api/s", headers: ["Authorization": "Roof \(keys.sid)",
+                                                                        "Content-Type": "application/octet-stream"],
+                                              body: sealed, timeout: (body?.count ?? 0) > 1_000_000 ? 60 : nil)   // an image over cellular
+            if host != Self.relayMarker { preferred = host }
             if code == 401 {
                 let (c, msg) = Self.refusal(data)
                 if c == "session", round == 0 { await link.drop(keys.sid); continue }
@@ -227,12 +234,12 @@ extension BridgeClient {
         guard let mk = pairing.macKeyData else {
             return terminalRequests(id, cols: cols, rows: rows).map { TerminalLink(request: $0) }
         }
-        if await link.current() == nil { _ = try await hello() }   // makes the session on whichever address answers
+        if await link.current() == nil { _ = try await hello() }   // makes the session on whichever path answers
         let order = hostsInOrder()
         guard let host = order.first else { return [] }
-        let keys = try await sessionKeys(via: host, macKey: mk)
+        let keys = try await sessionKeys(via: route.onRelay && relayPipe != nil ? Self.relayMarker : host, macKey: mk)
         let open = try JSONSerialization.data(withJSONObject: ["type": "open", "id": id, "cols": cols, "rows": rows])
-        return order.compactMap { host in
+        var links: [TerminalLink] = order.compactMap { host in
             guard let url = URL(string: "ws://\(host)/api/s/terminal") else { return nil }
             let ch = keys.channel()
             var req = URLRequest(url: url)
@@ -241,5 +248,13 @@ extension BridgeClient {
             req.timeoutInterval = 8
             return TerminalLink(request: req, out: ch.out, inn: ch.inn, open: open)
         }
+        // LAB-2807: the relay too: first while requests go through it, else after every address
+        if let url = pairing.relayURL {
+            let ch = keys.channel()
+            let r = TerminalLink(request: URLRequest(url: url), out: ch.out, inn: ch.inn, open: open, relay: url,
+                                 relayOpen: RelayWire.liveOpen(sid: keys.sid, channel: ch.id))
+            if route.onRelay { links.insert(r, at: 0) } else { links.append(r) }
+        }
+        return links
     }
 }

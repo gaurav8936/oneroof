@@ -1,5 +1,9 @@
 # LAB-2356 · One Roof for iPhone: Sessions only, talking to roofd on the owner's Mac through bridge/roof_bridge.py.
 # Generate the Xcode project with: xcodegen generate   (OneRoofPhone.xcodeproj is git-ignored)
+# LAB-2807 (1.1): the first App Store build with alerts, so the default spec now has the Push capability, the shared
+# Keychain group and the App Group, and the Notification Service Extension that opens sealed alerts. Command-line
+# Xcode has no Apple account here, so archive with: bash ios/archive-with-push.sh (Xcode's window signs all of it).
+# A compile check needs no signing: xcodebuild … CODE_SIGNING_ALLOWED=NO build.
 name: OneRoofPhone
 options:
   bundleIdPrefix: io.github.gaurav8936
@@ -22,11 +26,22 @@ targets:
     sources:
       - path: OneRoofPhone
       - path: Shared
+      - path: OneRoofNotify/SealedAlert.swift   # LAB-2807: the device key in the shared Keychain group
     dependencies:
       - package: SwiftTerm
       - target: OneRoofWidgets
+      - target: OneRoofNotify
+    entitlements:
+      path: OneRoofPhone/OneRoofPhone.entitlements
+      properties:
+        aps-environment: development   # the App Store/TestFlight export switches it to production
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)io.github.gaurav8936.oneroof.shared
+        com.apple.security.application-groups:
+          - group.io.github.gaurav8936.oneroof
     settings:
       base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PUSH_ENABLED   # LAB-2790/2807: Alerts settings + permission prompt
         PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ios
         PRODUCT_NAME: One Roof
         TARGETED_DEVICE_FAMILY: "1"   # LAB-2790: iPhone only (xcodegen's target default is 1,2; no iPad layout yet, P6)
@@ -56,6 +71,39 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # LAB-2807 · opens alerts sealed to this iPhone's key (sent through the relay), shows the real text.
+  OneRoofNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: OneRoofNotify
+        excludes:
+          - "*.entitlements"
+          - "Info.plist"
+    entitlements:
+      path: OneRoofNotify/OneRoofNotify.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)io.github.gaurav8936.oneroof.shared
+        com.apple.security.application-groups:
+          - group.io.github.gaurav8936.oneroof
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ios.notify
+        PRODUCT_NAME: OneRoofNotify
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: OneRoofNotify/Info.plist
+        SKIP_INSTALL: YES
+    info:
+      path: OneRoofNotify/Info.plist
+      properties:
+        CFBundleDisplayName: One Roof
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppIdentifierPrefix: $(AppIdentifierPrefix)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 schemes:
   OneRoofPhone:
     build:

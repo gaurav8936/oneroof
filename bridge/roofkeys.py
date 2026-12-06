@@ -88,6 +88,26 @@ def find_seal(here):
     return None
 
 
+PUSH_LABEL = (PROTO + " push").encode()
+
+
+def seal_box(seal, dpub, pt, label=PUSH_LABEL):
+    """An anonymous box to a device key (as pairing v2, the other way round): a fresh E per message."""
+    epriv, epub = seal.keygen()
+    k = hkdf(seal.dh(epriv, dpub), epub + dpub, label, 32)
+    return b64u(epub + seal.seal(k, ZERO_NONCE, label, pt))
+
+
+def open_box(seal, dpriv, dpub, box, label=PUSH_LABEL):
+    """The other end of seal_box (tests; the phone does this in Swift). None when it does not open."""
+    raw = unb64u(box)
+    if len(raw) < 32 + 16:
+        return None
+    epub = raw[:32]
+    k = hkdf(seal.dh(dpriv, epub), epub + dpub, label, 32)
+    return seal.open(k, ZERO_NONCE, label, raw[32:])
+
+
 class SealError(Exception):
     pass
 
@@ -459,6 +479,19 @@ class Keys:
             raise KeysError(403, "code", "that pairing code has expired or was already used: run roof-phone pair again")
         did = self.add_device(dpub, j.get("name"), addr)
         return did, (j.get("name") or "iPhone").strip()[:60]
+
+    # -- LAB-2807 (0.9.0): an alert sealed to one phone's device key, for the relay's alert server --
+
+    def seal_push(self, did, obj):
+        """b64u(E ‖ seal(k, zero nonce, "oneroof/2 push", JSON obj)), k = HKDF(DH(E, D), E ‖ D, "oneroof/2 push", 32):
+        only the phone holding D (its Notification Service Extension) can read the alert. None for an unknown device."""
+        d = self.known().get(did)
+        if d is None or not self.available():
+            return None
+        dpub = unb64u(d.get("pub"))
+        if len(dpub) != 32:
+            return None
+        return seal_box(self.seal, dpub, json.dumps(obj, separators=(",", ":")).encode())
 
     # -- the session handshake: POST /api/session-key --
 

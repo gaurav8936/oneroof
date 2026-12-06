@@ -277,3 +277,70 @@ in step), audit lines and rotation, risky questions and the push category. The p
 `seal_tests.swift`, the app's own `BridgeClient`/`Seal.swift` against a throwaway helper on `127.0.0.1:3978` (pair v2
 from a real `roof-phone pair` link, sealed calls, a sealed live view with `URLSessionWebSocketTask`, a refused session
 made again, devices, audit, revoke).
+
+### 0.9.0 · Relay fallback and sealed alerts (LAB-2807, iPhone 1.1)
+
+Away from home without Tailscale, the iPhone reaches this Mac through the relay (`relay.zibajoon.com`, `relay/` in this
+repo, `relay/README.md` for its protocol); alerts reach every iPhone through the relay's alert server, their text sealed
+to that iPhone's key. Design: `docs/strategy/20261205_01_iphone-gaps-features-and-relay.md` § 6.
+
+**Decisions** (recorded here; the recommended ones):
+
+1. **One outbound connection, the same Handler.** `roofrelay.RelayLink` keeps one WebSocket to
+   `wss://<relay>/v1/mac` (stdlib RFC 6455 client over `ssl` + `socket`), answers the relay's challenge with the proof
+   that it holds M (HMAC over X25519(M, the relay's ephemeral key)), and reconnects with backoff (1 s doubling to 60 s
+   plus jitter, reset after 5 minutes up; a refused hello, close 4001, waits 10 minutes; another helper holding the
+   id, 4009, at least 30 s). Each phone stream is served by the real `Handler` on one end of an in-process socket pair
+   (client address `relay`), so a relayed request runs exactly the code of a direct one, audit and revoke included.
+2. **Only the sealed protocol through the relay.** On a relayed stream the helper answers `/api/pair`,
+   `/api/session-key`, `/api/s`, `/api/s/terminal` and `/health`; everything else (the token routes) gets
+   `403 {"code":"relay"}`. The token never crosses the relay.
+3. **Our own stream layer, not the relay README's proposal.** The relay moves opaque payloads of at most 16 KB, so the
+   phone and the helper chunk messages (a sealed image upload is far bigger) and give each request an id (several in
+   flight on one stream, answered out of order). Byte layout below; the relay never parses it.
+4. **Relay on by default with keys.** Setting: `ROOF_RELAY` (env) wins: `off`, a host (`relay.example.com` →
+   `wss://`), or a full `ws://`/`wss://` URL (tests); else the first line of `~/.config/oneroof/relay` (same forms;
+   the helper never writes it); else `relay.zibajoon.com`. No keys mode (no roof-seal) → no relay (only the sealed
+   protocol may use it).
+5. **Alerts: local signing first, then the relay.** With `~/.config/oneroof/apns.env` the helper signs and sends to
+   Apple itself, exactly as before (Live Activity included). Without it, and with the relay connected and holding a
+   push key (`ready.push`), each alert goes as a `push` control message: `kind` `needsYou`/`finished`, `category`
+   `QUESTION`/`QUESTION_RISKY`, the device token and `env` the phone registered (through the sealed channel), and
+   `sealed` = the alert sealed to that phone's device key. No `sid` is sent (it can name a project); it is inside
+   `sealed`. Phones paired with the token have no device key, so they get no relayed alerts. Live Activity updates
+   need the Mac's own key (iOS renders their content; it cannot be sealed).
+
+**Pairing link and hello.** `oneroof://pair?v=2&…&relay=<host>` (the helper's setting; a full URL in tests). `/api/hello`
+adds `relay` (host or null) and `relayUp`; `/health` adds `relay: {host, connected, error, push}`; `/api/push` adds
+`via` (`mac` · `relay` · null). The phone keeps the relay with the pairing and follows `/api/hello` if it changes.
+
+**Byte format** (stream layer, phone ↔ helper, inside the relay's payloads):
+
+- payload = `flag (1 byte: 1 = more chunks follow, 0 = last) ‖ chunk` (chunk ≤ 15 KB); message = the chunks joined =
+  `kind (1 byte) ‖ body`.
+- `1 REQ` phone → Mac: `id (u32be) ‖ {"m","p","h":{header: value}} ‖ "\n" ‖ body`: one HTTP request (only
+  `Authorization`, `Content-Type`, `X-Roof-Channel` are passed on). `2 RES` Mac → phone: `id ‖ {"s","t"} ‖ "\n" ‖
+  body`: its answer (the sealed response, or the plain JSON refusal).
+- `3 WSOPEN` phone → Mac: `{"p":"/api/s/terminal","h":{"Authorization":"Roof <sid>","X-Roof-Channel":"<b64u>"}}`;
+  `4 WSOK` Mac → phone; `5 WSMSG` both ways: one sealed live-view frame, byte for byte as on the direct WebSocket;
+  `6 WSCLOSE` both ways: `{"s": status}` (a refused open carries the HTTP status and error; 0 = closed after opening).
+  Frames the phone sends before `WSOK` wait on the Mac until the live view is open.
+- The phone opens one stream for requests and one per live view (the relay allows 4 per Mac).
+
+**Sealed alert.** `sealed = b64u(E ‖ ChaCha20-Poly1305(k, nonce 0, aad "oneroof/2 push", JSON))`,
+`k = HKDF-SHA256(X25519(E, D), E ‖ D, "oneroof/2 push", 32)`, E fresh per alert, D = the phone's device key from
+`paired-devices.json`. JSON `{v, kind, title, body, sid, category, mac, choices?, risky?}`. The phone's Notification
+Service Extension (`ios/OneRoofNotify/`) opens it with D from the shared Keychain group and shows the real text; if it
+can't, the relay's generic "A session needs you" stays.
+
+**Files.** `roofrelay.py` (installed next to `roof_bridge.py`); no new state on disk.
+
+**Tests.** `tests/test_relay.py` (13) against `tests/fake_relay.py` (an in-process relay that checks the proof of M):
+setting forms, chunking, masking, the hello (and a helper without M refused), sealed calls and a request larger than a
+frame through the relay with nothing readable crossing it, token routes refused, a sealed live view (frames sent before
+WSOK kept, typing, revoke closes it), a refused live view, reconnect after the relay drops the Mac, the push box
+(Python both ways, a stranger's key can't open it), and the watcher sending sealed alerts through the relay without
+`apns.env` (token-mode registrations skipped, 410 drops the token). Phone side: `ios/Tests/run.sh` (`relay_tests.swift`:
+fallback order, stream layer, relay links, the extension's decrypt; `seal_tests.swift`: the app's `BridgeClient` with
+every address dead, through the fake relay to a real helper: sealed hello, input, screen, live view, a 40 KB request,
+and the push box Python ↔ Swift).

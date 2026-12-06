@@ -2,6 +2,9 @@
 // with the app's own BridgeClient against a throwaway helper (temp HOME, 127.0.0.1:$ROOF_TEST_PORT, default 3978):
 // pair v2 from a real `roof-phone pair` link, sealed calls, a sealed live view, a refused session made again, the
 // devices list, the audit log, revoke. Needs ROOF_BRIDGE_DIR and ROOF_SEAL (ios/Tests/run.sh sets both).
+// LAB-2807: the helper also connects to a fake relay (bridge/tests/fake_relay.py, which checks its proof of M); a
+// client whose addresses are all dead falls back to the relay for sealed calls and the live view; the push box opens
+// across Python (roofkeys.seal_box) and Swift (SealedAlert, the Notification Service Extension's code) both ways.
 import CryptoKit
 import Foundation
 
@@ -59,6 +62,28 @@ henv["ROOF_HELPER_DIR"] = tmp.appendingPathComponent("helper").path
 henv["ROOF_SEAL"] = sealBin
 henv["ROOF_TMUX"] = "0"; henv["ROOF_TABS"] = "0"; henv["ROOF_BACKEND"] = "standalone"; henv["ROOF_BRIDGE_PORT"] = "\(port)"
 
+// LAB-2807: a fake relay on a free port (it prints the port), started before the helper so the helper connects to it.
+// ROOF_TEST_RELAY=ws://host:port uses a real relay instead (e.g. relay/'s roof-relay run locally).
+let relayProc = Process()
+var relayBase = env["ROOF_TEST_RELAY"] ?? ""
+if relayBase.isEmpty {
+    relayProc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    relayProc.arguments = ["\(bridgeDir)/tests/fake_relay.py", "--port", "0", "--seal", sealBin]
+    relayProc.environment = henv
+    let relayOut = Pipe()
+    relayProc.standardOutput = relayOut
+    relayProc.standardError = FileHandle.nullDevice
+    try! relayProc.run()
+    var relayPort = ""
+    while !relayPort.hasSuffix("\n") {
+        let d = relayOut.fileHandleForReading.availableData
+        if d.isEmpty { break }
+        relayPort += String(decoding: d, as: UTF8.self)
+    }
+    relayBase = "ws://127.0.0.1:\(relayPort.trimmingCharacters(in: .whitespacesAndNewlines))"
+}
+henv["ROOF_RELAY"] = relayBase
+
 func run(_ args: [String]) -> String {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
@@ -83,6 +108,7 @@ try! helper.run()
 func finish() -> Never {   // exit() skips defers: stop the helper and its shell sessions first
     helper.terminate()
     helper.waitUntilExit()
+    if relayProc.isRunning { relayProc.terminate(); relayProc.waitUntilExit() }
     try? FileManager.default.removeItem(at: tmp)
     print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
     exit(failures == 0 ? 0 : 1)
@@ -94,7 +120,7 @@ for _ in 0..<40 {
        String(decoding: d, as: UTF8.self).contains("\"keys\"") { up = true; break }
     try? await Task.sleep(nanoseconds: 250_000_000)
 }
-ok(up, "helper 0.8.0 up on :\(port) with keys")
+ok(up, "helper up on :\(port) with keys")
 
 let link = run(["\(bridgeDir)/roof-phone", "pair", "--port", "\(port)", "--no-qr", "--no-wait"])
     .split(separator: "\n").first { $0.hasPrefix("oneroof://") }.map(String.init) ?? ""
@@ -104,6 +130,7 @@ guard var pairing = Pairing(url: URL(string: link) ?? URL(string: "x:")!) else {
     failures += 1
     finish()
 }
+ok(pairing.relay == relayBase, "the pairing link names the helper's relay")
 pairing.hosts = ["127.0.0.1:\(port)"]
 DeviceKey.override = Curve25519.KeyAgreement.PrivateKey()
 let paired = try? await BridgeClient.register(pairing)
@@ -114,7 +141,13 @@ ok(again == nil, "the same code a second time is refused")
 
 let client = BridgeClient(pairing: paired!)
 let hello = try? await client.hello()
-ok(hello?.bridge == "0.8.0" && hello?.you == paired?.device && hello?.offersKeys == true, "sealed /api/hello: the Mac knows this iPhone")
+ok(hello?.bridge == "0.9.0" && hello?.you == paired?.device && hello?.offersKeys == true, "sealed /api/hello: the Mac knows this iPhone")
+var relayUp = hello?.relayUp == true
+for _ in 0..<20 where !relayUp {
+    try? await Task.sleep(nanoseconds: 250_000_000)
+    relayUp = (try? await client.hello())?.relayUp == true
+}
+ok(relayUp && hello?.relay == relayBase, "the helper is connected to the relay (its hello proof verified)")
 
 let made = try? await client.start(seat: nil, agent: "shell", cwd: home.path, prompt: "", label: "seal test")
 ok(made != nil, "sealed create")
@@ -145,6 +178,58 @@ if let sid = made?.id {
         task.cancel(with: .normalClosure, reason: nil)
     } else { ok(false, "sealed live view links") }
 }
+
+// MARK: LAB-2807 · away from home: every address dead, the relay carries the same sealed requests and live view
+var away = paired!
+away.hosts = ["127.0.0.1:9"]   // nothing listens: refused at once, like a home address seen from cellular
+let farClient = BridgeClient(pairing: away)
+let farHello = try? await farClient.hello()
+ok(farHello?.you == paired?.device && farClient.onRelay && farClient.connectedVia?.hasPrefix("Relay") == true,
+   "no address answers: sealed /api/hello through the relay, Settings says Relay")
+if let sid = made?.id {
+    try? await farClient.send(sid, text: "echo relay-$((6*7))", submit: true)
+    try? await Task.sleep(nanoseconds: 800_000_000)
+    let scr = try? await farClient.screen(sid, lines: 30)
+    ok(scr?.text.contains("relay-42") == true, "sealed input and screen through the relay")
+    if let tl = (try? await farClient.terminalLinks(sid, cols: 80, rows: 24))?.first, tl.relay != nil, let out = tl.out, let inn = tl.inn, let open = tl.open {
+        let sock = tl.socket()
+        sock.resume()
+        sock.send(.data(try! out.seal(1, open))) { _ in }
+        sock.send(.data(try! out.seal(1, try! JSONSerialization.data(withJSONObject: ["type": "input", "data": Data("echo far-ok\r".utf8).base64EncodedString()])))) { _ in }
+        var bytes = Data()
+        let end = Date().addingTimeInterval(8)
+        func next() async -> URLSessionWebSocketTask.Message? {
+            await withCheckedContinuation { c in sock.receive { r in c.resume(returning: try? r.get()) } }
+        }
+        while Date() < end, !String(decoding: bytes, as: UTF8.self).contains("far-ok\r\n") {
+            guard case .data(let m)? = await next(), let (k, p) = try? inn.open(m) else { break }
+            if k == 2 { bytes += p }
+        }
+        ok(String(decoding: bytes, as: UTF8.self).contains("far-ok"), "sealed live view through the relay (relay link first while on the relay)")
+        sock.cancel(with: .normalClosure, reason: nil)
+    } else { ok(false, "a relay live-view link comes first while on the relay") }
+    // larger than one relay frame (a revoke of a 40 KB id: the Mac answers "no such device" at once)
+    do { _ = try await farClient.revoke(String(repeating: "x", count: 40_000)); ok(false, "a request larger than one relay frame goes through") }
+    catch { ok(error.localizedDescription.contains("no such device"), "a request larger than one relay frame goes through (\(error.localizedDescription))") }
+}
+
+// the push box: Python seals (as the helper does for the relay), Swift opens (as the extension does), and back
+let dk = Curve25519.KeyAgreement.PrivateKey()
+let py = """
+import sys, json; sys.path.insert(0, "\(bridgeDir)"); import roofkeys as rk
+s = rk.Seal("\(sealBin)")
+if sys.argv[1] == "seal":
+    print(rk.seal_box(s, rk.unb64u(sys.argv[2]), json.dumps({"v": 2, "title": "T needs you", "body": "B", "sid": "s9", "kind": "needsYou", "category": "QUESTION", "mac": "M", "choices": 3}).encode()))
+else:
+    print((rk.open_box(s, rk.unb64u(sys.argv[2]), rk.unb64u(sys.argv[3]), sys.argv[4]) or b"").decode())
+"""
+let fromPy = run(["-c", py, "seal", RoofSeal.b64u(dk.publicKey.rawRepresentation)]).trimmingCharacters(in: .whitespacesAndNewlines)
+let opened = SealedAlert.open(fromPy, key: dk)
+ok(opened?.title == "T needs you" && opened?.sid == "s9" && opened?.choices == 3 && opened?.category == "QUESTION",
+   "push box: sealed by the helper's Python, opened by the extension's Swift")
+let fromSwift = try! SealedAlert.seal(["title": "from swift", "sid": "s1"], to: dk.publicKey.rawRepresentation)
+let back = run(["-c", py, "open", RoofSeal.b64u(dk.rawRepresentation), RoofSeal.b64u(dk.publicKey.rawRepresentation), fromSwift])
+ok(back.contains("from swift"), "push box: sealed in Swift, opened by Python (the same bytes both ways)")
 
 // a session the Mac no longer knows (helper restarted, expired): made again without the caller noticing
 await client.link.set(SessionKeys(sid: "gone", c2s: k32, s2c: k32, expires: Date().addingTimeInterval(600)))

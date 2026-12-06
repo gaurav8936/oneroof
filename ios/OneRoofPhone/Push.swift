@@ -133,12 +133,19 @@ struct AlertsSection: View {
                 }
             }
             if let s = push.macState {
-                LabeledContent("Mac sends alerts", value: s.enabled ? "Yes" : "Not yet")
+                LabeledContent("Mac sends alerts", value: !s.enabled ? "Not yet" : s.via == "relay" ? "Yes, sealed" : "Yes")
                 if !s.enabled, let r = s.reason { Text(r).font(.caption).foregroundStyle(.secondary) }
+            }
+            if SharedDeviceKey.failures > 0 {   // LAB-2807: the extension could not open some alerts
+                Text("\(SharedDeviceKey.failures) alert(s) could not be opened on this iPhone and showed a generic text. Pairing this iPhone again fixes it.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if let e = push.lastError { Text(e).font(.caption).foregroundStyle(.orange) }
         } header: { Text("Alerts") } footer: {
-            Text("Your Mac sends these straight to Apple's push service. Nothing goes through a server of ours.")
+            // LAB-2807: the honest description for 1.1 (matches site/iphone/privacy.html and relay/README.md)
+            Text(push.macState?.via == "mac"
+                 ? "Your Mac sends these straight to Apple's push service with its own key. Nothing goes through a server of ours."
+                 : "Your Mac sends these through our alert server with the text sealed to this iPhone's key: the server and Apple see only \"A session needs you\". This iPhone opens the real text.")
         }
         .onChange(of: needsYou) { Task { await push.registerWithMacs() } }
         .onChange(of: finished) { Task { await push.registerWithMacs() } }

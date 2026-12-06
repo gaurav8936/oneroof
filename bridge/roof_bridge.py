@@ -44,8 +44,9 @@ import procs  # noqa: E402  (LAB-2751/2773: processes on terminals)
 import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
 import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
+import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -138,6 +139,46 @@ def auth_modes():
     """/api/hello and /health (0.8.0): ["token", "keys"] now; ["keys"] with ROOF_BRIDGE_AUTH=keys; ["token"] when
     roof-seal could not be built."""
     return (["token"] if TOKEN_AUTH else []) + (["keys"] if keys_on() else [])
+
+
+# ─────────────────────────────── LAB-2807 · the relay (0.9.0) ───────────────────────────────
+RELAY = None   # roofrelay.RelayLink while the helper keeps its relay connection (keys mode + a relay setting)
+
+
+class _RelayServer:
+    """What a Handler serving a relayed stream sees as its server (BaseHTTPRequestHandler barely uses it)."""
+    server_name, server_port = "relay", 0
+
+
+def serve_relayed(sock):
+    """One relayed request or live view, through the same Handler as a direct one (client address "relay")."""
+    Handler(sock, (roofrelay.RELAY_ADDR, 0), _RelayServer)
+
+
+def relay_host():
+    """The relay this helper offers phones (pairing link, /api/hello), or None (off, or no keys: relayed streams carry
+    only the sealed protocol)."""
+    base = roofrelay.setting()
+    return roofrelay.advertised(base) if base and keys_on() else None
+
+
+def start_relay():
+    global RELAY
+    base = roofrelay.setting()
+    if not base:
+        log("helper: relay off (ROOF_RELAY=off)")
+        return None
+    if not keys_on():
+        log("helper: relay off (keys mode is off: %s)" % keys().reason)
+        return None
+    k = keys()
+    RELAY = roofrelay.RelayLink(base, k.mac_pub(), lambda pub: k.seal.dh(k.mac_key()[0], pub), serve_relayed, VERSION, log)
+    threading.Thread(target=RELAY.run, daemon=True).start()
+    return RELAY
+
+
+def relay_status():
+    return RELAY.status() if RELAY else {"host": None, "connected": False, "error": None, "push": False}
 
 
 class RoofdError(Exception):
@@ -2417,12 +2458,42 @@ def apns_send(conf, token, env, push_type, payload, collapse=None, priority=10, 
     return status, reason
 
 
+def relay_push_up():
+    """LAB-2807: alerts can go through the relay (connected, keys mode, the relay holds an APNs key)."""
+    return bool(RELAY and RELAY.connected.is_set() and RELAY.push_ok)
+
+
 def push_status():
+    """`via`: "mac" (this Mac signs with its own apns.env) or "relay" (sealed alerts through the relay, 0.9.0)."""
     conf, why = apns_config()
-    out = {"enabled": conf is not None, "devices": len(load_devices())}
-    if why:
-        out["reason"] = why
+    via = "mac" if conf is not None else ("relay" if relay_push_up() else None)
+    out = {"enabled": via is not None, "devices": len(load_devices()), "via": via}
+    if via is None and why:
+        out["reason"] = why if not RELAY else "%s, and the relay is not connected" % why
     return out
+
+
+def relay_alert(kind, row, payload):
+    """(category, plaintext to seal) for one alert: the phone's Notification Service Extension shows title and body
+    and keeps sid / choices / risky for a tap, exactly as a local alert's payload."""
+    aps = payload["aps"]
+    category = aps.get("category") or ""
+    pt = {"v": 2, "kind": kind, "title": aps["alert"]["title"], "body": aps["alert"]["body"], "sid": row["id"],
+          "category": aps.get("category") or "", "mac": socket.gethostname().replace(".local", "")}
+    if "choices" in payload:
+        pt["choices"] = payload["choices"]
+    if payload.get("risky"):
+        pt["risky"] = True
+    return category, pt
+
+
+def _deliver_relay(jobs):
+    """LAB-2807: [(token, env, kind, category, sealed, sid)] through the relay; dead tokens are dropped."""
+    for tok, env, kind, category, sealed, sid in jobs:
+        status, reason = RELAY.push(tok, env, kind, sealed, category) if RELAY else (0, "relay off")
+        log("push via relay %d %s %s %s %s%s" % (status, kind, category or "-", sid, env, " " + reason if reason else ""))
+        if status == 410 or reason in ("BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"):
+            remove_device(tok)
 
 
 def transitions(prev, rows):
@@ -2511,7 +2582,8 @@ def watch_once(st, now=None):
     iPhone is registered (the state then reseeds, so turning push on sends no burst of stale alerts)."""
     devices = load_devices()
     conf, _ = apns_config()
-    if not devices or conf is None:
+    via_relay = conf is None and relay_push_up()   # LAB-2807: no apns.env here: sealed alerts through the relay
+    if not devices or (conf is None and not via_relay):
         st["prev"] = st["la"] = None
         return conf, []
     rows = board()
@@ -2530,9 +2602,22 @@ def watch_once(st, now=None):
             except Exception:
                 n, risky = 0, is_risky(row.get("caption") or "")
         payload = _alert_payload(kind, row, n, risky)
+        collapse = "%s-%s" % (kind, row["id"])
         for tok, dv in devices.items():
-            if (dv.get("kinds") or {}).get(kind, True):
-                jobs.append((tok, dv.get("env"), "alert", payload, "%s-%s" % (kind, row["id"]), 10, None, kind, row["id"]))
+            if not (dv.get("kinds") or {}).get(kind, True):
+                continue
+            if via_relay:   # sealed to that phone's key; a token-mode registration has no key, so no relayed alert
+                category, pt = relay_alert(kind, row, payload)
+                sealed = keys().seal_push(dv.get("paired"), pt) if dv.get("paired") else None
+                if sealed:
+                    jobs.append((tok, dv.get("env"), kind, category, sealed, row["id"]))
+                continue
+            jobs.append((tok, dv.get("env"), "alert", payload, collapse, 10, None, kind, row["id"]))
+    if via_relay:   # the Live Activity's content cannot be sealed (iOS renders it), so it needs this Mac's own key
+        st["la"] = None
+        if len(sent) > 500:
+            st["sent"] = {k: v for k, v in sent.items() if now - v < 3600}
+        return None, jobs
     st["la"], event, content = live_activity_step(st.get("la"), rows, now)
     if event:
         payload = {"aps": {"timestamp": int(now), "event": event, "content-state": content}}
@@ -2556,7 +2641,8 @@ def watcher():
         try:
             conf, jobs = watch_once(st)
             if jobs:
-                threading.Thread(target=_deliver, args=(conf, jobs), daemon=True).start()
+                target, args = (_deliver, (conf, jobs)) if conf is not None else (_deliver_relay, (jobs,))
+                threading.Thread(target=target, args=args, daemon=True).start()
         except Exception as e:   # the watcher never dies; roofd down etc. just skips a beat
             if not isinstance(e, RoofdError):
                 log("watcher: %s" % e)
@@ -2822,7 +2908,8 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         parts = [unquote(p) for p in url.path.split("/") if p]   # 0.7.0: ids may arrive as tmux%3A…
         if parts == ["health"]:
-            return 200, {"ok": True, "name": "roof-bridge", "version": VERSION, "backend": backend(), "auth": auth_modes()}
+            return 200, {"ok": True, "name": "roof-bridge", "version": VERSION, "backend": backend(), "auth": auth_modes(),
+                         "relay": relay_status()}
         if method == "POST" and parts == ["api", "pair"] and self.device is None:   # 0.8.0 pairing v2 (no auth: the code is the proof)
             did, name = keys().pair(self.body(), self.client_address[0])
             self.device = keys().device(did)
@@ -2846,7 +2933,8 @@ class Handler(BaseHTTPRequestHandler):
                          "linear": os.path.exists(LINEAR_KEY),   # LAB-2749: /api/issues can answer
                          "sources": sources_available(), "permissions": permissions(),   # 0.7.0
                          "auth": auth_modes(), "keysNote": None if keys_on() else keys().reason,   # 0.8.0
-                         "you": (self.device or {}).get("id")}
+                         "you": (self.device or {}).get("id"),
+                         "relay": relay_host(), "relayUp": bool(RELAY and RELAY.connected.is_set())}   # 0.9.0
         if method == "GET" and parts == ["sessions"]:
             rows = board()
             if (parse_qs(url.query).get("older") or ["0"])[0] != "1":   # day-old exited rows: counted, not sent
@@ -2995,9 +3083,15 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # never kill the server on one bad request
             return 500, {"error": "bridge error: %s" % e}
 
+    def relayed(self):
+        return self.client_address[0] == roofrelay.RELAY_ADDR
+
     def handle_any(self, method):
         started = time.monotonic()
         path = urlparse(self.path).path
+        if self.relayed() and path not in roofrelay.RELAY_PATHS:   # LAB-2807: only the sealed protocol via the relay
+            self.close_connection = True
+            return self.reply(403, {"error": "only sealed requests come through the relay", "code": "relay"})
         if method == "POST" and path == "/api/s":
             code = 200
             try:
@@ -3069,6 +3163,9 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(url.query)
         if parts == ["api", "s", "terminal"]:
             return self.sealed_terminal()
+        if self.relayed():   # LAB-2807: the token live view never goes through the relay
+            self.close_connection = True
+            return self.reply(403, {"error": "only sealed requests come through the relay", "code": "relay"})
         if not self.authorized():
             return self.reply(401, {"error": "not paired"})
         if len(parts) != 4 or parts[:2] != ["api", "sessions"] or parts[3] != "terminal" or not ID_RE.match(parts[2]):
@@ -3172,12 +3269,13 @@ def main():
         threading.Thread(target=keys().watch, daemon=True).start()
     else:
         log("helper: keys mode off (%s); token pairing only" % keys().reason)
+    start_relay()   # LAB-2807: one outbound connection to the relay (phones away from home, alerts without apns.env)
     threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
-    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s, auth %s)\n"
+    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s, auth %s, relay %s)\n"
                      % (VERSION, a.host, a.port, CONTROL, backend(), BACKEND_MODE, "on" if TMUX else "off",
-                        "on" if TABS else "off", "+".join(auth_modes()) or "none"))
+                        "on" if TABS else "off", "+".join(auth_modes()) or "none", relay_status()["host"] or "off"))
     srv.serve_forever()
 
 

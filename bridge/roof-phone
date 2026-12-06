@@ -340,12 +340,14 @@ def pair_link(hosts, tok, name):
                                                         quote(name, safe=""))
 
 
-def pair_link_v2(hosts, name, mac_pub, code):
-    """LAB-2776: oneroof://pair?v=2&hosts=…&name=…&mk=<Mac public key, b64url>&code=<one-time code>."""
+def pair_link_v2(hosts, name, mac_pub, code, relay=None):
+    """LAB-2776: oneroof://pair?v=2&hosts=…&name=…&mk=<Mac public key, b64url>&code=<one-time code>; LAB-2807 (0.9.0)
+    adds &relay=<host> (the helper's relay setting: the phone's fallback when no address answers)."""
     from urllib.parse import quote
     import roofkeys
-    return "oneroof://pair?v=2&hosts=%s&name=%s&mk=%s&code=%s" % (quote(",".join(hosts), safe=""), quote(name, safe=""),
+    link = "oneroof://pair?v=2&hosts=%s&name=%s&mk=%s&code=%s" % (quote(",".join(hosts), safe=""), quote(name, safe=""),
                                                                  roofkeys.b64u(mac_pub), quote(code, safe=""))
+    return link + ("&relay=%s" % quote(relay, safe="") if relay else "")
 
 
 def cmd_pair(ns):
@@ -364,12 +366,15 @@ def cmd_pair(ns):
     if keys:
         k = rb.keys()
         code = k.new_code()
-        link = pair_link_v2(hosts, name, k.mac_pub(), code)
+        link = pair_link_v2(hosts, name, k.mac_pub(), code, rb.relay_host())
     else:
         if not ns.token:
             print("note: per-device keys are off on this Mac (%s); this is the older token link" % rb.keys().reason)
         link = pair_link(hosts, rb.token(), name)
     print("Pair %s (%s)" % (name, ", ".join(hosts) or "no address found"))
+    if keys and rb.relay_host():
+        print("Away from home the iPhone falls back to the relay %s (end to end sealed; ROOF_RELAY=off turns it off)"
+              % rb.relay_host())
     print(link)
     if not ns.no_qr:
         if shutil.which("qrencode"):

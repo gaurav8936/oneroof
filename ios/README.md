@@ -11,6 +11,21 @@ The sessions on your Mac, on your phone. See them, start one and answer it. The 
   - `Commands.swift` + `CleanCommand.swift`: Select mode, clean copy, Run… · `SessionExtras.swift`: question card,
     changes, voice, preview · `Push.swift` + `LiveActivity.swift` + `../OneRoofWidgets/`: alerts and the Live Activity
 - Tests on the Mac, no simulator: `bash Tests/run.sh` (the command cleaner)
+- What 1.1 adds (needs helper 0.9.0) — LAB-2807: keys mode falls back to the relay (`RelayTransport.swift`; Settings ›
+  Macs says "Connected: Relay (…)", the list shows "Via relay"), alerts through the relay's alert server with the text
+  sealed to this iPhone's key, opened by the Notification Service Extension (`../OneRoofNotify/`: `SealedAlert.swift`
+  is also compiled into the app for the shared device key). `project.yml` now has Push, the shared Keychain group
+  `$(AppIdentifierPrefix)io.github.gaurav8936.oneroof.shared` and the App Group `group.io.github.gaurav8936.oneroof`,
+  and builds with `PUSH_ENABLED`.
+  - **Owner, signing 1.1 (command-line Xcode has no Apple account here, so it can't sign these):**
+    1. `bash ios/archive-with-push.sh` (bumps the build number, generates the project, opens Xcode).
+    2. Xcode › target **OneRoofPhone** › Signing & Capabilities: team NP93NS36XB, Automatic. Check that Push
+       Notifications, Keychain Sharing (`io.github.gaurav8936.oneroof.shared`) and App Groups
+       (`group.io.github.gaurav8936.oneroof`) are listed; if App Groups shows a red mark, press + to register the group.
+    3. Target **OneRoofNotify**: same team, Automatic; Keychain Sharing and App Groups with the same two values. Xcode
+       registers the App ID `io.github.gaurav8936.oneroof.ios.notify` and its profile on first build.
+    4. Product › Archive → Distribute App → App Store Connect. Before submitting: the privacy page live, the export
+       compliance answer (`appstore/listing.md` § Export compliance).
 - What 0.4.1 changes (needs bridge 0.5.1) — owner, 4 Dec:
   - the map is just the right-edge rail: drag it for a blurred preview of a turn, let go to open the conversation
     itself at that turn (prompts, replies, steps; more loads up and down) — no side or bottom panels (LAB-2684)

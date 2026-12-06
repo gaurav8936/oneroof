@@ -378,7 +378,7 @@ class OverHTTP(unittest.TestCase):
     def test_health_says_both_modes(self):
         code, data = self.http.raw("GET", "/health")
         self.assertEqual(json.loads(data)["auth"], ["token", "keys"])
-        self.assertEqual(json.loads(data)["version"], "0.8.0")
+        self.assertEqual(json.loads(data)["version"], rb.VERSION)
 
     def test_full_cycle(self):
         self.ready()

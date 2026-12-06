@@ -101,6 +101,13 @@ struct SessionsView: View {
                             .foregroundStyle(.secondary).font(.footnote)
                     }
                 }
+                if !model.relayMacs.isEmpty {   // LAB-2807: away from home, through the relay (sealed end to end)
+                    Section {
+                        Label(model.multiMac ? "Via relay: \(model.relayMacs.sorted().joined(separator: ", "))" : "Via relay, sealed end to end",
+                              systemImage: "lock.icloud")
+                            .foregroundStyle(.secondary).font(.footnote)
+                    }
+                }
                 if model.loaded && shown.isEmpty && model.error == nil {
                     ContentUnavailableView(kind == .terminals ? "No terminals" : "No sessions",
                                            systemImage: kind == .terminals ? "apple.terminal" : "rectangle.stack",
@@ -344,6 +351,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var hellos: [String: Hello] = [:]
+    @State private var vias: [String: String] = [:]
     @State private var error: String?
     @State private var pairing = false
 
@@ -357,6 +365,8 @@ struct SettingsView: View {
                         LabeledContent("Name", value: h?.name ?? p.name)
                         LabeledContent("One Roof", value: h?.roofd ?? "—")
                         LabeledContent("Bridge", value: h?.bridge ?? "—")
+                        if let via = vias[p.name] { LabeledContent("Connected", value: via) }   // LAB-2807: …or "Relay (…)"
+                        if p.usesKeys, let r = p.relay { LabeledContent("Relay", value: r) }
                         ForEach(p.hosts, id: \.self) { host in
                             Text(host).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
@@ -394,6 +404,7 @@ struct SettingsView: View {
             .task {
                 for c in model.allClients {
                     if let h = try? await c.hello() { hellos[c.pairing.name] = h }
+                    vias[c.pairing.name] = c.connectedVia
                 }
             }
         }

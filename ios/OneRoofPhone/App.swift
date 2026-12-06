@@ -29,6 +29,8 @@ final class AppModel {
     /// unreachable for `Self.giveUpAfter` (one slow reply over cellular + Tailscale used to empty the list).
     var reconnecting = false
     static let giveUpAfter: TimeInterval = 15
+    /// LAB-2807: Macs reached through the relay right now (no address answered).
+    var relayMacs: Set<String> = []
     private var lastGood: [String: [RemoteSession]] = [:]
     private var lastGoodOlder: [String: BridgeClient.Older] = [:]
     private var failingSince: [String: Date] = [:]
@@ -126,6 +128,8 @@ final class AppModel {
             }
         }
         reconnecting = waiting
+        let viaRelay = Set(clients.filter(\.onRelay).map(\.pairing.name))   // LAB-2807: the small "via relay" note
+        if viaRelay != relayMacs { relayMacs = viaRelay }
         if merged != sessions { sessions = merged }        // LAB-2676: no re-render when nothing changed
         if olderTotal?.sessions != self.older?.sessions || olderTotal?.terminals != self.older?.terminals { self.older = olderTotal }
         macErrors = errs
@@ -136,8 +140,8 @@ final class AppModel {
             learnedHosts.insert(c.pairing.name)
             guard let hello = try? await c.hello() else { continue }
             hellos[c.pairing.name] = hello
-            if let hosts = hello.hosts, pairings.indices.contains(i), pairings[i].adding(hosts) != pairings[i] {
-                pairings[i] = pairings[i].adding(hosts)
+            if pairings.indices.contains(i), pairings[i].updated(from: hello) != pairings[i] {   // + the relay (LAB-2807)
+                pairings[i] = pairings[i].updated(from: hello)
             }
         }
     }

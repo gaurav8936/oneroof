@@ -5,6 +5,8 @@ import Security
 // (or Tailscale), with the pairing token as a bearer token. No server in between.
 // LAB-2776 (helper 0.8.0): a pairing from a v2 QR has the Mac's public key instead: this iPhone's own key, every
 // request and the live view sealed end to end (Seal.swift, BridgeKeys.swift). Token pairings still work.
+// LAB-2807 (iPhone 1.1, helper 0.9.0): when no address answers, keys mode falls back to the relay the helper names
+// (RelayTransport.swift): the same sealed requests and live view, through a pipe that sees only ciphertext.
 
 struct RemoteSession: Codable, Identifiable, Hashable {
     let id: String
@@ -120,6 +122,9 @@ struct Hello: Codable {
     var auth: [String]?
     var you: String?
     var offersKeys: Bool { auth?.contains("keys") ?? false }
+    /// LAB-2807 (helper 0.9.0+): the relay this Mac keeps a connection to, and whether that connection is up now.
+    var relay: String?
+    var relayUp: Bool?
 }
 
 /// Where the Mac is and what lets this phone in: the shared token (older pairing) or, from a v2 QR, the Mac's public
@@ -130,13 +135,20 @@ struct Pairing: Codable, Equatable {
     var name: String
     var macKey: String?          // the Mac's X25519 public key, base64url (keys mode)
     var device: String?          // this iPhone's id on that Mac, from /api/pair
+    /// LAB-2807: the relay the Mac's helper uses ("relay.zibajoon.com"), from the link or /api/hello (keys mode only).
+    var relay: String?
     /// The one-time code from the QR, used once by /api/pair and never stored.
     var code: String?
     var isDemo: Bool { hosts == [DemoMac.host] }
     var usesKeys: Bool { macKey != nil }
     var macKeyData: Data? { macKey.flatMap(RoofSeal.unb64u) }
+    /// The relay's phone URL for this Mac, when this pairing can use it (keys mode and a relay).
+    var relayURL: URL? {
+        guard let r = relay, let mk = macKeyData else { return nil }
+        return RelayWire.phoneURL(relay: r, macKey: mk)
+    }
 
-    private enum CodingKeys: String, CodingKey { case hosts, token, name, macKey, device }
+    private enum CodingKeys: String, CodingKey { case hosts, token, name, macKey, device, relay }
 
     /// `oneroof://pair?hosts=a:3972,b:3972&token=…&name=…` (the QR from bridge/pair.sh), or (helper 0.8.0, LAB-2776)
     /// `oneroof://pair?v=2&hosts=…&name=…&mk=<Mac public key>&code=<one-time code>` from `roof-phone pair`.
@@ -150,6 +162,7 @@ struct Pairing: Codable, Equatable {
             self.token = ""
             self.macKey = mk
             self.code = code
+            self.relay = RelayWire.valid(q("relay"))   // LAB-2807
         } else {
             guard let token = q("token"), !token.isEmpty else { return nil }
             self.token = token
@@ -178,6 +191,15 @@ struct Pairing: Codable, Equatable {
     func adding(_ more: [String]) -> Pairing {
         var p = self
         for h in more where !p.hosts.contains(h) { p.hosts.append(h) }
+        return p
+    }
+
+    /// LAB-2807: what /api/hello says now (addresses, relay). A Mac that turned its relay off clears it here.
+    func updated(from hello: Hello) -> Pairing {
+        var p = adding(hello.hosts ?? [])
+        if usesKeys, hello.relayUp != nil {   // helper 0.9.0+ always sends relayUp; relay null = turned off
+            p.relay = RelayWire.valid(hello.relay)
+        }
         return p
     }
 }
@@ -251,9 +273,15 @@ final class BridgeClient {
     /// LAB-2801: Tailscale addresses (often cellular, sometimes relayed) get 12 s to answer; home addresses keep 6 s so
     /// an unreachable one fails fast in the address race.
     private let slowSession: URLSession
+    /// LAB-2807: the relay fallback (keys mode with a relay only) and which way requests go now.
+    let relayPipe: RelayPipe?
+    let route = RouteState()
+    /// The "host" a relayed attempt uses in attempt()/keyed(): never a real address.
+    static let relayMarker = "relay"
 
     init(pairing: Pairing) {
         self.pairing = pairing
+        relayPipe = pairing.relayURL.map(RelayPipe.init)
         func make(_ timeout: TimeInterval) -> URLSession {
             let cfg = URLSessionConfiguration.ephemeral
             cfg.timeoutIntervalForRequest = timeout
@@ -276,12 +304,53 @@ final class BridgeClient {
 
     /// The address that answered last first; if it does not answer, every other address at once and the first that
     /// answers wins (LAB-2503: on cellular the home addresses only time out, so trying them one by one took 12 s+).
+    /// LAB-2807: then the relay (keys mode); while on the relay, the relay first and the addresses re-tried each minute.
     func request<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil) async throws -> T {
         try await request(method, path, data: try body.map { try JSONSerialization.data(withJSONObject: $0) })
     }
 
     /// `contentType` other than JSON: a raw body (image uploads, LAB-2682).
     func request<T: Decodable>(_ method: String, _ path: String, data bodyData: Data?, contentType: String = "application/json") async throws -> T {
+        let plan = route.plan(hasRelay: relayPipe != nil && !pairing.isDemo)
+        if plan == .relayOnly || plan == .relayAndProbeDirect {
+            if plan == .relayAndProbeDirect { probeDirect() }
+            do {
+                let r: T = try await attempt(Self.relayMarker, method, path, bodyData, contentType)
+                route.relayWorked()
+                return r
+            } catch let e as BridgeError { throw e }   // the Mac answered through the relay
+            catch { route.relayFailed() }               // the relay is down: the addresses get their turn
+        }
+        do {
+            let r: T = try await direct(method, path, bodyData, contentType)
+            route.directWorked()
+            return r
+        } catch let e as BridgeError where !e.message.hasPrefix("Can't reach") || relayPipe == nil || pairing.isDemo {
+            throw e
+        } catch let direct {
+            do {
+                let r: T = try await attempt(Self.relayMarker, method, path, bodyData, contentType)
+                route.relayWorked()
+                return r
+            } catch let e as BridgeError { throw e }
+            catch {
+                route.relayFailed()
+                throw BridgeError(message: "\(direct.localizedDescription) The relay did not answer either (\(error.localizedDescription)).")
+            }
+        }
+    }
+
+    /// LAB-2807: while on the relay, one quiet sealed /api/hello over the direct addresses; if one answers, requests go
+    /// direct again.
+    private func probeDirect() {
+        Task.detached { [weak self] in
+            guard let self else { return }
+            if (try? await self.direct("GET", "/api/hello", nil, "application/json") as Hello) != nil { self.route.directWorked() }
+        }
+    }
+
+    /// The direct addresses: the one that answered last, then every other one at once.
+    private func direct<T: Decodable>(_ method: String, _ path: String, _ bodyData: Data?, _ contentType: String) async throws -> T {
         let ct = contentType
         let order = hostsInOrder()
         var lastError: Error = BridgeError(message: "Can't reach \(pairing.name)")
@@ -316,6 +385,7 @@ final class BridgeClient {
         if let mk = pairing.macKeyData {   // LAB-2776: one sealed POST /api/s carries the real request
             return try await keyed(host, mk, method, path, body, contentType)
         }
+        if host == Self.relayMarker { throw URLError(.cannotConnectToHost) }   // the token never goes through the relay
         guard let url = URL(string: "http://\(host)\(path)") else { throw URLError(.badURL) }
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -335,8 +405,12 @@ final class BridgeClient {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    /// The address in use now ("Home network", "Tailscale"), for Settings.
-    var connectedVia: String? { preferred.map(Pairing.kind) }
+    /// The address in use now ("Home network", "Tailscale", "Relay"), for Settings.
+    var connectedVia: String? {
+        if route.onRelay { return "Relay (\(pairing.relay ?? "relay")), sealed end to end" }
+        return preferred.map(Pairing.kind)
+    }
+    var onRelay: Bool { route.onRelay }
 
     struct Older: Codable { let sessions: Int; let terminals: Int }
     private struct SessionList: Codable { let sessions: [RemoteSession]; let older: Older? }

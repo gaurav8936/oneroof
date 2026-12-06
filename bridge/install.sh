@@ -6,7 +6,7 @@
 # 0.7.0 also copies procs.py, tmuxsrc.py and tabs.py (tmux sessions, Terminal/iTerm2 tabs: LAB-2751, LAB-2773).
 # 0.8.0 copies roofkeys.py and builds roof-seal (CryptoKit, for per-device keys: LAB-2776) with swiftc -O from
 # seal/roof-seal.swift (or roof-seal.swift next to this file); a prebuilt roof-seal next to this file is used as is.
-# Without either, the helper runs in token mode only and says so in /api/hello.
+# Without either, the helper runs in token mode only and says so in /api/hello. 0.9.0 also copies roofrelay.py (LAB-2807).
 # Path-agnostic: it only needs these files next to itself, so a downloaded copy installs the same way.
 #   bash bridge/install.sh            install or update
 #   bash bridge/install.sh --remove   stop and remove (roof-phone uninstall does the same)
@@ -27,7 +27,7 @@ fi
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
-for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roof-phone; do
+for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roofrelay.py roof-phone; do
   [ -f "$SRC/$f" ] || { echo "missing $SRC/$f" >&2; exit 1; }
   cp "$SRC/$f" "$DEST/$f"
 done

@@ -24,7 +24,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     let view: TerminalView
     private let client: BridgeClient
     private let sessionId: String
-    private var task: URLSessionWebSocketTask?
+    private var task: TermSocket?   // LAB-2807: a WebSocket to the Mac or a stream through the relay
     private var size: (Int, Int) = (0, 0)
     private var started = false
 
@@ -200,7 +200,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     private func open(_ link: TerminalLink) {
-        let task = URLSession.shared.webSocketTask(with: link.request)
+        let task = link.socket()
         self.task = task
         channel = link
         task.resume()
