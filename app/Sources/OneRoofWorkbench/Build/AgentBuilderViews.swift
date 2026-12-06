@@ -18,6 +18,14 @@ public enum AgentsBuildTab: String, CaseIterable, Sendable {
     /// Record stays in Check for now (a V1 page). V2 F9 batch 2 (LAB-2636): Models is the model catalogue workbench; the
     /// app hosts it.
     public var available: Bool { self == .builder || self == .types || self == .team || self == .models }
+    /// LAB-2767 · Team and Models read team.yaml and models.yaml, not an agent, so they open on a project with no agents;
+    /// the builder and the types need an agent to stand on.
+    public var needsAgent: Bool { self == .builder || self == .types || self == .record }
+    public func available(hasAgents: Bool) -> Bool { available && (hasAgents || !needsAgent) }
+    /// The tab Agents › Build opens on: the remembered one when it can open, else Team for a project with no agents.
+    public static func opening(_ remembered: AgentsBuildTab, hasAgents: Bool) -> AgentsBuildTab {
+        remembered.available(hasAgents: hasAgents) ? remembered : hasAgents ? .builder : .team
+    }
 }
 
 @Observable

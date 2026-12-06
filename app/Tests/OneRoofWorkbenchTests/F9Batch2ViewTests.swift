@@ -208,7 +208,7 @@ final class F9Batch2ViewTests: XCTestCase {
         m.map("docket-change-to-action/tracker_task", "owners", to: "assignees", on: id)
         m.map("docket-change-to-action/tracker_task", "recommended_action", to: "description", on: id)
         m.map("document-to-record/record_write", "queue", to: "labels", on: id)
-        XCTAssertEqual(m.message, "document-to-record/record_write writes to records; Tracker serves compliance-tracker")
+        XCTAssertEqual(m.message, "document-to-record/record_write writes to contract-register · erp · vendor-risk; Tracker serves compliance-tracker")
         // The secret dropped on the connector fills its Key slot.
         fit(m.workbench)
         let c = try XCTUnwrap(m.workbench.layout.positions[ConnectorDesign.connectorBlock(id)])
@@ -275,7 +275,7 @@ final class F9Batch2ViewTests: XCTestCase {
         let m = TriggersModel(project: p, readOnly: false, engine: e)
         let monday = ISO8601DateFormatter().date(from: "2026-12-07T07:00:20Z")!
         m.now = { monday }
-        XCTAssertEqual(m.palette[0].1.map(\.label), ["Intake request", "Linear label", "Schedule", "Webhook", "File in a folder", "Record threshold", "Exam failed"])
+        XCTAssertEqual(m.palette[0].1.map(\.label), ["Intake request", "Linear label", "Schedule", "Webhook", "File in a folder", "Record threshold", "Exam failed", "Watch drifted"])
         m.add(.schedule)
         m.add(.recordThreshold)
         XCTAssertNil(m.message, m.message ?? "")

@@ -289,7 +289,14 @@
   "writes": [
     {
       "id": "record_write",
-      "system": "records",
+      "route": {
+        "by": "attachments.0.doc_type",
+        "systems": {
+          "contract": "contract-register",
+          "invoice": "erp",
+          "soc2": "vendor-risk"
+        }
+      },
       "fields": {
         "doc_type": "attachments.0.doc_type",
         "document": "attachments.0.ref",
@@ -297,9 +304,9 @@
         "queue": "review.queue",
         "reviewer": "review.reviewer_id"
       },
-      "key": "{case.id}:records",
+      "key": "{case.id}:{attachments.0.doc_type}",
       "after": "review.approve",
-      "says": "A signed-off document's record goes to Acme's system of record, once per case."
+      "says": "A signed-off document's record goes to the system its type belongs to (contracts to the contract register, invoices to the ERP, SOC 2 reports to the vendor-risk register), once per case."
     }
   ],
   "finish_line": {

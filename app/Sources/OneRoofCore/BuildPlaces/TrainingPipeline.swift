@@ -463,6 +463,14 @@ public enum PipelineRunner {
                                       dataset: p.datasets.first { $0.kind == .synthetic }.map { "\($0.name)@\($0.version ?? "")" }, job: p.id,
                                       exams: ["held_out_agreement": res.agreement.rate ?? 0, "held_out_agreement_lo": res.agreement.lo ?? 0,
                                               "material_recall": res.materialRecall.rate ?? 0], now: now)
+        // LAB-2797: the registry and the model folder get manifest entries (path, class, source, licence, hash, size), so a
+        // copy's manifest check stays green after Train writes. Nothing is written for a project without a manifest.
+        let rel = "train/models/\(p.registryName)-v\(next)"
+        do {
+            try ProjectManifest.refresh(project: project, paths: ["train/registry.json", rel + "/weights.json", rel + "/predict.py"],
+                                        fallback: { ProjectManifest.Entry(path: $0, dataClass: "synthetic", source: "trained in One Roof's Train pipeline (\(p.id))",
+                                                                          licence: "same as One Roof") })
+        } catch { res.refused = "Registered, but the manifest was not written: \(error.localizedDescription)" }
         // Plug into the emulator: the slot contract (one JSON request in, one JSON answer out).
         let argv = python == "/usr/bin/env" ? ["python3", dir + "/predict.py", dir + "/weights.json"] : [python, dir + "/predict.py", dir + "/weights.json"]
         let put = engine.handle(method: "PUT", path: "/emulator/slots/\(p.slot)", body: .object(["kind": "command", "command": .array(argv.map { .string($0) }), "timeout": 20]))

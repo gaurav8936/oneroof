@@ -185,6 +185,28 @@ public final class HeadlessWorkbench: WorkbenchCommands {
     private var graphs: [String: (graph: Graph, layout: GraphLayout, url: URL, original: Data?)] = [:]
     private var lastCase: String?
 
+    /// LAB-2797 · § 6 hook 10, target-agnostic runs: when set, `request` and `exam` go to this connected runtime over
+    /// its REST API (the same routes the emulator answers: `/intake`, `/cases/<id>/run`, `/evals/<set>/run`) instead of
+    /// the in-process emulator. The samples still come from the project. Rehearse stays a design-time run of the saved
+    /// files on a fresh emulator (D33), so it does not move.
+    public var target: SystemClient?
+    /// Where request and exam ran, for every answer: "emulator (in process)" or "connected · <name> · <url>".
+    public var targetLine: String { target.map { "connected · \($0.system.name) · \($0.system.baseURL)" } ?? "emulator (in process)" }
+
+    /// One call on the target: the connected runtime when set (an error answer carries `error`), else the emulator.
+    func call(_ method: String, _ path: String, _ body: JSONValue? = nil) -> JSONValue? {
+        if let t = target {
+            do {
+                switch method {
+                case "GET": return try t.get(path)
+                case "PUT": return try t.put(path, body ?? .object([:]))
+                default: return try t.post(path, body ?? .object([:]))
+                }
+            } catch { return .object(["error": .string((error as? LocalizedError)?.errorDescription ?? "\(error)")]) }
+        }
+        return engine?.call(method, path, body)
+    }
+
     public init(project: String, readOnly: Bool? = nil, store: RunStore? = nil) throws {
         let sp = try SystemProject.load(project, readOnly: readOnly ?? false)
         self.project = project
@@ -362,25 +384,27 @@ public final class HeadlessWorkbench: WorkbenchCommands {
         guard let e = engine else { return refuse("request", "no emulator") }
         guard var body = e.project.requests.first(where: { $0["id"]?.string == sample }) else { return refuse("request", "no sample \(sample) in data/requests/") }
         if case .object(var o) = body { o["expected"] = nil; o["teaches"] = nil; o["id"] = nil; body = .object(o) }
-        let r = e.call("POST", "/intake", body)
+        guard let r = call("POST", "/intake", body) else { return refuse("request", "no emulator") }
+        if target != nil, let err = r["error"]?.string { return refuse("request", err, ["sample": .string(sample), "target": .string(targetLine)]) }
         let cid = r["case_id"]?.string
         var c: JSONValue = .null
-        if let cid { c = e.call("POST", "/cases/\(cid)/run"); lastCase = cid }
+        if let cid { c = call("POST", "/cases/\(cid)/run") ?? .null; lastCase = cid }
         let decision = r["decision"]?.string ?? r["intake"]?["decision"]?.string
         events.publish(.requested(sample: sample, caseId: cid, decision: decision, recipe: c["recipe"]?.string))
         return HarnessResult(step: "request", ok: cid != nil || decision != nil, json: .object(["sample": .string(sample), "intake": r, "case_id": cid.map { .string($0) } ?? .null,
+                                                                                           "target": .string(targetLine),
                                                                                            "state": c["state"] ?? .null, "recipe": c["recipe"] ?? .null,
                                                                                            "path": c["path"]?["hops"] ?? .array([])]))
     }
 
     public func exam(set: String) -> HarnessResult {
-        guard let e = engine else { return refuse("exam", "no emulator") }
-        let r = e.call("POST", "/evals/\(set)/run")
-        guard r["error"] == nil, r["id"] != nil else { return refuse("exam", r["error"]?.string ?? r["detail"]?.string ?? "the exam did not run", ["set": .string(set)]) }
-        let mode = r["mode"]?.string ?? "emulator (mock)"
+        guard let r = call("POST", "/evals/\(set)/run") else { return refuse("exam", "no emulator") }
+        guard r["error"] == nil, r["id"] != nil else { return refuse("exam", r["error"]?.string ?? r["detail"]?.string ?? "the exam did not run", ["set": .string(set), "target": .string(targetLine)]) }
+        // A connected runtime says its own mode; one that says nothing is not assumed real (D18).
+        let mode = r["mode"]?.string ?? (target == nil ? "emulator (mock)" : "connected (mode not stated)")
         events.publish(.examRan(set: set, passed: r["passed"]?.bool ?? false, mode: mode))
-        return HarnessResult(step: "exam", ok: true, json: .object(["set": .string(set), "run": r, "mode": .string(mode),
-                                                                    "promotes": .bool(!mode.contains("mock"))]))
+        return HarnessResult(step: "exam", ok: true, json: .object(["set": .string(set), "run": r, "mode": .string(mode), "target": .string(targetLine),
+                                                                    "promotes": .bool(!mode.contains("mock") && !mode.contains("not stated"))]))
     }
 
     public func package() -> HarnessResult {

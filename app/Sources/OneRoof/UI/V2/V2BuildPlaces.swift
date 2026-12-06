@@ -200,6 +200,12 @@ final class BuildPlacesCenter: ObservableObject {
         guard !project.path.isEmpty else { return nil }
         if triggers == nil || fresh("triggers") {
             let m = TriggersModel(project: project.path, readOnly: project.readOnly, engine: engine)
+            // LAB-2788: the launchd job runs the oneroof-harness beside the app binary (written, never installed here).
+            // Beside the app first, then the usual install places (the release bundle does not carry the CLI yet).
+            let beside = (Bundle.main.executablePath.map { ($0 as NSString).deletingLastPathComponent } ?? "") + "/oneroof-harness"
+            let home = NSHomeDirectory()
+            m.harnessExecutable = [beside, home + "/.local/bin/oneroof-harness", "/opt/homebrew/bin/oneroof-harness", "/usr/local/bin/oneroof-harness"]
+                .first { FileManager.default.isExecutableFile(atPath: $0) }
             if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Emulator", projectRoot: project.path) }   // Trials T3e
             triggers = m
         }

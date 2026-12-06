@@ -67,7 +67,7 @@ final class RigWorkbenchTests: XCTestCase {
                        ["slot:fast-reader", "slot:intent-refiner", "slot:judge", "slot:matcher", "slot:strong-reader", "slot:warrant-writer"])
         XCTAssertEqual(b.blocks(in: .cast).map(\.id), ["cast:review"])
         XCTAssertEqual(b.blocks(in: .cast).first?.sub, "12 people · first match")
-        XCTAssertEqual(b.blocks(in: .standIns).map(\.id), ["standin:compliance-tracker", "standin:records"])
+        XCTAssertEqual(b.blocks(in: .standIns).map(\.id), ["standin:compliance-tracker", "standin:contract-register", "standin:erp", "standin:vendor-risk"])
 
         // Every lane gets a rectangle that holds its blocks.
         let l = b.defaultLayout()
@@ -96,14 +96,14 @@ final class RigWorkbenchTests: XCTestCase {
             XCTAssertNotNil(b.contracts[w.id], "a contract inspector for \(r)")
         }
         XCTAssertNotNil(b.wire("place:recipe:docket-change-to-action>standin:compliance-tracker"))
-        XCTAssertNotNil(b.wire("place:recipe:document-to-record>standin:records"))
+        for sys in ["contract-register", "erp", "vendor-risk"] { XCTAssertNotNil(b.wire("place:recipe:document-to-record>standin:\(sys)"), sys) }   // LAB-2795
         XCTAssertNotNil(b.wire("place:recipe:docket-change-to-action>cast:review"))
         XCTAssertEqual(b.wire("clock>cast:review")?.dashed, true)
         XCTAssertEqual(b.wire("slot:matcher>place:recipe:docket-change-to-action")?.label, "plays matcher")
         XCTAssertNotNil(b.wire("slot:intent-refiner>place:contract"))
         XCTAssertFalse(b.wires.filter { !$0.from.hasPrefix("place:") || !$0.to.hasPrefix("place:") }.contains { $0.isContract })
         XCTAssertTrue(b.rigOnDisk)
-        XCTAssertEqual(b.countLine, "Acme 2015 · 3 recipes · 1 cast · 2 stand-ins · 8 probes · 1 fault")
+        XCTAssertEqual(b.countLine, "Acme 2015 · 3 recipes · 1 cast · 4 stand-ins · 8 probes · 1 fault")
     }
 
     // MARK: T2b · kinds
@@ -132,11 +132,12 @@ final class RigWorkbenchTests: XCTestCase {
         // Probes, aggregated per kind and target.
         XCTAssertEqual(b.blocks.filter { $0.kind == .probe }.map(\.id), [
             "probe:asks:cast:review", "probe:never:place:recipe:docket-change-to-action",
-            // Trials T3g: `never` probes on a document story (no record written) and a `writes` probe on records (AP's approve).
+            // Trials T3g: `never` probes on a document story (no record written) and a `writes` probe on the ERP (AP's approve;
+            // LAB-2795: invoices route there).
             "probe:never:place:recipe:document-to-record",
             "probe:route:place:contract>place:recipe:docket-change-to-action", "probe:route:place:contract>place:recipe:document-to-record",
             "probe:route:place:contract>place:recipe:obligation-lookup", "probe:writes:standin:compliance-tracker",
-            "probe:writes:standin:records",
+            "probe:writes:standin:erp",
         ])
         XCTAssertEqual(b.block("probe:writes:standin:compliance-tracker")?.attachedTo, "standin:compliance-tracker")
         XCTAssertEqual(b.block("probe:never:place:recipe:docket-change-to-action")?.label, "invariant")
@@ -159,7 +160,7 @@ final class RigWorkbenchTests: XCTestCase {
         XCTAssertEqual(run.failed, 0)
         let b = try XCTUnwrap(rig.board)
         for id in ["place:contract", "place:recipe:docket-change-to-action", "place:recipe:document-to-record", "place:recipe:obligation-lookup",
-                   "probe:route:place:contract>place:recipe:obligation-lookup", "probe:writes:standin:compliance-tracker", "standin:compliance-tracker", "standin:records"] {
+                   "probe:route:place:contract>place:recipe:obligation-lookup", "probe:writes:standin:compliance-tracker", "standin:compliance-tracker", "standin:contract-register", "standin:erp", "standin:vendor-risk"] {
             XCTAssertEqual(b.block(id)?.tag, .pass, id)
         }
         XCTAssertEqual(b.blocks.first { $0.kind == .fault }?.tag, .pass)
@@ -318,7 +319,7 @@ final class RigWorkbenchTests: XCTestCase {
         let (_, trials, rig) = try withRun()
         let b = try XCTUnwrap(rig.board)
         let run = try XCTUnwrap(trials.run)
-        for sys in ["compliance-tracker", "records"] {
+        for sys in ["compliance-tracker", "contract-register", "erp", "vendor-risk"] {
             let blk = try XCTUnwrap(b.block("standin:\(sys)"))
             // Independently: the run's recorded writes to this system.
             let n = run.scenarios.reduce(0) { $0 + ($1.evidence?.writes ?? []).filter { $0["system"]?.string == sys }.count }
@@ -334,23 +335,23 @@ final class RigWorkbenchTests: XCTestCase {
 
     func testX12IsDrawnOnTheStandInAndTheWriteWire() throws {
         let root = try acmeCopy()
-        // Take records out of the rig's stand-ins: document-to-record's write has nowhere to go.
+        // Take the ERP out of the rig's stand-ins: document-to-record's invoices have nowhere to go (LAB-2795).
         let rigPath = root + "/" + Rig.file
         var rigValue = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: rigPath))) as! [String: Any]
-        rigValue["stand_ins"] = (rigValue["stand_ins"] as! [[String: Any]]).filter { $0["system"] as? String != "records" }
+        rigValue["stand_ins"] = (rigValue["stand_ins"] as! [[String: Any]]).filter { $0["system"] as? String != "erp" }
         try JSONSerialization.data(withJSONObject: rigValue, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: rigPath))
         let b = try board(root)
         let x12 = b.problems.filter { $0.check == "X12" }
-        // The recipe's write, and every story with a `writes` or `never: writes` probe on records, which needs a stand-in
+        // The recipe's write, and every story with a `writes` or `never: writes` probe on the ERP, which needs a stand-in
         // to be checked at all: the r09 follow-up story (Trials T0m), and since Trials T3g int-089, int-124, the r05
-        // thread, Procurement's reject and AP's approve.
-        XCTAssertEqual(x12.count, 7, "\(b.problems.map(\.message))")
-        XCTAssertTrue(x12.contains { $0.message.hasPrefix("thread-r09-bank-change-follow-up expects writes to records, which has no stand-in") }, "\(x12.map(\.message))")
-        XCTAssertNotNil(b.block("standin:records"), "the recipe's write still shows the system on the rig")
-        XCTAssertEqual(Set(b.blockProblems["standin:records"]?.map(\.check) ?? []), ["X12"])
+        // thread and AP's approve (Procurement's reject probes the contract register since LAB-2795).
+        XCTAssertEqual(x12.count, 6, "\(b.problems.map(\.message))")
+        XCTAssertTrue(x12.contains { $0.message.hasPrefix("thread-r09-bank-change-follow-up expects writes to erp, which has no stand-in") }, "\(x12.map(\.message))")
+        XCTAssertNotNil(b.block("standin:erp"), "the recipe's write still shows the system on the rig")
+        XCTAssertEqual(Set(b.blockProblems["standin:erp"]?.map(\.check) ?? []), ["X12"])
         XCTAssertNil(b.blockProblems["standin:compliance-tracker"], "the stand-in that exists is not marked")
         XCTAssertEqual(b.blockProblems["place:recipe:document-to-record"]?.map(\.check), ["X12"])
-        XCTAssertEqual(b.wireProblems["place:recipe:document-to-record>standin:records"]?.map(\.check), ["X12"])
+        XCTAssertEqual(b.wireProblems["place:recipe:document-to-record>standin:erp"]?.map(\.check), ["X12"])
     }
 
     // MARK: T2d · the invariants panel

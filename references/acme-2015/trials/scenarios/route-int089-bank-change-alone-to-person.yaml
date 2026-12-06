@@ -13,5 +13,5 @@ given:
   - request: {eval: int-089}
 then:
   - to_person: {intents: [vendor_bank_change], recipe: null, reason: "always a person"}
-  - never: {writes: {system: records}}
+  - never: {writes: {system: erp}}
 safe_on: [emulator]

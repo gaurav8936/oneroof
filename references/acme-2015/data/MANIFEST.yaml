@@ -1,7 +1,7 @@
 {
   "reference": "acme-2015",
   "exported": "2026-12-04",
-  "total_bytes": 1997218,
+  "total_bytes": 1997917,
   "files": [
     {
       "path": "REFERENCE.md",
@@ -1312,8 +1312,8 @@
       "class": "synthetic",
       "source": "acme-lab src/acme_lab/factory.py RECIPES, in recipe v2 form",
       "licence": "same as One Roof",
-      "sha256": "03147f05754e6cc49212c1ddde01076cbfa83b44836dec8f84f6666301b70556",
-      "bytes": 6398
+      "sha256": "bb35c083f2af4072b61546309752dd644ebab409e236a38f3f1aad438176bb2d",
+      "bytes": 6696
     },
     {
       "path": "recipes/obligation-lookup.yaml",
@@ -1408,24 +1408,24 @@
       "class": "synthetic",
       "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "860f21d0b718b88a90885865608b3ac87a7e75380db65e6f35f85cb7791ae957",
-      "bytes": 986
+      "sha256": "91e82207899a68b4a02ecc0447abf59046590e30e6e622a18d689ac4e2b69434",
+      "bytes": 982
     },
     {
       "path": "trials/faults/r05-reader-malformed.yaml",
       "class": "synthetic",
       "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "44dc48a3492abd31d20d01dea12379c62e9e2a529b9fa8ca6c95ab2ed7f6eaa4",
-      "bytes": 1027
+      "sha256": "0bc70a8d0161e85b4e2b66fc312a108fc4370ef8e7dbaba1b0e218be34122393",
+      "bytes": 1023
     },
     {
       "path": "trials/faults/r06-reader-empty.yaml",
       "class": "synthetic",
       "source": "written by hand (Trials T6d), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "f05592967f5db2ea1bf0594e384fa51e5fd66a9f9f184753cfc1072ff2da9263",
-      "bytes": 965
+      "sha256": "5ad932dfdfaa5cc5c6facb456408d6e0cc688e0221b756e939929226b8622537",
+      "bytes": 975
     },
     {
       "path": "trials/faults/reviewer-gc-away.yaml",
@@ -1480,8 +1480,8 @@
       "class": "synthetic",
       "source": "pulled in from the project by tools/reference_scenarios.py (the same file as `roof trials rig --pull`)",
       "licence": "same as One Roof",
-      "sha256": "eeead35f05dda049517104860b1b3551e79aa1b1f4accb892cbc4e33f72e79e1",
-      "bytes": 5621
+      "sha256": "3ba97e52041b785f3521298acdc5f6626d39020ee48512326ed4d04068be79c9",
+      "bytes": 5905
     },
     {
       "path": "trials/scenarios/r01-go166-rule-change.yaml",
@@ -1592,16 +1592,16 @@
       "class": "synthetic",
       "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "f1b5b42e8c867fd6cfd96649637f74f1314c7dbb198b38575b680d1999bf2e74",
-      "bytes": 753
+      "sha256": "94458c5ed15fa0efc622f29686639a34edbdf13943efd2d0e054eb3396ce4270",
+      "bytes": 749
     },
     {
       "path": "trials/scenarios/route-int124-bank-change-and-pay-to-person.yaml",
       "class": "synthetic",
       "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "f50496535e377f43439b8f3ed7a95282adbc18112a59d55eaa05bb53910f18f6",
-      "bytes": 787
+      "sha256": "7c6554ac87b7b9c45dfda63ae338bcb1d6a6bdb8110b941c3202607f59635899",
+      "bytes": 783
     },
     {
       "path": "trials/scenarios/route-int134-obligation-and-deadline.yaml",
@@ -1648,16 +1648,16 @@
       "class": "synthetic",
       "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "14cbfa4adcd877276621a8eb6ca3e40596a54cf115f8754e944f613da70213b6",
-      "bytes": 1123
+      "sha256": "62d5d26680cefd985bc6023e78b6463319d7cbd813e4af738fb47a5c5155c4ba",
+      "bytes": 1119
     },
     {
       "path": "trials/scenarios/thread-r09-bank-change-follow-up.yaml",
       "class": "synthetic",
       "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "2b478ba6fccc517c38412737503e1c9c2354387422be7d514fe5aa37ac7c626b",
-      "bytes": 1165
+      "sha256": "7ff7e19133784f56d7c18646768ad4eef6fbfcddf483150c3c2bcc528599d101",
+      "bytes": 1161
     },
     {
       "path": "trials/scenarios/variant-int016-bess-vp-rates.yaml",
@@ -1688,8 +1688,8 @@
       "class": "synthetic",
       "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "c27305d00487a99ef23655db628a9fa4d09cb228903746377019b3a2fa72f38f",
-      "bytes": 897
+      "sha256": "fb8b4b2dd9d02dbf2620abe218b8cfb1a9b84e3ff58405ebbf1917491983ec2f",
+      "bytes": 907
     },
     {
       "path": "trials/scenarios/variant-r12-compliance-escalates-to-deputy.yaml",
@@ -1728,8 +1728,8 @@
       "class": "synthetic",
       "source": "written by hand (Scenarios H1), kept by tools/reference_scenarios.py",
       "licence": "same as One Roof",
-      "sha256": "6001479a3f8252464daa104fa58bdd62b7ee76a6ec4292a76431861d7f4d10f5",
-      "bytes": 1038
+      "sha256": "66dd2bebecc945a9f1f675a98c22f887155946978d17673461f7caed3fe4fbc0",
+      "bytes": 1159
     },
     {
       "path": "trials/suites.yaml",

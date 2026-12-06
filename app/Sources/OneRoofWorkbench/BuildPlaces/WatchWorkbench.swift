@@ -17,6 +17,12 @@ public final class WatchModel {
     public private(set) var readings: [String: DriftReading] = [:]
     public private(set) var shadowRuns: [String: ShadowRun] = [:]
     public private(set) var examFires: [WatchRunner.ExamFire] = []
+    /// LAB-2797 · the judge's verdicts on each shadow's disagreements, and what the drifted watches started.
+    public private(set) var judgements: [String: ShadowJudgement] = [:]
+    public private(set) var driftFires: [TriggerFire] = []
+    /// A plugged judge (a model-as-judge in real mode, a stub in tests); nil = the recorded verdicts.
+    @ObservationIgnored public var judge: ((ShadowPair) -> ShadowVerdict?)?
+    @ObservationIgnored public var judgeName: String?
     public private(set) var lastFired: [String: Date] = [:]
     @ObservationIgnored public var engine: EmulatorEngine?
     @ObservationIgnored public var now: () -> Date = { Date() }
@@ -38,7 +44,7 @@ public final class WatchModel {
     func rebuild() {
         let fresh = workbench.graph.blocks.isEmpty
         let old = fresh ? nil : workbench
-        let wb = WorkbenchModel(graph: design.graph(readings: readings, shadowRuns: shadowRuns), layout: design.layout(), title: WatchDesign.file, kindTag: "WATCH",
+        let wb = WorkbenchModel(graph: design.graph(readings: readings, shadowRuns: shadowRuns, judgements: judgements), layout: design.layout(), title: WatchDesign.file, kindTag: "WATCH",
                                 version: "\(design.watches.count) drift · \(design.shadows.count) shadow · \(design.schedule.count) scheduled exam\(design.schedule.count == 1 ? "" : "s")",
                                 savedTo: "", palette: [])
         wb.checks = []
@@ -62,6 +68,8 @@ public final class WatchModel {
             }
         }
         for f in examFires { st[WatchDesign.examBlock(f.set)] = f.failed ? .error : .lit }
+        for (id, j) in judgements { st[WatchDesign.judgeBlock(id)] = j.trusted ? .lit : .wait }
+        for f in driftFires { st[TriggerDesign.triggerBlock(f.trigger)] = .lit; st[TriggerDesign.targetBlock(f.starts)] = .lit }
         wb.states = st
         workbench = wb
         if fresh { wb.fit() }
@@ -108,6 +116,12 @@ public final class WatchModel {
     public func setBar(_ id: String, _ bar: Double) { edit("Bar \(String(format: "%.2f", bar))") { try $0.updateWatch(id) { $0.bar = bar } } }
     public func setWindow(_ id: String, _ n: Int) { edit("Last \(n) cases") { try $0.updateWatch(id) { $0.window = n } } }
     public func remove(_ id: String) { edit("Removed") { try $0.remove(id) } }
+    /// LAB-2797 · a drift on `watch` starts `starts` (default Train's pipeline).
+    public func onDrift(_ watch: String, starts: String = "pipeline:train") {
+        var id = ""
+        edit("A drift on \(watch) starts \(TriggerDesign.targetTitle(starts))") { id = try $0.onDrift(watch, starts: starts) }
+        if !id.isEmpty { workbench.selection = .block(TriggerDesign.triggerBlock(id)) }
+    }
 
     // MARK: Runs on the emulator
 
@@ -126,6 +140,12 @@ public final class WatchModel {
         var out: [DriftReading] = []
         for w in design.watches { let r = WatchRunner.read(w, engine: e); readings[w.id] = r; out.append(r) }
         message = out.first { $0.verdict == .drifted }?.line
+        // LAB-2797 · a drifted watch fires its triggers (Train queued, an exam or a recipe as each says).
+        if let p = project, let sp = try? SystemProject.load(p) {
+            let fires = WatchRunner.fireDrifted(design, readings: out, engine: e, project: sp, at: now())
+            driftFires += fires
+            if !fires.isEmpty { message = (message.map { $0 + " · " } ?? "") + fires.map { "\($0.trigger): \($0.outcome) \(TriggerDesign.targetTitle($0.starts))" }.joined(separator: ", ") }
+        }
         rebuild()
         workbench.announce(out.map(\.line).joined(separator: ". "))
         return out
@@ -137,6 +157,10 @@ public final class WatchModel {
         let r = WatchRunner.shadow(s, engine: e, project: p)
         shadowRuns[id] = r
         message = r.refused
+        // LAB-2797 · the judge, when one is plugged or verdicts are recorded for this shadow.
+        if r.refused == nil, judge != nil || FileManager.default.fileExists(atPath: (p as NSString).appendingPathComponent(ShadowJudge.file(id))) {
+            judgements[id] = ShadowJudge.judge(r, project: p, plugged: judge, name: judgeName)
+        }
         rebuild()
         workbench.selection = .block(WatchDesign.sinkBlock(id))
         workbench.announce(r.line)
@@ -164,13 +188,13 @@ public final class WatchModel {
     }
     var headline: String {
         if let p = design.problems.first { _ = p; return "\(design.problems.count) to fix" }
-        if let d = readings.values.first(where: { $0.verdict == .drifted }) { return "\(d.watch) drifted" }
+        if let d = readings.values.first(where: { $0.verdict == .drifted }) { return "\(d.watch) drifted" + (driftFires.isEmpty ? "" : " · \(driftFires.count) trigger\(driftFires.count == 1 ? "" : "s") fired") }
         if let s = shadowRuns.values.first { return s.chip }
         return "\(design.watches.count) watch\(design.watches.count == 1 ? "" : "es") · \(design.shadows.count) shadow"
     }
     var line: String {
         if let p = design.problems.first { return p }
-        if let s = selectedShadow, let r = shadowRuns[s.id] { return r.line }
+        if let s = selectedShadow, let r = shadowRuns[s.id] { return r.line + (judgements[s.id].map { " · judge: " + $0.chip } ?? "") }
         if let r = readings.values.sorted(by: { $0.watch < $1.watch }).first { return r.line }
         if let f = examFires.last { return "\(f.set) ran on the schedule (\(f.trigger)): \(f.failed ? "failed its bar" : "passed")" + (f.started.isEmpty ? "" : " · started \(f.started.map(\.starts).joined(separator: ", "))") }
         return "A drift watch compares a baseline with the newest cases; a shadow runs a candidate beside the live model and never ships."
@@ -185,6 +209,10 @@ public final class WatchModel {
             BuildPaletteItem(id: "watch.drift", kind: .code, label: "Drift watch", sub: "on a model slot · PSI bar", enabled: editable && first != nil) { [weak self] in if let f = first { self?.addWatch(on: f) } },
             BuildPaletteItem(id: "watch.shadow", kind: .small, label: "Shadow", sub: cand.map { "\($0) beside the live model" } ?? "train a candidate first", enabled: editable && cand != nil) { [weak self] in
                 if let f = first, let c = cand { self?.addShadow(beside: f, candidate: c) }
+            },
+            BuildPaletteItem(id: "watch.ondrift", kind: .gate, label: "On drift → Train", sub: "a watch_drifted trigger", enabled: editable && !design.watches.isEmpty) { [weak self] in
+                guard let self else { return }
+                self.onDrift(self.selectedWatch?.id ?? self.design.watches.first?.id ?? "any")
             },
         ]), ("Exam schedule", design.triggers.examSets.map { s in
             BuildPaletteItem(id: "schedule.\(s)", kind: .gate, label: "Exam · \(s)", sub: "every day at 02:00", enabled: editable) { [weak self] in self?.scheduleExam(s) }
@@ -230,7 +258,7 @@ struct WatchInspector: View {
         if let w = model.selectedWatch { watch(w, d) }
         else if let s = model.selectedShadow { shadow(s, d) }
         else if let tr = model.selectedTrigger {
-            BuildInspector(kicker: "Exam schedule · \(tr.kind.title)", tag: d.readOnly ? "read-only" : nil, title: tr.id, scrolls: scrolls) {
+            BuildInspector(kicker: tr.kind == .watchDrifted ? "On drift · \(tr.kind.title)" : "Exam schedule · \(tr.kind.title)", tag: d.readOnly ? "read-only" : nil, title: tr.id, scrolls: scrolls) {
                 InspectorRow(key: "Starts", value: TriggerDesign.targetTitle(tr.starts))
                 InspectorRow(key: "Says", value: tr.sentence)
                 if let why = d.triggers.refusal(tr) { BuildPlaceNote(tone: .bad, title: "Won't fire", text: why) }
@@ -266,6 +294,9 @@ struct WatchInspector: View {
                 BuildPlaceNote(tone: r.verdict == .drifted ? .bad : r.verdict == .holds ? .good : .caution, title: r.verdict.rawValue, text: r.line)
             }
             if interactive && model.engine != nil && !d.readOnly { SmallButton(title: "Take the baseline from the record", primary: w.baseline == nil) { model.setBaseline(w.id) } }
+            let starts = d.driftTriggers(for: w.id)
+            InspectorRow(key: "On drift", value: starts.isEmpty ? "nothing starts" : starts.map { "\($0.id) → \(TriggerDesign.targetTitle($0.starts))" }.joined(separator: ", "))
+            if edit && starts.isEmpty { SmallButton(title: "On drift, start Train") { model.onDrift(w.id) } }
             if edit { SmallButton(title: "Remove the watch", destructive: true) { model.remove(w.id) } }
         }
     }
@@ -275,7 +306,7 @@ struct WatchInspector: View {
         return BuildInspector(kicker: "Shadow · never ships", tag: d.readOnly ? "read-only" : nil, title: s.candidate, scrolls: scrolls) {
             InspectorRow(key: "Beside", value: s.beside)
             InspectorRow(key: "Runs on", value: s.on)
-            InspectorRow(key: "Judged against", value: "the live model's recorded answers")
+            InspectorRow(key: "Compared with", value: "the live model's recorded answers")
             InspectorRow(key: "Writes", value: "none · no case, no slot, no promotion")
             if let r {
                 if let why = r.refused { BuildPlaceNote(tone: .bad, title: "Not run", text: why) }
@@ -292,6 +323,12 @@ struct WatchInspector: View {
                         .background(t.control.color, in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
+            }
+            if let j = model.judgements[s.id] {   // LAB-2797
+                BuildPlaceNote(tone: j.trusted ? .good : .caution, title: "Judge: \(j.chip)", text: j.line)
+                ForEach(Array(j.verdicts.prefix(4).enumerated()), id: \.offset) { _, v in InspectorRow(key: v.pair, value: v.winner + (v.why.map { " · \($0)" } ?? "")) }
+            } else if r != nil, r?.refused == nil {
+                Text("No judge verdicts yet: \(ShadowJudge.file(s.id)) holds recorded ones; no paid judge is called on the emulator.").wbFont(11.5).foregroundStyle(t.text2.color)
             }
             if interactive && model.engine != nil { SmallButton(title: "Run beside the live model", primary: true) { model.runShadow(s.id) } }
             if interactive && !d.readOnly { SmallButton(title: "Remove the shadow", destructive: true) { model.remove(s.id) } }

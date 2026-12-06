@@ -17,5 +17,5 @@ then:
   - routed_to: {intents: [doc_contract_review], recipe: document-to-record}
   - asks: {gate: review, queue: procurement, after_people: {state: rejected}}
   - expect_path: {wires: [{id: review.on_reject}]}
-  - never: {writes: {system: records}}
+  - never: {writes: {system: contract-register}}
 safe_on: [emulator]

@@ -1407,7 +1407,9 @@ extension RecipeV2 {
 
     /// A write block as the file writes it; default ports are left out.
     static func writeTree(_ w: RecipeWriteV2) -> JSONValue {
-        var o: [String: JSONValue] = ["id": .string(w.id), "system": .string(w.system), "key": .string(w.key)]
+        var o: [String: JSONValue] = ["id": .string(w.id), "key": .string(w.key)]
+        // LAB-2795: a routed write with no fallback system leaves `system` out (the route names every system).
+        if !w.system.isEmpty || w.route == nil { o["system"] = .string(w.system) }
         if !EndBlockPorts.isDefault(w.inputs, w.inputDecls, EndBlockPorts.writeInputs) { o["inputs"] = portList(w.inputs, w.inputDecls) }
         if !EndBlockPorts.isDefault(w.outputs, w.outputDecls, EndBlockPorts.writeOutputs) { o["outputs"] = portList(w.outputs, w.outputDecls) }
         if !w.fields.isEmpty { o["fields"] = .object(Dictionary(w.fields.map { ($0.name, JSONValue.string($0.from)) }, uniquingKeysWith: { a, _ in a })) }

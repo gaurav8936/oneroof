@@ -670,7 +670,7 @@ public struct PromotionPath: Equatable, Sendable {
         var blocks: [Block] = [], wires: [GraphWire] = [], frames: [GraphFrame] = []
         blocks.append(Block(id: Self.packageBlock, kind: .data, typeRef: TypeRef(.data, "package", outputs: ["package"], outputDecls: ["package": PortDecl(.any)]),
                             label: "package \(packageVersion ?? "")".trimmingCharacters(in: .whitespaces), sub: "pinned parts · never a secret (C14)"))
-        frames.append(GraphFrame(id: Self.pinnedLane, kind: .lane, members: [Self.packageBlock], properties: ["title": "PACKAGE · PINNED PARTS"]))
+        frames.append(GraphFrame(id: Self.pinnedLane, kind: .lane, members: [Self.packageBlock], properties: ["title": "PACKAGE · PINNED PARTS", "short": "PACKAGE"]))
         for e in ordered {
             let cur = current(e.id)
             var members = [Self.envBlock(e.id)]
@@ -695,7 +695,10 @@ public struct PromotionPath: Equatable, Sendable {
             }
             var title = "\(e.kind == "local" ? "LOCAL" : e.name.uppercased()) · ZONE"
             if let r = e.rollback { title += r == EnvironmentsModel.previousFreight ? " · ROLLS BACK TO PREVIOUS FREIGHT" : " · ROLLS BACK TO \(r.uppercased())" }
-            frames.append(GraphFrame(id: Self.zoneFrame(e.id), kind: .zone, members: members, properties: ["title": .string(title)]))
+            // LAB-2788: the short title the canvas uses when the zone is narrow on screen (fit zoom); the rollback wire's chip
+            // still says where it goes.
+            let short = "\(e.kind == "local" ? "LOCAL" : e.name.uppercased())" + (e.rollback != nil ? " · ROLLS BACK" : "")
+            frames.append(GraphFrame(id: Self.zoneFrame(e.id), kind: .zone, members: members, properties: ["title": .string(title), "short": .string(short)]))
         }
         if let local = environments.first(where: { $0.kind == "local" }) {
             wires.append(GraphWire(id: "package>local", from: PortRef(Self.packageBlock, "package"), to: PortRef(Self.envBlock(local.id), "in"),

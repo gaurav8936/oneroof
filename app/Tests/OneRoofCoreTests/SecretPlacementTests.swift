@@ -80,7 +80,7 @@ final class SecretPlacementTests: XCTestCase {
         var d = ConnectorDesign.load(project: p, readOnly: false)
         XCTAssertEqual(d.writes.map(\.id), ["docket-change-to-action/tracker_task", "document-to-record/record_write"])
         XCTAssertEqual(d.writes.first?.fields, ["obligations", "owners", "queue", "recommended_action", "reviewer", "what_changed"])
-        XCTAssertEqual(d.connectors.map(\.system), ["compliance-tracker", "records"])
+        XCTAssertEqual(d.connectors.map(\.system), ["compliance-tracker", "contract-register", "erp", "vendor-risk"])
         XCTAssertTrue(d.connectors.allSatisfy(\.implied), "a written system with no connector is a stand-in only")
         XCTAssertEqual(d.secrets, ["TRACKER_TOKEN": ["staging"]])
         XCTAssertTrue(d.problems.contains("docket-change-to-action/tracker_task writes to compliance-tracker: no connector maps it yet (on the emulator it goes to the stand-in)"))
@@ -97,7 +97,7 @@ final class SecretPlacementTests: XCTestCase {
         XCTAssertThrowsError(try d.map(write: w, field: "colour", to: "labels", on: id)) { XCTAssertTrue($0.localizedDescription.contains("has no record field colour")) }
         XCTAssertThrowsError(try d.map(write: w, field: "owners", to: "priority", on: id)) { XCTAssertTrue($0.localizedDescription.contains("has no field priority")) }
         XCTAssertThrowsError(try d.map(write: "document-to-record/record_write", field: "queue", to: "labels", on: id)) {
-            XCTAssertEqual($0.localizedDescription, "document-to-record/record_write writes to records; Acme compliance tracker serves compliance-tracker")
+            XCTAssertEqual($0.localizedDescription, "document-to-record/record_write writes to contract-register · erp · vendor-risk; Acme compliance tracker serves compliance-tracker")
         }
         // The Key slot takes a secret by name, never a value, and only one an environment holds.
         XCTAssertThrowsError(try d.setKey(id, secret: "sk-abcdefghijklmnopqrstuvwxyz123456")) { XCTAssertTrue($0.localizedDescription.hasPrefix("C14 refuses")) }   // ae:allow-secret (a fake token: the refusal is the test)

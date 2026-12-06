@@ -145,7 +145,13 @@ public struct WriteBlockRef: Equatable, Sendable, Identifiable {
     /// The record's fields (the write block's `fields` names), in file order.
     public var fields: [String]
     public var says: String?
+    /// LAB-2795 · the systems a routed write may also write to (its `route`'s, by value order), besides `system`.
+    public var routed: [String] = []
     public var id: String { "\(recipe)/\(block)" }
+    /// Every system it may write to: `system` (when set) and the routed ones.
+    public var allSystems: [String] { ([system] + routed.filter { $0 != system }).filter { !$0.isEmpty } }
+    /// "contract-register · erp · vendor-risk" for a routed write, else its system.
+    public var systemsLine: String { allSystems.joined(separator: " · ") }
 }
 
 public struct ConnectorDesign: Equatable, Sendable {
@@ -174,8 +180,13 @@ public struct ConnectorDesign: Equatable, Sendable {
             guard let d = FileManager.default.contents(atPath: dir + "/" + f), let r = try? DocFile.parse(String(decoding: d, as: UTF8.self)) else { continue }
             let rid = r.root["recipe"]?.scalarValue?.string ?? r.root["id"]?.scalarValue?.string ?? (f as NSString).deletingPathExtension
             for w in r.root["writes"]?.items ?? [] {
-                guard let id = w["id"]?.scalarValue?.string, let sys = w["system"]?.scalarValue?.string else { continue }
-                out.append(WriteBlockRef(recipe: rid, block: id, system: sys, fields: (w["fields"]?.entries ?? []).map(\.key), says: w["says"]?.scalarValue?.string))
+                guard let id = w["id"]?.scalarValue?.string else { continue }
+                // LAB-2795: a routed write names its systems in `route.systems` (and may leave `system` out).
+                let routed = StandIns.systems(ofWrite: w.json).filter { $0 != w["system"]?.scalarValue?.string }
+                let sys = w["system"]?.scalarValue?.string ?? ""
+                guard !sys.isEmpty || !routed.isEmpty else { continue }
+                out.append(WriteBlockRef(recipe: rid, block: id, system: sys, fields: (w["fields"]?.entries ?? []).map(\.key), says: w["says"]?.scalarValue?.string,
+                                         routed: routed))
             }
         }
         return out
@@ -199,7 +210,7 @@ public struct ConnectorDesign: Equatable, Sendable {
         let sys = SystemProjectChecks.read(project, "system.yaml")
         let ws = writes(project: project)
         var cs = SystemProjectChecks.read(project, file).map(parse) ?? []
-        for s in Array(Set(ws.map(\.system))).sorted() where !cs.contains(where: { $0.system == s }) {
+        for s in Array(Set(ws.flatMap(\.allSystems))).sorted() where !cs.contains(where: { $0.system == s }) {
             let kind = s.contains("tracker") ? "tracker" : s.contains("record") ? "records" : s.contains("linear") ? "linear" : s.contains("mail") ? "mail" : "records"
             cs.append(Connector(id: s, system: s, kind: kind, fields: [], implied: true))
         }
@@ -212,7 +223,7 @@ public struct ConnectorDesign: Equatable, Sendable {
     public func connector(_ id: String) -> Connector? { connectors.first { $0.id == id } }
     public func write(_ id: String) -> WriteBlockRef? { writes.first { $0.id == id } }
     /// The connector that serves a write block's system.
-    public func connector(serving w: WriteBlockRef) -> Connector? { connectors.first { $0.system == w.system } }
+    public func connector(serving w: WriteBlockRef) -> Connector? { connectors.first { w.allSystems.contains($0.system) } }
 
     /// What is wrong: a write block whose system has no connector fields yet, a mapped field that is gone, a Key slot
     /// naming a secret no environment holds, a connector whose system nothing writes to.
@@ -229,8 +240,10 @@ public struct ConnectorDesign: Equatable, Sendable {
                 }
             }
         }
-        for w in writes where connector(serving: w)?.implied ?? true {
-            out.append("\(w.id) writes to \(w.system): no connector maps it yet (on the emulator it goes to the stand-in)")
+        for w in writes {
+            for sys in w.allSystems where connectors.first(where: { $0.system == sys })?.implied ?? true {
+                out.append("\(w.id) writes to \(sys): no connector maps it yet (on the emulator it goes to the stand-in)")
+            }
         }
         return out
     }
@@ -261,7 +274,7 @@ public struct ConnectorDesign: Equatable, Sendable {
         try guardWritable()
         guard let c = connector(id) else { return }
         connectors.removeAll { $0.id == id }
-        if writes.contains(where: { $0.system == c.system }) { connectors.append(Connector(id: c.system, system: c.system, kind: c.kind, implied: true)) }
+        if writes.contains(where: { $0.allSystems.contains(c.system) }) { connectors.append(Connector(id: c.system, system: c.system, kind: c.kind, implied: true)) }
     }
 
     public mutating func setFields(_ id: String, _ fields: [String]) throws {
@@ -293,7 +306,7 @@ public struct ConnectorDesign: Equatable, Sendable {
         guard let i = connectors.firstIndex(where: { $0.id == id }) else { throw Refusal(message: "no connector \(id)") }
         let c = connectors[i]
         if c.implied { throw Refusal(message: "add a connector for \(c.system) first (it is a stand-in only so far)") }
-        if w.system != c.system { throw Refusal(message: "\(w.id) writes to \(w.system); \(c.name) serves \(c.system)") }
+        if !w.allSystems.contains(c.system) { throw Refusal(message: "\(w.id) writes to \(w.systemsLine); \(c.name) serves \(c.system)") }
         if !w.fields.contains(recordField) { throw Refusal(message: "\(w.id) has no record field \(recordField) (it has \(w.fields.joined(separator: ", ")))") }
         if !c.fields.contains(connectorField) { throw Refusal(message: "\(c.name) has no field \(connectorField)") }
         var maps = c.maps
@@ -375,7 +388,7 @@ public struct ConnectorDesign: Equatable, Sendable {
         var blocks: [Block] = [], wires: [GraphWire] = [], frames: [GraphFrame] = []
         for w in writes {
             blocks.append(Block(id: Self.writeBlock(w), kind: .write, typeRef: TypeRef(.write, w.block, outputs: ["record"], outputDecls: ["record": PortDecl(.any)]),
-                                label: w.block, sub: "\(w.recipe) · → \(w.system) · \(w.fields.count) fields"))
+                                label: w.block, sub: "\(w.recipe) · → \(w.systemsLine) · \(w.fields.count) fields"))
         }
         if !writes.isEmpty { frames.append(GraphFrame(id: "lane:writes", kind: .lane, members: writes.map(Self.writeBlock), properties: ["title": "WRITE BLOCKS · FROM THE RECIPES"])) }
         for c in connectors {

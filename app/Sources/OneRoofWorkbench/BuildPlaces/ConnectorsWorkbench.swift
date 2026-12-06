@@ -131,7 +131,7 @@ public final class ConnectorsModel {
 
     var palette: [(String, [BuildPaletteItem])] {
         let editable = !readOnly
-        let system = selectedWrite?.system ?? selectedConnector?.system ?? design.writes.first?.system ?? "crm"
+        let system = selectedWrite?.allSystems.first ?? selectedConnector?.system ?? design.writes.first?.allSystems.first ?? "crm"
         return [("Connectors", Connector.kinds.map { k in
             BuildPaletteItem(id: "connector.\(k)", kind: .code, label: Connector.kindTitle(k) ?? k, sub: "for \(system)", enabled: editable) { [weak self] in self?.addConnector(system: system, kind: k) }
         }), ("Secrets", design.secrets.keys.sorted().map { n in
@@ -184,7 +184,7 @@ struct ConnectorsInspector: View {
         let m = c?.mapping(for: w.id) ?? []
         return BuildInspector(kicker: "Write block · field mapping", tag: d.readOnly ? "read-only" : nil, title: w.block, scrolls: scrolls) {
             InspectorRow(key: "Recipe", value: w.recipe)
-            InspectorRow(key: "Writes to", value: w.system)
+            InspectorRow(key: w.routed.isEmpty ? "Writes to" : "Writes to (by document type)", value: w.systemsLine)
             if let s = w.says { Text(s).wbFont(12).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true) }
             if let c, !c.implied {
                 slot("Record field → \(c.name) field") {
@@ -208,7 +208,7 @@ struct ConnectorsInspector: View {
                     }
                 }
             } else {
-                BuildPlaceNote(tone: .caution, title: "Stand-in only", text: "\(w.system) has no connector yet. On the emulator the stand-in records the write; add a connector from the palette to map its fields.")
+                BuildPlaceNote(tone: .caution, title: "Stand-in only", text: "\(w.systemsLine) has no connector yet. On the emulator the stand-in records the write; add a connector from the palette to map its fields.")
             }
         }
     }

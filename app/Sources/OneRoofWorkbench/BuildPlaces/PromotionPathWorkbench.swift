@@ -224,6 +224,42 @@ public final class PromotionPathModel {
 
     public func rollBack(_ env: String) { act("Rolled \(path.environment(env)?.name ?? env) back") { try $0.rollBack(env, project: $1, now: now()) } }
 
+    // MARK: LAB-2788 · approvals and the canary feed
+
+    /// Records an approval for the composer's version into `env` by a person (the wire inspector's "Approve as…").
+    public func approve(as person: String, for env: String) {
+        guard let c = pkg else { refuse("No package to approve: compose one in Ship › Package composer."); return }
+        act("\(path.team?.person(person)?.name ?? person) approved \(c.version) for \(path.environment(env)?.name ?? env)") {
+            try $0.approve(version: c.version, for: env, by: person, project: $1, now: now())
+        }
+    }
+
+    /// Who may approve an `approved by <card>` chip: the people on that card.
+    public func approvers(_ card: String) -> [TeamPerson] { (path.team?.role(card)?.people ?? []).compactMap { path.team?.person($0) } }
+
+    /// Has someone on `card` approved the composer's version into `env`?
+    public func approved(_ card: String, into env: String) -> String? {
+        guard let c = pkg else { return nil }
+        let people = Set(path.team?.role(card)?.people ?? [])
+        return path.approvals.last { $0["version"]?.string == c.version && $0["to"]?.string == env && people.contains($0["by"]?.string ?? "") }?["by"]?.string
+    }
+
+    /// The runtime feed's reading for a running canary (nil: no feed file, the error rate is typed by hand).
+    public func canaryReading(_ env: String) -> Result<CanaryReading, Error>? {
+        guard let p = project else { return nil }
+        do { return try CanaryFeed.read(project: p, env: env).map { .success($0) } } catch { return .failure(error) }
+    }
+
+    /// Ends the canary with the feed's error rate.
+    public func finishCanaryFromFeed(_ env: String) {
+        var line = "Canary ended from the runtime feed"
+        act(line) { path, p in
+            let r = try path.finishCanaryFromFeed(env, project: p, now: now())
+            line = "Canary \(r.passed ? "passed" : "rolled back") at \(TeamDesign.fmt((r.reading.errorRate * 1000).rounded() / 10))% errors (\(r.reading.source))"
+        }
+        if message == nil { workbench.announce(line) }
+    }
+
     public var fileText: String { path.text }
 
     // MARK: Run bar
@@ -367,6 +403,7 @@ struct PromotionPathInspector: View {
                                    text: why.isEmpty ? w.chips : why.prefix(4).joined(separator: "\n"))
                 }
             }
+            if let run = p.canaryRunning(e.id) { canaryEnd(e, run, p) }
             let h = p.history(e.id)
             if !h.isEmpty {
                 slot("Freight") { ForEach(Array(h.suffix(5).enumerated()), id: \.offset) { _, f in InspectorRow(key: f.version, value: "\(f.how) · \(f.at.prefix(16))") } }
@@ -387,6 +424,9 @@ struct PromotionPathInspector: View {
                     }
                 }
             }
+            ForEach(w.conditions.compactMap { c -> String? in if case .approvedBy(let card) = c { return card }; return nil }, id: \.self) { card in
+                approval(card, w, p)
+            }
             BuildPlaceNote(tone: .good, title: "The trials gate stays", text: "Promotion along any wire needs the Ship-gate trials passed in real mode (T7), the exam bar in real mode and a clean package check.")
             slot("Canary") {
                 if let c = w.canary {
@@ -402,6 +442,44 @@ struct PromotionPathInspector: View {
                                text: why.isEmpty ? "Promote from the run bar." : why.prefix(5).joined(separator: "\n"))
             }
             if interactive && !p.readOnly { SmallButton(title: "Take the wire off", destructive: true) { model.disconnect(w.from, w.to) } }
+        }
+    }
+
+    /// LAB-2788 · "Approve as…": a person on the chip's card approves the composer's version into the wire's target.
+    @ViewBuilder private func approval(_ card: String, _ w: PromotionWire, _ p: PromotionPath) -> some View {
+        let name = p.team?.role(card)?.name ?? card
+        slot("Approved by \(name)") {
+            if let by = model.approved(card, into: w.to) {
+                BuildPlaceNote(tone: .good, title: "Approved", text: "\(p.team?.person(by)?.name ?? by) approved \(model.pkg?.version ?? "the package") for \(p.environment(w.to)?.name ?? w.to).")
+            } else {
+                ChoiceBox(title: "Approve as…", options: model.approvers(card).map { Option(id: $0.id, label: $0.name) },
+                          interactive: interactive && !p.readOnly && model.pkg != nil) { model.approve(as: $0, for: w.to) }
+                    .accessibilityIdentifier("path.approve.\(card)")
+                Text("Recorded in \(PromotionPath.approvalsFile); the chip opens once someone on \(name) approves this version.")
+                    .wbFont(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// LAB-2788 · a running canary ends from the runtime feed when there is one, else from the error rate typed here.
+    @ViewBuilder private func canaryEnd(_ e: ShipEnvironment, _ run: Freight, _ p: PromotionPath) -> some View {
+        slot("Canary · \(run.version)") {
+            switch model.canaryReading(e.id) {
+            case .success(let r)?:
+                BuildPlaceNote(tone: r.isFinal ? .good : .caution, title: "Runtime feed: \(TeamDesign.fmt((r.errorRate * 1000).rounded() / 10))% errors",
+                               text: r.source + (r.phase.map { " · \($0)" } ?? "") + (r.version.map { " · \($0)" } ?? ""))
+                SmallButton(title: "End the canary from the feed", primary: true, interactive: interactive && !p.readOnly) { model.finishCanaryFromFeed(e.id) }
+                    .accessibilityIdentifier("path.canary.feed")
+            case .failure(let err)?:
+                BuildPlaceNote(tone: .bad, title: "Runtime feed unreadable", text: (err as? LocalizedError)?.errorDescription ?? "\(err)")
+            case nil:
+                Text("No runtime feed (\(CanaryFeed.file(e.id))): type the error rate the canary saw.").wbFont(11.5).foregroundStyle(t.text2.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            FieldBox(text: "", placeholder: "observed errors, e.g. 1.5%", mono: true, interactive: interactive && !p.readOnly) { s in
+                if let v = Double(s.trimmingCharacters(in: CharacterSet(charactersIn: "% "))) { model.finishCanary(e.id, errorRate: v / 100) }
+            }
+            .accessibilityIdentifier("path.canary.manual")
         }
     }
 

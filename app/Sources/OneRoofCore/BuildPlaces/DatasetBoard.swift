@@ -133,6 +133,14 @@ public struct DatasetBoard: Equatable, Sendable {
     public var readOnly: Bool
     public var allowed: Set<String>
     public var projectName: String
+    /// LAB-2767 · groups drawn folded: in each zone, a folded group's files are one block (its count and size), so a large
+    /// dataset or a docket folder is one block. A view setting: never written.
+    public var foldedGroups: Set<String> = []
+
+    /// A board with more files than this opens with every group of more than `foldGroupsAbove` files folded (Acme's
+    /// 111 files open unfolded).
+    public static let foldAbove = 150
+    public static let foldGroupsAbove = 8
 
     public struct Refusal: Error, LocalizedError, Equatable { public var message: String; public var errorDescription: String? { message } }
 
@@ -149,8 +157,43 @@ public struct DatasetBoard: Equatable, Sendable {
             return DatasetFile(path: p, dataClass: f["class"]?.string ?? "unclassified", source: f["source"]?.string ?? "", licence: f["licence"]?.string ?? "",
                                bytes: Int(f["bytes"]?.double ?? 0), sha256: f["sha256"]?.string)
         }
-        return DatasetBoard(project: project, files: files, readOnly: readOnly ?? (sys?["read_only"]?.bool ?? false),
-                            allowed: ProjectManifest.allowedClasses(project), projectName: sys?["name"]?.string ?? (project as NSString).lastPathComponent)
+        var b = DatasetBoard(project: project, files: files, readOnly: readOnly ?? (sys?["read_only"]?.bool ?? false),
+                             allowed: ProjectManifest.allowedClasses(project), projectName: sys?["name"]?.string ?? (project as NSString).lastPathComponent)
+        if files.count > foldAbove {
+            b.foldedGroups = Set(Dictionary(grouping: files, by: \.group).filter { $0.value.count > foldGroupsAbove }.keys)
+        }
+        return b
+    }
+
+    // MARK: Fold (LAB-2767)
+
+    /// Groups that hold more than one file (the ones a fold shortens).
+    public var foldableGroups: [String] { Dictionary(grouping: files, by: \.group).filter { $0.value.count > 1 }.keys.sorted() }
+    public mutating func toggleFold(_ group: String) {
+        if foldedGroups.contains(group) { foldedGroups.remove(group) } else if groups.contains(group) { foldedGroups.insert(group) }
+    }
+    public mutating func foldAll() { foldedGroups = Set(foldableGroups) }
+    public mutating func unfoldAll() { foldedGroups = [] }
+    public static func groupBlock(_ zone: DataClassZone, _ group: String) -> BlockID { "group:\(zone.rawValue):\(group)" }
+    /// The zone and group a folded group block stands for.
+    public static func group(of block: BlockID) -> (zone: DataClassZone, group: String)? {
+        guard block.hasPrefix("group:") else { return nil }
+        let rest = block.dropFirst(6)
+        guard let c = rest.firstIndex(of: ":"), let z = DataClassZone(rawValue: String(rest[..<c])) else { return nil }
+        return (z, String(rest[rest.index(after: c)...]))
+    }
+    public func files(in zone: DataClassZone, group: String) -> [DatasetFile] { files(in: zone).filter { $0.group == group } }
+
+    /// Moves every file of a group in one zone to another zone (a folded block dragged): one manifest write.
+    public mutating func reclassify(group: String, from: DataClassZone, to zone: DataClassZone) throws {
+        if let r = refusal(zone: zone) { throw Refusal(message: r) }
+        let fs = files(in: from, group: group)
+        guard !fs.isEmpty else { throw Refusal(message: "\(group) has no file in \(from.rawValue)") }
+        guard from != zone else { return }
+        try ProjectManifest.refresh(project: project, paths: [], reclassify: Dictionary(uniqueKeysWithValues: fs.map { ($0.path, zone.rawValue) }))
+        let keep = foldedGroups
+        self = Self.load(project: project, readOnly: readOnly)
+        foldedGroups = keep
     }
 
     public var totalBytes: Int { files.reduce(0) { $0 + $1.bytes } }
@@ -198,7 +241,9 @@ public struct DatasetBoard: Equatable, Sendable {
         let entry = ProjectManifest.Entry(path: rel, dataClass: zone.rawValue, source: "added from Finder (\(url.lastPathComponent)) on \(day)",
                                           licence: zone == .public ? "public record" : "provided by the project's owner")
         try ProjectManifest.refresh(project: project, paths: [rel], added: [rel: entry])
+        let keep = foldedGroups
         self = Self.load(project: project, readOnly: readOnly)
+        foldedGroups = keep
         return files.first { $0.path == rel } ?? DatasetFile(path: rel, dataClass: zone.rawValue, source: entry.source, licence: entry.licence, bytes: data.count)
     }
 
@@ -208,7 +253,9 @@ public struct DatasetBoard: Equatable, Sendable {
         guard let f = files.first(where: { $0.path == path }) else { throw Refusal(message: "\(path) is not on the board") }
         guard f.dataClass != zone.rawValue else { return }
         try ProjectManifest.refresh(project: project, paths: [], reclassify: [path: zone.rawValue])
+        let keep = foldedGroups
         self = Self.load(project: project, readOnly: readOnly)
+        foldedGroups = keep
     }
 
     /// Takes a sample off the board: the file and its manifest entry.
@@ -216,7 +263,9 @@ public struct DatasetBoard: Equatable, Sendable {
         if readOnly { throw Refusal(message: "\(projectName) is read-only") }
         try? FileManager.default.removeItem(atPath: (project as NSString).appendingPathComponent(path))
         try ProjectManifest.refresh(project: project, paths: [path])
+        let keep = foldedGroups
         self = Self.load(project: project, readOnly: readOnly)
+        foldedGroups = keep.intersection(groups)
     }
 
     // MARK: The canvas
@@ -232,16 +281,29 @@ public struct DatasetBoard: Equatable, Sendable {
         var blocks: [Block] = [], frames: [GraphFrame] = []
         for z in DataClassZone.allCases {
             let fs = files(in: z)
+            var members: [BlockID] = []
+            var foldedSeen: Set<String> = []
             for f in fs {
+                if foldedGroups.contains(f.group) {
+                    guard foldedSeen.insert(f.group).inserted else { continue }
+                    let gs = files(in: z, group: f.group), id = Self.groupBlock(z, f.group)
+                    let name = f.group.split(separator: "/").last.map(String.init) ?? f.group
+                    blocks.append(Block(id: id, kind: .data, typeRef: nil, label: name,
+                                        sub: "\(gs.count) files · \(Self.size(gs.reduce(0) { $0 + $1.bytes })) · folded",
+                                        properties: ["class": .string(z.rawValue), "group": .string(f.group), "folded": true]))
+                    members.append(id)
+                    continue
+                }
                 blocks.append(Block(id: f.blockId, kind: .data, typeRef: TypeRef(.data, f.path), label: f.name, sub: "\(f.group) · \(Self.size(f.bytes))",
                                     properties: ["class": .string(f.dataClass)]))
+                members.append(f.blockId)
             }
             // An empty zone keeps a placeholder so it is drawn (and can take a drop).
             if fs.isEmpty {
                 blocks.append(Block(id: "empty:\(z.rawValue)", kind: .data, typeRef: nil, label: "drop a file here",
                                     sub: refusal(zone: z) == nil ? "from Finder · \(z.rawValue)" : "not here", properties: ["placeholder": true]))
             }
-            let members = fs.isEmpty ? ["empty:\(z.rawValue)"] : fs.map(\.blockId)
+            if fs.isEmpty { members = ["empty:\(z.rawValue)"] }
             frames.append(GraphFrame(id: z.frameId, kind: .zone, members: members,
                                      properties: ["title": .string("\(z.title) · \(fs.count) file\(fs.count == 1 ? "" : "s") · \(Self.size(fs.reduce(0) { $0 + $1.bytes }))"),
                                                   "class": .string(z.rawValue)]))
@@ -257,10 +319,15 @@ public struct DatasetBoard: Equatable, Sendable {
         for z in DataClassZone.allCases {
             let fs = files(in: z).sorted { ($0.group, $0.path) < ($1.group, $1.path) }
             if fs.isEmpty { pos["empty:\(z.rawValue)"] = GraphPoint(x: x, y: 0); x += colW + 160; continue }
-            var col = 0, row = 0
+            var ids: [BlockID] = []
             for f in fs {
+                let id = foldedGroups.contains(f.group) ? Self.groupBlock(z, f.group) : f.blockId
+                if ids.last != id { ids.append(id) }
+            }
+            var col = 0, row = 0
+            for id in ids {
                 if row == perCol { col += 1; row = 0 }
-                pos[f.blockId] = GraphPoint(x: x + Double(col) * colW, y: Double(row) * rowH)
+                pos[id] = GraphPoint(x: x + Double(col) * colW, y: Double(row) * rowH)
                 row += 1
             }
             x += Double(col + 1) * colW + 70

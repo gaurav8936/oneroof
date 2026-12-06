@@ -30,7 +30,7 @@ final class RigTests: XCTestCase {
         XCTAssertEqual(rig.places.package?.version, "2015.1")
         XCTAssertEqual(rig.sources.first?.requests.count, 12)
         XCTAssertEqual(rig.cast?.people.count, 12)
-        XCTAssertEqual(rig.standIns.map(\.system), ["compliance-tracker", "records"], "Trials T0i/T0j: every recipe write system, and r01's probe")
+        XCTAssertEqual(rig.standIns.map(\.system), ["compliance-tracker", "contract-register", "erp", "vendor-risk"], "Trials T0i/T0j: every recipe write system, and r01's probe")
         XCTAssertEqual(rig.clock, Rig.Clock(mode: "virtual", start: "2015-01-01T00:00:00Z", today: "2026-12-03"))
         XCTAssertTrue(Rig.invariantIds.allSatisfy { rig.isOn($0) })
     }

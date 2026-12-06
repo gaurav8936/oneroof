@@ -169,7 +169,7 @@ final class SignedAcceptTests: XCTestCase {
         XCTAssertTrue(after.hasPrefix("# Generated from data/requests/r01.json"), "the header comment is kept")
         XCTAssertEqual(cli(["run", "--project", p, "--only", "r01-go166-rule-change"]).code, 0)
         let hist = cli(["accepted", "--project", p])
-        XCTAssertTrue(hist.out.first?.contains("accepted without a fix: 1") ?? false, hist.all)
+        XCTAssertTrue(hist.out.first?.contains("accepted without a fix: \(Self.acmeSigned.count + 1)") ?? false, hist.all)
         XCTAssertTrue(hist.all.contains("r01-go166-rule-change · new behaviour · signed escalation"), hist.all)
     }
 
@@ -221,13 +221,14 @@ final class SignedAcceptTests: XCTestCase {
         XCTAssertEqual(nb.acceptedBy, "rev-acme-gc-reg")
         XCTAssertEqual(cli(["run", "--project", p, "--only", "r03-obligation-lookup"]).code, 0)
         let rows = SignedAccept.history(try SystemProject.load(p))
-        XCTAssertEqual(rows.map(\.kind), [.differences], "Acme's unsigned H2 baselines are not counted; the signed one is")
-        XCTAssertEqual(rows.first?.scenario, "r03-obligation-lookup")
+        XCTAssertEqual(rows.filter { $0.scenario == "r03-obligation-lookup" }.map(\.kind), [.differences], "Acme's unsigned H2 baselines are not counted; the signed one is")
+        XCTAssertEqual(Set(rows.map(\.scenario)), Set(Self.acmeSigned + ["r03-obligation-lookup"]), "with Acme's own signed acceptances (LAB-2795)")
     }
     /// Trials T3g (LAB-2716): a story's first baseline records an outcome and accepts no difference, so the "accepted
     /// without a fix" count leaves it out; Acme's 16 T3g stories were accepted this way. A later difference counts.
     func testAFirstBaselineIsNotAnAcceptanceWithoutAFix() throws {
-        XCTAssertEqual(SignedAccept.history(try SystemProject.load(p)).count, 0, "Acme's first baselines (H2 unsigned, T3g first) count nothing")
+        XCTAssertEqual(Set(SignedAccept.history(try SystemProject.load(p)).map(\.scenario)), Set(Self.acmeSigned),
+                       "Acme's first baselines (H2 unsigned, T3g first) count nothing; LAB-2795's three signed differences do")
         for id in ["variant-r01-gc-rejects", "route-int139-ambiguous-to-person"] {
             XCTAssertEqual(try Baselines.load(try SystemProject.load(p), id)?.first, true, id)
         }
@@ -236,13 +237,17 @@ final class SignedAcceptTests: XCTestCase {
         XCTAssertEqual(cli(["accept", "r03-obligation-lookup", "--project", p, "--note", "first look", "--by", "rev-acme-gc-reg"]).code, 0)
         let first = try XCTUnwrap(try Baselines.load(try SystemProject.load(p), "r03-obligation-lookup"))
         XCTAssertEqual(first.first, true)
-        XCTAssertEqual(SignedAccept.history(try SystemProject.load(p)).count, 0)
+        XCTAssertEqual(SignedAccept.history(try SystemProject.load(p)).count, Self.acmeSigned.count, "a first baseline adds nothing")
         var b = first
         b.outcome.usd += 1
         b.first = nil
         try b.json.write(to: URL(fileURLWithPath: p + "/trials/.baseline/r03-obligation-lookup.json"))
         XCTAssertEqual(cli(["accept", "r03-obligation-lookup", "--project", p, "--note", "the price is right", "--by", "rev-acme-gc-reg"]).code, 0)
         XCTAssertNil(try Baselines.load(try SystemProject.load(p), "r03-obligation-lookup")?.first)
-        XCTAssertEqual(SignedAccept.history(try SystemProject.load(p)).map(\.scenario), ["r03-obligation-lookup"])
+        XCTAssertEqual(Set(SignedAccept.history(try SystemProject.load(p)).map(\.scenario)), Set(Self.acmeSigned + ["r03-obligation-lookup"]))
     }
+
+    /// LAB-2795: the three Acme baselines re-accepted, signed, when records were routed by document type (a deliberate
+    /// difference, so they count as accepted without a fix).
+    static let acmeSigned = ["r04-soc2-stale-review", "r06-contract-review", "writes-r05-approved-one-record"]
 }

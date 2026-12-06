@@ -145,11 +145,11 @@ final class StandInTests: XCTestCase {
         XCTAssertEqual(refused.evidence?.writes, [])
     }
 
-    func testADocumentSignedOffWritesItsRecordToRecords() throws {
+    func testADocumentSignedOffWritesItsRecordToItsTypesTarget() throws {
         let r = run(try scenario("r06-contract-review"))
         XCTAssertEqual(r.result, .pass, r.line)
         let w = try XCTUnwrap(r.evidence?.writes?.first)
-        XCTAssertEqual(w.system, "records")
+        XCTAssertEqual(w.system, "contract-register", "LAB-2795: a contract's record goes to the contract register")
         XCTAssertEqual(w.block, "record_write")
         XCTAssertEqual(w.fields["document"], "ctr-msa-0001")
         XCTAssertEqual(w.fields["doc_type"], "contract")
@@ -308,20 +308,20 @@ final class StandInTests: XCTestCase {
         let rep = CrossPlaceChecks.run(project: Self.reference)
         XCTAssertTrue(CrossPlaceChecks.ids.contains("X12"))
         XCTAssertEqual(rep.problems.filter { $0.check == "X12" }, [])
-        // A rig that lists both stand-ins is clean too.
+        // A rig that lists the four stand-ins is clean too (LAB-2795: the tracker and the three document targets).
         let root = try makeCopy()
-        try write(root, "trials/rig.yaml", "{\"rig\": 1, \"stand_ins\": [{\"system\": \"compliance-tracker\"}, {\"system\": \"records\"}]}\n")
+        try write(root, "trials/rig.yaml", "{\"rig\": 1, \"stand_ins\": [{\"system\": \"compliance-tracker\"}, {\"system\": \"contract-register\"}, {\"system\": \"erp\"}, {\"system\": \"vendor-risk\"}]}\n")
         XCTAssertEqual(CrossPlaceChecks.run(project: root).problems.filter { $0.check == "X12" }, [])
     }
 
     func testX12FailsWhenAWriteOrAProbeHasNoStandIn() throws {
         let root = try makeCopy()
-        try write(root, "trials/rig.yaml", "{\"rig\": 1, \"stand_ins\": [{\"system\": \"records\", \"records\": \"writes\"}]}\n")
+        try write(root, "trials/rig.yaml", "{\"rig\": 1, \"stand_ins\": [{\"system\": \"contract-register\"}, {\"system\": \"erp\"}, {\"system\": \"vendor-risk\", \"records\": \"writes\"}]}\n")
         let ps = CrossPlaceChecks.run(project: root).problems.filter { $0.check == "X12" }
         // The recipe's write, then every story with a `writes` or `never: writes` probe on compliance-tracker: r01, the two
         // r01 threads, and since Trials T3g VP Rates, the deputy's approve, int-002, GC's reject and the correction.
         XCTAssertEqual(ps.count, 9, ps.map(\.message).joined(separator: "\n"))
-        XCTAssertEqual(ps.first?.message, "docket-change-to-action's write tracker_task goes to compliance-tracker, which has no stand-in in the rig (stand-ins: records): a trial would never deliver it")
+        XCTAssertEqual(ps.first?.message, "docket-change-to-action's write tracker_task goes to compliance-tracker, which has no stand-in in the rig (stand-ins: contract-register, erp, vendor-risk): a trial would never deliver it")
         XCTAssertEqual(ps.first?.fixes.first?.safe, true)
         XCTAssertTrue(ps.contains { $0.message.hasPrefix("r01-go166-rule-change expects writes to compliance-tracker, which has no stand-in") })
         XCTAssertTrue(ps.contains { $0.message.hasPrefix("thread-r01-resubmitted-duplicate expects writes to compliance-tracker, which has no stand-in") })
@@ -331,7 +331,7 @@ final class StandInTests: XCTestCase {
         try write(root2, "trials/scenarios/r01-go166-rule-change.yaml",
                   try String(contentsOfFile: r01, encoding: .utf8).replacingOccurrences(of: "system: compliance-tracker", with: "system: tracker"))
         let ps2 = CrossPlaceChecks.run(project: root2).problems.filter { $0.check == "X12" }
-        XCTAssertEqual(ps2.map(\.message), ["r01-go166-rule-change expects writes to tracker, which has no stand-in and no recipe writes to (stand-ins: compliance-tracker, records)"])
+        XCTAssertEqual(ps2.map(\.message), ["r01-go166-rule-change expects writes to tracker, which has no stand-in and no recipe writes to (stand-ins: compliance-tracker, contract-register, erp, vendor-risk)"])
     }
 
     // MARK: r01's probe
@@ -374,6 +374,7 @@ final class StandInTests: XCTestCase {
         XCTAssertEqual(bad.unresolved, ["nope"])
         XCTAssertEqual(StandIns.event("review.on_approve"), "review.approve")
         XCTAssertEqual(StandIns.event("review.approve"), "review.approve")
-        XCTAssertEqual(StandIns.systems(project), StandInSystems(systems: ["compliance-tracker", "records"], source: .rig), "Acme's rig lists both (T2a pull, T0i)")
+        XCTAssertEqual(StandIns.systems(project), StandInSystems(systems: ["compliance-tracker", "contract-register", "erp", "vendor-risk"], source: .rig),
+                       "Acme's rig lists the tracker and the three document targets (T2a pull, T0i, LAB-2795)")
     }
 }

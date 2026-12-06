@@ -32,7 +32,7 @@ public final class DatasetBoardModel {
 
     public convenience init(project: String, readOnly: Bool? = nil) { self.init(board: DatasetBoard.load(project: project, readOnly: readOnly)) }
 
-    func rebuild() {
+    func rebuild(relayout: Bool = false) {
         let fresh = workbench.graph.blocks.isEmpty
         let old = fresh ? nil : workbench
         let wb = WorkbenchModel(graph: board.graph(), layout: board.layout(), title: ProjectManifest.file, kindTag: "DATASET",
@@ -49,7 +49,34 @@ public final class DatasetBoardModel {
         wb.states = st
         wb.onBlocksDropped = { [weak self] moves in self?.dropped(moves) ?? false }
         workbench = wb
-        if fresh { wb.fit() }
+        if fresh || relayout { wb.fit() }
+    }
+
+    // MARK: Fold (LAB-2767)
+
+    /// Folds or unfolds a group: a folded group is one block per zone (count and size).
+    public func toggleFold(_ group: String) {
+        board.toggleFold(group)
+        rebuild(relayout: true)
+        if board.foldedGroups.contains(group), let z = DataClassZone.allCases.first(where: { !board.files(in: $0, group: group).isEmpty }) {
+            workbench.selection = .block(DatasetBoard.groupBlock(z, group))
+        }
+        workbench.announce(board.foldedGroups.contains(group) ? "Folded \(group)" : "Unfolded \(group)")
+    }
+    public var allFolded: Bool { !board.foldableGroups.isEmpty && Set(board.foldableGroups).isSubset(of: board.foldedGroups) }
+    /// Folds every group of more than one file, or unfolds them all (the run bar's button).
+    public func foldAllOrNone() {
+        if allFolded { board.unfoldAll() } else { board.foldAll() }
+        rebuild(relayout: true)
+        workbench.announce(allFolded ? "Every group folded" : "Every group unfolded")
+    }
+
+    public func reclassify(group: String, from: DataClassZone, to z: DataClassZone) {
+        do {
+            try board.reclassify(group: group, from: from, to: z)
+            changed("\(group) is \(z.rawValue) now")
+            workbench.selection = .block(DatasetBoard.groupBlock(z, group))
+        } catch { refuse(error) }
     }
 
     /// The zone under a point on the canvas (graph points).
@@ -59,6 +86,13 @@ public final class DatasetBoardModel {
 
     /// A drag ended: a file block dropped inside another class zone changes class there.
     func dropped(_ moves: [BlockID: GraphPoint]) -> Bool {
+        for (id, p) in moves {
+            guard let g = DatasetBoard.group(of: id) else { continue }
+            let centre = CanvasPoint(p.x + CanvasMetrics.blockWidth(.data) / 2, p.y + CanvasMetrics.blockHeight / 2)
+            guard let z = zone(at: centre), z != g.zone else { continue }
+            reclassify(group: g.group, from: g.zone, to: z)
+            return true
+        }
         for (id, p) in moves where id.hasPrefix("file:") {
             let path = String(id.dropFirst(5))
             let centre = CanvasPoint(p.x + CanvasMetrics.blockWidth(.data) / 2, p.y + CanvasMetrics.blockHeight / 2)
@@ -127,8 +161,9 @@ public final class DatasetBoardModel {
                     if let urls = self.chooseFiles?(), !urls.isEmpty { self.add(urls, zone: z) }
                 }
             }),
-            ("Groups on the board", board.groups.prefix(8).map { g in
-                BuildPaletteItem(id: "group.\(g)", kind: .data, label: String(g.split(separator: "/").map { String($0.prefix(22)) }.joined(separator: "/").prefix(30)), sub: "\(board.files.filter { $0.group == g }.count) files") {}
+            ("Groups on the board (click to fold)", board.groups.prefix(8).map { g in
+                BuildPaletteItem(id: "group.\(g)", kind: .data, label: String(g.split(separator: "/").map { String($0.prefix(22)) }.joined(separator: "/").prefix(30)),
+                                 sub: "\(board.files.filter { $0.group == g }.count) files" + (board.foldedGroups.contains(g) ? " · folded" : "")) { [weak self] in self?.toggleFold(g) }
             }),
         ]
     }
@@ -151,7 +186,9 @@ public struct DatasetBoardView: View {
         } inspector: {
             DatasetInspector(model: model, scrolls: !snapshot, interactive: !snapshot)
         } runBar: {
-            BuildPlaceRunBar(tone: model.tone, headline: model.headline, line: model.line, interactive: !snapshot)
+            BuildPlaceRunBar(tone: model.tone, headline: model.headline, line: model.line,
+                             buttons: [(model.allFolded ? "Unfold groups" : "Fold groups", !model.board.foldableGroups.isEmpty, { model.foldAllOrNone() })],
+                             interactive: !snapshot)
         }
         .overlay {
             if targeted {
@@ -197,6 +234,8 @@ struct DatasetInspector: View {
         switch model.workbench.selection {
         case .block(let b) where b.hasPrefix("file:"):
             if let f = model.board.files.first(where: { $0.blockId == b }) { file(f) }
+        case .block(let b) where b.hasPrefix("group:"):
+            if let g = DatasetBoard.group(of: b) { group(g.group, in: g.zone) }
         case .frame(let f) where DataClassZone.of(frame: f) != nil:
             zone(DataClassZone.of(frame: f)!)
         default:
@@ -225,6 +264,27 @@ struct DatasetInspector: View {
                 }
                 SmallButton(title: "Take off the board", destructive: true) { model.remove(f.path) }
             }
+            if model.board.foldableGroups.contains(f.group) { SmallButton(title: "Fold \(f.group)", interactive: interactive) { model.toggleFold(f.group) } }
+        }
+    }
+
+    private func group(_ g: String, in z: DataClassZone) -> some View {
+        let fs = model.board.files(in: z, group: g)
+        return BuildInspector(kicker: "Folded group", tag: model.board.readOnly ? "read-only" : nil, title: g, scrolls: scrolls) {
+            InspectorRow(key: "Zone", value: z.rawValue)
+            InspectorRow(key: "Files", value: "\(fs.count)")
+            InspectorRow(key: "Size", value: DatasetBoard.size(fs.reduce(0) { $0 + $1.bytes }))
+            ForEach(fs.prefix(10), id: \.path) { f in Text(f.name).wbFont(11.5, mono: true).foregroundStyle(t.text2.color).lineLimit(1) }
+            if fs.count > 10 { Text("and \(fs.count - 10) more").wbFont(11.5).foregroundStyle(t.text2.color) }
+            if editable {
+                Text("Class (every file in the group)").wbFont(12.5, .semibold).foregroundStyle(t.text.color)
+                RehearseFlow(spacing: 6) {
+                    ForEach(DataClassZone.allCases, id: \.self) { c in
+                        ValueChip(value: c.rawValue, on: c == z, interactive: model.board.refusal(zone: c) == nil) { model.reclassify(group: g, from: z, to: c) }
+                    }
+                }
+            }
+            SmallButton(title: "Unfold", interactive: interactive) { model.toggleFold(g) }
         }
     }
 

@@ -428,7 +428,7 @@ public struct RigBoard: Equatable, Sendable {
         for ref in p.at {
             guard case .file(let file, let key?) = ref, key.hasPrefix("writes."), let r = recipes.first(where: { $0.file == file }) else { continue }
             let wid = key.dropFirst("writes.".count).split(separator: ".").first.map(String.init) ?? ""
-            if let sys = (r.json["writes"]?.array ?? []).first(where: { $0["id"]?.string == wid })?["system"]?.string { writeSystems.append(sys) }
+            if let w = (r.json["writes"]?.array ?? []).first(where: { $0["id"]?.string == wid }) { writeSystems += StandIns.systems(ofWrite: w) }   // LAB-2795: routed too
         }
         let said = p.message.components(separatedBy: "(stand-ins:").first ?? p.message
         func standInsNamed() -> [RigBlock] {

@@ -137,7 +137,7 @@ struct WorkbenchCanvas: View {
             if let r = model.scene.frames[f.id] {
                 let tl = model.toScreen(CanvasPoint(r.x, r.y)), br = model.toScreen(CanvasPoint(r.maxX, r.maxY))
                 let budget = f.kind == .budget
-                FrameLabel(frame: f, selected: model.selection == .frame(f.id))
+                FrameLabel(frame: f, selected: model.selection == .frame(f.id), room: budget ? nil : Double(br.x - tl.x) - 24)
                     .fixedSize()
                     // The budget's label sits top right, the others top left (§ 7).
                     .frame(width: budget ? max(1, br.x - 12) : nil, alignment: .trailing)
@@ -152,7 +152,24 @@ struct WorkbenchCanvas: View {
 struct FrameLabel: View {
     let frame: GraphFrame
     let selected: Bool
+    /// LAB-2788 · the frame's width on screen less its margins: a title wider than that uses the frame's `short` title,
+    /// (kept whole), else is cut with "…" when it has none, so a wide canvas at fit zoom keeps its labels in bounds. nil = never shortened.
+    var room: Double? = nil
     @Environment(\.wbTheme) private var t
+
+    /// About how wide a 10-pt bold label is (SF Pro caps average ≈ 6.6 pt a character, plus the padding).
+    static func estimatedWidth(_ s: String) -> Double { Double(s.count) * 6.6 + 14 }
+
+    /// The label that fits `room`: the title, else the frame's short title (kept whole: it is already the fewest words
+    /// that say it), else a title with no short form cut with "…" (never under four characters).
+    static func fitted(_ f: GraphFrame, room: Double?) -> String {
+        let full = text(f)
+        guard let room, estimatedWidth(full) > room else { return full }
+        if let short = f.properties["short"]?.string { return short }
+        let short = full
+        let n = max(4, Int((room - 14) / 6.6) - 1)
+        return short.count > n ? String(short.prefix(n)).trimmingCharacters(in: CharacterSet(charactersIn: " ·")) + "…" : short
+    }
 
     static func text(_ f: GraphFrame) -> String {
         // V2 F6: a build place's lane or zone may carry its own title ("PINNED PARTS", "COMPUTE · THIS MAC · LOCAL").
@@ -180,7 +197,7 @@ struct FrameLabel: View {
     var body: some View {
         let budget = frame.kind == .budget
         let zone = frame.kind == .zone ? t.zone(frame.dataClass) : nil
-        Text(Self.text(frame))
+        Text(Self.fitted(frame, room: room))
             .wbFont(10, .bold)
             .foregroundStyle(budget ? t.canvas.color : zone?.ink.color ?? t.text2.color)
             .padding(.horizontal, 7).padding(.vertical, 3)

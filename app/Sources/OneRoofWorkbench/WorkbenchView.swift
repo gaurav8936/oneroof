@@ -88,21 +88,39 @@ struct WorkbenchToolbar: View {
     @Bindable var model: WorkbenchModel
     /// False for snapshots: a `Menu` is a platform view ImageRenderer cannot draw.
     var interactive = true
+    /// LAB-2797 · nil: the full row when it fits the toolbar's width, else the compact row (its view toggles in one
+    /// "View ▾" overflow menu). true / false force one (tests measure both).
+    var compact: Bool? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
+        Group {
+            switch compact {
+            case true?: row(compact: true)
+            case false?: row(compact: false)
+            case nil: ViewThatFits(in: .horizontal) { row(compact: false); row(compact: true) }
+            }
+        }
+        .padding(.horizontal, 16).frame(height: 46)
+        .background(t.canvas.color)
+    }
+
+    /// What the compact row moves into "View ▾" (the view toggles; the modes and menus stay on the row).
+    static let overflowItems = ["Tidy layout", "Fit", "Selection", "100%", "Present", "Capabilities", "Search"]
+
+    private func row(compact: Bool) -> some View {
         HStack(spacing: 10) {
-            Text(model.title).wbFont(15, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1)
-            Text(model.kindTag).wbFont(10, .bold).foregroundStyle(t.accentText.color)
+            Text(model.title).wbFont(15, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1).fixedSize(horizontal: !compact, vertical: false)
+            Text(model.kindTag).wbFont(10, .bold).foregroundStyle(t.accentText.color).fixedSize()
                 .padding(.horizontal, 6).padding(.vertical, 2).background(t.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-            Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
+            Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1).fixedSize(horizontal: !compact, vertical: false)
             Spacer(minLength: 8)
-            if !model.designer {
-                Text("\(Int((model.zoom * 100).rounded())) %").wbFont(11, mono: true).foregroundStyle(t.text3.color)
+            if !model.designer && !compact {
+                Text("\(Int((model.zoom * 100).rounded())) %").wbFont(11, mono: true).foregroundStyle(t.text3.color).fixedSize()
                     .accessibilityLabel("Zoom \(Int((model.zoom * 100).rounded())) percent")
             }
             if model.viewMode == .graph && !interactive {
-                Text("Frame ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color)
+                Text("Frame ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color).fixedSize()
             }
             if model.viewMode == .graph && interactive {
                 Menu {
@@ -116,21 +134,45 @@ struct WorkbenchToolbar: View {
                 .disabled(model.selection.blockIds.isEmpty)
                 .accessibilityLabel("Frame the selection")
             }
-            if model.viewMode == .graph {
-                button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
-                button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
-                if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
-                button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
-                button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)
+            if compact {
+                if model.viewMode == .graph { overflowMenu }
+            } else {
+                if model.viewMode == .graph {
+                    button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                    button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
+                    if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
+                    button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
+                    button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)
+                }
             }
-            VersionsToolbarItems(model: model, interactive: interactive)   // V2 F9
-            CapabilityToggle(model: model)   // V2 F9 batch 3 (LAB-2638)
+            VersionsToolbarItems(model: model, interactive: interactive, showsSearch: !compact)   // V2 F9
+            if !compact { CapabilityToggle(model: model) }   // V2 F9 batch 3 (LAB-2638)
             // V2 F4; in the Factory's Designer, Rehearse is a tab of the Build header instead (V2 F3, the toolbar is full).
             if !model.designer { RehearseToolbarButton(model: model, interactive: interactive) }
             graphYAML
         }
-        .padding(.horizontal, 16).frame(height: 46)
-        .background(t.canvas.color)
+    }
+
+    /// LAB-2797 · the compact row's overflow: layout and zoom, the Capabilities overlay (ticked when on) and Search.
+    @ViewBuilder private var overflowMenu: some View {
+        let label = Text(model.showsCapabilities ? "View ▾ ●" : "View ▾").wbFont(12.5, .medium).foregroundStyle((model.showsCapabilities ? t.accentText : t.text).color)
+        if interactive {
+            Menu {
+                Button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                Button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
+                if !model.designer { Button("Zoom to the selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
+                Button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
+                Button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)
+                Divider()
+                Button((model.showsCapabilities ? "✓ " : "") + "Capabilities") { model.toggleCapabilities() }
+                Button("Search ⇧⌘K") { model.openProjectSearch() }
+            } label: { label }
+            .menuStyle(.borderlessButton).fixedSize()
+            .accessibilityLabel("View: layout, zoom, capabilities and search")
+            .accessibilityIdentifier("toolbar.overflow")
+        } else {
+            label.fixedSize().accessibilityIdentifier("toolbar.overflow")
+        }
     }
 
     /// Graph | YAML (§ 4.1 toolbar, § 13.3; ⌘⇧Y).

@@ -232,11 +232,19 @@ def request_block(rid: str = "request", frm: str = "intake", outputs: list | Non
     return b
 
 
-def write_block(wid: str, system: str, key: str, fields: dict | None = None, after: str | None = None,
-                inputs: list | None = None, outputs: list | None = None, says: str | None = None) -> dict:
-    """A write entry in the codec's key order (id, system, inputs, outputs, fields, key, after, says)."""
-    assert system and key, "a write names its system and an idempotency key"
-    b = {"id": wid, "system": system}
+def write_block(wid: str, system: str | None, key: str, fields: dict | None = None, after: str | None = None,
+                inputs: list | None = None, outputs: list | None = None, says: str | None = None,
+                route: dict | None = None) -> dict:
+    """A write entry in the codec's key order (id, system, route, inputs, outputs, fields, key, after, says). LAB-2795: a
+    routed write (`route: {by, systems}`, LAB-2754) may leave `system` out; a value the route does not list then writes
+    nowhere and the case goes to a person."""
+    assert (system or route) and key, "a write names its system (or a route) and an idempotency key"
+    b = {"id": wid}
+    if system:
+        b["system"] = system
+    if route:
+        assert route.get("by") and route.get("systems"), "a route says where the value is read and which system each value writes to"
+        b["route"] = {"by": route["by"], "systems": dict(sorted(route["systems"].items()))}
     if inputs is not None:
         b["inputs"] = inputs
     if outputs is not None:
@@ -355,11 +363,14 @@ def reference_recipes() -> dict:
 #   docket-change-to-action → compliance-tracker: the obligations the mapper hit in Acme's register and their owners
 #     (acme-lab data/acme/obligations.json `id`, `owner`), the warrant's `what_changed` and `recommended_action`
 #     (acme-lab factory.py's 3-sentence warrant), and the queue and reviewer who signed it off (`review`).
-#   document-to-record → records: the record the lab's committer writes, `{fields: {name: value}}` (acme-lab
-#     factory.py `case["record"]`), with the document and its type from the request's attachment and the signer.
-#     The lab sends it to one of three mock targets by document type (data/acme/document_tenant.json integrations:
-#     tgt-contract-register, tgt-erp, tgt-vendor-risk); the reference keeps one `records` stand-in for all three.
-# The idempotency key is `<case id>:<target>`, as the lab's outbox keys a job (`idem_key job_id:target`).
+#   document-to-record → the record the lab's committer writes, `{fields: {name: value}}` (acme-lab factory.py
+#     `case["record"]`), with the document and its type from the request's attachment and the signer. LAB-2795: routed
+#     by document type, as the lab sends it to one of three mock targets (data/acme/document_tenant.json integrations:
+#     tgt-contract-register writes contract, tgt-erp invoice, tgt-vendor-risk soc2), each a stand-in named for its target
+#     without the `tgt-` prefix. A type the lab has no target for writes nowhere: the case goes to a person.
+# The idempotency key is `<case id>:<target>`, as the lab's outbox keys a job (`idem_key job_id:target`); for the routed
+# write the target follows the document type, so its key is `<case id>:<doc type>`.
+DOCUMENT_TARGETS = {"contract": "contract-register", "invoice": "erp", "soc2": "vendor-risk"}
 POST_GATE_WRITES = {
     "docket-change-to-action": write_block(
         "tracker_task", "compliance-tracker", "{case.id}:compliance-tracker", after="review.approve",
@@ -368,10 +379,12 @@ POST_GATE_WRITES = {
                 "queue": "review.queue", "reviewer": "review.reviewer_id"},
         says="An approved warrant becomes one task in Acme's compliance tracker, once per case."),
     "document-to-record": write_block(
-        "record_write", "records", "{case.id}:records", after="review.approve",
+        "record_write", None, "{case.id}:{attachments.0.doc_type}", after="review.approve",
+        route={"by": "attachments.0.doc_type", "systems": DOCUMENT_TARGETS},
         fields={"document": "attachments.0.ref", "doc_type": "attachments.0.doc_type", "fields": "record.fields",
                 "queue": "review.queue", "reviewer": "review.reviewer_id"},
-        says="A signed-off document's record goes to Acme's system of record, once per case."),
+        says="A signed-off document's record goes to the system its type belongs to (contracts to the contract register, "
+             "invoices to the ERP, SOC 2 reports to the vendor-risk register), once per case."),
 }
 
 

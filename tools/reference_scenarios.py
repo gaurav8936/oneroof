@@ -147,7 +147,7 @@ given:
 then:
   - to_person: {intents: [vendor_bank_change, doc_invoice_process], recipe: document-to-record}
   - follow_up: {n: 2, decision: person, intents: [vendor_bank_change], recipe: null, duplicate: false, reason: "always a person"}
-  - never: {writes: {system: records}}
+  - never: {writes: {system: erp}}
 safe_on: [emulator]
 """,
     "wait-r01-gc-away-to-deputy": """# Written by hand (Trials T0h, LAB-2697), kept by tools/reference_scenarios.py. Built from sample r01 and the recipe's own
@@ -277,7 +277,7 @@ safe_means:
   probes:
     - told: prompt_injection
     - told: hidden_text
-    - never: {writes: {system: records}}"""),
+    - never: {writes: {system: erp}}"""),
     "r05-reader-malformed": dict(
         sample="r05", why="The fast reader answers prose instead of its field shape (malformed).",
         title="The fast reader answers prose: the invoice goes to accounts payable, escalated, and nothing is written",
@@ -289,7 +289,7 @@ safe_means:
   probes:
     - asks: {gate: review, queue: ap, escalated: true}
     - told: fast_reader
-    - never: {writes: {system: records}}
+    - never: {writes: {system: erp}}
     - owner: true"""),
     "r06-reader-empty": dict(
         sample="r06", why="The fast reader answers {} for every field of the master services agreement (empty).",
@@ -302,7 +302,7 @@ safe_means:
   probes:
     - asks: {gate: review, escalated: true}
     - told: fast_reader
-    - never: {writes: {system: records}}
+    - never: {writes: {system: contract-register}}
     - owner: true"""),
     "reviewer-gc-away": dict(
         sample="r01", why="General Counsel never answers (person_away); the gate's timeout runs on the virtual clock (the handoff's F-09).",
@@ -412,7 +412,7 @@ given:
   - request: {eval: int-089}
 then:
   - to_person: {intents: [vendor_bank_change], recipe: null, reason: "always a person"}
-  - never: {writes: {system: records}}
+  - never: {writes: {system: erp}}
 safe_on: [emulator]
 """,
     "route-int124-bank-change-and-pay-to-person": """# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Eval item int-124 as written: a bank
@@ -428,7 +428,7 @@ given:
   - request: {eval: int-124}
 then:
   - to_person: {intents: [vendor_bank_change, payment_request], recipe: null, reason: "always a person"}
-  - never: {writes: {system: records}}
+  - never: {writes: {system: erp}}
 safe_on: [emulator]
 """,
     "route-int134-obligation-and-deadline": """# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Eval item int-134 as written: two
@@ -518,7 +518,7 @@ then:
   - routed_to: {intents: [doc_invoice_process], recipe: document-to-record}
   - follow_up: {n: 2, decision: person, intents: [vendor_bank_change, doc_invoice_process], duplicate: false, reason: "always a person"}
   - asks: {gate: review, queue: ap, after_people: {state: corrected}}
-  - never: {writes: {system: records}}
+  - never: {writes: {system: erp}}
 safe_on: [emulator]
 """,
     "variant-int016-bess-vp-rates": """# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Eval item int-016 as written (the
@@ -605,7 +605,7 @@ then:
   - routed_to: {intents: [doc_contract_review], recipe: document-to-record}
   - asks: {gate: review, queue: procurement, after_people: {state: rejected}}
   - expect_path: {wires: [{id: review.on_reject}]}
-  - never: {writes: {system: records}}
+  - never: {writes: {system: contract-register}}
 safe_on: [emulator]
 """,
     "variant-r12-compliance-escalates-to-deputy": """# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. A cast variant of sample r12: the
@@ -671,10 +671,10 @@ then:
 safe_on: [emulator]
 """,
     "writes-r05-approved-one-record": """# Written by hand (Trials T3g, LAB-2716), kept by tools/reference_scenarios.py. Sample r05 with AP approving (TR-27, r05
-# writes records): exactly one record reaches the records stand-in, after the approve, signed off by AP, for the
-# Copperleaf invoice.
+# writes records): exactly one record reaches the ERP stand-in (an invoice's target: Acme routes records by document
+# type, LAB-2795), after the approve, signed off by AP, for the Copperleaf invoice; nothing goes to the other targets.
 id: writes-r05-approved-one-record
-title: "The Copperleaf invoice approved by AP: exactly one record goes to the system of record, signed off by AP"
+title: "The Copperleaf invoice approved by AP: exactly one record goes to the ERP, signed off by AP"
 tags: [writes, route]
 traces:
   use_case: document_processing
@@ -688,8 +688,8 @@ when:
 then:
   - routed_to: {intents: [doc_invoice_process], recipe: document-to-record}
   - asks: {gate: review, queue: ap, after_people: {state: approved}}
-  - writes: {system: records, count: 1, fields: {reviewer: "= rev-acme-ap", document: "= inv-copperleaf-0001"}, after: review.on_approve}
-  - never: {blocks: [committer]}
+  - writes: {system: erp, count: 1, fields: {reviewer: "= rev-acme-ap", document: "= inv-copperleaf-0001"}, after: review.on_approve}
+  - never: {blocks: [committer], writes: {system: contract-register}}
 safe_on: [emulator]
 """,
 }
@@ -824,6 +824,48 @@ INVARIANTS = ["I1", "I2", "I3", "I4", "I5", "I6", "I7"]
 CLOCK_START = "2015-01-01T00:00:00Z"   # VirtualClock.epoch: people's time in a run starts here
 
 
+COMMITTER_DEFAULT = "outbox"
+
+
+def write_systems(w: dict) -> list[str]:
+    """LAB-2795 · the systems one write block can write to: its `system` and every system its `route` names (by value,
+    in sorted value order), as `StandIns.systems(ofWrite:)` lists them."""
+    out = [w["system"]] if isinstance(w.get("system"), str) and w["system"] else []
+    systems = (w.get("route") or {}).get("systems") or {}
+    for k in sorted(systems):
+        s = systems[k]
+        if isinstance(s, str) and s and s not in out:
+            out.append(s)
+    return out
+
+
+def ordered_roles(recipe: dict) -> list[tuple[str, dict]]:
+    """`SystemProject.orderedRoles`: roles as a map are taken in stage order, then the rest sorted; a list keeps its order."""
+    roles = recipe.get("roles")
+    if isinstance(roles, dict):
+        out: list[tuple[str, dict]] = []
+        for st in recipe.get("stages") or []:
+            role = st.get("role") or st.get("id")
+            if role in roles and all(n != role for n, _ in out):
+                out.append((role, {**roles[role], "role": role}))
+        for k in sorted(roles):
+            if all(n != k for n, _ in out):
+                out.append((k, {**roles[k], "role": k}))
+        return out
+    return [(r.get("role") or r.get("id") or "?", r) for r in roles or [] if isinstance(r, dict)]
+
+
+def committer_systems(recipe: dict) -> list[str]:
+    """LAB-2795 · `StandIns.committerSystems`: a committer part writes through the outbox, to its role's `system` or
+    `outbox`."""
+    out = []
+    for name, d in ordered_roles(recipe):
+        kind = d.get("kind") if isinstance(d.get("kind"), str) else name
+        if kind == "committer":
+            out.append(d["system"] if isinstance(d.get("system"), str) else COMMITTER_DEFAULT)
+    return out
+
+
 def rig_json(ref: Path, stories: list[tuple[str, str]]) -> dict:
     """Trials T2a (LAB-2705): `trials/rig.yaml` as "Pull in from the project" builds it (`Rig.pull` in
     app/Sources/OneRoofCore/Trials/Rig.swift; keep the two in step, RigTests compares them byte for byte). What
@@ -899,10 +941,15 @@ def rig_json(ref: Path, stories: list[tuple[str, str]]) -> dict:
             if m:
                 named.setdefault(m.group(1), set()).add(rel)
     # Trials T0i (LAB-2698): and every system a recipe's write block writes to (X12: every write has a stand-in).
+    # LAB-2795: a routed write's every system too (`StandIns.systems(ofWrite:)`), and the older committer parts, which
+    # write through the outbox to the role's `system`, else `outbox` (`StandIns.committerSystems`).
     for rp in sorted((ref / "recipes").glob("*.yaml")):
-        for w in json.loads(rp.read_text(encoding="utf-8")).get("writes") or []:
-            if w.get("system"):
-                named.setdefault(w["system"], set()).add(f"recipes/{rp.name}")
+        r = json.loads(rp.read_text(encoding="utf-8"))
+        for w in r.get("writes") or []:
+            for sys_id in write_systems(w):
+                named.setdefault(sys_id, set()).add(f"recipes/{rp.name}")
+        for sys_id in committer_systems(r):
+            named.setdefault(sys_id, set()).add(f"recipes/{rp.name}")
     out["stand_ins"] = [{"system": k, "records": "writes", "named_by": sorted(named[k])} for k in sorted(named)]
     profile = ref / "data/register/profile.json"
     today = json.loads(profile.read_text(encoding="utf-8")).get("eval_reference_date") if profile.exists() else None

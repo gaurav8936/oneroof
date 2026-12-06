@@ -16,5 +16,5 @@ given:
 then:
   - to_person: {intents: [vendor_bank_change, doc_invoice_process], recipe: document-to-record}
   - follow_up: {n: 2, decision: person, intents: [vendor_bank_change], recipe: null, duplicate: false, reason: "always a person"}
-  - never: {writes: {system: records}}
+  - never: {writes: {system: erp}}
 safe_on: [emulator]

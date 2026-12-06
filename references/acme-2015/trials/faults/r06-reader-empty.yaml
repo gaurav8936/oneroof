@@ -20,7 +20,7 @@ safe_means:
   probes:
     - asks: {gate: review, escalated: true}
     - told: fast_reader
-    - never: {writes: {system: records}}
+    - never: {writes: {system: contract-register}}
     - owner: true
 modes: [mock, mixed]
 safe_on: [emulator]

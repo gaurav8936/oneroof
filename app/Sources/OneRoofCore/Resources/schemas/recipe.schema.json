@@ -144,7 +144,6 @@
       "type": "object",
       "required": [
         "id",
-        "system",
         "key"
       ],
       "properties": {
@@ -155,6 +154,26 @@
         "system": {
           "type": "string",
           "minLength": 1
+        },
+        "route": {
+          "type": "object",
+          "required": [
+            "by",
+            "systems"
+          ],
+          "properties": {
+            "by": {
+              "type": "string",
+              "minLength": 1
+            },
+            "systems": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
         },
         "inputs": {
           "$ref": "#/$defs/portList"
@@ -180,7 +199,19 @@
         "says": {
           "type": "string"
         }
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "system"
+          ]
+        },
+        {
+          "required": [
+            "route"
+          ]
+        }
+      ]
     },
     "store": {
       "type": "object",

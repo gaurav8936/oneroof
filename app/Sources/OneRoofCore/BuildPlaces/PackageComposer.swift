@@ -240,6 +240,15 @@ public struct PackageComposer: Equatable, Sendable {
     public mutating func promote(to t: Target, project: String, readOnly: Bool = false, at date: Date = Date()) throws {
         guard !readOnly else { throw PromoteError.readOnly }
         if let b = blocked(t) { throw PromoteError.blocked(b) }
+        // LAB-2788 · one Promote: staging and a customer VM go along the Path's wire (its chips hold it the same way the
+        // Path's own button does, and the row says `via: path`). The emulator stays this composer's rehearse target.
+        if t != .emulator {
+            var path = PromotionPath.load(project: project, readOnly: false)
+            do { try path.promote(target: t, composer: self, project: project, now: date) }
+            catch let e as PromotionPath.Refusal { throw PromoteError.blocked(e.message.hasPrefix("Not promoted: ") ? String(e.message.dropFirst(14)) : e.message) }
+            promotions.append(t.rawValue)
+            return
+        }
         let rel = "package/promotions.json"
         var list = SystemProjectChecks.read(project, rel)?["promotions"]?.array ?? []
         list.append(.object(["version": .string(version), "to": .string(t.rawValue), "at": .string(ISO8601DateFormatter().string(from: date)),

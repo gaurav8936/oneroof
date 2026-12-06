@@ -274,6 +274,7 @@ public struct WatchDesign: Equatable, Sendable {
         }
         out += ShadowRule.problems(graph()).map(\.message)
         out += triggers.problems
+        out += driftTriggerProblems   // LAB-2797
         let ids = watches.map(\.id) + shadows.map(\.id)
         for d in Set(ids) where ids.filter({ $0 == d }).count > 1 { out.append("two watches are called \(d)") }
         return out
@@ -394,11 +395,12 @@ public struct WatchDesign: Equatable, Sendable {
     public static func watchBlock(_ id: String) -> BlockID { "watch:\(id)" }
     public static func shadowBlock(_ id: String) -> BlockID { "shadow:\(id)" }
     public static func sinkBlock(_ id: String) -> BlockID { "disagreements:\(id)" }
+    public static func judgeBlock(_ id: String) -> BlockID { "judge:\(id)" }
     public static func examBlock(_ set: String) -> BlockID { "exam:\(set)" }
 
     /// SLOTS on the left (the live models watched), WATCHES and SHADOW in the middle, THE EXAM SCHEDULE below: schedule
     /// triggers → exam sets → what a failure starts. Chips carry the latest reading, shadow result and trigger sentences.
-    public func graph(readings: [String: DriftReading] = [:], shadowRuns: [String: ShadowRun] = [:]) -> Graph {
+    public func graph(readings: [String: DriftReading] = [:], shadowRuns: [String: ShadowRun] = [:], judgements: [String: ShadowJudgement] = [:]) -> Graph {
         var blocks: [Block] = [], wires: [GraphWire] = [], frames: [GraphFrame] = []
         func blk(_ id: String, _ kind: BlockKind, _ label: String, _ sub: String, ins: [String] = [], outs: [String] = [], part: TypeRef.Part = .data,
                  props: [String: JSONValue] = [:]) -> Block {
@@ -422,10 +424,26 @@ public struct WatchDesign: Equatable, Sendable {
             let r = readings[w.id]
             blocks.append(blk(Self.watchBlock(w.id), .code, "drift · \(w.agent)",
                               w.baseline.map { _ in "PSI bar \(String(format: "%.2f", w.bar)) · last \(w.window) cases" } ?? "no baseline yet",
-                              ins: ["answers"], props: ["watch": "drift"]))
+                              ins: ["answers"], outs: driftTriggers(for: w.id).isEmpty ? [] : ["drifted"], props: ["watch": "drift"]))
             wire("w.\(w.id)", Self.slotBlock(w.target), "answers", Self.watchBlock(w.id), "answers", chip: r?.chip ?? (w.baseline == nil ? "no baseline yet" : "not read yet"))
         }
+        // LAB-2797 · what a drift starts: each `watch_drifted` trigger, wired from the watches it names, to its target.
+        var driftMembers: [BlockID] = []
+        for t in triggers.triggers where t.kind == .watchDrifted {
+            let tb = TriggerDesign.triggerBlock(t.id), target = TriggerDesign.targetBlock(t.starts)
+            blocks.append(blk(tb, .gate, t.id, t.sentence, ins: ["drifted"], outs: ["starts"], part: .gate, props: ["on_drift": true]))
+            driftMembers.append(tb)
+            for w in watches where t.settings["watch"]?.string == "any" || t.settings["watch"]?.string == w.id {
+                wire("drift:\(w.id)>\(t.id)", Self.watchBlock(w.id), "drifted", tb, "drifted", chip: "drifts past \(String(format: "%.2f", w.bar))")
+            }
+            if !blocks.contains(where: { $0.id == target }) {
+                blocks.append(blk(target, t.starts.hasPrefix("recipe:") ? .agent : .small, TriggerDesign.targetTitle(t.starts), "starts on a drift", ins: ["start"]))
+                driftMembers.append(target)
+            }
+            wire("starts:\(t.id)", tb, "starts", target, "start")
+        }
         frames.append(GraphFrame(id: "lane:watches", kind: .lane, members: watches.map { Self.watchBlock($0.id) }, properties: ["title": "WATCHES · DRIFT"]))
+        if !driftMembers.isEmpty { frames.append(GraphFrame(id: "lane:ondrift", kind: .lane, members: driftMembers, properties: ["title": "ON DRIFT · TRIGGERS", "short": "ON DRIFT"])) }
         var shadowMembers: [BlockID] = []
         for s in shadows {
             let run = shadowRuns[s.id]
@@ -436,6 +454,15 @@ public struct WatchDesign: Equatable, Sendable {
             wire("s.\(s.id)", Self.slotBlock(s.beside), "inputs", Self.shadowBlock(s.id), "inputs", chip: "beside, on \(s.on)")
             wire("d.\(s.id)", Self.shadowBlock(s.id), "answers", Self.sinkBlock(s.id), "answers", chip: run?.chip ?? "not run yet")
             shadowMembers += [Self.shadowBlock(s.id), Self.sinkBlock(s.id)]
+            // LAB-2797 · the judge reads the disagreement list (it never reaches a write or Ship either).
+            if let j = judgements[s.id] {
+                blocks[blocks.count - 1].typeRef = TypeRef(.data, Self.sinkBlock(s.id), inputs: ["answers"], outputs: ["judge"],
+                                                           inputDecls: ["answers": PortDecl(.any)], outputDecls: ["judge": PortDecl(.any)])
+                blocks.append(blk(Self.judgeBlock(s.id), .lm, "judge · disagreements", j.trusted ? "trusted · \(j.trust.line)" : "not trusted yet · \(j.trust.line)",
+                                  ins: ["pairs"], part: .role, props: ["judge": true]))
+                wire("j.\(s.id)", Self.sinkBlock(s.id), "judge", Self.judgeBlock(s.id), "pairs", chip: j.chip)
+                shadowMembers.append(Self.judgeBlock(s.id))
+            }
         }
         if !shadows.isEmpty { frames.append(GraphFrame(id: "zone:shadow", kind: .lane, members: shadowMembers, properties: ["title": "SHADOW · NEVER SHIPS · NEVER WRITES"])) }
         // The exam schedule: schedule → exam set → (on fail) → what it starts.
@@ -448,7 +475,7 @@ public struct WatchDesign: Equatable, Sendable {
         for t in fails {
             blocks.append(blk(TriggerDesign.triggerBlock(t.id), .small, t.id, "exam failed → \(TriggerDesign.targetTitle(t.starts))", ins: ["failed"], outs: ["starts"]))
             if let s = t.settings["set"]?.string, sets.contains(s) { wire("fail:\(t.id)", Self.examBlock(s), "failed", TriggerDesign.triggerBlock(t.id), "failed", chip: "fails its bar") }
-            if !targets.contains(t.starts) {
+            if !targets.contains(t.starts) && !blocks.contains(where: { $0.id == TriggerDesign.targetBlock(t.starts) }) {   // LAB-2797: a drift may draw it first
                 targets.append(t.starts)
                 blocks.append(blk(TriggerDesign.targetBlock(t.starts), t.starts.hasPrefix("recipe:") ? .agent : .small, TriggerDesign.targetTitle(t.starts), "starts on a failed exam", ins: ["start"]))
             }
@@ -468,6 +495,15 @@ public struct WatchDesign: Equatable, Sendable {
         for (i, s) in shadows.enumerated() {
             pos[Self.shadowBlock(s.id)] = GraphPoint(x: 400, y: shadowTop + Double(i) * 100)
             pos[Self.sinkBlock(s.id)] = GraphPoint(x: 780, y: shadowTop + Double(i) * 100)
+            pos[Self.judgeBlock(s.id)] = GraphPoint(x: 1160, y: shadowTop + Double(i) * 100)
+        }
+        // LAB-2797 · drift triggers right of the watches, their targets beyond.
+        var dy = 0.0, placed: Set<BlockID> = []
+        for t in triggers.triggers where t.kind == .watchDrifted {
+            pos[TriggerDesign.triggerBlock(t.id)] = GraphPoint(x: 780, y: dy)
+            let target = TriggerDesign.targetBlock(t.starts)
+            if placed.insert(target).inserted { pos[target] = GraphPoint(x: 1160, y: dy) }
+            dy += 100
         }
         let top = shadowTop + Double(max(1, shadows.count)) * 100 + 60
         let sched = schedule, fails = onFail
@@ -477,7 +513,7 @@ public struct WatchDesign: Equatable, Sendable {
         var targets: [String] = []
         for (i, t) in fails.enumerated() {
             pos[TriggerDesign.triggerBlock(t.id)] = GraphPoint(x: 780, y: top + Double(i) * 96)
-            if !targets.contains(t.starts) { targets.append(t.starts); pos[TriggerDesign.targetBlock(t.starts)] = GraphPoint(x: 1160, y: top + Double(targets.count - 1) * 96) }
+            if !targets.contains(t.starts) && pos[TriggerDesign.targetBlock(t.starts)] == nil { targets.append(t.starts); pos[TriggerDesign.targetBlock(t.starts)] = GraphPoint(x: 1160, y: top + Double(targets.count - 1) * 96) }
         }
         return GraphLayout(positions: pos)
     }

@@ -223,11 +223,25 @@
       ]
     },
     {
-      "system": "records",
+      "system": "contract-register",
+      "records": "writes",
+      "named_by": [
+        "recipes/document-to-record.yaml"
+      ]
+    },
+    {
+      "system": "erp",
       "records": "writes",
       "named_by": [
         "recipes/document-to-record.yaml",
         "trials/scenarios/writes-r05-approved-one-record.yaml"
+      ]
+    },
+    {
+      "system": "vendor-risk",
+      "records": "writes",
+      "named_by": [
+        "recipes/document-to-record.yaml"
       ]
     }
   ],

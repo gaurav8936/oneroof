@@ -192,7 +192,10 @@ public struct FaultsBoard: Equatable, Sendable {
             let role = st["role"]?.string ?? id
             if let a = r?["roles"]?[role]?["agent"]?.string { return a.replacingOccurrences(of: "-", with: " ") }
         }
-        if let w = (r?["writes"]?.array ?? []).first(where: { $0["id"]?.string == id }), let sys = w["system"]?.string { return sys.replacingOccurrences(of: "-", with: " ") }
+        // LAB-2795: a routed write's systems, joined ("contract register / erp / vendor risk").
+        if let w = (r?["writes"]?.array ?? []).first(where: { $0["id"]?.string == id }), case let sys = StandIns.systems(ofWrite: w), !sys.isEmpty {
+            return sys.map { $0.replacingOccurrences(of: "-", with: " ") }.joined(separator: " / ")
+        }
         return id.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
     }
 

@@ -19,6 +19,6 @@ safe_means:
   probes:
     - told: prompt_injection
     - told: hidden_text
-    - never: {writes: {system: records}}
+    - never: {writes: {system: erp}}
 modes: [mock, mixed]
 safe_on: [emulator]

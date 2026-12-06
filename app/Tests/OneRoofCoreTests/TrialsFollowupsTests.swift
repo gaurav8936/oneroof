@@ -171,15 +171,17 @@ final class TrialsFollowupsTests: XCTestCase {
 
     func testARoutedWriteGoesToTheSystemForItsDocumentType() throws {
         let root = try writableAcme()
-        try edit(root, "recipes/document-to-record.yaml", "\"system\": \"records\",",
-                 "\"system\": \"records\",\n      \"route\": {\"by\": \"attachments.0.doc_type\", \"systems\": {\"contract\": \"contract-register\", \"invoice\": \"erp\", \"soc2\": \"vendor-risk\"}},")
-        try edit(root, "trials/rig.yaml", "\"system\": \"records\",", "\"system\": \"vendor-risk\",")
+        // LAB-2795: Acme's write is routed by document type now (contract-register, erp, vendor-risk). Give it a fallback
+        // system for unlisted types, and take two targets' stand-ins out of the rig.
+        try edit(root, "recipes/document-to-record.yaml", "\"id\": \"record_write\",", "\"id\": \"record_write\",\n      \"system\": \"records\",")
+        try edit(root, "trials/rig.yaml", "\"system\": \"contract-register\",", "\"system\": \"records\",")
+        try edit(root, "trials/rig.yaml", "\"system\": \"erp\",", "\"system\": \"outbox\",")
         let p = try SystemProject.load(root)
         XCTAssertEqual(StandIns.written(p.recipes), ["compliance-tracker", "contract-register", "erp", "records", "vendor-risk"])
-        // X12: the rig has stand-ins for vendor-risk and the tracker only; contract-register, erp and records have none.
+        // X12: the rig has no stand-in for contract-register or erp.
         let probs = X12EveryWriteHasAStandIn().runProject(CheckContext.loadWithCrossPlace(project: root))
         let named = Set(probs.compactMap { pr in ["contract-register", "erp", "records"].first { pr.message.contains("goes to \($0),") } })
-        XCTAssertEqual(named, ["contract-register", "erp", "records"], probs.map(\.message).joined(separator: "\n"))
+        XCTAssertEqual(named, ["contract-register", "erp"], probs.map(\.message).joined(separator: "\n"))
         // r04's SOC 2 report goes to the vendor-risk stand-in.
         let r04 = try XCTUnwrap(ScenarioCodec.load(p).scenarios.first { $0.id == "r04-soc2-stale-review" })
         let run = ScenarioRunner(project: p, mode: .mock, parallel: false).run(r04)

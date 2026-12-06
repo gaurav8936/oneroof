@@ -90,7 +90,7 @@ final class F9Batch3ViewTests: XCTestCase {
         let m = WatchModel(project: p, readOnly: false, engine: e)
         m.now = { ISO8601DateFormatter().date(from: "2026-12-07T02:00:30Z")! }
         XCTAssertEqual(m.design.shadows.map(\.candidate), ["matcher v2"])
-        XCTAssertEqual(m.palette.flatMap(\.1).map(\.id), ["watch.drift", "watch.shadow", "schedule.dockets", "schedule.documents", "schedule.intents"])
+        XCTAssertEqual(m.palette.flatMap(\.1).map(\.id), ["watch.drift", "watch.shadow", "watch.ondrift", "schedule.dockets", "schedule.documents", "schedule.intents"])
         // The record, a baseline, a reading.
         let r01 = try XCTUnwrap(e.project.requests.first { $0["id"]?.string == "r01" })
         for ref in e.dockets() {

@@ -33,6 +33,12 @@ public struct TeamDesign: Equatable, Sendable {
     public var customerLimits: [String: Double]
     public var readOnly: Bool
     public var projectName: String
+    /// LAB-2767 · role cards drawn folded: the card's own block only (its head count in the sub), its people hidden, and
+    /// the folded cards stacked in one column, so a large team's canvas stays narrow. A view setting: never written.
+    public var folded: Set<String> = []
+
+    /// A team with more role cards than this opens with every card folded (Acme's five open unfolded).
+    public static let foldAbove = 6
 
     public struct Refusal: Error, LocalizedError, Equatable { public var message: String; public var errorDescription: String? { message } }
 
@@ -41,7 +47,17 @@ public struct TeamDesign: Equatable, Sendable {
         self.registry = registry; self.note = note; self.gates = gates; self.customerLimits = customerLimits; self.readOnly = readOnly
         self.projectName = projectName
         resolveGates()
+        if registry.roles.count > Self.foldAbove { folded = Set(registry.roles.map(\.id)) }
     }
+
+    /// Folds or unfolds one card (an unknown card is ignored).
+    public mutating func toggleFold(_ card: String) {
+        guard registry.role(card) != nil else { return }
+        if folded.contains(card) { folded.remove(card) } else { folded.insert(card) }
+    }
+    public mutating func foldAll() { folded = Set(registry.roles.map(\.id)) }
+    public mutating func unfoldAll() { folded = [] }
+    public func isFolded(_ card: String) -> Bool { folded.contains(card) }
 
     /// The project's team (an empty one named after the project when it has no `team.yaml` yet), its recipes' gates and
     /// the customer's caps.
@@ -348,14 +364,19 @@ public struct TeamDesign: Equatable, Sendable {
                                 label: r.name, sub: "role card · \(r.people.count) on it" + (limitLine(r).map { " · " + $0 } ?? ""),
                                 properties: ["role_card": true]))
             var members = [cid]
-            for pid in r.people {
+            let fold = folded.contains(r.id)
+            if fold {
+                blocks[blocks.count - 1].sub = "role card · \(r.people.count) on it · folded" + (limitLine(r).map { " · " + $0 } ?? "")
+                blocks[blocks.count - 1].properties["folded"] = true
+            }
+            for pid in r.people where !fold {
                 let p = registry.person(pid)
                 let also = cards(of: pid).filter { $0.id != r.id }.map(\.name)
                 let sub = p.map { ($0.queue.map { "queue \($0)" } ?? "no queue") + (also.isEmpty ? "" : " · also \(also.joined(separator: ", "))") } ?? "not on the team"
                 blocks.append(Block(id: Self.seatBlock(r.id, pid), kind: .person, typeRef: nil, label: p?.name ?? pid, sub: sub))
                 members.append(Self.seatBlock(r.id, pid))
             }
-            var props: [String: JSONValue] = ["title": .string("ROLE CARD · \(r.name.uppercased())" + (limitLine(r).map { " · APPROVES \($0.uppercased())" } ?? ""))]
+            var props: [String: JSONValue] = ["title": .string("ROLE CARD · \(r.name.uppercased())" + (fold ? " · FOLDED" : "") + (limitLine(r).map { " · APPROVES \($0.uppercased())" } ?? ""))]
             if r.approvalLimits.isEmpty { props["limits"] = .null }
             frames.append(GraphFrame(id: Self.cardFrame(r.id), kind: .lane, members: members, properties: props))
         }
@@ -368,16 +389,20 @@ public struct TeamDesign: Equatable, Sendable {
         return Graph(blocks: blocks, wires: wires, frames: frames, settings: ["team": .string(registry.team)])
     }
 
-    /// The gates lane on the left; then one column per card (its block on top, people under it).
+    /// The gates lane on the left; then one column per unfolded card (its block on top, people under it); folded cards
+    /// stacked in one last column (LAB-2767).
     public func layout() -> GraphLayout {
         var pos: [BlockID: GraphPoint] = [:]
         for (i, g) in gates.enumerated() { pos[g.blockId] = GraphPoint(x: 0, y: Double(i) * 88) }
         let x0 = gates.isEmpty ? 0.0 : 300.0
-        for (i, r) in registry.roles.enumerated() {
+        let open = registry.roles.filter { !folded.contains($0.id) }, shut = registry.roles.filter { folded.contains($0.id) }
+        for (i, r) in open.enumerated() {
             let x = x0 + Double(i) * 300
             pos[Self.cardBlock(r.id)] = GraphPoint(x: x, y: 0)
             for (j, pid) in r.people.enumerated() { pos[Self.seatBlock(r.id, pid)] = GraphPoint(x: x, y: 110 + Double(j) * 78) }
         }
+        let xf = x0 + Double(open.count) * 300
+        for (i, r) in shut.enumerated() { pos[Self.cardBlock(r.id)] = GraphPoint(x: xf, y: Double(i) * 130) }
         return GraphLayout(positions: pos)
     }
 }

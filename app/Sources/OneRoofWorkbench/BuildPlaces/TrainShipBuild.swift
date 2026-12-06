@@ -320,7 +320,7 @@ public struct PackageComposerView: View {
         let t = theme.tokens
         let c = model.composer
         BuildPlaceShell(workbench: model.workbench, palette: model.palette, showsFile: $model.showsFile, fileText: model.fileText,
-                        help: "Everything on the left is pinned to a version. The gates run in real mode: mocks are not allowed past them. The emulator is always the first target.",
+                        help: "Everything on the left is pinned to a version. The gates run in real mode: mocks are not allowed past them. The emulator is always the first target. Promote goes along Ship › Path, so its soak, approval and canary chips hold it too.",
                         message: model.message, snapshot: snapshot) {
             EmptyView()
         } inspector: {

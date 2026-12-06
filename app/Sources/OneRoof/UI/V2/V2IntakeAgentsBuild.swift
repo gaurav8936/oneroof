@@ -23,6 +23,8 @@ final class PlaceBuildCenter: ObservableObject {
     @Published private(set) var catalogue: ModelCatalogueModel?
     private var cataloguePath: String?
     @Published var error: String?
+    /// LAB-2767 · the Agents › Build tab while the project has no agents (Team or Models still open).
+    @Published var agentlessTab: AgentsBuildTab = .team
     private var intakePath: String?
     private var agentsPath: String?
 
@@ -160,7 +162,23 @@ struct PlaceBuildPage: View {
                     m.rehearse = { [weak win] _ in win?.place = .factory; FactoryBuildCenter.shared.mode = .build }
                 }
             }
+        } else if !center.project.path.isEmpty {
+            agentless
         } else { empty }
+    }
+
+    /// LAB-2767 · a project with no agents still opens Team and Models (they read team.yaml and models.yaml); the builder
+    /// and the types say why they are off.
+    @ViewBuilder private var agentless: some View {
+        let current = AgentsBuildTab.opening(center.agentlessTab, hasAgents: false)
+        let tab = Binding<String>(get: { current.rawValue }, set: { center.agentlessTab = AgentsBuildTab(rawValue: $0) ?? .team })
+        PlaceBuildHeader(place: "Agents", mode: center.modeBinding(.agents), tabs: AgentsBuildTab.allCases.map { ($0.rawValue, $0.title, $0.available(hasAgents: false)) }, tab: tab) { pickers }
+        if current == .models, let cm = center.catalogueModel() {
+            ModelCatalogueView(model: cm, theme: t.name).id(ObjectIdentifier(cm))
+        } else if let tm = center.teamModel() {
+            TeamWorkbenchView(model: tm, theme: t.name).id(ObjectIdentifier(tm))
+        }
+        if let e = center.error { Text(e + " · Team and Models open without one.").ui(12).foregroundStyle(t.text2.color).padding(6) }
     }
 
     private var empty: some View {

@@ -395,7 +395,7 @@ public struct ModelCatalogueDesign: Equatable, Sendable {
             gwMembers.append(Self.breakerBlock)
             wires.append(GraphWire(id: "gateway>breaker", from: PortRef(Self.gatewayBlock, "call"), to: PortRef(Self.breakerBlock, "call"), properties: ["chip": "every hosted call"]))
         }
-        frames.append(GraphFrame(id: "lane:gateway", kind: .lane, members: gwMembers, properties: ["title": "GATEWAY · FALLBACK LADDERS"]))
+        frames.append(GraphFrame(id: "lane:gateway", kind: .lane, members: gwMembers, properties: ["title": "GATEWAY · FALLBACK LADDERS", "short": "GATEWAY"]))
         for k in Self.kinds {
             let ms = models(in: k)
             for m in ms {
@@ -408,7 +408,8 @@ public struct ModelCatalogueDesign: Equatable, Sendable {
             }
             if !ms.isEmpty {
                 frames.append(GraphFrame(id: Self.laneFrame(k), kind: .lane, members: ms.map { Self.modelBlock($0.id) },
-                                         properties: ["title": .string("\(Self.kindTitle(k).uppercased()) · \(Self.servingLine(k).uppercased())")]))
+                                         properties: ["title": .string("\(Self.kindTitle(k).uppercased()) · \(Self.servingLine(k).uppercased())"),
+                                                      "short": .string(Self.kindTitle(k).uppercased())]))   // LAB-2788: the short title at fit zoom
             }
         }
         for z in Self.zones {
@@ -416,7 +417,8 @@ public struct ModelCatalogueDesign: Equatable, Sendable {
             blocks.append(Block(id: Self.zoneBlock(z), kind: .data, typeRef: TypeRef(.data, z, inputs: ["sees"], inputDecls: ["sees": PortDecl(.any)]),
                                 label: z, sub: z == "restricted" ? "runs inside only · \(n) model\(n == 1 ? "" : "s")" : "\(n) model\(n == 1 ? "" : "s") may see it"))
             frames.append(GraphFrame(id: Self.zoneFrame(z), kind: .zone, members: [Self.zoneBlock(z)],
-                                     properties: ["class": .string(z), "title": .string("ZONE · \(z.uppercased())\(z == "restricted" ? " · NO HOSTED MODEL (C2)" : "")")]))
+                                     properties: ["class": .string(z), "title": .string("ZONE · \(z.uppercased())\(z == "restricted" ? " · NO HOSTED MODEL (C2)" : "")"),
+                                                  "short": .string("\(z.uppercased())\(z == "restricted" ? " · C2" : "")")]))
         }
         for m in models {
             for z in Self.zones where m.dataClasses.contains(z) || (z == "public" && m.dataClasses.contains("synthetic")) {

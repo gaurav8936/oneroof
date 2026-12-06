@@ -115,10 +115,13 @@ public struct CronSchedule: Equatable, Sendable {
 public struct Trigger: Equatable, Sendable, Identifiable {
     public enum Kind: String, CaseIterable, Sendable {
         case request, linear, schedule, webhook, folder, recordThreshold = "record_threshold", examFailed = "exam_failed"
+        /// LAB-2797 · a drift watch (Evals › Watch) crossed its bar.
+        case watchDrifted = "watch_drifted"
         public var title: String {
             switch self {
             case .request: return "Intake request"; case .linear: return "Linear label"; case .schedule: return "Schedule"; case .webhook: return "Webhook"
             case .folder: return "File in a folder"; case .recordThreshold: return "Record threshold"; case .examFailed: return "Exam failed"
+            case .watchDrifted: return "Watch drifted"
             }
         }
         public var sub: String {
@@ -130,6 +133,7 @@ public struct Trigger: Equatable, Sendable, Identifiable {
             case .folder: return "a file dropped in a folder"
             case .recordThreshold: return "when n new verdicts"
             case .examFailed: return "an exam run fails its bar"
+            case .watchDrifted: return "a drift watch crosses its bar"
             }
         }
     }
@@ -163,6 +167,7 @@ public struct Trigger: Equatable, Sendable, Identifiable {
         case .folder: return "file in \(settings["path"]?.string ?? "?")"
         case .recordThreshold: return "when \(Int(settings["count"]?.double ?? 0)) new \(settings["of"]?.string ?? "verdicts")"
         case .examFailed: return "\(settings["set"]?.string ?? "an exam") fails its bar"
+        case .watchDrifted: return (settings["watch"]?.string).map { $0 == "any" ? "any watch drifts" : "\($0) drifts" } ?? "a watch drifts"
         }
     }
 }
@@ -195,10 +200,12 @@ public struct TriggerInputs: Equatable, Sendable {
     public var folders: [String: [String]]
     /// Paths that received a call since the last check.
     public var webhookCalls: [String]
+    /// LAB-2797 · drift watches whose latest reading crossed their bar.
+    public var driftedWatches: [String]
     public init(now: Date, lastFired: [String: Date] = [:], newVerdicts: Int = 0, failedExams: [String] = [], issues: [JSONValue] = [],
-                folders: [String: [String]] = [:], webhookCalls: [String] = []) {
+                folders: [String: [String]] = [:], webhookCalls: [String] = [], driftedWatches: [String] = []) {
         self.now = now; self.lastFired = lastFired; self.newVerdicts = newVerdicts; self.failedExams = failedExams; self.issues = issues
-        self.folders = folders; self.webhookCalls = webhookCalls
+        self.folders = folders; self.webhookCalls = webhookCalls; self.driftedWatches = driftedWatches
     }
 }
 
@@ -279,6 +286,8 @@ public struct TriggerDesign: Equatable, Sendable {
             if t.starts != "pipeline:train" { return "a record threshold starts Train's pipeline" }
         case .examFailed:
             if t.starts.hasPrefix("exam:") { return "an exam that failed starts a recipe or Train's pipeline, not another exam" }
+        case .watchDrifted:
+            if t.starts == "package:nightly" { return "a drifted watch starts Train's pipeline, an exam or a recipe, never a package" }
         }
         switch t.kind {
         case .schedule:
@@ -296,6 +305,9 @@ public struct TriggerDesign: Equatable, Sendable {
             guard let n = t.settings["count"]?.double, n >= 1 else { return "\(t.id) fires after 1 new verdict or more" }
         case .examFailed:
             guard let s = t.settings["set"]?.string, examSets.contains(s) else { return "\(t.id) names an exam set the project does not have" }
+        case .watchDrifted:
+            guard let w = t.settings["watch"]?.string, !w.isEmpty else { return "\(t.id) names the watch it starts on (or any)" }
+            if t.starts.hasPrefix("recipe:") && t.request == nil && t.settings["text"]?.string == nil { return "\(t.id) starts a recipe but sends no request: pick a sample" }
         case .request: break
         }
         if let r = t.request, !samples.contains(r) { return "\(t.id) sends \(r), which is not a sample in data/requests/" }
@@ -330,6 +342,7 @@ public struct TriggerDesign: Equatable, Sendable {
         case .folder: t.settings["path"] = "inbox"; t.request = samples.first
         case .recordThreshold: t.settings["count"] = 50; t.settings["of"] = "verdicts"; t.starts = starts ?? "pipeline:train"
         case .examFailed: t.settings["set"] = examSets.first.map { .string($0) } ?? .null
+        case .watchDrifted: t.settings["watch"] = "any"; t.starts = starts ?? "pipeline:train"
         }
         let base = kind.rawValue.replacingOccurrences(of: "_", with: "-")
         var id = base, n = 2
@@ -396,6 +409,10 @@ public struct TriggerDesign: Equatable, Sendable {
                 if let fs = i.folders[p], !fs.isEmpty { out.append((t, "\(fs.count) file\(fs.count == 1 ? "" : "s") in \(p)")) }
             case .webhook:
                 if let p = t.settings["path"]?.string, i.webhookCalls.contains(p) { out.append((t, "POST \(p)")) }
+            case .watchDrifted:
+                let w = t.settings["watch"]?.string ?? ""
+                let hit = w == "any" ? i.driftedWatches : i.driftedWatches.filter { $0 == w }
+                if !hit.isEmpty { out.append((t, "\(hit.joined(separator: ", ")) drifted past its bar")) }
             case .request: break
             }
         }

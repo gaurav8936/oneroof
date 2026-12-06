@@ -174,9 +174,12 @@ public struct ProjectDiff: Equatable, Sendable {
 // MARK: - Parts per file kind
 
 public enum ImpactParts {
-    static let quietPrefixes = ["evals/", "train/", "docs/", ".oneroof/", "conformance/", "emulator-state/"]
+    /// LAB-2788: `ship/` (the Path, its approvals, connectors and canary feeds) and `triggers.yaml` decide when and where
+    /// a package goes or a run starts, never what a trial story does: quiet. Before, they were "a file the planner does
+    /// not map", so recording an approval made every real pass stale and held the very promotion it approved.
+    static let quietPrefixes = ["evals/", "train/", "docs/", ".oneroof/", "conformance/", "emulator-state/", "ship/"]
     static let quietFiles: Set<String> = ["trials/suites.yaml", "trials/suites.yml", "trials/suites.json", "trials/rig.layout.json", "REFERENCE.md",
-                                          "README.md", "data/MANIFEST.yaml"]
+                                          "README.md", "data/MANIFEST.yaml", "triggers.yaml", "triggers.yml", "triggers.json"]
     /// Files every run reads in full: a change reaches every scenario.
     static let everythingStems: Set<String> = ["models", "system", "trials/rig"]
 

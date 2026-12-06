@@ -179,6 +179,11 @@ public final class RehearseOverlayModel {
     @discardableResult
     public func makeScenario(write: Bool = true) -> ScenarioDraft? {
         guard let r = rehearsal else { return nil }
+        // LAB-2767 · a run replay feeds this overlay a run record: it drafts nothing (the button is hidden too).
+        if let wb = workbench, wb.isReplayingRun {
+            draftMessage = "A replayed run is a record, not a scenario: draft one from a sample in Rehearse."
+            return nil
+        }
         do {
             let d = try session.draft(r.scenario, rehearsal: r, level: draftLevel)
             draft = d

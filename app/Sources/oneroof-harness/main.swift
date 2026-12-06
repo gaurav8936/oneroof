@@ -16,12 +16,15 @@ import OneRoofCore
 //     oneroof-harness <project> templates-export [--out DIR]          templates/ (built-ins and the project's own)
 //     oneroof-harness <dir> templates-read                            what a templates/ folder holds (and refuses)
 //     oneroof-harness <project> import-blueprint <file|--example> [--save]  a factory blueprint as a draft recipe with ghosts
+//     oneroof-harness <project> fire-due [--state DIR] [--now ISO]    fire the due schedules on the project's emulator (the launchd job)
+//     oneroof-harness <project> launchd-job [--out DIR] [--interval S] [--executable PATH]  WRITE the launchd agent (never installs it)
+//     … request | exam | e2e … --target URL [--token T]               against a connected runtime instead of the in-process emulator
 //
 // The emulator is in process and every model answers from its recordings: no paid call is made. Exit 0 = every step
 // ok, 1 = a step refused, 2 = usage.
 
 func usage() -> Never {
-    FileHandle.standardError.write(Data("usage: oneroof-harness <project> (open|check <workbench> | edit <recipe> <json> [--save] | rehearse <recipe> <sample> | request <sample> | exam <set> | package | e2e <sample> [--exam <set>] | coverage | templates-export [--out DIR] | templates-read | import-blueprint <file|--example> [--save]) [--events]\n".utf8))
+    FileHandle.standardError.write(Data("usage: oneroof-harness <project> (open|check <workbench> | edit <recipe> <json> [--save] | rehearse <recipe> <sample> | request <sample> | exam <set> | package | e2e <sample> [--exam <set>] | coverage | templates-export [--out DIR] | templates-read | import-blueprint <file|--example> [--save] | fire-due [--state DIR] [--now ISO] | launchd-job [--out DIR] [--interval S] [--executable PATH]) [--events]\n".utf8))
     exit(2)
 }
 
@@ -76,12 +79,37 @@ case "import-blueprint":
         if save { o["saved"] = .string(try imp.save(project: project)) }
         emit(.object(o)); exit(0)
     } catch { emit(.object(["step": "import-blueprint", "ok": false, "reason": .string((error as? LocalizedError)?.errorDescription ?? "\(error)")])); exit(1) }
+case "fire-due":
+    // LAB-2788 · what the launchd job runs: the due schedules, fired on the project's emulator state.
+    let now = option("--now").flatMap { ISO8601DateFormatter().date(from: $0) } ?? Date()
+    do {
+        let o = try TriggerJob.fireDue(project: project, stateDir: option("--state"), now: now)
+        emit(.object(["step": "fire-due", "ok": true, "skipped": o.skipped.map(JSONValue.string) ?? .null, "state": .string(o.stateDir),
+                      "fired": .array(o.fires.map { .object(["trigger": .string($0.trigger), "outcome": .string($0.outcome), "detail": .string($0.detail)]) })]))
+        exit(0)
+    } catch { emit(.object(["step": "fire-due", "ok": false, "reason": .string((error as? LocalizedError)?.errorDescription ?? "\(error)")])); exit(1) }
+case "launchd-job":
+    let exe = option("--executable") ?? URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path
+    let interval = option("--interval").flatMap(Int.init) ?? LaunchdTriggerJob.defaultInterval
+    do {
+        let job = try LaunchdTriggerJob.forProject(project, executable: exe, interval: interval)
+        let dir = option("--out") ?? job.defaultFolder
+        let files = try job.write(to: dir)
+        emit(.object(["step": "launchd-job", "ok": true, "label": .string(job.label), "files": .array(files.map { .string($0) }),
+                      "installed": false, "install": .string("bash " + (dir as NSString).appendingPathComponent("install.sh"))]))
+        exit(0)
+    } catch { emit(.object(["step": "launchd-job", "ok": false, "reason": .string((error as? LocalizedError)?.errorDescription ?? "\(error)")])); exit(1) }
 default: break
 }
 
 let wb: HeadlessWorkbench
 do { wb = try HeadlessWorkbench(project: project, store: RunStore(base: NSTemporaryDirectory() + "oneroof-harness-runs", key: "harness")) } catch {
     emit(.object(["step": "open", "ok": false, "reason": .string("no system project at \(project): \(error)")])); exit(1)
+}
+// LAB-2797 · hook 10: request and exam against a connected runtime (--target URL, token from --token or ONEROOF_TARGET_TOKEN).
+if let url = option("--target") {
+    let token = option("--token") ?? ProcessInfo.processInfo.environment["ONEROOF_TARGET_TOKEN"]
+    wb.target = SystemClient(StudioSystem(id: "harness-target", name: "connected", baseURL: url, token: token, placement: "connected"))
 }
 switch command {
 case "open": guard let w = args.first else { usage() }; emitAll([wb.open(HarnessWorkbench(w))], wb)

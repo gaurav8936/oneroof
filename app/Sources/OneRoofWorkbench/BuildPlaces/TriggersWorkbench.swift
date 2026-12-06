@@ -27,6 +27,7 @@ public final class TriggersModel {
 
     public init(design: TriggerDesign, project: String? = nil, engine: EmulatorEngine? = nil) {
         self.design = design; self.project = project; self.engine = engine
+        if let d = engine?.stateDir { lastFired = TriggerLedger.load(stateDir: d) }   // LAB-2788: shared with the launchd job
         workbench = WorkbenchModel(graph: Graph(), title: "", palette: [])
         rebuild()
         if let t = design.triggers.first(where: { !$0.implied }) ?? design.triggers.first { workbench.selection = .block(TriggerDesign.triggerBlock(t.id)) }
@@ -110,6 +111,7 @@ public final class TriggersModel {
         let f = TriggerRunner.fire(t, engine: e, project: sp, at: now())
         fired.append(f)
         lastFired[id] = now()
+        if let d = e.stateDir { try? TriggerLedger.record([f], at: now(), stateDir: d, by: "app") }   // LAB-2788
         message = f.outcome == "started" ? nil : f.detail
         rebuild()
         workbench.announce(f.detail)
@@ -122,6 +124,35 @@ public final class TriggersModel {
         let due = design.due(TriggerInputs(now: now(), lastFired: lastFired)).filter { $0.trigger.kind == .schedule }
         if due.isEmpty { message = "Nothing is due on the emulator's clock."; return [] }
         return due.compactMap { fire($0.trigger.id) }
+    }
+
+    // MARK: LAB-2788 · fire while One Roof is closed
+
+    /// The `oneroof-harness` the launchd job runs (the app passes the one beside it; nil = not offered).
+    @ObservationIgnored public var harnessExecutable: String?
+    /// Where the job's files are written (default `<app support>/launchd/<label>/`).
+    @ObservationIgnored public var launchdFolder: ((LaunchdTriggerJob) -> String)?
+    /// The files the last "Fire while closed" wrote.
+    public private(set) var launchdFiles: [String] = []
+
+    /// Writes the launchd agent (plist, install.sh, uninstall.sh) for this project. Nothing is installed: the help line
+    /// names the install script for the owner to run.
+    @discardableResult
+    public func writeLaunchdJob() -> LaunchdTriggerJob? {
+        guard let p = project else { message = "Open a project to schedule its triggers."; return nil }
+        guard let exe = harnessExecutable else { message = "oneroof-harness was not found beside One Roof: the job needs it to run."; return nil }
+        do {
+            let job = try LaunchdTriggerJob.forProject(p, executable: exe, readOnly: readOnly)
+            let dir = launchdFolder?(job) ?? job.defaultFolder
+            launchdFiles = try job.write(to: dir)
+            message = "Written, not installed: run bash \((dir as NSString).appendingPathComponent("install.sh")) to fire schedules while One Roof is closed."
+            workbench.announce(message ?? "")
+            return job
+        } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            workbench.announce(message ?? "")
+            return nil
+        }
     }
 
     public var fileText: String { design.text }
@@ -171,7 +202,8 @@ public struct TriggersView: View {
             TriggersInspector(model: model, scrolls: !snapshot, interactive: !snapshot)
         } runBar: {
             BuildPlaceRunBar(tone: model.tone, headline: model.headline, line: model.line,
-                             buttons: [("Run what is due", model.engine != nil, { model.runDue() }),
+                             buttons: [("Fire while closed…", model.harnessExecutable != nil && !model.readOnly, { model.writeLaunchdJob() }),
+                                       ("Run what is due", model.engine != nil, { model.runDue() }),
                                        ("Fire now", model.engine != nil && sel != nil, { if let s = sel { model.fire(s.id) } })],
                              interactive: !snapshot)
         }
@@ -222,6 +254,9 @@ struct TriggersInspector: View {
             case .examFailed:
                 slot("Exam set") { ChoiceBox(title: tr.settings["set"]?.string ?? "none", options: d.examSets.map { Option(id: $0, label: $0) }, interactive: edit) { model.setSetting(tr.id, "set", .string($0)) } }
             case .request: InspectorRow(key: "Channel", value: tr.settings["channel"]?.string ?? "any")
+            case .watchDrifted:   // LAB-2797
+                slot("Watch") { FieldBox(text: tr.settings["watch"]?.string ?? "any", placeholder: "a watch id, or any", mono: true, interactive: edit) { model.setSetting(tr.id, "watch", .string($0)) } }
+                Text("Evals › Watch fires it when a drift reading crosses its bar.").wbFont(11.5).foregroundStyle(t.text2.color)
             }
             if [.schedule, .webhook, .folder].contains(tr.kind) {
                 slot("Sends") {

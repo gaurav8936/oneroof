@@ -302,6 +302,8 @@ struct VersionsShortcuts: View {
 struct VersionsToolbarItems: View {
     @Bindable var model: WorkbenchModel
     var interactive = true
+    /// LAB-2797: false in the compact toolbar (Search moves into "View ▾").
+    var showsSearch = true
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -315,10 +317,12 @@ struct VersionsToolbarItems: View {
                 } label: { Text("Compare ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color) }
                     .menuStyle(.borderlessButton).fixedSize()
                     .accessibilityLabel("Compare with another version")
-                Button { model.openProjectSearch() } label: {
-                    Text("Search ⇧⌘K").wbFont(12.5, .medium).foregroundStyle(t.text.color)
+                if showsSearch {
+                    Button { model.openProjectSearch() } label: {
+                        Text("Search ⇧⌘K").wbFont(12.5, .medium).foregroundStyle(t.text.color)
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Search the project")
                 }
-                .buttonStyle(.plain).accessibilityLabel("Search the project")
             } else {
                 Text("Compare ▾").wbFont(12.5, .medium).foregroundStyle((model.versions.base == nil ? t.text : t.accentText).color)
             }

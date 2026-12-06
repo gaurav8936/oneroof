@@ -33,11 +33,11 @@ public final class TeamWorkbenchModel {
 
     public var readOnly: Bool { design.readOnly }
 
-    func rebuild() {
+    func rebuild(relayout: Bool = false) {
         let fresh = workbench.graph.blocks.isEmpty
         let old = fresh ? nil : workbench
         var layout = design.layout()
-        if let old { for (k, v) in old.layout.positions where layout.positions[k] != nil { layout.positions[k] = v } }
+        if let old, !relayout { for (k, v) in old.layout.positions where layout.positions[k] != nil { layout.positions[k] = v } }
         let wb = WorkbenchModel(graph: design.graph(), layout: layout, title: TeamRegistry.file, kindTag: "TEAM",
                                 version: "\(design.registry.roles.count) role cards · \(design.registry.people.count) people · \(design.gates.count) gates", savedTo: "", palette: [])
         wb.checks = []
@@ -52,7 +52,25 @@ public final class TeamWorkbenchModel {
         wb.states = st
         wb.onBlocksDropped = { [weak self] moves in self?.dropped(moves) ?? false }
         workbench = wb
-        if fresh { wb.fit() }
+        if fresh || relayout { wb.fit() }
+    }
+
+    // MARK: Fold (LAB-2767)
+
+    /// Folds or unfolds a card: a folded card is its own block (head count in the sub), people hidden, stacked with the
+    /// other folded cards in one column; the canvas is laid out again and fitted.
+    public func toggleFold(_ card: String) {
+        design.toggleFold(card)
+        rebuild(relayout: true)
+        workbench.selection = .frame(TeamDesign.cardFrame(card))
+        workbench.announce(design.isFolded(card) ? "Folded \(design.card(card)?.name ?? card)" : "Unfolded \(design.card(card)?.name ?? card)")
+    }
+    public var allFolded: Bool { !design.registry.roles.isEmpty && design.folded.count == design.registry.roles.count }
+    /// Folds every card, or unfolds them all when they are all folded (the run bar's button).
+    public func foldAllOrNone() {
+        if allFolded { design.unfoldAll() } else { design.foldAll() }
+        rebuild(relayout: true)
+        workbench.announce(allFolded ? "Every role card folded" : "Every role card unfolded")
     }
 
     /// A drag ended: a person dropped inside another card's frame moves there. Anything else is just a move.
@@ -182,7 +200,8 @@ public struct TeamWorkbenchView: View {
             TeamInspector(model: model, scrolls: !snapshot, interactive: !snapshot)
         } runBar: {
             BuildPlaceRunBar(tone: model.tone, headline: model.headline, line: model.line,
-                             buttons: [("Add a person", !model.readOnly, { model.addPerson() }), ("Add a role card", !model.readOnly, { model.addCard() })],
+                             buttons: [(model.allFolded ? "Unfold cards" : "Fold cards", !model.design.registry.roles.isEmpty, { model.foldAllOrNone() }),
+                                       ("Add a person", !model.readOnly, { model.addPerson() }), ("Add a role card", !model.readOnly, { model.addCard() })],
                              interactive: !snapshot)
         }
         .environment(\.wbTheme, t)
@@ -234,7 +253,10 @@ struct TeamInspector: View {
             slot("Named by \(named.count) gate\(named.count == 1 ? "" : "s")") {
                 ForEach(named) { g in Text("\(g.label) · \(g.recipe)").wbFont(12).foregroundStyle(t.text2.color) }
             }
-            if interactive && !d.readOnly { SmallButton(title: "Remove the card", destructive: true) { model.removeCard(r.id) } }
+            HStack(spacing: 8) {
+                SmallButton(title: d.isFolded(r.id) ? "Unfold" : "Fold", interactive: interactive) { model.toggleFold(r.id) }
+                if interactive && !d.readOnly { SmallButton(title: "Remove the card", destructive: true) { model.removeCard(r.id) } }
+            }
         }
     }
 

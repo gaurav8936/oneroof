@@ -43,11 +43,9 @@ final class F9Batch3Tests: XCTestCase {
         let throwaway = EmulatorEngine(project: try SystemProject.load(p), stateDir: nil)
         let res = PipelineRunner.run(TrainingPipeline.load(project: p), project: p, engine: throwaway, python: "/usr/bin/true")
         XCTAssertEqual(res.registered?.version, 2, res.refused ?? res.line)
-        // Train writes the registry and the model folder without manifest entries (F6; open issue): listed here so the
-        // copy's manifest check stays meaningful for what this batch writes.
+        // LAB-2797: Train writes its own manifest entries for the registry and the model folder.
         let train = SystemProjectChecks.checkManifest(p).findings.filter { !$0.ok && $0.message == "not in the manifest" }.map(\.file)
-        XCTAssertTrue(train.allSatisfy { $0.hasPrefix("train/") }, "\(train)")
-        _ = try ProjectManifest.refresh(project: p, paths: train)
+        XCTAssertEqual(train, [], "Train lists what it writes")
     }
 
     /// Every docket of the project sent through intake as r01 sends GO 166 (its text, the docket pair), and run.

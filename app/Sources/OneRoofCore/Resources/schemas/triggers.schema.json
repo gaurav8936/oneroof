@@ -38,7 +38,8 @@
               "webhook",
               "folder",
               "record_threshold",
-              "exam_failed"
+              "exam_failed",
+              "watch_drifted"
             ]
           },
           "starts": {
@@ -72,6 +73,10 @@
           },
           "channel": {
             "type": "string"
+          },
+          "watch": {
+            "type": "string",
+            "minLength": 1
           },
           "text": {
             "type": "string"

@@ -29,7 +29,11 @@ public final class LabellingQueueModel {
     public init(queue: LabellingQueue, cases: [JSONValue] = [], work: [JSONValue] = [], project: String? = nil, readOnly: Bool = true,
                 team: TeamRegistry? = nil, recipes: [String] = [], dataTag: String? = nil) {
         self.queue = queue; self.project = project; self.readOnly = readOnly; self.team = team; self.recipes = recipes; self.dataTag = dataTag
-        items = queue.items(cases: cases, work: work)
+        let collected = project.map { queue.labels(project: $0) } ?? []
+        labels = collected
+        items = queue.items(cases: cases, work: work, done: queue.done(collected))
+        lastRecord = (cases, work)
+        labeller = Self.defaultLabeller(queue: queue, team: team)
         workbench = WorkbenchModel(graph: Graph(), title: "", palette: [])
         rebuild()
         workbench.selection = .block(LabellingQueue.queueBlock)
@@ -46,12 +50,57 @@ public final class LabellingQueueModel {
     /// How many cases Train's label-next block takes now.
     public var labelNext: Int { queue.batchCount(items) }
 
+    // MARK: Labels (LAB-2767)
+
+    /// The labels collected so far (the labels file).
+    public private(set) var labels: [LabellingQueue.Label] = []
+    /// Who is labelling: a person in the Who card (the first by default).
+    public var labeller: String?
+    @ObservationIgnored private var lastRecord: (cases: [JSONValue], work: [JSONValue]) = ([], [])
+
+    static func defaultLabeller(queue: LabellingQueue, team: TeamRegistry?) -> String? {
+        guard let w = queue.who, let t = team else { return nil }
+        switch t.resolve(w) { case .role(let r)?: return r.people.first; case .person(let p)?: return p.id; case nil: return nil }
+    }
+
+    /// The people who may label (the Who card's people, or the Who person).
+    public var labellers: [TeamPerson] {
+        guard let w = queue.who, let t = team else { return [] }
+        switch t.resolve(w) { case .role(let r)?: return r.people.compactMap(t.person); case .person(let p)?: return [p]; case nil: return [] }
+    }
+
+    /// Labels that went to Train (newest per case).
+    public var labelledForTrain: [LabellingQueue.Label] { queue.labelledForTrain(labels) }
+
+    /// Records an answer for a case in the queue (the inspector's answer buttons): written to the labels file, the case
+    /// leaves the queue (unless the answer reminds), and Train hears the new count.
+    @discardableResult
+    public func answer(_ caseId: String, _ answer: String, label: String? = nil) -> Bool {
+        guard let p = project else { message = "Open a project to collect labels."; return false }
+        guard let item = items.first(where: { $0.caseId == caseId }) else { message = "\(caseId) is not in the queue."; return false }
+        guard let by = labeller else { message = "Pick who is labelling: a person in the Who card."; return false }
+        do {
+            let l = try queue.record(project: p, item: item, answer: answer, label: label, by: by, readOnly: readOnly)
+            labels.append(l)
+            items = queue.items(cases: lastRecord.cases, work: lastRecord.work, done: queue.done(labels))
+            message = nil
+            save()
+            rebuild()
+            workbench.announce("\(caseId): \(answer)" + (l.label.map { " “\($0)”" } ?? "") + " · \(labelledForTrain.count) labelled for Train")
+            return true
+        } catch {
+            message = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            workbench.announce(message ?? "")
+            return false
+        }
+    }
+
     func rebuild() {
         let fresh = workbench.graph.blocks.isEmpty
         let old = fresh ? nil : workbench
         var layout = queue.layout()
         if let old { for (k, v) in old.layout.positions where layout.positions[k] != nil { layout.positions[k] = v } }
-        let wb = WorkbenchModel(graph: queue.graph(items: items, team: team), layout: layout, title: queue.file, kindTag: "LABELLING QUEUE",
+        let wb = WorkbenchModel(graph: queue.graph(items: items, team: team, labelled: queue.labelledForTrain(labels).count), layout: layout, title: queue.file, kindTag: "LABELLING QUEUE",
                                 version: "feeds Train › \(queue.feeds.replacingOccurrences(of: "_", with: "-")) · same shape as a review queue", savedTo: "", palette: [])
         wb.checks = []
         wb.editor.structureLock = "The queue is set from the palette and the inspector: its file is the source."
@@ -72,6 +121,7 @@ public final class LabellingQueueModel {
     func edit(_ change: (inout LabellingQueue) -> Void) {
         if readOnly && project != nil { message = "The reference is read-only: copy it to design its labelling queue."; return }
         change(&queue)
+        if !labellers.contains(where: { $0.id == labeller }) { labeller = Self.defaultLabeller(queue: queue, team: team) }
         message = queue.problems(team: team).first
         save()
         rebuild()
@@ -80,7 +130,9 @@ public final class LabellingQueueModel {
     /// Reads the record again and feeds the queue (the run bar's Refresh).
     public func refresh() {
         guard let r = readRecord?() else { return }
-        items = queue.items(cases: r.cases, work: r.work)
+        lastRecord = (r.cases, r.work)
+        if let p = project { labels = queue.labels(project: p) }
+        items = queue.items(cases: r.cases, work: r.work, done: queue.done(labels))
         save()
         rebuild()
         workbench.announce("\(items.count) cases in the queue; the next batch sends \(labelNext) to Train.")
@@ -119,7 +171,9 @@ public final class LabellingQueueModel {
         if let p = queue.problems(team: team).first { return p }
         let c = queue.counts(items)
         let parts = queue.order.compactMap { s in c[s].map { "\($0) \(s.title)" } }
+        let done = labelledForTrain.count
         return "\(items.count) case\(items.count == 1 ? "" : "s") · " + (parts.isEmpty ? "no signal yet" : parts.joined(separator: " · ")) + " · next batch \(labelNext) → Train › label next"
+            + (done > 0 ? " · \(done) labelled" : "")
     }
 
     var palette: [(String, [BuildPaletteItem])] {
@@ -253,8 +307,27 @@ struct LabellingInspector: View {
                     }
                 }
             }
+            labelSection
             if let p = q.problems(team: model.team).first { BuildPlaceNote(tone: .bad, title: "Cannot feed Train", text: p) }
             else { BuildPlaceNote(tone: .good, title: "Feeds Train", text: "\(model.labelNext) case\(model.labelNext == 1 ? "" : "s") in the next batch go to Train's label-next block.") }
+        }
+    }
+
+    /// LAB-2767 · the next cases to label: who is labelling, then per case its signal, a label field and one button per
+    /// answer. A label wired to Train needs the label text.
+    @ViewBuilder private var labelSection: some View {
+        let canLabel = interactive && !model.readOnly && model.project != nil
+        slot("Label the next batch (\(model.labelNext))") {
+            if !model.labellers.isEmpty {
+                ChoiceBox(title: model.labeller.flatMap { id in model.labellers.first { $0.id == id }?.name } ?? "who is labelling",
+                          options: model.labellers.map { Option(id: $0.id, label: $0.name) }, interactive: canLabel) { model.labeller = $0 }
+            }
+            ForEach(Array(model.items.prefix(min(5, model.labelNext))), id: \.caseId) { i in LabelRow(model: model, item: i, interactive: canLabel) }
+            if model.items.isEmpty { Text("Nothing to label: the queue is empty.").wbFont(12).foregroundStyle(t.text2.color) }
+            if !model.labelledForTrain.isEmpty {
+                Text("\(model.labelledForTrain.count) labelled for Train · \(model.queue.labelsFile)").wbFont(11.5, mono: true).foregroundStyle(t.text2.color)
+            }
+            if model.readOnly && model.project != nil { Text("The reference is read-only: copy it to collect labels.").wbFont(11.5).foregroundStyle(t.text2.color) }
         }
     }
 
@@ -277,6 +350,7 @@ struct LabellingInspector: View {
             InspectorRow(key: "Items", value: "\(model.labelNext)")
             InspectorRow(key: "Class", value: model.queue.dataClass)
             InspectorRow(key: "Written to", value: model.queue.feedFile)
+            InspectorRow(key: "Labelled", value: "\(model.labelledForTrain.count) in \(model.queue.labelsFile)")
             Text("Train's pipeline counts this queue's next batch in its label-next block; the cases stay in the record.").wbFont(11.5).foregroundStyle(t.text2.color)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -303,5 +377,35 @@ struct LabellingInspector: View {
             Text(title).wbFont(12.5, .semibold).foregroundStyle(t.text.color)
             c()
         }
+    }
+}
+
+/// One case to label: id, signal, the text start, a label field and one button per answer (LAB-2767).
+struct LabelRow: View {
+    @Bindable var model: LabellingQueueModel
+    let item: LabellingQueue.Item
+    var interactive = true
+    @State private var text = ""
+    @Environment(\.wbTheme) private var t
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(item.caseId).wbFont(12, .semibold, mono: true).foregroundStyle(t.text.color)
+                Text(item.why).wbFont(11).foregroundStyle(t.text2.color).lineLimit(1)
+            }
+            if !item.text.isEmpty { Text(item.text.prefix(80)).wbFont(11).foregroundStyle(t.text2.color).lineLimit(1) }
+            FieldBox(text: text, placeholder: "the right answer", mono: true, interactive: interactive) { text = $0 }
+            HStack(spacing: 6) {
+                ForEach(model.queue.answers, id: \.id) { a in
+                    SmallButton(title: a.id, primary: a.to == "train", interactive: interactive) { _ = model.answer(item.caseId, a.id, label: text) }
+                        .accessibilityIdentifier("label.\(item.caseId).\(a.id)")
+                }
+            }
+        }
+        .padding(8)
+        .background(t.control.color.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Label \(item.caseId)")
     }
 }

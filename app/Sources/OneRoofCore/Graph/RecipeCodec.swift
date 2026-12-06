@@ -179,7 +179,9 @@ public struct RecipeCodec: GraphCodec {
                                          "requests", "writes", "stores"]
     // LAB-2683: request and write block entries.
     static let requestOrder = ["id", "from", "use_case", "outputs", "says"]
-    static let writeOrder = ["id", "system", "inputs", "outputs", "fields", "key", "after", "says"]
+    /// LAB-2795: `route` (a write routed by a value on the case, LAB-2754) sits right after `system`, which it replaces
+    /// or backs up.
+    static let writeOrder = ["id", "system", "route", "inputs", "outputs", "fields", "key", "after", "says"]
     // LAB-2740: data store entries.
     static let storeOrder = ["id", "kind", "path", "outputs", "read_by", "says"]
     /// LAB-2799: a store block's property holding `read_by` names that match no block (kept for save, shown as problems).
@@ -413,7 +415,7 @@ public struct RecipeCodec: GraphCodec {
             unknown(it.entries, Set(writeOrder), "writes.\(wid).")
             let at = g.blocks.firstIndex { $0.kind == .finish } ?? g.blocks.endIndex
             g.blocks.insert(Block(id: wid, kind: .write, typeRef: t, label: wid.replacingOccurrences(of: "_", with: " "),
-                                  sub: it["system"]?.scalarValue?.string, properties: json(it.entries, except: ["id", "inputs", "outputs"])), at: at)
+                                  sub: it["system"]?.scalarValue?.string ?? routedSub(it["route"]?.json), properties: json(it.entries, except: ["id", "inputs", "outputs"])), at: at)
         }
 
         // Ports and send-backs.
@@ -490,6 +492,12 @@ public struct RecipeCodec: GraphCodec {
     // MARK: Graph → file
 
     /// Entries in the canonical order, then any others sorted.
+    /// LAB-2795 · a routed write's subtitle: the systems it may write to ("routed: contract-register · erp · vendor-risk").
+    static func routedSub(_ route: JSONValue?) -> String? {
+        guard let m = route?["systems"]?.object, !m.isEmpty else { return nil }
+        return "routed: " + m.keys.sorted().compactMap { m[$0]?.string }.joined(separator: " · ")
+    }
+
     static func ordered(_ values: [String: DocNode], _ order: [String]) -> [DocEntry] {
         order.compactMap { k in values[k].map { DocEntry(k, $0) } } + values.keys.filter { !order.contains($0) }.sorted().map { DocEntry($0, values[$0]!) }
     }

@@ -414,6 +414,19 @@ struct RehearseInspector: View {
     }
 
     @ViewBuilder private var draftSection: some View {
+        if model.isReplayingRun {
+            // LAB-2767 · a run record is no scenario: "Make this a scenario" is hidden during a run replay (it would only
+            // give the draft's own error). The note says where a scenario comes from instead.
+            Text("A replayed run is a record, not a scenario. Draft a scenario from a sample in Rehearse.")
+                .wbFont(12).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+                .accessibilityIdentifier("replay.noScenario")
+        } else {
+            makeScenarioButton
+        }
+    }
+
+    @ViewBuilder private var makeScenarioButton: some View {
         Button { rehearse.makeScenario() } label: {
             Text("Make this a scenario").wbFont(12.5, .medium).foregroundStyle(t.text.color)
                 .padding(.horizontal, 10).padding(.vertical, 5)

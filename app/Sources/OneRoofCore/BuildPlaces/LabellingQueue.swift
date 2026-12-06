@@ -73,6 +73,32 @@ public struct LabellingQueue: Equatable, Sendable {
 
     public var file: String { "\(Self.dir)/\(id).yaml" }
     public var feedFile: String { "\(Self.dir)/\(id).jsonl" }
+    /// LAB-2767 · the labels the queue collected: one line per answer (case id, answer, label, who, when, signal).
+    public var labelsFile: String { "\(Self.dir)/\(id)-labels.jsonl" }
+
+    /// One answer a labeller gave a case in the queue.
+    public struct Label: Equatable, Sendable {
+        public var caseId: String
+        public var answer: String
+        /// The person's label (the right answer) when the answer teaches; nil for skip, unsure and the like.
+        public var label: String?
+        public var by: String
+        public var signal: Signal?
+        public var recipe: String?
+        public var at: String
+        public init(caseId: String, answer: String, label: String? = nil, by: String, signal: Signal? = nil, recipe: String? = nil, at: String) {
+            self.caseId = caseId; self.answer = answer; self.label = label; self.by = by; self.signal = signal; self.recipe = recipe; self.at = at
+        }
+        public var json: JSONValue {
+            .object(["case_id": .string(caseId), "answer": .string(answer), "label": label.map(JSONValue.string) ?? .null, "by": .string(by),
+                     "signal": signal.map { .string($0.rawValue) } ?? .null, "recipe": recipe.map(JSONValue.string) ?? .null, "at": .string(at)])
+        }
+        public init?(_ v: JSONValue) {
+            guard let c = v["case_id"]?.string, let a = v["answer"]?.string, let b = v["by"]?.string else { return nil }
+            self.init(caseId: c, answer: a, label: v["label"]?.string, by: b, signal: v["signal"]?.string.flatMap(Signal.init(rawValue:)),
+                      recipe: v["recipe"]?.string, at: v["at"]?.string ?? "")
+        }
+    }
 
     public static let showOptions = ["case text", "system answer", "person's correction", "warrant", "citations", "fields"]
     public static let batchRange = 5...200
@@ -132,11 +158,68 @@ public struct LabellingQueue: Equatable, Sendable {
         return [file, feedFile]
     }
 
+    // MARK: Labels (LAB-2767)
+
+    /// The labels collected so far, oldest first.
+    public func labels(project: String) -> [Label] { SystemProjectChecks.readLines(project, labelsFile).compactMap { Label($0) } }
+
+    /// Cases that left the queue: their newest answer went anywhere but `remind` (an unsure case comes back).
+    public func done(_ labels: [Label]) -> Set<String> {
+        var last: [String: String] = [:]
+        for l in labels { last[l.caseId] = l.answer }
+        return Set(last.filter { k in answers.first { $0.id == k.value }?.to != "remind" }.keys)
+    }
+
+    /// How many labels went to Train (the answer wired to the label-next dataset), newest per case.
+    public func labelledForTrain(_ labels: [Label]) -> [Label] {
+        var last: [String: Label] = [:]
+        for l in labels { last[l.caseId] = l }
+        return last.values.filter { l in answers.first { $0.id == l.answer }?.to == "train" }.sorted { $0.caseId < $1.caseId }
+    }
+
+    /// Records a labeller's answer for a case in the queue: the answer must be one of the queue's, the labeller must sit
+    /// in the Who card (or be the Who person), and an answer wired to Train must carry the label itself. Appended to the
+    /// labels file; its manifest entry refreshed. Refused on a read-only project.
+    @discardableResult
+    public func record(project: String, item: Item, answer: String, label: String? = nil, by: String, readOnly: Bool, now: Date = Date()) throws -> Label {
+        if readOnly { throw Refusal(message: "the reference is read-only: copy it to collect labels") }
+        guard let a = answers.first(where: { $0.id == answer }) else {
+            throw Refusal(message: "“\(answer)” is not one of the queue's answers (\(answers.map(\.id).joined(separator: ", ")))")
+        }
+        let team = TeamRegistry.load(project: project)
+        guard let t = team, let person = t.person(by) ?? t.people.first(where: { TeamRegistry.key($0.name) == TeamRegistry.key(by) }) else {
+            throw Refusal(message: "“\(by)” is not on the team: a label is given by a person in the Who card (C8)")
+        }
+        switch who.flatMap(t.resolve) {
+        case .role(let r)? where !r.people.contains(person.id):
+            throw Refusal(message: "\(person.name) does not sit in \(r.name), the card that labels this queue")
+        case .person(let p)? where p.id != person.id:
+            throw Refusal(message: "this queue is labelled by \(p.name), not \(person.name)")
+        case nil:
+            throw Refusal(message: "nobody labels: put a role card in the Who slot (C8)")
+        default: break
+        }
+        let clean = label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.to == "train", clean?.isEmpty ?? true {
+            throw Refusal(message: "“\(answer)” goes to Train: say what the right answer is (the label)")
+        }
+        let at = ISO8601DateFormatter.string(from: now, timeZone: TimeZone(identifier: "UTC")!, formatOptions: [.withInternetDateTime])
+        let l = Label(caseId: item.caseId, answer: answer, label: (clean?.isEmpty ?? true) ? nil : clean, by: person.id, signal: item.signal, recipe: item.recipe, at: at)
+        let url = URL(fileURLWithPath: project).appendingPathComponent(labelsFile)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var data = FileManager.default.contents(atPath: url.path) ?? Data()
+        if let last = data.last, last != 0x0A { data.append(0x0A) }
+        data.append(Data((l.json.text + "\n").utf8))
+        try data.write(to: url, options: .atomic)
+        try ProjectManifest.refresh(project: project, paths: [labelsFile], fallback: { ProjectManifest.Entry(path: $0, dataClass: "synthetic", source: "collected in One Roof's labelling queue", licence: "same as One Roof") })
+        return l
+    }
+
     // MARK: What is in it
 
     /// The cases in queue order: each case once, under its strongest signal by this queue's order, from the sources it
     /// reads; a signal turned off brings nothing.
-    public func items(cases: [JSONValue], work: [JSONValue]) -> [Item] {
+    public func items(cases: [JSONValue], work: [JSONValue], done: Set<String> = []) -> [Item] {
         var verdict: [String: String] = [:]
         for w in work where (w["kind"]?.string ?? "").contains("decision") {
             if let c = w["case_id"]?.string, let r = w["result"]?.string { verdict[c] = r }
@@ -144,7 +227,7 @@ public struct LabellingQueue: Equatable, Sendable {
         let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
         var out: [Item] = []
         for c in cases {
-            guard let id = c["id"]?.string else { continue }
+            guard let id = c["id"]?.string, !done.contains(id) else { continue }
             let recipe = c["recipe"]?.string
             if !sources.isEmpty, !(recipe.map(sources.contains) ?? false) { continue }
             var signals: [Signal] = []
@@ -177,7 +260,7 @@ public struct LabellingQueue: Equatable, Sendable {
     /// The label-next count for a project's emulator: the queue's next batch from its cases and work record.
     public static func labelNext(project: String, cases: [JSONValue], work: [JSONValue]) -> Int {
         let q = load(project: project)
-        return q.batchCount(q.items(cases: cases, work: work))
+        return q.batchCount(q.items(cases: cases, work: work, done: q.done(q.labels(project: project))))
     }
 
     /// What stops it: nobody labels, an answer with no wire to the dataset, a Who not on the team.
@@ -217,7 +300,7 @@ public struct LabellingQueue: Equatable, Sendable {
 
     /// Signals (data blocks, with their counts) → order → the queue (a gate: Who, Shows, an output per answer, SLA) →
     /// Train's label-next dataset (`label`), dropped (`skip`), remind (the SLA) or a role card (`escalate`).
-    public func graph(items: [Item], team: TeamRegistry?) -> Graph {
+    public func graph(items: [Item], team: TeamRegistry?, labelled: Int = 0) -> Graph {
         var blocks: [Block] = [], wires: [GraphWire] = []
         let counts = counts(items)
         func port(_ id: BlockID, _ kind: BlockKind, _ part: TypeRef.Part, _ label: String, _ sub: String, inputs: [String] = [], outputs: [String] = [],
@@ -250,7 +333,7 @@ public struct LabellingQueue: Equatable, Sendable {
         var ow = GraphWire(id: "w.order.queue", from: PortRef("order", "queue"), to: PortRef(Self.queueBlock, "in"))
         ow.properties["chip"] = .string("\(items.count) cases")
         wires.append(ow)
-        blocks.append(port("train", .data, .data, "Train › label next", "\(feeds) · \(batchCount(items)) items · \(dataClass)", inputs: ["labels"],
+        blocks.append(port("train", .data, .data, "Train › label next", "\(feeds) · \(batchCount(items)) items · \(dataClass)" + (labelled > 0 ? " · \(labelled) labelled" : ""), inputs: ["labels"],
                            props: ["feeds": .string(feeds)]))
         var targets: Set<String> = ["train"]
         for a in answers {
