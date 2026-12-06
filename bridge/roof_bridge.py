@@ -45,8 +45,9 @@ import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
 import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
+import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -1650,6 +1651,126 @@ def attach(sid, ctype, data, type_it):
 # The agent's own transcript (Claude JSONL, Codex rollout JSONL) read into milestones (each prompt, plus landmarks:
 # plan, commit, compact, question) holding steps (edits, commands, reads, replies …). Parsed once and then
 # incrementally from the last byte offset as the file grows; the step detail re-reads only its own lines.
+# ─────────────────────────────── LAB-2825/2826/2827 · Files ───────────────────────────────
+OUTBOX = os.environ.get("ROOF_OUTBOX") or os.path.join(SUPPORT, "bridge", "shared.jsonl")   # roof-share writes here
+FILES = artifacts.Index(OUTBOX)
+FILES_DAYS = 3          # the inbox looks at sessions active in the last 3 days
+FILES_SESSIONS = 30     # and at most this many of them
+_spec_cache = {}        # sid → (made at, spec): the transcript, launch time and folder rarely change
+
+
+def files_spec(sid, row=None):
+    """{sid, name, transcript, launched, root, cwd} for one session (cached a minute)."""
+    hit = _spec_cache.get(sid)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    agent, path, launched = find_transcript(sid)
+    info, d = _live_info(sid), _saved_for(sid) or {}
+    cwd = os.path.expanduser(_info_cwd(info) or d.get("repoPath") or (row or {}).get("cwd") or "")
+    root = session_repo(sid) or cwd
+    launched = launched or (info or {}).get("created") or (row or {}).get("created")
+    spec = {"sid": sid, "name": (row or {}).get("name") or d.get("name") or (info or {}).get("label") or sid,
+            "transcript": path, "launched": launched, "root": os.path.realpath(root) if root else "",
+            "cwd": os.path.realpath(cwd) if cwd else ""}
+    _spec_cache[sid] = (time.time(), spec)
+    return spec
+
+
+def _files_rows():
+    now = time.time()
+    rows = [r for r in board() if not str(r.get("id", "")).startswith("store-") and
+            (r.get("live") or now - (r.get("lastActive") or 0) < FILES_DAYS * 86400)]
+    rows.sort(key=lambda r: (not r.get("live"), -(r.get("lastActive") or 0)))
+    return rows[:FILES_SESSIONS]
+
+
+def _shares_by_owner(specs):
+    owned, loose = {}, []
+    for e in artifacts.read_outbox(OUTBOX):
+        o = artifacts.share_owner(e, specs)
+        (owned.setdefault(o, []) if o else loose).append(e)
+    return owned, loose
+
+
+def _tag(entries, spec):
+    return [dict(e, sessionName=spec["name"]) for e in entries]
+
+
+def session_files(sid):
+    """GET /api/sessions/<id>/files: what this session made, newest first."""
+    spec = files_spec(sid, _row_for(sid))
+    owned, _ = _shares_by_owner([spec])
+    return {"files": _tag(FILES.for_session(spec, owned.get(sid, [])), spec), "session": sid}
+
+
+def all_files():
+    """GET /api/files: every recent session's files in one list (+ files shared from a plain shell)."""
+    specs = [files_spec(r["id"], r) for r in _files_rows()]
+    owned, loose = _shares_by_owner(specs)
+    lists = [_tag(FILES.for_session(s, owned.get(s["sid"], [])), s) for s in specs]
+    lists.append(FILES.unowned(loose))
+    return {"files": artifacts.merge(lists), "sessions": len(specs)}
+
+
+def file_meta(fid):
+    hit = FILES.resolve(fid)
+    if not hit:
+        raise KeyError(fid)
+    real, st, sid = hit
+    return artifacts.describe(real, st, "agent", sid)
+
+
+def file_chunk(fid, offset, length, relayed=False):
+    hit = FILES.resolve(fid)
+    if not hit:
+        raise KeyError(fid)
+    real, st, _ = hit
+    if relayed and st.st_size > artifacts.RELAY_FILE_MAX:
+        raise artifacts_too_big(st.st_size)
+    return artifacts.read_chunk(real, st, offset, length)
+
+
+class artifacts_too_big(Exception):
+    def __init__(self, size):
+        super().__init__("%.0f MB is too large to send through the relay (25 MB max); open it at home or on Tailscale"
+                         % (size / 1048576.0))
+
+
+def file_thumb(fid, size):
+    hit = FILES.resolve(fid)
+    if not hit:
+        raise KeyError(fid)
+    png = artifacts.thumbnail(hit[0], hit[1], max(64, min(int(size or 240), 600)))
+    return {"id": fid, "png": base64.b64encode(png).decode() if png else None}
+
+
+def share_events(st, specs_fn=None):
+    """[(entry, spec-or-None)] for shares written since the last beat (the first beat only seeds the line count)."""
+    shares = artifacts.read_outbox(OUTBOX)
+    seen = st.get("shares")
+    st["shares"] = len(shares)
+    if seen is None or len(shares) <= seen:
+        return []
+    new = shares[seen:]
+    specs = (specs_fn or (lambda: [files_spec(r["id"], r) for r in _files_rows()]))()
+    out = []
+    for e in new:
+        o = artifacts.share_owner(e, specs)
+        out.append((e, next((s for s in specs if s["sid"] == o), None)))
+    return out
+
+
+def _file_alert(entry, spec):
+    """The alert for one shared file: title = the file, body = the note or the session."""
+    real = entry["path"]
+    fid = artifacts.file_id(os.path.realpath(real))
+    name = os.path.basename(real)
+    body = entry.get("note") or ("From %s" % spec["name"] if spec else "Sent from your Mac")
+    sid = spec["sid"] if spec else ""
+    return {"aps": {"alert": {"title": "\U0001F4C4 %s" % name, "body": body[:180]}, "sound": "default",
+                    "category": "FILE", "thread-id": "files"}, "sid": sid, "file": fid}
+
+
 STEP_TEXT_CAP = 20 * 1024
 TEST_RE = re.compile(r"\btests?\b|pytest|unittest|vitest|jest\b|xcodebuild[^\n]*\btest|go test|cargo test|npm (run )?test", re.I)
 COMMIT_RE = re.compile(r"\bgit\b[^\n|;&]*\bcommit\b")
@@ -2324,7 +2445,8 @@ def add_device(b, paired=None):
     with _devices_lock:
         d = load_devices()
         d[tok] = {"env": env, "name": (b.get("name") or "")[:60], "liveActivityToken": la or None,
-                  "kinds": {"needsYou": kinds.get("needsYou", True) is not False, "finished": kinds.get("finished", True) is not False},
+                  "kinds": {"needsYou": kinds.get("needsYou", True) is not False, "finished": kinds.get("finished", True) is not False,
+                            "file": kinds.get("file", True) is not False},   # 0.10.0: a file sent with roof-share
                   "added": int(time.time()), "paired": paired}
         save_devices(d)
         return len(d)
@@ -2484,6 +2606,8 @@ def relay_alert(kind, row, payload):
         pt["choices"] = payload["choices"]
     if payload.get("risky"):
         pt["risky"] = True
+    if payload.get("file"):   # 0.10.0: a shared file; a tap opens it
+        pt["file"] = payload["file"]
     return category, pt
 
 
@@ -2491,6 +2615,8 @@ def _deliver_relay(jobs):
     """LAB-2807: [(token, env, kind, category, sealed, sid)] through the relay; dead tokens are dropped."""
     for tok, env, kind, category, sealed, sid in jobs:
         status, reason = RELAY.push(tok, env, kind, sealed, category) if RELAY else (0, "relay off")
+        if kind == "file" and reason == "bad_kind":   # 0.10.0: a relay older than "file" alerts; the sealed text is the same
+            status, reason = RELAY.push(tok, env, "finished", sealed, category)
         log("push via relay %d %s %s %s %s%s" % (status, kind, category or "-", sid, env, " " + reason if reason else ""))
         if status == 410 or reason in ("BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"):
             remove_device(tok)
@@ -2584,7 +2710,7 @@ def watch_once(st, now=None):
     conf, _ = apns_config()
     via_relay = conf is None and relay_push_up()   # LAB-2807: no apns.env here: sealed alerts through the relay
     if not devices or (conf is None and not via_relay):
-        st["prev"] = st["la"] = None
+        st["prev"] = st["la"] = st["shares"] = None
         return conf, []
     rows = board()
     st["prev"], events = transitions(st.get("prev"), rows)
@@ -2613,6 +2739,18 @@ def watch_once(st, now=None):
                     jobs.append((tok, dv.get("env"), kind, category, sealed, row["id"]))
                 continue
             jobs.append((tok, dv.get("env"), "alert", payload, collapse, 10, None, kind, row["id"]))
+    for entry, spec in share_events(st):   # LAB-2827: a file sent with roof-share
+        payload = _file_alert(entry, spec)
+        for tok, dv in devices.items():
+            if not (dv.get("kinds") or {}).get("file", True):
+                continue
+            if via_relay:
+                category, pt = relay_alert("file", {"id": payload["sid"]}, payload)
+                sealed = keys().seal_push(dv.get("paired"), pt) if dv.get("paired") else None
+                if sealed:
+                    jobs.append((tok, dv.get("env"), "file", category, sealed, payload["sid"]))
+                continue
+            jobs.append((tok, dv.get("env"), "alert", payload, "file-" + payload["file"], 10, None, "file", payload["sid"]))
     if via_relay:   # the Live Activity's content cannot be sealed (iOS renders it), so it needs this Mac's own key
         st["la"] = None
         if len(sent) > 500:
@@ -2979,6 +3117,8 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"ok": remove_device((self.body().get("token") or "").strip())}
         if method == "GET" and parts == ["push"]:
             return 200, push_status()
+        if method == "GET" and parts[:1] == ["files"]:   # LAB-2826: the Files inbox, one file, its bytes, its picture
+            return self.files_route(parts[1:], q)
         if method == "GET" and parts == ["search"]:   # LAB-2664
             return 200, search((q.get("q") or [""])[0])
         if method == "GET" and parts == ["issues"]:   # LAB-2665
@@ -3038,6 +3178,8 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as e:
                         return 400, {"error": str(e)}
                 return 200, changes(sid)
+            if method == "GET" and action == "files":   # LAB-2826
+                return 200, session_files(sid)
             if method == "GET" and action == "context":   # LAB-2665
                 return 200, context(sid)
             if method == "GET" and action == "ports":   # LAB-2666
@@ -3067,6 +3209,34 @@ class Handler(BaseHTTPRequestHandler):
                                        (q.get("type") or ["0"])[0] == "1")
                 except ValueError as e:
                     return 415, {"error": str(e)}
+        return 404, {"error": "not found"}
+
+    FILE_ID_RE = re.compile(r"^[0-9a-f]{20}$")
+
+    def files_route(self, rest, q):
+        """LAB-2826: GET /api/files · /api/files/<id> · /api/files/<id>/content?offset=&length= · /api/files/<id>/thumb.
+        Only files the index listed are served; a file over 25 MB is refused through the relay."""
+        if not rest:
+            return 200, all_files()
+        fid = rest[0]
+        if not self.FILE_ID_RE.match(fid) or len(rest) > 2:
+            return 400, {"error": "bad file id"}
+        what = rest[1] if len(rest) > 1 else ""
+        try:
+            if what == "":
+                return 200, file_meta(fid)
+            if what == "content":
+                off = int((q.get("offset") or ["0"])[0])
+                out = file_chunk(fid, off, int((q.get("length") or [str(artifacts.CHUNK_DEFAULT)])[0]), self.relayed())
+                if off == 0:
+                    self.audit("file", "", "%s, %d bytes" % (os.path.basename(file_meta(fid)["path"]), out["size"]))
+                return 200, out
+            if what == "thumb":
+                return 200, file_thumb(fid, (q.get("size") or ["240"])[0])
+        except KeyError:
+            return 404, {"error": "no such file (it moved, or the list is out of date)", "code": "gone"}
+        except artifacts_too_big as e:
+            return 413, {"error": str(e), "code": "relay_size"}
         return 404, {"error": "not found"}
 
     SLOW_SECONDS = 2.0   # LAB-2801: a reply slower than this is logged with its path and time

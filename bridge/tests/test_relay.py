@@ -183,7 +183,7 @@ class WithRelay(unittest.TestCase):
             self.assertEqual(j["you"], self.phone.device)
             self.assertEqual(j["devices"][0]["lastAddr"], "relay")
             status, j = self.call(rp, "GET", "/api/hello")
-            self.assertEqual((j["relay"], j["relayUp"], j["bridge"]), (self.relay.base, True, "0.9.0"))
+            self.assertEqual((j["relay"], j["relayUp"], j["bridge"]), (self.relay.base, True, rb.VERSION))
             # a request larger than one relay frame (reassembled on the Mac), answered in order
             status, j = self.call(rp, "POST", "/api/devices/paired/revoke", json.dumps({"id": "x" * 40000}).encode())
             self.assertEqual(status, 404)

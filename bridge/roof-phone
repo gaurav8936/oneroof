@@ -305,9 +305,10 @@ LABEL = "io.github.gaurav8936.oneroof.bridge"
 def uninstall_plan(home, all_=False):
     """(launchd label, files to remove, folders to remove) for `roof-phone uninstall`."""
     dest = os.path.join(home, "Library/Application Support/One Roof/bridge")
-    files = [os.path.join(home, "Library/LaunchAgents/%s.plist" % LABEL), os.path.join(home, ".local/bin/roof-phone")]
+    files = [os.path.join(home, "Library/LaunchAgents/%s.plist" % LABEL), os.path.join(home, ".local/bin/roof-phone"),
+             os.path.join(home, ".local/bin/roof-share")]
     files += [os.path.join(dest, f) for f in ("roof_bridge.py", "standalone.py", "procs.py", "tmuxsrc.py", "tabs.py",
-                                              "roofkeys.py", "roof-seal", "roof-seal.swift", "roof-phone", "helper.sock",
+                                              "roofkeys.py", "roofrelay.py", "artifacts.py", "roof-share", "roof-seal", "roof-seal.swift", "roof-phone", "helper.sock",
                                               "standalone-sessions.json", "bridge.log")]
     dirs = []
     if all_:   # 0.8.0: the Mac's key, the paired devices and the audit log go with the folder / next to the token
