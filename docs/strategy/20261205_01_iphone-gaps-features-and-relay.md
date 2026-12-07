@@ -155,7 +155,8 @@ Stays `status: draft`; the daily pass (LAB-2742) keeps it current; publish only 
 | **1.1 · Keys and alerts** | Per-phone keys + sealed frames (S1), revoke (S2), audit log + Mac-side risky flag (S5), **alert server** for App Store users with content-free sealed alerts (S4) | S1/S2/S5 being built (helper 0.8.0); S4 waits on the owner | LAB-2776, 2777, 2778, 2780 |
 | **1.2 · Anywhere** | End-to-end encrypted **relay**, direct first (S3); pairing QR from the Mac without Terminal (P5) | Waits on the owner | LAB-2779, LAB-2784 |
 | **1.2 · Files** (owner, 6 Dec) | The files agents make on the Mac (PDF, sheets, decks, images) listed on the phone and opened in Quick Look; share to Slack/Mail; `roof-share` sends one on purpose with an alert. Helper 0.10.0 + iPhone 1.2. Pulled forward from 1.3 (G12). Spec: `bridge/README.md` § 0.10.0 | Built in a worktree (6 Dec); waits for 1.1 to be approved before it ships | LAB-2825 … LAB-2830 |
-| **1.2 / 1.3 · New look** (owner, 6 Dec) | Retire **Paper** (owner: "I hate this paper color"); add an in-between look clearly different from Ink (light) and Night (dark), e.g. a dim slate; no beige anywhere; Paper users move over; options previewed first, owner picks | Planned | LAB-2835 |
+| **1.2 · Looks: five** (owner, 6–7 Dec) | **Paper retired**; five looks: **Ink** (light), **Graphite** (deep grey, sky accent; Paper users move here), **Night** (black), **Lagoon** (deep teal, amber), **Indigo** (indigo, mint). Picked from previews; every text ≥ 4.5:1 on its row | Built (worktree) | LAB-2835 |
+| **1.2 · Terminal links + copy** (owner, 7 Dec) | Tap a link in the terminal to open it; press and hold for Open Link, Copy, Copy Line, Copy Screen, Copy All, Paste | Built (worktree) | LAB-2836 |
 | **1.3 · Depth** | Session replay, iPad layout, Linux host | Later | (to file) |
 
 **Design to tighten before 1.1/1.2 are built** (one review doc, LAB-2791): the threat model (lost phone, hostile Wi-Fi,
