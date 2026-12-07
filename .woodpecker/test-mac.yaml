@@ -16,9 +16,22 @@ when:
   - event: [push, pull_request, manual]
 
 steps:
-  - name: test
+  # LAB-2832 · Mac CI once per tree: the push and pull_request pipelines of one commit (and develop's push + the
+  # develop → main PR) used to run this whole suite twice, and a site/-only change ran it at all. `scope` writes
+  # .ci-mac-skip when the tree already passed test-mac in another pipeline (or one is running it right now: it waits),
+  # or only site/, docs/ or top-level *.md changed; every step then exits 0 at once. The workflow still REPORTS
+  # success: the ruleset requires ci/woodpecker/pr/test-mac, and a `when: path`-filtered workflow reports nothing,
+  # which blocks the merge. Manual runs never skip. Rules + self-test: tools/ci/mac-scope.py (--self-test).
+  - name: scope
     image: bash
     commands:
+      - python3 tools/ci/mac-scope.py || { rm -f .ci-mac-skip; echo "scope could not decide, running the Mac suite"; }
+
+  - name: test
+    image: bash
+    depends_on: [scope]
+    commands:
+      - if [ -f .ci-mac-skip ]; then echo "Mac suite skipped - $$(cat .ci-mac-skip)"; exit 0; fi   # LAB-2832 (scope step)
       - export GIT_CONFIG_GLOBAL="$$PWD/.ci-gitconfig"   # keep the owner's ~/.gitconfig untouched
       - git config --global user.email ci@example.com && git config --global user.name ci && git config --global init.defaultBranch main
       - bash tests/run.sh
@@ -26,8 +39,9 @@ steps:
   # OneRoofCore unit tests. The app target needs the libghostty build (gitignored), so CI skips it (Package.swift).
   - name: swift
     image: bash
-    depends_on: []
+    depends_on: [scope]
     commands:
+      - if [ -f .ci-mac-skip ]; then echo "Mac suite skipped - $$(cat .ci-mac-skip)"; exit 0; fi   # LAB-2832 (scope step)
       # Stop roofd daemons left by an earlier run that died (its workspace is gone), and this run's own on exit, pass
       # or fail. Only these two: the push and pull_request pipelines share the Mac at the same time.
       - bash app/scripts/stop-test-roofd.sh --ci-orphans
@@ -45,6 +59,7 @@ steps:
     when:
       - status: [success, failure]
     commands:
+      - if [ -f .ci-mac-skip ]; then echo "Mac suite skipped - $$(cat .ci-mac-skip)"; exit 0; fi   # LAB-2832 (scope step)
       - cd app && swift run oneroof-trials run --project ../references/acme-2015 --mode mock --junit ../trials-junit.xml --json ../trials.json --verdict ../trials.verdict
 
   # LAB-2604 (V2 F2): the canvas checks (R0, C1–C17) on Acme 2015, the list the canvas run bar runs (`oneroof-check`,
@@ -56,6 +71,7 @@ steps:
     when:
       - status: [success, failure]
     commands:
+      - if [ -f .ci-mac-skip ]; then echo "Mac suite skipped - $$(cat .ci-mac-skip)"; exit 0; fi   # LAB-2832 (scope step)
       - cd app && swift run oneroof-check ../references/acme-2015 --json > ../checks.json; s=$$?; cat ../checks.json; exit $$s
 
   # roofd (LAB-283): RoofVT built from Ghostty v1.3.1's ghostty-vt with zig 0.15, its Zig tests, then the Swift suite
@@ -63,8 +79,9 @@ steps:
   # (one clone, reused); the libghostty app build is not needed. Was the GitHub Actions `roofd` job.
   - name: roofd
     image: bash
-    depends_on: []
+    depends_on: [scope]
     commands:
+      - if [ -f .ci-mac-skip ]; then echo "Mac suite skipped - $$(cat .ci-mac-skip)"; exit 0; fi   # LAB-2832 (scope step)
       # Stop roofd daemons left by an earlier run that died (its workspace is gone), and this run's own on exit, pass
       # or fail. Only these two: the push and pull_request pipelines share the Mac at the same time.
       - bash app/scripts/stop-test-roofd.sh --ci-orphans

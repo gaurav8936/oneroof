@@ -2,7 +2,7 @@
   "project": "renewals-desk",
   "drafted_from": "acme-2015 (New system, documents archetype)",
   "written": "2026-12-05",
-  "total_bytes": 233827,
+  "total_bytes": 233878,
   "files": [
     {
       "path": "agents/citation-prover.yaml",
@@ -241,8 +241,8 @@
       "class": "synthetic",
       "source": "written for the renewals desk on New system's documents archetype",
       "licence": "same as One Roof",
-      "sha256": "7132eabde10d7533824d2caf317346750952a97dc5f69b31c81a493a51bdc618",
-      "bytes": 262
+      "sha256": "05b97dc2ed1628019b0b6f908b805a4d44d351dbe5393faa0aa81fcca092259e",
+      "bytes": 313
     },
     {
       "path": "data/register/obligations.json",
