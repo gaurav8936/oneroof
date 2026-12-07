@@ -9,8 +9,9 @@
 #   --quick     shorter perf windows (idle + places, 20 s each), compare over 10 s; not allowed with --gate
 #   --suite     which suites (default all four); functional + perf are required for a PASS, compare + sim are informational
 #   --app       test this bundle (copied and re-identified); default: build this checkout (scripts/bundle.sh release)
-#   --baseline  compare perf with this baseline (a version in scratchpad/perf/, a file or a folder); default: the newest
-#               scratchpad/perf/baseline-<v>.json older than the app's version
+#   --baseline  compare perf with this baseline (a version in scratchpad/perf/, a file or a folder); default (LAB-2834):
+#               the previous version's numbers: its scratchpad/perf/baseline-<v>.json if a passing run stored one, else
+#               its newest full gate run's perf.json (scratchpad/test-runs/<v>-gate*/, same screen state preferred)
 #   --out       report folder; default scratchpad/test-runs/<version>-<timestamp>/ in the main checkout
 #   --gate <v>  release gate: requires version <v>, a full run of functional + perf; on PASS writes
 #               scratchpad/perf/release-<v>/result.json ({"version","fails":[]}) that ship-picks.sh checks
@@ -68,7 +69,7 @@ if [ "$DRY" = 1 ]; then
   echo "oneroof-test --dry-run (nothing launched)"
   echo "  app        : ${SRC:-build this checkout with scripts/bundle.sh release}"
   echo "  suites     : $SUITES$([ "$QUICK" = 1 ] && echo ' (quick)')"
-  echo "  perf       : vs ${BASE:-the newest stored baseline older than the app}$([ -n "$AB" ] && echo "; on a regression, A/B with $AB_VERSION ($AB), 2 interleaved rounds of only the affected measures")"
+  echo "  perf       : vs ${BASE:-the previous version: its stored baseline, else its newest full gate run (perf.py)}$([ -n "$AB" ] && echo "; on a regression, A/B with $AB_VERSION ($AB), 2 interleaved rounds of only the affected measures")"
   echo "  tested     : commit ${TESTED_COMMIT:-unknown} tree ${TESTED_TREE:-unknown}"
   [ -n "$GATE" ] && echo "  gate       : $GATE → scratchpad/perf/release-$GATE/result.json + scratchpad/gate/${TESTED_COMMIT:-<commit>}/verdict.json$([ -z "$TESTED_TREE" ] && echo ' (tree unknown: the release will refuse this verdict)')"
   exit 0
@@ -143,9 +144,11 @@ suite_perf() {
 
 # LAB-1903 · re-measure only what regressed, previous release and candidate interleaved (B A B A), then judge on that.
 ab_confirm() {
-  local secs=$1 tp=$2 SCEN GEST RESCUE
+  local secs=$1 tp=$2 SCEN GEST RESCUE TEXT
   eval "$(python3 "$T/ab.py" plan "$OUT")"
-  [ "$RESCUE" = 1 ] || { say "· perf A/B: not attempted (a failure other than a measured regression)"; return 1; }
+  # LAB-2834: failed text checks no longer stop the A/B (they still fail the run, and are reported apart below).
+  [ "${TEXT:-0}" != 0 ] && say "· perf: $TEXT text check(s) failed: reported apart, they do not stop the A/B"
+  [ "$RESCUE" = 1 ] || { say "· perf A/B: not attempted (a failure other than a measured regression or a text check)"; return 1; }
   say "· perf A/B: regressions vs the stored baseline; re-measuring ${SCEN:-no scenarios}$([ "$GEST" = 1 ] && echo ' + gestures') with $AB_VERSION, interleaved"
   local PREV="$OUT/app-prev/One Roof.app"; mkdir -p "$OUT/app-prev"; rm -rf "$PREV"; ditto "$AB" "$PREV" || return 1
   /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier io.github.gaurav8936.oneroof.perf" "$PREV/Contents/Info.plist"
@@ -164,7 +167,7 @@ ab_confirm() {
   python3 "$T/perf.py" "$OUT/perf-ab/merged" "$VERSION" "$LIMITS" "$OUT/perf-ab/baseline.json" "$MAIN/scratchpad/perf" "$QUICK" "$LOCKED" | tee -a "$LOG"
   local rc=${PIPESTATUS[0]}
   cp "$OUT/perf-ab/merged/perf.json" "$OUT/perf.json"
-  say "· perf A/B: $([ "$rc" = 0 ] && echo 'PASS (the first comparison was the Mac, not the build)' || echo 'FAIL (confirmed against the previous release on this Mac)')"
+  say "· perf A/B: $([ "$rc" = 0 ] && echo PASS || echo FAIL) — $(python3 "$T/ab.py" verdict "$OUT/perf.json")"
   return "$rc"
 }
 suite_compare() {

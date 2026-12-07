@@ -89,3 +89,64 @@ final class EmulatorSlotsTests: XCTestCase {
         XCTAssertTrue(r.json?["detail"]?.string?.contains("confidential") ?? false)
     }
 }
+
+/// LAB-2831 · A stopped persistent slot must leave nothing running behind it. Its stdout/stderr readability handlers
+/// were left set when the LineProcess was already gone, so at EOF each one fired again and again on a GCD worker; with
+/// enough of them the global pool was saturated and the next one-shot command slot (whose stdout was read on
+/// DispatchQueue.global) never got a worker: "matcher-material.sh did not answer in 60 s" in the full suite only.
+final class SlotStoppedProcessTests: XCTestCase {
+    static func cpuSeconds() -> Double {
+        var u = rusage(); getrusage(RUSAGE_SELF, &u)
+        return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+    }
+
+    func testStoppedPersistentSlotsLeaveNothingSpinningAndAOneShotSlotStillAnswers() throws {
+        let dir = NSTemporaryDirectory() + "lab2831-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let echo = dir + "/echo.sh"
+        try "#!/bin/sh\nwhile read line; do echo '{\"ok\":1}'; done\n".write(toFile: echo, atomically: true, encoding: .utf8)
+        chmod(echo, 0o755)
+        // Enough stopped processes (two pipes each) to cover every CPU, as the MatcherV2 tests did before MixedModeTests.
+        let n = max(4, ProcessInfo.processInfo.activeProcessorCount)
+        for i in 0..<n {
+            let runner = SlotRunner()
+            var s = Slot(kind: .command, command: [echo, String(i)], timeout: 30)
+            s.persistent = true
+            XCTAssertEqual(try runner.run(s, role: "r", input: .object([:])).get()["ok"]?.double, 1)
+        } // each runner's deinit stops its process; the pipes reach EOF with the LineProcess gone
+        Thread.sleep(forTimeInterval: 1.0)
+        let c0 = Self.cpuSeconds()
+        Thread.sleep(forTimeInterval: 2.0)
+        let idle = Self.cpuSeconds() - c0
+        XCTAssertLessThan(idle, 1.0, "idle for 2 s after stopping \(n) persistent slots, the process used \(idle) s of CPU: handlers are spinning at EOF")
+
+        let matcher = dir + "/matcher.sh"
+        try "#!/bin/sh\ncat >/dev/null\necho '{\"a\":1}'\n".write(toFile: matcher, atomically: true, encoding: .utf8)
+        chmod(matcher, 0o755)
+        let t0 = Date()
+        for _ in 0..<3 {
+            let r = SlotRunner().run(Slot(kind: .command, command: [matcher], timeout: 20), role: "matcher", input: .object(["x": 1]))
+            XCTAssertEqual(try r.get()["a"]?.double, 1)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 20, "three one-shot answers")
+    }
+
+    /// A one-shot command's answer must not depend on a free GCD worker: with the global pool held busy it still answers.
+    func testAOneShotCommandAnswersWhileTheGlobalQueueIsSaturated() throws {
+        let dir = NSTemporaryDirectory() + "lab2831b-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let matcher = dir + "/matcher.sh"
+        try "#!/bin/sh\ncat >/dev/null\necho '{\"a\":1}'\n".write(toFile: matcher, atomically: true, encoding: .utf8)
+        chmod(matcher, 0o755)
+        // Hold far more blocked global workers than the pool will create (its limit is 64): queued work waits.
+        let release = DispatchSemaphore(value: 0)
+        let hold = 160
+        for _ in 0..<hold { DispatchQueue.global().async { release.wait(); release.signal() } }
+        defer { release.signal() }
+        Thread.sleep(forTimeInterval: 0.5)
+        let r = SlotRunner().run(Slot(kind: .command, command: [matcher], timeout: 15), role: "matcher", input: .object(["x": 1]))
+        XCTAssertEqual(try r.get()["a"]?.double, 1, "\(r)")
+    }
+}

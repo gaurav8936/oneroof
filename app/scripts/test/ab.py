@@ -7,8 +7,9 @@ interleaved on the same Mac (B A B A), and the verdict comes from that same-time
 load. Each measure's noise band is the spread of its repeat runs (previous release and candidate), so a difference
 smaller than the Mac's own run-to-run noise never fails.
 
-  ab.py plan  <out dir>                       → prints "SCEN=<a,b> GEST=<0|1> RESCUE=<0|1>" for the shell
+  ab.py plan  <out dir>                       → prints "SCEN=<a,b> GEST=<0|1> RESCUE=<0|1> TEXT=<n>" for the shell
   ab.py merge <out dir> <previous version>    → <out>/perf-ab/merged/perf/… + <out>/perf-ab/baseline.json
+  ab.py verdict <perf.json>                   → one line: the measures' verdict and, separately, the text checks
   ab.py --self-test                           → checks plan/merge/noise on synthetic runs (no app, no Mac load)
 
 Layout written by oneroof-test: <out>/perf-ab/{prev,cand}-<r>/scenarios/result.json (perf-check) and
@@ -24,15 +25,20 @@ SCEN_KEYS = ['app_cpu', 'roofd_cpu', 'main_busy', 'stalls_50_per_min', 'stall_ms
              'children_per_min', 'footprint_mb', 'mb_per_terminal']
 SCENARIOS = ('idle', 'home', 'places', 'places-sessions', 'places-others', 'spinners6', 'memory', 'learn', 'busy')
 # Fails A/B can settle: a measure vs the previous release, or perf-check's comparison with its 1.9.3 study numbers.
-# Anything else (a run that did not finish, a text check, a budget, no measurement) fails as before.
+# Anything else (a run that did not finish, a budget, no measurement) fails as before and stops the A/B.
 REGRESSION = re.compile(r'^(scenario|gesture) (\S+) (\w+) [\d.]+ vs [\d.]+ ')
 STUDY = re.compile(r'^perf-check: (\S+) (\w+) [\d.]+ > baseline ')
+# LAB-2834: a failed text check is about what the terminal shows, not about speed. It still fails the run, but it no
+# longer stops the A/B: the measures are settled against the previous release and the text checks are reported apart.
+TEXT = re.compile(r'^gesture text check: ')
 
 
 def plan(out):
     perf = json.loads((pathlib.Path(out) / 'perf.json').read_text())
-    scen, gest, other = set(), False, []
+    scen, gest, other, text = set(), False, [], []
     for f in perf.get('fails', []):
+        if TEXT.match(f):
+            text.append(f); continue
         m = REGRESSION.match(f) or STUDY.match(f)
         if m and REGRESSION.match(f):
             if m.group(1) == 'scenario': scen.add(m.group(2))
@@ -43,7 +49,19 @@ def plan(out):
             other.append(f)
     scen = sorted(s for s in scen if s in SCENARIOS)
     rescue = bool(scen or gest) and not other
-    return dict(scen=scen, gest=gest, rescue=rescue, other=other)
+    return dict(scen=scen, gest=gest, rescue=rescue, other=other, text=text)
+
+
+def verdict(perf_json):
+    """LAB-2834 · The A/B's line: the measures (everything but text checks) and the text checks, each on its own."""
+    j = json.loads(pathlib.Path(perf_json).read_text())
+    fails = j.get('fails', [])
+    text = [f for f in fails if TEXT.match(f)]
+    rest = [f for f in fails if not TEXT.match(f)]
+    m = ('measures PASS (the first comparison was the Mac, not the build)' if not rest
+         else f'measures FAIL ({len(rest)}: confirmed against the previous release on this Mac)')
+    t = 'text checks pass' if not text else f'text checks FAIL ({len(text)}, reported apart: not a speed question)'
+    return f'{m} · {t}'
 
 
 def scen_runs(dirs):
@@ -146,7 +164,7 @@ def self_test():
         'fails': ['scenario idle app_cpu 3.0 vs 1.0 (+25 % and +1.0)', 'gesture resize-grow hitch_ms_per_s 60 vs 20 (+25 % and +10)',
                   'perf-check: places app_cpu 9 > baseline 3 +15 %']}))
     p = plan(t)
-    assert p == dict(scen=['idle', 'places'], gest=True, rescue=True, other=[]), p
+    assert p == dict(scen=['idle', 'places'], gest=True, rescue=True, other=[], text=[]), p
     # Interleaved: the previous release is just as slow on this Mac right now.
     for r, (pc, cc, pg, cg) in enumerate([(2.9, 3.1, 58, 61), (3.2, 3.0, 64, 59)], 1):
         scen(t / 'perf-ab' / f'prev-{r}', pc); scen(t / 'perf-ab' / f'cand-{r}', cc)
@@ -173,9 +191,49 @@ def self_test():
     merge(t, '1.0')
     j = judge()
     assert j.returncode == 1 and 'idle app_cpu' in j.stdout and 'resize-grow hitch_ms_per_s' in j.stdout, j.stdout
+    # LAB-2834: failed text checks never stop the A/B; they are listed apart and still fail the verdict line.
+    (t / 'perf.json').write_text(json.dumps({'fails': ["gesture text check: text 'OR4242MK' count = 1 (got 0, from surface)",
+                                                       'scenario idle app_cpu 3 vs 1 (+25 % and +1.0)']}))
+    p = plan(t)
+    assert p['rescue'] is True and p['scen'] == ['idle'] and len(p['text']) == 1 and p['other'] == [], p
+    (t / 'v.json').write_text(json.dumps({'fails': ["gesture text check: text 'OR4242MK' count = 1 (got 0, from roofd)"]}))
+    v = verdict(t / 'v.json')
+    assert v.startswith('measures PASS') and 'text checks FAIL (1' in v, v
+    (t / 'v.json').write_text(json.dumps({'fails': []}))
+    assert verdict(t / 'v.json').endswith('text checks pass')
+    # Text checks alone (no regression) leave nothing for A/B to re-measure.
+    (t / 'perf.json').write_text(json.dumps({'fails': ["gesture text check: text 'OR4242MK' count = 1 (got 0, from surface)"]}))
+    assert plan(t)['rescue'] is False
     # A failure A/B cannot settle (a run that did not finish) is never rescued.
     (t / 'perf.json').write_text(json.dumps({'fails': ['gesture run gestures-2 did not finish', 'scenario idle app_cpu 3 vs 1 (+25 % and +1.0)']}))
     assert plan(t)['rescue'] is False
+    # LAB-2834 · perf.py's default baseline is the previous version's numbers: its stored baseline, else its newest full
+    # gate run in the same screen state; never an older stored baseline when a newer version has a gate run.
+    sp = t / 'sp'; bd = sp / 'perf'; bd.mkdir(parents=True)
+    (bd / 'baseline-2.0.4.json').write_text(json.dumps({'version': '2.0.4', 'scenarios': {'idle': {'app_cpu': 1.0}}, 'gestures': {}}))
+    def gate_run(name, v, lockd, cpu, quick=False):
+        d = sp / 'test-runs' / name; d.mkdir(parents=True)
+        (d / 'perf.json').write_text(json.dumps({'version': v, 'quick': quick, 'screen_locked': lockd,
+                                                 'scenarios': {'idle': {'app_cpu': cpu}}, 'gestures': {'resize-grow': {'hitch_ms_per_s': 20}}}))
+    gate_run('2.0.16-gate-20261204-033855', '2.0.16', True, 2.0)
+    gate_run('2.1.0-gate-20261206-054149', '2.1.0', True, 2.1)
+    gate_run('2.1.0-gate3-20261206-135333', '2.1.0', False, 2.2)
+    gate_run('2.1.0-gate4-20261206-235959', '2.1.0', False, 9.9, quick=True)   # a --quick run is never a baseline
+    gate_run('2.1.1-gate-20261207-010101', '2.1.1', False, 9.9)                # nor the version under test
+    run = t / 'run'; scen(run / 'perf', 2.2); gest(run / 'perf' / 'gestures', 20)
+    def base_for(version, lockd):
+        subprocess.run([sys.executable, str(here / 'perf.py'), str(run), version, str(here / 'limits.json'), '', str(bd), '0', lockd],
+                       capture_output=True, text=True)
+        return json.loads((run / 'perf.json').read_text())
+    j = base_for('2.1.1', '0')
+    assert j['baseline']['path'].endswith('2.1.0-gate3-20261206-135333/perf.json') and j['baseline']['version'] == '2.1.0', j['baseline']
+    assert any("2.1.0's gate run" in n for n in j['notes']), j['notes']
+    assert base_for('2.1.1', '1')['baseline']['path'].endswith('2.1.0-gate-20261206-054149/perf.json'), 'same screen state preferred'
+    assert base_for('2.1.0', '1')['baseline']['path'].endswith('2.0.16-gate-20261204-033855/perf.json')
+    (bd / 'baseline-2.1.0.json').write_text(json.dumps({'version': '2.1.0', 'scenarios': {'idle': {'app_cpu': 2.2}}, 'gestures': {}}))
+    assert base_for('2.1.1', '0')['baseline']['path'].endswith('baseline-2.1.0.json'), "a stored baseline wins for its version"
+    assert base_for('2.0.5', '0')['baseline']['path'].endswith('baseline-2.0.4.json')
+    assert j['text_fails'] == []
     shutil.rmtree(t)
     print('ab.py self-test: ok')
 
@@ -184,6 +242,7 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a[:1] == ['--self-test']: self_test()
     elif a[:1] == ['plan'] and len(a) == 2:
-        p = plan(a[1]); print(f"SCEN={','.join(p['scen'])} GEST={int(p['gest'])} RESCUE={int(p['rescue'])}")
+        p = plan(a[1]); print(f"SCEN={','.join(p['scen'])} GEST={int(p['gest'])} RESCUE={int(p['rescue'])} TEXT={len(p['text'])}")
     elif a[:1] == ['merge'] and len(a) == 3: print(merge(a[1], a[2]))
+    elif a[:1] == ['verdict'] and len(a) == 2: print(verdict(a[1]))
     else: sys.exit(__doc__)
