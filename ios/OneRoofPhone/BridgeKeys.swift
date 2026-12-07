@@ -238,7 +238,9 @@ extension BridgeClient {
         let order = hostsInOrder()
         guard let host = order.first else { return [] }
         let keys = try await sessionKeys(via: route.onRelay && relayPipe != nil ? Self.relayMarker : host, macKey: mk)
-        let open = try JSONSerialization.data(withJSONObject: ["type": "open", "id": id, "cols": cols, "rows": rows])
+        // LAB-2841: follow, the size follows whoever types (helper 0.10.1+; an older helper ignores it)
+        let open = try JSONSerialization.data(withJSONObject: ["type": "open", "id": id, "cols": cols, "rows": rows,
+                                                               "follow": true] as [String: Any])
         var links: [TerminalLink] = order.compactMap { host in
             guard let url = URL(string: "ws://\(host)/api/s/terminal") else { return nil }
             let ch = keys.channel()

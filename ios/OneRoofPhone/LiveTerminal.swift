@@ -4,8 +4,12 @@ import SwiftUI
 import UIKit
 
 // LAB-2405 · the session as a real terminal: SwiftTerm fed by the bridge's WebSocket, which attaches to the session as
-// roofd's viewer (a second screen next to the Mac's). The phone's size wins while it watches; the Mac gets its own size
-// back when the phone leaves.
+// roofd's viewer (a second screen next to the Mac's).
+// LAB-2841 (owner's option A): the size follows whoever types. With helper 0.10.1+ the phone is told the session's
+// size and shows it at that size, fitted to its width (smaller text down to 6 pt, then it pans sideways): opening,
+// reading, scrolling and the keyboard never resize the Mac. The phone's typing takes the size (the helper applies the
+// phone's own size just before the keys); the Mac's next keypress, or the phone leaving, gives it back. An older
+// helper sends no size: then the phone's size wins while it watches, as before.
 // LAB-2776: a keys-mode pairing opens /api/s/terminal instead; every message both ways is sealed with keys made for
 // that socket (TerminalLink's channels), and the session is named in the first sealed message, not in the URL.
 
@@ -23,6 +27,14 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
                                UIEditMenuInteractionDelegate {
     @Published var state: LiveState = .connecting
     let view: TerminalView
+    /// LAB-2841: holds the terminal; pans sideways when the session is wider than the phone at the smallest text.
+    let container = LiveTerminalContainer()
+    /// The session's size from the helper (0.10.1+); nil = an older helper (the view fills the screen as before).
+    private(set) var sessionSize: (cols: Int, rows: Int)?
+    /// The phone holds the session's size (it typed last).
+    private(set) var holdsSize = false
+    /// The owner's text size; the fit only ever goes smaller.
+    private var userFontSize: CGFloat
     private let client: BridgeClient
     private let sessionId: String
     private var task: TermSocket?   // LAB-2807: a WebSocket to the Mac or a stream through the relay
@@ -32,9 +44,13 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     init(client: BridgeClient, sessionId: String, fontSize: CGFloat) {
         self.client = client
         self.sessionId = sessionId
+        userFontSize = fontSize
         view = TerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600),
                             font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
         super.init()
+        container.model = self
+        container.addSubview(view)
+        container.backgroundColor = Self.background
         view.terminalDelegate = self
         // LAB-2675: SwiftTerm paints the default background with its layer, set once at setup from its own default;
         // our colour must go there too, or a taller view (keyboard down) shows the old colour (white).
@@ -150,11 +166,13 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         if t.mouseMode != .off {
             let col = min(max(0, Int(p.x / max(1, view.bounds.width / CGFloat(t.cols)))), t.cols - 1)
             let row = min(max(0, Int(p.y / max(1, view.bounds.height / CGFloat(t.rows)))), t.rows - 1)
+            scrolling = true   // LAB-2841: the wheel bytes come back through send(source:): not typing
             t.sendEvent(buttonFlags: up ? 64 : 65, x: col, y: row)
+            scrolling = false
             ticksSent += 1
         } else {
             let k: UInt8 = up ? 0x41 : 0x42
-            sendBytes(t.applicationCursor ? [0x1B, 0x4F, k] : [0x1B, 0x5B, k])
+            sendBytes(t.applicationCursor ? [0x1B, 0x4F, k] : [0x1B, 0x5B, k], scroll: true)
         }
     }
 
@@ -188,8 +206,10 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     /// The size of one cell, as SwiftTerm measures it ("W" wide; ascent + descent + leading tall, on the pixel grid).
-    private var cell: CGSize {
-        let f = view.font, scale = max(view.traitCollection.displayScale, 1)
+    private var cell: CGSize { cell(for: view.font) }
+
+    private func cell(for f: UIFont) -> CGSize {
+        let scale = max(view.traitCollection.displayScale, 1)
         let w = ("W" as NSString).size(withAttributes: [.font: f]).width
         let h = ceil(f.ascender - f.descender + f.leading)
         return CGSize(width: max(1, (w * scale).rounded() / scale), height: max(1, ceil(h * scale) / scale))
@@ -403,9 +423,52 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         }
     }
 
-    /// The text size changes in place: SwiftTerm re-measures, and the new cols × rows go to the session.
+    /// The text size changes in place: SwiftTerm re-measures, and the new cols × rows go to the session (LAB-2841:
+    /// with the session's size known, the fit is redone and only the phone's own size is updated).
     func setFontSize(_ size: CGFloat) {
-        view.font = UIFont.monospacedSystemFont(ofSize: size, weight: .regular)
+        userFontSize = size
+        laidOut = nil
+        if sessionSize == nil { view.font = Self.mono(size) }
+        container.setNeedsLayout()
+    }
+
+    static func mono(_ size: CGFloat) -> UIFont { UIFont.monospacedSystemFont(ofSize: size, weight: .regular) }
+
+    // MARK: LAB-2841 · the session's size, fitted to the phone
+
+    private struct Layout: Equatable { var bounds: CGSize; var cols: Int; var rows: Int; var font: CGFloat }
+    private var laidOut: Layout?
+
+    /// Lays the terminal out in the container (on every container layout; cheap when nothing changed). With the
+    /// session's size known: exactly that many cells, at the owner's text size or smaller to fit the width (6 pt at
+    /// least, then the container pans sideways), and the phone's own size at the owner's text size goes to the helper,
+    /// which applies it only when the phone types. Without it: the view fills the container, as before.
+    func layoutTerminal() {
+        let b = container.bounds.size
+        guard b.width > 0, b.height > 0 else { return }
+        let key = Layout(bounds: b, cols: sessionSize?.cols ?? 0, rows: sessionSize?.rows ?? 0, font: userFontSize)
+        guard key != laidOut else { return }
+        laidOut = key
+        guard let s = sessionSize else {
+            view.frame = CGRect(origin: .zero, size: b)
+            container.contentSize = b
+            return
+        }
+        let own = cell(for: Self.mono(userFontSize))
+        let natural = TerminalFit.natural(width: b.width, height: b.height, cellW: own.width, cellH: own.height)
+        if started { scheduleResize(natural.cols, natural.rows) }
+        let f = CGFloat(TerminalFit.font(cols: s.cols, width: b.width, maxFont: userFontSize,
+                                         cellWidth: { Double(self.cell(for: Self.mono(CGFloat($0))).width) }))
+        let c = cell(for: Self.mono(f))
+        let fr = TerminalFit.frame(cols: s.cols, rows: s.rows, cellW: c.width, cellH: c.height)
+        // The frame first, then the font: SwiftTerm re-measures against the new frame, so no in-between size.
+        view.frame = CGRect(x: 0, y: 0, width: fr.width, height: fr.height)
+        if abs(view.font.pointSize - f) > 0.01 { view.font = Self.mono(f) }
+        view.layoutIfNeeded()
+        container.contentSize = view.frame.size
+        if view.frame.height > b.height {   // taller than the screen (keyboard up, not typing yet): show the bottom
+            container.contentOffset.y = view.frame.height - b.height
+        }
     }
 
     func stop() {
@@ -485,6 +548,15 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             everLive = true
             retries = 0
             state = .live
+        case "size":   // LAB-2841: helper 0.10.1+: the session's size (and whether it is the phone's)
+            guard let sz = TerminalFit.size(j) else { return }
+            holdsSize = sz.yours
+            if sessionSize?.cols != sz.cols || sessionSize?.rows != sz.rows {
+                sessionSize = (sz.cols, sz.rows)
+                laidOut = nil
+                container.setNeedsLayout()
+                container.layoutIfNeeded()   // before the redraw that follows is fed
+            }
         case "exit":
             state = .ended
         case "error":
@@ -501,13 +573,15 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         }
     }
 
-    func sendBytes(_ bytes: [UInt8]) {
+    /// `scroll`: bytes a drag made (wheel or arrows), which never take the session's size (LAB-2841).
+    func sendBytes(_ bytes: [UInt8], scroll: Bool = false) {
         if client.pairing.isDemo, !bytes.isEmpty {
             enqueue(Data(bytes.flatMap { $0 == 0x0D ? [0x0D, 0x0A] : [$0] }))
             return
         }
         guard !bytes.isEmpty, task != nil else { return }
-        let msg = ["type": "input", "data": Data(bytes).base64EncodedString()]
+        var msg: [String: Any] = ["type": "input", "data": Data(bytes).base64EncodedString()]
+        if scroll { msg["scroll"] = true }
         guard let data = try? JSONSerialization.data(withJSONObject: msg), let s = String(data: data, encoding: .utf8) else { return }
         sendControl(s)
     }
@@ -539,17 +613,24 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
 
     nonisolated func send(source: TerminalView, data: ArraySlice<UInt8>) {
         let bytes = Array(data)
+        // SwiftTerm calls this on the main thread, synchronously from wheel(): read the flag now, not in the Task.
+        let scroll = Thread.isMainThread && MainActor.assumeIsolated { self.scrolling }
         Task { @MainActor in
             if LiveTerminalModel.isQueryReply(bytes) { return }
-            self.sendBytes(bytes)
+            self.sendBytes(bytes, scroll: scroll)
         }
     }
+
+    /// True while wheel() sends a mouse wheel event (LAB-2841).
+    private var scrolling = false
 
     nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         Task { @MainActor in
             guard newCols > 10, newRows > 4 else { return }
             if !self.started { self.startIfReady(); return }
-            self.scheduleResize(newCols, newRows)
+            // LAB-2841: at the session's size the view's cells are the session's, not the phone's: layoutTerminal
+            // sends the phone's own size instead.
+            if self.sessionSize == nil { self.scheduleResize(newCols, newRows) }
         }
     }
 
@@ -584,17 +665,39 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     nonisolated func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }
 
+/// LAB-2841: the terminal's container: lays the terminal out at the session's size, and pans sideways (or, with the
+/// keyboard up before typing, up and down) when that is bigger than the screen.
+final class LiveTerminalContainer: UIScrollView {
+    weak var model: LiveTerminalModel?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isDirectionalLockEnabled = true
+        contentInsetAdjustmentBehavior = .never
+        showsVerticalScrollIndicator = false
+        alwaysBounceHorizontal = false
+        alwaysBounceVertical = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        model?.layoutTerminal()
+    }
+}
+
 /// The SwiftTerm view inside SwiftUI.
 struct LiveTerminalView: UIViewRepresentable {
     @ObservedObject var model: LiveTerminalModel
 
-    func makeUIView(context: Context) -> TerminalView {
-        let v = model.view
+    func makeUIView(context: Context) -> LiveTerminalContainer {
+        let v = model.container
         DispatchQueue.main.async { model.startIfReady() }
         return v
     }
 
-    func updateUIView(_ uiView: TerminalView, context: Context) {
+    func updateUIView(_ uiView: LiveTerminalContainer, context: Context) {
         DispatchQueue.main.async { model.startIfReady() }
     }
 }
