@@ -205,14 +205,17 @@ public enum V2Layout {
         public static let button: Double = 48, buttonMin: Double = 30
         public static let icon: Double = 21, iconFrame: Double = 24
         public static let gapMin: Double = 4, gapMax: Double = 12
-        public static let groupGap: Double = 18, groupGapMin: Double = 8
+        public static let groupGap: Double = 10, groupGapMin: Double = 6   // LAB-2838: the trays separate the groups (was 18 · 8)
         /// LAB-2452: the group's micro-label row ("— BUILD —") and the space under it.
         public static let label: Double = 11, labelGap: Double = 3
-        /// LAB-2492 / D10: the line above LEARN (1.5 pt and the room around it).
-        public static let line: Double = 7
-        /// The rows the group headings take: every group's label row, plus the line above LEARN.
-        public static func headings(groups: Int, lines: Int = PlaceGroup.linesAbove) -> Double {
-            Double(groups) * (label + labelGap) + Double(lines) * line
+        /// LAB-2838: each group sits on a shaded tray: inset from the rail's edges, padded above its label and under its
+        /// last place, rounded. The Sandbox tray replaced D10's line below Ship.
+        public static let trayInset: Double = 5, trayTop: Double = 4, trayBottom: Double = 3, trayRadius: Double = 10
+        /// The tray's accent tint at a group's depth (0 = Work, lightest … 3 = Sandbox, deepest).
+        public static func trayTint(depth: Int, dark: Bool) -> Double { (dark ? 0.06 : 0.035) + Double(max(0, depth)) * (dark ? 0.05 : 0.035) }
+        /// The rows the group headings take: every group's label row and its tray padding.
+        public static func headings(groups: Int) -> Double {
+            Double(groups) * (label + labelGap + trayTop + trayBottom)
         }
         /// LAB-2452: the foot's two buttons (Learn, Settings) and the space between them.
         public static let foot: Double = 38, footGap: Double = 2
