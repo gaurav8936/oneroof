@@ -40,6 +40,7 @@ AGENTS = ("claude", "codex", "kimi", "gemini", "agy", "opencode", "goose")
 # Frames (app/roofd/Sources/roofd/Wire.swift)
 HELLO, INPUT, RESIZE, SIGNAL, DETACH = 1, 2, 3, 4, 5
 WELCOME, REDRAW, REDRAWN, OUTPUT, EXIT, ERROR = 0x81, 0x82, 0x83, 0x84, 0x85, 0x86
+SIZE = 0x88   # LAB-2841: to a `follow` viewer, {"cols", "rows", "yours"} whenever the size or its holder changes
 
 
 class StandaloneError(Exception):
@@ -50,6 +51,16 @@ def frame(kind, payload=b""):
     if isinstance(payload, str):
         payload = payload.encode()
     return bytes([kind]) + struct.pack("!I", len(payload)) + payload
+
+
+REPLY_RE = re.compile(rb"^\x1b(?:[P\]].*|\[(?:[?>][0-9;]*c|[0-9]+;[0-9]+R|[0-9]*n|\??[0-9;]*\$y|[0-9;]*t|O))$", re.S)
+
+
+def keypress(data):
+    """LAB-2841: bytes a person typed, not a reply a terminal sends by itself (device attributes, cursor position,
+    status, colour/OSC and DCS answers, mode reports, window size, focus out). A focus-in (ESC [ I) counts: the
+    terminal pane was clicked. Same rule as roofd's Holder.isKeypress."""
+    return bool(data) and not REPLY_RE.match(bytes(data))
 
 
 def jframe(kind, obj):
@@ -181,11 +192,13 @@ class Screen:
 class Client:
     """A viewer-socket connection (the phone through the bridge, or roof-phone in a terminal)."""
 
-    def __init__(self, sock, role, cols, rows):
+    def __init__(self, sock, role, cols, rows, follow=False):
         self.sock, self.role, self.cols, self.rows = sock, role, cols, rows
         self.lock = threading.Lock()
         self.alive = True
         self.at = time.time()
+        self.follow = follow   # LAB-2841: counts for the size only once it types (then it holds it)
+        self.told = None       # the last SIZE sent to it
 
     def send(self, data):
         if not self.alive:
@@ -212,6 +225,7 @@ class Session:
         self.exited = None
         self.code = self.signal = None
         self.cols, self.rows = cols, rows
+        self.owner = None   # LAB-2841: the follow viewer holding the size (it typed last), else None
         self.closed = False
         self.sock_path = os.path.join(engine.sock_dir, sid + ".sock")
         pid, fd = pty.fork()
@@ -403,13 +417,37 @@ class Session:
             threading.Thread(target=self._serve, args=(c,), daemon=True).start()
 
     def _apply_size(self):
-        """The newest terminal (roof-phone) sets the size; the phone only when no terminal is attached."""
+        """Who sets the size. LAB-2841: a follow viewer (the phone) that typed last holds it; otherwise the newest
+        terminal (roof-phone); an older phone (no follow) only when no terminal is attached, as before. A follow
+        viewer that only watches never counts."""
         with self.lock:
             live = [c for c in self.clients if c.alive]
+            if self.owner is not None and self.owner not in live:
+                self.owner = None
             prim = [c for c in live if c.role != "viewer"]
-            pick = max(prim or live, key=lambda c: c.at, default=None)
+            legacy = [c for c in live if c.role == "viewer" and not c.follow]
+            pick = self.owner or max(prim or legacy, key=lambda c: c.at, default=None)
             if pick and (pick.cols, pick.rows) != (self.cols, self.rows) and self.exited is None:
                 self._winsize(pick.cols, pick.rows)
+            for c in live:
+                if c.follow:
+                    self._tell(c)
+
+    def _tell(self, c):
+        t = (self.cols, self.rows, c is self.owner)
+        if t != c.told:
+            c.told = t
+            c.send(jframe(SIZE, {"cols": t[0], "rows": t[1], "yours": t[2]}))
+
+    def _typed(self, client, data):
+        """LAB-2841: a terminal's keys take the size back from the phone (not the replies the terminal sends by
+        itself). The phone's typing takes it with a RESIZE: the helper sends one just before typed bytes, never for
+        scrolling."""
+        with self.lock:
+            if client.role != "viewer" and self.owner is not None and keypress(data):
+                self.owner = None
+                client.at = time.time()
+                self._apply_size()
 
     def _serve(self, sock):
         sock.settimeout(15)
@@ -431,6 +469,7 @@ class Session:
                             return
                         sock.settimeout(None)
                     elif kind == INPUT:
+                        self._typed(client, payload)
                         try:
                             self.write(payload)
                         except StandaloneError:
@@ -439,6 +478,8 @@ class Session:
                         cols, rows = struct.unpack("!HH", payload[:4])
                         if 0 < cols < 1000 and 0 < rows < 1000:
                             client.cols, client.rows, client.at = cols, rows, time.time()
+                            if client.follow:   # LAB-2841: a follow viewer resizes only when it types: it takes the size
+                                self.owner = client
                             self._apply_size()
                     elif kind == SIGNAL:
                         try:
@@ -467,11 +508,15 @@ class Session:
         except ValueError:
             h = {}
         role = "viewer" if h.get("role") == "viewer" else "primary"
+        follow = role == "viewer" and h.get("follow") is True
         cols, rows = int(h.get("cols") or self.cols), int(h.get("rows") or self.rows)
-        client = Client(sock, role, cols, rows)
+        client = Client(sock, role, cols, rows, follow=follow)
         with self.lock:   # the replay and the registration in one step: nothing lost, nothing doubled
             client.send(jframe(WELCOME, {"proto": 1, "id": self.id, "pid": self.pid, "primary": role != "viewer",
-                                         "backend": "standalone"}))
+                                         "backend": "standalone", "cols": self.cols, "rows": self.rows,
+                                         "follow": follow, "yours": False}))
+            if follow:
+                client.told = (self.cols, self.rows, False)
             if h.get("redraw", True):
                 data = bytes(self.ring)
                 for i in range(0, len(data), MAX_PAYLOAD):

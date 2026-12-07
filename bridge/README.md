@@ -401,3 +401,52 @@ outside git), source ranking, only listed ids served, chunks round trip, the rel
 owner by `ROOF_SESSION` and by folder), the alert (kinds respected, once only, sealed through the relay) and the
 `bad_kind` fallback. Phone side: `ios/Tests/run.sh` (`demo_mac_tests.swift`: the list decodes, a PDF downloads in
 chunks byte for byte into the cache, filters, day groups, folder folding).
+
+### 0.10.1 · The terminal size follows whoever types (LAB-2841, iPhone 1.2, roofd in the next Mac release)
+
+Before, opening or scrolling a session on the phone squeezed the Mac's terminal to phone width: the phone sent its
+size on attach and whenever its view settled (keyboard up or down), and the holder applied it while the phone watched.
+Owner's choice (option A): **the size follows whoever is typing.**
+
+- **Watching never resizes.** Attaching, reading, scrolling and the keyboard coming or going leave the session at the
+  Mac's size. The phone is told that size and fits it to its screen (smaller text, down to 6 pt, then a sideways pan).
+- **Typing takes it.** The phone's first real keystroke or paste (not the wheel/arrow bytes a drag on the alternate
+  screen sends) takes the size: the helper sends the phone's own fitted size to the holder just before the bytes. While
+  the phone holds the size, its view changes (keyboard, rotation, text size) go through, as before.
+- **The Mac takes it back** on its next keypress in that session, when it re-attaches (the pane is shown again), or
+  when the phone leaves. The replies a terminal sends by itself (device attributes, cursor position, colour and mode
+  reports, focus out) are not keypresses; a focus-in (`ESC [ I`, the pane clicked, when the program asked for focus
+  events) is. While the phone holds the size, a Mac window resize is kept and applied when the Mac takes it back.
+
+**Protocol.**
+
+- Phone → helper: `follow=1` in the token WebSocket's query, or `"follow": true` in the sealed `open` message. Input
+  from a drag carries `"scroll": true`. Resizes are sent as before (the phone's own fitted size); the helper keeps them
+  and applies one only when the phone types (or holds the size).
+- Helper → phone: `{"type": "size", "cols", "rows", "yours"}` right after `welcome` (before the redraw) and whenever
+  the size or its holder changes.
+- Helper → holder: the viewer hello carries `"follow": true` and no size. A holder that knows the rule (roofd in the
+  next Mac release, the built-in backend, the tmux mirror) answers with `cols`, `rows`, `follow: true`, `yours` in its
+  welcome and sends a new frame **0x88 size** `{cols, rows, yours}` to follow viewers when the size or its holder
+  changes. Its rule: a follow viewer's RESIZE takes the size; the primary's next keypress gives it back (the primary's
+  last size, its resizes are kept meanwhile); the holder leaving gives it back. roofd's `info` gains `cols` and `rows`.
+- Old viewers (no `follow`) get exactly the old rule (LAB-2356) from every holder.
+
+**Every pairing works.**
+
+| Phone | Helper | Holder | What happens |
+|---|---|---|---|
+| 1.2 | 0.10.1 | roofd with LAB-2841 | The full rule above. |
+| 1.2 | 0.10.1 | roofd before LAB-2841 | The helper does the rule: the size comes from the session's tty (`ps -o tty=` and `TIOCGWINSZ`), the phone takes it on typing, but keeps it **until it leaves** (an old holder can't tell the helper about the Mac's keys), and an old holder ignores the Mac's own resizes while any viewer is attached. If the tty can't be read, the phone's size is used at once, as before. |
+| 1.2 | 0.10.1 | built-in (roof-phone) | The full rule; `roof-phone attach` is the primary. |
+| 1.2 | 0.10.1 | tmux | The phone mirrors the window at its size (window plus status lines, followed every second) and never changes it, typing or not: tmux's `ignore-size` and `window-size latest` only count the user's own clients. |
+| 1.2 | 0.10.0 or older | any | No `size` message: the phone works as before (its size while it watches). |
+| 1.1 | 0.10.1 | any | No `follow`: as before. |
+
+**Tests.** `tests/test_follow_size.py` (9): attach, scroll and keyboard don't resize; the phone's typing takes the
+size and keeps it while it types; a Mac terminal reply doesn't take it back, a Mac keypress does; the phone leaving
+gives it back; an old phone (no follow) as before; an older roofd (emulated: hello without a size, the size goes to the
+phone before the redraw, typed bytes follow the resize); no readable tty falls back to the phone's size; the reply
+filter; the tty read on a real session; a real tmux window keeps its size. roofd: `RoofProtocolTests`
+(`testFollowViewerTakesTheSizeOnlyByTypingAndTheMacTakesItBack`, `testOlderViewerStillTakesTheSizeWhileItWatches`,
+`testMacKeypressIsNotATerminalReply`).

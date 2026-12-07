@@ -14,6 +14,8 @@ release unless ROOF_BRIDGE_AUTH=keys. Standard library only, so it runs on the s
     /usr/bin/python3 roof_bridge.py [--port 3972]
 """
 import argparse
+import fcntl
+import termios
 import calendar
 import base64
 import difflib
@@ -47,7 +49,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -3001,10 +3003,125 @@ def frame(kind, payload):
     return bytes([kind]) + struct.pack("!I", len(payload)) + payload
 
 
-def terminal(ws, sid, cols, rows):
+SIZE_FRAME = 0x88   # LAB-2841: holder → viewer, {"cols", "rows", "yours"} (roofd 2.x next, standalone, tmux mirror)
+
+
+def tty_size(pid):
+    """(cols, rows) of the terminal a process runs on, read from its tty: a holder from before LAB-2841 does not
+    report its size, but the session's program sits on the holder's pty, and the pty knows. None when unknown."""
+    try:
+        name = subprocess.run(["/bin/ps", "-o", "tty=", "-p", str(int(pid))], capture_output=True, text=True,
+                              timeout=3).stdout.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not re.match(r"^tty[A-Za-z0-9]+$", name):
+        return None
+    try:
+        fd = os.open("/dev/" + name, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        rows, cols = struct.unpack("HHHH", fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\0" * 8))[:2]
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return (cols, rows) if cols > 0 and rows > 0 else None
+
+
+class Follow:
+    """LAB-2841 (owner's option A): the terminal size follows whoever is typing.
+
+    A phone that asks for it (`follow`) never resizes the session by looking at it: attaching, scrolling and the
+    keyboard coming and going leave the Mac's size alone. The phone is told the session's size ({"type":"size"}) and
+    fits it to its screen. Its first real keystroke (or paste) takes the size: the helper sends the phone's own size
+    to the holder just before the bytes, and the phone keeps it while it types (its view changes go through then).
+    The Mac takes it back on its next keypress, or when the phone leaves.
+
+    mode, from the holder's welcome:
+      holder   the holder knows the rule (welcome has `follow`): it says when the size changes and whose it is; a Mac
+               keypress gives the Mac its size back there.
+      emulate  an older roofd: the session's size comes from its tty; the phone takes it on typing, and keeps it until
+               it leaves (an old holder can't tell the helper about the Mac's keys).
+      legacy   a phone that didn't ask, or no way to know the session's size: the phone's size at once, as before.
+    """
+
+    def __init__(self, phone, to_holder, to_phone, follow=True, tty=None):
+        self.phone = phone             # the phone's own fitted (cols, rows)
+        self.to_holder, self.to_phone, self.tty = to_holder, to_phone, tty or tty_size
+        self.mode = None if follow else "legacy"
+        self.size = None               # the session's size, as last told to the phone
+        self.yours = False             # the phone holds the size
+        self.ready = threading.Event()
+        self.taken = 0                 # times the phone took the size (for tests and the log)
+        if not follow:
+            self.ready.set()
+
+    def hello(self, cols, rows):
+        h = {"proto": 1, "role": "viewer", "redraw": True, "history": 2000}
+        if self.mode == "legacy":
+            h.update(cols=cols, rows=rows)
+        else:
+            h["follow"] = True   # no size: an older holder would take it at once (the bug)
+        return h
+
+    def welcome(self, info):
+        if self.mode != "legacy":
+            c, r = int(info.get("cols") or 0), int(info.get("rows") or 0)
+            if info.get("follow") and 0 < c < 1000 and 0 < r < 1000:
+                self.mode, self.size, self.yours = "holder", (c, r), bool(info.get("yours"))
+            else:
+                sz = self.tty(info["pid"]) if info.get("pid") else None
+                if sz:
+                    self.mode, self.size = "emulate", sz
+                else:
+                    self.mode = "legacy"
+                    self._resize(self.phone)
+            if self.size:
+                self._tell()
+        self.ready.set()
+
+    def holder_size(self, info):
+        """A SIZE frame: the session's size changed, or who holds it."""
+        c, r = int(info.get("cols") or 0), int(info.get("rows") or 0)
+        if self.mode == "holder" and 0 < c < 1000 and 0 < r < 1000:
+            self.size, self.yours = (c, r), bool(info.get("yours"))
+            self._tell()
+
+    def resize(self, c, r):
+        """The phone's view settled at c × r (keyboard, rotation, text size): applied only while it holds the size."""
+        self._wait()
+        self.phone = (c, r)
+        if self.mode == "legacy" or self.yours:
+            self._resize(self.phone)
+
+    def input(self, data, scroll=False):
+        """The phone's bytes. Typed bytes (not scroll) take the size first."""
+        self._wait()
+        if not scroll and self.mode in ("holder", "emulate") and not self.yours:
+            self.yours = True
+            self.taken += 1
+            self._resize(self.phone)
+        self.to_holder(frame(2, data))
+
+    def _wait(self):
+        if not self.ready.wait(5) and self.mode is None:
+            self.mode = "legacy"
+
+    def _resize(self, size):
+        self.to_holder(frame(3, struct.pack("!HH", size[0], size[1])))
+        if self.mode == "emulate":   # an older holder says nothing back: the helper knows the new size itself
+            self.size = size
+            self._tell()
+
+    def _tell(self):
+        self.to_phone({"type": "size", "cols": self.size[0], "rows": self.size[1], "yours": self.yours})
+
+
+def terminal(ws, sid, cols, rows, follow=False):
     """LAB-2405: attach to the session as a viewer (roofd's second-screen role) and pump bytes both ways.
     Holders older than the viewer role answer not_primary while the Mac shows the session: the app then falls back
-    to the text view."""
+    to the text view. LAB-2841: with `follow` (iPhone 1.2+) the size follows whoever types (class Follow)."""
     try:
         s = open_viewer(sid)
     except RoofdError as e:
@@ -3015,8 +3132,17 @@ def terminal(ws, sid, cols, rows):
             ws.send_json({"type": "error", "code": "no_session", "message": str(e) or "session not running"})
         ws.close()
         return
-    hello = {"proto": 1, "cols": cols, "rows": rows, "role": "viewer", "redraw": True, "history": 2000}
-    s.sendall(frame(1, json.dumps(hello).encode()))
+    slock, wlock = threading.Lock(), threading.Lock()   # both threads may send each way (LAB-2841)
+
+    def to_holder(b):
+        with slock:
+            s.sendall(b)
+
+    def to_phone(o):
+        with wlock:
+            ws.send_json(o)
+    f = Follow((cols, rows), to_holder, to_phone, follow=follow)
+    to_holder(frame(1, json.dumps(f.hello(cols, rows)).encode()))
     done = threading.Event()
 
     def from_session():
@@ -3034,23 +3160,28 @@ def terminal(ws, sid, cols, rows):
                     kind, payload = buf[0], buf[5:5 + n]
                     buf = buf[5 + n:]
                     if kind in (0x82, 0x84):        # redraw, output: the terminal bytes
-                        ws.send(payload)
+                        with wlock:
+                            ws.send(payload)
                     elif kind == 0x81:              # welcome
                         info = json.loads(payload or b"{}")
-                        ws.send_json({"type": "welcome", "viewer": info.get("primary") is False})
+                        to_phone({"type": "welcome", "viewer": info.get("primary") is False})
+                        f.welcome(info)             # the size goes to the phone before the redraw
+                    elif kind == SIZE_FRAME:
+                        f.holder_size(json.loads(payload or b"{}"))
                     elif kind == 0x83:
-                        ws.send_json({"type": "redrawn"})
+                        to_phone({"type": "redrawn"})
                     elif kind == 0x85:
-                        ws.send_json({"type": "exit"})
+                        to_phone({"type": "exit"})
                         return
                     elif kind == 0x86:
                         err = json.loads(payload or b"{}")
-                        ws.send_json({"type": "error", "code": err.get("code", "error"), "message": err.get("message", "")})
+                        to_phone({"type": "error", "code": err.get("code", "error"), "message": err.get("message", "")})
                         return
         except (OSError, ValueError):
             pass
         finally:
             done.set()
+            f.ready.set()
             try:
                 s.shutdown(socket.SHUT_RDWR)
             except OSError:
@@ -3069,17 +3200,17 @@ def terminal(ws, sid, cols, rows):
             except ValueError:
                 continue
             if j.get("type") == "input" and j.get("data"):
-                s.sendall(frame(2, base64.b64decode(j["data"])))
+                f.input(base64.b64decode(j["data"]), scroll=bool(j.get("scroll")))
             elif j.get("type") == "resize":
                 c, r = int(j.get("cols", 0)), int(j.get("rows", 0))
                 if 0 < c < 1000 and 0 < r < 1000:
-                    s.sendall(frame(3, struct.pack("!HH", c, r)))
+                    f.resize(c, r)
     except (EOFError, OSError):
         pass
     finally:
         done.set()
         try:
-            s.sendall(frame(5, b""))   # detach: the holder gives the Mac its size back
+            to_holder(frame(5, b""))   # detach: the holder gives the Mac its size back
         except OSError:
             pass
         s.close()
@@ -3455,9 +3586,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
         cols = int((q.get("cols") or ["80"])[0])
         rows = int((q.get("rows") or ["24"])[0])
-        self.log_message("terminal %s %dx%d", parts[2], cols, rows)
+        follow = (q.get("follow") or ["0"])[0] == "1"   # LAB-2841: iPhone 1.2+ (the size follows whoever types)
+        self.log_message("terminal %s %dx%d%s", parts[2], cols, rows, " follow" if follow else "")
         self.audit("attach", parts[2], "live view %dx%d" % (cols, rows))
-        terminal(WebSocket(self.connection), parts[2], cols, rows)
+        terminal(WebSocket(self.connection), parts[2], cols, rows, follow=follow)
         self.close_connection = True
 
     def accept_ws(self):
@@ -3472,7 +3604,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def sealed_terminal(self):
         """LAB-2776: GET /api/s/terminal, `Authorization: Roof <sid>`, `X-Roof-Channel: <16 random bytes, b64url>`.
-        The phone's first sealed message names the session: {"type":"open","id":…,"cols":…,"rows":…}; then the same
+        The phone's first sealed message names the session: {"type":"open","id":…,"cols":…,"rows":…[,"follow":true]}; then the same
         stream as /api/sessions/<id>/terminal, every message sealed. A revoke closes the socket at once."""
         k = keys()
         try:
@@ -3500,10 +3632,11 @@ class Handler(BaseHTTPRequestHandler):
             rows = max(1, min(int(o.get("rows") or 24), 999))
             dev = self.device = k.device(s.device)
             k.touch(s.device, self.client_address[0])
-            self.log_message("sealed terminal %s %dx%d", sid, cols, rows)
+            follow = o.get("follow") is True   # LAB-2841: iPhone 1.2+ (the size follows whoever types)
+            self.log_message("sealed terminal %s %dx%d%s", sid, cols, rows, " follow" if follow else "")
             self.audit("attach", sid, "live view %dx%d" % (cols, rows))
             self.device = None
-            terminal(ws, sid, cols, rows)
+            terminal(ws, sid, cols, rows, follow=follow)
             self.device = dev   # kept from the open: after a revoke the device is gone from the file
             self.audit("detach", sid, "live view closed, %d inputs typed" % ws.typed)
         except (EOFError, OSError, ValueError):
