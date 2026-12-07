@@ -19,7 +19,8 @@ enum LiveState: Equatable {
 }
 
 @MainActor
-final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate, UIGestureRecognizerDelegate {
+final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate, UIGestureRecognizerDelegate,
+                               UIEditMenuInteractionDelegate {
     @Published var state: LiveState = .connecting
     let view: TerminalView
     private let client: BridgeClient
@@ -48,6 +49,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         let pan = UIPanGestureRecognizer(target: self, action: #selector(scrollPan(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
+        setUpTouchText()
         // LAB-2662: come back at once when the network changes or the app returns to the front.
         path.pathUpdateHandler = { [weak self] p in
             guard p.status == .satisfied else { return }
@@ -86,6 +88,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
 
     nonisolated func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         MainActor.assumeIsolated {
+            if g === linkTap { return link(at: g.location(in: view)) != nil }   // only a tap on a link is ours
+            if g === pressHold { return true }
             guard let pan = g as? UIPanGestureRecognizer, view.getTerminal().isCurrentBufferAlternate else { return false }
             let v = pan.velocity(in: view)
             return abs(v.y) > abs(v.x)
@@ -152,6 +156,144 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             let k: UInt8 = up ? 0x41 : 0x42
             sendBytes(t.applicationCursor ? [0x1B, 0x4F, k] : [0x1B, 0x5B, k])
         }
+    }
+
+    // MARK: links and copy (LAB-2836, owner 7 Dec: "links should be clickable"; "click and hold should show options
+    // to copy"). SwiftTerm 1.18 opens a plain-text link only after a pointer hover (never on a phone), and its long
+    // press shows UIMenuController, which current iOS no longer draws. So a tap on a link opens it here, and a press
+    // and hold selects the word and shows the iOS edit menu (UIEditMenuInteraction) with the copy choices.
+    private var linkTap: UITapGestureRecognizer?
+    private var pressHold: UILongPressGestureRecognizer?
+    private var editMenu: UIEditMenuInteraction?
+    /// The buffer row and column the edit menu was opened on.
+    private var held: Position?
+
+    private func setUpTouchText() {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapLink(_:)))
+        tap.delegate = self
+        view.addGestureRecognizer(tap)
+        linkTap = tap
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(pressAndHold(_:)))
+        hold.minimumPressDuration = 0.4
+        hold.delegate = self
+        view.addGestureRecognizer(hold)
+        pressHold = hold
+        for g in view.gestureRecognizers ?? [] where g.delegate !== self {
+            if g is UILongPressGestureRecognizer { g.isEnabled = false }   // its menu never shows; ours replaces it
+            if let t = g as? UITapGestureRecognizer, t.numberOfTapsRequired == 1 { t.require(toFail: tap) }
+        }
+        let menu = UIEditMenuInteraction(delegate: self)
+        view.addInteraction(menu)
+        editMenu = menu
+    }
+
+    /// The size of one cell, as SwiftTerm measures it ("W" wide; ascent + descent + leading tall, on the pixel grid).
+    private var cell: CGSize {
+        let f = view.font, scale = max(view.traitCollection.displayScale, 1)
+        let w = ("W" as NSString).size(withAttributes: [.font: f]).width
+        let h = ceil(f.ascender - f.descender + f.leading)
+        return CGSize(width: max(1, (w * scale).rounded() / scale), height: max(1, ceil(h * scale) / scale))
+    }
+
+    /// The screen cell under a point in the view (the view scrolls, so the visible top is its content offset).
+    private func screenCell(_ p: CGPoint) -> Position {
+        let t = view.getTerminal(), c = cell
+        let col = min(max(Int(p.x / c.width), 0), t.cols - 1)
+        let row = min(max(Int((p.y - view.contentOffset.y) / c.height), 0), t.rows - 1)
+        return Position(col: col, row: row)
+    }
+
+    /// A link (a real hyperlink, or a URL in the text) under the finger.
+    private func link(at p: CGPoint) -> URL? {
+        guard let text = view.getTerminal().link(at: .screen(screenCell(p)), mode: .explicitAndImplicit) else { return nil }
+        return Self.url(text)
+    }
+
+    /// A URL from link text; "www.x.com" gets https://, and only web and mail links open (a host needs a dot).
+    static func url(_ text: String) -> URL? {
+        let s = text.trimmingCharacters(in: CharacterSet(charactersIn: " .,;:()[]{}<>'\"")).trimmingCharacters(in: .whitespaces)
+        let full = s.contains("://") || s.hasPrefix("mailto:") ? s : "https://" + s
+        guard let u = URL(string: full), let scheme = u.scheme?.lowercased(),
+              ["http", "https", "mailto"].contains(scheme), scheme == "mailto" || (u.host ?? "").contains(".") else { return nil }
+        return u
+    }
+
+    @objc private func tapLink(_ g: UITapGestureRecognizer) {
+        guard g.state == .ended, let u = link(at: g.location(in: view)) else { return }
+        UIApplication.shared.open(u)
+    }
+
+    @objc private func pressAndHold(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began else { return }
+        let p = g.location(in: view)
+        let t = view.getTerminal(), sc = screenCell(p)
+        let at = Position(col: sc.col, row: sc.row + t.buffer.yDisp)
+        held = at
+        view.selection.selectWordOrExpression(at: at, in: t.buffer)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        editMenu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: p))
+    }
+
+    /// Text of buffer rows a...b (inclusive), each row trimmed on the right.
+    private func rows(_ a: Int, _ b: Int) -> String {
+        let t = view.getTerminal()
+        return (a...b).map { r in
+            t.getText(start: Position(col: 0, row: r), end: Position(col: t.cols, row: r))
+                .replacingOccurrences(of: "\n", with: "").replacingOccurrences(of: "\u{0}", with: " ")
+                .replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        }.joined(separator: "\n").trimmingCharacters(in: .newlines)
+    }
+
+    private func copy(_ s: String) {
+        UIPasteboard.general.string = s
+        view.selection.selectNone()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    nonisolated func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                                         suggestedActions: [UIMenuElement]) -> UIMenu? {
+        MainActor.assumeIsolated { heldMenu(at: configuration.sourcePoint) }
+    }
+
+    nonisolated func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
+                                         animator: UIEditMenuInteractionAnimating) {
+        MainActor.assumeIsolated {
+            animator.addCompletion { [weak self] in self?.held = nil }
+        }
+    }
+
+    private func heldMenu(at p: CGPoint) -> UIMenu? {
+        guard let at = held else { return nil }
+        let t = view.getTerminal(), top = t.buffer.yDisp
+        var items: [UIMenuElement] = []
+        if let u = link(at: p) {
+            items.append(UIAction(title: "Open Link", image: UIImage(systemName: "safari")) { _ in UIApplication.shared.open(u) })
+            items.append(UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { [weak self] _ in self?.copy(u.absoluteString) })
+        }
+        let word = view.selection.active ? view.selection.getSelectedText().trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        if !word.isEmpty {
+            items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copy(word) })
+        }
+        items.append(UIAction(title: "Copy Line", image: UIImage(systemName: "text.alignleft")) { [weak self] _ in
+            guard let self else { return }
+            copy(rows(at.row, at.row))
+        })
+        items.append(UIAction(title: "Copy Screen", image: UIImage(systemName: "rectangle.on.rectangle")) { [weak self] _ in
+            guard let self else { return }
+            copy(rows(top, top + t.rows - 1))
+        })
+        items.append(UIAction(title: "Copy All", image: UIImage(systemName: "doc.plaintext")) { [weak self] _ in
+            guard let self else { return }
+            copy(String(decoding: t.getBufferAsData(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        })
+        if UIPasteboard.general.hasStrings {
+            items.append(UIAction(title: "Paste", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in
+                guard let self else { return }
+                view.selection.selectNone()
+                view.paste(nil)
+            })
+        }
+        return UIMenu(children: items)
     }
 
     /// Puts the keyboard away (LAB-2513): SwiftTerm's own key-bar button only swaps keyboards.
