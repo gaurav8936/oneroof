@@ -87,6 +87,28 @@ final class LearnSharedAppTests: XCTestCase {
         XCTAssertEqual(r["offline"] as? Bool, false)
     }
 
+    /// LAB-2844 · /app/posts carries the series model the page nests Writing by: parent / order / parentTitle / branch, null when
+    /// a post is not a part (and from a saved list too).
+    func test_posts_carry_parent_and_order_for_the_series() throws {
+        let part = LearnPost(slug: "loops", file: "", title: "Loops", subtitle: "", summary: "", date: "2026-09-03", status: "published",
+                             series: "", tags: [], minutes: 3, sections: [], parent: "agentic-engineering", order: 3,
+                             parentTitle: "Agentic engineering", branch: "Foundation")
+        let solo = LearnPost(slug: "solo", file: "", title: "Solo", subtitle: "", summary: "", date: "2026-09-04", status: "published",
+                             series: "", tags: [], minutes: 3, sections: [])
+        let list = try XCTUnwrap(try json(try app(posts: [part, solo]).respond(path: "/app/posts", query: nil))["posts"] as? [[String: Any]])
+        XCTAssertEqual(list[0]["parent"] as? String, "agentic-engineering")
+        XCTAssertEqual(list[0]["order"] as? Int, 3)
+        XCTAssertEqual(list[0]["parentTitle"] as? String, "Agentic engineering")
+        XCTAssertEqual(list[0]["branch"] as? String, "Foundation")
+        for k in ["parent", "order", "parentTitle", "branch"] { XCTAssertTrue(list[1][k] is NSNull, k) }
+
+        let saved = root + "/saved-series.json"
+        try #"{"posts":[{"slug":"p2","title":"P2","date":"2026-09-03","parent":"p1","order":2,"parentTitle":"P1","branch":"B"}]}"#
+            .write(toFile: saved, atomically: true, encoding: .utf8)
+        let fromSaved = LearnSharedApp.posts(folders: [], hubCache: root + "/no-cache", saved: saved)
+        XCTAssertEqual(fromSaved.map(\.parent), ["p1"]); XCTAssertEqual(fromSaved.map(\.order), [2]); XCTAssertEqual(fromSaved.map(\.branch), ["B"])
+    }
+
     func test_posts_never_synced_fall_back_to_the_list_saved_at_build() throws {
         let posts = LearnSharedApp.posts(folders: [root + "/posts"], hubCache: root + "/no-cache", saved: root + "/saved-posts.json")
         XCTAssertEqual(posts.map(\.slug), ["agentic-engineering", "my-notes"])

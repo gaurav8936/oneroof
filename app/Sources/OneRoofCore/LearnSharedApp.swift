@@ -77,7 +77,10 @@ public struct LearnSharedApp: Sendable {
 
     static func postJSON(_ p: LearnPost) -> [String: Any] {
         ["slug": p.slug, "title": p.title, "subtitle": p.subtitle, "summary": p.summary, "date": p.date, "series": p.series,
-         "minutes": p.minutes, "tags": p.tags, "status": p.status, "canonical": p.canonical, "local": p.source.isEmpty]
+         "minutes": p.minutes, "tags": p.tags, "status": p.status, "canonical": p.canonical, "local": p.source.isEmpty,
+         // LAB-2844 · the series model the page nests Writing by and the reader steps through (null / "" when not a part)
+         "parent": p.parent.isEmpty ? NSNull() : p.parent as Any, "order": p.order.map { $0 as Any } ?? NSNull(),
+         "parentTitle": p.parentTitle.isEmpty ? NSNull() : p.parentTitle as Any, "branch": p.branch.isEmpty ? NSNull() : p.branch as Any]
     }
 
     /// The posts Learn shows: the owner's post folders and the hub's cache (LearnPosts.all); when the cache holds none yet (never
@@ -93,7 +96,9 @@ public struct LearnSharedApp: Sendable {
             all.append(LearnPost(slug: slug, file: "", title: title, subtitle: x["subtitle"] as? String ?? "", summary: x["summary"] as? String ?? "",
                                  date: String(date.prefix(10)), status: x["status"] as? String ?? "published", series: x["series"] as? String ?? "",
                                  tags: x["tags"] as? [String] ?? [], minutes: x["minutes"] as? Int ?? 1, sections: [],
-                                 canonical: x["canonical"] as? String ?? "", source: "saved"))
+                                 canonical: x["canonical"] as? String ?? "", source: "saved",
+                                 parent: x["parent"] as? String ?? "", order: x["order"] as? Int, parentTitle: x["parentTitle"] as? String ?? "",
+                                 branch: x["branch"] as? String ?? ""))
         }
         return all.sorted { $0.date < $1.date }
     }

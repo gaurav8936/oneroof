@@ -68,6 +68,21 @@ public enum BlogHub {
         public var series: String?
         public var minutes: Int?
         public var canonical: String?
+        /// LAB-2844 · the series model (owner 7 Dec, the same on the sites and the Presence Reader): a part names its overview's
+        /// slug in `parent` and its place in `order`; `parentTitle` is the overview's title, `branch` the index box's group.
+        /// All optional: an older hub sends none of them and the post still decodes.
+        public var parent: String?
+        public var parentTitle: String?
+        public var order: Int?
+        public var branch: String?
+
+        public init(slug: String, title: String, subtitle: String? = nil, summary: String? = nil, date: String, updated: String? = nil,
+                    status: String? = nil, tags: [String]? = nil, series: String? = nil, minutes: Int? = nil, canonical: String? = nil,
+                    parent: String? = nil, parentTitle: String? = nil, order: Int? = nil, branch: String? = nil) {
+            self.slug = slug; self.title = title; self.subtitle = subtitle; self.summary = summary; self.date = date; self.updated = updated
+            self.status = status; self.tags = tags; self.series = series; self.minutes = minutes; self.canonical = canonical
+            self.parent = parent; self.parentTitle = parentTitle; self.order = order; self.branch = branch
+        }
     }
 
     struct ListReply: Decodable { var posts: [Meta] }
@@ -108,6 +123,10 @@ public enum BlogHub {
         if let v = m.summary, !clean(v).isEmpty { fm.append("summary: \(clean(v))") }
         fm.append("status: \(clean(m.status ?? "published"))")
         if let v = m.series, !clean(v).isEmpty { fm.append("series: \(clean(v))") }
+        if let v = m.parent, !clean(v).isEmpty { fm.append("parent: \(clean(v))") }
+        if let v = m.parentTitle, !clean(v).isEmpty { fm.append("parent_title: \(clean(v))") }
+        if let n = m.order { fm.append("order: \(n)") }
+        if let v = m.branch, !clean(v).isEmpty { fm.append("branch: \(clean(v))") }
         if let t = m.tags, !t.isEmpty { fm.append("tags: [\(t.map { clean($0).replacingOccurrences(of: ",", with: " ") }.joined(separator: ", "))]") }
         if let n = m.minutes, n > 0 { fm.append("minutes: \(n)") }
         if let v = m.updated, !clean(v).isEmpty { fm.append("updated: \(clean(v))") }

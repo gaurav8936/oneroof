@@ -406,6 +406,12 @@ public struct LearnPost: Equatable, Sendable, Identifiable {
     public var canonical: String = ""
     /// The blog's name ("<Site> blog") for posts read from the hub's cache, else "" (a Learn folder).
     public var source: String = ""
+    /// LAB-2844 · the series this post is a part of (its overview's slug, else ""), its place in it, the overview's title and
+    /// the index box's group, from frontmatter `parent:` `order:` `parent_title:` `branch:` (the hub's cache writes them).
+    public var parent: String = ""
+    public var order: Int? = nil
+    public var parentTitle: String = ""
+    public var branch: String = ""
     public var published: Bool { status == "published" }
 }
 
@@ -448,7 +454,9 @@ public enum LearnPosts {
         return LearnPost(slug: slug, file: file, title: title, subtitle: meta["subtitle"] ?? "", summary: meta["summary"] ?? "",
                          date: String(date.prefix(10)), status: meta["status"] ?? "", series: meta["series"] ?? "", tags: tags,
                          minutes: Int(meta["minutes"] ?? "").flatMap { $0 > 0 ? $0 : nil } ?? max(1, Int((Double(words) / 230).rounded())),
-                         sections: heads, canonical: meta["canonical"] ?? "", source: meta["source"] ?? "")
+                         sections: heads, canonical: meta["canonical"] ?? "", source: meta["source"] ?? "",
+                         parent: meta["parent"] ?? "", order: Int(meta["order"] ?? ""), parentTitle: meta["parent_title"] ?? "",
+                         branch: meta["branch"] ?? "")
     }
 
     /// AIRED · NEXT · n DAYS · SCHEDULED, as the broadcast schedule labels a post on `today` (yyyy-MM-dd).
