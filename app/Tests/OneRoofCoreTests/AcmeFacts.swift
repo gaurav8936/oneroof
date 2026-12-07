@@ -39,4 +39,21 @@ enum AcmeFacts {
         }
         return dst
     }()
+
+    /// LAB-2842 · Takes the wall-clock `seconds` out of every story's `within:` in a writable Acme copy (dollars, model
+    /// calls, hosted calls and wait stay). A mock step's `ms` is wall time: with every story run side by side and a second
+    /// `swift test` on the same Mac (Mac CI's `swift` and `roofd` steps run at once), r01-go166-rule-change,
+    /// wait-r01-gc-away-to-deputy and writes-int002-webhook-warrant-in-budget (0.4 s on a quiet Mac) went over their 2 s
+    /// and failed tests that are about stored runs, replays and the badge, not time. Story time stays judged where it
+    /// belongs: `oneroof-trials` (CI's `trials` step, run alone) and the Acme runner tests through `ScenarioTimeBudget`.
+    static func dropWallClockBudgets(in root: String) throws {
+        let dir = root + "/trials/scenarios"
+        let rx = try NSRegularExpression(pattern: #"within: \{seconds: [0-9.]+, "#)
+        for f in try FileManager.default.contentsOfDirectory(atPath: dir) where f.hasSuffix(".yaml") {
+            let path = dir + "/" + f
+            let text = try String(contentsOfFile: path, encoding: .utf8)
+            let new = rx.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "within: {")
+            if new != text { try new.write(toFile: path, atomically: true, encoding: .utf8) }
+        }
+    }
 }

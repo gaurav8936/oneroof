@@ -34,6 +34,7 @@ final class OnSaveTests: XCTestCase {
         runs = tmp + "/trial-runs"
         try FileManager.default.createDirectory(atPath: runs, withIntermediateDirectories: true)
         try FileManager.default.copyItem(atPath: Self.reference, toPath: root)
+        try AcmeFacts.dropWallClockBudgets(in: root)   // LAB-2842: the badge and on-save runs are not about story time
         try edit("system.yaml", "\"read_only\": true", "\"read_only\": false")
         // One stored run of everything: where "crossing the change" is worked out from.
         let p = try SystemProject.load(root)
