@@ -151,7 +151,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
 public enum PlaceGroup: String, CaseIterable, Sendable {
     case work, build, run, sandbox, foot
     public var places: [Place] { Place.allCases.filter { $0.group == self } }
-    /// The rail's micro-label (nil: the foot). LEARN also has a full-width line above it (`lineAbove`).
+    /// The rail's group label (nil: the foot), in the top-left corner of the group's tray (LAB-2838).
     public var label: String? {
         switch self { case .work: return "WORK"; case .build: return "BUILD"; case .run: return "RUN"; case .sandbox: return "SANDBOX"; case .foot: return nil }
     }
@@ -166,9 +166,6 @@ public enum PlaceGroup: String, CaseIterable, Sendable {
         }
     }
     public var isLabelled: Bool { label != nil }
-    /// LAB-2492 / D10: the line above the SANDBOX group (LEARN until Trials T1a, D70), where the copy of the system begins.
-    public var lineAbove: Bool { self == .sandbox }
-    public static var linesAbove: Int { allCases.filter(\.lineAbove).count }
     /// The groups drawn in the rail's place list, in order.
     public static var labelled: [PlaceGroup] { allCases.filter(\.isLabelled) }
 }

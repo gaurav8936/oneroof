@@ -76,7 +76,7 @@ enum V2Counts {
 }
 
 /// The 66 pt place rail (steps 0 and 2): icon + label per place, the Inbox badged. LAB-2452 (owner 2026-12-03): the
-/// places sit in three labelled groups, WORK · BUILD · RUN, each under a small "— WORK —" micro-label with a wider gap
+/// places sit in labelled groups, WORK · BUILD · RUN · SANDBOX, each on its own shaded tray (LAB-2838) with a wider gap
 /// between groups; Learn and Settings share the foot. At step 2 the seat bars sit above the foot instead of a dock.
 /// LAB-2331/2332: the places spread out to fill the rail (`V2Layout.Rail.fit`); a short window tightens them and,
 /// last, scrolls them, so the foot always shows.
@@ -112,7 +112,6 @@ struct V2Rail: View {
     /// together, apart from the work.
     private var foot: some View {
         VStack(spacing: V2Layout.Rail.footGap) {
-            Rectangle().fill(t.text3.color.opacity(0.4)).frame(height: 1).padding(.horizontal, 14).padding(.bottom, 4).accessibilityHidden(true)
             ForEach(PlaceGroup.foot.places) { p in
                 V2PlaceButton(place: p, selected: win.place == p && !controller.v2OnPage, badge: V2Counts.badge(p, model), labelled: true,
                               height: V2Layout.Rail.foot) { controller.v2Open(p) }
@@ -128,6 +127,8 @@ struct V2Rail: View {
                 .padding(.horizontal, 5).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .background(V2RailTray(depth: 0))   // LAB-2837: Settings on its own small tray, not under a stray hairline
+            .padding(.horizontal, V2Layout.Rail.trayInset)
             .help("Settings: agents, seats, appearance and looks, notifications, shortcuts (⌘,)")
             .accessibilityLabel("Settings")
         }
@@ -137,10 +138,6 @@ struct V2Rail: View {
         VStack(spacing: 0) {
             ForEach(Array(PlaceGroup.labelled.enumerated()), id: \.element) { i, g in
                 VStack(spacing: 0) {
-                    if g.lineAbove {   // D10: learning and rehearsal begin under this line
-                        Rectangle().fill(t.text3.color.opacity(0.55)).frame(height: 1.5).padding(.horizontal, 6)
-                            .frame(height: V2Layout.Rail.line).accessibilityHidden(true)
-                    }
                     V2RailGroupLabel(group: g).padding(.bottom, V2Layout.Rail.labelGap)
                     VStack(spacing: fit.gap) {
                         ForEach(g.places) { p in
@@ -148,7 +145,13 @@ struct V2Rail: View {
                                           labelled: true, height: fit.button) { controller.v2Open(p) }
                         }
                     }
+                    .padding(.horizontal, 3)
                 }
+                // LAB-2838 (owner pick A, 2026-12-07): each group on its own shaded tray, a deeper tint per group
+                // (Work → Build → Run → Sandbox); the Sandbox tray replaces D10's line below Ship.
+                .padding(.top, V2Layout.Rail.trayTop).padding(.bottom, V2Layout.Rail.trayBottom)
+                .background(V2RailTray(depth: i))
+                .padding(.horizontal, V2Layout.Rail.trayInset)
                 .padding(.top, i > 0 ? fit.groupGap : 0)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(g.label?.capitalized ?? ""): \(g.purpose)")
@@ -157,26 +160,41 @@ struct V2Rail: View {
     }
 }
 
-/// LAB-2452 · a rail group's micro-label: "— BUILD —", the label in the panel's quiet text with a hairline either side,
-/// so each group starts with a visible break. Hover says what the group is for.
+/// LAB-2838 · a rail group's label: small caps in the tray's top-left corner (was "— BUILD —" between hairlines,
+/// which SANDBOX was too wide for). Hover says what the group is for.
 struct V2RailGroupLabel: View {
     @Environment(\.theme) private var t
     let group: PlaceGroup
 
     var body: some View {
-        HStack(spacing: 4) {
-            rule
-            Text(group.label ?? "").ui(8.5, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
-            rule
-        }
-        .padding(.horizontal, 7)
-        .frame(height: V2Layout.Rail.label)
-        .help("\(group.label?.capitalized ?? "") · \(group.purpose.lowercased())")
-        .accessibilityAddTraits(.isHeader)
+        Text(group.label ?? "").ui(8, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 8)
+            .frame(height: V2Layout.Rail.label)
+            .help("\(group.label?.capitalized ?? "") · \(group.purpose.lowercased())")
+            .accessibilityAddTraits(.isHeader)
     }
+}
 
-    /// The label's own quiet text at 40 %: the theme's separator alone all but vanished on Midnight's rail.
-    private var rule: some View { Rectangle().fill(t.text3.color.opacity(0.4)).frame(height: 1) }
+/// LAB-2838 · the shaded tray behind a rail group (and Settings): the theme's surface laid over the rail, tinted a
+/// little more with the accent at each depth, with a soft shadow, so the groups read apart in every look.
+struct V2RailTray: View {
+    @Environment(\.theme) private var t
+    let depth: Int
+
+    var body: some View {
+        let r = RoundedRectangle(cornerRadius: V2Layout.Rail.trayRadius, style: .continuous)
+        // No blurred .shadow: five trays redraw on every resize and place switch, and the blur made
+        // 2.1.1 resize/open hitches 20–70 % worse than 2.1.0 (LAB-2843). A solid shape offset 1 pt
+        // plus a hairline edge reads the same and costs a plain fill.
+        ZStack {
+            r.fill(Color.black.opacity(t.isDark ? 0.18 : 0.08)).offset(y: 1)
+            r.fill(t.surface.color.opacity(t.isDark ? 0.10 : 0.55))
+            r.fill(t.accent.color.opacity(V2Layout.Rail.trayTint(depth: depth, dark: t.isDark)))
+            r.strokeBorder(Color.black.opacity(t.isDark ? 0.25 : 0.06), lineWidth: 0.5)
+        }
+        .accessibilityHidden(true)
+    }
 }
 
 extension V2Counts {

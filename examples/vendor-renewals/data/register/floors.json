@@ -1,5 +1,5 @@
 {
-  "note": "Acme's confidence floors per document type (fictitious). Floors only tighten the reader's own. Kept in their own file: the engine reads data/register/rules.json as its `rules` list only.",
+  "note": "Acme's confidence floors per document type (fictitious). Floors only tighten the reader's own. The engine also reads `floors` in data/register/rules.json; when both files set a type, the higher floor wins (floors only tighten, LAB-2816).",
   "floors": {
     "renewal": 0.9,
     "default": 0.85

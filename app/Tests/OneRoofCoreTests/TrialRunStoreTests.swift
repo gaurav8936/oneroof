@@ -39,10 +39,11 @@ final class TrialRunStoreTests: XCTestCase {
         return Result(code: code, out: o, err: e)
     }
 
-    /// A writable copy of Acme, with `edit` applied to one file.
+    /// A writable copy of Acme (story wall-clock budgets taken out, LAB-2842), with `edit` applied to one file.
     func acmeCopy(_ name: String = "acme", edit: (file: String, from: String, to: String)? = nil) throws -> String {
         let p = tmp + "/" + name
         try FileManager.default.copyItem(atPath: Self.reference, toPath: p)
+        try AcmeFacts.dropWallClockBudgets(in: p)   // LAB-2842: these tests are about stored runs and replays, not time
         if let e = edit {
             let f = p + "/" + e.file
             let text = try String(contentsOfFile: f, encoding: .utf8)

@@ -163,25 +163,26 @@ public final class SlotRunner: @unchecked Sendable {
         else { p.executableURL = URL(fileURLWithPath: "/usr/bin/env"); p.arguments = argv }
         let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
         p.standardInput = inPipe; p.standardOutput = outPipe; p.standardError = errPipe
+        // A write to a command that has already gone away must fail, not raise SIGPIPE in One Roof.
+        _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         do { try p.run() } catch { return .failure(SlotError("could not start \(exe): \(error.localizedDescription)")) }
+        // LAB-2831: stdout and stderr are drained on threads of their own, never on a GCD worker: inside the full test
+        // suite (or a busy app) the global pool can be saturated, and the answer then waited for a worker until the timeout.
+        let out = PipeDrain(outPipe.fileHandleForReading, name: "slot-stdout"), err = PipeDrain(errPipe.fileHandleForReading, name: "slot-stderr")
         let body = (try? JSONSerialization.data(withJSONObject: stdin.any)) ?? Data("{}".utf8)
-        inPipe.fileHandleForWriting.write(body + Data("\n".utf8))
+        try? inPipe.fileHandleForWriting.write(contentsOf: body + Data("\n".utf8))
         try? inPipe.fileHandleForWriting.close()
-        var out = Data()
-        let group = DispatchGroup()
-        group.enter()
-        DispatchQueue.global().async { out = outPipe.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        let err = errPipe
-        if group.wait(timeout: .now() + timeout) == .timedOut {
+        guard out.wait(until: Date().addingTimeInterval(timeout)) else {
             p.terminate()
             return .failure(SlotError("\(exe) did not answer in \(Int(timeout)) s"))
         }
         p.waitUntilExit()
         if p.terminationStatus != 0 {
-            let e = String(decoding: err.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            _ = err.wait(until: Date().addingTimeInterval(1))
+            let e = String(decoding: err.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             return .failure(SlotError("\(exe) exited \(p.terminationStatus)" + (e.isEmpty ? "" : ": " + String(e.prefix(300)))))
         }
-        let text = String(decoding: out, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = String(decoding: out.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         let line = text.split(separator: "\n").last.map(String.init) ?? text
         guard let v = try? JSONValue(data: Data(line.utf8)) else { return .failure(SlotError("\(exe) did not print one JSON answer")) }
         return .success(v)
@@ -349,8 +350,14 @@ final class LineProcess: @unchecked Sendable {
     private var closed = false
     private let askLock = NSLock()
     let exe: String
+    /// LAB-2831: the read ends, so `stop` can take their readability handlers off.
+    private let outHandle: FileHandle, errHandle: FileHandle
 
-    private init(process: Process, input: FileHandle, exe: String) { self.process = process; self.input = input; self.exe = exe }
+    private init(process: Process, input: FileHandle, output: FileHandle, error: FileHandle, exe: String) {
+        self.process = process; self.input = input; self.outHandle = output; self.errHandle = error; self.exe = exe
+    }
+
+    deinit { outHandle.readabilityHandler = nil; errHandle.readabilityHandler = nil }
 
     static func start(_ argv: [String]) -> Result<LineProcess, SlotError> {
         guard let exe = argv.first else { return .failure(SlotError("no executable")) }
@@ -361,20 +368,26 @@ final class LineProcess: @unchecked Sendable {
         p.standardInput = inPipe; p.standardOutput = outPipe; p.standardError = errPipe
         // A write to a process that has gone away must fail, not raise SIGPIPE in One Roof.
         _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        let lp = LineProcess(process: p, input: inPipe.fileHandleForWriting, exe: exe)
+        let lp = LineProcess(process: p, input: inPipe.fileHandleForWriting, output: outPipe.fileHandleForReading,
+                             error: errPipe.fileHandleForReading, exe: exe)
+        // LAB-2831: at EOF a readability handler is called again and again until it is taken off, so it is taken off
+        // first, whether or not the LineProcess is still there. (It used to return early when `lp` was gone, which left
+        // one GCD worker spinning per pipe of every stopped process, and starved the global pool.)
         outPipe.fileHandleForReading.readabilityHandler = { [weak lp] h in
             let d = h.availableData
+            if d.isEmpty { h.readabilityHandler = nil }
             guard let lp else { return }
             lp.cond.lock()
-            if d.isEmpty { lp.closed = true; h.readabilityHandler = nil } else { lp.buffer.append(d) }
+            if d.isEmpty { lp.closed = true } else { lp.buffer.append(d) }
             lp.cond.broadcast()
             lp.cond.unlock()
         }
         errPipe.fileHandleForReading.readabilityHandler = { [weak lp] h in
             let d = h.availableData
-            guard let lp else { return }
+            if d.isEmpty { h.readabilityHandler = nil }
+            guard let lp, !d.isEmpty else { return }
             lp.cond.lock()
-            if d.isEmpty { h.readabilityHandler = nil } else { lp.errTail.append(d); if lp.errTail.count > 2000 { lp.errTail = lp.errTail.suffix(2000) } }
+            lp.errTail.append(d); if lp.errTail.count > 2000 { lp.errTail = lp.errTail.suffix(2000) }
             lp.cond.unlock()
         }
         do { try p.run() } catch { return .failure(SlotError("could not start \(exe): \(error.localizedDescription)")) }
@@ -410,9 +423,41 @@ final class LineProcess: @unchecked Sendable {
         return String(decoding: errTail, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Closes its stdin (the predictor's loop ends) and stops it.
+    /// Closes its stdin (the predictor's loop ends) and stops it; its pipes are no longer watched.
     func stop() {
+        outHandle.readabilityHandler = nil; errHandle.readabilityHandler = nil
+        cond.lock(); closed = true; cond.broadcast(); cond.unlock()
         try? input.close()
         if process.isRunning { process.terminate() }
     }
+}
+
+/// LAB-2831 · Reads a pipe to its end on a thread of its own (never a GCD worker, so a saturated global pool cannot delay
+/// it). `wait(until:)` is true once the pipe has reached EOF; `data` is everything read.
+final class PipeDrain: @unchecked Sendable {
+    private let done = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var bytes = Data()
+    private var finished = false
+
+    init(_ handle: FileHandle, name: String) {
+        let t = Thread { [self] in
+            let d = handle.readDataToEndOfFile()
+            lock.lock(); bytes = d; finished = true; lock.unlock()
+            done.signal()
+        }
+        t.name = "OneRoof." + name
+        t.stackSize = 1 << 18
+        t.start()
+    }
+
+    /// True when the pipe reached EOF before `deadline`.
+    func wait(until deadline: Date) -> Bool {
+        lock.lock(); let f = finished; lock.unlock()
+        if f { return true }
+        if done.wait(timeout: .now() + max(0, deadline.timeIntervalSinceNow)) == .success { done.signal(); return true }
+        return false
+    }
+
+    var data: Data { lock.lock(); defer { lock.unlock() }; return bytes }
 }

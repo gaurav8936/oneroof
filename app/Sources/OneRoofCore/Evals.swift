@@ -41,13 +41,13 @@ public enum EvalEngine {
         let out = Pipe(), err = Pipe()
         p.standardOutput = out; p.standardError = err
         do { try p.run() } catch { return Output(code: 126, stdout: Data(), stderr: "\(error)") }
-        var o = Data(), e = Data()
-        let g = DispatchGroup()
-        g.enter(); DispatchQueue.global().async { o = out.fileHandleForReading.readDataToEndOfFile(); g.leave() }
-        g.enter(); DispatchQueue.global().async { e = err.fileHandleForReading.readDataToEndOfFile(); g.leave() }
-        if g.wait(timeout: .now() + timeout) == .timedOut { p.terminate() }
+        // LAB-2831: drained on threads of their own, not GCD workers (a saturated global pool delayed the answer).
+        let o = PipeDrain(out.fileHandleForReading, name: "eval-stdout"), e = PipeDrain(err.fileHandleForReading, name: "eval-stderr")
+        let deadline = Date().addingTimeInterval(timeout)
+        if !(o.wait(until: deadline) && e.wait(until: deadline)) { p.terminate() }
         p.waitUntilExit()
-        return Output(code: p.terminationStatus, stdout: o, stderr: String(decoding: e, as: UTF8.self))
+        _ = o.wait(until: Date().addingTimeInterval(2)); _ = e.wait(until: Date().addingTimeInterval(2))
+        return Output(code: p.terminationStatus, stdout: o.data, stderr: String(decoding: e.data, as: UTF8.self))
     }
 
     /// The engine's whole environment: uv and docker on PATH, the Hugging Face rules below, and LAB-2219: no `.pyc` files
