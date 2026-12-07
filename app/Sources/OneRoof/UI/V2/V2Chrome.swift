@@ -184,11 +184,16 @@ struct V2RailTray: View {
 
     var body: some View {
         let r = RoundedRectangle(cornerRadius: V2Layout.Rail.trayRadius, style: .continuous)
-        r.fill(t.surface.color.opacity(t.isDark ? 0.10 : 0.55))
-            .overlay(r.fill(t.accent.color.opacity(V2Layout.Rail.trayTint(depth: depth, dark: t.isDark))))
-            .shadow(color: .black.opacity(t.isDark ? 0.35 : 0.10), radius: 3, y: 1)
-            .shadow(color: .black.opacity(t.isDark ? 0.20 : 0.06), radius: 0.5, y: 0.5)
-            .accessibilityHidden(true)
+        // No blurred .shadow: five trays redraw on every resize and place switch, and the blur made
+        // 2.1.1 resize/open hitches 20–70 % worse than 2.1.0 (LAB-2843). A solid shape offset 1 pt
+        // plus a hairline edge reads the same and costs a plain fill.
+        ZStack {
+            r.fill(Color.black.opacity(t.isDark ? 0.18 : 0.08)).offset(y: 1)
+            r.fill(t.surface.color.opacity(t.isDark ? 0.10 : 0.55))
+            r.fill(t.accent.color.opacity(V2Layout.Rail.trayTint(depth: depth, dark: t.isDark)))
+            r.strokeBorder(Color.black.opacity(t.isDark ? 0.25 : 0.06), lineWidth: 0.5)
+        }
+        .accessibilityHidden(true)
     }
 }
 
