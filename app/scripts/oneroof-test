@@ -121,7 +121,10 @@ suite_functional() {
 # journeys, places render, package), one page. Reads the journeys' result from this run (run functional first).
 suite_suite() {
   say "· suite: functional categories C1–C8 (swift test by class, journeys, every place in both looks, the package)"
-  python3 "$T/suite.py" --out "$OUT/suite" --app "$APP" --repo "$REPO" --functional "$OUT/functional.json" | tee -a "$LOG"
+  # Owner 7 Dec 2026 (LAB-2832): C1–C5 are swift test + Trials, which Mac CI runs on the same tree (test-mac swift/roofd/
+  # trials steps); re-running them here cost ~31 of the gate's 38 min. ONEROOF_SUITE_SKIP= (empty) runs them again.
+  python3 "$T/suite.py" --out "$OUT/suite" --app "$APP" --repo "$REPO" --functional "$OUT/functional.json" \
+    --skip "${ONEROOF_SUITE_SKIP-C1,C2,C3,C4,C5}" | tee -a "$LOG"
   local rc=${PIPESTATUS[0]}
   cp "$OUT/suite/suite.json" "$OUT/suite.json" 2>/dev/null
   return "$rc"
