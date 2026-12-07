@@ -18,8 +18,8 @@ final class PastelThemeTests: XCTestCase {
         }
         XCTAssertEqual(Set(ThemeName.pastels.map { $0.tokens.sidebar }).count, ThemeName.pastels.count)
         XCTAssertNil(ThemeName.daylight.pastel)
-        // Menu tags are panel * 10 + allCases index.
-        XCTAssertLessThan(ThemeName.allCases.count, 10)
+        // Menu tags are panel * 100 + allCases index (LAB-2840: 11 themes outgrew * 10).
+        XCTAssertLessThan(ThemeName.allCases.count, 100)
         XCTAssertEqual(Array(ThemeName.allCases.prefix(4)), [.daylight, .graphite, .midnight, .blueprint], "existing indexes unchanged")
     }
 

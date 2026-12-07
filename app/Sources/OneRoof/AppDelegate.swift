@@ -566,9 +566,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func setTheme(_ sender: NSMenuItem) {
-        // tag = panel*10 + theme index
-        guard let theme = ThemeName.allCases[safe: sender.tag % 10] else { return }
-        switch sender.tag / 10 {
+        // tag = panel*100 + theme index (LAB-2840: was *10, and there are now 11 themes)
+        guard let theme = ThemeName.allCases[safe: sender.tag % 100] else { return }
+        switch sender.tag / 100 {
         case 0: model.chosenThemes.sidebar = theme
         case 1: model.chosenThemes.files = theme
         case 2: model.chosenThemes.terminal = theme
@@ -681,7 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let choices = p == 2 ? ThemeName.terminalChoices : ThemeName.panelChoices
             for theme in choices {
                 let mi = item(theme.label, #selector(setTheme(_:)), "")
-                mi.tag = p * 10 + (ThemeName.allCases.firstIndex(of: theme) ?? 0)
+                mi.tag = p * 100 + (ThemeName.allCases.firstIndex(of: theme) ?? 0)
                 sub.addItem(mi)
             }
             let parent = NSMenuItem(title: "\(panel) Theme", action: nil, keyEquivalent: "")
@@ -891,14 +891,14 @@ extension AppDelegate: NSMenuItemValidation {
             item.state = Grouping.allCases[safe: item.tag] == model.grouping ? .on : .off
         case #selector(setTheme(_:)):
             let current: ThemeName
-            switch item.tag / 10 {
+            switch item.tag / 100 {
             case 0: current = model.themes.sidebar
             case 1: current = model.themes.files
             case 2: current = model.themes.terminal
             case 3: current = model.themes.plan
             default: current = model.themes.centre
             }
-            item.state = ThemeName.allCases[safe: item.tag % 10] == current ? .on : .off
+            item.state = ThemeName.allCases[safe: item.tag % 100] == current ? .on : .off
         case #selector(launchSelected(_:)):
             if isV2Window, PalettePanel.current?.isKeyWindow == true { return false }   // ⌘↩ in Search sends to the session
             return model.selected.map { $0.liveAgent == nil && $0.status != .doNotUse } ?? false

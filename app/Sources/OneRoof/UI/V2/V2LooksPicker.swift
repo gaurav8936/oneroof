@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 import OneRoofCore
 
-/// Settings › Appearance in the v2 window (handover A10.3): one look sets every panel at once — six looks as preview
-/// cards — then Customize each panel… (today's per-panel grid, kept whole), text size 85–130 % (⌘+ ⌘− ⌘0), Follow
+/// Settings › Appearance in the v2 window (handover A10.3): one look sets every panel at once — eight looks as preview
+/// cards in two rows of four (LAB-2840) — then Customize each panel… (today's per-panel grid, kept whole), text size 85–130 % (⌘+ ⌘− ⌘0), Follow
 /// macOS light and dark, Fill rows with their colour, Sticker style Bold / Soft and the window's colour.
 struct V2LooksPicker<Customize: View>: View {
     @ObservedObject var model: AppModel
@@ -28,7 +28,7 @@ struct V2LooksPicker<Customize: View>: View {
                         Button(customizing ? "Done customizing" : "Customize each panel…") { customizing.toggle() }
                             .buttonStyle(.link)
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 12) {
                         ForEach(Look.allCases) { look in card(look) }
                     }
                     if current == nil {
@@ -51,7 +51,7 @@ struct V2LooksPicker<Customize: View>: View {
                 }
             }
             Toggle("Follow macOS light and dark", isOn: $model.settings.followSystemAppearance)
-            Text("In Dark Mode, Daylight and pastel panels turn Midnight; the look you picked stays as it is.").font(.caption).foregroundStyle(.secondary)
+            Text("In Dark Mode, Daylight and pastel panels turn Midnight; dark looks (Midnight, Graphite, Lagoon, Indigo) stay as they are.").font(.caption).foregroundStyle(.secondary)
             Toggle("Fill rows with their colour", isOn: $model.settings.tintRows)
             Text("A row picks its colour from Stickers and Colour… (right-click a row).").font(.caption).foregroundStyle(.secondary)
             Picker("Sticker style", selection: $model.settings.stickerStyle) {

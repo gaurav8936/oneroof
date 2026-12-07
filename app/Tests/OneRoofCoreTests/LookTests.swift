@@ -7,10 +7,41 @@ final class LookTests: XCTestCase {
         XCTAssertEqual(Look.skyStudio.panelThemes, PanelThemes(sidebar: .sky, files: .sky, terminal: .graphite, plan: .daylight, centre: .sky))
         XCTAssertEqual(Look.mintGarden.panelThemes.terminal, .midnight)
         XCTAssertEqual(Look.lavenderDusk.panelThemes.terminal, .midnight)
-        XCTAssertEqual(Look.peachPaper.panelThemes.terminal, .graphite)
         XCTAssertEqual(Look.daylight.panelThemes, PanelThemes(sidebar: .daylight, files: .daylight, terminal: .daylight, plan: .daylight, centre: .daylight))
         XCTAssertEqual(Look.midnight.panelThemes.plan, .midnight)
-        XCTAssertEqual(Look.allCases.count, 6)
+        XCTAssertEqual(Look.deepGraphite.panelThemes.terminal, .deepGraphite)
+        XCTAssertEqual(Look.lagoon.panelThemes.sidebar, .lagoon)
+        XCTAssertEqual(Look.indigo.panelThemes.centre, .indigo)
+        XCTAssertEqual(Look.allCases.count, 8)
+    }
+
+    /// LAB-2840: Peach Paper is retired; its saved themes (and its self-test name) become Graphite. A custom mix with
+    /// Peach on one panel stays as it is.
+    func test_LAB2840_peachPaperMovesToGraphite() throws {
+        XCTAssertNil(Look(rawValue: "peachPaper"))
+        XCTAssertEqual(Look.retiring(Look.peachPaperThemes), Look.deepGraphite.panelThemes)
+        let mix = PanelThemes(sidebar: .peach, files: .peach, terminal: .midnight, plan: .peach, centre: .peach)
+        XCTAssertEqual(Look.retiring(mix), mix)
+        XCTAssertEqual(Look.selfTestThemes("peachPaper"), Look.deepGraphite.panelThemes)
+        let d = try XCTUnwrap(UserDefaults(suiteName: "LAB2840-\(UUID())"))
+        d.set(try JSONEncoder().encode(Look.peachPaperThemes), forKey: PanelThemes.storageKey)
+        XCTAssertEqual(PanelThemes.load(d), Look.deepGraphite.panelThemes)
+    }
+
+    /// LAB-2840: the iPhone's colours, and every accent reads on its own planes (accent text ≥ 4.5:1 on the surface,
+    /// text on an accent fill ≥ 4.5:1).
+    func test_LAB2840_newDarkLooksMatchThePhoneAndReadWell() {
+        XCTAssertEqual(ThemeName.deepGraphite.tokens.window, RGB(0x25282D))
+        XCTAssertEqual(ThemeName.lagoon.tokens.accent, RGB(0xFFC66B))
+        XCTAssertEqual(ThemeName.indigo.tokens.accent, RGB(0x7FE8C8))
+        for t in ThemeName.deepColours {
+            let k = t.tokens
+            XCTAssertTrue(t.isDark)
+            XCTAssertGreaterThanOrEqual(RGB.contrast(k.accentText, k.surface), 4.5, "\(t) accent text")
+            XCTAssertGreaterThanOrEqual(RGB.contrast(k.onAccent, k.accent), 4.5, "\(t) on accent")
+            XCTAssertGreaterThanOrEqual(RGB.contrast(k.text3, k.surface), 4.5, "\(t) meta text")
+            XCTAssertGreaterThanOrEqual(RGB.contrast(k.text2, k.control), 4.5, "\(t) captions on a control")
+        }
     }
 
     func testMatchingFindsTheLookOrNil() {

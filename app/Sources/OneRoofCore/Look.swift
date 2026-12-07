@@ -1,8 +1,10 @@
 import Foundation
 
 /// One Roof v2 · a look sets every panel theme at once (handover theme/looks.json).
+/// LAB-2840 (owner, 7 Dec): Peach Paper retired (the owner dislikes paper colours, as on the iPhone); Graphite, Lagoon
+/// and Indigo come from the iPhone. Someone on Peach Paper moves to Graphite (`retiring`).
 public enum Look: String, CaseIterable, Identifiable, Codable, Sendable {
-    case skyStudio, mintGarden, lavenderDusk, peachPaper, daylight, midnight
+    case skyStudio, mintGarden, lavenderDusk, daylight, midnight, deepGraphite, lagoon, indigo
     public var id: String { rawValue }
 
     public var title: String {
@@ -10,9 +12,11 @@ public enum Look: String, CaseIterable, Identifiable, Codable, Sendable {
         case .skyStudio: return "Sky Studio"
         case .mintGarden: return "Mint Garden"
         case .lavenderDusk: return "Lavender Dusk"
-        case .peachPaper: return "Peach Paper"
         case .daylight: return "Daylight"
         case .midnight: return "Midnight"
+        case .deepGraphite: return "Graphite"   // the look's name on the phone; its theme is Deep Graphite
+        case .lagoon: return "Lagoon"
+        case .indigo: return "Indigo"
         }
     }
 
@@ -21,9 +25,11 @@ public enum Look: String, CaseIterable, Identifiable, Codable, Sendable {
         case .skyStudio: return "Sky sidebar · Graphite terminal · Daylight plan"
         case .mintGarden: return "Mint all round · Midnight terminal"
         case .lavenderDusk: return "Lavender chrome · Midnight terminals"
-        case .peachPaper: return "Warm paper · Graphite terminal"
         case .daylight: return "All light, including the terminal"
         case .midnight: return "All dark"
+        case .deepGraphite: return "Deep grey · sky-blue accent"
+        case .lagoon: return "Deep teal · amber accent"
+        case .indigo: return "Rich indigo · mint accent"
         }
     }
 
@@ -35,11 +41,21 @@ public enum Look: String, CaseIterable, Identifiable, Codable, Sendable {
         case .skyStudio: return PanelThemes(sidebar: .sky, files: .sky, terminal: .graphite, plan: .daylight, centre: .sky)
         case .mintGarden: return PanelThemes(sidebar: .mint, files: .mint, terminal: .midnight, plan: .mint, centre: .mint)
         case .lavenderDusk: return PanelThemes(sidebar: .lavender, files: .lavender, terminal: .midnight, plan: .lavender, centre: .lavender)
-        case .peachPaper: return PanelThemes(sidebar: .peach, files: .peach, terminal: .graphite, plan: .peach, centre: .peach)
         case .daylight: return PanelThemes(sidebar: .daylight, files: .daylight, terminal: .daylight, plan: .daylight, centre: .daylight)
         case .midnight: return PanelThemes(sidebar: .midnight, files: .midnight, terminal: .midnight, plan: .midnight, centre: .midnight)
+        case .deepGraphite: return Self.all(.deepGraphite)
+        case .lagoon: return Self.all(.lagoon)
+        case .indigo: return Self.all(.indigo)
         }
     }
+
+    private static func all(_ t: ThemeName) -> PanelThemes { PanelThemes(sidebar: t, files: t, terminal: t, plan: t, centre: t) }
+
+    /// The panel themes the retired Peach Paper look set (LAB-2840).
+    public static let peachPaperThemes = PanelThemes(sidebar: .peach, files: .peach, terminal: .graphite, plan: .peach, centre: .peach)
+    /// Saved panel themes, with a retired look moved to its replacement: Peach Paper → Graphite. A custom mix that
+    /// uses Peach on some panels stays as it is (Peach remains a panel theme under Customize).
+    public static func retiring(_ t: PanelThemes) -> PanelThemes { t == peachPaperThemes ? Look.deepGraphite.panelThemes : t }
 
     /// The look that matches saved per-panel themes, or nil when the owner customised them.
     public static func matching(_ t: PanelThemes) -> Look? { allCases.first { $0.panelThemes == t } }
@@ -50,6 +66,7 @@ public enum Look: String, CaseIterable, Identifiable, Codable, Sendable {
     /// light · dim · dark) puts every panel in that theme. Before 1.9.35 the variable only set Settings' look name and
     /// the panels kept the saved (or, on a fresh profile, default) themes, so LOOK=midnight changed nothing.
     public static func selfTestThemes(_ value: String) -> PanelThemes? {
+        if value == "peachPaper" { return Look.deepGraphite.panelThemes }   // LAB-2840: retired
         if let l = Look(rawValue: value) { return l.panelThemes }
         guard let t = ThemeName(stored: value.lowercased()) else { return nil }
         return PanelThemes(sidebar: t, files: t, terminal: t, plan: t, centre: t)
