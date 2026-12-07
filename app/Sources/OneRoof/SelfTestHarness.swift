@@ -136,14 +136,23 @@ enum SelfTestHarness {
                 log("  CHECK \(compare("\(n)", op, want) ? "PASS" : "FAIL") text '\(needle)' count \(op) \(want) (got \(n), from \(source))")
                 done(0.1)
             }
-            // The terminal surface's whole text (what is drawn); without a surface (no GPU while the screen is locked)
-            // the session's text as roofd holds it (its history and screen), which is where reprint piles land too.
-            if let t = app.main.terminalArea.focusedAllText() { check(t, "surface"); return true }
-            guard let pane = app.model.selected?.paneId else { check("", "no session"); return true }
+            // LAB-2834: the session's text as roofd holds it (its history and screen, which is where reprint piles land)
+            // first, whether the screen is locked or not, so the check reads the same source every run. The drawn
+            // surface is only the fallback (no session pane, or roofd did not answer): read from the surface while the
+            // screen was unlocked, the marker was missed 12 of 15 times and failed the perf gate's text check.
+            let surface = { app.main.terminalArea.focusedAllText() }
+            guard let pane = app.model.selected?.paneId else {
+                if let t = surface() { check(t, "surface") } else { check("", "no session") }
+                return true
+            }
             let r = app.model.runtime
             DispatchQueue.global().async {
-                let t = (try? r.read(pane: pane, lines: 2000)) ?? ""
-                DispatchQueue.main.async { check(t, "roofd") }
+                let t = try? r.read(pane: pane, lines: 2000)
+                DispatchQueue.main.async {
+                    if let t, !t.isEmpty { check(t, "roofd") }
+                    else if let s = surface() { check(s, "surface") }
+                    else { check("", "roofd") }
+                }
             }
         case "hitch":
             if parts.first == "start" {
