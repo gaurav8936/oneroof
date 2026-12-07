@@ -31,7 +31,9 @@ final class RailPlacesTests: XCTestCase {
     func testGroupLabelsAndTheListWithoutTheFoot() {
         XCTAssertEqual(PlaceGroup.labelled, [.work, .build, .run, .sandbox])
         XCTAssertEqual(PlaceGroup.labelled.map(\.label), ["WORK", "BUILD", "RUN", "SANDBOX"], "Trials T1a (D70): LEARN is renamed SANDBOX")
-        XCTAssertEqual(PlaceGroup.allCases.filter { $0.lineAbove }, [.sandbox], "the line below Ship (LAB-2492, D10)")
+        // LAB-2838: D10's line below Ship became the Sandbox group's own (deepest) tray.
+        XCTAssertLessThan(V2Layout.Rail.trayTint(depth: 0, dark: false), V2Layout.Rail.trayTint(depth: 3, dark: false), "each group's tray is deeper than the one above")
+        XCTAssertEqual(V2Layout.Rail.headings(groups: 4), 4 * (V2Layout.Rail.label + V2Layout.Rail.labelGap + V2Layout.Rail.trayTop + V2Layout.Rail.trayBottom))
         XCTAssertNil(PlaceGroup.foot.label)
         for g in PlaceGroup.allCases { XCTAssertFalse(g.purpose.isEmpty, "\(g)") }
         XCTAssertEqual(Place.railList.count, 16)
@@ -111,7 +113,7 @@ final class RailPlacesTests: XCTestCase {
 
     func testTallWindowSpreadsThePlaces() {
         let f = V2Layout.Rail.fit(available: V2Layout.Rail.available(windowHeight: 1100))
-        XCTAssertEqual(f.button, 48); XCTAssertEqual(f.groupGap, 18); XCTAssertFalse(f.scrolls)
+        XCTAssertEqual(f.button, 48); XCTAssertEqual(f.groupGap, V2Layout.Rail.groupGap); XCTAssertFalse(f.scrolls)
         // Trials T1a: with 16 places a 1100 pt window keeps full buttons and group gaps at 4 pt apart; from 1200 pt the
         // places spread looser than 2.0.7's 4 pt.
         XCTAssertGreaterThanOrEqual(f.gap, 4)
@@ -136,8 +138,8 @@ final class RailPlacesTests: XCTestCase {
     func testTheLabelRowsNeverShrink() {
         let r = V2Layout.Rail.self
         let tight = r.fit(available: r.available(windowHeight: 700)), loose = r.fit(available: r.available(windowHeight: 1400))
-        // Four labelled headings and the line above LEARN (LAB-2492, D10).
-        let labels = 4 * (r.label + r.labelGap) + r.line
+        // Four labelled headings, each with its tray padding (LAB-2838; the tray replaced D10's line).
+        let labels = 4 * (r.label + r.labelGap + r.trayTop + r.trayBottom)
         XCTAssertEqual(tight.height(places: 16, groups: 4) - (16 * tight.button + 12 * tight.gap + 3 * tight.groupGap), labels)
         XCTAssertEqual(loose.height(places: 16, groups: 4) - (16 * loose.button + 12 * loose.gap + 3 * loose.groupGap), labels)
     }
@@ -146,10 +148,10 @@ final class RailPlacesTests: XCTestCase {
         let r = V2Layout.Rail.self
         // 1100 pt: full buttons, full group gaps.
         let at1100 = r.fit(available: r.available(windowHeight: 1100))
-        XCTAssertEqual(at1100.button, 48); XCTAssertEqual(at1100.groupGap, 18)
-        // 800 pt: places at 4, group gaps at 8, buttons shorter (the icon shrinks with them).
+        XCTAssertEqual(at1100.button, 48); XCTAssertEqual(at1100.groupGap, V2Layout.Rail.groupGap)
+        // 800 pt: places at 4, group gaps at their minimum, buttons shorter (the icon shrinks with them).
         let at800 = r.fit(available: r.available(windowHeight: 800))
-        XCTAssertEqual(at800.gap, 4); XCTAssertEqual(at800.groupGap, 8); XCTAssertLessThan(at800.button, 40)
+        XCTAssertEqual(at800.gap, 4); XCTAssertEqual(at800.groupGap, V2Layout.Rail.groupGapMin); XCTAssertLessThan(at800.button, 40)
         XCTAssertEqual(r.footer(), 38 + 8, "Settings alone in the foot (Learn moved under Ship)")
         XCTAssertEqual(r.available(windowHeight: 700), 700 - 52 - 50 - 8 - 10 - 46)
         XCTAssertEqual(r.iconFrame(button: 48), 24); XCTAssertEqual(r.iconFrame(button: 35), 21); XCTAssertEqual(r.iconFrame(button: 30), 16)
