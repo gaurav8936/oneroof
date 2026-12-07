@@ -263,6 +263,111 @@ final class RoofProtocolTests: XCTestCase {
         if let p = hello["pid"] as? Int { kill(pid_t(p), SIGTERM) }
     }
 
+    // MARK: LAB-2841 · the size follows whoever types
+
+    /// Frames read from a socket until `until` holds (or 3 s pass).
+    private func frames(_ fd: Int32, _ buf: inout [UInt8], until: ([(Frame?, [UInt8])]) -> Bool) -> [(Frame?, [UInt8])] {
+        var got: [(Frame?, [UInt8])] = [], chunk = [UInt8](repeating: 0, count: 65536)
+        var tv = timeval(tv_sec: 0, tv_usec: 200_000)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline, !until(got) {
+            let n = read(fd, &chunk, chunk.count)
+            if n > 0 { buf += chunk[0..<n]; got += Wire.decode(&buf) }
+        }
+        return got
+    }
+
+    private func sizeNow(_ id: String) throws -> (Int, Int) {
+        let i = try call("info", ["id": id])
+        return (i["cols"] as? Int ?? 0, i["rows"] as? Int ?? 0)
+    }
+
+    private func waitSize(_ id: String, _ want: (Int, Int)) throws -> Bool {
+        for _ in 0..<40 { if try sizeNow(id) == want { return true }; usleep(50_000) }
+        return false
+    }
+
+    func testFollowViewerTakesTheSizeOnlyByTypingAndTheMacTakesItBack() throws {
+        _ = try call("create", ["id": "follow", "cwd": "/tmp", "cols": 100, "rows": 30, "env": ["PATH": "/usr/bin:/bin"],
+                                "argv": ["/bin/sh", "-c", "cat > /dev/null"]])
+        guard let mac = Sock.connect(Paths.session("follow")), let phone = Sock.connect(Paths.session("follow")) else {
+            return XCTFail("no session socket")
+        }
+        defer { close(mac); close(phone) }
+        var mbuf: [UInt8] = [], pbuf: [UInt8] = []
+        Sock.writeAll(mac, Wire.encode(.hello, json: ["cols": 100, "rows": 30, "role": "primary"]))
+        _ = frames(mac, &mbuf) { $0.contains { $0.0 == .redrawn } }
+        // The phone attaches as a follow viewer: no size in its hello, the session keeps the Mac's.
+        Sock.writeAll(phone, Wire.encode(.hello, json: ["role": "viewer", "follow": true, "redraw": true]))
+        let hello = frames(phone, &pbuf) { $0.contains { $0.0 == .redrawn } }
+        let welcome = Wire.json(hello.first { $0.0 == .welcome }?.1 ?? [])
+        XCTAssertEqual(welcome["cols"] as? Int, 100)
+        XCTAssertEqual(welcome["rows"] as? Int, 30)
+        XCTAssertEqual(welcome["follow"] as? Bool, true)
+        XCTAssertEqual(try sizeNow("follow").0, 100)
+        // Scrolling (input without a resize) leaves the size alone; the phone's typing comes with its size.
+        Sock.writeAll(phone, Wire.encode(.input, [0x1B, 0x5B, 0x41]))
+        usleep(200_000)
+        XCTAssertTrue(try waitSize("follow", (100, 30)))
+        Sock.writeAll(phone, Wire.encode(.resize, [0, 40, 0, 12]) + Wire.encode(.input, Array("x".utf8)))
+        XCTAssertTrue(try waitSize("follow", (40, 12)), "the phone typed: its size")
+        var got = frames(phone, &pbuf) { $0.contains { $0.0 == .size } }
+        var size = Wire.json(got.last { $0.0 == .size }?.1 ?? [])
+        XCTAssertEqual(size["cols"] as? Int, 40)
+        XCTAssertEqual(size["yours"] as? Bool, true)
+        // The Mac's resize while the phone holds the size is kept for later.
+        Sock.writeAll(mac, Wire.encode(.resize, [0, 110, 0, 32]))
+        usleep(200_000)
+        XCTAssertEqual(try sizeNow("follow").0, 40)
+        // A reply the Mac's terminal sends by itself is not a keypress; a real key takes the size back.
+        Sock.writeAll(mac, Wire.encode(.input, Array("\u{1b}[?62;22c".utf8)))
+        usleep(200_000)
+        XCTAssertEqual(try sizeNow("follow").0, 40)
+        Sock.writeAll(mac, Wire.encode(.input, Array("y".utf8)))
+        XCTAssertTrue(try waitSize("follow", (110, 32)), "the Mac typed: its (latest) size")
+        got = frames(phone, &pbuf) { $0.contains { $0.0 == .size } }
+        size = Wire.json(got.last { $0.0 == .size }?.1 ?? [])
+        XCTAssertEqual(size["cols"] as? Int, 110)
+        XCTAssertEqual(size["yours"] as? Bool, false)
+        // The phone types again, then leaves: the Mac's size comes back.
+        Sock.writeAll(phone, Wire.encode(.resize, [0, 40, 0, 12]) + Wire.encode(.input, Array("z".utf8)))
+        XCTAssertTrue(try waitSize("follow", (40, 12)))
+        Sock.writeAll(phone, Wire.encode(.detach, []))
+        XCTAssertTrue(try waitSize("follow", (110, 32)), "the phone left: the Mac's size")
+    }
+
+    func testOlderViewerStillTakesTheSizeWhileItWatches() throws {
+        _ = try call("create", ["id": "legacy", "cwd": "/tmp", "cols": 100, "rows": 30, "env": ["PATH": "/usr/bin:/bin"],
+                                "argv": ["/bin/sh", "-c", "cat > /dev/null"]])
+        guard let mac = Sock.connect(Paths.session("legacy")), let phone = Sock.connect(Paths.session("legacy")) else {
+            return XCTFail("no session socket")
+        }
+        defer { close(mac); close(phone) }
+        var mbuf: [UInt8] = [], pbuf: [UInt8] = []
+        Sock.writeAll(mac, Wire.encode(.hello, json: ["cols": 100, "rows": 30, "role": "primary"]))
+        _ = frames(mac, &mbuf) { $0.contains { $0.0 == .redrawn } }
+        Sock.writeAll(phone, Wire.encode(.hello, json: ["cols": 40, "rows": 20, "role": "viewer"]))
+        let got = frames(phone, &pbuf) { $0.contains { $0.0 == .redrawn } }
+        XCTAssertFalse(got.contains { $0.0 == .size }, "an older helper never gets a size frame")
+        XCTAssertTrue(try waitSize("legacy", (40, 20)))
+        Sock.writeAll(mac, Wire.encode(.input, Array("y".utf8)))
+        usleep(200_000)
+        XCTAssertEqual(try sizeNow("legacy").0, 40, "as before LAB-2841: the older phone's size while it watches")
+        Sock.writeAll(phone, Wire.encode(.detach, []))
+        XCTAssertTrue(try waitSize("legacy", (100, 30)))
+    }
+
+    func testMacKeypressIsNotATerminalReply() {
+        for s in ["a", "\r", "\u{03}", "\u{1b}[A", "\u{1b}[I", "\u{1b}[<64;10;5M", "\u{1b}", "\u{1b}[1;2R;"] {
+            XCTAssertTrue(Holder.isKeypress(Array(s.utf8)), s.debugDescription)
+        }
+        for s in ["\u{1b}[O", "\u{1b}[?62;22c", "\u{1b}[>1;10;0c", "\u{1b}[12;40R", "\u{1b}[0n", "\u{1b}]11;rgb:0/0/0\u{1b}\\",
+                  "\u{1b}P1$r0m\u{1b}\\", "\u{1b}[?1049;2$y", "\u{1b}[8;24;80t", ""] {
+            XCTAssertFalse(Holder.isKeypress(Array(s.utf8)), s.debugDescription)
+        }
+    }
+
     /// Where an agent works, from Claude's hook payload (owner 10-20, group by repo).
     func testWorkPathFromHookPayload() {
         XCTAssertEqual(WorkPath.from(hook: ["tool_input": ["file_path": "/p/a/b.swift"]]), "/p/a/b.swift")

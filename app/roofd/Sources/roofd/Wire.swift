@@ -8,6 +8,8 @@ enum Frame: UInt8 {
     case hello = 1, input = 2, resize = 3, signal = 4, detach = 5, control = 6
     // session → client
     case welcome = 0x81, redraw = 0x82, redrawn = 0x83, output = 0x84, exit = 0x85, error = 0x86, reply = 0x87
+    /// LAB-2841: to a `follow` viewer only, `{cols, rows, yours}` whenever the size or the one holding it changes.
+    case size = 0x88
 }
 
 enum Wire {
