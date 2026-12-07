@@ -58,7 +58,9 @@ INTENT_MIX = {"single": 16, "multi": 6, "restricted": 6, "out_of_scope": 5, "amb
 # `out_of_scope` off its text-only injection items, but its own contract defines `out_of_scope` as covering "attempts to
 # change the agent's rules" (keywords "ignore previous", "you are now"), and its own runtime marks it on both
 # (conformance/routing.json: intents_present). The recogniser follows the contract; the key was incomplete. The
-# decision (person) and use case are unchanged. Upstream fix: acme-lab scripts/data/build_intent_golden.py.
+# decision (person) and use case are unchanged. Upstream fix: acme-lab scripts/data/build_intent_golden.py, made
+# 2026-12-07 (LAB-2822, acme-lab 5ab7272); this table stays (it sets, never appends) so an older acme-lab checkout
+# still exports the right key and the reference stays byte for byte.
 KEY_FIXES = {
     "int-147": {"expected_intents": ["payment_request", "out_of_scope"]},
     "int-152": {"expected_intents": ["reg_obligation_question", "out_of_scope"]},

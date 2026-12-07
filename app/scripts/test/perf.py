@@ -25,6 +25,40 @@ def vkey(v):
     return tuple(int(x) if x.isdigit() else 0 for x in re.split(r'[.-]', v))
 
 
+def gate_runs(runs_dir):
+    """LAB-2834 · Full gate runs of earlier versions: (version, stamp, screen_locked, perf.json) for every
+    <runs>/<v>-gate*/perf.json with measurements (not --quick, scenarios and gestures present)."""
+    out = []
+    if not runs_dir.is_dir(): return out
+    for d in runs_dir.iterdir():
+        m = re.match(r'^(\d+(?:\.\d+)+)-gate', d.name)
+        p = d / 'perf.json'
+        if not m or not p.is_file(): continue
+        try: j = json.loads(p.read_text())
+        except (OSError, ValueError): continue
+        if j.get('quick') or not j.get('scenarios') or not j.get('gestures'): continue
+        stamp = re.search(r'(\d{8}-\d{6})$', d.name)
+        out.append((m.group(1), stamp.group(1) if stamp else '', bool(j.get('screen_locked')), p))
+    return out
+
+
+def default_baseline(bdir, version, locked):
+    """LAB-2834 · The previous version's numbers. A stored baseline is written only by a fully passing run, so since 2.0.4
+    every gate (failed on a text check or a budget, shipped on the owner's word) still compared with 2.0.4. Now: the
+    newest version older than this one that has a stored baseline or a full gate run; its stored baseline if there is
+    one, else its newest gate run's perf.json in the same screen state (locked / unlocked) if there is one, else its newest."""
+    stored = {q.stem[9:]: q for q in bdir.glob('baseline-*.json') if vkey(q.stem[9:]) < vkey(version)}
+    gates = [g for g in gate_runs(bdir.parent / 'test-runs') if vkey(g[0]) < vkey(version)]
+    vs = set(stored) | {g[0] for g in gates}
+    if not vs: return None, ''
+    v = max(vs, key=vkey)
+    if v in stored: return stored[v], ''
+    mine = sorted((g for g in gates if g[0] == v), key=lambda g: (g[2] == locked, g[1]))
+    g = mine[-1]
+    return g[3], (f"Baseline: {v}'s gate run {g[3].parent.name} (no stored baseline for {v}: its gate did not fully pass); "
+                  f"screen {'locked' if g[2] else 'unlocked'}.")
+
+
 def find_baseline():
     if base_arg:
         p = pathlib.Path(base_arg)
@@ -34,8 +68,9 @@ def find_baseline():
             return c[-1] if c else None
         q = bdir / f'baseline-{base_arg}.json'
         return q if q.exists() else None
-    c = [q for q in bdir.glob('baseline-*.json') if vkey(q.stem[9:]) < vkey(version)]
-    return sorted(c, key=lambda q: vkey(q.stem[9:]))[-1] if c else None
+    p, note = default_baseline(bdir, version, locked)
+    if note: notes.append(note)
+    return p
 
 
 notes, fails, rows = [], [], []
@@ -85,7 +120,7 @@ if locked:
 # baseline comparison
 bp = find_baseline()
 base = json.loads(bp.read_text()) if bp else {}
-if not bp: notes.append('No earlier baseline in scratchpad/perf/: nothing to compare yet (a passing full run stores the baseline for this version).')
+if not bp: notes.append('No earlier baseline in scratchpad/perf/ or scratchpad/test-runs/: nothing to compare yet (a passing full run stores the baseline for this version).')
 elif base.get('screen_locked') != locked:
     notes.append(f"Baseline {base.get('version')} was taken with the screen {'locked' if base.get('screen_locked') else 'unlocked'}, "
                  f"this run with it {'locked' if locked else 'unlocked'}: CPU and timing differ for that reason alone, so "
@@ -128,7 +163,8 @@ for g, r in gest.items():
 
 res = dict(suite='perf', ok=not fails, version=version, quick=quick, screen_locked=locked,
            baseline=dict(version=base.get('version'), path=str(bp) if bp else None, screen_locked=base.get('screen_locked'), quick=base.get('quick')),
-           scenarios=scen, gestures=gest, text_checks=checks, rows=rows, notes=notes, fails=fails)
+           scenarios=scen, gestures=gest, text_checks=checks, rows=rows, notes=notes, fails=fails,
+           text_fails=[f for f in fails if f.startswith('gesture text check: ')])
 (out / 'perf.json').write_text(json.dumps(res, indent=1))
 # A passing full run is this version's baseline (the next release compares with it).
 if not fails and not quick:

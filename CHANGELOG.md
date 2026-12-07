@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.1 — Fixes from the 2.1.0 release, and grouped rail (7 Dec 2026)
+
+- **The rail's groups sit on shaded trays.** Work, Build, Run and Sandbox each sit on a rounded tray with a soft
+  shadow, a little deeper in tint from group to group, in every look; the label sits in the tray's corner, so SANDBOX
+  fits. Settings has its own small tray in place of the loose line above it (LAB-2838, LAB-2837).
+- **Stopped persistent slots no longer starve other commands.** A stopped Trials slot left its pipe handlers firing at
+  end of file, keeping GCD workers busy until one-shot commands (the local matcher) timed out. Handlers now clear at
+  end of file and on stop; one-shot commands read their output on their own threads (LAB-2831).
+- **The perf gate's text check is steady.** It reads roofd first whether or not the screen is locked; a failed text
+  check is reported on its own and no longer skips the A/B; the baseline is the previous version's (LAB-2834).
+- **Releases.** The Mac CI suite runs once per tree and skips site- and docs-only changes; Trials examples' leftovers
+  tidied (LAB-2832, LAB-2822).
+
 ## 2.1.0 — Building with blocks, and Trials (6 Dec 2026)
 
 A system is now built the way it is drawn: blocks on a canvas, wired by type, checked as you go, rehearsed before it
