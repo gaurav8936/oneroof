@@ -39,13 +39,16 @@ struct V2SessionTabs: View {
 
     var body: some View {
         if Self.shows(centre: win.centre, viewerPath: win.viewerPath) {
-            let item = win.selectedId.flatMap { model.item($0) }
+            // LAB-2517: a terminal tab in front still shows its session's strip (Files, Changes … are the session's).
+            let sel = win.selectedId.flatMap { model.item($0) }
+            let item = sel.flatMap { s in Board.isTerminal(s.session) ? s.session.parentSessionId.flatMap { model.item($0) } : nil } ?? sel
+            let terms = item.map { i in model.terminals(in: win).tabs[i.id] ?? [] } ?? []
             let changes = item.flatMap { model.repoStats[model.workRepo($0)]?.files } ?? 0
             let subs = item.map { model.subagentCount($0) } ?? 0
             // A narrow window (LAB-831) shortens + Terminal, then drops the Split · Raw · Table labels to icons, then
             // the buttons (the menus and ⌘D / ⌘R keep them), then tightens the tabs; nothing wraps or overlaps.
             ViewThatFits(in: .horizontal) {
-                ForEach(0..<5) { level in strip(item: item, changes: changes, subs: subs, level: level) }
+                ForEach(0..<5) { level in strip(item: item, terms: terms, changes: changes, subs: subs, level: level) }
             }
             .padding(.horizontal, 10).frame(height: Self.height)
             .background(model.themes.centre.tokens.window.color)
@@ -57,17 +60,29 @@ struct V2SessionTabs: View {
 
     /// The tab row at a narrowness level: 0 everything, 1 "+" for + Terminal, 2 icon-only buttons, 3 no buttons,
     /// 4 tighter tabs.
-    private func strip(item: BoardItem?, changes: Int, subs: Int, level: Int) -> some View {
+    private func strip(item: BoardItem?, terms: [BoardItem], changes: Int, subs: Int, level: Int) -> some View {
         let pad: CGFloat = level >= 4 ? 6 : 10
+        let termOn = terms.contains { $0.id == win.selectedId }
         return HStack(spacing: 2) {
-            tab("Terminal", .terminal, pad: pad) { model.show(.workspace, in: win) }
+            tab("Terminal", .terminal, pad: pad, on: current == .terminal && !termOn) {
+                if let item { win.selectedId = item.id }
+                model.show(.workspace, in: win)
+            }
+            // LAB-2517: the terminals opened from this session, one tab each (>_ 1, >_ 2 …), after its own terminal.
+            ForEach(Array(terms.enumerated()), id: \.element.id) { n, term in
+                tab(">_ \(n + 1)", .terminal, pad: pad, on: current == .terminal && win.selectedId == term.id, help: "\(term.session.name) · \(term.repoLabel)") {
+                    win.selectedId = term.id
+                    model.show(.workspace, in: win)
+                }
+            }
             tab("Files", .files, pad: pad) { openFiles(item) }
             tab(changes > 0 ? "Changes \(changes)" : "Changes", .changes, pad: pad) { openChanges(item) }
             tab(subs > 0 ? "Subagents \(subs)" : "Subagents", .subagents, pad: pad) { openSubagents(item) }
-            Button { NSApp.sendAction(#selector(AppDelegate.newTerminal(_:)), to: nil, from: nil) } label: {
+            // LAB-2517: + Terminal here opens a terminal that belongs to this session (a new tab); ⌘T opens one on its own.
+            Button { model.newTerminal(in: item?.session.repoPath, from: item) } label: {
                 Text(level >= 1 ? "+" : "+ Terminal").ui(11.5).foregroundStyle(t.text2.color).lineLimit(1).padding(.horizontal, 8).frame(height: 24)
             }
-            .buttonStyle(.plain).help("New terminal (⌘T)").accessibilityLabel("New terminal")
+            .buttonStyle(.plain).help(item == nil ? "New terminal" : "New terminal for this session, as a tab (⌘T opens one on its own)").accessibilityLabel("New terminal")
             Spacer(minLength: level >= 3 ? 0 : 8)
             if level < 3 {
                 HStack(spacing: 6) {
@@ -103,14 +118,15 @@ struct V2SessionTabs: View {
         .buttonStyle(.plain).help(help).accessibilityLabel(title.replacingOccurrences(of: " ✓", with: ", on"))
     }
 
-    private func tab(_ title: String, _ k: Tab, pad: CGFloat = 10, action: @escaping () -> Void) -> some View {
-        let on = current == k
+    private func tab(_ title: String, _ k: Tab, pad: CGFloat = 10, on given: Bool? = nil, help: String? = nil, action: @escaping () -> Void) -> some View {
+        let on = given ?? (current == k)
         return Button(action: action) {
             Text(title).ui(11.5, on ? .semibold : .regular).foregroundStyle(on ? t.text.color : t.text2.color).lineLimit(1)
                 .padding(.horizontal, pad).frame(height: 24)
                 .background(Capsule().fill(on ? t.surface.color : .clear))
         }
         .buttonStyle(.plain)
+        .help(help ?? "")
         .accessibilityLabel(title + (on ? ", selected" : ""))
     }
 

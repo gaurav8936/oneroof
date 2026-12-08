@@ -192,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func newSession(_ sender: Any?) { main.newSession() }
     @objc func newTerminal(_ sender: Any?) { model.newTerminal() }
     @objc func newObjective(_ sender: Any?) { main.newObjective() }
-    @objc func newTerminalInRepo(_ sender: Any?) { model.newTerminal(in: model.selected?.session.repoPath) }
+    @objc func newTerminalInRepo(_ sender: Any?) { model.newTerminal(in: model.selected?.session.repoPath, from: model.selected) }
     @objc func showSettings(_ sender: Any?) {
         if isV2Window { main.v2ShowSettings(pane: Int(ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_SETTINGS_TAB"] ?? "") ?? 0); return }   // B1.x page
         if settingsWindow == nil {
