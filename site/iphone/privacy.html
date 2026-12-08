@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- LAB-2830 · 1.2 adds Files (the "Files from your Mac" bullets below, "from version 1.2"): publish with the 1.2
+     submission. Matches bridge/README.md § 0.10.0. -->
 <!-- LAB-2807 · draft text for iPhone 1.1 (alerts + relay). Written to stay true for 1.0 as well ("from version 1.1"),
      so publishing it early is not wrong; the owner publishes it with the 1.1 submission. Matches relay/README.md
      § "Logs and what the relay keeps" and bridge/README.md § 0.9.0. -->
@@ -31,6 +33,9 @@
   <li><b>Nothing else.</b> No analytics, crash reporting or advertising services.</li>
 </ul>
 
+<h2>Files from your Mac (from version 1.2)</h2>
+<p>The Files tab lists files your agents made on your Mac (PDFs, spreadsheets, decks, images). The list and the files come from the helper on your Mac, over the same sealed connection as everything else: directly, over Tailscale, or through the relay, which passes along bytes it cannot read and keeps no copy. A file comes to your iPhone only when you open or share it. The helper never offers files from private places on your Mac (for example <code>~/.ssh</code>, <code>~/.config</code>, your keychains, mail and messages) or files that look like keys or passwords. When your Mac sends you a file on purpose (<code>roof-share</code>), the alert works like the others: its text is sealed to your iPhone's key, and the server and Apple see only "One Roof · A file is ready".</p>
+
 <h2>What the relay and alert server keep (from version 1.1)</h2>
 <ul>
   <li><b>Nothing on disk.</b> No database and no stored messages; a restart loses only live connections.</li>
@@ -44,6 +49,7 @@
   <li>The pairing details for your Mac (its addresses, its public key or, before 1.1, a token), kept in the iPhone's Keychain.</li>
   <li>From version 1.1, your iPhone's own key, kept in the Keychain on this iPhone only (not in backups, not moved to a new phone); the app's notification extension reads it to open alerts.</li>
   <li>Your settings (look, text size, saved snippets).</li>
+  <li>From version 1.2, files you open or share from the Files tab, kept in the app's cache on this iPhone until iOS needs the space or you remove them (Settings › Files). Pictures of files (thumbnails) are kept there too.</li>
   <li>Voice input is turned into text on the iPhone itself (Apple's on-device speech recognition); the audio is not sent anywhere.</li>
 </ul>
 

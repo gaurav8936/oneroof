@@ -39,8 +39,14 @@ def docs_only(files):
 
 
 def get(path):
-    with urllib.request.urlopen(f'{API}/{path}', timeout=20) as r:
-        return json.load(r)
+    # curl, not urllib: the Mac CI agent's python.org Python has no CA bundle (CERTIFICATE_VERIFY_FAILED, 2.1.1
+    # develop push 1568 ran the whole suite again for a tested tree). urllib stays the fallback.
+    try:
+        out = subprocess.run(['curl', '-fsS', '--max-time', '20', f'{API}/{path}'], capture_output=True, text=True, check=True)
+        return json.loads(out.stdout)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        with urllib.request.urlopen(f'{API}/{path}', timeout=20) as r:
+            return json.load(r)
 
 
 def mac_state(number):

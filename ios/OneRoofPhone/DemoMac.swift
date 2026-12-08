@@ -12,15 +12,15 @@ enum DemoMac {
     private static var typed: [String: String] = [:]   // what the phone typed into each session
     private static var answered = Set<String>()
 
-    private static let now = Date().timeIntervalSince1970
+    fileprivate static let now = Date().timeIntervalSince1970
 
-    private struct Fake {
+    fileprivate struct Fake {
         let id, name, agent, status, cwd, caption, group: String
         let question: String
         let minutesAgo: Double
     }
 
-    private static let fakes: [Fake] = [
+    fileprivate static let fakes: [Fake] = [
         Fake(id: "demo-checkout", name: "Fix the checkout tests", agent: "claude", status: "blocked",
              cwd: "~/code/shop-app", caption: "Wants to run the test suite", group: "needsYou",
              question: "Run npm test in ~/code/shop-app?", minutesAgo: 2),
@@ -44,6 +44,57 @@ enum DemoMac {
         ]
         if !f.agent.isEmpty { r["agent"] = f.agent }
         return r
+    }
+
+    // LAB-2828 · two made-up files: a PDF the agent sent to the phone, and a CSV it wrote.
+    struct DemoFile {
+        let id, name, ext, kind, sid, source, note: String
+        let minutesAgo: Double
+        let data: Data
+        var version: String { "\(data.count)-1" }
+        var row: [String: Any] {
+            let session = DemoMac.fakes.first { $0.id == sid }?.name ?? ""
+            var r: [String: Any] = ["id": id, "name": name, "path": "~/code/shop-app/out/\(name)", "ext": ext, "kind": kind,
+                                    "mime": ext == "pdf" ? "application/pdf" : "text/csv", "size": data.count,
+                                    "modified": DemoMac.now - minutesAgo * 60, "version": version, "source": source,
+                                    "sid": sid, "note": note, "sessionName": session]
+            if source == "shared" { r["sharedAt"] = DemoMac.now - minutesAgo * 60 }
+            return r
+        }
+    }
+
+    static let demoFiles: [DemoFile] = [
+        DemoFile(id: "d0c0ffee00000000aaaa", name: "Checkout test report.pdf", ext: "pdf", kind: "pdf", sid: "demo-checkout",
+                 source: "shared", note: "All 42 checkout tests pass after the fix", minutesAgo: 1,
+                 data: pdf(["Checkout tests: report", "", "42 tests, 42 passed, 0 failed (3.1 s)",
+                            "Fixed: tax was added before the discount.", "Changed: src/checkout/total.ts (+6, -2)",
+                            "New: 2 tests for discounts with tax."])),
+        DemoFile(id: "d0c0ffee00000000bbbb", name: "invoices-before-after.csv", ext: "csv", kind: "sheet", sid: "demo-billing",
+                 source: "agent", note: "", minutesAgo: 9,
+                 data: Data("invoice,before,after\nINV-1001,104.50,104.50\nINV-1002,88.10,87.95\nINV-1003,250.00,250.00\n".utf8)),
+    ]
+
+    /// A one-page PDF with these lines (Helvetica), built by hand so the demo needs no files.
+    static func pdf(_ lines: [String]) -> Data {
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "(", with: "\\(").replacingOccurrences(of: ")", with: "\\)") }
+        var content = ""
+        for (i, l) in lines.enumerated() {
+            content += "BT /F1 \(i == 0 ? 22 : 13) Tf 72 \(720 - i * 24) Td (\(esc(l))) Tj ET\n"
+        }
+        let objs = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+                    "<< /Length \(content.utf8.count) >>\nstream\n\(content)endstream",
+                    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+        var out = "%PDF-1.4\n", offsets: [Int] = []
+        for (i, o) in objs.enumerated() {
+            offsets.append(out.utf8.count)
+            out += "\(i + 1) 0 obj\n\(o)\nendobj\n"
+        }
+        let xref = out.utf8.count
+        out += "xref\n0 \(objs.count + 1)\n0000000000 65535 f \n"
+        for o in offsets { out += String(format: "%010d 00000 n \n", o) }
+        out += "trailer\n<< /Size \(objs.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%EOF\n"
+        return Data(out.utf8)
     }
 
     /// The JSON the real helper would send for `method path`, or a 404-style error.
@@ -79,8 +130,26 @@ enum DemoMac {
             return ["issues": [] as [Any]]
         case ("POST", 1, "sessions"):
             throw BridgeError(message: "The demo Mac can't start sessions. Pair your own Mac to start one.")
+        case ("GET", 1, "files"):   // LAB-2828
+            return ["files": demoFiles.map(\.row), "sessions": fakes.count]
         default:
             break
+        }
+        if rest.first == "files", rest.count >= 2, method == "GET" {   // LAB-2829: one file, its bytes, its picture
+            guard let f = demoFiles.first(where: { $0.id == rest[1] }) else { throw BridgeError(message: "No such file") }
+            switch rest.count == 2 ? "" : rest[2] {
+            case "": return f.row
+            case "content":
+                let off = min(Int(q["offset"] ?? "0") ?? 0, f.data.count), n = max(1, Int(q["length"] ?? "1") ?? 1)
+                let part = f.data.subdata(in: off..<min(f.data.count, off + n))
+                return ["offset": off, "length": part.count, "size": f.data.count, "version": f.version,
+                        "data": part.base64EncodedString(), "done": off + part.count >= f.data.count]
+            case "thumb": return ["id": f.id, "png": NSNull()]
+            default: throw BridgeError(message: "Not in the demo")
+            }
+        }
+        if rest.count == 3, rest[0] == "sessions", rest[2] == "files", method == "GET" {
+            return ["files": demoFiles.filter { $0.sid == rest[1] }.map(\.row), "session": rest[1]]
         }
         guard rest.first == "sessions", rest.count >= 3, let f = fakes.first(where: { $0.id == rest[1] }) else {
             throw BridgeError(message: "Not in the demo")

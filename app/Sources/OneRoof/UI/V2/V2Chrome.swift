@@ -120,11 +120,11 @@ struct V2Rail: View {
                 VStack(spacing: 2) {
                     Image(systemName: "gearshape").font(.system(size: min(V2Layout.Rail.icon, V2Layout.Rail.iconFrame(button: V2Layout.Rail.foot) - 3), weight: .medium))
                         .foregroundStyle(t.accentText.color).frame(height: V2Layout.Rail.iconFrame(button: V2Layout.Rail.foot))   // LAB-2002: as the places above
-                    Text("Settings").ui(10.5)
+                    Text("Settings").ui(10.5).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 .foregroundStyle(t.text2.color)
-                .frame(minWidth: 54, maxWidth: .infinity, minHeight: V2Layout.Rail.foot, maxHeight: V2Layout.Rail.foot)
-                .padding(.horizontal, 5).contentShape(Rectangle())
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: V2Layout.Rail.foot, maxHeight: V2Layout.Rail.foot)
+                .padding(.horizontal, 3).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .background(V2RailTray(depth: 0))   // LAB-2837: Settings on its own small tray, not under a stray hairline
@@ -145,7 +145,6 @@ struct V2Rail: View {
                                           labelled: true, height: fit.button) { controller.v2Open(p) }
                         }
                     }
-                    .padding(.horizontal, 3)
                 }
                 // LAB-2838 (owner pick A, 2026-12-07): each group on its own shaded tray, a deeper tint per group
                 // (Work → Build → Run → Sandbox); the Sandbox tray replaces D10's line below Ship.
@@ -168,8 +167,7 @@ struct V2RailGroupLabel: View {
 
     var body: some View {
         Text(group.label ?? "").ui(8, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 8)
+            .frame(maxWidth: .infinity, alignment: .center)   // owner 7 Dec: centred like the places under it
             .frame(height: V2Layout.Rail.label)
             .help("\(group.label?.capitalized ?? "") · \(group.purpose.lowercased())")
             .accessibilityAddTraits(.isHeader)
@@ -260,8 +258,10 @@ struct V2PlaceButton: View {
         Button(action: action) {
             content
                 .foregroundStyle(selected ? t.text.color : t.text2.color)
-                .frame(minWidth: labelled ? 56 : bar, maxWidth: labelled ? .infinity : bar, minHeight: labelled ? height : bar + 2, maxHeight: labelled ? height : bar + 2)
-                .padding(.horizontal, labelled ? 5 : 0)   // LAB-1829: a wider rail gives the label room
+                // No minimum width when labelled: at the narrowest rail (66 pt) a 56 + 10 pt floor plus the tray inset
+                // overflowed the tray, which then showed its right edge cut off (owner 7 Dec). The label scales instead.
+                .frame(minWidth: labelled ? 0 : bar, maxWidth: labelled ? .infinity : bar, minHeight: labelled ? height : bar + 2, maxHeight: labelled ? height : bar + 2)
+                .padding(.horizontal, labelled ? 3 : 0)   // LAB-1829: a wider rail gives the label room
                 .background(RoundedRectangle(cornerRadius: labelled ? 9 : 5, style: .continuous)
                     .fill(selected ? t.surface.color : .clear)
                     .shadow(color: selected ? t.separator.color : .clear, radius: 0.5, y: 0.5))

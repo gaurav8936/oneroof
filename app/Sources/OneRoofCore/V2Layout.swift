@@ -210,7 +210,7 @@ public enum V2Layout {
         public static let label: Double = 11, labelGap: Double = 3
         /// LAB-2838: each group sits on a shaded tray: inset from the rail's edges, padded above its label and under its
         /// last place, rounded. The Sandbox tray replaced D10's line below Ship.
-        public static let trayInset: Double = 5, trayTop: Double = 4, trayBottom: Double = 3, trayRadius: Double = 10
+        public static let trayInset: Double = 3, trayTop: Double = 4, trayBottom: Double = 3, trayRadius: Double = 10
         /// The tray's accent tint at a group's depth (0 = Work, lightest … 3 = Sandbox, deepest).
         public static func trayTint(depth: Int, dark: Bool) -> Double { (dark ? 0.06 : 0.035) + Double(max(0, depth)) * (dark ? 0.05 : 0.035) }
         /// The rows the group headings take: every group's label row and its tray padding.

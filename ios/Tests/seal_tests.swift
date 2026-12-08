@@ -143,7 +143,7 @@ ok(again == nil, "the same code a second time is refused")
 
 let client = BridgeClient(pairing: paired!)
 let hello = try? await client.hello()
-ok(hello?.bridge == "0.9.0" && hello?.you == paired?.device && hello?.offersKeys == true, "sealed /api/hello: the Mac knows this iPhone")
+ok(hello?.bridge == "0.10.1" && hello?.you == paired?.device && hello?.offersKeys == true, "sealed /api/hello: the Mac knows this iPhone")
 var relayUp = hello?.relayUp == true
 for _ in 0..<20 where !relayUp {
     try? await Task.sleep(nanoseconds: 250_000_000)
@@ -166,7 +166,7 @@ if let sid = made?.id {
         task.resume()
         try? await task.send(.data(try out.seal(1, open)))
         try? await task.send(.data(try out.seal(1, try JSONSerialization.data(withJSONObject: ["type": "input", "data": Data("echo live-ok\r".utf8).base64EncodedString()]))))
-        var bytes = Data(), kinds = Set<UInt8>(), plain = false
+        var bytes = Data(), kinds = Set<UInt8>(), plain = false, sizes: [[String: Any]] = []
         let end = Date().addingTimeInterval(3)
         while Date() < end, !String(decoding: bytes, as: UTF8.self).contains("live-ok\r\n") {
             guard case .data(let m)? = try? await task.receive() else { break }
@@ -174,8 +174,12 @@ if let sid = made?.id {
             guard let (k, p) = try? inn.open(m) else { break }
             kinds.insert(k)
             if k == 2 { bytes += p }
+            if k == 1, let j = (try? JSONSerialization.jsonObject(with: p)) as? [String: Any], j["type"] as? String == "size" { sizes.append(j) }
         }
         ok(kinds.contains(1) && kinds.contains(2) && String(decoding: bytes, as: UTF8.self).contains("live-ok"), "sealed live view: control + terminal frames, typing works")
+        // LAB-2841: the open asks to follow: the helper tells the session's size first, and typing makes it the phone's
+        ok(sizes.first?["cols"] as? Int != nil && sizes.first?["yours"] as? Bool == false, "sealed live view: told the session's size (follow)")
+        ok(sizes.contains { $0["cols"] as? Int == 80 && $0["rows"] as? Int == 24 && $0["yours"] as? Bool == true }, "typing on the phone took the size (80×24)")
         ok(!plain, "no plaintext on the live-view wire")
         task.cancel(with: .normalClosure, reason: nil)
     } else { ok(false, "sealed live view links") }

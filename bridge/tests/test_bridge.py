@@ -323,7 +323,7 @@ class Devices(unittest.TestCase):
             self.assertEqual(rb.add_device({"token": tok, "env": "production", "kinds": {"finished": False}}), 1)
             self.assertEqual(oct(os.stat(rb.DEVICES).st_mode & 0o777), "0o600")
             dv = rb.load_devices()[tok]
-            self.assertEqual((dv["env"], dv["kinds"]), ("production", {"needsYou": True, "finished": False}))
+            self.assertEqual((dv["env"], dv["kinds"]), ("production", {"needsYou": True, "finished": False, "file": True}))
             with self.assertRaises(ValueError):
                 rb.add_device({"token": "not-hex"})
             self.assertTrue(rb.remove_device(tok))
