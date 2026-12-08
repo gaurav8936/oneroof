@@ -1,5 +1,7 @@
 # Decision: the iPad app is its own target, sharing the iPhone's code
 
+> **Superseded 2026-12-08 (v7, LAB-2877, owner):** One Roof is one universal app (target OneRoofPhone); the iPad shell is compiled into it and shown on an iPad.
+
 **Status:** DECIDED (agent, recorded for the owner) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** LAB-2853
 
 > **One line:** One Roof for iPad is a new app target, `OneRoofPad`, in the iPhone's Xcode project, compiling the iPhone's connection, terminal, files and look code under its own iPad shell; whether it later merges into one universal App Store app is decided at v6.

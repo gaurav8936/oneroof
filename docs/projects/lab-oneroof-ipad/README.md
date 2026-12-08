@@ -1,6 +1,6 @@
 # LAB-ONEROOF-IPAD · One Roof for iPad
 
-**Status:** ACTIVE (v1–v6 built, parity check passes; on the owner's iPad; helper 0.15.0 installed on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
+**Status:** ACTIVE (v1–v7: one universal One Roof app for iPhone + iPad; parity check in the release gate; helper 0.16.0) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
 
 > **One line:** the project folder for the iPad app: the plan, the feature map, what v1 does today, how to run it, and what comes next.
 
@@ -131,9 +131,20 @@ and the **Pencil** draws over the map (kept on the iPad per project and recipe).
 **Parity check**: `python3 ios/parity-check.py` (exit 1 on a gap; also `bridge/tests/test_parity.py`) — 16/16 places,
 12/12 Settings panes, Settings page and canvas reachable. Screens: `design/screens/20261208_ipad-v6-parity/`.
 
-## Next
+## v7 · One universal app, one release train (2026-12-08, LAB-2877 owner yes, LAB-2878)
 
-1. v7 · One release train: Mac + iPad + iPhone with one version line, the parity check in the release gate (LAB-2878);
+- **One app:** the OneRoofPad target is gone. OneRoofPhone (bundle `io.github.gaurav8936.oneroof.ios`, "One Roof") is
+  universal (`TARGETED_DEVICE_FAMILY 1,2`, version 1.3.0): it compiles `OneRoofPad/` and `App.swift` shows `PadAppRoot`
+  (the iPad shell) on an iPad and the tabs on an iPhone. Info.plist: several windows, every iPad orientation, no full
+  screen requirement. The iPad gets Push alerts too (the iPhone's capability). `pad-sim.sh`, `pad-device.sh` and the
+  device runbook build the one scheme.
+- **Release gate:** `_common/scripts/release/oneroof-release-fast.sh` step 0 runs `ios/parity-check.py` before anything is
+  pushed; a gap stops the release (`ONEROOF_PARITY_OVERRIDE` with the owner's words to ship anyway).
+- **App Store:** 1.3.0 is the first universal upload (the owner's account in Xcode; iPad screenshots in App Store Connect).
+
+## Next (after v7)
+
+1. (was v7) One release train: Mac + iPad + iPhone with one version line, the parity check in the release gate (LAB-2878);
    needs the owner's decision LAB-2877 (two App Store apps or one universal app) and Xcode for App Store Connect.
 2. Follow-ups: LAB-2884 (review queue actions), LAB-2886 (Learn offline, start a trial), LAB-2863 relay, LAB-2879.
 2. Optional: TestFlight for the iPad (LAB-2865, needs the owner in Xcode).

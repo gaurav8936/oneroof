@@ -2,7 +2,7 @@
 
 **Status:** ACTIVE · **Date:** 2026-12-08 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** LAB-2859, LAB-2865
 
-> **One line:** put the iPad app (target OneRoofPad) on the owner's iPad straight from this Mac, with no TestFlight: Developer Mode once, a signed build installed with `devicectl`, paired with its own key; then reinstall each new version the same way.
+> **One line:** put One Roof (since v7 one universal app, target OneRoofPhone, LAB-2877) on the owner's iPad straight from this Mac, with no TestFlight: Developer Mode once, a signed build installed with `devicectl`, paired with its own key; then reinstall each new version the same way.
 
 ## The owner's iPad (as of 2026-12-08)
 
@@ -21,22 +21,29 @@
 2. iPad: **Settings › Privacy & Security › Developer Mode › On** → restart → **Turn On**. (Check from the Mac:
    `xcrun devicectl device info details --device <coredevice id> | grep developerModeStatus` → `enabled`.)
 3. Xcode is signed in with the owner's Apple ID (Settings › Accounts); `bash ios/pad-device.sh` opens the project on
-   OneRoofPad and shows the steps. Command-line builds then sign with that account too (`-allowProvisioningUpdates`).
+   OneRoofPhone and shows the steps. Command-line builds then sign with that account too (`-allowProvisioningUpdates`).
 
 ## Install or update (an agent can do it; cable connected, iPad unlocked)
 
 ```bash
 cd ~/Projects/labs/oneroof/ios && xcodegen generate
-PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH xcodebuild -project OneRoofPhone.xcodeproj -scheme OneRoofPad \
+PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH xcodebuild -project OneRoofPhone.xcodeproj -scheme OneRoofPhone \
   -destination 'id=00008027-000E548934E2402E' -derivedDataPath build/device-dd -clonedSourcePackagesDirPath build/spm \
   -allowProvisioningUpdates build
-xcrun devicectl device install app --device 81C39126-2832-5A48-8EF2-CD06897ED591 build/device-dd/Build/Products/Debug-iphoneos/OneRoofPad.app
-xcrun devicectl device process launch --device 81C39126-2832-5A48-8EF2-CD06897ED591 io.github.gaurav8936.oneroof.ipad
+xcrun devicectl device install app --device 81C39126-2832-5A48-8EF2-CD06897ED591 "build/device-dd/Build/Products/Debug-iphoneos/One Roof.app"
+xcrun devicectl device process launch --device 81C39126-2832-5A48-8EF2-CD06897ED591 io.github.gaurav8936.oneroof.ios
 ```
 
 Reinstalling keeps the pairing (it is in the app's Keychain). Find ids again with `xcrun devicectl list devices`
-and `xcodebuild -scheme OneRoofPad -showdestinations`. When a version needs newer helper routes, install the helper
+and `xcodebuild -scheme OneRoofPhone -showdestinations`. When a version needs newer helper routes, install the helper
 too: `bash bridge/install.sh` (restarts it; the iPhone reconnects by itself).
+
+## v7: the old iPad-only app
+
+Up to v6 the iPad had its own app (bundle `io.github.gaurav8936.oneroof.ipad`). Since v7 the iPad runs the one universal
+One Roof (`io.github.gaurav8936.oneroof.ios`, the same app as the iPhone's): delete the old icon on the iPad, and pair the
+universal app once (below) — a new app has its own keychain, so the old pairing does not carry over. The signed universal
+build carries Push, the App Group and the shared keychain; command-line signing (`-allowProvisioningUpdates`) handles them.
 
 ## Pair (or re-pair) with its own key
 

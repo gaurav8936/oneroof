@@ -6,42 +6,29 @@ import SwiftUI
 // iPhone's model, connection, terminal, files and look code (../OneRoofPhone). What is the iPad's own: the shell, a
 // sidebar shaped like the Mac's rail with all 16 places, and pages laid out for the big screen.
 
-@main
-struct OneRoofPadApp: App {
-    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var model = AppModel()
-    @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
+/// LAB-2877 · the iPad's root inside the one universal app (App.swift shows it when the device is an iPad): pairing,
+/// then the iPad shell with its refresh loops.
+struct PadAppRoot: View {
+    @Environment(AppModel.self) private var model
 
-    var body: some Scene {
-        WindowGroup {
-            Group {
-                if model.pairing == nil {
-                    NavigationStack { PairView() }
-                } else {
-                    PadRoot()
-                        .task { AppDelegate.model = model; await Push.shared.start() }
-                        .task {
-                            while !Task.isCancelled {
-                                await model.refresh()
-                                try? await Task.sleep(for: .seconds(model.openSessions > 0 ? 5 : 3))
-                            }
-                        }
-                        .task {
-                            while !Task.isCancelled {
-                                await model.refreshFiles()
-                                try? await Task.sleep(for: .seconds(60))
-                            }
-                        }
+    var body: some View {
+        if model.pairing == nil {
+            NavigationStack { PairView() }
+        } else {
+            PadRoot()
+                .task { AppDelegate.model = model; await Push.shared.start() }
+                .task {
+                    while !Task.isCancelled {
+                        await model.refresh()
+                        try? await Task.sleep(for: .seconds(model.openSessions > 0 ? 5 : 3))
+                    }
                 }
-            }
-            .environment(model)
-            .preferredColorScheme(Look(stored: lookName).scheme)
-            .tint(Look(stored: lookName).accent)
-            .onOpenURL { url in
-                if url.host == "session", let id = url.pathComponents.dropFirst().first { model.openSessionId = id }
-                else if url.host == "file", let id = url.pathComponents.dropFirst().first { model.openFile = id }
-                else { _ = model.pair(url) }
-            }
+                .task {
+                    while !Task.isCancelled {
+                        await model.refreshFiles()
+                        try? await Task.sleep(for: .seconds(60))
+                    }
+                }
         }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-// The iPhone app's entry point. AppModel and RoofMark live in AppModel.swift so the iPad app (../OneRoofPad,
-// LAB-ONEROOF-IPAD) compiles the same model with its own entry point.
+// One Roof's entry point, one universal app (LAB-2877, owner 2026-12-08): on an iPhone the tabs below, on an iPad the
+// iPad shell (../OneRoofPad, PadAppRoot: the Mac's rail with its 16 places). Same model, pairing, alerts and look.
 
 @main
 struct OneRoofPhoneApp: App {
@@ -14,7 +14,9 @@ struct OneRoofPhoneApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if model.pairing == nil {
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    PadAppRoot()
+                } else if model.pairing == nil {
                     PairView()
                 } else {
                     // LAB-2515: agent sessions and plain terminals in their own tabs.

@@ -15,7 +15,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 DEVICE="${DEVICE:-iPad Pro 13-inch (M5)}"
-BUNDLE=io.github.gaurav8936.oneroof.ipad
+BUNDLE=io.github.gaurav8936.oneroof.ios   # LAB-2877: one universal app
 UDID=$(xcrun simctl list devices available | grep -F "$DEVICE (" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 [ -n "$UDID" ] || { echo "no simulator named $DEVICE" >&2; exit 1; }
 
@@ -23,11 +23,11 @@ if [ "${1:-}" = --stop ]; then xcrun simctl shutdown "$UDID" 2>/dev/null || true
 
 if [ "${1:-}" != --no-build ]; then
   xcodegen generate >/dev/null
-  PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH xcodebuild -project OneRoofPhone.xcodeproj -scheme OneRoofPad \
+  PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH xcodebuild -project OneRoofPhone.xcodeproj -scheme OneRoofPhone \
     -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/pad-dd -clonedSourcePackagesDirPath build/spm \
     build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
 fi
-APP=build/pad-dd/Build/Products/Debug-iphonesimulator/OneRoofPad.app
+APP="build/pad-dd/Build/Products/Debug-iphonesimulator/One Roof.app"
 [ -d "$APP" ] || { echo "no build at $APP" >&2; exit 1; }
 
 xcrun simctl boot "$UDID" 2>/dev/null || true

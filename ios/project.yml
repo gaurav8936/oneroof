@@ -12,12 +12,12 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.2.0"   # LAB-2828: Files (this worktree only until 1.1 is out)
+    MARKETING_VERSION: "1.3.0"   # LAB-2877 (owner 2026-12-08): One Roof becomes one universal app, iPhone + iPad
     CURRENT_PROJECT_VERSION: "202612071238"
     DEVELOPMENT_TEAM: NP93NS36XB
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
-    TARGETED_DEVICE_FAMILY: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
   OneRoofPhone:
@@ -25,6 +25,9 @@ targets:
     platform: iOS
     sources:
       - path: OneRoofPhone
+      - path: OneRoofPad   # LAB-2877: the iPad shell (the Mac's rail, 16 places) in the same app, shown on an iPad
+        excludes:
+          - "Info.plist"
       - path: Shared
       - path: OneRoofNotify/SealedAlert.swift   # LAB-2807: the device key in the shared Keychain group
     dependencies:
@@ -44,44 +47,13 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PUSH_ENABLED   # LAB-2790/2807: Alerts settings + permission prompt
         PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ios
         PRODUCT_NAME: One Roof
-        TARGETED_DEVICE_FAMILY: "1"   # LAB-2790: iPhone only (xcodegen's target default is 1,2; no iPad layout yet, P6)
+        TARGETED_DEVICE_FAMILY: "1,2"   # LAB-2877: one universal app; App.swift shows the iPad shell on an iPad
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_FILE: OneRoofPhone/Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
-  # LAB-ONEROOF-IPAD · One Roof for iPad: a new app that grows to the whole Mac app, one version at a time
-  # (docs/strategy/20261207_01_one-roof-for-ipad.md, decision LAB-2853). It compiles the iPhone app's model,
-  # connection, terminal, files and look code (OneRoofPhone/, without its entry point App.swift) and adds the iPad
-  # shell (OneRoofPad/: the Mac's rail with its 16 places, side-by-side pages). iPad only, its own bundle id.
-  # v1 has no Push capability yet (alerts come with signing, v2): a simulator build needs no Apple account:
-  #   xcodebuild -project OneRoofPhone.xcodeproj -scheme OneRoofPad -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' build
-  OneRoofPad:
-    type: application
-    platform: iOS
-    sources:
-      - path: OneRoofPad
-        excludes:
-          - "Info.plist"
-      - path: OneRoofPhone
-        excludes:
-          - "App.swift"                 # the iPhone's @main; the iPad has OneRoofPad/PadApp.swift
-          - "Resources/Info.plist"
-          - "OneRoofPhone.entitlements"
-      - path: Shared
-      - path: OneRoofNotify/SealedAlert.swift
-    dependencies:
-      - package: SwiftTerm
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ipad
-        PRODUCT_NAME: OneRoofPad   # its own .app next to the iPhone's "One Roof.app"; the home screen says One Roof (CFBundleDisplayName)
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "202612072300"
-        TARGETED_DEVICE_FAMILY: "2"   # iPad only (the iPhone has its own app)
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        INFOPLIST_FILE: OneRoofPad/Info.plist
-        GENERATE_INFOPLIST_FILE: NO
+  # LAB-2877 (owner 2026-12-08): the iPad app is no longer its own target. OneRoofPhone is universal: it compiles
+  # OneRoofPad/ and App.swift shows PadAppRoot on an iPad (decision docs/decisions/20261207_01, superseded at v7).
   # LAB-2660 · the Live Activity (Lock Screen + Dynamic Island).
   OneRoofWidgets:
     type: app-extension
@@ -142,10 +114,6 @@ schemes:
     build:
       targets:
         OneRoofPhone: all
-  OneRoofPad:
-    build:
-      targets:
-        OneRoofPad: all
 packages:
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm
