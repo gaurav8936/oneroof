@@ -482,6 +482,15 @@ ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh      # the iPad simulator paired with 
 Code: `desk.py`, the routes in `roof_bridge.py` (search `0.11.0`). Tests: `tests/test_desk.py` (a temporary ledger and a
 fake Linear; no network).
 
+### 0.16.0 · Actions from the iPad: decide a case, start a trial (LAB-2884, LAB-2886)
+
+Writes ask for Face ID on the iPad and are audited.
+
+| Route | What |
+|---|---|
+| `POST /api/studio/cases/<id>/decision {decision: approve\|correct\|reject\|escalate, system?}` | the Factory review queue's answer, the same call the Mac makes (`POST /cases/<id>/decision`, reviewer "One Roof reviewer (iPad)"); audited `case-decide`. The queue now lists only cases still waiting (needs review, held, escalated) |
+| `POST /api/trials/run {project?, set?}` | `oneroof-trials run --mode mock --target emulator --trigger "One Roof for iPad"` in the background (mock only: no model called, nothing spent); the run is stored like the Mac's and shows in Trials; audited `trials-run` |
+
 ### 0.15.0 · The iPad's full parity: Settings panes and the Workbench map (LAB-ONEROOF-IPAD v6)
 
 `parity.py`, read-only.

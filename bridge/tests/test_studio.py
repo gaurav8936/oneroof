@@ -104,6 +104,32 @@ class Factory(unittest.TestCase):
         self.assertEqual([c["id"] for c in out["reviewQueue"]], [2])
 
 
+class Decide(unittest.TestCase):
+    def test_posts_the_macs_call(self):
+        sent = []
+        get = fake_system({"/health": {"ok": True}})
+        out = studio.decide(tempfile.mkdtemp(), "case-1", "approve", get=get, post=lambda url, body: sent.append((url, body)) or {"state": "approved"})
+        self.assertEqual(out, {"state": "approved"})
+        self.assertEqual(sent[0][0], "http://localhost:8113/cases/case-1/decision")
+        self.assertEqual(sent[0][1]["decision"], "approve")
+        self.assertIn("iPad", sent[0][1]["reviewer"])
+
+    def test_refuses(self):
+        get = fake_system({"/health": {"ok": True}})
+        with self.assertRaises(ValueError):
+            studio.decide(tempfile.mkdtemp(), "case-1", "delete", get=get, post=lambda u, b: {})
+        with self.assertRaises(ValueError):
+            studio.decide(tempfile.mkdtemp(), "../x", "approve", get=get, post=lambda u, b: {})
+        with self.assertRaises(ValueError):
+            studio.decide(tempfile.mkdtemp(), "case-1", "approve", get=down, post=lambda u, b: {})
+
+    def test_queue_lists_only_waiting(self):
+        get = fake_system({"/health": {"ok": True}, "/cases?limit=50": {"cases": [
+            {"id": "a", "state": "approved", "review_queue": "gc"}, {"id": "b", "state": "needs_review", "review_queue": "ap"}]}})
+        out = studio.factory(tempfile.mkdtemp(), tempfile.mkdtemp(), get=get)
+        self.assertEqual([c["id"] for c in out["reviewQueue"]], ["b"])
+
+
 class Agents(unittest.TestCase):
     def rec(self, i, agent, model, kind, ago, finished=True, tokens=1000, minutes=10.0):
         end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))

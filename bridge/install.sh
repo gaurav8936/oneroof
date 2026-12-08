@@ -8,6 +8,7 @@
 # seal/roof-seal.swift (or roof-seal.swift next to this file); a prebuilt roof-seal next to this file is used as is.
 # Without either, the helper runs in token mode only and says so in /api/hello. 0.9.0 also copies roofrelay.py (LAB-2807).
 # 0.12.0 copies machine.py and runplace.py (the iPad's Resources, the localhost list, Loops, Trace, Ship: LAB-ONEROOF-IPAD v3).
+# 0.16.0 copies nothing new (studio.py, sandbox.py: decide a case, start a trial).
 # 0.15.0 copies parity.py (the iPad's Settings panes and Workbench map: LAB-ONEROOF-IPAD v6).
 # 0.14.0 copies sandbox.py (the iPad's SANDBOX places: Emulator, Trials, Learn: LAB-ONEROOF-IPAD v5).
 # 0.13.0 copies studio.py (the iPad's BUILD places: Intake, Factory, Agents, Evals, Train: LAB-ONEROOF-IPAD v4).

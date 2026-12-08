@@ -14,8 +14,10 @@ Starting runs, jobs and edits stays on the Mac (they open sessions and worktrees
 """
 import json
 import os
+import re
 import sqlite3
 import time
+import urllib.error
 import urllib.request
 
 ACME_LOCAL = {"id": "acme-local", "name": "Acme Lab", "baseURL": "http://localhost:8113", "placement": "this Mac"}
@@ -230,10 +232,43 @@ def factory(support, recipes_dir, system_id=None, get=_get):
         data, _ = _reads(s["url"], [("cases", "/cases?limit=50"), ("systemRecipes", "/factory/recipes")], get)
         cases = _list(data.get("cases"), "cases")
         out["cases"] = cases
-        out["reviewQueue"] = [c for c in cases if isinstance(c, dict) and (c.get("review_queue") or str(c.get("status") or c.get("state") or "").lower()
-                              in ("review", "needs_review", "needs review", "held", "escalated"))]
+        out["reviewQueue"] = [c for c in cases if isinstance(c, dict) and str(c.get("status") or c.get("state") or "").lower()
+                              in WAITING]
         out["systemRecipes"] = _list(data.get("systemRecipes"), "recipes")
     return out
+
+
+WAITING = ("review", "needs_review", "needs review", "held", "escalated")
+DECISIONS = ("approve", "correct", "reject", "escalate")
+
+
+def decide(support, case_id, decision, system_id=None, get=_get, post=None, reviewer="One Roof reviewer (iPad)"):
+    """A reviewer's answer to a case in the review queue: the same call the Mac's Factory › Review queue makes
+    (`POST /cases/<id>/decision {decision, reviewer, note}`) on the chosen system (the first one up)."""
+    if decision not in DECISIONS:
+        raise ValueError("decision must be one of " + ", ".join(DECISIONS))
+    if not re.match(r"^[A-Za-z0-9_.-]{1,80}$", case_id or ""):
+        raise ValueError("bad case id")
+    _, s = _pick(support, system_id, get)
+    if not s:
+        raise ValueError("no system is running")
+    body = {"decision": decision, "reviewer": reviewer, "note": "from One Roof for iPad"}
+    return (post or _post)(s["url"] + "/cases/%s/decision" % case_id, body)
+
+
+def _post(url, body, timeout=10):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = r.read(200000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        raise ValueError("the system said %d: %s" % (e.code, e.read(300).decode("utf-8", "replace")))
+    except Exception as e:   # noqa: BLE001 not up
+        raise ValueError("the system did not answer: %s" % e)
+    try:
+        return json.loads(data)
+    except ValueError:
+        return {"ok": True, "body": data[:400]}
 
 
 # ─────────────────────────────── Agents ───────────────────────────────

@@ -91,6 +91,7 @@ struct CaseRow: Codable, Hashable, Identifiable {
     let steps: Int?
     enum CodingKeys: String, CodingKey { case id, channel, text, decision, recipe, state, steps, createdAt = "created_at", useCase = "use_case" }
 }
+struct CaseDecision: Codable { let ok: Bool; let decision: String? }
 struct FactoryPage: Codable {
     let recipes: [RecipeRow]
     let skipped: [String]
@@ -201,6 +202,12 @@ extension BridgeClient {
     func studioAgents(days: Int = 30) async throws -> AgentsPage { try await request("GET", "/api/studio/agents?days=\(days)") }
     func studioEvals() async throws -> EvalsPage { try await request("GET", "/api/studio/evals") }
     func studioTrain() async throws -> TrainPage { try await request("GET", "/api/studio/train") }
+    /// LAB-2884 · a reviewer's answer to a case in the review queue (helper 0.16.0).
+    func decideCase(_ id: String, _ decision: String, system: String?) async throws -> CaseDecision {
+        var body: [String: Any] = ["decision": decision]
+        if let system, !system.isEmpty { body["system"] = system }
+        return try await request("POST", "/api/studio/cases/\(id)/decision", body: body)
+    }
 }
 
 // MARK: - Shared pieces
@@ -401,6 +408,8 @@ struct PadFactory: View {
     @AppStorage("padStudioSystem") private var systemId = ""
     @State private var page: FactoryPage?
     @State private var error: String?
+    @State private var deciding: String?
+    @State private var decided: String?
     private var look: Look { Look(stored: lookName) }
 
     var body: some View {
@@ -464,11 +473,44 @@ struct PadFactory: View {
                             if let s = c.steps, s > 0 { Text("\(s) steps").font(.caption) }
                         }
                         .foregroundStyle(look.text3)
+                        if tab == .review { decideRow(c) }
                     }
                 }
             }
-            if tab == .review { Section { OnTheMac(text: "Deciding a case stays on the Mac for now (Factory › Review queue).") } }
+            if tab == .review {
+                if let decided { Section { Label(decided, systemImage: "checkmark.seal").foregroundStyle(.green) } }
+                Section { OnTheMac(text: "Each answer asks for Face ID and is in the helper's activity log. The case's full warrant and citations are on the Mac (Factory › Review queue).") }
+            }
         }
+    }
+
+    /// LAB-2884 · Approve, Correct, Reject, Escalate: as on the Mac, each behind Face ID.
+    private func decideRow(_ c: CaseRow) -> some View {
+        HStack(spacing: 8) {
+            ForEach([("approve", "checkmark", Color.green), ("correct", "pencil", Color.blue), ("reject", "xmark", Color.red), ("escalate", "arrow.up.forward", Color.orange)], id: \.0) { d, icon, color in
+                Button {
+                    Task { await decide(c, d) }
+                } label: {
+                    Label(d.capitalized, systemImage: icon).font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered).tint(color)
+                .disabled(deciding != nil)
+            }
+            if deciding == c.id { ProgressView().controlSize(.small) }
+        }
+        .padding(.top, 4)
+    }
+
+    private func decide(_ c: CaseRow, _ d: String) async {
+        guard let client = model.client else { return }
+        if case .failure(let e) = await Guarded.confirm("\(d.capitalized) case \(c.id)") { error = e.message; return }
+        deciding = c.id
+        defer { deciding = nil }
+        do {
+            _ = try await client.decideCase(c.id, d, system: systemId.isEmpty ? nil : systemId)
+            decided = "\(c.id): \(d)"
+            await load()
+        } catch { self.error = Studio.explain(error).replacingOccurrences(of: Studio.helper, with: "0.16.0") }
     }
 
     private func recipe(_ r: RecipeRow) -> some View {

@@ -13,6 +13,7 @@ Learn    (LAB-2875)  the Agentic Engineering catalog (the kit's content/catalog.
 import json
 import os
 import re
+import subprocess
 
 HOME = os.path.expanduser("~")
 APP_REFS = "/Applications/One Roof.app/Contents/Resources/references"
@@ -170,6 +171,29 @@ def trials(support, key=None, number=None):
     if not projects:
         out["note"] = "No trial has run on this Mac yet. Run one from Trials on the Mac (or `roof trials run`)."
     return out
+
+
+TRIALS_BINS = ("/Applications/One Roof.app/Contents/MacOS/oneroof-trials", os.path.join(REPO, "app/.build/release/oneroof-trials"),
+               os.path.join(REPO, "app/.build/debug/oneroof-trials"))
+
+
+def start_trial(project_id=None, set_name=None, roots=None, bins=TRIALS_BINS, popen=subprocess.Popen):
+    """Start `oneroof-trials run` on a system project in the background, mock mode only (no model is called, nothing is
+    spent): the run is stored like one started on the Mac and shows in Trials when it finishes (a few seconds)."""
+    roots = roots if roots is not None else project_roots()
+    root = roots.get(project_id) if project_id else next(iter(roots.values()), None)
+    if not root:
+        raise ValueError("no system project on this Mac")
+    if set_name and not re.match(r"^[A-Za-z0-9_.-]{1,40}$", set_name):
+        raise ValueError("bad set name")
+    exe = next((b for b in bins if os.path.exists(b)), None)
+    if not exe:
+        raise ValueError("the trials runner is not on this Mac (install One Roof)")
+    cmd = [exe, "run", "--project", root, "--mode", "mock", "--target", "emulator", "--trigger", "One Roof for iPad"]
+    if set_name:
+        cmd += ["--set", set_name]
+    popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return {"ok": True, "started": True, "project": os.path.basename(root), "set": set_name or "all", "mode": "mock"}
 
 
 # ─────────────────────────────── Learn ───────────────────────────────

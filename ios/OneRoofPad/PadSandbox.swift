@@ -89,6 +89,7 @@ struct TrialRunDetail: Codable {
     let project: String?
     let scenarios: [TrialScenario]
 }
+struct TrialStarted: Codable { let ok: Bool; let project: String?; let set: String?; let mode: String? }
 struct TrialsPage: Codable { let projects: [TrialProject]; let run: TrialRunDetail?; let note: String? }
 
 struct LearnCard: Codable, Hashable, Identifiable {
@@ -123,6 +124,10 @@ extension BridgeClient {
         return try await request("GET", "/api/trials" + (c.queryItems?.isEmpty == false ? "?" + (c.percentEncodedQuery ?? "") : ""))
     }
     func learn() async throws -> LearnPage { try await request("GET", "/api/learn") }
+    /// LAB-2886 · a mock trial run on the Mac (helper 0.16.0).
+    func startTrial(set: String? = nil) async throws -> TrialStarted {
+        try await request("POST", "/api/trials/run", body: set.map { ["set": $0] } ?? [:])
+    }
 }
 
 private enum Sandbox {
@@ -305,6 +310,8 @@ struct PadTrials: View {
     @State private var number: Int?
     @State private var only = "all"
     @State private var error: String?
+    @State private var started: String?
+    @State private var starting = false
     private var look: Look { Look(stored: lookName) }
 
     var body: some View {
@@ -326,6 +333,14 @@ struct PadTrials: View {
             }
             .navigationTitle("Trials")
             .refreshable { await load() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await run() } } label: { Label("Run (mock)", systemImage: "play.fill") }.disabled(starting)
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let started { Text(started).font(.caption).foregroundStyle(.secondary).padding(8).frame(maxWidth: .infinity).background(.bar) }
+            }
         } detail: {
             detail
         }
@@ -375,6 +390,22 @@ struct PadTrials: View {
         } else {
             ContentUnavailableView("No trial run", systemImage: "flask", description: Text(page?.note ?? "Pick a project."))
         }
+    }
+
+    /// LAB-2886 · run every scenario in mock mode on the Mac (no model called, nothing spent), behind Face ID; the new
+    /// run shows here when it finishes.
+    private func run() async {
+        guard let c = model.client else { return }
+        if case .failure(let e) = await Guarded.confirm("Run the trials on your Mac (mock)") { error = e.message; return }
+        starting = true
+        defer { starting = false }
+        do {
+            let s = try await c.startTrial()
+            started = "Started on the Mac: \(s.project ?? "") · \(s.set ?? "all") · mock. It shows here in a few seconds."
+            try? await Task.sleep(for: .seconds(8))
+            key = nil; number = nil
+            await load()
+        } catch { self.error = DeskError.explain(error).replacingOccurrences(of: DeskError.helperNeeded, with: "0.16.0") }
     }
 
     private func keep(_ s: TrialScenario) -> Bool {

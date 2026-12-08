@@ -91,6 +91,26 @@ class Trials(unittest.TestCase):
         self.assertIn("No trial", sandbox.trials(tempfile.mkdtemp())["note"])
 
 
+class StartTrial(unittest.TestCase):
+    def test_mock_run_in_background(self):
+        calls = []
+        exe = os.path.join(tempfile.mkdtemp(), "oneroof-trials")
+        open(exe, "w").close()
+        out = sandbox.start_trial(None, "smoke", roots={"acme-2015": "/refs/acme-2015"}, bins=(exe,), popen=lambda c, **k: calls.append(c))
+        self.assertEqual(out["mode"], "mock")
+        self.assertEqual(calls[0][:4], [exe, "run", "--project", "/refs/acme-2015"])
+        self.assertIn("mock", calls[0])
+        self.assertEqual(calls[0][-2:], ["--set", "smoke"])
+
+    def test_refuses(self):
+        with self.assertRaises(ValueError):
+            sandbox.start_trial(None, None, roots={}, bins=(), popen=lambda c, **k: None)
+        with self.assertRaises(ValueError):
+            sandbox.start_trial(None, "a b;rm", roots={"x": "/x"}, bins=(__file__,), popen=lambda c, **k: None)
+        with self.assertRaises(ValueError):
+            sandbox.start_trial(None, None, roots={"x": "/x"}, bins=("/nonexistent",), popen=lambda c, **k: None)
+
+
 class Learn(unittest.TestCase):
     def test_catalog(self):
         p = os.path.join(tempfile.mkdtemp(), "catalog.json")

@@ -55,7 +55,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -3427,6 +3427,22 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 return 400, {"error": str(e)}
             return 404, {"error": "not found"}
+        if method == "POST" and parts[:2] == ["studio", "cases"] and len(parts) == 4 and parts[3] == "decision":   # 0.16.0 · LAB-2884
+            b = self.body()
+            try:
+                out = studio.decide(SUPPORT, parts[2], str(b.get("decision") or ""), (b.get("system") or None))
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            self.audit("case-decide", summary="%s → %s" % (parts[2], b.get("decision")))
+            return 200, {"ok": True, "case": parts[2], "decision": b.get("decision"), "system": out}
+        if method == "POST" and parts == ["trials", "run"]:   # 0.16.0 · LAB-2886: a mock run, started from the iPad
+            b = self.body()
+            try:
+                out = sandbox.start_trial(b.get("project") or None, b.get("set") or None)
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            self.audit("trials-run", summary="%s · %s · mock" % (out["project"], out["set"]))
+            return 200, out
         if method == "GET" and parts[:1] == ["studio"] and len(parts) == 2:   # 0.13.0 · LAB-2874 the BUILD places (studio.py)
             sid = (q.get("system") or [""])[0] or None
             place = parts[1]
