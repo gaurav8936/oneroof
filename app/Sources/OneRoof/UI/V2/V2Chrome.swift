@@ -53,7 +53,7 @@ extension CentreView {
         case .ship: return .ship
         case .emulator: return .emulator
         case .trials: return .trials
-        case .subagents, .objective, .editor, .review: return nil
+        case .subagents, .objective, .editor, .review, .web: return nil
         }
     }
 }
