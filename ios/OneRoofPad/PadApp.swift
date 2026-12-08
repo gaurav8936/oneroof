@@ -149,6 +149,7 @@ struct PadRail: View {
                 Text("iPad v\(PadPlace.builtVersion)").font(.caption2.monospaced()).foregroundStyle(look.text3)
             }
             .padding(.horizontal, 20).padding(.vertical, 10)
+            .background(.bar)   // the list scrolls under it (landscape: the rail is taller than the screen)
         }
     }
 
