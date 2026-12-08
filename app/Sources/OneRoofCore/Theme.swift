@@ -4,19 +4,24 @@ import Foundation
 /// sessions panel can sit next to a dark terminal ("Apple meets terminal"). Paper is retired (owner, 2026-10-18: "no
 /// off-white paper"); Blueprint stays as a hidden terminal-only theme. LAB-601: four pastel light themes (Mint, Sky,
 /// Lavender, Peach) are Daylight with softly tinted backgrounds; new cases go at the end (menu tags index `allCases`).
+/// LAB-2840 (owner, 7 Dec): the iPhone's three newer looks come to the Mac as dark themes: Deep Graphite (sky accent),
+/// Lagoon (deep teal, amber accent) and Indigo (mint accent), the same colours as the phone (ios/OneRoofPhone/Look.swift).
 public enum ThemeName: String, CaseIterable, Identifiable, Codable, Sendable {
     case daylight, graphite, midnight, blueprint
     case mint, sky, lavender, peach
+    case deepGraphite, lagoon, indigo
     public var id: String { rawValue }
-    public var label: String { rawValue.capitalized }
-    public var isDark: Bool { self == .graphite || self == .midnight || self == .blueprint }
+    public var label: String { self == .deepGraphite ? "Deep Graphite" : rawValue.capitalized }
+    public var isDark: Bool { [.graphite, .midnight, .blueprint, .deepGraphite, .lagoon, .indigo].contains(self) }
+    /// The coloured dark themes from the iPhone (LAB-2840).
+    public static let deepColours: [ThemeName] = [.deepGraphite, .lagoon, .indigo]
     /// The pastel light themes (LAB-601), each named after the `Pastel` it is tinted with.
     public static let pastels: [ThemeName] = [.mint, .sky, .lavender, .peach]
     /// The pastel a pastel theme is tinted with (nil for Daylight and the dark themes).
     public var pastel: Pastel? { Self.pastels.contains(self) ? Pastel.named(rawValue) : nil }
     /// The themes offered for panels and centre views; Blueprint only for the terminal.
-    public static let panelChoices: [ThemeName] = [.daylight, .graphite, .midnight] + pastels
-    public static let terminalChoices: [ThemeName] = [.daylight, .graphite, .midnight] + pastels + [.blueprint]
+    public static let panelChoices: [ThemeName] = [.daylight, .graphite, .midnight] + pastels + deepColours
+    public static let terminalChoices: [ThemeName] = [.daylight, .graphite, .midnight] + pastels + deepColours + [.blueprint]
     /// What a light theme turns into while the panels follow macOS Dark Mode.
     public var darkTwin: ThemeName { isDark ? self : .midnight }
 
@@ -126,6 +131,9 @@ public struct ThemeTokens: Sendable {
         switch name {
         case _ where !isDark: return (RGB(0xDCE3EE), RGB(0xC3CCDA))
         case .graphite: return (RGB(0x4A4E5A), RGB(0x2E3038))
+        case .deepGraphite: return (RGB(0x3A3F47), RGB(0x1E2125))
+        case .lagoon: return (RGB(0x175A64), RGB(0x082C33))
+        case .indigo: return (RGB(0x303783), RGB(0x14173F))
         default: return (RGB(0x1E2030), RGB(0x0B0C10))
         }
     }
@@ -146,7 +154,9 @@ public struct ThemeTokens: Sendable {
     public var border: RGB { separator }
     /// Needs-you text on this theme (the only red in the UI). LAB-1951: Graphite's cards (surface #3A3A3C) are lighter
     /// than Midnight's, so its red is raised to its terminal's bright red (#FF8A82, 4.98:1 there; #FF6961 was 4.02:1).
-    public var needsText: RGB { name == .graphite ? RGB(0xFF8A82) : isDark ? RGB(0xFF6961) : RGB(0xC4261D) }
+    public var needsText: RGB {
+        name == .graphite ? RGB(0xFF8A82) : ThemeName.deepColours.contains(name) ? RGB(0xFFA39D) : isDark ? RGB(0xFF6961) : RGB(0xC4261D)
+    }
 
     /// LAB-2339 · Inbox v4.0: the console (list rows and the panel), dark in every look, so fixed values.
     public var console: ConsoleTokens { .fixed }
@@ -156,6 +166,10 @@ public struct ThemeTokens: Sendable {
     /// Editor token colours: Daylight is Xcode's light palette; Graphite and Midnight use the Xcode Dark equivalents.
     /// Graphite's surface is lighter, so its comment grey is raised to #9CA7B2 to keep 4.5:1 (Midnight keeps #7F8C98).
     public func syntax(_ k: TokenKind) -> RGB {
+        // LAB-2840: the coloured dark themes lift Midnight's token colours until they read at 4.5:1 on their surface.
+        if ThemeName.deepColours.contains(name), k != .plain {
+            return Self.lighten(ThemeName.midnight.tokens.syntax(k), until: 4.5, on: surface)
+        }
         switch (k, isDark) {
         case (.keyword, false): return RGB(0x9B2393)
         case (.string, false): return RGB(0xC41A16)
@@ -234,6 +248,9 @@ public enum StatusPalette {
     }
 
     public static func dot(_ s: SessionStatus, theme: ThemeName) -> RGB {
+        // LAB-2840: the coloured dark planes are lighter than Midnight's, so a dot is lifted until it reads at 3:1
+        // on the theme's lightest plane (its surface).
+        if ThemeName.deepColours.contains(theme) { return ThemeTokens.lighten(dot(s), until: 3, on: theme.tokens.surface) }
         guard !theme.isDark else { return dot(s) }
         switch s {
         case .done: return RGB(0x1F9D55)
@@ -270,7 +287,9 @@ public enum StatusPalette {
     /// Pill colours per theme. Translucent fills are composited over the theme's surface so contrast is testable.
     public static func pill(_ s: SessionStatus, theme: ThemeName) -> PillStyle {
         let light = !theme.isDark
-        let surface: RGB = theme == .graphite ? RGB(0x3A3A3C) : (light ? theme.tokens.surface : RGB(0x1C1C1E))
+        let deep = ThemeName.deepColours.contains(theme)   // LAB-2840: coloured planes, so their own surface and meta text
+        let surface: RGB = theme == .graphite ? RGB(0x3A3A3C) : (light || deep ? theme.tokens.surface : RGB(0x1C1C1E))
+        let quiet: RGB = light ? RGB(0x6E6E73) : deep ? theme.tokens.text3 : (theme == .graphite ? RGB(0xAEAEB2) : RGB(0x8E8E93))
         switch s {
         case .needsYou:
             return light ? PillStyle(fill: RGB(0xFFE5E3), text: RGB(0xC4261D), edge: .solid(RGB(0xF5B5AE)))
@@ -282,10 +301,11 @@ public enum StatusPalette {
             switch theme {
             case _ where light: return PillStyle(fill: RGB(0xDDF6E5), text: RGB(0x1F7A3D), edge: .none)
             case .graphite: return PillStyle(fill: RGB(rgba: 0x30D15829).over(surface), text: RGB(0x7FE0A0), edge: .none)
+            case _ where deep: return PillStyle(fill: RGB(rgba: 0x30D15829).over(surface), text: RGB(0x9CF5B8), edge: .none)
             default: return PillStyle(fill: RGB(rgba: 0x30D15824).over(surface), text: RGB(0x30D158), edge: .none)
             }
         case .idle:
-            return PillStyle(fill: nil, text: light ? RGB(0x6E6E73) : (theme == .graphite ? RGB(0xAEAEB2) : RGB(0x8E8E93)), edge: .none)
+            return PillStyle(fill: nil, text: quiet, edge: .none)
         case .next:
             switch theme {
             case _ where light: return PillStyle(fill: nil, text: RGB(0x48484A), edge: .dashed(RGB(0xB8B9C0)))
@@ -296,12 +316,13 @@ public enum StatusPalette {
             switch theme {
             case _ where light: return PillStyle(fill: nil, text: RGB(0x6E6E73), edge: .dashed(RGB(0xC7C8D0)))
             case .graphite: return PillStyle(fill: nil, text: RGB(0xAEAEB2), edge: .dashed(RGB(0x636366)))
+            case _ where deep: return PillStyle(fill: nil, text: theme.tokens.text2, edge: .dashed(theme.tokens.separatorStrong))
             default: return PillStyle(fill: nil, text: RGB(0xAEAEB2), edge: .dashed(RGB(0x48484A)))
             }
         case .exited:
-            return PillStyle(fill: nil, text: light ? RGB(0x6E6E73) : (theme == .graphite ? RGB(0xAEAEB2) : RGB(0x8E8E93)), edge: .none)
+            return PillStyle(fill: nil, text: quiet, edge: .none)
         case .doNotUse:
-            return PillStyle(fill: nil, text: light ? RGB(0x6E6E73) : (theme == .graphite ? RGB(0xAEAEB2) : RGB(0x8E8E93)), edge: .strike)
+            return PillStyle(fill: nil, text: quiet, edge: .strike)
         }
     }
 }
@@ -429,7 +450,41 @@ public extension ThemeName {
         case .peach:
             return pastelTheme(window: 0xFFF8F1, toolbar: 0xFCF3EA, sidebar: 0xFCF1E6, surface: 0xFFFDFA, surface2: 0xF9EEE3,
                                control: 0xF0E0CF, separator: 0xE0CDB8, separatorStrong: 0x987B5C, selection: 0xFBE2C8)
+        case .deepGraphite:
+            return deepTheme(window: 0x25282D, toolbar: 0x2B2F35, sidebar: 0x212428, surface: 0x33373E, surface2: 0x2B2F35,
+                             control: 0x3F444C, separator: 0x4B5058, separatorStrong: 0x8A9099,
+                             text: 0xF4F6F8, text2: 0xD2D6DC, text3: 0xB3B9C2, accent: 0x8FD0FF, onAccent: 0x0B1420, now: 0xFFD60A,
+                             termBG: 0x1B1E22, termFG: 0xEEF0F2)
+        case .lagoon:
+            return deepTheme(window: 0x0C3A42, toolbar: 0x0F424B, sidebar: 0x0A333A, surface: 0x14505A, surface2: 0x104650,
+                             control: 0x1E5C66, separator: 0x2A6A74, separatorStrong: 0x6FA5AD,
+                             text: 0xF2FAFB, text2: 0xD3EEF0, text3: 0xAFD6DA, accent: 0xFFC66B, onAccent: 0x1E1405, now: 0xFFE08A,
+                             termBG: 0x06222A, termFG: 0xEAF6F7)
+        case .indigo:
+            return deepTheme(window: 0x1C2058, toolbar: 0x21266A, sidebar: 0x181B4C, surface: 0x2A3074, surface2: 0x242A66,
+                             control: 0x363C84, separator: 0x444B92, separatorStrong: 0x8A90D0,
+                             text: 0xF4F5FF, text2: 0xD9DCFA, text3: 0xB8BDF0, accent: 0x7FE8C8, onAccent: 0x0A1A14, now: 0xFFD60A,
+                             termBG: 0x10123A, termFG: 0xEEF0FF)
         }
+    }
+
+    /// A coloured dark theme (LAB-2840): Graphite's status, diff and ANSI colours on the theme's own planes, with its
+    /// accent (a light colour, so `onAccent` is dark) and its own terminal ground.
+    private func deepTheme(window: UInt32, toolbar: UInt32, sidebar: UInt32, surface: UInt32, surface2: UInt32,
+                           control: UInt32, separator: UInt32, separatorStrong: UInt32, text: UInt32, text2: UInt32,
+                           text3: UInt32, accent: UInt32, onAccent: UInt32, now: UInt32, termBG: UInt32, termFG: UInt32) -> ThemeTokens {
+        var t = ThemeName.graphite.tokens
+        t.name = self
+        t.window = RGB(window); t.toolbar = RGB(toolbar); t.sidebar = RGB(sidebar); t.surface = RGB(surface)
+        t.surface2 = RGB(surface2); t.control = RGB(control); t.separator = RGB(separator)
+        t.separatorStrong = RGB(separatorStrong); t.text = RGB(text); t.text2 = RGB(text2); t.text3 = RGB(text3)
+        t.selection = RGB(accent, alpha: 0.2); t.accent = RGB(accent); t.accentText = RGB(accent); t.onAccent = RGB(onAccent)
+        t.now = RGB(now)
+        t.diffAddText = RGB(0x8CF0A8); t.diffDelText = RGB(0xFFB3AD)   // read at 4.5:1 on the tinted rows over these planes
+        t.terminal.background = RGB(termBG); t.terminal.foreground = RGB(termFG); t.terminal.cursor = RGB(accent)
+        t.terminal.selection = RGB(accent, alpha: 0.33); t.terminal.paneHeader = RGB(window); t.terminal.summaryStrip = RGB(sidebar)
+        t.terminal.ansi[0] = RGB(termBG)
+        return t
     }
 
     /// A pastel light theme (LAB-601): Daylight's text, accent, status and terminal palette on tinted backgrounds.
@@ -490,7 +545,7 @@ public struct PanelThemes: Codable, Equatable, Sendable {
 
     /// Read from preferences: the v2 key, else a one-time migration of the v0.1 key, else the defaults.
     public static func load(_ defaults: UserDefaults) -> PanelThemes {
-        if let d = defaults.data(forKey: storageKey), let t = try? JSONDecoder().decode(PanelThemes.self, from: d) { return t }
+        if let d = defaults.data(forKey: storageKey), let t = try? JSONDecoder().decode(PanelThemes.self, from: d) { return Look.retiring(t) }
         if let d = defaults.data(forKey: legacyKey), let t = try? JSONDecoder().decode(PanelThemes.self, from: d) { return t }
         return PanelThemes()
     }
