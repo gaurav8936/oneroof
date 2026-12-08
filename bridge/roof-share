@@ -8,7 +8,7 @@ iPhones with alerts on get "📄 <name>" with the note; a tap opens it. The phon
 it (direct at home or on Tailscale; through the relay up to 25 MB).
 
 Agents: after you make a deliverable the owner should see (a PDF, a spreadsheet, a deck, a chart), run
-`roof-share <path> --note "<one line>"`. Secrets and private folders (~/.ssh, ~/.config, access_admin, .env, keys)
+`roof-share <path> --note "<one line>"`. Secrets and private folders (~/.ssh, ~/.config, admin-access folders, .env, keys)
 are refused.
 """
 import argparse

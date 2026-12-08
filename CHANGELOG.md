@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.2 — New looks, steadier shared terminals, centred rail (7 Dec 2026)
+
+- **Three new looks from the iPhone: Graphite, Lagoon and Indigo.** Peach Paper is retired; anyone using it moves to
+  Graphite. Status pills, dots and code colours are brighter on the dark looks so they stay readable (LAB-2840).
+- **The terminal size follows whoever is typing.** When a phone and the Mac watch one session, the size belongs to the
+  device that typed last, so scrolling on the phone no longer squeezes the Mac's terminal (LAB-2841).
+- **Learn › Writing shows blog series.** Agentic Engineering is a parent with its parts in order, as on the websites
+  (LAB-2844).
+- **The rail is tidier.** Group titles are centred, the trays are drawn without blurred shadows (2.1.1's resize and
+  open stutter), and every tray fits the narrowest rail with both rounded edges showing (LAB-2843, LAB-2845).
+- **Faster releases.** Mac CI runs once per tree and only on pull requests and develop/main; the release gate no
+  longer repeats the tests CI already ran (LAB-2832).
+
 ## 2.1.1 — Fixes from the 2.1.0 release, and grouped rail (7 Dec 2026)
 
 - **The rail's groups sit on shaded trays.** Work, Build, Run and Sandbox each sit on a rounded tray with a soft

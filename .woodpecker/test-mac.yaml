@@ -12,7 +12,7 @@ clone:
     settings:
       lfs: false
 
-# LAB-2832 (owner 7 Dec 2026): the Mac agent runs one pipeline at a time, so a push to ganarasi/live or a lift branch
+# LAB-2832 (owner 7 Dec 2026): the Mac agent runs one pipeline at a time, so a push to the working branch or a lift branch
 # queued a full run ahead of the PR that gates the merge (2.1.1: three runs for one tree, the PR's started ~3 h late).
 # Mac tests run on PRs, on develop/main pushes (scope skips a tested tree) and on manual runs only.
 when:

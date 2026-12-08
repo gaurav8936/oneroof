@@ -368,7 +368,7 @@ Code: `artifacts.py` (finding, checking, chunking, thumbnails) and the Files glu
 Kinds: PDF, sheets (xlsx, xls, csv, tsv, numbers), docs (docx, pages, rtf, epub), slides (pptx, key), images, video,
 audio, zip. Text kinds (md, txt, json, html, …) only when shared (a repo is full of them). **Never listed or served:**
 `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config`, `~/.kube`, `~/.docker`, Keychains, Mail, Messages, Cookies,
-`Library/Developer`, One Roof's own support folder, any `access_admin`, `secret(s)`, `.claude*`, `.codex*`, `.kimi*`,
+`Library/Developer`, One Roof's own support folder, any admin-access folder, `secret(s)`, `.claude*`, `.codex*`, `.kimi*`,
 `.gemini*` folder, and names that look like keys or tokens (`.p8`, `.pem`, `.env`, `id_rsa`, `*token*`, `*secret*`,
 `*password*`, …). Symlinks are resolved first, so a link can't reach a blocked file.
 

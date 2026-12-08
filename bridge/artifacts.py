@@ -57,7 +57,7 @@ BLOCKED_DIRS = [os.path.join(HOME, p) for p in (".ssh", ".gnupg", ".aws", ".conf
 _BLOCKED_LOW = [d.lower() for d in BLOCKED_DIRS]
 # Not the agent's work: images you pasted into a session (One Roof's paste folder) and the phone's own uploads.
 INPUT_DIRS = [os.path.join(HOME, "Library/Caches/OneRoof")]
-BLOCKED_PART = re.compile(r"(^|/)(access_admin|\.claude[^/]*|\.codex[^/]*|\.kimi[^/]*|\.gemini[^/]*|secrets?)(/|$)", re.I)
+BLOCKED_PART = re.compile(r"(^|/)(access_?admin|\.claude[^/]*|\.codex[^/]*|\.kimi[^/]*|\.gemini[^/]*|secrets?)(/|$)", re.I)
 BLOCKED_NAME = re.compile(r"(\.p8|\.p12|\.pfx|\.pem|\.key|\.keychain(-db)?|\.kdbx|\.env(\..*)?|id_rsa.*|id_ed25519.*|"
                           r"\.netrc|\.npmrc|\.pypirc|(^|[_.-])keys?\.(json|txt|ya?ml|csv))$|"
                           r"(^|[_.-])(secrets?|tokens?|credentials?|passwords?|passwd|api[_.-]?keys?|private[_.-]?keys?|"

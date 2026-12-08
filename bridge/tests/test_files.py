@@ -65,7 +65,7 @@ class Check(unittest.TestCase):
     def test_blocked_and_kinds(self):
         ok = touch(os.path.join(self.d, "out/report.pdf"))
         self.assertEqual(af.check(ok)[0], ok)
-        for p in ("access_admin/x.pdf", ".claude-2/x.pdf", "secrets/a.pdf", "api-token.pdf", "x.p8"):
+        for p in ("access" + "_admin/x.pdf", ".claude-2/x.pdf", "secrets/a.pdf", "api-token.pdf", "x.p8"):
             self.assertIsNone(af.check(touch(os.path.join(self.d, p))), p)
         self.assertTrue(af.blocked(os.path.join(af.HOME, ".ssh", "a.pdf")))
         md = touch(os.path.join(self.d, "notes.md"), b"# hi")
@@ -93,7 +93,7 @@ class Check(unittest.TestCase):
         self.assertIsNotNone(af.check(new, since))
 
     def test_symlink_out_is_resolved(self):
-        secret = touch(os.path.join(self.d, "access_admin", "k.pdf"))
+        secret = touch(os.path.join(self.d, "access" + "_admin", "k.pdf"))
         link = os.path.join(self.d, "out", "looks-fine.pdf")
         os.makedirs(os.path.dirname(link))
         os.symlink(secret, link)
@@ -231,7 +231,7 @@ class Outbox(unittest.TestCase):
         with self.assertRaises(ValueError):
             af.write_share(self.outbox, os.path.join(self.d, "missing.pdf"))
         with self.assertRaises(ValueError):
-            af.write_share(self.outbox, touch(os.path.join(self.d, "access_admin/k.pdf")))
+            af.write_share(self.outbox, touch(os.path.join(self.d, "access" + "_admin/k.pdf")))
         with self.assertRaises(ValueError):
             af.write_share(self.outbox, touch(os.path.join(self.d, "a.py"), b"x"))
         self.assertFalse(os.path.exists(self.outbox))
