@@ -68,12 +68,19 @@ struct V2SessionTabs: View {
                 if let item { win.selectedId = item.id }
                 model.show(.workspace, in: win)
             }
-            // LAB-2517: the terminals opened from this session, one tab each (>_ 1, >_ 2 …), after its own terminal.
-            ForEach(Array(terms.enumerated()), id: \.element.id) { n, term in
-                tab(">_ \(n + 1)", .terminal, pad: pad, on: current == .terminal && win.selectedId == term.id, help: "\(term.session.name) · \(term.repoLabel)") {
-                    win.selectedId = term.id
-                    model.show(.workspace, in: win)
+            // LAB-2517: the terminals opened from this session, one tab each (Shell 1, Shell 2 …), after its own terminal.
+            // LAB-2881: an accent pill with a terminal icon and a ↳, set off by a divider, so it reads as "opened from
+            // this session" and is easy to hit (the plain ">_ 1" text was too faint and small).
+            if !terms.isEmpty {
+                Rectangle().fill(t.separator.color).frame(width: 1, height: 16).padding(.horizontal, 3)
+                ForEach(Array(terms.enumerated()), id: \.element.id) { n, term in
+                    shellTab(n + 1, on: current == .terminal && win.selectedId == term.id, compact: level >= 4,
+                             help: "Terminal opened from this session · \(term.session.name) · \(term.repoLabel)") {
+                        win.selectedId = term.id
+                        model.show(.workspace, in: win)
+                    }
                 }
+                Rectangle().fill(t.separator.color).frame(width: 1, height: 16).padding(.horizontal, 3)
             }
             tab("Files", .files, pad: pad) { openFiles(item) }
             tab(changes > 0 ? "Changes \(changes)" : "Changes", .changes, pad: pad) { openChanges(item) }
@@ -116,6 +123,27 @@ struct V2SessionTabs: View {
             .fixedSize()
         }
         .buttonStyle(.plain).help(help).accessibilityLabel(title.replacingOccurrences(of: " ✓", with: ", on"))
+    }
+
+    /// LAB-2881: a terminal opened from this session: accent pill, ↳ + terminal icon, bold "Shell n" (icon + n when narrow).
+    private func shellTab(_ n: Int, on: Bool, compact: Bool, help: String, action: @escaping () -> Void) -> some View {
+        let a = t.accent.color
+        return Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.turn.down.right").font(.system(size: 9, weight: .bold)).opacity(0.75)
+                Image(systemName: "apple.terminal.fill").font(.system(size: 13, weight: .semibold))
+                Text(compact ? "\(n)" : "Shell \(n)").ui(12, .bold)
+            }
+            .foregroundStyle(on ? t.text.color : t.accentText.color).lineLimit(1)
+            .padding(.horizontal, 9).frame(height: 26)
+            .background(Capsule().fill(a.opacity(on ? 0.30 : 0.14)))
+            .overlay(Capsule().strokeBorder(a.opacity(on ? 0.95 : 0.6), lineWidth: on ? 1.5 : 1))
+            .contentShape(Capsule())
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel("Shell \(n), terminal opened from this session" + (on ? ", selected" : ""))
     }
 
     private func tab(_ title: String, _ k: Tab, pad: CGFloat = 10, on given: Bool? = nil, help: String? = nil, action: @escaping () -> Void) -> some View {
