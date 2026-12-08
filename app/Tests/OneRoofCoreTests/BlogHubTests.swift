@@ -199,4 +199,40 @@ final class BlogHubTests: XCTestCase {
         XCTAssertEqual(meta["tags"], "[x  y, z]")
         XCTAssertEqual(MarkdownDoc.stripFrontmatter(f), "Hello.\n")
     }
+
+    /// LAB-2844 · the series model travels from the hub to Learn: `parent`, `parentTitle`, `order`, `branch` decode (optional, an
+    /// older hub without them still decodes), the cache's frontmatter keeps them, and LearnPosts reads them back.
+    func testSeriesFieldsDecodeAndSurviveTheCache() throws {
+        let json = #"""
+        {"site":"zibajoon","posts":[
+         {"slug":"loops-with-a-stop-condition","title":"Loops","date":"2026-09-03","status":"published","series":"Agentic engineering","parent":"agentic-engineering","parentTitle":"Agentic engineering: the system","order":3,"branch":"Foundation"},
+         {"slug":"agentic-engineering","title":"Agentic engineering","date":"2026-08-20","parent":null,"parentTitle":null,"order":null,"branch":"Foundation"},
+         {"slug":"older-hub","title":"From an older hub","date":"2026-08-01"}
+        ]}
+        """#
+        let list = try XCTUnwrap(BlogHub.decodeList(Data(json.utf8)))
+        XCTAssertEqual(list.map(\.parent), ["agentic-engineering", nil, nil])
+        XCTAssertEqual(list.map(\.order), [3, nil, nil])
+        XCTAssertEqual(list[0].parentTitle, "Agentic engineering: the system")
+        XCTAssertEqual(list[0].branch, "Foundation")
+
+        let dir = NSTemporaryDirectory() + "blog-series-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        for m in list {
+            try FileManager.default.createDirectory(atPath: dir + "/" + m.slug, withIntermediateDirectories: true)
+            try BlogHub.indexFile(m, body: "Body.").write(toFile: dir + "/" + m.slug + "/index.md", atomically: true, encoding: .utf8)
+        }
+        let f = try String(contentsOfFile: dir + "/loops-with-a-stop-condition/index.md", encoding: .utf8)
+        XCTAssertTrue(f.contains("parent: agentic-engineering\nparent_title: Agentic engineering: the system\norder: 3\nbranch: Foundation\n"))
+        let posts = LearnPosts.scan([dir])
+        let part = try XCTUnwrap(posts.first { $0.slug == "loops-with-a-stop-condition" })
+        XCTAssertEqual(part.parent, "agentic-engineering")
+        XCTAssertEqual(part.order, 3)
+        XCTAssertEqual(part.parentTitle, "Agentic engineering: the system")
+        XCTAssertEqual(part.branch, "Foundation")
+        let top = try XCTUnwrap(posts.first { $0.slug == "agentic-engineering" })
+        XCTAssertEqual(top.parent, ""); XCTAssertNil(top.order); XCTAssertEqual(top.branch, "Foundation")
+        let old = try XCTUnwrap(posts.first { $0.slug == "older-hub" })
+        XCTAssertEqual(old.parent, ""); XCTAssertNil(old.order); XCTAssertEqual(old.branch, "")
+    }
 }
