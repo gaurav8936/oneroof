@@ -165,6 +165,10 @@ func TestPushPayload(t *testing.T) {
 	if !strings.Contains(string(n.Payload()), "A session needs you") || strings.Contains(string(n.Payload()), "category") {
 		t.Fatalf("needsYou payload: %s", n.Payload())
 	}
+	f := PushRequest{ID: "p2", Token: strings.Repeat("ab", 32), Env: "sandbox", Kind: "file", Sealed: "abc", Category: "FILE"}
+	if f.Validate() != "" || !strings.Contains(string(f.Payload()), "A file is ready") { // LAB-2827
+		t.Fatalf("file kind: %q %s", f.Validate(), f.Payload())
+	}
 }
 
 // VerifyJWT checks an ES256 token against pub; returns header and claims.

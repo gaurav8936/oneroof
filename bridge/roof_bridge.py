@@ -14,6 +14,8 @@ release unless ROOF_BRIDGE_AUTH=keys. Standard library only, so it runs on the s
     /usr/bin/python3 roof_bridge.py [--port 3972]
 """
 import argparse
+import fcntl
+import termios
 import calendar
 import base64
 import difflib
@@ -45,8 +47,9 @@ import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
 import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
+import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.9.0"
+VERSION = "0.10.1"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -1650,6 +1653,231 @@ def attach(sid, ctype, data, type_it):
 # The agent's own transcript (Claude JSONL, Codex rollout JSONL) read into milestones (each prompt, plus landmarks:
 # plan, commit, compact, question) holding steps (edits, commands, reads, replies …). Parsed once and then
 # incrementally from the last byte offset as the file grows; the step detail re-reads only its own lines.
+# ─────────────────────────────── LAB-2825/2826/2827 · Files ───────────────────────────────
+OUTBOX = os.environ.get("ROOF_OUTBOX") or os.path.join(SUPPORT, "bridge", "shared.jsonl")   # roof-share writes here
+def git_tracked(paths):
+    """The subset of `paths` that git tracks (grouped by repo; one ls-files per repo). Read only."""
+    out, by_repo = set(), {}
+    for p in paths:
+        r = git_root(os.path.dirname(p))
+        if r:
+            by_repo.setdefault(os.path.realpath(r), []).append(p)
+    for repo, ps in by_repo.items():
+        rels = [os.path.relpath(p, repo) for p in ps]
+        code, raw = _git(repo, "ls-files", "-z", "--", *rels, timeout=5)
+        if code == 0:
+            out |= {os.path.join(repo, x) for x in raw.decode("utf-8", "replace").split("\0") if x}
+    return out
+
+
+FILES = artifacts.Index(OUTBOX, tracked=git_tracked)
+FILES_DAYS = 3          # the inbox looks at sessions active in the last 3 days
+FILES_SESSIONS = 30     # and at most this many of them
+_spec_cache = {}        # sid → (made at, spec): the transcript, launch time and folder rarely change
+
+
+def files_spec(sid, row=None):
+    """{sid, name, transcript, launched, root, cwd} for one session (cached a minute)."""
+    hit = _spec_cache.get(sid)
+    if hit and time.time() - hit[0] < 60:
+        return hit[1]
+    agent, path, launched = find_transcript(sid)
+    info, d = _live_info(sid), _saved_for(sid) or {}
+    cwd = os.path.expanduser(_info_cwd(info) or d.get("repoPath") or (row or {}).get("cwd") or "")
+    repo = session_repo(sid)
+    root = repo or cwd
+    launched = launched or (info or {}).get("created") or (row or {}).get("created")
+    spec = {"sid": sid, "name": (row or {}).get("name") or d.get("name") or (info or {}).get("label") or sid,
+            "transcript": path, "launched": launched, "root": os.path.realpath(root) if root else "", "git": bool(repo),
+            "cwd": os.path.realpath(cwd) if cwd else ""}
+    _spec_cache[sid] = (time.time(), spec)
+    return spec
+
+
+def _files_rows():
+    now = time.time()
+    rows = [r for r in board() if not str(r.get("id", "")).startswith("store-") and
+            (r.get("live") or now - (r.get("lastActive") or 0) < FILES_DAYS * 86400)]
+    rows.sort(key=lambda r: (not r.get("live"), -(r.get("lastActive") or 0)))
+    return rows[:FILES_SESSIONS]
+
+
+def _shares_by_owner(specs):
+    owned, loose = {}, []
+    for e in artifacts.read_outbox(OUTBOX):
+        o = artifacts.share_owner(e, specs)
+        (owned.setdefault(o, []) if o else loose).append(e)
+    return owned, loose
+
+
+def _tag(entries, spec):
+    return [dict(e, sessionName=spec["name"]) for e in entries]
+
+
+def session_files(sid):
+    """GET /api/sessions/<id>/files: what this session made, newest first."""
+    spec = files_spec(sid, _row_for(sid))
+    owned, _ = _shares_by_owner([spec])
+    return {"files": _tag(FILES.for_session(spec, owned.get(sid, [])), spec), "session": sid}
+
+
+_all_files = {"at": 0.0, "out": None, "busy": False}
+_all_cv = threading.Condition()
+ALL_FILES_FRESH = 20     # seconds a result is served as is; older: served while a new scan runs behind it
+
+
+def all_files():
+    """GET /api/files: the last scan at once (a first scan of every session can take seconds, more than the phone
+    waits), refreshed in the background when it is older than 20 s; the first call ever scans while it waits."""
+    with _all_cv:
+        out, at = _all_files["out"], _all_files["at"]
+        if out is not None:
+            if time.time() - at >= ALL_FILES_FRESH and not _all_files["busy"]:
+                _all_files["busy"] = True
+                threading.Thread(target=_rescan_files, daemon=True).start()
+    if out is not None:
+        return _with_new_shares(out, at)
+    with _all_cv:
+        if _all_files["busy"]:   # the first scan is running (the warm-up or another call): wait for it, not a second scan
+            _all_cv.wait_for(lambda: not _all_files["busy"], timeout=60)
+            if _all_files["out"] is not None:
+                return _all_files["out"]
+        _all_files["busy"] = True
+    return _rescan_files()
+
+
+def _with_new_shares(out, since):
+    """The last scan plus files shared after it, so a roof-share shows on the phone at once (not after the rescan)."""
+    new = [e for e in artifacts.read_outbox(OUTBOX) if (e.get("at") or 0) >= since - 1]
+    if not new:
+        return out
+    specs = [s for _, s in _spec_cache.values()]
+    owned, loose = {}, []
+    for e in new:
+        o = artifacts.share_owner(e, specs)
+        (owned.setdefault(o, []) if o else loose).append(e)
+    extra = [FILES.unowned(loose)]
+    for sid, es in owned.items():
+        spec = next(s for s in specs if s["sid"] == sid)
+        extra.append([dict(r, sid=sid) for r in _tag(FILES.unowned(es), spec)])
+    return dict(out, files=artifacts.merge([out["files"]] + extra))
+
+
+def _start_files_scan():
+    """The warm-up at start: one scan, unless one is already running."""
+    with _all_cv:
+        if _all_files["busy"]:
+            return
+        _all_files["busy"] = True
+    _rescan_files()
+
+
+def _rescan_files():
+    """Runs only in the caller that set busy; clears it (and wakes waiters) when done."""
+    try:
+        out = _scan_all_files()
+        with _all_cv:
+            _all_files.update(at=time.time(), out=out)
+        return out
+    except Exception as e:
+        log("files: %s" % e)
+        raise
+    finally:
+        with _all_cv:
+            _all_files["busy"] = False
+            _all_cv.notify_all()
+
+
+def _scan_all_files():
+    specs = [files_spec(r["id"], r) for r in _files_rows()]
+    owned, loose = _shares_by_owner(specs)
+    lists = [_tag(FILES.for_session(s, owned.get(s["sid"], [])), s) for s in specs]
+    lists.append(FILES.unowned(loose))
+    return {"files": artifacts.merge(lists), "sessions": len(specs)}
+
+
+def file_meta(fid):
+    hit = FILES.resolve(fid)
+    if not hit:
+        raise KeyError(fid)
+    real, st, sid = hit
+    return artifacts.describe(real, st, "agent", sid)
+
+
+def file_chunk(fid, offset, length, relayed=False):
+    hit = FILES.resolve(fid)
+    if not hit:
+        raise KeyError(fid)
+    real, st, _ = hit
+    if relayed and st.st_size > artifacts.RELAY_FILE_MAX:
+        raise artifacts_too_big(st.st_size)
+    return artifacts.read_chunk(real, st, offset, length)
+
+
+class artifacts_too_big(Exception):
+    def __init__(self, size):
+        super().__init__("%.0f MB is too large to send through the relay (25 MB max); open it at home or on Tailscale"
+                         % (size / 1048576.0))
+
+
+def file_thumb(fid, size):
+    hit = FILES.resolve(fid)
+    if not hit:
+        raise KeyError(fid)
+    png = artifacts.thumbnail(hit[0], hit[1], max(64, min(int(size or 240), 600)))
+    return {"id": fid, "png": base64.b64encode(png).decode() if png else None}
+
+
+SHARE_LATE = 600   # a share written while the helper was down still alerts if it is under 10 minutes old
+
+
+def _share_mark():
+    return OUTBOX + ".alerted"   # how many shares have been alerted (survives a helper restart)
+
+
+def share_events(st, specs_fn=None, now=None):
+    """[(entry, spec-or-None)] for shares written since the last beat. The count is kept on disk, so shares written
+    while the helper was down alert on the first beat (if under 10 minutes old); with no count yet the first beat only
+    seeds. The count moves only after the events are built (a failed board read retries next beat)."""
+    shares = artifacts.read_outbox(OUTBOX)
+    seen = st.get("shares")
+    if seen is None:
+        try:
+            with open(_share_mark()) as f:
+                seen = int(f.read().strip() or "0")
+        except (OSError, ValueError):
+            seen = len(shares)
+    if len(shares) < seen:   # the outbox was cleared
+        seen = 0
+    now = now or time.time()
+    new = [e for e in shares[seen:] if now - (e.get("at") or now) < SHARE_LATE]
+    out = []
+    if new:
+        specs = (specs_fn or (lambda: [files_spec(r["id"], r) for r in _files_rows()]))()
+        for e in new:
+            o = artifacts.share_owner(e, specs)
+            out.append((e, next((s for s in specs if s["sid"] == o), None)))
+    if st.get("shares") != len(shares):
+        try:
+            with open(_share_mark(), "w") as f:
+                f.write(str(len(shares)))
+        except OSError:
+            pass
+    st["shares"] = len(shares)
+    return out
+
+
+def _file_alert(entry, spec):
+    """The alert for one shared file: title = the file, body = the note or the session."""
+    real = entry["path"]
+    fid = artifacts.file_id(os.path.realpath(real))
+    name = os.path.basename(real)
+    body = entry.get("note") or ("From %s" % spec["name"] if spec else "Sent from your Mac")
+    sid = spec["sid"] if spec else ""
+    return {"aps": {"alert": {"title": "\U0001F4C4 %s" % name, "body": body[:180]}, "sound": "default",
+                    "category": "FILE", "thread-id": "files"}, "sid": sid, "file": fid}
+
+
 STEP_TEXT_CAP = 20 * 1024
 TEST_RE = re.compile(r"\btests?\b|pytest|unittest|vitest|jest\b|xcodebuild[^\n]*\btest|go test|cargo test|npm (run )?test", re.I)
 COMMIT_RE = re.compile(r"\bgit\b[^\n|;&]*\bcommit\b")
@@ -2324,7 +2552,8 @@ def add_device(b, paired=None):
     with _devices_lock:
         d = load_devices()
         d[tok] = {"env": env, "name": (b.get("name") or "")[:60], "liveActivityToken": la or None,
-                  "kinds": {"needsYou": kinds.get("needsYou", True) is not False, "finished": kinds.get("finished", True) is not False},
+                  "kinds": {"needsYou": kinds.get("needsYou", True) is not False, "finished": kinds.get("finished", True) is not False,
+                            "file": kinds.get("file", True) is not False},   # 0.10.0: a file sent with roof-share
                   "added": int(time.time()), "paired": paired}
         save_devices(d)
         return len(d)
@@ -2484,6 +2713,8 @@ def relay_alert(kind, row, payload):
         pt["choices"] = payload["choices"]
     if payload.get("risky"):
         pt["risky"] = True
+    if payload.get("file"):   # 0.10.0: a shared file; a tap opens it
+        pt["file"] = payload["file"]
     return category, pt
 
 
@@ -2491,6 +2722,8 @@ def _deliver_relay(jobs):
     """LAB-2807: [(token, env, kind, category, sealed, sid)] through the relay; dead tokens are dropped."""
     for tok, env, kind, category, sealed, sid in jobs:
         status, reason = RELAY.push(tok, env, kind, sealed, category) if RELAY else (0, "relay off")
+        if kind == "file" and reason == "bad_kind":   # 0.10.0: a relay older than "file" alerts; the sealed text is the same
+            status, reason = RELAY.push(tok, env, "finished", sealed, category)
         log("push via relay %d %s %s %s %s%s" % (status, kind, category or "-", sid, env, " " + reason if reason else ""))
         if status == 410 or reason in ("BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"):
             remove_device(tok)
@@ -2584,7 +2817,7 @@ def watch_once(st, now=None):
     conf, _ = apns_config()
     via_relay = conf is None and relay_push_up()   # LAB-2807: no apns.env here: sealed alerts through the relay
     if not devices or (conf is None and not via_relay):
-        st["prev"] = st["la"] = None
+        st["prev"] = st["la"] = st["shares"] = None
         return conf, []
     rows = board()
     st["prev"], events = transitions(st.get("prev"), rows)
@@ -2613,6 +2846,18 @@ def watch_once(st, now=None):
                     jobs.append((tok, dv.get("env"), kind, category, sealed, row["id"]))
                 continue
             jobs.append((tok, dv.get("env"), "alert", payload, collapse, 10, None, kind, row["id"]))
+    for entry, spec in share_events(st):   # LAB-2827: a file sent with roof-share
+        payload = _file_alert(entry, spec)
+        for tok, dv in devices.items():
+            if not (dv.get("kinds") or {}).get("file", True):
+                continue
+            if via_relay:
+                category, pt = relay_alert("file", {"id": payload["sid"]}, payload)
+                sealed = keys().seal_push(dv.get("paired"), pt) if dv.get("paired") else None
+                if sealed:
+                    jobs.append((tok, dv.get("env"), "file", category, sealed, payload["sid"]))
+                continue
+            jobs.append((tok, dv.get("env"), "alert", payload, "file-" + payload["file"], 10, None, "file", payload["sid"]))
     if via_relay:   # the Live Activity's content cannot be sealed (iOS renders it), so it needs this Mac's own key
         st["la"] = None
         if len(sent) > 500:
@@ -2758,10 +3003,125 @@ def frame(kind, payload):
     return bytes([kind]) + struct.pack("!I", len(payload)) + payload
 
 
-def terminal(ws, sid, cols, rows):
+SIZE_FRAME = 0x88   # LAB-2841: holder → viewer, {"cols", "rows", "yours"} (roofd 2.x next, standalone, tmux mirror)
+
+
+def tty_size(pid):
+    """(cols, rows) of the terminal a process runs on, read from its tty: a holder from before LAB-2841 does not
+    report its size, but the session's program sits on the holder's pty, and the pty knows. None when unknown."""
+    try:
+        name = subprocess.run(["/bin/ps", "-o", "tty=", "-p", str(int(pid))], capture_output=True, text=True,
+                              timeout=3).stdout.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if not re.match(r"^tty[A-Za-z0-9]+$", name):
+        return None
+    try:
+        fd = os.open("/dev/" + name, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        rows, cols = struct.unpack("HHHH", fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\0" * 8))[:2]
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return (cols, rows) if cols > 0 and rows > 0 else None
+
+
+class Follow:
+    """LAB-2841 (owner's option A): the terminal size follows whoever is typing.
+
+    A phone that asks for it (`follow`) never resizes the session by looking at it: attaching, scrolling and the
+    keyboard coming and going leave the Mac's size alone. The phone is told the session's size ({"type":"size"}) and
+    fits it to its screen. Its first real keystroke (or paste) takes the size: the helper sends the phone's own size
+    to the holder just before the bytes, and the phone keeps it while it types (its view changes go through then).
+    The Mac takes it back on its next keypress, or when the phone leaves.
+
+    mode, from the holder's welcome:
+      holder   the holder knows the rule (welcome has `follow`): it says when the size changes and whose it is; a Mac
+               keypress gives the Mac its size back there.
+      emulate  an older roofd: the session's size comes from its tty; the phone takes it on typing, and keeps it until
+               it leaves (an old holder can't tell the helper about the Mac's keys).
+      legacy   a phone that didn't ask, or no way to know the session's size: the phone's size at once, as before.
+    """
+
+    def __init__(self, phone, to_holder, to_phone, follow=True, tty=None):
+        self.phone = phone             # the phone's own fitted (cols, rows)
+        self.to_holder, self.to_phone, self.tty = to_holder, to_phone, tty or tty_size
+        self.mode = None if follow else "legacy"
+        self.size = None               # the session's size, as last told to the phone
+        self.yours = False             # the phone holds the size
+        self.ready = threading.Event()
+        self.taken = 0                 # times the phone took the size (for tests and the log)
+        if not follow:
+            self.ready.set()
+
+    def hello(self, cols, rows):
+        h = {"proto": 1, "role": "viewer", "redraw": True, "history": 2000}
+        if self.mode == "legacy":
+            h.update(cols=cols, rows=rows)
+        else:
+            h["follow"] = True   # no size: an older holder would take it at once (the bug)
+        return h
+
+    def welcome(self, info):
+        if self.mode != "legacy":
+            c, r = int(info.get("cols") or 0), int(info.get("rows") or 0)
+            if info.get("follow") and 0 < c < 1000 and 0 < r < 1000:
+                self.mode, self.size, self.yours = "holder", (c, r), bool(info.get("yours"))
+            else:
+                sz = self.tty(info["pid"]) if info.get("pid") else None
+                if sz:
+                    self.mode, self.size = "emulate", sz
+                else:
+                    self.mode = "legacy"
+                    self._resize(self.phone)
+            if self.size:
+                self._tell()
+        self.ready.set()
+
+    def holder_size(self, info):
+        """A SIZE frame: the session's size changed, or who holds it."""
+        c, r = int(info.get("cols") or 0), int(info.get("rows") or 0)
+        if self.mode == "holder" and 0 < c < 1000 and 0 < r < 1000:
+            self.size, self.yours = (c, r), bool(info.get("yours"))
+            self._tell()
+
+    def resize(self, c, r):
+        """The phone's view settled at c × r (keyboard, rotation, text size): applied only while it holds the size."""
+        self._wait()
+        self.phone = (c, r)
+        if self.mode == "legacy" or self.yours:
+            self._resize(self.phone)
+
+    def input(self, data, scroll=False):
+        """The phone's bytes. Typed bytes (not scroll) take the size first."""
+        self._wait()
+        if not scroll and self.mode in ("holder", "emulate") and not self.yours:
+            self.yours = True
+            self.taken += 1
+            self._resize(self.phone)
+        self.to_holder(frame(2, data))
+
+    def _wait(self):
+        if not self.ready.wait(5) and self.mode is None:
+            self.mode = "legacy"
+
+    def _resize(self, size):
+        self.to_holder(frame(3, struct.pack("!HH", size[0], size[1])))
+        if self.mode == "emulate":   # an older holder says nothing back: the helper knows the new size itself
+            self.size = size
+            self._tell()
+
+    def _tell(self):
+        self.to_phone({"type": "size", "cols": self.size[0], "rows": self.size[1], "yours": self.yours})
+
+
+def terminal(ws, sid, cols, rows, follow=False):
     """LAB-2405: attach to the session as a viewer (roofd's second-screen role) and pump bytes both ways.
     Holders older than the viewer role answer not_primary while the Mac shows the session: the app then falls back
-    to the text view."""
+    to the text view. LAB-2841: with `follow` (iPhone 1.2+) the size follows whoever types (class Follow)."""
     try:
         s = open_viewer(sid)
     except RoofdError as e:
@@ -2772,8 +3132,17 @@ def terminal(ws, sid, cols, rows):
             ws.send_json({"type": "error", "code": "no_session", "message": str(e) or "session not running"})
         ws.close()
         return
-    hello = {"proto": 1, "cols": cols, "rows": rows, "role": "viewer", "redraw": True, "history": 2000}
-    s.sendall(frame(1, json.dumps(hello).encode()))
+    slock, wlock = threading.Lock(), threading.Lock()   # both threads may send each way (LAB-2841)
+
+    def to_holder(b):
+        with slock:
+            s.sendall(b)
+
+    def to_phone(o):
+        with wlock:
+            ws.send_json(o)
+    f = Follow((cols, rows), to_holder, to_phone, follow=follow)
+    to_holder(frame(1, json.dumps(f.hello(cols, rows)).encode()))
     done = threading.Event()
 
     def from_session():
@@ -2791,23 +3160,28 @@ def terminal(ws, sid, cols, rows):
                     kind, payload = buf[0], buf[5:5 + n]
                     buf = buf[5 + n:]
                     if kind in (0x82, 0x84):        # redraw, output: the terminal bytes
-                        ws.send(payload)
+                        with wlock:
+                            ws.send(payload)
                     elif kind == 0x81:              # welcome
                         info = json.loads(payload or b"{}")
-                        ws.send_json({"type": "welcome", "viewer": info.get("primary") is False})
+                        to_phone({"type": "welcome", "viewer": info.get("primary") is False})
+                        f.welcome(info)             # the size goes to the phone before the redraw
+                    elif kind == SIZE_FRAME:
+                        f.holder_size(json.loads(payload or b"{}"))
                     elif kind == 0x83:
-                        ws.send_json({"type": "redrawn"})
+                        to_phone({"type": "redrawn"})
                     elif kind == 0x85:
-                        ws.send_json({"type": "exit"})
+                        to_phone({"type": "exit"})
                         return
                     elif kind == 0x86:
                         err = json.loads(payload or b"{}")
-                        ws.send_json({"type": "error", "code": err.get("code", "error"), "message": err.get("message", "")})
+                        to_phone({"type": "error", "code": err.get("code", "error"), "message": err.get("message", "")})
                         return
         except (OSError, ValueError):
             pass
         finally:
             done.set()
+            f.ready.set()
             try:
                 s.shutdown(socket.SHUT_RDWR)
             except OSError:
@@ -2826,17 +3200,17 @@ def terminal(ws, sid, cols, rows):
             except ValueError:
                 continue
             if j.get("type") == "input" and j.get("data"):
-                s.sendall(frame(2, base64.b64decode(j["data"])))
+                f.input(base64.b64decode(j["data"]), scroll=bool(j.get("scroll")))
             elif j.get("type") == "resize":
                 c, r = int(j.get("cols", 0)), int(j.get("rows", 0))
                 if 0 < c < 1000 and 0 < r < 1000:
-                    s.sendall(frame(3, struct.pack("!HH", c, r)))
+                    f.resize(c, r)
     except (EOFError, OSError):
         pass
     finally:
         done.set()
         try:
-            s.sendall(frame(5, b""))   # detach: the holder gives the Mac its size back
+            to_holder(frame(5, b""))   # detach: the holder gives the Mac its size back
         except OSError:
             pass
         s.close()
@@ -2979,6 +3353,8 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"ok": remove_device((self.body().get("token") or "").strip())}
         if method == "GET" and parts == ["push"]:
             return 200, push_status()
+        if method == "GET" and parts[:1] == ["files"]:   # LAB-2826: the Files inbox, one file, its bytes, its picture
+            return self.files_route(parts[1:], q)
         if method == "GET" and parts == ["search"]:   # LAB-2664
             return 200, search((q.get("q") or [""])[0])
         if method == "GET" and parts == ["issues"]:   # LAB-2665
@@ -3038,6 +3414,8 @@ class Handler(BaseHTTPRequestHandler):
                     except ValueError as e:
                         return 400, {"error": str(e)}
                 return 200, changes(sid)
+            if method == "GET" and action == "files":   # LAB-2826
+                return 200, session_files(sid)
             if method == "GET" and action == "context":   # LAB-2665
                 return 200, context(sid)
             if method == "GET" and action == "ports":   # LAB-2666
@@ -3067,6 +3445,34 @@ class Handler(BaseHTTPRequestHandler):
                                        (q.get("type") or ["0"])[0] == "1")
                 except ValueError as e:
                     return 415, {"error": str(e)}
+        return 404, {"error": "not found"}
+
+    FILE_ID_RE = re.compile(r"^[0-9a-f]{20}$")
+
+    def files_route(self, rest, q):
+        """LAB-2826: GET /api/files · /api/files/<id> · /api/files/<id>/content?offset=&length= · /api/files/<id>/thumb.
+        Only files the index listed are served; a file over 25 MB is refused through the relay."""
+        if not rest:
+            return 200, all_files()
+        fid = rest[0]
+        if not self.FILE_ID_RE.match(fid) or len(rest) > 2:
+            return 400, {"error": "bad file id"}
+        what = rest[1] if len(rest) > 1 else ""
+        try:
+            if what == "":
+                return 200, file_meta(fid)
+            if what == "content":
+                off = int((q.get("offset") or ["0"])[0])
+                out = file_chunk(fid, off, int((q.get("length") or [str(artifacts.CHUNK_DEFAULT)])[0]), self.relayed())
+                if off == 0:
+                    self.audit("file", "", "%s, %d bytes" % (os.path.basename(file_meta(fid)["path"]), out["size"]))
+                return 200, out
+            if what == "thumb":
+                return 200, file_thumb(fid, (q.get("size") or ["240"])[0])
+        except KeyError:
+            return 404, {"error": "no such file (it moved, or the list is out of date)", "code": "gone"}
+        except artifacts_too_big as e:
+            return 413, {"error": str(e), "code": "relay_size"}
         return 404, {"error": "not found"}
 
     SLOW_SECONDS = 2.0   # LAB-2801: a reply slower than this is logged with its path and time
@@ -3180,9 +3586,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
         cols = int((q.get("cols") or ["80"])[0])
         rows = int((q.get("rows") or ["24"])[0])
-        self.log_message("terminal %s %dx%d", parts[2], cols, rows)
+        follow = (q.get("follow") or ["0"])[0] == "1"   # LAB-2841: iPhone 1.2+ (the size follows whoever types)
+        self.log_message("terminal %s %dx%d%s", parts[2], cols, rows, " follow" if follow else "")
         self.audit("attach", parts[2], "live view %dx%d" % (cols, rows))
-        terminal(WebSocket(self.connection), parts[2], cols, rows)
+        terminal(WebSocket(self.connection), parts[2], cols, rows, follow=follow)
         self.close_connection = True
 
     def accept_ws(self):
@@ -3197,7 +3604,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def sealed_terminal(self):
         """LAB-2776: GET /api/s/terminal, `Authorization: Roof <sid>`, `X-Roof-Channel: <16 random bytes, b64url>`.
-        The phone's first sealed message names the session: {"type":"open","id":…,"cols":…,"rows":…}; then the same
+        The phone's first sealed message names the session: {"type":"open","id":…,"cols":…,"rows":…[,"follow":true]}; then the same
         stream as /api/sessions/<id>/terminal, every message sealed. A revoke closes the socket at once."""
         k = keys()
         try:
@@ -3225,10 +3632,11 @@ class Handler(BaseHTTPRequestHandler):
             rows = max(1, min(int(o.get("rows") or 24), 999))
             dev = self.device = k.device(s.device)
             k.touch(s.device, self.client_address[0])
-            self.log_message("sealed terminal %s %dx%d", sid, cols, rows)
+            follow = o.get("follow") is True   # LAB-2841: iPhone 1.2+ (the size follows whoever types)
+            self.log_message("sealed terminal %s %dx%d%s", sid, cols, rows, " follow" if follow else "")
             self.audit("attach", sid, "live view %dx%d" % (cols, rows))
             self.device = None
-            terminal(ws, sid, cols, rows)
+            terminal(ws, sid, cols, rows, follow=follow)
             self.device = dev   # kept from the open: after a revoke the device is gone from the file
             self.audit("detach", sid, "live view closed, %d inputs typed" % ws.typed)
         except (EOFError, OSError, ValueError):
@@ -3271,6 +3679,7 @@ def main():
         log("helper: keys mode off (%s); token pairing only" % keys().reason)
     start_relay()   # LAB-2807: one outbound connection to the relay (phones away from home, alerts without apns.env)
     threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
+    threading.Thread(target=lambda: (time.sleep(3), _start_files_scan()), daemon=True).start()   # LAB-2826: warm the Files list
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
     sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s, auth %s, relay %s)\n"

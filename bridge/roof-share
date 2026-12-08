@@ -1,0 +1,44 @@
+#!/usr/bin/python3
+"""roof-share · LAB-2827 · send a file from this Mac to the One Roof iPhone app.
+
+    roof-share <file> [<file> …] [--note "what it is"]
+
+The file stays on this Mac. It appears at the top of the phone's Files tab (and in its session's Files), and paired
+iPhones with alerts on get "📄 <name>" with the note; a tap opens it. The phone downloads it, sealed, only when you open
+it (direct at home or on Tailscale; through the relay up to 25 MB).
+
+Agents: after you make a deliverable the owner should see (a PDF, a spreadsheet, a deck, a chart), run
+`roof-share <path> --note "<one line>"`. Secrets and private folders (~/.ssh, ~/.config, admin-access folders, .env, keys)
+are refused.
+"""
+import argparse
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import artifacts  # noqa: E402
+
+SUPPORT = os.path.join(os.path.expanduser("~"), "Library/Application Support/One Roof")
+OUTBOX = os.environ.get("ROOF_OUTBOX") or os.path.join(SUPPORT, "bridge", "shared.jsonl")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="roof-share", description="Send a file from this Mac to the One Roof iPhone app.")
+    ap.add_argument("files", nargs="+", help="the file(s) to send")
+    ap.add_argument("--note", "-m", default="", help="one line shown under the file name")
+    a = ap.parse_args(argv)
+    sid = os.environ.get("ROOF_SESSION") or os.environ.get("ROOF_PHONE_SESSION") or ""
+    bad = 0
+    for f in a.files:
+        try:
+            e = artifacts.write_share(OUTBOX, f, sid=sid, cwd=os.getcwd(), note=a.note)
+            print("sent to the phone: %s" % e["path"].replace(os.path.expanduser("~"), "~", 1))
+        except (ValueError, OSError) as ex:
+            print("roof-share: %s" % ex, file=sys.stderr)
+            bad += 1
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

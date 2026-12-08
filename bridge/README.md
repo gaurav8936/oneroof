@@ -344,3 +344,109 @@ WSOK kept, typing, revoke closes it), a refused live view, reconnect after the r
 fallback order, stream layer, relay links, the extension's decrypt; `seal_tests.swift`: the app's `BridgeClient` with
 every address dead, through the fake relay to a real helper: sealed hello, input, screen, live view, a 40 KB request,
 and the push box Python ↔ Swift).
+
+### 0.10.0 · Files on the phone (LAB-2825, LAB-2826, LAB-2827, iPhone 1.2)
+
+The files your agents make on this Mac (a PDF report, a spreadsheet, a deck, charts) listed on the phone and opened
+there. The file stays on the Mac; the phone fetches it, sealed like any other call, only when you open or share it.
+Code: `artifacts.py` (finding, checking, chunking, thumbnails) and the Files glue in `roof_bridge.py`.
+
+**How a file is found** (all read-only; only files made or changed after the session started):
+
+1. **agent** — a path the agent wrote or named in its transcript (any folder: the repo, `~/Downloads`, `/tmp`). Paths
+   without spaces; relative paths are resolved against the session's folder. Images you pasted into the session
+   (`~/Library/Caches/OneRoof`) are your input, not its output, and committed pictures (app icons, screenshots in git)
+   are assets: both are left out. Committed documents (PDF, sheets, docs, decks) stay.
+2. **folder** — a new document under the session's folder that git does not track (scripts the agent ran). A git repo
+   is scanned 5 levels deep, any other folder 2 levels (`~/Projects` holds every repo); hidden and build folders
+   (`node_modules`, `.git`, `build`, `DerivedData`, …) are skipped; at most 6,000 entries per scan.
+3. **shared** — `roof-share <file> [--note "…"]` (installed into `~/.local/bin`): one line in
+   `~/Library/Application Support/One Roof/bridge/shared.jsonl`. It belongs to the session in `ROOF_SESSION`, else
+   the newest session whose folder holds the current folder, else it is listed on its own ("From a terminal"). This
+   is the only source that sends an alert.
+
+Kinds: PDF, sheets (xlsx, xls, csv, tsv, numbers), docs (docx, pages, rtf, epub), slides (pptx, key), images, video,
+audio, zip. Text kinds (md, txt, json, html, …) only when shared (a repo is full of them). **Never listed or served:**
+`~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config`, `~/.kube`, `~/.docker`, Keychains, Mail, Messages, Cookies,
+`Library/Developer`, One Roof's own support folder, any admin-access folder, `secret(s)`, `.claude*`, `.codex*`, `.kimi*`,
+`.gemini*` folder, and names that look like keys or tokens (`.p8`, `.pem`, `.env`, `id_rsa`, `*token*`, `*secret*`,
+`*password*`, …). Symlinks are resolved first, so a link can't reach a blocked file.
+
+**Routes** (token or sealed; through the relay inside `/api/s` like everything else):
+
+- `GET /api/files` → `{files: [file], sessions}`: every session active in the last 3 days (at most 30), one entry per
+  file (best source wins: shared > agent > folder), newest first, at most 300. The first scan of every session can
+  take seconds, so the helper warms it 3 s after start and then answers from the last scan, rescanning behind it when
+  that is older than 20 s.
+- `GET /api/sessions/<id>/files` → `{files, session}`: one session's.
+- file = `{id (20 hex), name, path (~/…), ext, kind, mime, size, modified, version ("<size>-<mtime_ns>"), source,
+  sid, note, sessionName, sharedAt?}`.
+- `GET /api/files/<id>` → the file's entry now (404 `{"code":"gone"}` when it moved or was deleted).
+- `GET /api/files/<id>/content?offset=&length=` → `{offset, length, size, version, data (base64), done}`; length
+  default 384 KB, at most 1 MB. Only ids the index has listed are served. Through the relay, files over **25 MB** are
+  refused (413 `{"code":"relay_size"}`; the relay carries 50 MB a day per Mac); direct and Tailscale have no cap; an id can be fetched for 6 hours after it was last listed, re-checked by the rules it was listed by
+  (500 MB max). The first chunk writes one `file` line to the audit log.
+- `GET /api/files/<id>/thumb?size=` → `{id, png (base64) | null}`: the Mac's Quick Look picture (`qlmanage -t`),
+  cached in `~/Library/Caches/OneRoof/thumbs` by file version.
+
+**Alert.** A new line in `shared.jsonl` sends `📄 <name>` with the note (or "From <session>") to every iPhone that
+registered with `kinds.file` on (the default); category `FILE`, payload `{sid, file}`. Through the relay it goes as
+kind `file` (the relay shows "A file is ready"; the real text is sealed); a relay older than that answers `bad_kind`
+and the helper sends it again as `finished` (the sealed text is the same). The watcher seeds the line count on its
+first beat, so old shares never alert.
+
+**Tests.** `tests/test_files.py` (24): path finding (absolute, `~`, relative, JSON-escaped), the blocked folders and
+names, a symlink out, incremental transcript reads, the folder scan (skipped folders, tracked files dropped, shallow
+outside git), source ranking, only listed ids served, chunks round trip, the relay cap, roof-share (CLI, refusals,
+owner by `ROOF_SESSION` and by folder), the alert (kinds respected, once only, sealed through the relay) and the
+`bad_kind` fallback. Phone side: `ios/Tests/run.sh` (`demo_mac_tests.swift`: the list decodes, a PDF downloads in
+chunks byte for byte into the cache, filters, day groups, folder folding).
+
+### 0.10.1 · The terminal size follows whoever types (LAB-2841, iPhone 1.2, roofd in the next Mac release)
+
+Before, opening or scrolling a session on the phone squeezed the Mac's terminal to phone width: the phone sent its
+size on attach and whenever its view settled (keyboard up or down), and the holder applied it while the phone watched.
+Owner's choice (option A): **the size follows whoever is typing.**
+
+- **Watching never resizes.** Attaching, reading, scrolling and the keyboard coming or going leave the session at the
+  Mac's size. The phone is told that size and fits it to its screen (smaller text, down to 6 pt, then a sideways pan).
+- **Typing takes it.** The phone's first real keystroke or paste (not the wheel/arrow bytes a drag on the alternate
+  screen sends) takes the size: the helper sends the phone's own fitted size to the holder just before the bytes. While
+  the phone holds the size, its view changes (keyboard, rotation, text size) go through, as before.
+- **The Mac takes it back** on its next keypress in that session, when it re-attaches (the pane is shown again), or
+  when the phone leaves. The replies a terminal sends by itself (device attributes, cursor position, colour and mode
+  reports, focus out) are not keypresses; a focus-in (`ESC [ I`, the pane clicked, when the program asked for focus
+  events) is. While the phone holds the size, a Mac window resize is kept and applied when the Mac takes it back.
+
+**Protocol.**
+
+- Phone → helper: `follow=1` in the token WebSocket's query, or `"follow": true` in the sealed `open` message. Input
+  from a drag carries `"scroll": true`. Resizes are sent as before (the phone's own fitted size); the helper keeps them
+  and applies one only when the phone types (or holds the size).
+- Helper → phone: `{"type": "size", "cols", "rows", "yours"}` right after `welcome` (before the redraw) and whenever
+  the size or its holder changes.
+- Helper → holder: the viewer hello carries `"follow": true` and no size. A holder that knows the rule (roofd in the
+  next Mac release, the built-in backend, the tmux mirror) answers with `cols`, `rows`, `follow: true`, `yours` in its
+  welcome and sends a new frame **0x88 size** `{cols, rows, yours}` to follow viewers when the size or its holder
+  changes. Its rule: a follow viewer's RESIZE takes the size; the primary's next keypress gives it back (the primary's
+  last size, its resizes are kept meanwhile); the holder leaving gives it back. roofd's `info` gains `cols` and `rows`.
+- Old viewers (no `follow`) get exactly the old rule (LAB-2356) from every holder.
+
+**Every pairing works.**
+
+| Phone | Helper | Holder | What happens |
+|---|---|---|---|
+| 1.2 | 0.10.1 | roofd with LAB-2841 | The full rule above. |
+| 1.2 | 0.10.1 | roofd before LAB-2841 | The helper does the rule: the size comes from the session's tty (`ps -o tty=` and `TIOCGWINSZ`), the phone takes it on typing, but keeps it **until it leaves** (an old holder can't tell the helper about the Mac's keys), and an old holder ignores the Mac's own resizes while any viewer is attached. If the tty can't be read, the phone's size is used at once, as before. |
+| 1.2 | 0.10.1 | built-in (roof-phone) | The full rule; `roof-phone attach` is the primary. |
+| 1.2 | 0.10.1 | tmux | The phone mirrors the window at its size (window plus status lines, followed every second) and never changes it, typing or not: tmux's `ignore-size` and `window-size latest` only count the user's own clients. |
+| 1.2 | 0.10.0 or older | any | No `size` message: the phone works as before (its size while it watches). |
+| 1.1 | 0.10.1 | any | No `follow`: as before. |
+
+**Tests.** `tests/test_follow_size.py` (9): attach, scroll and keyboard don't resize; the phone's typing takes the
+size and keeps it while it types; a Mac terminal reply doesn't take it back, a Mac keypress does; the phone leaving
+gives it back; an old phone (no follow) as before; an older roofd (emulated: hello without a size, the size goes to the
+phone before the redraw, typed bytes follow the resize); no readable tty falls back to the phone's size; the reply
+filter; the tty read on a real session; a real tmux window keeps its size. roofd: `RoofProtocolTests`
+(`testFollowViewerTakesTheSizeOnlyByTypingAndTheMacTakesItBack`, `testOlderViewerStillTakesTheSizeWhileItWatches`,
+`testMacKeypressIsNotATerminalReply`).
