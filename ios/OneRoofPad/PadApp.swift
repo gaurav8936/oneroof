@@ -107,6 +107,9 @@ struct PadRoot: View {
         .onAppear {
             // Tests and the simulator: `-OneRoofOpen <session id>` opens that session at launch (like -OneRoofPair);
             // `-padPlace <place>` starts on a place (it is the stored place's key).
+            // A -padPlace launch argument wins over the window's remembered place (pad-sim.sh PLACE=…).
+            if let p = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["padPlace"] as? String,
+               PadPlace(rawValue: p) != nil { stored = p }
             if let id = UserDefaults.standard.string(forKey: "OneRoofOpen") { model.openSessionId = id }
             if UserDefaults.standard.bool(forKey: "OneRoofPalette") { palette = true }   // -OneRoofPalette YES: ⌘K at launch
             openRequested()
