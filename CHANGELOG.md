@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.1.4 — Bolder session terminals, stickers v2, the Viewer (8 Dec 2026)
+
+- **A session's terminals stand out.** A terminal opened from a session is now a bold accent tab, `↳ Shell 1`, with a
+  terminal icon and a divider either side, instead of a faint `>_ 1`. The session row's chip matches (LAB-2881).
+- **Stickers v2.** The right-click menu shows each sticker as it looks on the row, in three rows: Priority (Important,
+  Next, the new Low, Parked; one at a time), Status (WIP, Blocked, Review, Shipped) and Kind (Bug, Idea, Research).
+  Active sorts Important, Next, WIP, the rest, then Low. Review is now yellow and Idea cyan (LAB-2895).
+- **The Viewer.** A Viewer tab next to Terminal, Files and Changes: a browser inside the session that finds the
+  session's local servers and the links it printed. Web links in the terminal open there (⌥-click still opens your
+  browser) (LAB-2889, LAB-2890).
+
 ## 2.1.3 — Terminals get their own place (7 Dec 2026)
 
 - **Terminals leave the session list.** Plain terminals are no longer listed or counted as sessions. One opened on
