@@ -17,6 +17,10 @@ attached, tmux refuses send-keys from the command line with "client is read-only
 normal client attached, the phone never resizes the real window; with no other client attached tmux sizes the window
 to the phone's client until the user attaches again. It speaks roofd's viewer frames over a socketpair, so
 roof_bridge.terminal() pumps it like any other session.
+LAB-2841 (`follow` viewers, iPhone 1.2+): the mirror client takes the WINDOW's size (polled every second) and tells
+the phone (SIZE frames), which fits it to its screen; the phone's own size is never applied, even when it types:
+tmux's ignore-size keeps the window at the size of the user's own client, so a tmux session always keeps the Mac's
+size (tmux's `window-size latest` only ever sees the user's real clients).
 Standard library only.
 """
 import fcntl
@@ -302,6 +306,8 @@ class Mirror:
         self.exited = None
         self.done = threading.Event()
         self.wlock = threading.Lock()
+        self.follow = False
+        self.size = None
 
     def _send(self, data):
         try:
@@ -337,6 +343,29 @@ class Mirror:
                 os.kill(self.pid, signal.SIGWINCH)
             except OSError:
                 pass
+
+    def _window(self):
+        """The size a client needs to show the whole window: its (cols, rows) plus tmux's status lines; None if
+        unknown. (Our client is the only one when the user has none attached: tmux then sizes the window to it, so the
+        status lines must be added or the window would lose a row.)"""
+        try:
+            out = self.backend._tmux(self.row["server"], "display", "-p", "-t", self.row["session_id"],
+                                     "#{window_width} #{window_height} #{status}")
+            w, h, st = (out.strip().split() + ["", "", ""])[:3]
+            c, n = int(w), int(h)
+        except (TmuxError, ValueError, TypeError, KeyError):
+            return None
+        n += 0 if st == "off" else int(st) if st.isdigit() else 1
+        return (c, n) if 0 < c < 1000 and 0 < n < 1000 else None
+
+    def _track(self):
+        """LAB-2841: follow the window's size (the user resizing their own tmux client) and tell the phone."""
+        while not self.done.wait(1.0):
+            sz = self._window()
+            if sz and sz != self.size:
+                self.size = sz
+                self._winsize(*sz)
+                self._send(sa.jframe(sa.SIZE, {"cols": sz[0], "rows": sz[1], "yours": False}))
 
     def _pump(self):
         while not self.done.is_set():
@@ -404,11 +433,18 @@ class Mirror:
                             h = {}
                         cols = max(1, min(int(h.get("cols") or 80), 999))
                         rows = max(1, min(int(h.get("rows") or 24), 999))
-                        self._send(sa.jframe(sa.WELCOME, {"proto": 1, "id": self.sid, "primary": False,
-                                                          "backend": "tmux"}))
+                        welcome = {"proto": 1, "id": self.sid, "primary": False, "backend": "tmux"}
+                        self.follow = h.get("follow") is True
+                        if self.follow:   # LAB-2841: the window's size, never the phone's
+                            cols, rows = self._window() or (cols, rows)
+                            self.size = (cols, rows)
+                            welcome.update(cols=cols, rows=rows, follow=True, yours=False)
+                        self._send(sa.jframe(sa.WELCOME, welcome))
                         self._send(sa.frame(sa.REDRAWN))   # tmux draws the whole screen itself on attach
                         self._spawn(cols, rows)
                         threading.Thread(target=self._pump, daemon=True).start()
+                        if self.follow:
+                            threading.Thread(target=self._track, daemon=True).start()
                         self.sock.settimeout(None)
                         started = True
                     elif kind == sa.INPUT:
@@ -418,7 +454,7 @@ class Mirror:
                             pass
                     elif kind == sa.RESIZE and len(payload) >= 4:
                         cols, rows = struct.unpack("!HH", payload[:4])
-                        if 0 < cols < 1000 and 0 < rows < 1000:
+                        if 0 < cols < 1000 and 0 < rows < 1000 and not self.follow:
                             self._winsize(cols, rows)   # our client only (ignore-size): the real window keeps its size
                     elif kind == sa.SIGNAL:
                         try:

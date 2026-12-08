@@ -53,7 +53,7 @@ var (
 const MaxSealed = 3000
 
 // alertBody: the only text Apple and the relay ever see. The real text is in `sealed`.
-var alertBody = map[string]string{"needsYou": "A session needs you", "finished": "A session finished"}
+var alertBody = map[string]string{"needsYou": "A session needs you", "finished": "A session finished", "file": "A file is ready"} // file: LAB-2827
 
 // Validate returns a reason string, or "" when the request is acceptable.
 func (p *PushRequest) Validate() string {

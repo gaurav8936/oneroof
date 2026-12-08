@@ -47,3 +47,42 @@ enum SpeakText {
     }
 
 }
+
+// LAB-2841 · the terminal size follows whoever types (owner's option A). With helper 0.10.1+ the phone is told the
+// session's size and shows it at that size, fitted to its width; only its typing makes the session take the phone's
+// own size. Foundation-only so Tests/run.sh checks it on the Mac.
+enum TerminalFit {
+    /// The smallest text the fit goes to; below it the terminal pans sideways.
+    static let minFont = 6.0
+
+    /// The largest text size ≤ `maxFont` (not under `minFont`) at which `cols` cells fit `width`, in quarter points.
+    /// `cellWidth(size)` is one cell's width at that text size (pixel-snapped, so not linear).
+    static func font(cols: Int, width: Double, maxFont: Double, minFont: Double = minFont,
+                     cellWidth: (Double) -> Double) -> Double {
+        guard cols > 0, width > 0, maxFont > minFont else { return maxFont }
+        func fits(_ f: Double) -> Bool { Double(cols) * cellWidth(f) <= width }
+        if fits(maxFont) { return maxFont }
+        var f = max(minFont, (maxFont * width / (Double(cols) * cellWidth(maxFont)) * 4).rounded(.down) / 4)
+        while f > minFont, !fits(f) { f = max(minFont, f - 0.25) }
+        while f + 0.25 <= maxFont, fits(f + 0.25) { f += 0.25 }
+        return f
+    }
+
+    /// The phone's own cols × rows in `width` × `height` with cells of `cellW` × `cellH` (what SwiftTerm would make).
+    static func natural(width: Double, height: Double, cellW: Double, cellH: Double) -> (cols: Int, rows: Int) {
+        (max(1, Int(width / max(cellW, 1))), max(1, Int(height / max(cellH, 1))))
+    }
+
+    /// The terminal view's size for cols × rows cells: half a cell over, so the view's own Int(size / cell) gives
+    /// exactly cols × rows.
+    static func frame(cols: Int, rows: Int, cellW: Double, cellH: Double) -> (width: Double, height: Double) {
+        ((Double(cols) + 0.5) * cellW, (Double(rows) + 0.5) * cellH)
+    }
+
+    /// The helper's `{"type":"size","cols","rows","yours"}` (0.10.1+), or nil for anything else.
+    static func size(_ j: [String: Any]) -> (cols: Int, rows: Int, yours: Bool)? {
+        guard j["type"] as? String == "size", let c = j["cols"] as? Int, let r = j["rows"] as? Int,
+              (1..<1000).contains(c), (1..<1000).contains(r) else { return nil }
+        return (c, r, j["yours"] as? Bool ?? false)
+    }
+}
