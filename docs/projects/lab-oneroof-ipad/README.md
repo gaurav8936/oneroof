@@ -1,6 +1,6 @@
 # LAB-ONEROOF-IPAD · One Roof for iPad
 
-**Status:** ACTIVE (v1–v3 built; on the owner's iPad; helper 0.12.0 installed on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
+**Status:** ACTIVE (v1–v4 built; on the owner's iPad; helper 0.13.0 installed on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
 
 > **One line:** the project folder for the iPad app: the plan, the feature map, what v1 does today, how to run it, and what comes next.
 
@@ -102,7 +102,16 @@ bash pad-sim.sh --stop                           # shut the simulator down when 
 
 Needs the helper running on the Mac (`bridge/install.sh`). The pairing link (with the helper's token) is made at each run and never written to disk.
 
+## v4 · Build (2026-12-08, LAB-2874)
+
+The studio's BUILD places, read-only (`ios/OneRoofPad/PadStudio.swift`, helper 0.13.0 `bridge/studio.py`, routes in
+`bridge/README.md` § 0.13.0): **Intake** (Overview · Use cases · Intents · Control of the connected system, Acme Lab
+first), **Factory** (Recipes with each one's record · Runs in flight and past · the system's Cases · Review queue),
+**Agents** (the kind × agent·model matrix of 30 days, best cell outlined · Records by kind), **Evals** (Results per task
+and model · Runs · Explore the benchmark catalog) and **Train** (Jobs · Datasets · Models). Starting a run, an eval or a
+job and editing recipes or the contract stay on the Mac. Screens: `design/screens/20261208_ipad-v4-build/` (local).
+
 ## Next
 
-1. Owner: sign the iPad target in Xcode (LAB-2865) → TestFlight on the iPad; then install helper 0.11.0 on the Mac.
-2. v4 · Build: Intake, Factory, Agents, Evals, Train (LAB-2874).
+1. v5 · Sandbox and Learn: Emulator, Trials, Learn (LAB-2875).
+2. Optional: TestFlight for the iPad (LAB-2865, needs the owner in Xcode).

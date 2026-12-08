@@ -482,6 +482,20 @@ ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh      # the iPad simulator paired with 
 Code: `desk.py`, the routes in `roof_bridge.py` (search `0.11.0`). Tests: `tests/test_desk.py` (a temporary ledger and a
 fake Linear; no network).
 
+### 0.13.0 · The iPad's BUILD places (LAB-ONEROOF-IPAD v4)
+
+`studio.py`. All read-only: starting a Factory run, an eval run or a training job, and editing recipes or the contract, stay on the Mac (they open sessions and worktrees there). `?system=<id>` picks a system; otherwise the first one that is up (Acme Lab on localhost:8113, then the saved ones in `studio-systems.json`).
+
+| Route | What |
+|---|---|
+| `GET /api/studio/intake[?system=]` | the systems (up or not, health) and the chosen one's contract: use cases, intents, data classes, control (`/intake/use-cases`, `/intake/intents`, `/control`); a note when none is running |
+| `GET /api/studio/factory[?system=]` | the recipe library (the five built-ins of `AgentRecipes.builtIn`, then `~/Library/Application Support/OneRoof/recipes/*.json`), each with its pattern, agents and stats (runs, pass rate, $ per pass); past runs (`factory-runs/*.json`) and in flight; with a system up, its cases and review queue |
+| `GET /api/studio/agents[?days=30]` | the performance record from `agents-records.json`: the kind × agent·model matrix (records, finish rate, median tokens and active minutes, owner turns, best column with ≥ 5 records) and the newest 60 records |
+| `GET /api/studio/evals` | `evals/evals.db`: counts by status, the newest 80 runs with their scores, the newest result per task and model; `evals/catalog.json`: the benchmarks by group |
+| `GET /api/studio/train` | `studio-train/jobs.json`, `datasets.json` and `studio-registry.json` (the model registry) |
+
+Tests: `tests/test_studio.py` (also checks the built-in recipe ids still match the Swift).
+
 ### 0.12.0 · The iPad's RUN places and every localhost server (LAB-ONEROOF-IPAD v3)
 
 `machine.py` (the Mac itself) and `runplace.py` (Loops, Trace, Ship). Writes ask for Face ID on the iPad and are audited.

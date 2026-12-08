@@ -48,11 +48,12 @@ import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
 import desk  # noqa: E402  (0.11.0, LAB-ONEROOF-IPAD v2: Home, Projects, the Inbox's loop items)
 import machine  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Resources, every localhost server, Chrome's localhost tabs)
 import runplace  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Loops, Trace, Ship)
+import studio  # noqa: E402  (0.13.0, LAB-ONEROOF-IPAD v4: Intake, Factory, Agents, Evals, Train)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -3423,6 +3424,21 @@ class Handler(BaseHTTPRequestHandler):
                     return 200, runplace.ship(SUPPORT)
             except ValueError as e:
                 return 400, {"error": str(e)}
+            return 404, {"error": "not found"}
+        if method == "GET" and parts[:1] == ["studio"] and len(parts) == 2:   # 0.13.0 · LAB-2874 the BUILD places (studio.py)
+            sid = (q.get("system") or [""])[0] or None
+            place = parts[1]
+            if place == "intake":
+                return 200, studio.intake(SUPPORT, sid)
+            if place == "factory":
+                return 200, studio.factory(SUPPORT, os.path.join(HOME, "Library/Application Support/OneRoof/recipes"), sid)
+            if place == "agents":
+                days = max(1, min(int((q.get("days") or ["30"])[0]), 90))
+                return 200, studio.agents(os.path.join(SUPPORT, "agents-records.json"), days)
+            if place == "evals":
+                return 200, studio.evals(os.path.join(SUPPORT, "evals"))
+            if place == "train":
+                return 200, studio.train(SUPPORT)
             return 404, {"error": "not found"}
         if method == "GET" and parts == ["localhost"]:   # LAB-2863 / LAB-2864
             return 200, localhost_servers((q.get("chrome") or ["0"])[0] == "1")

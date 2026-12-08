@@ -241,6 +241,11 @@ struct PadPage: View {
         case .trace: PadTrace()       // LAB-2872
         case .machine: PadMachine()   // LAB-2872 + LAB-2863
         case .ship: PadShip()         // LAB-2873
+        case .intake: PadIntake()     // LAB-2874 (v4 · Build)
+        case .factory: PadFactory()
+        case .agents: PadAgents()
+        case .evals: PadEvals()
+        case .train: PadTrain()
         default: PadComing(place: place)
         }
     }
