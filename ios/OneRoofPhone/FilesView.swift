@@ -258,7 +258,7 @@ struct FilesList: View {
         }
         Button { UIPasteboard.general.string = f.path } label: { Label("Copy the path on the Mac", systemImage: "doc.on.clipboard") }
         if fetcher.isCached(f) {
-            Button(role: .destructive) { fetcher.remove(f) } label: { Label("Remove from this iPhone", systemImage: "trash") }
+            Button(role: .destructive) { fetcher.remove(f) } label: { Label("Remove from this \(thisDevice)", systemImage: "trash") }
         }
     }
 
@@ -365,7 +365,7 @@ struct FileRow: View {
                 if let p = fetcher.progress[file.id] {
                     ProgressView(value: p).progressViewStyle(.circular).controlSize(.small)
                 } else if fetcher.isCached(file) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("On this iPhone")
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("On this \(thisDevice)")
                 } else {
                     Image(systemName: "icloud.and.arrow.down").foregroundStyle(.secondary).accessibilityLabel("On the Mac")
                 }
@@ -464,7 +464,7 @@ struct FilesSettingsSection: View {
 
     var body: some View {
         Section {
-            LabeledContent("Kept on this iPhone", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+            LabeledContent("Kept on this \(thisDevice)", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
             Button("Remove downloaded files", role: .destructive) {
                 FileCache.clear()
                 FileFetcher.shared.forget()
@@ -472,7 +472,7 @@ struct FilesSettingsSection: View {
             }
             .disabled(size == 0)
         } header: { Text("Files") } footer: {
-            Text("Files stay on your Mac. A file comes to this iPhone only when you open or share it, sealed like everything else, and is kept here until iOS needs the space or you remove it. Through the relay, files up to 25 MB.")
+            Text("Files stay on your Mac. A file comes to this \(thisDevice) only when you open or share it, sealed like everything else, and is kept here until iOS needs the space or you remove it. Through the relay, files up to 25 MB.")
         }
         .task { size = FileCache.size() }
     }

@@ -49,6 +49,39 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_FILE: OneRoofPhone/Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+  # LAB-ONEROOF-IPAD · One Roof for iPad: a new app that grows to the whole Mac app, one version at a time
+  # (docs/strategy/20261207_01_one-roof-for-ipad.md, decision LAB-2853). It compiles the iPhone app's model,
+  # connection, terminal, files and look code (OneRoofPhone/, without its entry point App.swift) and adds the iPad
+  # shell (OneRoofPad/: the Mac's rail with its 16 places, side-by-side pages). iPad only, its own bundle id.
+  # v1 has no Push capability yet (alerts come with signing, v2): a simulator build needs no Apple account:
+  #   xcodebuild -project OneRoofPhone.xcodeproj -scheme OneRoofPad -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' build
+  OneRoofPad:
+    type: application
+    platform: iOS
+    sources:
+      - path: OneRoofPad
+        excludes:
+          - "Info.plist"
+      - path: OneRoofPhone
+        excludes:
+          - "App.swift"                 # the iPhone's @main; the iPad has OneRoofPad/PadApp.swift
+          - "Resources/Info.plist"
+          - "OneRoofPhone.entitlements"
+      - path: Shared
+      - path: OneRoofNotify/SealedAlert.swift
+    dependencies:
+      - package: SwiftTerm
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ipad
+        PRODUCT_NAME: OneRoofPad   # its own .app next to the iPhone's "One Roof.app"; the home screen says One Roof (CFBundleDisplayName)
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "202612072300"
+        TARGETED_DEVICE_FAMILY: "2"   # iPad only (the iPhone has its own app)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        INFOPLIST_FILE: OneRoofPad/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
   # LAB-2660 · the Live Activity (Lock Screen + Dynamic Island).
   OneRoofWidgets:
     type: app-extension
@@ -109,6 +142,10 @@ schemes:
     build:
       targets:
         OneRoofPhone: all
+  OneRoofPad:
+    build:
+      targets:
+        OneRoofPad: all
 packages:
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm

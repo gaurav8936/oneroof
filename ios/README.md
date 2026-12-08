@@ -68,3 +68,13 @@ The sessions on your Mac, on your phone. See them, start one and answer it. The 
     keyboard-down button while the keyboard is up; ⋯ → History as text (2000 lines, select and copy) (LAB-2512, LAB-2513)
 - Project: `project.yml` (run `xcodegen`). SwiftTerm is pinned to 1.18.0 because 1.19+ adds a build plugin that needs interactive validation.
 - Tracker: Linear LAB-2356 (F1) and its sub-issues.
+
+## One Roof for iPad (LAB-ONEROOF-IPAD)
+
+A second app in this project: target **OneRoofPad** (`OneRoofPad/`, bundle `io.github.gaurav8936.oneroof.ipad`, iPad
+only). It grows to the whole Mac app one version at a time (plan: `../docs/strategy/20261207_01_one-roof-for-ipad.md`,
+project folder `../docs/projects/lab-oneroof-ipad/`). It compiles this folder's model, connection, terminal, files and
+look code (everything in `OneRoofPhone/` except `App.swift`, the iPhone's entry point; `AppModel.swift` holds the
+shared model) under its own shell: a sidebar shaped like the Mac's rail with its 16 places, Sessions and Inbox in three
+columns. Run it in the simulator, paired with this Mac: `bash pad-sim.sh` (`--stop` when done). Every iOS change
+builds both schemes.
