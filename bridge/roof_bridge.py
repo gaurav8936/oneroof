@@ -46,11 +46,13 @@ import procs  # noqa: E402  (LAB-2751/2773: processes on terminals)
 import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
 import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
 import desk  # noqa: E402  (0.11.0, LAB-ONEROOF-IPAD v2: Home, Projects, the Inbox's loop items)
+import machine  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Resources, every localhost server, Chrome's localhost tabs)
+import runplace  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Loops, Trace, Ship)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -1595,6 +1597,42 @@ def preview(target, host):
         h = h.rsplit(":", 1)[0] if h.count(":") == 1 else h
     return {"url": "http://%s:%d/?k=%s" % (h or "127.0.0.1", entry["port"], entry["key"]), "port": entry["port"],
             "target": target, "idleMinutes": PREVIEW_IDLE // 60}
+
+
+# ─────────────────────────────── 0.12.0 · LAB-ONEROOF-IPAD v3: the Mac (machine.py) ───────────────────────────────
+def session_roots():
+    """{root pid: (session id, name)} for every live roofd session, so a server or a process names its session."""
+    names = {}
+    try:
+        names = {r.get("id"): (r.get("name") or r.get("label") or r.get("id")) for r in board()}
+    except Exception:   # noqa: BLE001 the list is a nicety here; pids alone still work
+        pass
+    out = {}
+    try:
+        for s in roofd("list").get("sessions", []):
+            if s.get("pid"):
+                out[int(s["pid"])] = (s.get("id"), names.get(s.get("id")) or s.get("label") or s.get("id"))
+    except RoofdError:
+        pass
+    return out
+
+
+def localhost_servers(chrome=False):
+    procs = machine.parse_ps(machine.run(machine.PS_ARGS))
+    own = {PORT} | set(PREVIEW_PORTS)
+    out = {"servers": machine.localhost(machine.run(machine.LSOF_ARGS, timeout=8), procs, session_roots(), own)}
+    if chrome:
+        out["chrome"] = machine.chrome_localhost()
+    return out
+
+
+def end_process(pid):
+    procs = machine.parse_ps(machine.run(machine.PS_ARGS))
+    why = machine.can_end(pid, procs.get(pid))
+    if why:
+        raise ValueError(why)
+    os.kill(pid, 15)   # SIGTERM: the process may save and quit
+    return {"ok": True, "pid": pid, "name": procs[pid]["name"]}
 
 
 # ─────────────────────────────── LAB-2682 · image attach ───────────────────────────────
@@ -3358,6 +3396,46 @@ class Handler(BaseHTTPRequestHandler):
             return self.files_route(parts[1:], q)
         if method == "GET" and parts == ["search"]:   # LAB-2664
             return 200, search((q.get("q") or [""])[0])
+        # 0.12.0 · LAB-ONEROOF-IPAD v3: Resources and every localhost server (machine.py)
+        if parts[:1] in (["loops"], ["trace"], ["ship"]):   # LAB-2871 Loops · LAB-2872 Trace · LAB-2873 Ship
+            ledger = desk.ledger_path()
+            root = os.path.dirname(ledger)
+            try:
+                if method == "GET" and parts == ["loops"]:
+                    return 200, runplace.loops(root, ledger)
+                if method == "POST" and len(parts) == 3 and parts[1] == "outcomes":
+                    b = self.body()
+                    out = runplace.decide(ledger, parts[2], str(b.get("status") or ""), "iPad", b.get("reason"))
+                    self.audit("loop-decide", summary="outcome %s → %s" % (out["id"], out["status"]))
+                    return 200, out
+                if method == "POST" and len(parts) == 3:
+                    out = runplace.act(root, parts[1], parts[2])
+                    self.audit("loop-" + parts[2], summary=parts[1])
+                    return 200, out
+                if method == "GET" and parts == ["trace", "history"]:
+                    days = max(1, min(int((q.get("days") or ["30"])[0]), 90))
+                    return 200, runplace.history(STORE, days, (q.get("q") or [""])[0], (q.get("kind") or [""])[0])
+                if method == "GET" and parts == ["trace", "actions"]:
+                    return 200, runplace.action_log(STORE)
+                if method == "GET" and parts == ["trace", "cost"]:
+                    return 200, runplace.cost(ledger)
+                if method == "GET" and parts == ["ship"]:
+                    return 200, runplace.ship(SUPPORT)
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            return 404, {"error": "not found"}
+        if method == "GET" and parts == ["localhost"]:   # LAB-2863 / LAB-2864
+            return 200, localhost_servers((q.get("chrome") or ["0"])[0] == "1")
+        if method == "GET" and parts == ["resources"]:   # LAB-2872
+            return 200, machine.resources(machine.parse_ps(machine.run(machine.PS_ARGS)), session_roots(), desk.mac_vitals())
+        if method == "POST" and parts == ["resources", "end"]:   # LAB-2872: the iPad asks Face ID first
+            try:
+                pid = int(self.body().get("pid") or 0)
+                out = end_process(pid)
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            self.audit("end-process", summary="%s (%d)" % (out["name"], pid))
+            return 200, out
         # 0.11.0 · LAB-ONEROOF-IPAD v2: the iPad's desk (desk.py). Reads, except one audited write (an issue's state).
         if method == "GET" and parts == ["home"]:   # LAB-2866
             return 200, desk.home(board(), desk.ledger_path())

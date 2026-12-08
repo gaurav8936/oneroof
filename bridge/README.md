@@ -481,3 +481,21 @@ ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh      # the iPad simulator paired with 
 
 Code: `desk.py`, the routes in `roof_bridge.py` (search `0.11.0`). Tests: `tests/test_desk.py` (a temporary ledger and a
 fake Linear; no network).
+
+### 0.12.0 · The iPad's RUN places and every localhost server (LAB-ONEROOF-IPAD v3)
+
+`machine.py` (the Mac itself) and `runplace.py` (Loops, Trace, Ship). Writes ask for Face ID on the iPad and are audited.
+
+| Route | What |
+|---|---|
+| `GET /api/localhost[?chrome=1]` | every server listening on this Mac's loopback or all addresses (this user's; AirPlay/Continuity left out): port, process, the session that started it, web or not, HTTP status, page title. `chrome=1` adds the Chrome tabs on localhost (AppleScript; the first time macOS asks to allow the helper to control Chrome). Open one with the existing `POST /api/preview {port}` (LAB-2863 / LAB-2864) |
+| `GET /api/resources` | memory, swap, disk; One Roof itself; each session's processes; apps by memory; the biggest processes with `canEnd` |
+| `POST /api/resources/end {pid}` | SIGTERM, never One Roof, roofd, this helper, system folders, protected apps or another user's (the Mac's ResourceMonitor rule); audited `end-process` |
+| `GET /api/loops` | every loop: One Roof's own (`<shared>/loops/<id>/loop.json` + state.json) and the kit's (`python -m ae.loops list --json` in the kit repo), with family, schedule, state, last result, its last 7 days and staged outcomes |
+| `POST /api/loops/<name>/run\|pause\|resume\|stop\|on\|off` | as the Mac does it: kit run = `ae.loops run <name> --scheduled` in the background; One Roof loops = state.json under the loop's `.lock` (roofd acts on its 30 s tick); kit on/off = `ae.loops on\|off` |
+| `POST /api/loops/outcomes/<id> {status: approved\|rejected, reason?}` | the ledger write `ae loops ledger --decide` makes; a commit or PR is approved only on the Mac (tests + judge first) |
+| `GET /api/trace/history?days=&q=&kind=` · `/api/trace/actions` · `/api/trace/cost` | sessions.sqlite moments (feed, history_events, decisions) with names; answered decisions and always-allow rules; loop spend by loop and by day |
+| `GET /api/ship` | the studio's systems (Acme Lab on localhost:8113, saved ones): up, health, package, deploys, evals. Promote stays on the Mac |
+
+Not through the relay yet: a localhost page opens through the preview proxy, which needs home Wi-Fi or Tailscale.
+Tests: `tests/test_machine.py`, `tests/test_runplace.py`.

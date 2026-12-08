@@ -78,5 +78,5 @@ look code (everything in `OneRoofPhone/` except `App.swift`, the iPhone's entry 
 shared model) under its own shell: a sidebar shaped like the Mac's rail with its 16 places, Sessions and Inbox in three
 columns. v2 adds Home, Projects, Inbox › Loops and Decided, a grid of live terminals, ⌘K and per-window places; those
 pages need helper 0.11.0 (`../bridge/README.md` § 0.11.0). Run it in the simulator, paired with this Mac:
-`bash pad-sim.sh` (`--stop` when done; `ROOF_BRIDGE_PORT=3976` pairs with a test helper). Every iOS change builds both
+`bash pad-sim.sh` (`--stop` when done; on a real iPad: `bash pad-device.sh`; `ROOF_BRIDGE_PORT=3976` pairs with a test helper). Every iOS change builds both
 schemes.

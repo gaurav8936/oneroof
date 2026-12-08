@@ -57,6 +57,8 @@ struct PadRoot: View {
     @State private var asking: String?         // the picked waiting session or loop item (Inbox)
     @AppStorage("padProject") private var projectCode = ""   // the picked project's code (Projects), kept
     @State private var inboxLoops = InboxLoops()
+    @State private var loopsModel = LoopsModel()       // LAB-2871
+    @AppStorage("padLoop") private var loopName = ""
     @State private var palette = false
 
     private var current: PadPlace { PadPlace(rawValue: stored) ?? .sessions }
@@ -84,6 +86,15 @@ struct PadRoot: View {
                         .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 460)
                 } detail: {
                     PadInboxDetail(id: asking, loops: inboxLoops)
+                }
+            case .loops:   // LAB-2871
+                NavigationSplitView(columnVisibility: $columns) {
+                    rail
+                } content: {
+                    PadLoopsList(selected: Binding(get: { loopName.isEmpty ? nil : loopName }, set: { loopName = $0 ?? "" }), loops: loopsModel)
+                        .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 480)
+                } detail: {
+                    NavigationStack { PadLoopDetail(name: loopName.isEmpty ? nil : loopName, loops: loopsModel) }
                 }
             case .work:   // LAB-2867
                 NavigationSplitView(columnVisibility: $columns) {
@@ -227,6 +238,9 @@ struct PadPage: View {
         case .files: FilesTab()
         case .macs: PadSettings()
         case .home: PadHome()   // LAB-2866
+        case .trace: PadTrace()       // LAB-2872
+        case .machine: PadMachine()   // LAB-2872 + LAB-2863
+        case .ship: PadShip()         // LAB-2873
         default: PadComing(place: place)
         }
     }

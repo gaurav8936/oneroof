@@ -1,6 +1,6 @@
 # LAB-ONEROOF-IPAD · One Roof for iPad
 
-**Status:** ACTIVE (v1 + v2 built, run in the simulator; v2 needs helper 0.11.0 on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
+**Status:** ACTIVE (v1–v3 built, run in the simulator; v3 needs helper 0.12.0 on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
 
 > **One line:** the project folder for the iPad app: the plan, the feature map, what v1 does today, how to run it, and what comes next.
 
@@ -68,6 +68,26 @@ Screens: `design/screens/20261207_ipad-v2-desk/`.
   LAB-2870's list.
 - A session's own terminals as tabs (Mac 2.1.3): needs a roofd/helper route for a session's terminals; split out.
 
+## v3: what works (2026-12-08, simulator, test copy of helper 0.12.0 on port 3976, real data)
+
+- **Loops** (LAB-2871): three columns. Every loop (One Roof's own and the kit's, 34 on this Mac) by family, filters
+  On · Failing · Decide · All, a square per day for the last week; the picked loop's goal, week, outcomes to approve or
+  reject (Face ID for approve; commits and PRs are approved on the Mac) and Run now · Pause / Resume / Stop · On / Off.
+- **Resources** (LAB-2872) › **Localhost** (LAB-2863): every web server on the Mac (17 that morning, e.g. "Veylan Atlas ·
+  technical onboarding" on :5390 from Terminal 33) with the session that started it; a tap opens it in an in-app
+  browser; "Show the Mac's Chrome tabs on localhost" lists Chrome's localhost tabs and opens the same page.
+  **This Mac**: memory, swap, disk, One Roof itself, sessions, apps by memory, biggest processes with End (Face ID).
+- **Trace** (LAB-2872): History (30 days of moments, kind chips, search), Decisions, Rules, Cost (loop spend by day
+  and loop). X-ray is planned on the Mac too.
+- **Ship** (LAB-2873): each studio system's state, health, package, deploys; Promote stays on the Mac.
+
+Screens: `design/screens/20261208_ipad-v3-run/`. Not through the relay yet: localhost pages (Tailscale or home Wi-Fi).
+
+## On your own iPad (no TestFlight)
+
+`bash ios/pad-device.sh`: makes the project, opens Xcode on OneRoofPad, prints the steps (cable, Developer Mode,
+team NP93NS36XB, ⌘R, trust the developer app) and shows the pairing code to scan with the iPad's Camera.
+
 ## Run it
 
 ```bash
@@ -84,4 +104,4 @@ Needs the helper running on the Mac (`bridge/install.sh`). The pairing link (wit
 ## Next
 
 1. Owner: sign the iPad target in Xcode (LAB-2865) → TestFlight on the iPad; then install helper 0.11.0 on the Mac.
-2. v3 · Run: Loops (with approve/reject), Trace, Resources (+ every localhost server, LAB-2863), Ship.
+2. v4 · Build: Intake, Factory, Agents, Evals, Train (LAB-2874).

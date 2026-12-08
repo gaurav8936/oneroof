@@ -143,7 +143,7 @@ ok(again == nil, "the same code a second time is refused")
 
 let client = BridgeClient(pairing: paired!)
 let hello = try? await client.hello()
-ok(hello?.bridge == "0.11.0" && hello?.you == paired?.device && hello?.offersKeys == true, "sealed /api/hello: the Mac knows this iPhone")
+ok(hello?.bridge == "0.12.0" && hello?.you == paired?.device && hello?.offersKeys == true, "sealed /api/hello: the Mac knows this iPhone")
 var relayUp = hello?.relayUp == true
 for _ in 0..<20 where !relayUp {
     try? await Task.sleep(nanoseconds: 250_000_000)
