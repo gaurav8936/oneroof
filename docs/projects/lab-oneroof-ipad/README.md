@@ -1,6 +1,6 @@
 # LAB-ONEROOF-IPAD · One Roof for iPad
 
-**Status:** ACTIVE (v1–v3 built, run in the simulator; v3 needs helper 0.12.0 on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
+**Status:** ACTIVE (v1–v3 built; on the owner's iPad; helper 0.12.0 installed on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
 
 > **One line:** the project folder for the iPad app: the plan, the feature map, what v1 does today, how to run it, and what comes next.
 
@@ -85,8 +85,9 @@ Screens: `design/screens/20261208_ipad-v3-run/`. Not through the relay yet: loca
 
 ## On your own iPad (no TestFlight)
 
-`bash ios/pad-device.sh`: makes the project, opens Xcode on OneRoofPad, prints the steps (cable, Developer Mode,
-team NP93NS36XB, ⌘R, trust the developer app) and shows the pairing code to scan with the iPad's Camera.
+**Done 2026-12-08:** v3 runs on the owner's iPad Pro 12.9" (signed Xcode build, paired with its own key). Install,
+pair and update steps, device ids and limits: [`../../runbooks/20261208_01_ipad-app-on-a-real-ipad-install-pair-update.md`](../../runbooks/20261208_01_ipad-app-on-a-real-ipad-install-pair-update.md).
+First time on another iPad: `bash ios/pad-device.sh` (Xcode on OneRoofPad, the steps, then a keys pairing code).
 
 ## Run it
 
