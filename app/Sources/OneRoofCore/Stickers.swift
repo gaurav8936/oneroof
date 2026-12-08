@@ -27,6 +27,8 @@ public struct Pastel: Equatable, Sendable {
         Pastel(name: "lavender", lightFill: RGB(0xE4D1FB), lightInk: RGB(0x5B2E9E), darkFill: RGB(0xC6AAEC), darkInk: darkText),
         Pastel(name: "rose", lightFill: RGB(0xFDCDDD), lightInk: RGB(0x8E1F4D), darkFill: RGB(0xEEA6C1), darkInk: darkText),
         Pastel(name: "stone", lightFill: RGB(0xE3E3DF), lightInk: RGB(0x45474D), darkFill: RGB(0xB9BBC0), darkInk: darkText),
+        // LAB-2895: the Low sticker's grey-blue, apart from Parked's stone. Not offered as a row colour.
+        Pastel(name: "slate", lightFill: RGB(0xD9DFE8), lightInk: RGB(0x34425A), darkFill: RGB(0xAAB5C7), darkInk: darkText),
     ]
 
     /// LAB-2491: the sticker chip on a session row in a bold, saturated colour (the pastels read as too faint at a
@@ -37,11 +39,12 @@ public struct Pastel: Equatable, Sendable {
         case "peach": return RGB(0xE8590C)
         case "butter": return RGB(0xF5B800)
         case "mint": return RGB(0x1F9D55)
-        case "aqua": return RGB(0x0E8F87)
+        case "aqua": return RGB(0x0880A6)   // LAB-2895: cyan, so Idea never reads as Shipped's green
         case "sky": return RGB(0x1A6FE0)
         case "periwinkle": return RGB(0x4652D9)
         case "lavender": return RGB(0x8341C9)
         case "rose": return RGB(0xD12E7A)
+        case "slate": return RGB(0x66758C)
         default: return RGB(0x5E6068)   // stone
         }
     }
@@ -84,13 +87,23 @@ public struct Sticker: Identifiable, Equatable, Sendable {
         Sticker(id: "parked", label: "Parked", symbol: "pause.circle.fill", pastel: p("stone"), builtIn: true),
         Sticker(id: "important", label: "Important", symbol: "exclamationmark.triangle.fill", pastel: p("coral"), builtIn: true),
         Sticker(id: "blocked", label: "Blocked", symbol: "hand.raised.fill", pastel: p("lavender"), builtIn: true),
-        Sticker(id: "review", label: "Review", symbol: "eye.fill", pastel: p("aqua"), builtIn: true),
-        Sticker(id: "idea", label: "Idea", symbol: "lightbulb.fill", pastel: p("butter"), builtIn: true),
+        // LAB-2895: Review is yellow (it was teal, too close to Shipped's green) and Idea takes the cyan.
+        Sticker(id: "review", label: "Review", symbol: "eye.fill", pastel: p("butter"), builtIn: true),
+        Sticker(id: "idea", label: "Idea", symbol: "lightbulb.fill", pastel: p("aqua"), builtIn: true),
         Sticker(id: "bug", label: "Bug", symbol: "ladybug.fill", pastel: p("rose"), builtIn: true),
         Sticker(id: "research", label: "Research", symbol: "magnifyingglass", pastel: p("periwinkle"), builtIn: true),
         Sticker(id: "shipped", label: "Shipped", symbol: "checkmark.seal.fill", pastel: p("mint"), builtIn: true),
         Sticker(id: "dnu", label: "Do not use", symbol: "nosign", pastel: p("stone"), builtIn: true),
+        // LAB-2895: open but not pressing; sorts to the bottom of Now, above Parked.
+        Sticker(id: "low", label: "Low", symbol: "arrow.down.circle.fill", pastel: p("slate"), builtIn: true),
     ]
+
+    /// LAB-2895 · the three groups the session menu shows, as rows of real stickers. Priority is one at a time and
+    /// sorts Active (Important → Next → the rest → Low, then the Parked tier); Status and Kind can stack.
+    public static let priorityIds = ["important", "next", "low", "parked"]
+    public static let statusIds = ["wip", "blocked", "review", "shipped"]
+    public static let kindIds = ["bug", "idea", "research"]
+    public static func group(_ ids: [String]) -> [Sticker] { ids.compactMap { id in catalog.first { $0.id == id } } }
 
     /// One short line on what the sticker says about a session (LAB-257), shown next to it in menus and on hover.
     public var meaning: String {
@@ -106,12 +119,13 @@ public struct Sticker: Identifiable, Equatable, Sendable {
         case "research": return "reading and finding out"
         case "shipped": return "done and released"
         case "dnu": return "parked; kept but not used"
+        case "low": return "open, not pressing: sorts below the rest of Now"
         default: return "your own sticker"
         }
     }
 
     /// Row colours offered in the menu (every pastel except stone).
-    public static var rowColors: [Pastel] { Pastel.all.filter { $0.name != "stone" } }
+    public static var rowColors: [Pastel] { Pastel.all.filter { $0.name != "stone" && $0.name != "slate" } }
 
     /// The stickers offered as one-click toggles (LAB-300): every built-in one except the status ones (Next and
     /// Do not use have their own buttons), then the session's own custom stickers. Labels only; the meaning is a tooltip.

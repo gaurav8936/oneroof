@@ -567,7 +567,14 @@ final class AppModel: ObservableObject {
 
     func toggleSticker(_ item: BoardItem, _ tag: String) {
         let key = Sticker.resolve(tag).id
+        // LAB-2895: Priority is one at a time; turning one on takes the others off.
+        let priority = Sticker.priorityIds.contains(key)
+        let on = item.session.tags.contains { Sticker.resolve($0).id == key } || (key == "next" && item.status == .next)
+        if priority, !on {
+            update(item) { s in s.tags.removeAll { t in let k = Sticker.resolve(t).id; return k != key && Sticker.priorityIds.contains(k) } }
+        }
         if key == "next" { setLifecycle(item, item.status == .next ? .planned : .next); return }
+        if priority, !on, item.status == .next { setLifecycle(item, item.liveAgent == nil ? .planned : .idle) }
         if key == "dnu" { setLifecycle(item, item.status == .doNotUse ? (item.liveAgent == nil ? .planned : .idle) : .doNotUse); return }
         update(item) { s in
             if let i = s.tags.firstIndex(where: { Sticker.resolve($0).id == key }) { s.tags.remove(at: i) } else { s.tags.append(tag) }
