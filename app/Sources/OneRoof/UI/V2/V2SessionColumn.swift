@@ -328,9 +328,15 @@ private struct V2SessionList: View {
             .modifier(RunTerminalIndent(isRun: item.session.parentSessionId != nil, colour: t.text2.color))
             .overlay(alignment: .bottomTrailing) {
                 if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)
-                    Text(">_ \(tabs)").ui(9.5, .bold).foregroundStyle(t.text2.color)
-                        .padding(.horizontal, 5).frame(height: 15)
-                        .background(Capsule().fill(t.control.color)).padding(6)
+                    // LAB-2881: the same accent pill as the session's Shell tabs, big enough to see at a glance.
+                    HStack(spacing: 3) {
+                        Image(systemName: "apple.terminal.fill").font(.system(size: 10.5, weight: .semibold))
+                        Text("\(tabs)").ui(11, .bold)
+                    }
+                    .foregroundStyle(t.accentText.color)
+                    .padding(.horizontal, 6).frame(height: 19)
+                    .background(Capsule().fill(t.accent.color.opacity(0.14)))
+                    .overlay(Capsule().strokeBorder(t.accent.color.opacity(0.6), lineWidth: 1)).padding(6)
                         .help("\(tabs) terminal\(tabs == 1 ? "" : "s") opened from this session: tabs above its terminal")
                 }
             }
