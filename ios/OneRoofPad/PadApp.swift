@@ -255,11 +255,7 @@ struct PadPage: View {
 }
 
 /// The iPhone's Settings form (Macs, keys, devices, look, alerts, files) inside the iPad shell, without its Done button.
-struct PadSettings: View {
-    var body: some View {
-        SettingsView()
-    }
-}
+// PadSettings (this iPad · One Roof on the Mac) is in PadParity.swift (LAB-2876).
 
 /// A hardware keyboard: ⌃⌘1–9 and the Mac's letters open the places, as on the Mac (KeymapV2.places).
 struct PadKeys: View {

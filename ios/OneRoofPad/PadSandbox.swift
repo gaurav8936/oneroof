@@ -146,7 +146,7 @@ private struct MacNote: View {
 
 // MARK: - Emulator
 
-enum EmulatorTab: String, CaseIterable { case project = "Project", cases = "Cases", audit = "Audit" }
+enum EmulatorTab: String, CaseIterable { case project = "Project", map = "Map", cases = "Cases", audit = "Audit" }
 
 struct PadEmulator: View {
     @Environment(AppModel.self) private var model
@@ -160,16 +160,16 @@ struct PadEmulator: View {
 
     var body: some View {
         NavigationStack {
+          VStack(spacing: 0) {
+            Picker("", selection: $tab) { ForEach(EmulatorTab.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 8)
+            if tab == .map { PadWorkbench() } else {
             List {
-                Section {
-                    Picker("", selection: $tab) { ForEach(EmulatorTab.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
-                }
-                .listRowBackground(Color.clear)
                 if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 if let note = page?.note { Text(note).foregroundStyle(look.text2) }
                 if let p = project {
                     switch tab {
-                    case .project: projectSections(p)
+                    case .project, .map: projectSections(p)
                     case .cases: caseSections(p)
                     case .audit: auditSection(p)
                     }
@@ -177,6 +177,8 @@ struct PadEmulator: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            }
+          }
             .background(look.window)
             .navigationTitle(project.map { "Emulator · \($0.name)" } ?? "Emulator")
             .navigationBarTitleDisplayMode(.inline)

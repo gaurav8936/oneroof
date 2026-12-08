@@ -50,11 +50,12 @@ import machine  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Resources, every loc
 import runplace  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Loops, Trace, Ship)
 import studio  # noqa: E402  (0.13.0, LAB-ONEROOF-IPAD v4: Intake, Factory, Agents, Evals, Train)
 import sandbox  # noqa: E402  (0.14.0, LAB-ONEROOF-IPAD v5: Emulator, Trials, Learn)
+import parity  # noqa: E402  (0.15.0, LAB-ONEROOF-IPAD v6: every Settings pane, the Workbench map)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -3441,6 +3442,15 @@ class Handler(BaseHTTPRequestHandler):
             if place == "train":
                 return 200, studio.train(SUPPORT)
             return 404, {"error": "not found"}
+        if method == "GET" and parts == ["mac-settings"]:   # 0.15.0 · LAB-2876 every Settings pane (parity.py)
+            return 200, parity.settings()
+        if method == "GET" and parts == ["workbench"]:   # 0.15.0 · LAB-2876 the system map for the canvas
+            roots = sandbox.project_roots()
+            pid = (q.get("project") or [""])[0]
+            root = roots.get(pid) or next(iter(roots.values()), None)
+            if not root:
+                return 404, {"error": "no system project on this Mac"}
+            return 200, dict(parity.workbench(root), projects=sorted(roots), project=next(k for k, v in roots.items() if v == root))
         if method == "GET" and parts == ["emulator"]:   # 0.14.0 · LAB-2875 the SANDBOX places (sandbox.py)
             return 200, sandbox.emulator(SUPPORT)
         if method == "GET" and parts == ["trials"]:

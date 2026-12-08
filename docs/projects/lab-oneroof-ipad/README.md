@@ -1,6 +1,6 @@
 # LAB-ONEROOF-IPAD · One Roof for iPad
 
-**Status:** ACTIVE (v1–v5 built; on the owner's iPad; helper 0.14.0 installed on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
+**Status:** ACTIVE (v1–v6 built, parity check passes; on the owner's iPad; helper 0.15.0 installed on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
 
 > **One line:** the project folder for the iPad app: the plan, the feature map, what v1 does today, how to run it, and what comes next.
 
@@ -120,7 +120,20 @@ changes and failed expectations (filter All · Failed · Changed · Faults). **L
 search, a card sheet with "Use in a session" (starts a session with `/learn <slug>`), and the shared Learn page (radio,
 writing, player) in a web view. Running the emulator or a trial stays on the Mac. Screens: `design/screens/20261208_ipad-v5-sandbox/`.
 
+## v6 · Full parity (2026-12-08, LAB-2876)
+
+`ios/OneRoofPad/PadParity.swift`, helper 0.15.0 `bridge/parity.py` (bridge/README.md § 0.15.0). **Settings** is two
+sides: This iPad (the iPhone's form) and **One Roof on the Mac**: all twelve Mac panes (General … Evals) read from the
+Mac's preferences, secrets left out; changing them stays on the Mac (the app owns its defaults and writes them back
+whole). **Workbench canvas** (Factory › Canvas and Emulator › Map): intake and each recipe as blocks and wires, laid out
+in bands of four columns, fit to the view, pan and pinch, tap a block for its inspector (agent, model, in, out, wires),
+and the **Pencil** draws over the map (kept on the iPad per project and recipe). Read-only structure, as on the Mac.
+**Parity check**: `python3 ios/parity-check.py` (exit 1 on a gap; also `bridge/tests/test_parity.py`) — 16/16 places,
+12/12 Settings panes, Settings page and canvas reachable. Screens: `design/screens/20261208_ipad-v6-parity/`.
+
 ## Next
 
-1. v6 · Full parity: every Settings pane, the Workbench canvas, Pencil, a parity check (LAB-2876).
+1. v7 · One release train: Mac + iPad + iPhone with one version line, the parity check in the release gate (LAB-2878);
+   needs the owner's decision LAB-2877 (two App Store apps or one universal app) and Xcode for App Store Connect.
+2. Follow-ups: LAB-2884 (review queue actions), LAB-2886 (Learn offline, start a trial), LAB-2863 relay, LAB-2879.
 2. Optional: TestFlight for the iPad (LAB-2865, needs the owner in Xcode).

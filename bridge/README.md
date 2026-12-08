@@ -482,6 +482,17 @@ ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh      # the iPad simulator paired with 
 Code: `desk.py`, the routes in `roof_bridge.py` (search `0.11.0`). Tests: `tests/test_desk.py` (a temporary ledger and a
 fake Linear; no network).
 
+### 0.15.0 · The iPad's full parity: Settings panes and the Workbench map (LAB-ONEROOF-IPAD v6)
+
+`parity.py`, read-only.
+
+| Route | What |
+|---|---|
+| `GET /api/mac-settings` | the Mac app's preferences (`defaults export io.github.gaurav8936.oneroof`, key `settings`) grouped into the Mac's twelve Settings panes; keys that look like secrets are left out and secret fields inside values show `•••`. Changing a setting stays on the Mac (the app owns the domain and writes it back whole) |
+| `GET /api/workbench[?project=]` | the system map of a system project (Acme 2015 by default): intake's steps, then each recipe's stages, gates (people), writes and finish as blocks and its transitions as wires, from `recipes/*.yaml`; read-only like the Mac's map |
+
+Tests: `tests/test_parity.py`.
+
 ### 0.14.0 · The iPad's SANDBOX places (LAB-ONEROOF-IPAD v5)
 
 `sandbox.py`, read-only. The emulator runs inside the Mac app and trials start there; the iPad reads what they saved.

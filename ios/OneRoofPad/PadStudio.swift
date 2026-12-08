@@ -392,7 +392,7 @@ struct PadIntake: View {
 
 // MARK: - Factory
 
-enum FactoryTab: String, CaseIterable { case recipes = "Recipes", runs = "Runs", cases = "Cases", review = "Review queue" }
+enum FactoryTab: String, CaseIterable { case recipes = "Recipes", canvas = "Canvas", runs = "Runs", cases = "Cases", review = "Review queue" }
 
 struct PadFactory: View {
     @Environment(AppModel.self) private var model
@@ -405,13 +405,17 @@ struct PadFactory: View {
 
     var body: some View {
         NavigationStack {
+          VStack(spacing: 0) {
+            PlaceTabs(tab: $tab).padding(.horizontal).padding(.vertical, 8)
+            if tab == .canvas { PadWorkbench() } else {
             List {
-                Section { PlaceTabs(tab: $tab) }.listRowBackground(Color.clear)
                 if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 if let page { content(page) }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            }
+          }
             .background(look.window)
             .navigationTitle("Factory")
             .navigationBarTitleDisplayMode(.inline)
@@ -422,7 +426,7 @@ struct PadFactory: View {
 
     @ViewBuilder private func content(_ p: FactoryPage) -> some View {
         switch tab {
-        case .recipes:
+        case .recipes, .canvas:
             let groups = Dictionary(grouping: p.recipes) { $0.patternTitle ?? "Other" }
             ForEach(groups.keys.sorted(), id: \.self) { g in
                 Section(g.uppercased()) { ForEach(groups[g] ?? []) { recipe($0) } }
