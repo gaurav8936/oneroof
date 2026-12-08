@@ -46,6 +46,12 @@ final class Holder {
         /// the app's attached state is unchanged). While one watches, the session takes its size; the primary's size
         /// comes back when the last viewer leaves.
         var viewer = false
+        /// LAB-2841 (owner's option A, the size follows whoever types): a viewer that asked for `follow` (helper
+        /// 0.10.1+ with iPhone 1.2+) never resizes the session by watching. It is told the size (`.size` frames) and
+        /// sends a resize only when its person types: then it holds the size until the primary's next keypress.
+        var follow = false
+        /// The last `.size` sent to it (cols, rows, yours).
+        var told: (UInt16, UInt16, Bool)?
         var closeAfterFlush = false
         init(_ fd: Int32) { self.fd = fd }
     }
@@ -472,11 +478,17 @@ final class Holder {
                 flush(c)
                 return
             }
-            if let cols = j["cols"] as? Int, let rows = j["rows"] as? Int, cols > 0, rows > 0 {
-                if !asViewer { primarySize = (UInt16(cols), UInt16(rows)) }
+            let follow = asViewer && (j["follow"] as? Bool) == true
+            if !follow, let cols = j["cols"] as? Int, let rows = j["rows"] as? Int, cols > 0, rows > 0 {
+                if !asViewer {
+                    primarySize = (UInt16(cols), UInt16(rows))
+                    sizeOwner = nil   // LAB-2841: the Mac showing the session again takes its size back
+                }
                 resize(UInt16(cols), UInt16(rows))
             }
-            enqueue(c, Wire.encode(.welcome, json: ["proto": 1, "id": spec.id, "pid": Int(pid), "primary": !asViewer]))
+            enqueue(c, Wire.encode(.welcome, json: ["proto": 1, "id": spec.id, "pid": Int(pid), "primary": !asViewer,
+                                                     "cols": Int(current.0), "rows": Int(current.1),
+                                                     "follow": follow, "yours": false]))
             if (j["redraw"] as? Bool) ?? true {
                 // Barrier: every byte read so far is parsed before the snapshot; the client is registered in this
                 // same turn, so the next read goes to it as OUTPUT (nothing lost, nothing doubled).
@@ -495,6 +507,8 @@ final class Holder {
             }
             enqueue(c, Wire.encode(.redrawn, []))
             if asViewer { c.viewer = true } else { c.attached = true; setAttached() }
+            if follow { c.follow = true; c.told = (current.0, current.1, false) }
+            tellSize()
             if exitedAt != nil {
                 enqueue(c, Wire.encode(.exit, json: ["code": exitCode as Any, "signal": exitSignal as Any, "reason": "exited"]))
                 c.closeAfterFlush = true
@@ -502,6 +516,13 @@ final class Holder {
             flush(c)
         case .input:
             guard c.attached || c.viewer else { return }
+            // LAB-2841: the Mac's next keypress takes its size back from a phone that typed (not the replies its
+            // terminal sends by itself to the program's queries).
+            if c.attached, sizeOwner != nil, Holder.isKeypress(payload) {
+                sizeOwner = nil
+                if let p = primarySize { resize(p.0, p.1) }
+                tellSize()
+            }
             engine.input(at: Date())
             queueInput(payload)
             Holder.trace("attach", payload)
@@ -510,8 +531,16 @@ final class Holder {
             guard c.attached || c.viewer, payload.count >= 4 else { return }
             let size = (UInt16(payload[0]) << 8 | UInt16(payload[1]), UInt16(payload[2]) << 8 | UInt16(payload[3]))
             if c.attached { primarySize = size }
-            // While a viewer watches, the session keeps the viewer's size; the primary's comes back when it leaves.
-            if c.viewer || !clients.values.contains(where: \.viewer) { resize(size.0, size.1) }
+            if c.follow {
+                // LAB-2841: a follow viewer resizes only when its person types: it takes the size.
+                sizeOwner = c
+                resize(size.0, size.1)
+            } else if c.viewer || (sizeOwner == nil && !clients.values.contains { $0.viewer && !$0.follow }) {
+                // LAB-2356 (older viewers): while one watches, the session keeps the viewer's size; the primary's
+                // comes back when it leaves.
+                resize(size.0, size.1)
+            }
+            tellSize()
         case .signal:
             guard c.attached || c.viewer, let s = payload.first, master >= 0 else { return }
             let pg = roof_foreground_pgrp(master)
@@ -529,12 +558,50 @@ final class Holder {
 
     /// The primary terminal's last size (its hello or resize), restored when the last viewer leaves (LAB-2356).
     private var primarySize: (UInt16, UInt16)?
+    /// LAB-2841: the follow viewer holding the size (its person typed last), nil = the primary's size rules.
+    private var sizeOwner: Client?
+    /// The session's size now.
+    private lazy var current: (UInt16, UInt16) = (spec.cols, spec.rows)
 
     private func resize(_ cols: UInt16, _ rows: UInt16) {
         guard cols > 0, rows > 0 else { return }
         if master >= 0 { _ = roof_set_winsize(master, cols, rows) }
+        current = (cols, rows)
         let t = vt
         vtQ.sync { _ = rvt_resize(t, cols, rows) }
+    }
+
+    /// LAB-2841: tell every follow viewer the size and whether it holds it, when that changed.
+    private func tellSize() {
+        for c in clients.values where c.follow && clients[c.fd] === c {
+            let t = (current.0, current.1, c === sizeOwner)
+            if let o = c.told, o == t { continue }
+            c.told = t
+            enqueue(c, Wire.encode(.size, json: ["cols": Int(t.0), "rows": Int(t.1), "yours": t.2]))
+            flush(c)
+        }
+    }
+
+    /// LAB-2841: bytes a person typed at the Mac, not a reply its terminal sends by itself (device attributes, cursor
+    /// position, status, OSC/DCS answers, mode reports, window size, focus out). A focus-in (ESC [ I) counts: the
+    /// pane was clicked. Same rule as the helper's `standalone.keypress`.
+    static func isKeypress(_ b: [UInt8]) -> Bool {
+        guard let first = b.first else { return false }
+        guard first == 0x1B, b.count >= 2 else { return true }
+        if b[1] == 0x50 || b[1] == 0x5D { return false }                        // DCS, OSC
+        guard b[1] == 0x5B, b.count >= 3 else { return true }
+        let body = b[2...], last = body.last!, mid = body.dropLast()
+        func digits(_ s: ArraySlice<UInt8>) -> Bool { s.allSatisfy { ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x3B } }
+        if body.count == 1 && last == 0x4F { return false }                      // focus out
+        if last == 0x63, let f = mid.first, f == 0x3F || f == 0x3E, digits(mid.dropFirst()) { return false }   // DA1, DA2
+        if last == 0x52, digits(mid), mid.filter({ $0 == 0x3B }).count == 1, mid.first != 0x3B, mid.last != 0x3B { return false } // CPR
+        if last == 0x6E, mid.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }) { return false }          // DSR
+        if last == 0x79, mid.last == 0x24 {                                                     // DECRPM
+            let m = mid.dropLast()
+            if digits(m.first == 0x3F ? m.dropFirst() : m) { return false }
+        }
+        if last == 0x74, digits(mid) { return false }                                           // window ops
+        return true
     }
 
     // MARK: Status
@@ -650,6 +717,7 @@ final class Holder {
             "x": Int(x), "y": Int(y), "modes": modes,
             "id": spec.id, "label": spec.label, "cwd": spec.cwd, "pid": Int(pid), "seq": seq, "title": title, "pwd": pwd, "work": workPath,
             "alt": alt, "attached": clients.values.contains { $0.attached }, "created": created.timeIntervalSince1970,
+            "cols": Int(current.0), "rows": Int(current.1),   // LAB-2841
             // When the session last did something (LAB-258): an agent's screen content changing (not a status-bar
             // repaint), or a shell's output. The holder outlives the app, so a restarted app shows the real age.
             "active": ((agent != nil ? contentChangedAt : nil) ?? lastOutput ?? created).timeIntervalSince1970,
@@ -762,7 +830,11 @@ final class Holder {
         guard clients.removeValue(forKey: c.fd) != nil else { return }
         close(c.fd)
         if c.attached { setAttached() }
-        if c.viewer, !clients.values.contains(where: \.viewer), let size = primarySize { resize(size.0, size.1) }
+        if c === sizeOwner { sizeOwner = nil }
+        if c.viewer, sizeOwner == nil, !clients.values.contains(where: { $0.viewer && !$0.follow }), let size = primarySize {
+            resize(size.0, size.1)
+        }
+        tellSize()
     }
 }
 

@@ -17,6 +17,20 @@ The sessions on your Mac, on your phone. See them, start one and answer it. The 
   is also compiled into the app for the shared device key). `project.yml` now has Push, the shared Keychain group
   `$(AppIdentifierPrefix)io.github.gaurav8936.oneroof.shared` and the App Group `group.io.github.gaurav8936.oneroof`,
   and builds with `PUSH_ENABLED`.
+- What 1.2 adds (needs helper 0.10.0) — LAB-2828/2829/2830: **Files**. A Files tab (every recent session's files on
+  every paired Mac, by day, filter chips, search, a folder's many files folded into one row) and Files in a session's
+  ⋯ menu. A tap fetches the file in chunks (`FilesCore.swift`: `FileCache`, 512 KB direct, 192 KB through the relay)
+  and opens it in Apple's Quick Look (PDF, Excel, Word, PowerPoint, Keynote, Numbers, CSV, images, video); Share
+  sends it on (Slack, Mail, AirDrop). Thumbnails are the Mac's Quick Look pictures. An alert for a file sent with
+  `roof-share` (category `FILE`, Settings › Alerts "When an agent sends you a file") opens it; the tab's badge counts
+  files sent since you last looked. Settings › Files: what is kept on this iPhone, and a button to remove it. UI:
+  `FilesView.swift`.
+  Also in 1.2 (needs helper 0.10.1 for the new part) — LAB-2841: **the terminal size follows whoever types.** Opening,
+  reading, scrolling and the keyboard no longer squeeze the Mac's terminal: the phone shows the session at the Mac's
+  size, fitted to its width (smaller text, 6 pt at least, then a sideways pan; `TerminalFit` in `PolishLogic.swift`,
+  `LiveTerminalContainer` in `LiveTerminal.swift`). Typing (keys, paste, quick replies) takes the size; the Mac's next
+  keypress or the phone leaving gives it back. With an older helper the phone works as before. Protocol:
+  `../bridge/README.md` § 0.10.1.
   - **Owner, signing 1.1 (command-line Xcode has no Apple account here, so it can't sign these):**
     1. `bash ios/archive-with-push.sh` (bumps the build number, generates the project, opens Xcode).
     2. Xcode › target **OneRoofPhone** › Signing & Capabilities: team NP93NS36XB, Automatic. Check that Push

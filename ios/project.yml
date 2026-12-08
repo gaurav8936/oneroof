@@ -12,8 +12,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "202612060909"
+    MARKETING_VERSION: "1.2.0"   # LAB-2828: Files (this worktree only until 1.1 is out)
+    CURRENT_PROJECT_VERSION: "202612071238"
     DEVELOPMENT_TEAM: NP93NS36XB
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"

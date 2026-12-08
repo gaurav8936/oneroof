@@ -23,6 +23,7 @@ struct SessionView: View {
     @State private var selectText: String?             // LAB-2679
     @State private var showVoice = false               // LAB-2663
     @State private var showChanges = false             // LAB-2661
+    @State private var showFiles = false               // LAB-2828
     @State private var showPreview = false             // LAB-2666
     @State private var showSnippets = false            // LAB-2781
     @State private var context: SessionContext?        // LAB-2665
@@ -143,6 +144,7 @@ struct SessionView: View {
                             Label("Conversation", systemImage: "text.bubble")
                         }
                         Button { live?.hideKeyboard(); showChanges = true } label: { Label("Changes", systemImage: "plusminus") }
+                        Button { live?.hideKeyboard(); showFiles = true } label: { Label("Files", systemImage: "doc.on.doc") }
                         Button { live?.hideKeyboard(); showPreview = true } label: { Label("Preview", systemImage: "safari") }
                         Button { live?.hideKeyboard(); showHistory = true } label: { Label("History as text", systemImage: "text.alignleft") }
                     }
@@ -178,6 +180,7 @@ struct SessionView: View {
             }
         }
         .navigationDestination(isPresented: $showChanges) { ChangesView(session: session) }
+        .navigationDestination(isPresented: $showFiles) { FilesList(session: session) }
         .navigationDestination(item: $jump) { j in ConversationView(session: session, start: j.id) { ask($0) } }
         .task(id: session.id) {
             if let c = model.client(for: session) { await map.poll(client: c, sessionId: session.id) }

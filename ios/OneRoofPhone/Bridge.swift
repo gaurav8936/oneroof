@@ -490,7 +490,8 @@ final class BridgeClient {
     /// The live terminal stream (LAB-2405): a WebSocket per address, the one that answered last first (LAB-2503).
     func terminalRequests(_ id: String, cols: Int, rows: Int) -> [URLRequest] {
         hostsInOrder().compactMap { host in
-            guard let url = URL(string: "ws://\(host)/api/sessions/\(id)/terminal?cols=\(cols)&rows=\(rows)") else { return nil }
+            // LAB-2841: follow=1, the size follows whoever types (helper 0.10.1+; an older helper ignores it)
+            guard let url = URL(string: "ws://\(host)/api/sessions/\(id)/terminal?cols=\(cols)&rows=\(rows)&follow=1") else { return nil }
             var req = URLRequest(url: url)
             req.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
             req.timeoutInterval = 8
