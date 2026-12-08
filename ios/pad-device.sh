@@ -18,6 +18,8 @@ One Roof for iPad on your iPad — once:
   4. Press ⌘R. The first time, on the iPad: Settings › General › VPN & Device Management › trust your developer app.
 
 Then pair it with this Mac: scan the code below with the iPad's Camera and tap "Open in One Roof".
+It is a one-time code for the iPad's own key (keys mode: works through the relay too, revocable on its own).
 (Afterwards the cable is not needed: it reaches the Mac over Wi-Fi, Tailscale or the relay, like the iPhone.)
 STEPS
-bash ../bridge/pair.sh
+# keys pairing (roof-phone pair), not bridge/pair.sh: that one carries the shared token (no relay, no per-device revoke)
+"/Users/gauravnarasimhan/.local/bin/roof-phone" pair
