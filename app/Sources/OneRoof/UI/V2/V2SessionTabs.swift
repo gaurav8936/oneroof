@@ -9,6 +9,7 @@ import OneRoofCore
 struct V2SessionTabs: View {
     /// LAB-1338: captions, feed, chapters and subagents redraw this view (they left AppModel).
     @ObservedObject var engineState = EngineState.shared
+    @ObservedObject private var viewer = WebViewerHub.shared
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
     @ObservedObject var win: WindowState
@@ -18,7 +19,7 @@ struct V2SessionTabs: View {
         self.model = model; self.win = win; self.state = EditorState.of(win.id)
     }
 
-    enum Tab { case terminal, files, changes, subagents }
+    enum Tab { case terminal, files, changes, subagents, viewer }
     /// Whether the focused pane of this window shows its Table view (LAB-1286; the terminal area says when it changes).
     @State private var tableOn = false
     private var current: Tab {
@@ -26,6 +27,7 @@ struct V2SessionTabs: View {
         case .editor: return .files
         case .review: return .changes
         case .subagents: return .subagents
+        case .web: return .viewer
         default: return .terminal
         }
     }
@@ -33,7 +35,7 @@ struct V2SessionTabs: View {
     /// Shown wherever the centre is one of the session's views (an Editor or Review reached from another place too);
     /// Find in Workspace is its own page. The centre sizes the strip from this (LAB-1317), so keep the two in step.
     static func shows(centre: CentreView, viewerPath: String?) -> Bool {
-        [.workspace, .editor, .review, .subagents].contains(centre) && !(centre == .editor && viewerPath == FileKind.searchPath)
+        [.workspace, .editor, .review, .subagents, .web].contains(centre) && !(centre == .editor && viewerPath == FileKind.searchPath)
     }
     static let height: CGFloat = 34
 
@@ -52,6 +54,8 @@ struct V2SessionTabs: View {
             }
             .padding(.horizontal, 10).frame(height: Self.height)
             .background(model.themes.centre.tokens.window.color)
+            .onAppear { model.watchViewer(in: win) }
+            .onChange(of: item?.id) { _, _ in model.watchViewer(in: win) }
             .onReceive(NotificationCenter.default.publisher(for: .tableViewChanged)) { n in
                 if n.object as? String == win.id { tableOn = n.userInfo?["on"] as? Bool ?? false }
             }
@@ -68,16 +72,29 @@ struct V2SessionTabs: View {
                 if let item { win.selectedId = item.id }
                 model.show(.workspace, in: win)
             }
-            // LAB-2517: the terminals opened from this session, one tab each (>_ 1, >_ 2 …), after its own terminal.
-            ForEach(Array(terms.enumerated()), id: \.element.id) { n, term in
-                tab(">_ \(n + 1)", .terminal, pad: pad, on: current == .terminal && win.selectedId == term.id, help: "\(term.session.name) · \(term.repoLabel)") {
-                    win.selectedId = term.id
-                    model.show(.workspace, in: win)
+            // LAB-2517: the terminals opened from this session, one tab each (Shell 1, Shell 2 …), after its own terminal.
+            // LAB-2881: an accent pill with a terminal icon and a ↳, set off by a divider, so it reads as "opened from
+            // this session" and is easy to hit (the plain ">_ 1" text was too faint and small).
+            if !terms.isEmpty {
+                Rectangle().fill(t.separator.color).frame(width: 1, height: 16).padding(.horizontal, 3)
+                ForEach(Array(terms.enumerated()), id: \.element.id) { n, term in
+                    shellTab(n + 1, on: current == .terminal && win.selectedId == term.id, compact: level >= 4,
+                             help: "Terminal opened from this session · \(term.session.name) · \(term.repoLabel)") {
+                        win.selectedId = term.id
+                        model.show(.workspace, in: win)
+                    }
                 }
+                Rectangle().fill(t.separator.color).frame(width: 1, height: 16).padding(.horizontal, 3)
             }
             tab("Files", .files, pad: pad) { openFiles(item) }
             tab(changes > 0 ? "Changes \(changes)" : "Changes", .changes, pad: pad) { openChanges(item) }
             tab(subs > 0 ? "Subagents \(subs)" : "Subagents", .subagents, pad: pad) { openSubagents(item) }
+            // LAB-2889: the Viewer, a browser inside the session; n = what the session is serving or printed (LAB-2890).
+            let offers = item.map { viewer.offers[$0.id]?.count ?? 0 } ?? 0
+            tab(offers > 0 ? "Viewer \(offers)" : "Viewer", .viewer, pad: pad,
+                help: offers > 0 ? "Viewer: \(offers) page\(offers == 1 ? "" : "s") this session is serving or printed" : "Viewer: a browser inside this session") {
+                model.show(.web, in: win)
+            }
             // LAB-2517: + Terminal here opens a terminal that belongs to this session (a new tab); ⌘T opens one on its own.
             Button { model.newTerminal(in: item?.session.repoPath, from: item) } label: {
                 Text(level >= 1 ? "+" : "+ Terminal").ui(11.5).foregroundStyle(t.text2.color).lineLimit(1).padding(.horizontal, 8).frame(height: 24)
@@ -116,6 +133,27 @@ struct V2SessionTabs: View {
             .fixedSize()
         }
         .buttonStyle(.plain).help(help).accessibilityLabel(title.replacingOccurrences(of: " ✓", with: ", on"))
+    }
+
+    /// LAB-2881: a terminal opened from this session: accent pill, ↳ + terminal icon, bold "Shell n" (icon + n when narrow).
+    private func shellTab(_ n: Int, on: Bool, compact: Bool, help: String, action: @escaping () -> Void) -> some View {
+        let a = t.accent.color
+        return Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.turn.down.right").font(.system(size: 9, weight: .bold)).opacity(0.75)
+                Image(systemName: "apple.terminal.fill").font(.system(size: 13, weight: .semibold))
+                Text(compact ? "\(n)" : "Shell \(n)").ui(12, .bold)
+            }
+            .foregroundStyle(on ? t.text.color : t.accentText.color).lineLimit(1)
+            .padding(.horizontal, 9).frame(height: 26)
+            .background(Capsule().fill(a.opacity(on ? 0.30 : 0.14)))
+            .overlay(Capsule().strokeBorder(a.opacity(on ? 0.95 : 0.6), lineWidth: on ? 1.5 : 1))
+            .contentShape(Capsule())
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel("Shell \(n), terminal opened from this session" + (on ? ", selected" : ""))
     }
 
     private func tab(_ title: String, _ k: Tab, pad: CGFloat = 10, on given: Bool? = nil, help: String? = nil, action: @escaping () -> Void) -> some View {

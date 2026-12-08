@@ -112,6 +112,14 @@ enum SelfTest {
         if let c = env["ONEROOF_SELFTEST_CENTRE"], let v = CentreView(rawValue: c) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { app.model.show(v) }
         }
+        // LAB-2889: ONEROOF_SELFTEST_VIEWER=<url[ url …]> selects the first session and opens each address in its Viewer.
+        if let urls = env["ONEROOF_SELFTEST_VIEWER"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                let w = app.model.active
+                if w.selectedId == nil, let first = app.model.visibleItems(in: w).first { w.selectedId = first.id }
+                for u in urls.split(separator: " ") { app.model.openInWebViewer(String(u), in: w) }
+            }
+        }
         if let ts = Double(env["ONEROOF_SELFTEST_TEXTSIZE"] ?? "") { app.model.active.setTextScale(ts) }
         if let width = Double(env["ONEROOF_SELFTEST_WIDTH"] ?? "") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {   // after the first v2 layout has folded its columns

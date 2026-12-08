@@ -331,12 +331,23 @@ struct SessionContextMenu: View {
         Divider()
         // LAB-300: stickers are labels only (the meaning was noise), and colours and emoji sit in the menu itself as
         // rows of swatches, one click each, instead of a submenu of colour names or a second panel.
+        // LAB-2895: each sticker as it looks on the row, in three rows (Priority · Status · Kind) plus your own; a
+        // ring marks the ones that are on. Priority is one at a time (AppModel.toggleSticker).
         Section("Stickers") {
-            let ids = Set(it.session.tags.map { Sticker.resolve($0).id })
-            ForEach(Sticker.pickable(for: it.session.tags)) { s in
-                Toggle(isOn: Binding(get: { ids.contains(s.id) }, set: { _ in model.toggleSticker(it, s.id) })) {
-                    Label { Text(s.label) } icon: { Image(nsImage: MenuArt.sticker(s)) }
+            let ids = Set(it.session.tags.map { Sticker.resolve($0).id }).union(it.status == .next ? ["next"] : [])
+            let own = Sticker.pickable(for: it.session.tags).filter { !$0.builtIn }
+            let rows: [(String, [Sticker])] = [("Priority", Sticker.group(Sticker.priorityIds)), ("Status", Sticker.group(Sticker.statusIds)),
+                                               ("Kind", Sticker.group(Sticker.kindIds))] + (own.isEmpty ? [] : [("Yours", own)])
+            ForEach(rows, id: \.0) { row in
+                ControlGroup {
+                    ForEach(row.1) { s in
+                        Button { model.toggleSticker(it, s.id) } label: {
+                            Label { Text(s.label + (ids.contains(s.id) ? ", on" : "")) } icon: { Image(nsImage: MenuArt.chip(s, on: ids.contains(s.id))) }
+                        }
+                        .help(s.meaning)
+                    }
                 }
+                .controlGroupStyle(.palette)
             }
         }
         Section("Row Colour") {
