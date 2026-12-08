@@ -72,7 +72,7 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    static let builtVersion = 4
+    static let builtVersion = 5
     var isLive: Bool { version <= Self.builtVersion }
 
     /// The Mac's ⌃⌘ key for the place (KeymapV2.places); the iPad takes the same keys with a hardware keyboard.

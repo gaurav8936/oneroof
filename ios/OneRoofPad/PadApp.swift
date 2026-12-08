@@ -246,6 +246,9 @@ struct PadPage: View {
         case .agents: PadAgents()
         case .evals: PadEvals()
         case .train: PadTrain()
+        case .emulator: PadEmulator()   // LAB-2875 (v5 · Sandbox and Learn)
+        case .trials: PadTrials()
+        case .learn: PadLearn()
         default: PadComing(place: place)
         }
     }

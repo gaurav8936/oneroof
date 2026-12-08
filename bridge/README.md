@@ -482,6 +482,18 @@ ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh      # the iPad simulator paired with 
 Code: `desk.py`, the routes in `roof_bridge.py` (search `0.11.0`). Tests: `tests/test_desk.py` (a temporary ledger and a
 fake Linear; no network).
 
+### 0.14.0 · The iPad's SANDBOX places (LAB-ONEROOF-IPAD v5)
+
+`sandbox.py`, read-only. The emulator runs inside the Mac app and trials start there; the iPad reads what they saved.
+
+| Route | What |
+|---|---|
+| `GET /api/emulator` | every system project (the installed app's `Resources/references`, else the repo's): name, customer, purpose, regulators, use cases, recipes, data counts; with the emulator's saved state (`emulator-state/<id>/state.json`): cases (state, run mode, ms, cost, steps), the audit trail, eval runs |
+| `GET /api/trials[?key=&n=]` | stored trial runs (`trial-runs/<key>/<n>.json`) per project, newest first, and one run (the newest by default): its counts and every scenario and fault with result, baseline change and failed expectations |
+| `GET /api/learn` | the Agentic Engineering catalog (the kit's `content/catalog.json`, else the app's saved copy): bands, tracks, every active card; `web` is the shared Learn page (radio, writing, player) |
+
+Tests: `tests/test_sandbox.py`.
+
 ### 0.13.0 · The iPad's BUILD places (LAB-ONEROOF-IPAD v4)
 
 `studio.py`. All read-only: starting a Factory run, an eval run or a training job, and editing recipes or the contract, stay on the Mac (they open sessions and worktrees there). `?system=<id>` picks a system; otherwise the first one that is up (Acme Lab on localhost:8113, then the saved ones in `studio-systems.json`).

@@ -1,6 +1,6 @@
 # LAB-ONEROOF-IPAD · One Roof for iPad
 
-**Status:** ACTIVE (v1–v4 built; on the owner's iPad; helper 0.13.0 installed on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
+**Status:** ACTIVE (v1–v5 built; on the owner's iPad; helper 0.14.0 installed on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
 
 > **One line:** the project folder for the iPad app: the plan, the feature map, what v1 does today, how to run it, and what comes next.
 
@@ -111,7 +111,16 @@ first), **Factory** (Recipes with each one's record · Runs in flight and past �
 and model · Runs · Explore the benchmark catalog) and **Train** (Jobs · Datasets · Models). Starting a run, an eval or a
 job and editing recipes or the contract stay on the Mac. Screens: `design/screens/20261208_ipad-v4-build/` (local).
 
+## v5 · Sandbox and Learn (2026-12-08, LAB-2875)
+
+`ios/OneRoofPad/PadSandbox.swift`, helper 0.14.0 `bridge/sandbox.py` (bridge/README.md § 0.14.0). **Emulator**: the system
+project (Acme 2015: customer, purpose, regulators, use cases, recipes, dataset) and what the emulator saved (cases with their
+steps, the audit trail). **Trials**: every stored run by project, a run's scenarios and faults with pass/fail, baseline
+changes and failed expectations (filter All · Failed · Changed · Faults). **Learn**: the 238 cards by band and kind with
+search, a card sheet with "Use in a session" (starts a session with `/learn <slug>`), and the shared Learn page (radio,
+writing, player) in a web view. Running the emulator or a trial stays on the Mac. Screens: `design/screens/20261208_ipad-v5-sandbox/`.
+
 ## Next
 
-1. v5 · Sandbox and Learn: Emulator, Trials, Learn (LAB-2875).
+1. v6 · Full parity: every Settings pane, the Workbench canvas, Pencil, a parity check (LAB-2876).
 2. Optional: TestFlight for the iPad (LAB-2865, needs the owner in Xcode).

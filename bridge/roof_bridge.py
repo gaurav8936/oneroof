@@ -49,11 +49,12 @@ import desk  # noqa: E402  (0.11.0, LAB-ONEROOF-IPAD v2: Home, Projects, the Inb
 import machine  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Resources, every localhost server, Chrome's localhost tabs)
 import runplace  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Loops, Trace, Ship)
 import studio  # noqa: E402  (0.13.0, LAB-ONEROOF-IPAD v4: Intake, Factory, Agents, Evals, Train)
+import sandbox  # noqa: E402  (0.14.0, LAB-ONEROOF-IPAD v5: Emulator, Trials, Learn)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.13.0"
+VERSION = "0.14.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -3440,6 +3441,13 @@ class Handler(BaseHTTPRequestHandler):
             if place == "train":
                 return 200, studio.train(SUPPORT)
             return 404, {"error": "not found"}
+        if method == "GET" and parts == ["emulator"]:   # 0.14.0 · LAB-2875 the SANDBOX places (sandbox.py)
+            return 200, sandbox.emulator(SUPPORT)
+        if method == "GET" and parts == ["trials"]:
+            n = (q.get("n") or [""])[0]
+            return 200, sandbox.trials(SUPPORT, (q.get("key") or [""])[0] or None, int(n) if n.isdigit() else None)
+        if method == "GET" and parts == ["learn"]:
+            return 200, sandbox.learn()
         if method == "GET" and parts == ["localhost"]:   # LAB-2863 / LAB-2864
             return 200, localhost_servers((q.get("chrome") or ["0"])[0] == "1")
         if method == "GET" and parts == ["resources"]:   # LAB-2872
