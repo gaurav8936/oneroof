@@ -102,6 +102,7 @@ private struct V2SessionList: View {
     var body: some View {
         let now = Date()
         let groups = model.groups(in: win)
+        let terms = model.terminals(in: win)
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 switcher
@@ -134,7 +135,7 @@ private struct V2SessionList: View {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { n, item in
                                 let tier = tiers[item.id] ?? .now
                                 if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
-                                row(item, now: now).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
+                                row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
                             }
                             if exited && !showAllExited && g.items.count > rows.count {
                                 Button { showAllExited = true } label: {
@@ -146,6 +147,7 @@ private struct V2SessionList: View {
                     }
                     if groups.isEmpty { empty }
                     olderLink
+                    if !terms.tray.isEmpty { terminalTray(terms.tray, now: now) }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 8)
             }
@@ -222,7 +224,7 @@ private struct V2SessionList: View {
 
     /// All 16 · Need you 0 · Active 7 · Exited 9 (selected chip filled).
     private var chips: some View {
-        let list = model.items(in: win)
+        let list = model.terminals(in: win).sessions   // LAB-2517: terminals are not counted
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) { chipButtons(list) }
             VStack(alignment: .leading, spacing: 4) {
@@ -273,11 +275,65 @@ private struct V2SessionList: View {
         return item.adopted ? nil : { model.delete(item) }
     }
 
-    private func row(_ item: BoardItem, now: Date) -> some View {
-        SessionRow(row: model.rowData(item, now: now), density: .full, selected: win.selectedId == item.id, ring: t.sidebar,
+    /// LAB-2517 · the Terminals tray under the list: plain shells opened on their own, one compact line each, collapsed
+    /// by default (they are throwaway; an exited one disappears). Terminals opened from a session are its tabs instead.
+    @AppStorage("v2TerminalTrayOpen") private var trayOpen = false
+
+    private func terminalTray(_ list: [BoardItem], now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Button { trayOpen.toggle() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: trayOpen ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .bold))
+                    Text("TERMINALS · \(list.count)").ui(10, .bold).tracking(0.6)
+                    Spacer()
+                }
+                .foregroundStyle(t.text3.color).padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Terminals opened on their own (⌘T). A terminal opened from a session is a tab of that session.")
+            if trayOpen {
+                ForEach(list) { item in
+                    let on = win.selectedId == item.id
+                    HStack(spacing: 6) {
+                        Text(">_").ui(10.5, .bold).foregroundStyle(t.text3.color)
+                        Text(item.session.name).ui(11.5, on ? .semibold : .regular).foregroundStyle(t.text.color).lineLimit(1)
+                        Text(item.repoLabel).ui(10.5).foregroundStyle(t.text3.color).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        if let close = closeAction(item) {
+                            Button(action: close) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(t.text3.color) }
+                                .buttonStyle(.plain).help("Close this terminal")
+                        }
+                    }
+                    .padding(.horizontal, 8).frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? t.surface.color : .clear))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        win.selectedId = item.id
+                        controller.v2Open(.sessions)
+                        if overlay { controller.v2HideEdgeReveal() }
+                    }
+                    .contextMenu { SessionContextMenu(model: model, item: item, win: win, editStickers: { popoverFor = item.id }) }
+                    .id(item.id)
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private func row(_ item: BoardItem, now: Date, tabs: Int = 0) -> some View {
+        // LAB-2517: the row stays selected while one of its terminal tabs is in front.
+        let sel = win.selectedId == item.id || (win.selectedId.flatMap { model.item($0) }?.session.parentSessionId == item.id)
+        return SessionRow(row: model.rowData(item, now: now), density: .full, selected: sel, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
                    closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
             .modifier(RunTerminalIndent(isRun: item.session.parentSessionId != nil, colour: t.text2.color))
+            .overlay(alignment: .bottomTrailing) {
+                if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)
+                    Text(">_ \(tabs)").ui(9.5, .bold).foregroundStyle(t.text2.color)
+                        .padding(.horizontal, 5).frame(height: 15)
+                        .background(Capsule().fill(t.control.color)).padding(6)
+                        .help("\(tabs) terminal\(tabs == 1 ? "" : "s") opened from this session: tabs above its terminal")
+                }
+            }
             .onTapGesture {
                 win.selectedId = item.id
                 controller.v2Open(.sessions)

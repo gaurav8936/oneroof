@@ -265,6 +265,37 @@ public enum Board {
         return groups
     }
 
+    /// LAB-2517 (owner 7 Dec 2026, A + B): plain terminals are throwaway shells, not sessions. On the Mac they leave the
+    /// session list and its counts: one opened from a session (parentSessionId) is a tab of that session; one opened on
+    /// its own sits in the Terminals tray under the list. An exited terminal is shown nowhere (nothing is archived or
+    /// deleted, so the phone, which reads the store itself, is unchanged). A shell running an agent counts as an agent.
+    public struct TerminalSplit: Equatable, Sendable {
+        public var sessions: [BoardItem]
+        public var tray: [BoardItem]
+        public var tabs: [String: [BoardItem]]
+    }
+
+    public static func isTerminal(_ s: Session) -> Bool { !s.agent.isAgent }
+
+    public static func splitTerminals(_ items: [BoardItem]) -> TerminalSplit {
+        let owners = Set(items.filter { !isTerminal($0.session) }.map(\.id))
+        var out = TerminalSplit(sessions: [], tray: [], tabs: [:])
+        for i in items {
+            guard isTerminal(i.session) else { out.sessions.append(i); continue }
+            guard i.status != .exited else { continue }
+            if let p = i.session.parentSessionId, owners.contains(p) { out.tabs[p, default: []].append(i) }
+            else { out.tray.append(i) }   // on its own, or its session has left this window: the tray keeps it reachable
+        }
+        return out
+    }
+
+    /// The agent session a new terminal opened from `item` belongs to: the session itself, a tab's owner, or none (a
+    /// terminal opened from the tray stays on its own).
+    public static func terminalOwner(of item: BoardItem?) -> String? {
+        guard let item else { return nil }
+        return isTerminal(item.session) ? item.session.parentSessionId : item.id
+    }
+
     /// Counts for the sidebar header: what needs attention.
     public static func counts(_ items: [BoardItem]) -> (needsYou: Int, done: Int, running: Int, queued: Int) {
         (items.filter { $0.status == .needsYou }.count,
