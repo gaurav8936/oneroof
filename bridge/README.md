@@ -450,3 +450,34 @@ phone before the redraw, typed bytes follow the resize); no readable tty falls b
 filter; the tty read on a real session; a real tmux window keeps its size. roofd: `RoofProtocolTests`
 (`testFollowViewerTakesTheSizeOnlyByTypingAndTheMacTakesItBack`, `testOlderViewerStillTakesTheSizeWhileItWatches`,
 `testMacKeypressIsNotATerminalReply`).
+
+### 0.11.0 · The iPad's desk: Home, Projects, the Inbox's loop items (LAB-ONEROOF-IPAD v2)
+
+New routes for One Roof for iPad (`../ios/OneRoofPad`), in `desk.py` (read-only views of what the Mac already keeps),
+behind the same auth and through the relay's sealed tunnel like every other route. An older helper answers 404 and
+the iPad says it needs 0.11.0.
+
+| Route | Returns | Reads |
+|---|---|---|
+| `GET /api/home` | the front page: `lead` story (a session waiting → loops failed in the last day → loop outcomes to decide → the Mac short of memory → a quiet desk), the other `stories`, `counts`, `needsYou` / `working` / `finished` rows, `loops` (last 24 h: runs, ok, failed, spend, failed loops), `mac` (memory free %, swap, disk) | the board, the loops ledger, `memory_pressure`, `sysctl vm.swapusage`, `statvfs` |
+| `GET /api/inbox/loops` | loop outcomes with status `staged` (waiting for a decision), newest first | `<shared>/loops/ledger.sqlite` (read-only) |
+| `GET /api/decided?days=7` | loop outcomes decided in the window | the same ledger |
+| `GET /api/roadmap[?team=LAB]` | Linear teams with their open projects (started, planned, backlog, paused): code, status, health, progress %, target, lead; the team with the newest project update first | Linear, with the Mac's key |
+| `GET /api/roadmap/<CODE>` | one project: milestones (progress %) with their open issues (key, title, state, labels, assignee) | Linear |
+| `GET /api/issues/<KEY>/states` | the states the issue's team has, in Linear's order | Linear |
+| `POST /api/issues/<KEY>/state {"state": "QA"}` | moves the issue (the one write here); audited as `issue-state` | Linear |
+
+The ledger is `$ONEROOF_SHARED/loops/ledger.sqlite` (default `~/Projects/_common/loops/ledger.sqlite`, the folder One
+Roof's Workspace.sharedRoot uses).
+
+**A test copy next to the real helper** (how the iPad's v2 pages were tried, 2026-12-07): `ROOF_PUSH=off` (new in
+0.11.0) keeps a second helper from sending alerts; with `ROOF_RELAY=off` it does not take the relay link either:
+
+```bash
+ROOF_RELAY=off ROOF_PUSH=off ROOF_TMUX=0 ROOF_TABS=0 ROOF_HELPER_DIR=/tmp/helper-test \
+  /usr/bin/python3 bridge/roof_bridge.py --port 3976 --host 127.0.0.1
+ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh      # the iPad simulator paired with it
+```
+
+Code: `desk.py`, the routes in `roof_bridge.py` (search `0.11.0`). Tests: `tests/test_desk.py` (a temporary ledger and a
+fake Linear; no network).

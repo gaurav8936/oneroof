@@ -50,10 +50,14 @@ struct OneRoofPadApp: App {
 /// session); every other place is the rail and its page.
 struct PadRoot: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("padPlace") private var stored = PadPlace.sessions.rawValue
+    /// LAB-2870: each iPad window keeps its own place (SceneStorage), starting from the last one used (or -padPlace).
+    @SceneStorage("padPlace") private var stored = UserDefaults.standard.string(forKey: "padPlace") ?? PadPlace.sessions.rawValue
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var session: String?        // the open session (Sessions)
-    @State private var asking: String?         // the picked waiting session (Inbox)
+    @State private var asking: String?         // the picked waiting session or loop item (Inbox)
+    @AppStorage("padProject") private var projectCode = ""   // the picked project's code (Projects), kept
+    @State private var inboxLoops = InboxLoops()
+    @State private var palette = false
 
     private var current: PadPlace { PadPlace(rawValue: stored) ?? .sessions }
     private var place: Binding<PadPlace?> {
@@ -70,16 +74,25 @@ struct PadRoot: View {
                     PadSessionsList(selected: $session)
                         .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 460)
                 } detail: {
-                    PadSessionDetail(id: session)
+                    PadSessionDetail(id: $session)
                 }
             case .needsYou:
                 NavigationSplitView(columnVisibility: $columns) {
                     rail
                 } content: {
-                    PadInboxList(selected: $asking)
+                    PadInboxList(selected: $asking, loops: inboxLoops)
                         .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 460)
                 } detail: {
-                    PadInboxDetail(id: asking)
+                    PadInboxDetail(id: asking, loops: inboxLoops)
+                }
+            case .work:   // LAB-2867
+                NavigationSplitView(columnVisibility: $columns) {
+                    rail
+                } content: {
+                    PadProjectsList(selected: project)
+                        .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 480)
+                } detail: {
+                    NavigationStack { PadProjectDetail(code: projectCode.isEmpty ? nil : projectCode) }
                 }
             default:
                 NavigationSplitView(columnVisibility: $columns) {
@@ -95,14 +108,37 @@ struct PadRoot: View {
             // Tests and the simulator: `-OneRoofOpen <session id>` opens that session at launch (like -OneRoofPair);
             // `-padPlace <place>` starts on a place (it is the stored place's key).
             if let id = UserDefaults.standard.string(forKey: "OneRoofOpen") { model.openSessionId = id }
+            if UserDefaults.standard.bool(forKey: "OneRoofPalette") { palette = true }   // -OneRoofPalette YES: ⌘K at launch
             openRequested()
         }
         .onChange(of: model.openFile) { if model.openFile != nil { stored = PadPlace.files.rawValue } }
+        .onChange(of: stored) { UserDefaults.standard.set(stored, forKey: "padPlace") }   // a new window starts here
+        .environment(\.padOpen, PadOpen { stored = $0.rawValue })
         .background(PadKeys(place: place))
+        .background(Button("") { palette = true }.keyboardShortcut("k", modifiers: .command).opacity(0))   // LAB-2870
+        .sheet(isPresented: $palette) {
+            PadPalette { pick in
+                palette = false
+                switch pick {
+                case .place(let p): stored = p.rawValue
+                case .session(let id): model.openSessionId = id
+                case .project(let code): stored = PadPlace.work.rawValue; projectCode = code
+                }
+            }
+        }
+    }
+
+    private var project: Binding<String?> {
+        Binding(get: { projectCode.isEmpty ? nil : projectCode }, set: { projectCode = $0 ?? "" })
     }
 
     private var rail: some View {
         PadRail(selection: place).navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 280)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { palette = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Go to (⌘K)")
+                }
+            }
     }
 
     private func openRequested() {
@@ -170,6 +206,16 @@ struct PadRail: View {
     }
 }
 
+/// Opens a place in this window (Home's stories use it).
+struct PadOpen { let open: (PadPlace) -> Void; init(_ open: @escaping (PadPlace) -> Void) { self.open = open } }
+private struct PadOpenKey: EnvironmentKey { static let defaultValue = PadOpen { _ in } }
+extension EnvironmentValues {
+    var padOpen: PadOpen {
+        get { self[PadOpenKey.self] }
+        set { self[PadOpenKey.self] = newValue }
+    }
+}
+
 /// One place's page.
 struct PadPage: View {
     let place: PadPlace
@@ -177,6 +223,7 @@ struct PadPage: View {
         switch place {
         case .files: FilesTab()
         case .macs: PadSettings()
+        case .home: PadHome()   // LAB-2866
         default: PadComing(place: place)
         }
     }

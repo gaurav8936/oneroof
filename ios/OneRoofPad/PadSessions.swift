@@ -80,6 +80,10 @@ struct PadSessionsList: View {
                             ForEach(items) { s in
                                 SessionRow(session: s)
                                     .tag(s.id)
+                                    .contextMenu {   // LAB-2868
+                                        Button(PadGridPicks.contains(s.id) ? "Unpin from the grid" : "Pin to the grid",
+                                               systemImage: "square.grid.2x2") { PadGridPicks.toggle(s.id) }
+                                    }
                                     .listRowBackground(selected == s.id ? look.accent.opacity(0.22) : look.surface)
                                     .listRowSeparatorTint(look.border)
                             }
@@ -139,15 +143,38 @@ struct PadSessionsList: View {
     }
 }
 
-/// The right column: the open session (the iPhone's session screen: live terminal, map, attach, select, changes…).
+/// The right column: the open session (the iPhone's session screen: live terminal, map, attach, select, changes…), or
+/// several live sessions at once (LAB-2868, Grid). The switch sits above, like the Mac's Single · Grid.
 struct PadSessionDetail: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
-    let id: String?
+    @AppStorage("padLayout") private var layout: PadLayout = .single
+    @Binding var id: String?
     private var look: Look { Look(stored: lookName) }
     private var current: RemoteSession? { id.flatMap { id in model.sessions.first { $0.id == id } } }
 
     var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Picker("Layout", selection: $layout) {
+                    ForEach(PadLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 180)
+                Spacer()
+                if layout == .grid { Text("Pin sessions with a long press in the list").font(.caption).foregroundStyle(look.text3) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(.bar)
+            if layout == .grid {
+                PadGrid(focus: id) { picked in id = picked; layout = .single }
+            } else {
+                single
+            }
+        }
+    }
+
+    @ViewBuilder private var single: some View {
         if let s = current {
             if s.openable {
                 NavigationStack { SessionView(session: s) }

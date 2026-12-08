@@ -5,6 +5,8 @@
 #   bash ios/pad-sim.sh --no-build      install and launch the last build
 #   PLACE=needsYou bash ios/pad-sim.sh  start on a place (PadPlace raw value: sessions, needsYou, files, macs, loops…)
 #   OPEN=roof-1234abcd bash ios/pad-sim.sh   open that session at launch
+#   EXTRA="-padLayout Grid" bash ios/pad-sim.sh   more launch arguments (-padProject CODE, -padInboxTab Loops, -OneRoofPalette YES)
+#   ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh  pair with a test helper on another port (bridge/README.md § test copy)
 #   SHOT=/path/shot.png bash ios/pad-sim.sh  take a screenshot SHOT_AFTER seconds (default 8) after launch
 #   bash ios/pad-sim.sh --stop          shut the simulator down (do this when done: one simulator, swap is tight)
 #
@@ -41,6 +43,8 @@ q["hosts"]="127.0.0.1:"+port+","+q["hosts"]; print("oneroof://pair?"+u.urlencode
 ARGS=(-OneRoofPair "$LINK")
 [ -n "${PLACE:-}" ] && ARGS+=(-padPlace "$PLACE")
 [ -n "${OPEN:-}" ] && ARGS+=(-OneRoofOpen "$OPEN")
+# shellcheck disable=SC2206
+[ -n "${EXTRA:-}" ] && ARGS+=($EXTRA)   # more launch arguments, e.g. EXTRA="-padLayout Grid -OneRoofPalette YES"
 xcrun simctl launch "$UDID" "$BUNDLE" "${ARGS[@]}" >/dev/null
 open -a Simulator --args -CurrentDeviceUDID "$UDID" 2>/dev/null || true
 echo "One Roof for iPad running on $DEVICE ($UDID)"

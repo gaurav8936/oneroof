@@ -1,6 +1,6 @@
 # LAB-ONEROOF-IPAD · One Roof for iPad
 
-**Status:** ACTIVE (v1 built, runs in the simulator) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
+**Status:** ACTIVE (v1 + v2 built, run in the simulator; v2 needs helper 0.11.0 on the Mac) · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Linear:** [project](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13)
 
 > **One line:** the project folder for the iPad app: the plan, the feature map, what v1 does today, how to run it, and what comes next.
 
@@ -38,6 +38,36 @@ Screens: `design/screens/20261207_ipad-v1-first-run/` (local; design/ is not in 
 
 **Not verified by automation:** typing into a live session from the iPad (the simulator could not be driven: no assistive access for scripts). It is the same code path as the iPhone 1.2 app (`SessionView` + `LiveTerminal`), unchanged. Landscape was not captured for the same reason; the layout is a standard split view.
 
+## v2: what works (2026-12-07 late, simulator, paired with a test copy of helper 0.11.0 on port 3976)
+
+- **Home** (LAB-2866): the Mac's front page from `/api/home`: the lead story (that night: "95 loop runs failed in the
+  last day"), other stories (loop outcomes to decide, the Mac short of memory), figures (need you, working, agents,
+  terminals, memory, swap, disk), Needs you / Working / Just finished, loops in the last 24 hours. A story opens its
+  place; a row opens its session.
+- **Projects** (LAB-2867): three columns. Teams (newest activity first, filter chips, search) and their open projects
+  with status, health and progress; the picked project's milestones with their open issues. An issue's state menu
+  moves it in Linear (through the Mac's key, audited on the Mac); ▶ starts a session from the issue (New session with
+  the issue filled in, like the Mac's ▷); Open in Linear.
+- **Inbox › Loops and Decided** (LAB-2869): loop outcomes waiting for a decision (60 that night) and the week's
+  decisions, from the loops ledger, with each one's detail. Approving stays on the Mac until the Loops place (v3).
+- **Grid** (LAB-2868): Single · Grid above the session; up to four live terminals at once (pinned with a long press
+  in the list, then the newest live agents). Viewing never resizes the Mac's terminal.
+- **⌘K Go to** (LAB-2870): places, sessions (names, captions and screens through the helper's search) and projects;
+  also the magnifying glass on the rail.
+- **Several windows** (LAB-2870): each iPad window keeps its own place (SceneStorage).
+
+Screens: `design/screens/20261207_ipad-v2-desk/`.
+
+**Not done in v2, and why:**
+- LAB-2865 signing + TestFlight on the owner's iPad: needs the owner's Apple account in Xcode's window (command-line
+  Xcode here has none). Steps are the iPhone's (`ios/archive-with-push.sh`), with the iPad target.
+- Helper 0.11.0 is **not installed** on this Mac: the installed helper (0.10.1) serves the owner's iPhone, and the iPad
+  is not on a device yet, so nothing needs it. Install with `bash bridge/install.sh` when the iPad build reaches the
+  owner (it adds routes only; the iPhone is unaffected).
+- `OneRoofKit` (moving the shared files into a package): deferred, no user change, risk to the iPhone build; stays in
+  LAB-2870's list.
+- A session's own terminals as tabs (Mac 2.1.3): needs a roofd/helper route for a session's terminals; split out.
+
 ## Run it
 
 ```bash
@@ -51,11 +81,7 @@ bash pad-sim.sh --stop                           # shut the simulator down when 
 
 Needs the helper running on the Mac (`bridge/install.sh`). The pairing link (with the helper's token) is made at each run and never written to disk.
 
-## Next (v2, in order)
+## Next
 
-1. Signing + Push for the iPad (alerts, App Group, keychain group) and a TestFlight build on the owner's iPad.
-2. Helper routes `/api/home` and `/api/roadmap`; Home and Projects pages.
-3. Grid of terminals (the Mac's Single · Grid · Wall) and a session's terminals as tabs.
-4. Inbox › Decided and loop items (`/api/inbox`, `/api/decided`).
-5. ⌘K palette, several windows, pointer hover.
-6. Move shared code into `OneRoofKit`.
+1. Owner: sign the iPad target in Xcode (LAB-2865) → TestFlight on the iPad; then install helper 0.11.0 on the Mac.
+2. v3 · Run: Loops (with approve/reject), Trace, Resources (+ every localhost server, LAB-2863), Ship.

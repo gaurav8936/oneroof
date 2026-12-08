@@ -45,11 +45,12 @@ import standalone  # noqa: E402  (LAB-2749: the built-in backend, installed next
 import procs  # noqa: E402  (LAB-2751/2773: processes on terminals)
 import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
 import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
+import desk  # noqa: E402  (0.11.0, LAB-ONEROOF-IPAD v2: Home, Projects, the Inbox's loop items)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.10.1"
+VERSION = "0.11.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -3357,6 +3358,34 @@ class Handler(BaseHTTPRequestHandler):
             return self.files_route(parts[1:], q)
         if method == "GET" and parts == ["search"]:   # LAB-2664
             return 200, search((q.get("q") or [""])[0])
+        # 0.11.0 · LAB-ONEROOF-IPAD v2: the iPad's desk (desk.py). Reads, except one audited write (an issue's state).
+        if method == "GET" and parts == ["home"]:   # LAB-2866
+            return 200, desk.home(board(), desk.ledger_path())
+        if method == "GET" and parts == ["inbox", "loops"]:   # LAB-2869
+            return 200, desk.loop_items(desk.ledger_path())
+        if method == "GET" and parts == ["decided"]:   # LAB-2869
+            days = max(1, min(int((q.get("days") or ["7"])[0]), 60))
+            return 200, desk.decided(desk.ledger_path(), days)
+        if parts[:1] == ["roadmap"] or (len(parts) == 3 and parts[0] == "issues"):   # LAB-2867
+            if not os.path.exists(LINEAR_KEY):
+                return 200, {"teams": [], "linear": False, "message": "Linear is not set up on this Mac"}
+            try:
+                if method == "GET" and parts == ["roadmap"]:
+                    return 200, desk.roadmap(linear, (q.get("team") or [""])[0] or None)
+                if method == "GET" and len(parts) == 2:
+                    p = desk.project_detail(linear, parts[1])
+                    return (200, p) if p else (404, {"error": "no such project"})
+                if method == "GET" and parts[2] == "states":
+                    return 200, desk.states_for(linear, parts[1])
+                if method == "POST" and parts[2] == "state":
+                    want = str(self.body().get("state") or "")
+                    out = desk.set_state(linear, parts[1], want)
+                    _linear_cache.clear()   # the roadmap shows the change at once
+                    self.audit("issue-state", summary="%s → %s" % (parts[1], out["status"]))
+                    return 200, out
+            except ValueError as e:
+                return 400, {"error": str(e)}
+            return 404, {"error": "not found"}
         if method == "GET" and parts == ["issues"]:   # LAB-2665
             if backend() == "standalone" and not os.path.exists(LINEAR_KEY):   # LAB-2749: no One Roof, no Linear
                 return 200, {"issues": [], "linear": False, "message": "Linear is not set up on this Mac"}
@@ -3678,7 +3707,10 @@ def main():
     else:
         log("helper: keys mode off (%s); token pairing only" % keys().reason)
     start_relay()   # LAB-2807: one outbound connection to the relay (phones away from home, alerts without apns.env)
-    threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
+    if os.environ.get("ROOF_PUSH", "on").strip().lower() != "off":   # 0.11.0: a test copy next to the real helper sends no alerts
+        threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
+    else:
+        log("helper: push alerts off (ROOF_PUSH=off)")
     threading.Thread(target=lambda: (time.sleep(3), _start_files_scan()), daemon=True).start()   # LAB-2826: warm the Files list
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     srv.daemon_threads = True
