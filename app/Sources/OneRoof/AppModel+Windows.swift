@@ -147,8 +147,11 @@ extension AppModel {
     }
 
     /// Rows matching a window's filter and count chip (name, caption, repo, workstream, ticket, stickers, agent, account).
+    /// LAB-2517: a window's rows split into sessions (listed, counted), the Terminals tray and each session's terminal tabs.
+    func terminals(in w: WindowState) -> Board.TerminalSplit { Board.splitTerminals(items(in: w)) }
+
     func visibleItems(in w: WindowState) -> [BoardItem] {
-        var list = items(in: w)
+        var list = terminals(in: w).sessions
         if let chip = w.statusFilter { list = list.filter { chip.matches($0) } }
         // LAB-1514: in the All list, history older than a day (nothing running, not pinned) leaves the window's live list.
         // It is still under the Exited chip and in View › Session Catalog; nothing is deleted.
