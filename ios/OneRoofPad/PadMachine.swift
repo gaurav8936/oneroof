@@ -116,7 +116,9 @@ struct PadMachine: View {
                     try? await Task.sleep(for: .seconds(tab == .mac ? 5 : 15))
                 }
             }
-            .navigationDestination(item: $opening) { PreviewPage(url: $0) }
+            .navigationDestination(item: $opening) { u in   // LAB-2892: through the Mac's Viewer proxy (per-port preview on an older helper)
+                ViewerBrowser(client: model.client, start: u.absoluteString, fallbackPort: u.port)
+            }
             .confirmationDialog("End \(ending?.name ?? "")?", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }),
                                 titleVisibility: .visible) {
                 Button("End process", role: .destructive) { if let p = ending { Task { await end(p) } } }
@@ -211,7 +213,7 @@ struct PadMachine: View {
     }
 
     private func open(port: Int, path: String) async {
-        do { opening = try await model.client?.previewURL(port: port, path: path) } catch { self.error = DeskError.explain(error) }
+        opening = URL(string: "http://localhost:\(port)" + (path.hasPrefix("/") ? path : "/" + path))
     }
 
     // MARK: This Mac

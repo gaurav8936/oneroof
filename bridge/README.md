@@ -482,6 +482,27 @@ ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh      # the iPad simulator paired with 
 Code: `desk.py`, the routes in `roof_bridge.py` (search `0.11.0`). Tests: `tests/test_desk.py` (a temporary ledger and a
 fake Linear; no network).
 
+### 0.17.0 · The Viewer through this Mac (LAB-2891, LAB-2892)
+
+The iPhone and iPad Viewer (a browser inside the session) load pages THROUGH this Mac, so a page keeps its real
+address and every request leaves from the Mac: a UI on :5173 calling its API on :8000 works, and so does a host only
+this Mac's VPN reaches. `browse.py` holds the pure parts (printed addresses, offers, proxy requests); `test_browse.py`
+runs the proxy end to end on loopback.
+
+- `POST /api/browse` → `{host, port, user, password, idleMinutes}`: starts (or reuses) one authenticated HTTP proxy on
+  3940–3949 (CONNECT for https, http and WebSockets; absolute-form http too). The password is new each time the proxy
+  starts; it stops after 30 minutes with nothing open. Through the relay: `409 {"code":"relay"}` (pages need the
+  same network or Tailscale; the relay carries only the sealed API).
+- `GET /api/sessions/<id>/viewer` → `{offers: [{url, source: server|printed, command}]}`: the session's listening
+  servers (as `ports`) first, at the newest printed address on that port, then the other addresses it printed.
+- **WebKit never sends localhost / 127.0.0.1 / [::1] to a proxy** (measured 2026-12-08 on macOS 15 WebKit: it
+  connects directly, which on a phone is the phone). The app asks for `mac.localhost` instead (and a page script
+  rewrites the page's own fetch, XMLHttpRequest, WebSocket and EventSource calls to localhost); the proxy connects
+  `mac.localhost` and its subdomains to this Mac's localhost. A server with a strict CORS or Host allow-list that
+  names only `localhost` sees `mac.localhost` and may refuse; `*.localhost` is allowed by Vite, webpack and Django's
+  debug defaults.
+- The proxy never reaches the helper's own port or itself.
+
 ### 0.16.0 · Actions from the iPad: decide a case, start a trial (LAB-2884, LAB-2886)
 
 Writes ask for Face ID on the iPad and are audited.

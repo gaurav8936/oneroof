@@ -35,7 +35,7 @@ fi
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
-for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roofrelay.py artifacts.py desk.py machine.py runplace.py studio.py sandbox.py parity.py roof-phone roof-share; do
+for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roofrelay.py artifacts.py desk.py machine.py runplace.py browse.py studio.py sandbox.py parity.py roof-phone roof-share; do
   [ -f "$SRC/$f" ] || { echo "missing $SRC/$f" >&2; exit 1; }
   cp "$SRC/$f" "$DEST/$f"
 done

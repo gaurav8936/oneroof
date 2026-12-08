@@ -9,6 +9,7 @@ import OneRoofCore
 struct V2SessionTabs: View {
     /// LAB-1338: captions, feed, chapters and subagents redraw this view (they left AppModel).
     @ObservedObject var engineState = EngineState.shared
+    @ObservedObject private var viewer = WebViewerHub.shared
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
     @ObservedObject var win: WindowState
@@ -18,7 +19,7 @@ struct V2SessionTabs: View {
         self.model = model; self.win = win; self.state = EditorState.of(win.id)
     }
 
-    enum Tab { case terminal, files, changes, subagents }
+    enum Tab { case terminal, files, changes, subagents, viewer }
     /// Whether the focused pane of this window shows its Table view (LAB-1286; the terminal area says when it changes).
     @State private var tableOn = false
     private var current: Tab {
@@ -26,6 +27,7 @@ struct V2SessionTabs: View {
         case .editor: return .files
         case .review: return .changes
         case .subagents: return .subagents
+        case .web: return .viewer
         default: return .terminal
         }
     }
@@ -33,7 +35,7 @@ struct V2SessionTabs: View {
     /// Shown wherever the centre is one of the session's views (an Editor or Review reached from another place too);
     /// Find in Workspace is its own page. The centre sizes the strip from this (LAB-1317), so keep the two in step.
     static func shows(centre: CentreView, viewerPath: String?) -> Bool {
-        [.workspace, .editor, .review, .subagents].contains(centre) && !(centre == .editor && viewerPath == FileKind.searchPath)
+        [.workspace, .editor, .review, .subagents, .web].contains(centre) && !(centre == .editor && viewerPath == FileKind.searchPath)
     }
     static let height: CGFloat = 34
 
@@ -52,6 +54,8 @@ struct V2SessionTabs: View {
             }
             .padding(.horizontal, 10).frame(height: Self.height)
             .background(model.themes.centre.tokens.window.color)
+            .onAppear { model.watchViewer(in: win) }
+            .onChange(of: item?.id) { _, _ in model.watchViewer(in: win) }
             .onReceive(NotificationCenter.default.publisher(for: .tableViewChanged)) { n in
                 if n.object as? String == win.id { tableOn = n.userInfo?["on"] as? Bool ?? false }
             }
@@ -85,6 +89,12 @@ struct V2SessionTabs: View {
             tab("Files", .files, pad: pad) { openFiles(item) }
             tab(changes > 0 ? "Changes \(changes)" : "Changes", .changes, pad: pad) { openChanges(item) }
             tab(subs > 0 ? "Subagents \(subs)" : "Subagents", .subagents, pad: pad) { openSubagents(item) }
+            // LAB-2889: the Viewer, a browser inside the session; n = what the session is serving or printed (LAB-2890).
+            let offers = item.map { viewer.offers[$0.id]?.count ?? 0 } ?? 0
+            tab(offers > 0 ? "Viewer \(offers)" : "Viewer", .viewer, pad: pad,
+                help: offers > 0 ? "Viewer: \(offers) page\(offers == 1 ? "" : "s") this session is serving or printed" : "Viewer: a browser inside this session") {
+                model.show(.web, in: win)
+            }
             // LAB-2517: + Terminal here opens a terminal that belongs to this session (a new tab); ⌘T opens one on its own.
             Button { model.newTerminal(in: item?.session.repoPath, from: item) } label: {
                 Text(level >= 1 ? "+" : "+ Terminal").ui(11.5).foregroundStyle(t.text2.color).lineLimit(1).padding(.horizontal, 8).frame(height: 24)

@@ -480,7 +480,7 @@ final class TerminalAreaController: NSViewController {
         let surface = TerminalSurfaceView(command: model.runtime.attachCommand(agent), workingDirectory: dir, theme: theme, size: size)
         surface.onSearchTotal = { [weak self] n in self?.find.total = n }
         surface.onSearchSelected = { [weak self] n in self?.find.selected = n }
-        surface.onOpenURL = { [weak self] url in self?.openLink(url) }
+        surface.onOpenURL = { [weak self] url in self?.openLink(url, agent: agent) }
         // LAB-825 / LAB-1363: "Current ↓" follows the viewport. Reported only when leaving or reaching the bottom.
         surface.onScrollBottom = { [weak self] _ in self?.update() }
         model.wire(surface, agent: agent)
@@ -922,13 +922,18 @@ final class TerminalAreaController: NSViewController {
     }
 
     /// ⌘-clicked link: local files (file://, absolute paths, ~/…) open in the centre viewer; web links in the browser.
-    private func openLink(_ raw: String) {
+    private func openLink(_ raw: String, agent: String? = nil) {
         var s = raw
         if s.hasPrefix("file://") { s = URL(string: s)?.path ?? String(s.dropFirst(7)) }
         if s.hasPrefix("~") { s = (s as NSString).expandingTildeInPath }
         let pathOnly = s.split(separator: ":").first.map(String.init) ?? s       // drop :line:col
         if pathOnly.hasPrefix("/"), FileManager.default.fileExists(atPath: pathOnly) {
             model.openInViewer(pathOnly)
+        } else if !NSEvent.modifierFlags.contains(.option), let web = WebViewerLinks.normalise(raw) {
+            // LAB-2889: a web link opens in the session's Viewer (⌥-click: the default browser).
+            let owner = agent.flatMap { a in model.items(in: win).first { $0.liveAgent == a || $0.endedShell == a } }
+            let session = owner.flatMap { o in Board.isTerminal(o.session) ? o.session.parentSessionId.flatMap { model.item($0) } ?? o : o }
+            model.openInWebViewer(web, session: session, in: win)
         } else if let u = URL(string: raw) {
             NSWorkspace.shared.open(u)
         }

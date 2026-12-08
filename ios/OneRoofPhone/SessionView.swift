@@ -145,7 +145,7 @@ struct SessionView: View {
                         }
                         Button { live?.hideKeyboard(); showChanges = true } label: { Label("Changes", systemImage: "plusminus") }
                         Button { live?.hideKeyboard(); showFiles = true } label: { Label("Files", systemImage: "doc.on.doc") }
-                        Button { live?.hideKeyboard(); showPreview = true } label: { Label("Preview", systemImage: "safari") }
+                        Button { live?.hideKeyboard(); showPreview = true } label: { Label("Viewer", systemImage: "globe") }
                         Button { live?.hideKeyboard(); showHistory = true } label: { Label("History as text", systemImage: "text.alignleft") }
                     }
                     Menu {
@@ -173,7 +173,7 @@ struct SessionView: View {
                 if isLive, let live { live.sendText(said, submit: true) } else { act { try await $0.send(session.id, text: said, submit: true) } }
             }
         }
-        .sheet(isPresented: $showPreview) { PreviewList(session: session) }
+        .sheet(isPresented: $showPreview) { SessionViewerSheet(session: session) }   // LAB-2892 (was Preview, LAB-2666)
         .sheet(isPresented: $showSnippets) {
             SnippetsSheet { s in
                 if isLive, let live { live.sendText(s, submit: true) } else { act { try await $0.send(session.id, text: s, submit: true) } }

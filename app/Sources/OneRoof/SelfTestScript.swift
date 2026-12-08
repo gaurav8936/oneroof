@@ -9,6 +9,7 @@ import OneRoofCore
 ///
 ///   wait <seconds>                 terminal [dir]               type <text>        (types text + Return)
 ///   send <text>                    (into the selected session through roofd, + Return)
+///   viewer <url>|offer             (LAB-2889: open an address, or the session's first offer, in its Viewer)
 ///   plan <name>|<agent>|<repo>|<opening>|<launch 0/1>         select <session name>
 ///   rename <name> (the selected session, as Rename… does)   steps <n> (add finished steps)   checktop (top strip fits?)
 ///   launch · close · delete · reopen · interrupt · popout · quit · newsession (⌘N sheet) · keys <text> (into the sheet)
@@ -108,6 +109,13 @@ enum SelfTestScript {
         case "type":
             app.main.terminalArea.focusTerminal()
             SelfTest.type(arg + "\r", into: app.main.window)
+            delay = 1
+        case "viewer":
+            // LAB-2889: open an address (or the first thing the session offers, `viewer offer`) in the selected session's Viewer.
+            if arg == "offer" {
+                if let s = m.viewerSession(in: m.active), let o = WebViewerHub.shared.offers[s.id]?.first { m.openInWebViewer(o.url, session: s) }
+                else { log(out, "  no offer") }
+            } else { m.openInWebViewer(arg) }
             delay = 1
         case "send":
             // Type into the selected session through the runtime (roofd input), not synthetic key events.

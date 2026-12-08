@@ -48,6 +48,7 @@ import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
 import desk  # noqa: E402  (0.11.0, LAB-ONEROOF-IPAD v2: Home, Projects, the Inbox's loop items)
 import machine  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Resources, every localhost server, Chrome's localhost tabs)
 import runplace  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Loops, Trace, Ship)
+import browse  # noqa: E402  (0.17.0, LAB-2891: the Viewer through this Mac)
 import studio  # noqa: E402  (0.13.0, LAB-ONEROOF-IPAD v4: Intake, Factory, Agents, Evals, Train)
 import sandbox  # noqa: E402  (0.14.0, LAB-ONEROOF-IPAD v5: Emulator, Trials, Learn)
 import parity  # noqa: E402  (0.15.0, LAB-ONEROOF-IPAD v6: every Settings pane, the Workbench map)
@@ -55,7 +56,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.16.0"
+VERSION = "0.17.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -1419,7 +1420,7 @@ def ports(sid):
     pids = process_tree(info["pid"])
     _, out = _run(["/usr/sbin/lsof", "-a", "-p", ",".join(str(p) for p in sorted(pids)), "-iTCP", "-sTCP:LISTEN",
                    "-P", "-n", "-Fpcn"], timeout=5)
-    own = {PORT} | set(PREVIEW_PORTS)
+    own = {PORT} | set(PREVIEW_PORTS) | set(BROWSE_PORTS)
     return [p for p in parse_lsof_listen(out.decode("utf-8", "replace")) if p["port"] not in own]
 
 
@@ -1602,6 +1603,135 @@ def preview(target, host):
             "target": target, "idleMinutes": PREVIEW_IDLE // 60}
 
 
+# ─────────────────────────────── 0.17.0 · LAB-2891 · the Viewer through this Mac ───────────────────────────────
+# One authenticated HTTP proxy (CONNECT for https and WebSockets, absolute-form for plain http). The iPad and iPhone
+# Viewer point their web view at it, so a page keeps its real address and every request leaves from this Mac: a
+# localhost app calling another localhost port works, and so does a host only this Mac's VPN reaches. Reached on the
+# LAN or Tailscale only (never through the relay). The password is new every time the proxy starts; it stops after
+# BROWSE_IDLE with nothing open.
+BROWSE_PORTS = range(3940, 3950)
+BROWSE_IDLE = 30 * 60
+BROWSE_USER = "roof"
+_browse = {}   # {"port", "key", "sock", "last", "active"} while the proxy runs
+_browse_lock = threading.Lock()
+
+
+def _browse_conn(conn, entry):
+    with _browse_lock:
+        entry["active"] += 1
+    try:
+        conn.settimeout(30)
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            c = conn.recv(65536)
+            if not c:
+                return
+            buf += c
+            if len(buf) > 65536:
+                return
+        head, rest = buf.split(b"\r\n\r\n", 1)
+        try:
+            req = browse.parse_request(head)
+        except browse.BadRequest as e:
+            conn.sendall(browse.error_page("400 Bad Request", str(e)))
+            return
+        if not browse.auth_ok(req["headers"], BROWSE_USER, entry["key"]):
+            conn.sendall(browse.DENY)
+            return
+        if req["port"] in (PORT, entry["port"]):   # the helper's own API and proxy are never reached through it
+            conn.sendall(browse.error_page("403 Forbidden", "Not through the Viewer."))
+            return
+        try:
+            up = socket.create_connection((browse.dial_host(req["host"]), req["port"]), timeout=8)
+        except OSError as e:
+            conn.sendall(browse.error_page("502 Bad Gateway", "This Mac could not reach %s:%d (%s)."
+                                           % (req["host"], req["port"], e.strerror or e)))
+            return
+        up.settimeout(None)
+        conn.settimeout(None)
+        if req["tunnel"]:
+            conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            if rest:
+                up.sendall(rest)
+        else:
+            up.sendall(browse.forward_head(req) + rest)
+        _splice(conn, up, entry)
+    except OSError:
+        pass
+    finally:
+        with _browse_lock:
+            entry["active"] -= 1
+            entry["last"] = time.time()
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def _browse_serve(entry):
+    s = entry["sock"]
+    s.settimeout(30)
+    while True:
+        try:
+            conn, _ = s.accept()
+        except socket.timeout:
+            if entry["active"] == 0 and time.time() - entry["last"] > BROWSE_IDLE:
+                break
+            continue
+        except OSError:
+            break
+        entry["last"] = time.time()
+        threading.Thread(target=_browse_conn, args=(conn, entry), daemon=True).start()
+    with _browse_lock:
+        if _browse.get("sock") is s:
+            _browse.clear()
+    try:
+        s.close()
+    except OSError:
+        pass
+    log("browse proxy closed (idle)")
+
+
+def browse_start(host):
+    """Start (or reuse) the Viewer's proxy; what the app puts in its web view's proxy settings."""
+    with _browse_lock:
+        if not _browse:
+            s = None
+            for p in BROWSE_PORTS:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                try:
+                    s.bind((HOST, p))
+                    s.listen(64)
+                    break
+                except OSError:
+                    s.close()
+                    s = None
+            if s is None:
+                raise RoofdError("no free Viewer port (3940-3949)")
+            _browse.update({"port": s.getsockname()[1], "key": secrets.token_urlsafe(24), "sock": s,
+                            "last": time.time(), "active": 0})
+            threading.Thread(target=_browse_serve, args=(_browse,), daemon=True).start()
+            log("browse proxy on %d" % _browse["port"])
+        _browse["last"] = time.time()
+        entry = dict(_browse)
+    h = (host or "").strip()
+    if h.startswith("["):
+        h = h[1:h.index("]")]
+    else:
+        h = h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+    return {"host": h or "127.0.0.1", "port": entry["port"], "user": BROWSE_USER, "password": entry["key"],
+            "idleMinutes": BROWSE_IDLE // 60}
+
+
+def viewer_offers(sid):
+    """What the session's Viewer offers: its servers, then the addresses it printed (LAB-2890 on the iPad/iPhone)."""
+    try:
+        text = roofd("read", {"id": sid, "lines": 400}, timeout=4).get("text", "")
+    except RoofdError:
+        text = ""
+    return {"offers": browse.offers(ports(sid), browse.extract(text))}
+
+
 # ─────────────────────────────── 0.12.0 · LAB-ONEROOF-IPAD v3: the Mac (machine.py) ───────────────────────────────
 def session_roots():
     """{root pid: (session id, name)} for every live roofd session, so a server or a process names its session."""
@@ -1622,7 +1752,7 @@ def session_roots():
 
 def localhost_servers(chrome=False):
     procs = machine.parse_ps(machine.run(machine.PS_ARGS))
-    own = {PORT} | set(PREVIEW_PORTS)
+    own = {PORT} | set(PREVIEW_PORTS) | set(BROWSE_PORTS)
     out = {"servers": machine.localhost(machine.run(machine.LSOF_ARGS, timeout=8), procs, session_roots(), own)}
     if chrome:
         out["chrome"] = machine.chrome_localhost()
@@ -3518,6 +3648,11 @@ class Handler(BaseHTTPRequestHandler):
             if backend() == "standalone" and not os.path.exists(LINEAR_KEY):   # LAB-2749: no One Roof, no Linear
                 return 200, {"issues": [], "linear": False, "message": "Linear is not set up on this Mac"}
             return 200, issues((q.get("project") or [""])[0], (q.get("q") or [""])[0])
+        if method == "POST" and parts == ["browse"]:   # LAB-2891: the Viewer's proxy (LAN / Tailscale only)
+            if self.relayed():
+                return 409, {"error": "The Viewer needs this Mac on the same network or on Tailscale", "code": "relay"}
+            self.audit("browse", summary="viewer proxy")
+            return 200, browse_start(self.headers.get("Host", ""))
         if method == "POST" and parts == ["preview"]:   # LAB-2666
             port = self.body().get("port") or 0
             self.audit("preview", summary="port %s" % port)
@@ -3577,6 +3712,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, context(sid)
             if method == "GET" and action == "ports":   # LAB-2666
                 return 200, ports(sid)
+            if method == "GET" and action == "viewer":   # LAB-2892: what this session's Viewer offers
+                return 200, viewer_offers(sid)
             if method == "GET" and action == "conversation":   # LAB-2684
                 q = parse_qs(url.query)
                 around = max(0, min(int((q.get("around") or ["2"])[0]), 10))
