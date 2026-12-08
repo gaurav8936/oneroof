@@ -819,10 +819,13 @@ final class AppModel: ObservableObject {
     }
 
     /// File › New Terminal (⌘T): a plain shell in ~/Projects (or the selected session's repo), launched at once.
-    func newTerminal(in dir: String? = nil) {
+    /// LAB-2517: `from` is the row it was opened from; a terminal opened from a session (or one of its tabs) belongs to
+    /// that session and shows as its tab, one opened on its own goes to the Terminals tray (Board.splitTerminals).
+    func newTerminal(in dir: String? = nil, from: BoardItem? = nil) {
         let repo = dir ?? Workspace.projectsRoot
         let n = stored.filter { !$0.agent.isAgent }.count + 1
         var s = Session(name: "Terminal \(n)", agent: .shell, repoPath: repo, lifecycle: .idle)
+        s.parentSessionId = Board.terminalOwner(of: from)
         s.startInRepo = repo != Workspace.projectsRoot
         createPlanned(s, launchNow: true)
     }

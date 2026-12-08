@@ -255,7 +255,7 @@ final class TerminalAreaController: NSViewController {
                                       composer: composerOpen.contains(leafId),
                                       onCompose: liveSurface && model.settings.ui2 && !model.settings.alwaysShowComposer
                                           && item?.session.agent.isAgent == true ? { [weak self] in self?.toggleComposer(leafId) } : nil,
-                                      onNewTerminal: { [weak self] in self?.newTerminal(in: item?.session.repoPath) },
+                                      onNewTerminal: { [weak self] in self?.newTerminal(in: item?.session.repoPath, from: item) },
                                       running: runningCmd,
                                       onStop: runningCmd == nil ? nil : { [weak self] in if let item { self?.stopForeground(item) } })))
             pv.layer?.borderWidth = multi && focused ? 1 : 0
@@ -490,7 +490,8 @@ final class TerminalAreaController: NSViewController {
             if let l = self.tree.leaves.first(where: { $0.session.flatMap { self.model.item($0)?.liveAgent } == agent }) {
                 self.focus(pane: l.id)
             }
-            if split { self.splitWithNewTerminal(sideBySide: true, in: cwd) } else { self.newTerminal(in: cwd) }
+            let from = self.model.sessionItems.first { $0.liveAgent == agent }   // LAB-2517: the new terminal is this session's tab
+            if split { self.splitWithNewTerminal(sideBySide: true, in: cwd, from: from) } else { self.newTerminal(in: cwd, from: from) }
         }
         surface.onProcessExit = { [weak self] _ in
             // The attach client ended (agent closed or detached): forget it; reselecting reattaches.
@@ -804,15 +805,15 @@ final class TerminalAreaController: NSViewController {
     // MARK: New terminal (LAB-745)
 
     /// A plain shell in `dir` (or ~/Projects), shown in the focused pane once it starts.
-    func newTerminal(in dir: String?) {
+    func newTerminal(in dir: String?, from: BoardItem? = nil) {
         let d = dir.flatMap { Workspace.isInsideProjects($0) ? $0 : nil }
-        model.newTerminal(in: d)
+        model.newTerminal(in: d, from: from)
     }
 
     /// A new pane beside (or below) the focused one with a new plain shell in it.
-    func splitWithNewTerminal(sideBySide: Bool, in dir: String?) {
+    func splitWithNewTerminal(sideBySide: Bool, in dir: String?, from: BoardItem? = nil) {
         split(sideBySide: sideBySide)
-        newTerminal(in: dir)
+        newTerminal(in: dir, from: from)
     }
 
     // MARK: Pane commands (View › Panes)
