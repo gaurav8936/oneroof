@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.3 — Terminals get their own place (7 Dec 2026)
+
+- **Terminals leave the session list.** Plain terminals are no longer listed or counted as sessions. One opened on
+  its own sits in a Terminals tray at the bottom of the list; when it exits, it disappears (LAB-2517).
+- **A session's terminals are its tabs.** A terminal opened from a session (+ Terminal, Open terminal in repo, or a
+  split) appears as a `>_ 1`, `>_ 2` tab next to the session's own Terminal tab, and the session row shows a `>_ N`
+  chip. The iPhone app is unchanged (LAB-2517).
+
 ## 2.1.2 — New looks, steadier shared terminals, centred rail (7 Dec 2026)
 
 - **Three new looks from the iPhone: Graphite, Lagoon and Indigo.** Peach Paper is retired; anyone using it moves to
