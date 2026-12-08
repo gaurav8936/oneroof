@@ -23,7 +23,11 @@
 3. Xcode is signed in with the owner's Apple ID (Settings › Accounts); `bash ios/pad-device.sh` opens the project on
    OneRoofPhone and shows the steps. Command-line builds then sign with that account too (`-allowProvisioningUpdates`).
 
-## Install or update (an agent can do it; cable connected, iPad unlocked)
+## TestFlight only (owner 2026-12-08)
+
+The owner's iPad and iPhone get One Roof from **TestFlight only**. Each new version: bump `CURRENT_PROJECT_VERSION`, archive the OneRoofPhone scheme, upload with the App Store Connect API key (`~/.config/oneroof/sign.env`, `xcodebuild -exportArchive -authenticationKey…`), and tell the owner the build number. The cable install below is for a development iPad only; never use it on the owner's devices (same bundle id, it fights the TestFlight copy).
+
+## Install or update (development iPad only) (an agent can do it; cable connected, iPad unlocked)
 
 ```bash
 cd ~/Projects/labs/oneroof/ios && xcodegen generate
