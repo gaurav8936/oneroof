@@ -84,10 +84,14 @@ public enum Board {
         return .now
     }
 
-    /// Inside Now, work you marked as in hand comes first (WIP, Important), then the rest.
+    /// Inside Now (LAB-2895): Important, then Next, then work in hand (WIP), then the rest, then Low.
     static func nowRank(tags: [String]) -> Int {
         let ids = Set(tags.map { Sticker.resolve($0).id })
-        return ids.contains("wip") || ids.contains("important") ? 0 : 1
+        if ids.contains("important") { return 0 }
+        if ids.contains("next") { return 1 }
+        if ids.contains("wip") { return 2 }
+        if ids.contains("low") { return 4 }
+        return 3
     }
 
     /// Each row's tier; a run terminal takes its parent session's, so it stays right under it.
