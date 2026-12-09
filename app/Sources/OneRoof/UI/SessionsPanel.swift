@@ -333,7 +333,7 @@ struct SessionContextMenu: View {
         // rows of swatches, one click each, instead of a submenu of colour names or a second panel.
         // LAB-2895: one submenu per group (Priority · Status · Kind, plus your own); each sticker is its own line, drawn
         // as the full chip it is on the row. The submenu title says what is on. (2.1.4's palette rows shrank the chips
-        // to unreadable specks.) Priority is one at a time (AppModel.toggleSticker).
+        // to unreadable specks.) One sticker per group (Sticker.toggled).
         Section("Stickers") {
             let ids = Set(it.session.tags.map { Sticker.resolve($0).id }).union(it.status == .next ? ["next"] : [])
             let own = Sticker.pickable(for: it.session.tags).filter { !$0.builtIn }

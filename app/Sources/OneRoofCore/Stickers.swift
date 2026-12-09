@@ -98,12 +98,27 @@ public struct Sticker: Identifiable, Equatable, Sendable {
         Sticker(id: "low", label: "Low", symbol: "arrow.down.circle.fill", pastel: p("slate"), builtIn: true),
     ]
 
-    /// LAB-2895 · the three groups the session menu shows, as rows of real stickers. Priority is one at a time and
-    /// sorts Active (Important → Next → the rest → Low, then the Parked tier); Status and Kind can stack.
+    /// LAB-2895 · the three groups the session menu shows. Each holds ONE sticker at a time (owner, 2026-12-09: "you
+    /// can't have low and important priority and parked at the same time"). Priority sorts Active (Important → Next →
+    /// the rest → Low, then the Parked tier).
     public static let priorityIds = ["important", "next", "low", "parked"]
     public static let statusIds = ["wip", "blocked", "review", "shipped"]
     public static let kindIds = ["bug", "idea", "research"]
     public static func group(_ ids: [String]) -> [Sticker] { ids.compactMap { id in catalog.first { $0.id == id } } }
+    /// The group a built-in sticker belongs to; nil for your own stickers, which stack freely.
+    public static func groupIds(of id: String) -> [String]? { [priorityIds, statusIds, kindIds].first { $0.contains(id) } }
+
+    /// A session's tags after clicking `tag` in the menu: it goes on and takes every other sticker of its group off; if
+    /// it was already the only one on, it comes off. (An older session holding several gets down to the one clicked,
+    /// even when that one was already on.) Other groups and your own stickers stay.
+    public static func toggled(_ tags: [String], _ tag: String) -> [String] {
+        let key = resolve(tag).id, same = groupIds(of: key) ?? []
+        let others = tags.filter { let k = resolve($0).id; return k != key && same.contains(k) }
+        if tags.contains(where: { resolve($0).id == key }) {
+            return others.isEmpty ? tags.filter { resolve($0).id != key } : tags.filter { !others.contains($0) }
+        }
+        return tags.filter { !same.contains(resolve($0).id) } + [tag]
+    }
 
     /// One short line on what the sticker says about a session (LAB-257), shown next to it in menus and on hover.
     public var meaning: String {
