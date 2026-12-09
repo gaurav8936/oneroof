@@ -331,23 +331,27 @@ struct SessionContextMenu: View {
         Divider()
         // LAB-300: stickers are labels only (the meaning was noise), and colours and emoji sit in the menu itself as
         // rows of swatches, one click each, instead of a submenu of colour names or a second panel.
-        // LAB-2895: each sticker as it looks on the row, in three rows (Priority · Status · Kind) plus your own; a
-        // ring marks the ones that are on. Priority is one at a time (AppModel.toggleSticker).
+        // LAB-2895: one submenu per group (Priority · Status · Kind, plus your own); each sticker is its own line, drawn
+        // as the full chip it is on the row. The submenu title says what is on. (2.1.4's palette rows shrank the chips
+        // to unreadable specks.) Priority is one at a time (AppModel.toggleSticker).
         Section("Stickers") {
             let ids = Set(it.session.tags.map { Sticker.resolve($0).id }).union(it.status == .next ? ["next"] : [])
             let own = Sticker.pickable(for: it.session.tags).filter { !$0.builtIn }
             let rows: [(String, [Sticker])] = [("Priority", Sticker.group(Sticker.priorityIds)), ("Status", Sticker.group(Sticker.statusIds)),
                                                ("Kind", Sticker.group(Sticker.kindIds))] + (own.isEmpty ? [] : [("Yours", own)])
             ForEach(rows, id: \.0) { row in
-                ControlGroup {
+                let on = row.1.filter { ids.contains($0.id) }
+                Menu {
                     ForEach(row.1) { s in
-                        Button { model.toggleSticker(it, s.id) } label: {
-                            Label { Text(s.label + (ids.contains(s.id) ? ", on" : "")) } icon: { Image(nsImage: MenuArt.chip(s, on: ids.contains(s.id))) }
-                        }
-                        .help(s.meaning)
+                        // The chip alone is the label: a plain menu line draws it at full size (an icon beside text
+                        // is dropped by SwiftUI, and a palette row shrinks it). The ring marks the ones that are on.
+                        Button { model.toggleSticker(it, s.id) } label: { Image(nsImage: MenuArt.chip(s, on: ids.contains(s.id))) }
+                            .accessibilityLabel(s.label + (ids.contains(s.id) ? ", on" : ""))
+                            .help(s.meaning)
                     }
+                } label: {
+                    Text(row.0 + (on.isEmpty ? "" : ": " + on.map(\.label).joined(separator: ", ")))
                 }
-                .controlGroupStyle(.palette)
             }
         }
         Section("Row Colour") {

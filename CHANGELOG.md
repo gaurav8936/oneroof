@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.5 — A sticker menu you can read (8 Dec 2026)
+
+- **Stickers you can read.** 2.1.4 squeezed the stickers in the right-click menu into tiny specks. Stickers now sit in
+  three submenus, Priority, Status and Kind, each sticker a full-size chip on its own line with a ring on the ones that
+  are on; the submenu title says what is on ("Priority: Important"). The arrow, pause and tick inside Next, Low,
+  Parked and Shipped now show instead of a plain dot (LAB-2895).
+
 ## 2.1.4 — Bolder session terminals, stickers v2, the Viewer (8 Dec 2026)
 
 - **A session's terminals stand out.** A terminal opened from a session is now a bold accent tab, `↳ Shell 1`, with a
