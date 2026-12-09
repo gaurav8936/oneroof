@@ -264,7 +264,9 @@ enum MenuArt {
     /// sticker that is on gets an accent ring. Menus drop a toggle's icon, so the menu showed bare words before.
     static func chip(_ s: Sticker, on: Bool) -> NSImage {
         let fill = ns(s.pastel.bold), ink = ns(s.pastel.boldInk)
-        let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold).applying(.init(paletteColors: [ink]))
+        // A glyph inside a filled circle (Next's arrow, Shipped's tick…) takes the chip colour, or it vanishes into the dot.
+        let colors = ["circle.fill", "seal.fill"].contains { s.symbol.hasSuffix($0) } ? [fill, ink] : [ink]
+        let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold).applying(.init(paletteColors: colors))
         let sym = NSImage(systemSymbolName: s.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
         let base = NSFont.systemFont(ofSize: 11.5, weight: .bold)
         let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 11.5) } ?? base
