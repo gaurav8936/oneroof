@@ -260,6 +260,39 @@ enum MenuArt {
         return img
     }
 
+    /// LAB-2895: the whole sticker as it looks on a row (bold colour, icon and label), for the menu's sticker rows; a
+    /// sticker that is on gets an accent ring. Menus drop a toggle's icon, so the menu showed bare words before.
+    static func chip(_ s: Sticker, on: Bool) -> NSImage {
+        let fill = ns(s.pastel.bold), ink = ns(s.pastel.boldInk)
+        let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .bold).applying(.init(paletteColors: [ink]))
+        let sym = NSImage(systemSymbolName: s.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
+        let base = NSFont.systemFont(ofSize: 11.5, weight: .bold)
+        let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 11.5) } ?? base
+        let text = NSAttributedString(string: s.label, attributes: [.font: font, .foregroundColor: ink])
+        let ts = text.size(), iw = sym?.size.width ?? 0
+        let ring: CGFloat = 2, h: CGFloat = 18 + ring * 2
+        let w = ceil(8 + iw + 4 + ts.width + 9) + ring * 2
+        let img = NSImage(size: NSSize(width: w, height: h), flipped: false) { r in
+            let pill = r.insetBy(dx: ring, dy: ring)
+            if on {
+                NSColor.controlAccentColor.setStroke()
+                let o = NSBezierPath(roundedRect: r.insetBy(dx: 1, dy: 1), xRadius: (h - 2) / 2, yRadius: (h - 2) / 2)
+                o.lineWidth = 2; o.stroke()
+            }
+            fill.setFill(); NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+            var x = pill.minX + 8
+            if let sym {
+                let sz = sym.size
+                sym.draw(in: NSRect(x: x, y: pill.midY - sz.height / 2, width: sz.width, height: sz.height)); x += sz.width + 4
+            }
+            text.draw(at: NSPoint(x: x, y: pill.midY - ts.height / 2))
+            return true
+        }
+        img.isTemplate = false
+        img.accessibilityDescription = s.label + (on ? ", on" : "")
+        return img
+    }
+
     /// A sticker's icon on its own pastel, like the sticker on a row.
     static func sticker(_ s: Sticker) -> NSImage {
         let fill = ns(s.pastel.fill(dark: false)), ink = ns(s.pastel.ink(dark: false))

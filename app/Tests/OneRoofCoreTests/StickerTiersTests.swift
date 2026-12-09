@@ -51,4 +51,27 @@ final class StickerTiersTests: XCTestCase {
             XCTAssertNotEqual(p.bold, p.lightFill)
         }
     }
+
+    // LAB-2895: Priority sorts Active: Important → Next → WIP → the rest → Low.
+    func test_LAB2895_priorityOrdersNow() {
+        let ranks = [["important"], ["next"], ["wip"], [], ["low"]].map { Board.nowRank(tags: $0) }
+        XCTAssertEqual(ranks, ranks.sorted())
+        XCTAssertEqual(Set(ranks).count, 5)
+        XCTAssertEqual(Board.activeTier(tags: ["low"]), .now, "Low is still open work, not parked")
+    }
+
+    func test_LAB2895_menuGroupsCoverTheSetOnce() {
+        let all = Sticker.priorityIds + Sticker.statusIds + Sticker.kindIds
+        XCTAssertEqual(Set(all).count, all.count)
+        XCTAssertEqual(Sticker.group(all).count, all.count, "every id is a built-in sticker")
+        XCTAssertEqual(Sticker.resolve("Low").id, "low")
+    }
+
+    func test_LAB2895_reviewAndIdeaNoLongerLookLikeShipped() {
+        let bold = { (id: String) in Sticker.resolve(id).pastel.bold }
+        XCTAssertNotEqual(Sticker.resolve("review").pastel.name, Sticker.resolve("shipped").pastel.name)
+        XCTAssertEqual(Sticker.resolve("review").pastel.name, "butter")
+        XCTAssertEqual(Set((Sticker.priorityIds + Sticker.statusIds + Sticker.kindIds).map(bold)).count, 11, "every sticker has its own colour")
+        XCTAssertFalse(Sticker.rowColors.contains { $0.name == "slate" })
+    }
 }

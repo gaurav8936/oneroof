@@ -12,6 +12,7 @@ enum CentreView: String, CaseIterable, Codable {
     case intake   // LAB-2452: planned (BUILD)
     case emulator   // 2.0.16: the Emulator place (SANDBOX since Trials T1a)
     case trials     // Trials T1a (LAB-2558): the Trials place (SANDBOX)
+    case web        // LAB-2889: the session's Viewer (a browser inside the session)
 
     var title: String {
         switch self {
@@ -33,6 +34,7 @@ enum CentreView: String, CaseIterable, Codable {
         case .intake: return "Intake"
         case .emulator: return "Emulator"
         case .trials: return "Trials"
+        case .web: return "Viewer"
         case .agents: return "Agents"
         case .factory: return "Factory"
         case .train: return "Train"
