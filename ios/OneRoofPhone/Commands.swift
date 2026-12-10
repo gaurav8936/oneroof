@@ -40,6 +40,7 @@ struct SelectSheet: View {
     let text: String
     let session: RemoteSession
     let fontSize: Double
+    let onOpenViewer: (URL) -> Void
     @State private var run: RunRequest?
     @State private var copied = false
 
@@ -62,9 +63,9 @@ struct SelectSheet: View {
                     }
                     Divider()
                 }
-                SelectableText(text: text, fontSize: fontSize) { picked in
-                    run = RunRequest(command: picked, session: session)
-                }
+                SelectableText(text: text, fontSize: fontSize, onRun: {
+                    run = RunRequest(command: $0, session: session)
+                }, onOpenViewer: onOpenViewer)
             }
             .navigationTitle("Select")
             .navigationBarTitleDisplayMode(.inline)
@@ -87,8 +88,9 @@ struct SelectableText: UIViewRepresentable {
     let text: String
     let fontSize: Double
     let onRun: (String) -> Void
+    let onOpenViewer: (URL) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onRun: onRun) }
+    func makeCoordinator() -> Coordinator { Coordinator(onRun: onRun, onOpenViewer: onOpenViewer) }
 
     func makeUIView(context: Context) -> UITextView {
         let v = CleanCopyTextView()
@@ -110,13 +112,24 @@ struct SelectableText: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         let onRun: (String) -> Void
-        init(onRun: @escaping (String) -> Void) { self.onRun = onRun }
+        let onOpenViewer: (URL) -> Void
+
+        init(onRun: @escaping (String) -> Void, onOpenViewer: @escaping (URL) -> Void) {
+            self.onRun = onRun
+            self.onOpenViewer = onOpenViewer
+        }
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
             let picked = (textView.text as NSString).substring(with: range)
             guard !picked.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return UIMenu(children: suggestedActions) }
             let run = UIAction(title: "Run…", image: UIImage(systemName: "play.fill")) { [onRun] _ in onRun(picked) }
-            return UIMenu(children: [run] + suggestedActions)
+            var actions: [UIMenuElement] = [run]
+            if let url = LiveTerminalModel.webSelection(picked) {
+                actions.insert(UIAction(title: "Open in Viewer", image: UIImage(systemName: "globe")) { [onOpenViewer] _ in
+                    onOpenViewer(url)
+                }, at: 0)
+            }
+            return UIMenu(children: actions + suggestedActions)
         }
     }
 }
