@@ -61,7 +61,12 @@ final class WindowState: ObservableObject, Identifiable {
     @Published var centre: CentreView = .workspace {
         didSet { if let p = centre.place, p != place { place = p } }
     }
-    @Published var selectedId: String?
+    @Published var selectedId: String? {
+        // LAB-2927: every session you look at, for Back / Forward (not while moving through the history itself).
+        didSet { if !walkingHistory, let id = selectedId, id != oldValue { selectionHistory.push(id) } }
+    }
+    var selectionHistory = SelectionHistory()
+    var walkingHistory = false
     /// A file or folder in the centre (Editor, or the viewer for Markdown, images, HTML and folders).
     @Published var viewerPath: String?
     @Published var viewerLine: Int?

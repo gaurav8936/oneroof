@@ -185,6 +185,12 @@ public enum Board {
             items.append(item)
         }
 
+        // LAB-2920: the row id of the session a runtime id belongs to (stored, or adopted below).
+        let rowOf = Dictionary(stored.compactMap { s in s.runtimeId.map { ($0, s.id) } }, uniquingKeysWith: { a, _ in a })
+        func parentRow(_ r: RuntimeSessionState) -> String? {
+            r.parent.map { rowOf[$0] ?? Session.adoptedPrefix + $0 }
+        }
+
         for a in snapshot.agents where !used.contains(a.id) {
             let kind = a.agent ?? .claude
             let cwd = a.cwd ?? Workspace.projectsRoot
@@ -195,14 +201,28 @@ public enum Board {
                 ? Session.phoneDisplayName(label: a.label, agent: kind)
                 : a.id.hasPrefix(Session.terminalPrefix) || a.id.hasPrefix("pane:")
                 ? ((title?.isEmpty == false ? title! : kind.displayName) + " (unnamed)") : a.id
-            let s = Session(
+            var s = Session(
                 id: Session.adoptedPrefix + a.id, name: display, agent: kind, repoPath: cwd,
                 workstream: Workspace.workstream(in: [a.id, title ?? ""].joined(separator: " ")),
                 lifecycle: .idle, runtimeId: a.id)
+            s.parentSessionId = parentRow(a)   // LAB-2920: an agent another session started sits under it
             items.append(BoardItem(
                 id: s.id, session: s, status: SessionStatus(a.status),
                 liveAgent: a.id, paneId: a.pane, workspaceId: a.groupId,
                 detectedAccount: accounts[a.id], adopted: true, title: title, ready: a.ready))
+        }
+        // LAB-2920: a plain session an agent started with `roof session run` (a dev server, a test watcher) is adopted
+        // under its parent, so the owner sees what the agent opened. Other unknown shells stay hidden, as before.
+        for sh in snapshot.sessions where !sh.isAgent && !used.contains(sh.id) && sh.parent != nil {
+            let used_ = Set(items.compactMap { $0.liveAgent ?? $0.session.runtimeId })
+            guard !used_.contains(sh.id) else { continue }
+            var s = Session(id: Session.adoptedPrefix + sh.id, name: sh.label ?? sh.id, agent: .shell,
+                            repoPath: sh.cwd ?? Workspace.projectsRoot, lifecycle: .idle, runtimeId: sh.id)
+            s.parentSessionId = parentRow(sh)
+            items.append(BoardItem(
+                id: s.id, session: s, status: sh.program.map { _ in SessionStatus(sh.status) } ?? .idle,
+                liveAgent: sh.id, paneId: sh.pane, workspaceId: sh.groupId,
+                detectedAccount: nil, adopted: true, title: sh.title, ready: true))
         }
         // Where each live session is working now (its agent's last file or `cd`, or its terminal's folder).
         let live = Dictionary(snapshot.sessions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

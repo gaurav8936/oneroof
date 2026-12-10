@@ -134,3 +134,32 @@ Order: measure first, then the cheapest high-value Mac work, then the agent surf
 - Resume could bring back a Full-permission session silently (blocked by the Manual-by-default rule).
 - `roof session send` could be used to push input into the owner's session (blocked by the Inbox ask).
 - Parallel sessions on the same repo: build each phase in its own worktree (`wt-new.sh`), land with `wt-land.sh`.
+
+---
+
+## 4. Outcome (built 2026-12-09, worktree `wt/lab-oneroof-studio/rex`)
+
+| Phase | Issue | State | What was built | Tests |
+|---|---|---|---|---|
+| R0 | LAB-2930, LAB-2931 | QA | Measured: Ghostty drops OSC 7501 (holder scanner needed); Codex/agy/Kimi emit it; after a crash roofd lists 0 sessions | `docs/architecture/20261209_01_r0-osc-status-and-reboot-spikes.md` |
+| R1 | LAB-2922 | QA | OSC 7501 scanner/records in the holder, top StatusEngine signal, row caption with message and progress | ProgramStatusTests 18, ProgramStatusHolderTests 2 |
+| R1 | LAB-2921 | QA | Resume sheet after a restart: live-set snapshot by boot time, Claude/Codex conversations, Full → Manual unless kept | RebootResumeTests 7 |
+| R1 | LAB-2927 (part 1) | QA | ⇧⌘↑/⇧⌘↓ jump to prompt; scrollback 8 → 32 MB (measured ≈ scrollback + 5 MB) | V2LayoutTests |
+| R2 | LAB-2920 | QA | `roof session` (= `roofd ctl`): ls/info/capture/send/run/kill/wait; children adopted under their parent; writes outside own tree refused (exit 5) | SessionCtlTests 4, BoardChildSessionTests 2 |
+| R2 | LAB-2924 | QA | `oneroof-session` skill (synced by `roof install`) + SessionStart line inside a session | tests/run.sh 89/89 |
+| R2 | LAB-2925 | QA | `roof api list/describe/call`, a schema for every method, checked both ways | ApiSchemaTests 4 |
+| R3 | LAB-2923 | QA | `roof events` (events.jsonl), port scan every 3 s while followed, loop events while scheduled runs are on | EventsTests 2 |
+| R3 | LAB-2926 | QA | `BROWSER=roof-open` → the session's Viewer; default browser after 4 s; `oneroof://web` | OpenURLTests 2, OpenRequestTests 2 |
+| R4 | LAB-2928 | QA | ⌘K actions from `~/.config/oneroof/actions/` (typed into the run terminal, never run) | ScriptActionsTests 2 |
+| R4 | LAB-2927 (part 2) | partly | Back/Forward through looked-at sessions (⌥⌘[ / ⌥⌘]) | SelectionHistoryTests 2 |
+| R4 | LAB-2929 | owner | Remote hosts: One Roof or Runbay, a decision for the owner | |
+
+**Changed from the plan:**
+- Jump to prompt is on ⇧⌘↑/⇧⌘↓, because ⌘↑/⌘↓ are LAB-1363's top/bottom and ⌥⌘ arrows are pane focus.
+- Cross-session writes are refused instead of raising an Inbox ask (LAB-2932).
+- Port events arrive within ~3 s, not 2 s.
+- OSC 7577 is not adopted, because no agent emits it.
+
+**Split off and tracked:** LAB-2932 (Inbox ask), LAB-2933 (vim copy mode), LAB-2934 (Quick Terminal), LAB-2935 (theme import), LAB-2936 (keys for ⌘K actions).
+
+**Help page:** `docs/help/20_agents-drive-sessions.md`.

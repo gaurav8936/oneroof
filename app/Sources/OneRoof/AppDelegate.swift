@@ -485,6 +485,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 m.learnTarget = html; m.learnMode = true
             }
         }
+        // LAB-2928: your own scripts (~/.config/oneroof/actions): typed into the selected session's run terminal, never run.
+        for a in ScriptActions.load() {
+            add(a.title, a.problem ?? a.description ?? "Your action · ~/.config/oneroof/actions", "bolt", "Action") {
+                if let p = a.problem { m.lastError = p; return }
+                guard let sel = m.selected else { m.lastError = "Select a session first: the action runs in its repo."; return }
+                m.runSelection(ScriptActions.command(a), from: sel)
+            }
+        }
         return out
     }
 
@@ -579,6 +587,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func selectNext(_ sender: Any?) { moveSelection(1) }
     @objc func selectPrevious(_ sender: Any?) { moveSelection(-1) }
+    @objc func historyBack(_ sender: Any?) { walkHistory(back: true) }
+    @objc func historyForward(_ sender: Any?) { walkHistory(back: false) }
+
+    private func walkHistory(back: Bool) {
+        let w = model.active
+        let exists: (String) -> Bool = { [weak model] id in model?.item(id) != nil }
+        guard let id = back ? w.selectionHistory.back(exists: exists) : w.selectionHistory.forward(exists: exists) else { NSSound.beep(); return }
+        w.walkingHistory = true
+        w.selectedId = id
+        w.walkingHistory = false
+    }
 
     private func moveSelection(_ delta: Int) {
         let flat = model.groups(in: model.active).flatMap(\.items)
@@ -781,6 +800,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sess.addItem(.separator())
         sess.addItem(item("Next Session", #selector(selectNext(_:)), "]"))
         sess.addItem(item("Previous Session", #selector(selectPrevious(_:)), "["))
+        // LAB-2927: Back / Forward through the sessions you looked at in this window.
+        sess.addItem(item("Back", #selector(historyBack(_:)), "[", [.command, .option]))
+        sess.addItem(item("Forward", #selector(historyForward(_:)), "]", [.command, .option]))
         sessItem.submenu = sess
 
         let winItem = NSMenuItem(); menu.addItem(winItem)

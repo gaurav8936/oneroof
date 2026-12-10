@@ -9,9 +9,12 @@ import RoofVT
 //   roofd attach <id>                     what a terminal surface runs to show a session
 //   roofd hello | list | info <id> | read <id> [lines] | input <id> <text> [--submit] | close <id>
 //   roofd create --id <id> [--cwd D] [--label L] [--cols N --rows N] [--env K=V ...] -- <argv...>
+//   roofd ctl ls|info|capture|send|run|kill|wait …   agents drive sessions (`roof session`, LAB-2920; SessionCtl.swift)
 // ROOFD_DIR overrides the socket folder (tests, the spike harness).
 
 let args = Array(CommandLine.arguments.dropFirst())
+// LAB-2926: run as `roof-open` (the link BROWSER names in a session), open the address in the session's Viewer.
+if (CommandLine.arguments[0] as NSString).lastPathComponent == "roof-open" { OpenURL.run(args) }
 
 // Whoever started roofd may have ignored or blocked signals (an app launched from some shells ignores SIGTERM):
 // take the defaults back, so `kill`, launchd and logout can always stop it.
@@ -117,6 +120,10 @@ case "issue-done":
     // Harness only (LAB-518): answer an issue request the way the app does.
     guard args.count > 2, let n = Int(args[2]) else { fail("issue-done <id> <seq> [error]") }
     printJSON(call("issueDone", ["id": args[1], "seq": n, "error": args.count > 3 ? args[3] : ""]))
+case "ctl":
+    SessionCtl.main(Array(args.dropFirst()))
+case "open":
+    OpenURL.run(Array(args.dropFirst()))
 case "attach":
     guard args.count > 1 else { fail("attach <id>") }
     exit(Attach.run(args[1]))
@@ -175,5 +182,5 @@ case "vt-replay":
     printJSON(["text": text, "x": Int(x), "y": Int(y), "alt": alt, "modes": modes])
     rvt_free(t)
 default:
-    fail("usage: roofd daemon | attach <id> | create --id <id> -- <argv> | list | info | read | input | close | hello")
+    fail("usage: roofd daemon | attach <id> | create --id <id> -- <argv> | list | info | read | input | close | hello | ctl <command>")
 }
