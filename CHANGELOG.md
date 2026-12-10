@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.8 — Session controls and Viewer
+
+- **Mac.** Right-click a terminal web address or a selected localhost address to open it in the session's Viewer.
+- **iPhone and iPad (iOS 1.3.1).** Quit a session from the toolbar, or leave it running on your Mac. Pinch to zoom the
+  live terminal up to 3× and press and drag to select the text you want to copy.
+- **iPhone and iPad.** Open Viewer from the session toolbar, or press and hold an address to open it directly.
+
 ## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
 
 - **Agents open their own side sessions.** Inside a One Roof session an agent can run `roof session run --label web --
