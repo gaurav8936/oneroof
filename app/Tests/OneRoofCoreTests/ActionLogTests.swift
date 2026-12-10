@@ -5,7 +5,7 @@ import XCTest
 /// Decisions tab's filters and order, opening an entry, and Rules' Stop noting this rule + Undo.
 final class ActionLogTests: XCTestCase {
     var path = ""
-    let now = Date()
+    let now = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 15, hour: 12))!
     override func setUp() { path = NSTemporaryDirectory() + "oneroof-actionlog-\(UUID().uuidString).sqlite" }
     override func tearDown() { for ext in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + ext) } }
 
