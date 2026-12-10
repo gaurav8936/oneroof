@@ -22,4 +22,4 @@ It is a one-time code for the iPad's own key (keys mode: works through the relay
 (Afterwards the cable is not needed: it reaches the Mac over Wi-Fi, Tailscale or the relay, like the iPhone.)
 STEPS
 # keys pairing (roof-phone pair), not bridge/pair.sh: that one carries the shared token (no relay, no per-device revoke)
-"/Users/gauravnarasimhan/.local/bin/roof-phone" pair
+"$HOME/.local/bin/roof-phone" pair

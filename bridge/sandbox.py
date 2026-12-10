@@ -15,6 +15,8 @@ import os
 import re
 import subprocess
 
+from runplace import kit_repo
+
 HOME = os.path.expanduser("~")
 APP_REFS = "/Applications/One Roof.app/Contents/Resources/references"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -199,12 +201,11 @@ def start_trial(project_id=None, set_name=None, roots=None, bins=TRIALS_BINS, po
 # ─────────────────────────────── Learn ───────────────────────────────
 
 def catalog_path():
-    for p in (os.path.join(os.environ.get("ONEROOF_AE_PATH") or "", "content/catalog.json"),
-              os.path.join(HOME, "Projects/labs/labs-agentic-engineering/content/catalog.json"),
-              "/Applications/One Roof.app/Contents/Resources/agentic_engineering/learn/catalog.json"):
-        if p and os.path.exists(p):
-            return p
-    return None
+    repo = kit_repo("content/catalog.json")
+    if repo:
+        return os.path.join(repo, "content/catalog.json")
+    bundled = "/Applications/One Roof.app/Contents/Resources/agentic_engineering/learn/catalog.json"
+    return bundled if os.path.isfile(bundled) else None
 
 
 def learn(path=None):
