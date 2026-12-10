@@ -8,7 +8,7 @@ Plan: `docs/projects/lab-oneroof-studio-rex/README.md` (R0).
 
 ## 1. Does an unknown OSC reach RoofVT? No.
 
-Ghostty v1.3.1's OSC prefix parser (`src/terminal/osc.zig:637-641`, the pinned tree under `labs-data/oneroof/ghostty`) accepts only `7;` (pwd) and `77…` after a leading `7`:
+Ghostty v1.3.1's OSC prefix parser (`src/terminal/osc.zig:637-641`, the pinned Ghostty source tree) accepts only `7;` (pwd) and `77…` after a leading `7`:
 
 ```zig
 .@"7" => switch (c) {
