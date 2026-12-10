@@ -26,6 +26,8 @@ import OneRoofCore
 ///   resumeall [max]                (LAB-1583: Resume every catalog row that offers it, one by one → <out>-resume.tsv)
 ///   catalogsearch <q> [!]          (LAB-1585: rank sessions for <q>; " !" widens with the model → log)
 ///   railsessions                   (LAB-1576: a click on Sessions in the rail)
+///   railcard open|close            (LAB-3017: open or close the rail's agent consumption card, as a click does)
+///   railscroll <pt>                (LAB-3017: scroll the rail's places by <pt>; negative = up)
 ///   tableprobe                     (log: Table view on?, what it shows, who has the keyboard)
 ///   esc                            (an Esc key event through the app, so key monitors see it)
 ///   width <pt>                     (the main window this wide; the panes follow)
@@ -254,6 +256,18 @@ enum SelfTestScript {
             if app.main.win.railFolded != (arg == "fold") { app.main.v2ToggleRail() }
             delay = 1
         case "railsessions": app.main.v2Open(.sessions); delay = 1.0   // LAB-1576: the rail's Sessions button
+        case "railcard":   // LAB-3017: `railcard open` / `railcard close`, as a click on the rail's consumption card does
+            app.model.active.railCardOpen = arg == "open"
+            delay = 0.8
+        case "railscroll":   // LAB-3017: scroll the rail's places by <pt> (negative = up), as a trackpad does
+            if let sv = SelfTestHarness.railScrollView(app.main), let d = Double(arg) {
+                let clip = sv.contentView, maxY = max(0, (sv.documentView?.frame.height ?? 0) - clip.bounds.height)
+                var o = clip.bounds.origin
+                o.y = min(maxY, max(0, o.y + ((sv.documentView?.isFlipped ?? true) ? CGFloat(d) : -CGFloat(d))))
+                clip.scroll(to: o); sv.reflectScrolledClipView(clip)
+                log(out, "  rail scrolled to \(Int(o.y)) of \(Int(maxY))")
+            } else { log(out, "  rail does not scroll") }
+            delay = 0.6
         case "tableprobe": log(out, "  " + app.main.terminalArea.tableProbe())
         case "clickshrink":   // LAB-1758: a click in the centre, then the window made <w> wide while that click is handled
             if let w = app.main.window, let pt = Double(arg) {
