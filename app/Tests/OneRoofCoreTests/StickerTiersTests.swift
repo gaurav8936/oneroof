@@ -74,4 +74,25 @@ final class StickerTiersTests: XCTestCase {
         XCTAssertEqual(Set((Sticker.priorityIds + Sticker.statusIds + Sticker.kindIds).map(bold)).count, 11, "every sticker has its own colour")
         XCTAssertFalse(Sticker.rowColors.contains { $0.name == "slate" })
     }
+
+    /// Owner, 2026-12-09: "you can't have low and important priority and parked at the same time" — one per group.
+    func test_LAB2895_onePerGroup() {
+        XCTAssertEqual(Sticker.toggled(["important"], "next"), ["next"], "a new priority replaces the old one")
+        XCTAssertEqual(Sticker.toggled(["blocked", "low", "bug"], "wip"), ["low", "bug", "wip"], "status replaces status only")
+        XCTAssertEqual(Sticker.toggled(["idea", "wip"], "research"), ["wip", "research"], "kind replaces kind only")
+        XCTAssertEqual(Sticker.toggled(["next", "wip"], "next"), ["wip"], "clicking the one that is on takes it off")
+        XCTAssertEqual(Sticker.toggled(["Low"], "low"), [], "matches the stored spelling")
+        XCTAssertEqual(Sticker.toggled(["mine", "theirs"], "ours"), ["mine", "theirs", "ours"], "your own stickers stack")
+    }
+
+    /// The 2.1.5 pile-up ("Priority: Important, Low, Parked", "Status: Blocked, Review"): one click cleans the group.
+    func test_LAB2895_oneClickCleansAPiledUpGroup() {
+        let piled = ["important", "low", "parked", "blocked", "review", "idea", "research"]
+        let t = Sticker.toggled(piled, "next")
+        XCTAssertEqual(t.filter { Sticker.groupIds(of: Sticker.resolve($0).id) == Sticker.priorityIds }, ["next"])
+        XCTAssertEqual(t.filter { Sticker.statusIds.contains($0) }, ["blocked", "review"], "other groups wait for their own click")
+        XCTAssertEqual(Sticker.toggled(t, "review").filter { Sticker.statusIds.contains($0) }, ["review"], "clicking one that is on keeps only it")
+        XCTAssertEqual(Sticker.toggled(Sticker.toggled(t, "review"), "review").filter { Sticker.statusIds.contains($0) }, [], "then a second click takes it off")
+        XCTAssertEqual(Board.nowRank(tags: t), 1, "Next as a sticker sorts second in Now")
+    }
 }

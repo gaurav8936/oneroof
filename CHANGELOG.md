@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.6 — Stickers you can actually set (9 Dec 2026)
+
+- **One sticker per group.** Priority, Status and Kind each hold one sticker: picking one replaces the one there, and
+  clicking the one that is on takes it off. A session that had several in a group goes down to the one you click.
+  2.1.5 let picks pile up ("Priority: Important, Low, Parked") (LAB-2916).
+- **Next works.** Choosing Next now sticks, shows on the row and sorts the session second in Active (LAB-2916).
+
 ## 2.1.5 — A sticker menu you can read (8 Dec 2026)
 
 - **Stickers you can read.** 2.1.4 squeezed the stickers in the right-click menu into tiny specks. Stickers now sit in
