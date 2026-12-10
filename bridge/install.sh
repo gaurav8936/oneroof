@@ -7,6 +7,12 @@
 # 0.8.0 copies roofkeys.py and builds roof-seal (CryptoKit, for per-device keys: LAB-2776) with swiftc -O from
 # seal/roof-seal.swift (or roof-seal.swift next to this file); a prebuilt roof-seal next to this file is used as is.
 # Without either, the helper runs in token mode only and says so in /api/hello. 0.9.0 also copies roofrelay.py (LAB-2807).
+# 0.12.0 copies machine.py and runplace.py (the iPad's Resources, the localhost list, Loops, Trace, Ship: LAB-ONEROOF-IPAD v3).
+# 0.16.0 copies nothing new (studio.py, sandbox.py: decide a case, start a trial).
+# 0.15.0 copies parity.py (the iPad's Settings panes and Workbench map: LAB-ONEROOF-IPAD v6).
+# 0.14.0 copies sandbox.py (the iPad's SANDBOX places: Emulator, Trials, Learn: LAB-ONEROOF-IPAD v5).
+# 0.13.0 copies studio.py (the iPad's BUILD places: Intake, Factory, Agents, Evals, Train: LAB-ONEROOF-IPAD v4).
+# 0.11.0 copies desk.py (the iPad's Home, Projects and loop items: LAB-ONEROOF-IPAD).
 # 0.10.0 copies artifacts.py and roof-share (Files on the phone: LAB-2825..2827) and links roof-share into ~/.local/bin.
 # Path-agnostic: it only needs these files next to itself, so a downloaded copy installs the same way.
 #   bash bridge/install.sh            install or update
@@ -29,7 +35,7 @@ fi
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
-for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roofrelay.py artifacts.py roof-phone roof-share; do
+for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roofrelay.py artifacts.py desk.py machine.py runplace.py browse.py studio.py sandbox.py parity.py roof-phone roof-share; do
   [ -f "$SRC/$f" ] || { echo "missing $SRC/$f" >&2; exit 1; }
   cp "$SRC/$f" "$DEST/$f"
 done

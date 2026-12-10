@@ -450,3 +450,119 @@ phone before the redraw, typed bytes follow the resize); no readable tty falls b
 filter; the tty read on a real session; a real tmux window keeps its size. roofd: `RoofProtocolTests`
 (`testFollowViewerTakesTheSizeOnlyByTypingAndTheMacTakesItBack`, `testOlderViewerStillTakesTheSizeWhileItWatches`,
 `testMacKeypressIsNotATerminalReply`).
+
+### 0.11.0 · The iPad's desk: Home, Projects, the Inbox's loop items (LAB-ONEROOF-IPAD v2)
+
+New routes for One Roof for iPad (`../ios/OneRoofPad`), in `desk.py` (read-only views of what the Mac already keeps),
+behind the same auth and through the relay's sealed tunnel like every other route. An older helper answers 404 and
+the iPad says it needs 0.11.0.
+
+| Route | Returns | Reads |
+|---|---|---|
+| `GET /api/home` | the front page: `lead` story (a session waiting → loops failed in the last day → loop outcomes to decide → the Mac short of memory → a quiet desk), the other `stories`, `counts`, `needsYou` / `working` / `finished` rows, `loops` (last 24 h: runs, ok, failed, spend, failed loops), `mac` (memory free %, swap, disk) | the board, the loops ledger, `memory_pressure`, `sysctl vm.swapusage`, `statvfs` |
+| `GET /api/inbox/loops` | loop outcomes with status `staged` (waiting for a decision), newest first | `<shared>/loops/ledger.sqlite` (read-only) |
+| `GET /api/decided?days=7` | loop outcomes decided in the window | the same ledger |
+| `GET /api/roadmap[?team=LAB]` | Linear teams with their open projects (started, planned, backlog, paused): code, status, health, progress %, target, lead; the team with the newest project update first | Linear, with the Mac's key |
+| `GET /api/roadmap/<CODE>` | one project: milestones (progress %) with their open issues (key, title, state, labels, assignee) | Linear |
+| `GET /api/issues/<KEY>/states` | the states the issue's team has, in Linear's order | Linear |
+| `POST /api/issues/<KEY>/state {"state": "QA"}` | moves the issue (the one write here); audited as `issue-state` | Linear |
+
+The ledger is `$ONEROOF_SHARED/loops/ledger.sqlite` (default `~/Projects/_common/loops/ledger.sqlite`, the folder One
+Roof's Workspace.sharedRoot uses).
+
+**A test copy next to the real helper** (how the iPad's v2 pages were tried, 2026-12-07): `ROOF_PUSH=off` (new in
+0.11.0) keeps a second helper from sending alerts; with `ROOF_RELAY=off` it does not take the relay link either:
+
+```bash
+ROOF_RELAY=off ROOF_PUSH=off ROOF_TMUX=0 ROOF_TABS=0 ROOF_HELPER_DIR=/tmp/helper-test \
+  /usr/bin/python3 bridge/roof_bridge.py --port 3976 --host 127.0.0.1
+ROOF_BRIDGE_PORT=3976 bash ios/pad-sim.sh      # the iPad simulator paired with it
+```
+
+Code: `desk.py`, the routes in `roof_bridge.py` (search `0.11.0`). Tests: `tests/test_desk.py` (a temporary ledger and a
+fake Linear; no network).
+
+### 0.17.0 · The Viewer through this Mac (LAB-2891, LAB-2892)
+
+The iPhone and iPad Viewer (a browser inside the session) load pages THROUGH this Mac, so a page keeps its real
+address and every request leaves from the Mac: a UI on :5173 calling its API on :8000 works, and so does a host only
+this Mac's VPN reaches. `browse.py` holds the pure parts (printed addresses, offers, proxy requests); `test_browse.py`
+runs the proxy end to end on loopback.
+
+- `POST /api/browse` → `{host, port, user, password, idleMinutes}`: starts (or reuses) one authenticated HTTP proxy on
+  3940–3949 (CONNECT for https, http and WebSockets; absolute-form http too). The password is new each time the proxy
+  starts; it stops after 30 minutes with nothing open. Through the relay: `409 {"code":"relay"}` (pages need the
+  same network or Tailscale; the relay carries only the sealed API).
+- `GET /api/sessions/<id>/viewer` → `{offers: [{url, source: server|printed, command}]}`: the session's listening
+  servers (as `ports`) first, at the newest printed address on that port, then the other addresses it printed.
+- **WebKit never sends localhost / 127.0.0.1 / [::1] to a proxy** (measured 2026-12-08 on macOS 15 WebKit: it
+  connects directly, which on a phone is the phone). The app asks for `mac.localhost` instead (and a page script
+  rewrites the page's own fetch, XMLHttpRequest, WebSocket and EventSource calls to localhost); the proxy connects
+  `mac.localhost` and its subdomains to this Mac's localhost. A server with a strict CORS or Host allow-list that
+  names only `localhost` sees `mac.localhost` and may refuse; `*.localhost` is allowed by Vite, webpack and Django's
+  debug defaults.
+- The proxy never reaches the helper's own port or itself.
+
+### 0.16.0 · Actions from the iPad: decide a case, start a trial (LAB-2884, LAB-2886)
+
+Writes ask for Face ID on the iPad and are audited.
+
+| Route | What |
+|---|---|
+| `POST /api/studio/cases/<id>/decision {decision: approve\|correct\|reject\|escalate, system?}` | the Factory review queue's answer, the same call the Mac makes (`POST /cases/<id>/decision`, reviewer "One Roof reviewer (iPad)"); audited `case-decide`. The queue now lists only cases still waiting (needs review, held, escalated) |
+| `POST /api/trials/run {project?, set?}` | `oneroof-trials run --mode mock --target emulator --trigger "One Roof for iPad"` in the background (mock only: no model called, nothing spent); the run is stored like the Mac's and shows in Trials; audited `trials-run` |
+
+### 0.15.0 · The iPad's full parity: Settings panes and the Workbench map (LAB-ONEROOF-IPAD v6)
+
+`parity.py`, read-only.
+
+| Route | What |
+|---|---|
+| `GET /api/mac-settings` | the Mac app's preferences (`defaults export io.github.gaurav8936.oneroof`, key `settings`) grouped into the Mac's twelve Settings panes; keys that look like secrets are left out and secret fields inside values show `•••`. Changing a setting stays on the Mac (the app owns the domain and writes it back whole) |
+| `GET /api/workbench[?project=]` | the system map of a system project (Acme 2015 by default): intake's steps, then each recipe's stages, gates (people), writes and finish as blocks and its transitions as wires, from `recipes/*.yaml`; read-only like the Mac's map |
+
+Tests: `tests/test_parity.py`.
+
+### 0.14.0 · The iPad's SANDBOX places (LAB-ONEROOF-IPAD v5)
+
+`sandbox.py`, read-only. The emulator runs inside the Mac app and trials start there; the iPad reads what they saved.
+
+| Route | What |
+|---|---|
+| `GET /api/emulator` | every system project (the installed app's `Resources/references`, else the repo's): name, customer, purpose, regulators, use cases, recipes, data counts; with the emulator's saved state (`emulator-state/<id>/state.json`): cases (state, run mode, ms, cost, steps), the audit trail, eval runs |
+| `GET /api/trials[?key=&n=]` | stored trial runs (`trial-runs/<key>/<n>.json`) per project, newest first, and one run (the newest by default): its counts and every scenario and fault with result, baseline change and failed expectations |
+| `GET /api/learn` | the Agentic Engineering catalog (the kit's `content/catalog.json`, else the app's saved copy): bands, tracks, every active card; `web` is the shared Learn page (radio, writing, player) |
+
+Tests: `tests/test_sandbox.py`.
+
+### 0.13.0 · The iPad's BUILD places (LAB-ONEROOF-IPAD v4)
+
+`studio.py`. All read-only: starting a Factory run, an eval run or a training job, and editing recipes or the contract, stay on the Mac (they open sessions and worktrees there). `?system=<id>` picks a system; otherwise the first one that is up (Acme Lab on localhost:8113, then the saved ones in `studio-systems.json`).
+
+| Route | What |
+|---|---|
+| `GET /api/studio/intake[?system=]` | the systems (up or not, health) and the chosen one's contract: use cases, intents, data classes, control (`/intake/use-cases`, `/intake/intents`, `/control`); a note when none is running |
+| `GET /api/studio/factory[?system=]` | the recipe library (the five built-ins of `AgentRecipes.builtIn`, then `~/Library/Application Support/OneRoof/recipes/*.json`), each with its pattern, agents and stats (runs, pass rate, $ per pass); past runs (`factory-runs/*.json`) and in flight; with a system up, its cases and review queue |
+| `GET /api/studio/agents[?days=30]` | the performance record from `agents-records.json`: the kind × agent·model matrix (records, finish rate, median tokens and active minutes, owner turns, best column with ≥ 5 records) and the newest 60 records |
+| `GET /api/studio/evals` | `evals/evals.db`: counts by status, the newest 80 runs with their scores, the newest result per task and model; `evals/catalog.json`: the benchmarks by group |
+| `GET /api/studio/train` | `studio-train/jobs.json`, `datasets.json` and `studio-registry.json` (the model registry) |
+
+Tests: `tests/test_studio.py` (also checks the built-in recipe ids still match the Swift).
+
+### 0.12.0 · The iPad's RUN places and every localhost server (LAB-ONEROOF-IPAD v3)
+
+`machine.py` (the Mac itself) and `runplace.py` (Loops, Trace, Ship). Writes ask for Face ID on the iPad and are audited.
+
+| Route | What |
+|---|---|
+| `GET /api/localhost[?chrome=1]` | every server listening on this Mac's loopback or all addresses (this user's; AirPlay/Continuity left out): port, process, the session that started it, web or not, HTTP status, page title. `chrome=1` adds the Chrome tabs on localhost (AppleScript; the first time macOS asks to allow the helper to control Chrome). Open one with the existing `POST /api/preview {port}` (LAB-2863 / LAB-2864) |
+| `GET /api/resources` | memory, swap, disk; One Roof itself; each session's processes; apps by memory; the biggest processes with `canEnd` |
+| `POST /api/resources/end {pid}` | SIGTERM, never One Roof, roofd, this helper, system folders, protected apps or another user's (the Mac's ResourceMonitor rule); audited `end-process` |
+| `GET /api/loops` | every loop: One Roof's own (`<shared>/loops/<id>/loop.json` + state.json) and the kit's (`python -m ae.loops list --json` in the kit repo), with family, schedule, state, last result, its last 7 days and staged outcomes |
+| `POST /api/loops/<name>/run\|pause\|resume\|stop\|on\|off` | as the Mac does it: kit run = `ae.loops run <name> --scheduled` in the background; One Roof loops = state.json under the loop's `.lock` (roofd acts on its 30 s tick); kit on/off = `ae.loops on\|off` |
+| `POST /api/loops/outcomes/<id> {status: approved\|rejected, reason?}` | the ledger write `ae loops ledger --decide` makes; a commit or PR is approved only on the Mac (tests + judge first) |
+| `GET /api/trace/history?days=&q=&kind=` · `/api/trace/actions` · `/api/trace/cost` | sessions.sqlite moments (feed, history_events, decisions) with names; answered decisions and always-allow rules; loop spend by loop and by day |
+| `GET /api/ship` | the studio's systems (Acme Lab on localhost:8113, saved ones): up, health, package, deploys, evals. Promote stays on the Mac |
+
+Not through the relay yet: a localhost page opens through the preview proxy, which needs home Wi-Fi or Tailscale.
+Tests: `tests/test_machine.py`, `tests/test_runplace.py`.

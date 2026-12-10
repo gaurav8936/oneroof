@@ -8,6 +8,10 @@ struct NewSessionView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     var terminal = false
+    /// LAB-2867 (iPad Projects): start from this issue (▷ on a ticket), as the Mac's "plan a session from a ticket".
+    var startIssue: Ticket? = nil
+    /// LAB-2875 (iPad Learn): start with these words in the prompt ("Use in a session" on a card).
+    var startPrompt: String? = nil
     let onStart: (RemoteSession) -> Void
 
     @AppStorage("lastSeat") private var lastSeat = "Claude1"
@@ -160,6 +164,7 @@ struct NewSessionView: View {
                 Text("in \(folder)").font(.caption.monospaced()).foregroundStyle(.secondary)
                     .padding(6).frame(maxWidth: .infinity).background(.bar)
             }
+            .onAppear { if issue == nil, let startIssue { issue = startIssue }; if prompt.isEmpty, let startPrompt { prompt = startPrompt } }
             .task {
                 do { projects = try await client?.projects() ?? [] } catch { self.error = error.localizedDescription }
                 if let list = try? await client?.seats() {

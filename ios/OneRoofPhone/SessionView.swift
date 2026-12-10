@@ -15,16 +15,19 @@ struct SessionView: View {
     @AppStorage("terminalTextSize") private var fontSize: Double = 13
     @State private var follow = true
     @State private var confirmClose = false
+    @State private var closing = false
+    var onExit: (() -> Void)? = nil
     @FocusState private var replyFocused: Bool
     @State private var keyboardUp = false
     @State private var showHistory = false
     @State private var attach = AttachModel()          // LAB-2682
     @State private var map = MapModel()                // LAB-2677
-    @State private var selectText: String?             // LAB-2679
+    @State private var selectText: SelectPayload?             // LAB-2679
     @State private var showVoice = false               // LAB-2663
     @State private var showChanges = false             // LAB-2661
     @State private var showFiles = false               // LAB-2828
-    @State private var showPreview = false             // LAB-2666
+    @State private var viewer: SessionViewerRequest?
+    @State private var viewerAfterSelection: URL?
     @State private var showSnippets = false            // LAB-2781
     @State private var context: SessionContext?        // LAB-2665
     @State private var jump: JumpTarget?               // LAB-2684: the turn picked on the rail
@@ -126,13 +129,14 @@ struct SessionView: View {
                     .accessibilityLabel(keyboardUp ? "Hide the keyboard" : "Show the keyboard")
                 }
             }
-            if !session.exited {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { openViewer() } label: { Image(systemName: "globe") }
+                    .accessibilityLabel("Viewer")
+                if !session.exited {
                     AttachButton(sessionId: session.id, attach: attach)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { live?.hideKeyboard(); showVoice = true } label: { Image(systemName: "mic") }
-                        .accessibilityLabel("Speak")
+                    Button { confirmClose = true } label: { Image(systemName: "power") }
+                        .accessibilityLabel("Quit session")
+                        .disabled(closing)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -145,7 +149,9 @@ struct SessionView: View {
                         }
                         Button { live?.hideKeyboard(); showChanges = true } label: { Label("Changes", systemImage: "plusminus") }
                         Button { live?.hideKeyboard(); showFiles = true } label: { Label("Files", systemImage: "doc.on.doc") }
-                        Button { live?.hideKeyboard(); showPreview = true } label: { Label("Preview", systemImage: "safari") }
+                        if !session.exited {
+                            Button { live?.hideKeyboard(); showVoice = true } label: { Label("Speak", systemImage: "mic") }
+                        }
                         Button { live?.hideKeyboard(); showHistory = true } label: { Label("History as text", systemImage: "text.alignleft") }
                     }
                     Menu {
@@ -157,23 +163,41 @@ struct SessionView: View {
                             }
                         }
                     } label: { Label("Text size: \(Int(fontSize)) pt", systemImage: "textformat.size") }
+                    if let live, isLive {
+                        Menu {
+                            Button { live.container.changeZoom(by: 1.5) } label: { Label("Zoom in", systemImage: "plus.magnifyingglass") }
+                            Button { live.container.changeZoom(by: 1 / 1.5) } label: { Label("Zoom out", systemImage: "minus.magnifyingglass") }
+                            Button { live.container.setZoomScale(1, animated: true) } label: { Label("Reset zoom", systemImage: "arrow.counterclockwise") }
+                        } label: { Label("Zoom", systemImage: "magnifyingglass") }
+                    }
                     if !isLive { Toggle(isOn: $follow) { Label("Follow output", systemImage: "arrow.down.to.line") } }
                     Section {
-                        Button { act { try await $0.interrupt(session.id) } } label: { Label("Interrupt (Ctrl-C)", systemImage: "stop.circle") }
-                        Button(role: .destructive) { confirmClose = true } label: { Label("Close session", systemImage: "xmark.circle") }
+                        if !session.exited {
+                            Button { act { try await $0.interrupt(session.id) } } label: { Label("Interrupt (Ctrl-C)", systemImage: "stop.circle") }
+                        }
+                        Button { exit() } label: { Label("Leave session view", systemImage: "rectangle.portrait.and.arrow.right") }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
-        .sheet(item: Binding(get: { selectText.map { SelectPayload(text: $0) } }, set: { if $0 == nil { selectText = nil } })) { p in
-            SelectSheet(text: p.text, session: session, fontSize: fontSize)
+        .sheet(item: $selectText,
+               onDismiss: {
+                   if let url = viewerAfterSelection {
+                       viewerAfterSelection = nil
+                       openViewer(url)
+                   }
+               }) { p in
+            SelectSheet(text: p.text, session: session, fontSize: fontSize) {
+                viewerAfterSelection = $0
+                selectText = nil
+            }
         }
         .sheet(isPresented: $showVoice) {
             VoiceSheet { said in
                 if isLive, let live { live.sendText(said, submit: true) } else { act { try await $0.send(session.id, text: said, submit: true) } }
             }
         }
-        .sheet(isPresented: $showPreview) { PreviewList(session: session) }
+        .sheet(item: $viewer) { SessionViewerSheet(session: session, initialURL: $0.url) }
         .sheet(isPresented: $showSnippets) {
             SnippetsSheet { s in
                 if isLive, let live { live.sendText(s, submit: true) } else { act { try await $0.send(session.id, text: s, submit: true) } }
@@ -186,15 +210,18 @@ struct SessionView: View {
             if let c = model.client(for: session) { await map.poll(client: c, sessionId: session.id) }
         }
         .task(id: session.id) { context = try? await model.client(for: session)?.context(session.id) }
-        .confirmationDialog("Close this session on your Mac?", isPresented: $confirmClose, titleVisibility: .visible) {
-            Button("Close session", role: .destructive) {
-                act { try await $0.close(session.id) }
-                dismiss()
-            }
+        .confirmationDialog("Quit this session on your Mac?", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("Quit session", role: .destructive) { quit() }
+            Button("Leave session view") { exit() }
+        } message: {
+            Text("Quitting ends the running program. Leaving keeps it running on your Mac.")
         }
         .onAppear { startLive(); model.openSessions += 1; Push.shared.onScreen = session.id }
         .onDisappear {
+            live?.onOpenViewer = nil
+            live?.onSelectText = nil
             live?.stop()
+            live = nil
             model.openSessions -= 1
             if Push.shared.onScreen == session.id { Push.shared.onScreen = nil }
         }
@@ -226,7 +253,7 @@ struct SessionView: View {
     /// LAB-2679: the phone's own terminal buffer (wrapped rows joined) when live, else the screen text.
     private func openSelect() {
         live?.hideKeyboard()
-        if let live, isLive { selectText = TerminalText.snapshot(live.view.getTerminal()) } else { selectText = text }
+        if let live, isLive { selectText = SelectPayload(text: TerminalText.snapshot(live.view.getTerminal())) } else { selectText = SelectPayload(text: text) }
     }
 
     /// "Ask about this" from the map: the reference goes into the prompt, the keyboard comes up for the rest.
@@ -236,7 +263,39 @@ struct SessionView: View {
 
     private func startLive() {
         guard live == nil, let c = model.client(for: session), !session.exited else { return }
-        live = LiveTerminalModel(client: c, sessionId: session.id, fontSize: fontSize)
+        let terminal = LiveTerminalModel(client: c, sessionId: session.id, fontSize: fontSize)
+        terminal.onOpenViewer = { openViewer($0) }
+        terminal.onSelectText = { openSelect() }
+        live = terminal
+    }
+
+    private func openViewer(_ url: URL? = nil) {
+        live?.hideKeyboard()
+        selectText = nil
+        viewer = SessionViewerRequest(url: url?.absoluteString)
+    }
+
+    private func exit() {
+        if let onExit { onExit() } else { dismiss() }
+    }
+
+    private func quit() {
+        guard !closing else { return }
+        guard let client = model.client(for: session) else {
+            error = "This session’s Mac is unavailable."
+            return
+        }
+        closing = true
+        Task {
+            defer { closing = false }
+            do {
+                try await client.close(session.id)
+                exit()
+                await model.refresh()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
     }
 
     private func setSize(_ v: Double) {
@@ -330,6 +389,8 @@ struct SessionView: View {
         }
     }
 }
+
+struct SessionViewerRequest: Identifiable { let id = UUID(); let url: String? }
 
 struct SelectPayload: Identifiable { let id = UUID(); let text: String }
 struct JumpTarget: Identifiable, Hashable { let id: String }

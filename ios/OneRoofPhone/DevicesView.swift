@@ -15,7 +15,7 @@ struct SecurityRows: View {
             if pairing.usesKeys {
                 LabeledContent("Security", value: "Own key · sealed")
             } else if hello?.offersKeys == true {
-                Text("Paired with the Mac's shared token. For this iPhone's own key and sealed traffic: on the Mac run roof-phone pair, then scan the new code.")
+                Text("Paired with the Mac's shared token. For this \(thisDevice)'s own key and sealed traffic: on the Mac run roof-phone pair, then scan the new code.")
                     .font(.caption).foregroundStyle(.orange)
             }
             if let client, pairing.usesKeys || hello?.auth != nil {
@@ -42,7 +42,7 @@ struct DevicesView: View {
                 ForEach(devices) { d in
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(d.isThisPhone ? "This iPhone" : d.name).font(.body.weight(.medium))
+                            Text(d.isThisPhone ? "This \(thisDevice)" : d.name).font(.body.weight(.medium))
                             if d.isThisPhone { Text(d.name).font(.caption).foregroundStyle(.secondary) }
                             Text(detail(d)).font(.caption).foregroundStyle(.secondary)
                             Text(d.id).font(.caption2.monospaced()).foregroundStyle(.tertiary)
@@ -60,11 +60,11 @@ struct DevicesView: View {
         .navigationTitle("Paired iPhones")
         .task { await load() }
         .refreshable { await load() }
-        .confirmationDialog(confirm.map { $0.isThisPhone ? "Remove this iPhone from \(mac)?" : "Revoke \($0.name)?" } ?? "",
+        .confirmationDialog(confirm.map { $0.isThisPhone ? "Remove this \(thisDevice) from \(mac)?" : "Revoke \($0.name)?" } ?? "",
                             isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }), titleVisibility: .visible) {
             Button("Revoke", role: .destructive) { if let d = confirm { Task { await revoke(d) } } }
         } message: {
-            Text(confirm?.isThisPhone == true ? "This iPhone stops seeing \(mac)'s sessions until you pair again." : "It stops reaching \(mac) now.")
+            Text(confirm?.isThisPhone == true ? "This \(thisDevice) stops seeing \(mac)'s sessions until you pair again." : "It stops reaching \(mac) now.")
         }
     }
 
