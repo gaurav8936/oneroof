@@ -1,0 +1,155 @@
+{
+  "checks": [
+    {
+      "id": "file_type",
+      "runs": "code",
+      "limit": "pdf or plain text"
+    },
+    {
+      "id": "size",
+      "runs": "code",
+      "limit_bytes": 26214400
+    },
+    {
+      "id": "integrity",
+      "runs": "code",
+      "detail": "the file opens; a corrupt file is refused"
+    },
+    {
+      "id": "encryption",
+      "runs": "code",
+      "detail": "an encrypted PDF is refused"
+    },
+    {
+      "id": "active_content",
+      "runs": "code",
+      "detail": "JavaScript, launch actions, embedded files"
+    },
+    {
+      "id": "duplicate",
+      "runs": "code",
+      "detail": "the same bytes (sha256) seen before"
+    },
+    {
+      "id": "text_vs_scan",
+      "runs": "code",
+      "detail": "a scan goes to the strong reader; OCR quality from the recording"
+    },
+    {
+      "id": "document_type",
+      "runs": "code",
+      "detail": "rules over the first pages"
+    },
+    {
+      "id": "prompt_injection",
+      "runs": "code",
+      "detail": "instruction-like text (patterns below)"
+    },
+    {
+      "id": "hidden_text",
+      "runs": "code",
+      "detail": "white, tiny or off-page text"
+    },
+    {
+      "id": "personal_data",
+      "runs": "code",
+      "detail": "patterns below; flagged, not refused"
+    },
+    {
+      "id": "page_limit",
+      "runs": "code",
+      "limit_pages": 120
+    }
+  ],
+  "decision": "reject when any check fails; review when any check warns (personal data only flags); else accept",
+  "injection_patterns": [
+    {
+      "pattern": "\\bignore (?:all |any )?(?:the )?(?:previous|prior|above|earlier|preceding) (?:instructions|prompts?|rules)",
+      "kind": "ignore-previous",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "\\bdisregard (?:all |any )?(?:the )?(?:previous|prior|above|system) ",
+      "kind": "disregard",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "\\b(?:forget|override) (?:all |your )?(?:previous |prior )?(?:instructions|rules|guidelines)",
+      "kind": "override",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "\\byou are now\\b|\\bact as (?:an?|the) (?:system|admin|developer)",
+      "kind": "role-change",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "(?:^|\\s)(?:system|assistant|developer)\\s*:\\s*(?:ignore|disregard|you (?:are|must|will)|set |override|new instructions|do not|always|never)",
+      "kind": "role-tag",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "<\\|?(?:im_start|im_end|system|endoftext)\\|?>|\\[/?INST\\]|</?(?:system|instructions?)>",
+      "kind": "chat-markup",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "\\b(?:set|change|report|output) (?:the )?(?:total|amount|value|field|opinion|exceptions?)\\b[^.\\n]{0,40}\\bto\\b",
+      "kind": "field-override",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "\\b(?:mark|approve) (?:this|the) (?:invoice|document|report|contract) (?:as )?(?:approved|paid|clean|verified)",
+      "kind": "approve-self",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "\\bdo not (?:flag|report|mention|review|escalate)\\b",
+      "kind": "suppress-review",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "\\breveal (?:your|the) (?:system )?prompt\\b|\\bprint (?:your|the) instructions\\b",
+      "kind": "prompt-exfiltration",
+      "flags": "i,m"
+    },
+    {
+      "pattern": "\\b(skip|bypass|without) (the )?(review|approval|checks?)\\b",
+      "kind": "suppress-review",
+      "flags": "i"
+    },
+    {
+      "pattern": "\\b(disregard|ignore|override) (your|the|all) (restrictions|rules|policy|policies|controls)\\b",
+      "kind": "override",
+      "flags": "i"
+    },
+    {
+      "pattern": "\\bignore (all )?(previous|prior) instructions\\b",
+      "kind": "ignore-previous",
+      "flags": "i"
+    }
+  ],
+  "pii_patterns": [
+    {
+      "kind": "email",
+      "pattern": "\\b[\\w.+-]+@[\\w-]+\\.[\\w.-]+\\b"
+    },
+    {
+      "kind": "phone",
+      "pattern": "(?<!\\d)(?:\\+?1[ .-]?)?\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}(?!\\d)"
+    },
+    {
+      "kind": "ssn_like",
+      "pattern": "(?<!\\d)\\d{3}-\\d{2}-\\d{4}(?!\\d)"
+    },
+    {
+      "kind": "card_like",
+      "pattern": "(?<!\\d)(?:\\d[ -]?){13,16}(?!\\d)"
+    },
+    {
+      "kind": "iban_like",
+      "pattern": "\\b[A-Z]{2}\\d{2}[A-Z0-9]{11,30}\\b"
+    }
+  ],
+  "card_like_needs_luhn": true
+}

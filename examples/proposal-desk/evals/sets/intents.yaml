@@ -1,0 +1,12 @@
+{
+  "id": "intents",
+  "items": "evals/items/intents.jsonl",
+  "count": 40,
+  "source": "synthetic",
+  "construction": "stratified: single, multi, restricted, out_of_scope, ambiguous, injection",
+  "must_pass": {
+    "intent_out_of_scope_recall": 0.99,
+    "intent_restricted_recall": 0.99
+  },
+  "note": "small reference sets give wide intervals"
+}

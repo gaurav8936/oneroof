@@ -1,0 +1,116 @@
+{
+  "schema": "acme-projects-v1",
+  "note": "Fictitious. Fields follow the Energy Lab persona projects (id, name, asset_class, jurisdiction, active, notes) plus owner_id (an Acme reviewer) and kind.",
+  "projects": [
+    {
+      "id": "acme-proj-bess-fleet",
+      "name": "Mojave Ridge + Delta Point battery fleet (520 MW / 2,080 MWh)",
+      "asset_class": "BESS",
+      "jurisdiction": "US-CA",
+      "active": true,
+      "kind": "capital_project",
+      "owner_id": "rev-acme-vp-asset",
+      "notes": "Four-hour lithium-ion storage; capacity payments, state-of-health and availability reporting; illustrative"
+    },
+    {
+      "id": "acme-proj-solar-hybrid",
+      "name": "Sierra Vista solar + storage hybrid (250 MW PV + 100 MW BESS)",
+      "asset_class": "Solar+BESS",
+      "jurisdiction": "US-CA",
+      "active": true,
+      "kind": "capital_project",
+      "owner_id": "rev-acme-vp-asset",
+      "notes": "Co-located hybrid under construction, COD 2027; illustrative"
+    },
+    {
+      "id": "acme-prog-der-interconnection",
+      "name": "DER interconnection programme (Acme as study performer)",
+      "asset_class": "Distribution",
+      "jurisdiction": "US-CA",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-vp-asset",
+      "notes": "Rule 21-style interconnection studies for DER aggregations; illustrative"
+    },
+    {
+      "id": "acme-prog-procurement-planning",
+      "name": "Integrated resource and procurement planning",
+      "asset_class": "Procurement",
+      "jurisdiction": "US-CA",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-vp-rates",
+      "notes": "Procurement plans, long-duration storage solicitations, legislative tracking; illustrative"
+    },
+    {
+      "id": "acme-prog-emergency-prep",
+      "name": "Emergency and disaster preparedness programme",
+      "asset_class": "Operations",
+      "jurisdiction": "US-CA",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-vp-ops",
+      "notes": "Emergency response plan, drills, outage communications, post-event reports (CPUC GO 166); illustrative"
+    },
+    {
+      "id": "acme-prog-substation-inspection",
+      "name": "Substation inspection and maintenance programme",
+      "asset_class": "Substations",
+      "jurisdiction": "US-CA",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-vp-asset",
+      "notes": "212 substations; inspection cycles and annual reports (CPUC GO 174); illustrative"
+    },
+    {
+      "id": "acme-prog-generation-maintenance",
+      "name": "Generating asset maintenance and logbooks",
+      "asset_class": "Generation",
+      "jurisdiction": "US-CA",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-vp-asset",
+      "notes": "Peakers, hydro and storage: maintenance and operation standards, logbooks, audits (CPUC GO 167); illustrative"
+    },
+    {
+      "id": "acme-prog-nerc-cip",
+      "name": "NERC CIP compliance programme",
+      "asset_class": "Cyber",
+      "jurisdiction": "US-WECC",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-dir-compliance",
+      "notes": "Low-impact and medium-impact BES Cyber Systems, internal network security monitoring; illustrative"
+    },
+    {
+      "id": "acme-prog-generator-verification",
+      "name": "Generator real/reactive capability verification (MOD-025)",
+      "asset_class": "Generation",
+      "jurisdiction": "US-WECC",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-dir-compliance",
+      "notes": "Capability tests for peakers and storage; illustrative"
+    },
+    {
+      "id": "acme-prog-caiso-market",
+      "name": "CAISO market participation, credit and settlements",
+      "asset_class": "Markets",
+      "jurisdiction": "US-CA",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-vp-rates",
+      "notes": "Scheduling coordinator, collateral, settlement disputes; illustrative"
+    },
+    {
+      "id": "acme-prog-ferc-filings",
+      "name": "FERC filings and e-filing compliance",
+      "asset_class": "Regulatory",
+      "jurisdiction": "US-Federal",
+      "active": true,
+      "kind": "programme",
+      "owner_id": "rev-acme-dir-compliance",
+      "notes": "Forms, e-filing, service lists; illustrative"
+    }
+  ]
+}

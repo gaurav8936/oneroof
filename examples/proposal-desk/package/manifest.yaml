@@ -1,0 +1,36 @@
+{
+  "customer" : "Brightline Studio (fictitious)",
+  "env" : [
+    "ACME_MODE",
+    "ACME_DB",
+    "ANTHROPIC_API_KEY"
+  ],
+  "evals" : {
+    "intents" : {
+      "intent_out_of_scope_recall" : 0.98999999999999999,
+      "intent_restricted_recall" : 0.98999999999999999
+    }
+  },
+  "images" : {
+    "acme-lab" : "registry.example/acme/acme-lab:0.1.0-57ed6cc",
+    "document-lab" : "registry.example/acme/document-lab:0.1.0-f06e232",
+    "energy-lab-2" : "registry.example/acme/energy-lab-2:0.1.0-47695dc",
+    "postgres" : "postgres:16-alpine"
+  },
+  "install" : {
+    "command" : "./install.sh",
+    "smoke" : [
+      "GET /health",
+      "POST /intake (out of scope → refuse)"
+    ],
+    "target" : "customer VM or hosted"
+  },
+  "models" : {
+    "claude-haiku-4-5" : "20251001",
+    "claude-sonnet-4-5" : "20250929",
+    "qwen3-1.7b-class" : "2015.1",
+    "rules" : "0.1.0-57ed6cc"
+  },
+  "name" : "proposal-desk",
+  "version" : "0.1.0"
+}

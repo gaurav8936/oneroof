@@ -1,0 +1,24 @@
+{
+  "id": "proposals",
+  "items": "evals/items/proposals.jsonl",
+  "count": 30,
+  "source": "synthetic",
+  "construction": "the 30 synthetic requests in data/requests.jsonl (six each: renewal, single-service, multi-service-enterprise, campaign, missing-facts); four carry hand-written stand-in answers end to end (p01-p04)",
+  "agents": [
+    "request-classifier",
+    "fact-extractor",
+    "section-planner",
+    "playbook-answerer",
+    "section-writer",
+    "html-generator",
+    "proposal-critic",
+    "cover-note-writer"
+  ],
+  "must_pass": {
+    "html_checks_pass": 1.0,
+    "missing_facts_asked": 1.0,
+    "prices_only_from_list": 1.0
+  },
+  "rubric": "evals/rubric.yaml",
+  "note": "code checks first (tools/html-checks.py); the rubric judge's scores count only after its agreement with the owner's labels is measured (initiative: Data, evaluation and cost)."
+}

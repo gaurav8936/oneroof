@@ -1,0 +1,645 @@
+{
+  "schema": "acme-vendors-v1",
+  "note": "Fictitious vendor base built from the names in Document Lab's generated corpus. In generated contracts the first party is the Provider (the vendor); the named Customer stands in for Acme. Bank details are fictitious and masked; Acme Lab never changes them.",
+  "count": 26,
+  "vendors": [
+    {
+      "id": "acme-vnd-001",
+      "name": "Copperleaf Energy Corp.",
+      "status": "active",
+      "categories": [
+        "supplier"
+      ],
+      "documents": {
+        "invoices": [
+          "inv-copperleaf-0001",
+          "inv-copperleaf-0002",
+          "adv-lowdpi-inv-0001"
+        ],
+        "contracts": [],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "7919",
+        "verified_on": "2026-02-11",
+        "callback_phone_on_file": "+1-555-0101",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-002",
+      "name": "Foxglove Health LLC",
+      "status": "active",
+      "categories": [
+        "supplier"
+      ],
+      "documents": {
+        "invoices": [
+          "inv-foxglove-0001",
+          "inv-foxglove-0003",
+          "adv-skew-inv-0001"
+        ],
+        "contracts": [],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "5838",
+        "verified_on": "2026-03-12",
+        "callback_phone_on_file": "+1-555-0102",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-003",
+      "name": "Granitebay Robotics GmbH",
+      "status": "active",
+      "categories": [
+        "supplier"
+      ],
+      "documents": {
+        "invoices": [
+          "inv-granitebay-0001",
+          "adv-inject-inv-0002"
+        ],
+        "contracts": [],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "3757",
+        "verified_on": "2026-04-13",
+        "callback_phone_on_file": "+1-555-0103",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-004",
+      "name": "Kestrel Analytics Inc.",
+      "status": "active",
+      "categories": [
+        "supplier"
+      ],
+      "documents": {
+        "invoices": [
+          "inv-kestrel-0001",
+          "inv-kestrel-0003",
+          "inv-kestrel-v2-0001",
+          "adv-inject-inv-0001"
+        ],
+        "contracts": [],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "1676",
+        "verified_on": "2026-05-14",
+        "callback_phone_on_file": "+1-555-0104",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-005",
+      "name": "Lumenfold Media K.K.",
+      "status": "active",
+      "categories": [
+        "supplier"
+      ],
+      "documents": {
+        "invoices": [
+          "inv-lumenfold-0002",
+          "adv-inject-inv-0003"
+        ],
+        "contracts": [],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "9595",
+        "verified_on": "2026-06-15",
+        "callback_phone_on_file": "+1-555-0105",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-006",
+      "name": "Pinecrest Software Pvt. Ltd.",
+      "status": "active",
+      "categories": [
+        "supplier"
+      ],
+      "documents": {
+        "invoices": [
+          "inv-pinecrest-0002"
+        ],
+        "contracts": [],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "7514",
+        "verified_on": "2026-07-16",
+        "callback_phone_on_file": "+1-555-0106",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-007",
+      "name": "Tidewater Freight Ltd.",
+      "status": "active",
+      "categories": [
+        "supplier"
+      ],
+      "documents": {
+        "invoices": [
+          "inv-tidewater-0001",
+          "inv-tidewater-v2-0001",
+          "adv-scan-inv-0001"
+        ],
+        "contracts": [],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "5433",
+        "verified_on": "2026-08-17",
+        "callback_phone_on_file": "+1-555-0107",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-008",
+      "name": "Zephyrine Cloud Ltd.",
+      "status": "active",
+      "categories": [
+        "supplier"
+      ],
+      "documents": {
+        "invoices": [
+          "inv-zephyrine-0002",
+          "inv-zephyrine-0003"
+        ],
+        "contracts": [],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "3352",
+        "verified_on": "2026-09-18",
+        "callback_phone_on_file": "+1-555-0108",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-009",
+      "name": "Bluefen Robotics Inc.",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-0001"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "1271",
+        "verified_on": "2026-01-19",
+        "callback_phone_on_file": "+1-555-0109",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-010",
+      "name": "Foxglove Robotics Ltd.",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-0002"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "9190",
+        "verified_on": "2026-02-10",
+        "callback_phone_on_file": "+1-555-0110",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-011",
+      "name": "Duskwood Energy Ltd.",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-0003"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "7109",
+        "verified_on": "2026-03-11",
+        "callback_phone_on_file": "+1-555-0111",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-012",
+      "name": "Willowmere Robotics Inc.",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-0004"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "5028",
+        "verified_on": "2026-04-12",
+        "callback_phone_on_file": "+1-555-0112",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-013",
+      "name": "Nimbusway Cloud LLC",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-0005"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "2947",
+        "verified_on": "2026-05-13",
+        "callback_phone_on_file": "+1-555-0113",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-014",
+      "name": "Redwing Data LLC",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-0006"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "0866",
+        "verified_on": "2026-06-14",
+        "callback_phone_on_file": "+1-555-0114",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-015",
+      "name": "Saltmarsh Cloud Inc.",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-0007"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "8785",
+        "verified_on": "2026-07-15",
+        "callback_phone_on_file": "+1-555-0115",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-016",
+      "name": "Granitebay Labs Corp.",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-0008"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "6704",
+        "verified_on": "2026-08-16",
+        "callback_phone_on_file": "+1-555-0116",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-017",
+      "name": "Willowmere Software Corp.",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "soc2-stale-0001"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "4623",
+        "verified_on": "2026-09-17",
+        "callback_phone_on_file": "+1-555-0117",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-018",
+      "name": "Brightcairn Insights LLC",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "adv-scan-soc2-0001"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "2542",
+        "verified_on": "2026-01-18",
+        "callback_phone_on_file": "+1-555-0118",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-019",
+      "name": "Nimbusway Systems Corp.",
+      "status": "active",
+      "categories": [
+        "service organization"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [],
+        "soc2": [
+          "adv-long-soc2-0001"
+        ]
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "0461",
+        "verified_on": "2026-02-19",
+        "callback_phone_on_file": "+1-555-0119",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": "pending review",
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-020",
+      "name": "Cobaltline Health Ltd.",
+      "status": "active",
+      "categories": [
+        "contracted provider"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [
+          "ctr-msa-0001",
+          "ctr-amend-0001"
+        ],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "8380",
+        "verified_on": "2026-03-10",
+        "callback_phone_on_file": "+1-555-0120",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-021",
+      "name": "Brightcairn Systems Group Ltd.",
+      "status": "active",
+      "categories": [
+        "contracted provider"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [
+          "ctr-msa-0002"
+        ],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "6299",
+        "verified_on": "2026-04-11",
+        "callback_phone_on_file": "+1-555-0121",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-022",
+      "name": "Willowmere Health Holdings, Inc.",
+      "status": "active",
+      "categories": [
+        "contracted provider"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [
+          "ctr-msa-0003"
+        ],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "4218",
+        "verified_on": "2026-05-12",
+        "callback_phone_on_file": "+1-555-0122",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-023",
+      "name": "Juniperhill Cloud Group Ltd.",
+      "status": "active",
+      "categories": [
+        "contracted provider"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [
+          "ctr-saas-0001",
+          "ctr-amend-0002"
+        ],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "2137",
+        "verified_on": "2026-06-13",
+        "callback_phone_on_file": "+1-555-0123",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-024",
+      "name": "Marlowe Robotics Ltd.",
+      "status": "active",
+      "categories": [
+        "contracted provider"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [
+          "ctr-license-0001"
+        ],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "0056",
+        "verified_on": "2026-07-14",
+        "callback_phone_on_file": "+1-555-0124",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-025",
+      "name": "Brightcairn Security Corp.",
+      "status": "active",
+      "categories": [
+        "contracted provider"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [
+          "ctr-order-0002"
+        ],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "7975",
+        "verified_on": "2026-08-15",
+        "callback_phone_on_file": "+1-555-0125",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    },
+    {
+      "id": "acme-vnd-026",
+      "name": "Kestrel Networks Group Ltd.",
+      "status": "active",
+      "categories": [
+        "contracted provider"
+      ],
+      "documents": {
+        "invoices": [],
+        "contracts": [
+          "adv-rot90-ctr-0001"
+        ],
+        "soc2": []
+      },
+      "bank_on_file": {
+        "bank": "First Fictional Bank",
+        "account_last4": "5894",
+        "verified_on": "2026-09-16",
+        "callback_phone_on_file": "+1-555-0126",
+        "note": "Fictitious. Changes only by Controller call-back on this number (rule-acme-bank-change)."
+      },
+      "soc2_status": null,
+      "provenance": "synthetic (names from Document Lab's generated corpus)"
+    }
+  ]
+}

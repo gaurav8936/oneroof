@@ -1,0 +1,19 @@
+{
+  "attachments" : [
+
+  ],
+  "channel" : "mailbox",
+  "expected" : {
+    "decision" : "route",
+    "intents_present" : [
+      "proposal_request"
+    ],
+    "reason" : "routed to playbook-to-html (proposal_request)",
+    "recipe" : "playbook-to-html",
+    "use_case" : "proposal_desk"
+  },
+  "id" : "p01",
+  "sender" : "account-leads@brightline.example",
+  "teaches" : "renewal: one monthly service, loyalty discount, nothing missing",
+  "text" : "Proposal please: Fernhollow Bakery wants to renew their website support retainer for another 12 months. Last year we kept the site up and shipped 40 small changes. Budget is about $30,000, start January 4, 2027. Contact: the owner."
+}

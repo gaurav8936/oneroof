@@ -1,0 +1,4 @@
+# Written by New system (V2 F8) from team.yaml: how each person answers by default when a trial has no `people:`
+# of its own. Every id is a person on the team; nobody is invented.
+people:
+  - {who: rev-account-lead, default: approve}

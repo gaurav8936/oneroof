@@ -485,6 +485,8 @@ public struct BlockEvidence: Equatable, Sendable {
     public var evidence: [String]
     public var exam: String?
     public var agent: String?
+    /// LAB-3005: the model block's studio task type (the role's `task_type`, else its agent file's), as written.
+    public var taskType: String?
 
     public static func of(_ b: Block, in g: Graph, project: String?, registry: CheckModelRegistry = CheckModelRegistry()) -> BlockEvidence {
         let role = b.typeRef.flatMap { g.role($0.name) }
@@ -521,7 +523,8 @@ public struct BlockEvidence: Equatable, Sendable {
             }
         }
         return BlockEvidence(playsIt: plays, serving: serving, dataClasses: classes, onEmulator: emulator, evidence: lines,
-                             exam: role?.properties["exam"]?.string ?? agent?["exam"]?.string, agent: agentId)
+                             exam: role?.properties["exam"]?.string ?? agent?["exam"]?.string, agent: agentId,
+                             taskType: [.small, .lm, .agent].contains(b.kind) ? (role?.taskTypeValue ?? agent?[StudioTaskType.key]?.string) : nil)
     }
 }
 

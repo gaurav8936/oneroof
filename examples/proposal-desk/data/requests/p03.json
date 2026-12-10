@@ -1,0 +1,19 @@
+{
+  "attachments" : [
+
+  ],
+  "channel" : "rest",
+  "expected" : {
+    "decision" : "route",
+    "intents_present" : [
+      "proposal_request"
+    ],
+    "reason" : "routed to playbook-to-html (proposal_request)",
+    "recipe" : "playbook-to-html",
+    "use_case" : "proposal_desk"
+  },
+  "id" : "p03",
+  "sender" : "account-leads@brightline.example",
+  "teaches" : "campaign: the campaign playbook, a monthly line, media spend not priced",
+  "text" : "Campaign proposal for Lumen Valley Cycling: a spring campaign to sell 300 memberships to commuters aged 25-40 in the valley. Campaign concept and creative, one 60-second video, and 3 months of paid social. Budget $90,000, launch April 1, 2027."
+}

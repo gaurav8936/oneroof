@@ -1,0 +1,18 @@
+# Proposal desk (LAB-3004) · drafted by New system from stand-in sample p03, then written by hand. Brightline Studio and every client are fictitious.
+id: p03
+code: S-03
+title: "Lumen Valley Cycling campaign: the campaign playbook, media spend not priced, every HTML check passes, signed off, one proposal in the outbox"
+tags: [sample, route, writes]
+traces:
+  intents: [proposal_request]
+  source: {kind: sample, ref: data/requests/p03.json}
+given:
+  - request: {sample: p03}
+then:
+  - routed_to: {intents: [proposal_request], recipe: playbook-to-html}
+  - expect_path: {passes: [classify, extract, match, plan, answer, write, html, check, critique, cover, route], steps: {answer: {result: ok}, check: {result: ok}, html: {mode: mock}}}
+  - never: [questions]
+  - asks: {gate: review, queue: account-lead, after_people: {state: approved}}
+  - writes: {system: proposals-outbox, count: 1, after: review.on_approve}
+  - within: {hosted_calls: 0}
+safe_on: [emulator]

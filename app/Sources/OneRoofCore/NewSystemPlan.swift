@@ -7,9 +7,9 @@ import Foundation
 // (NewSystemCreate.swift) runs that draft first and then lays the V2 files over it.
 //
 // Every rule here is deterministic (app rule § 6: every engine has a fallback; New system has no model at all). The
-// archetypes are the three system recipe types that have stand-in recordings in the reference (F3's
-// `RecipeTypes`: Rule change → action, Documents → record, Lookup, no model), so a new project rehearses on the
-// emulator at once and never calls a real model.
+// archetypes are the system recipe types that have stand-in recordings (F3's `RecipeTypes`: Rule change → action,
+// Documents → record, Lookup, no model from the reference; LAB-3004's Playbook → HTML from `examples/proposal-desk`),
+// so a new project rehearses on the emulator at once and never calls a real model.
 
 /// The six questions (§ 11.1), in order. `id` is the key in `new-system.json` and in the CLI's answers file.
 public struct NewSystemQuestion: Equatable, Sendable, Identifiable {
@@ -95,10 +95,12 @@ public struct SixAnswers: Equatable, Sendable, Codable {
         knows: "40 past cases where we know the right answer")
 }
 
-/// The system shapes New system can start from: the system recipe types (§ 10) that have stand-in recordings in the
-/// reference, so the first draft rehearses at once.
+/// The system shapes New system can start from: the system recipe types (§ 10) that have stand-in recordings, so the
+/// first draft rehearses at once. The first three draw theirs from the reference; archetype 4 (LAB-3004, playbook →
+/// HTML) from the Proposal desk example (`standInSource`), so the shipped reference is unchanged.
 public enum NewSystemArchetype: String, CaseIterable, Sendable, Codable {
     case ruleChange = "rule-change", documents, lookup
+    case playbookToHTML = "playbook-to-html"
 
     /// F3's recipe type the recipe is built from.
     public var recipeType: String {
@@ -106,6 +108,7 @@ public enum NewSystemArchetype: String, CaseIterable, Sendable, Codable {
         case .ruleChange: return "rule-change-to-action"
         case .documents: return "documents-to-record"
         case .lookup: return "lookup-no-model"
+        case .playbookToHTML: return "playbook-to-html"
         }
     }
     /// The new project's recipe id (the type's id: the person renames it in the Factory).
@@ -118,14 +121,19 @@ public enum NewSystemArchetype: String, CaseIterable, Sendable, Codable {
         case .ruleChange: return "docket-change-to-action"
         case .documents: return "document-to-record"
         case .lookup: return "obligation-lookup"
+        case .playbookToHTML: return "playbook-to-html"   // the Proposal desk example's recipe (its stand-in source)
         }
     }
+    /// LAB-3004 · Where the stand-ins come from when the reference has none for this archetype: an example system
+    /// beside the reference (`<repo>/examples/<id>`, or `Contents/Resources/examples/<id>` in the app). nil = the reference.
+    public var standInSource: String? { self == .playbookToHTML ? "proposal-desk" : nil }
     /// The reference's intents that route to it (the stand-in contract).
     public var intents: [String] {
         switch self {
         case .ruleChange: return ["reg_change_assess"]
         case .documents: return ["doc_contract_review", "doc_soc2_review", "doc_invoice_process"]
         case .lookup: return ["reg_obligation_question", "reg_filing_deadline"]
+        case .playbookToHTML: return ["proposal_request"]
         }
     }
     /// 2.0.16's archetype whose draft keeps this one's reference recipe.
@@ -145,8 +153,14 @@ public enum NewSystemArchetype: String, CaseIterable, Sendable, Codable {
         case .lookup:
             return ["which duty", "which obligation", "which obligations", "look up", "lookup", "who owns", "when is", "deadline",
                     "deadlines", "what applies", "question", "questions", "find", "answer from", "register"]
+        case .playbookToHTML:
+            return ["playbook", "playbooks", "proposal", "proposals", "sales request", "sales requests", "request for proposal", "rfp",
+                    "pitch", "quote", "quotes", "statement of work", "campaign brief", "html", "web page", "brand template", "sections"]
         }
     }
+    /// LAB-3004 · Words in answer 4 (what gets written) that make the output a designed document: archetype 4 then
+    /// leads, whatever answers 1 and 2 cue, because the output decides the shape.
+    static let designedOutputCues = ["html", "proposal", "proposals", "web page", "landing page", "one pager", "one-pager", "playbook"]
 }
 
 /// What a "never" answer becomes (§ 11.1, screen 00-4's "From answer 5").
@@ -246,6 +260,9 @@ public struct NewSystemPlan: Equatable, Sendable {
         // Archetypes: answer 2 decides; answer 1 only when answer 2 says nothing (§ 11.1: "what has to be decided").
         var picked = Self.archetypes(in: a2)
         if picked.isEmpty { picked = Self.archetypes(in: a1) }
+        // LAB-3004: an HTML proposal (answer 4) is archetype 4 alone: a designed document written to a playbook.
+        let a4 = Self.norm(a.written)
+        if NewSystemArchetype.designedOutputCues.contains(where: { Self.has(a4, $0) }) || picked.first == .playbookToHTML { picked = [.playbookToHTML] }
         archetypeGuessed = picked.isEmpty
         archetypes = picked.isEmpty ? [.documents] : picked
         channels = Self.channels(in: a1)
@@ -358,6 +375,7 @@ public struct NewSystemPlan: Equatable, Sendable {
         switch primary {
         case .ruleChange: return "rule change"
         case .lookup: return "question"
+        case .playbookToHTML: return Self.has(t, "sales") ? "sales request" : "request"
         case .documents:
             for w in ["invoice", "contract", "report", "form", "claim", "statement", "questionnaire", "application"] where Self.has(t, w) || Self.has(t, w + "s") {
                 return w
@@ -420,8 +438,9 @@ public struct NewSystemPlan: Equatable, Sendable {
         for (k, a) in archetypes.enumerated() {
             let chain = Self.chain(a, answers: answers, guessed: archetypeGuessed)
             for (i, c) in chain.enumerated() {
-                // Three blocks: the third drops under the second (screen 00-4's "say why" under "guard").
-                let (col, r) = i < 2 ? (chainStart + Double(i), row) : (chainStart + 1, row + 1)
+                // Three blocks: the third drops under the second (screen 00-4's "say why" under "guard"); a longer chain
+                // (archetype 4) runs on along that lower row.
+                let (col, r) = i < 2 ? (chainStart + Double(i), row) : (chainStart + Double(i - 1), row + 1)
                 add(c.id, c.kind, c.label, c.sub, answer: c.answer, c.why, type: c.type, agent: c.agent, col: col, row: r, tag: c.tag)
                 wire(i > 0 ? chain[i - 1].id : (decideGhost && k == 0 ? "decide" : "intent"), c.id)
             }
@@ -514,6 +533,24 @@ public struct NewSystemPlan: Equatable, Sendable {
                            why: "\(from): only the fields that fail their floor go to a stronger reader (the escalation ladder), per field, never per document.",
                            type: "escalation-reader", agent: "strong-reader", tag: .mock),
             ]
+        case .playbookToHTML:
+            return [
+                ChainBlock(id: "intake_read", kind: .lm, label: "classify + extract", sub: "small model · task types", answer: 1,
+                           why: "\(from): \(said) is a request to read: a cheap model labels it (classify) and pulls the facts (extract), each block saying its task type so the router can learn per step.",
+                           type: "classifier", agent: "request-classifier", tag: .mock),
+                ChainBlock(id: "plan", kind: .lm, label: "plan sections", sub: "from the playbook", answer: 2,
+                           why: "\(from): the playbook that fits is picked by code, then a stronger model turns it into a section plan for this customer (task type plan, the hard step).",
+                           type: "planner", agent: "section-planner", tag: .mock),
+                ChainBlock(id: "questions", kind: .person, label: "ask what is missing", sub: "a person · LAB-2984", answer: 3,
+                           why: "House style: missing facts and choices the playbook leaves open are asked of a person, never guessed. A review step stands in until human tools (LAB-2984) exist.",
+                           type: nil, agent: nil, tag: nil),
+                ChainBlock(id: "write_html", kind: .lm, label: "write → HTML", sub: "write-section · generate-html", answer: 4,
+                           why: "From answer 4: \(quote(answers.written)) is written section by section, then assembled into HTML with the brand template.",
+                           type: "writer", agent: "section-writer", tag: .mock),
+                ChainBlock(id: "html_checks", kind: .code, label: "HTML checks", sub: "code, then critique", answer: nil,
+                           why: "House style: code checks come first (valid HTML, required sections, prices only from the list, no placeholders, length); a rubric critique follows.",
+                           type: "field-check", agent: "html-checks", tag: nil),
+            ]
         case .lookup:
             return [
                 ChainBlock(id: "lookup", kind: .code, label: "look it up", sub: "no model", answer: 2,
@@ -534,6 +571,9 @@ public struct NewSystemPlan: Equatable, Sendable {
             if archetypes.contains(.ruleChange) { t += " \"Does it matter\" is a yes/no on pairs of text: a small trained model with a guard after it, not a language model." }
             if archetypes.contains(.documents) { t += " Fields come from a cheap reader; only failing fields climb to a stronger one." }
             if archetypes.contains(.lookup) { t += " A question the register answers needs no model at all." }
+            if archetypes.contains(.playbookToHTML) {
+                t += " An HTML proposal is written to a playbook: cheap models classify and extract, a stronger one plans and writes, code checks the HTML, and a person answers what is missing and signs off. Every model block says its task type."
+            }
             out.append(NewSystemCard(answer: n, title: "FROM ANSWER \(n)", text: t, missing: false))
         }
         if let who = people.first {

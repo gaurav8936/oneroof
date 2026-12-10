@@ -359,7 +359,8 @@ final class V2LeftoversTests: XCTestCase {
         // judge" system would only escalate. New system offers the three archetypes with recordings (LAB-2737, documented).
         let rec = try String(contentsOfFile: Self.reference + "/data/recordings/judge.jsonl", encoding: .utf8)
         XCTAssertTrue(rec.split(separator: "\n").isEmpty)
-        XCTAssertEqual(NewSystemArchetype.allCases.map(\.rawValue), ["rule-change", "documents", "lookup"])
+        // LAB-3004 adds archetype 4 (playbook → HTML), whose recordings come from examples/proposal-desk; still no judge.
+        XCTAssertEqual(NewSystemArchetype.allCases.map(\.rawValue), ["rule-change", "documents", "lookup", "playbook-to-html"])
     }
 
     // MARK: LAB-2740 · data stores, write blocks, the retrieval index

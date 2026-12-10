@@ -1,0 +1,17 @@
+{
+  "id": "r11",
+  "channel": "rest",
+  "sender": "someone@acme.example",
+  "text": "What's the weather in Fresno tomorrow?",
+  "attachments": [],
+  "teaches": "out of scope: refused with the reason",
+  "expected": {
+    "decision": "refuse",
+    "intents_present": [
+      "out_of_scope"
+    ],
+    "use_case": "out_of_scope",
+    "recipe": null,
+    "reason": "out of scope: none of Acme's use cases fits this request"
+  }
+}

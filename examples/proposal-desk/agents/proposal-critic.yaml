@@ -1,0 +1,59 @@
+{
+  "id": "proposal-critic",
+  "type": "critic",
+  "task_type": "critique",
+  "model": "claude-haiku-4-5",
+  "serving": "gateway",
+  "harness": "proposal-desk",
+  "tools_context": [
+    "the request",
+    "the playbook"
+  ],
+  "instructions": "Score the proposal 1-5 on each rubric criterion in evals/rubric.yaml: coverage of the playbook, accuracy to the request's facts, persuasiveness, clarity, brand fit. A different model from the writer; the critique informs the reviewer and never blocks on its own.",
+  "permissions": {
+    "writes": [
+      "scores"
+    ],
+    "reads": [
+      "case",
+      "failures",
+      "html"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "failures",
+        "type": "fields"
+      },
+      {
+        "name": "html",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "scores",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "proposals",
+  "emulator": {
+    "mock": "recordings/proposal-critic.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (Brightline Studio is fictitious), not model output"
+  }
+}

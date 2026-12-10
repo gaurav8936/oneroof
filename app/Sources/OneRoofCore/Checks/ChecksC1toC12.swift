@@ -26,7 +26,12 @@ public struct RecipeFileRules: CanvasCheck {
                                           safe: false, action: .advice)],
                               key: "wire:\(w.wire)")
             }
-            return file + wires
+            // LAB-3005: a model role's studio task type is one of the eight; archetype 4's model roles must say theirs.
+            let types = StudioTaskTypes.problems(g).map { t in
+                CanvasProblem(check: id, severity: t.severity, at: g.blocks.filter { $0.typeRef?.part == .role && $0.typeRef?.name == t.role }.map { .block($0.id) },
+                              message: t.message, key: "task_type:\(t.role)")
+            }
+            return file + wires + types
         } catch {
             let m = "the recipe cannot be read: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"
             return [CanvasProblem(check: id, at: [], message: m, key: "unreadable")]

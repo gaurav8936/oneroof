@@ -1,0 +1,59 @@
+{
+  "id": "request-classifier",
+  "type": "classifier",
+  "task_type": "classify",
+  "model": "claude-haiku-4-5",
+  "serving": "gateway",
+  "harness": "proposal-desk",
+  "tools_context": [
+    "the request",
+    "the playbook"
+  ],
+  "instructions": "Label the sales request: kind (renewal, single-service, multi-service-enterprise or campaign), segment (smb, mid-market, enterprise or nonprofit) and urgency (normal or high). Labels only from those lists; an unclear request is labelled escalate, never guessed.",
+  "permissions": {
+    "writes": [
+      "kind",
+      "segment"
+    ],
+    "reads": [
+      "case",
+      "request"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "request",
+        "type": "request"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "kind",
+        "type": "label"
+      },
+      {
+        "name": "segment",
+        "type": "label"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "proposals",
+  "emulator": {
+    "mock": "recordings/request-classifier.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (Brightline Studio is fictitious), not model output"
+  }
+}

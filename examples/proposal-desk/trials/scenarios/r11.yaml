@@ -1,0 +1,20 @@
+# Proposal desk (LAB-3004) · drafted by New system from stand-in sample r11, then accepted by hand. Brightline Studio and every client are fictitious.
+id: r11
+title: "The weather in Fresno: out of scope, refused"
+tags:
+- sample
+- new-system
+traces:
+  intents:
+  - out_of_scope
+  source:
+    kind: new-system
+    ref: answer 6 · data/requests/r11.json
+request:
+  sample: r11
+expect:
+  outcome:
+    decision: refuse
+    ends: refusal
+safe_on:
+- emulator

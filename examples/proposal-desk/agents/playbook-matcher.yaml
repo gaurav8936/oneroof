@@ -1,0 +1,57 @@
+{
+  "id": "playbook-matcher",
+  "type": "playbook-matcher",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "command block (plug-in slot contract)",
+  "tools_context": [],
+  "instructions": "tools/playbook-match.py: pick the playbook whose applies_to holds the request's kind, with its version and why. No playbook or two: a person decides.",
+  "permissions": {
+    "writes": [
+      "playbook"
+    ],
+    "reads": [
+      "case",
+      "kind",
+      "segment",
+      "facts"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "kind",
+        "type": "label"
+      },
+      {
+        "name": "segment",
+        "type": "label"
+      },
+      {
+        "name": "facts",
+        "type": "fields"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "playbook",
+        "type": "document"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

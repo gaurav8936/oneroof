@@ -1,0 +1,45 @@
+{
+  "allowed_models" : {
+    "confidential" : [
+      "claude-haiku-4-5",
+      "claude-sonnet-4-5",
+      "ed-minilm-l6-3way",
+      "rules"
+    ],
+    "public" : [
+      "claude-haiku-4-5",
+      "claude-sonnet-4-5",
+      "moonshot/kimi-k3",
+      "ed-minilm-l6-3way",
+      "rules"
+    ],
+    "restricted" : [
+      "rules"
+    ]
+  },
+  "approval_limits" : {
+    "auto_commit" : false,
+    "invoice_usd" : 25000
+  },
+  "budgets" : {
+    "daily_usd" : 4,
+    "per_case_usd" : 0.5
+  },
+  "data_classes" : {
+    "locks" : "restricted",
+    "out_of_scope" : "confidential",
+    "proposal_desk" : "confidential",
+    "restricted_finance" : "restricted"
+  },
+  "intent_threshold" : 0.84999999999999998,
+  "kill_switch" : false,
+  "llm_refinement" : false,
+  "note" : "Floors a customer may tighten, never lower (controls only tighten).",
+  "restricted_threshold" : 0.59999999999999998,
+  "use_cases" : {
+    "locks" : true,
+    "out_of_scope" : true,
+    "proposal_desk" : true,
+    "restricted_finance" : true
+  }
+}

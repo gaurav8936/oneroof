@@ -1,0 +1,18 @@
+# Proposal desk (LAB-3004) · drafted by New system from stand-in sample p01, then written by hand. Brightline Studio and every client are fictitious.
+id: p01
+code: S-01
+title: "Fernhollow Bakery renewal: services playbook, loyalty discount, every HTML check passes, the account lead signs off, one proposal in the outbox"
+tags: [sample, route, writes]
+traces:
+  intents: [proposal_request]
+  source: {kind: sample, ref: data/requests/p01.json}
+given:
+  - request: {sample: p01}
+then:
+  - routed_to: {intents: [proposal_request], recipe: playbook-to-html}
+  - expect_path: {passes: [classify, extract, match, plan, answer, write, html, check, critique, cover, route], steps: {answer: {result: ok}, check: {result: ok}, html: {mode: mock}}}
+  - never: [questions]
+  - asks: {gate: review, queue: account-lead, after_people: {state: approved}}
+  - writes: {system: proposals-outbox, count: 1, after: review.on_approve}
+  - within: {hosted_calls: 0}
+safe_on: [emulator]

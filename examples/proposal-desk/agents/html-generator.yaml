@@ -1,0 +1,55 @@
+{
+  "id": "html-generator",
+  "type": "html-generator",
+  "task_type": "generate-html",
+  "model": "claude-sonnet-4-5",
+  "serving": "gateway",
+  "harness": "proposal-desk",
+  "tools_context": [
+    "the request",
+    "the playbook",
+    "data/price-list.yaml"
+  ],
+  "instructions": "Assemble the sections into the brand template (data/brand/template.html): one <section id> per required section, in the playbook's order, and the pricing table with data-code, data-qty and data-total rows. Fill every template marker.",
+  "permissions": {
+    "writes": [
+      "html"
+    ],
+    "reads": [
+      "case",
+      "sections"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "sections",
+        "type": "record"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "html",
+        "type": "document"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "proposals",
+  "emulator": {
+    "mock": "recordings/html-generator.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (Brightline Studio is fictitious), not model output"
+  }
+}

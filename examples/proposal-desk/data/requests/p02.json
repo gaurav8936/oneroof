@@ -1,0 +1,19 @@
+{
+  "attachments" : [
+
+  ],
+  "channel" : "rest",
+  "expected" : {
+    "decision" : "route",
+    "intents_present" : [
+      "proposal_request"
+    ],
+    "reason" : "routed to playbook-to-html (proposal_request)",
+    "recipe" : "playbook-to-html",
+    "use_case" : "proposal_desk"
+  },
+  "id" : "p02",
+  "sender" : "account-leads@brightline.example",
+  "teaches" : "multi-service enterprise: three services, the bundle discount, a long deadline",
+  "text" : "Proposal for Northwhistle Mutual Insurance (enterprise): website design, website build, and analytics setup for their new member portal. Budget $110,000, start March 1, 2027, live before October. Their procurement asks for one total with any discount shown."
+}

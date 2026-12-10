@@ -186,7 +186,7 @@ public struct RecipeCodec: GraphCodec {
     static let storeOrder = ["id", "kind", "path", "outputs", "read_by", "says"]
     /// LAB-2799: a store block's property holding `read_by` names that match no block (kept for save, shown as problems).
     public static let missingReaders = "_read_by_missing"
-    static let roleOrder = ["id", "role", "by", "agent", "model", "does", "writes", "independent_of"]
+    static let roleOrder = ["id", "role", "by", "agent", "model", "task_type", "does", "writes", "independent_of"]
     static let stageOrder = ["id", "role", "group", "inputs", "outputs", "procedure", "waits_for", "fan_out", "recorded_only", "retries", "timeout", "retrieval"]
     static let transitionOrder = ["id", "from", "to", "when", "says"]
     static let portOrder = ["name", "type", "values"]
@@ -256,7 +256,8 @@ public struct RecipeCodec: GraphCodec {
 
         // Roles: a map by id (§ 9.2) or a list of maps with `id` (or `role`), which then stays in `properties`.
         if let rn = root["roles"] {
-            let roleKnown: Set<String> = ["by", "agent", "model", "does", "writes", "independent_of", "id", "role"]
+            // LAB-3005: `task_type` is a model role's studio task type (StudioTaskTypes.swift).
+            let roleKnown: Set<String> = ["by", "agent", "model", "task_type", "does", "writes", "independent_of", "id", "role"]
             if rn.isMap {
                 for e in rn.entries {
                     g.roles.append(role(e.key, e.value)); unknown(e.value.entries, roleKnown, "roles.\(e.key).")

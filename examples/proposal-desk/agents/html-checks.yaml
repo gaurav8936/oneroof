@@ -1,0 +1,47 @@
+{
+  "id": "html-checks",
+  "type": "html-check",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "command block (plug-in slot contract)",
+  "tools_context": [],
+  "instructions": "tools/html-checks.py: valid HTML, every required section in order, prices only from the price list (rows, total, prose), no placeholders, links inside the page or brightline.example, length within the playbook's bounds. Any failure goes to a person.",
+  "permissions": {
+    "writes": [
+      "failures"
+    ],
+    "reads": [
+      "case",
+      "html"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "html",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "failures",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

@@ -1,0 +1,527 @@
+{
+  "reference": "acme-2015",
+  "exported": "2026-12-04",
+  "total_bytes": 263791,
+  "files": [
+    {
+      "path": "agents/cover-note-writer.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "1f4ddabc966c510e878f7678f8aa9a04cf1706824532dcd1f62e15155626dd48",
+      "bytes": 1240
+    },
+    {
+      "path": "agents/fact-extractor.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "211f14d2f977df0d640e43bf09a649ea4dbf92982033552560077f79aed87db0",
+      "bytes": 1350
+    },
+    {
+      "path": "agents/html-checks.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "56bba91082f055fe75fb30dda3a7a7e3f6e24a71daf455fc6d3d47f67c11b4da",
+      "bytes": 1004
+    },
+    {
+      "path": "agents/html-generator.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "a34b9f155b8a7c94c1fc68e8f0847a6f1e620188979ff2eba4455c6123966b81",
+      "bytes": 1276
+    },
+    {
+      "path": "agents/intent-refiner.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from acme-lab factory.py roles",
+      "licence": "same as One Roof",
+      "sha256": "b7a3e1178c7d51773df25af08c96f7e96742c8a3f6f2aadb857eb0533153be76",
+      "bytes": 1006
+    },
+    {
+      "path": "agents/playbook-answerer.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "35b0925cb82a5842be2adcd0060c9955c75779264dd92abc0287ee54c37f1d73",
+      "bytes": 1311
+    },
+    {
+      "path": "agents/playbook-matcher.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "0d91e6f1a1b68b1696db9682da3ae9e42b793c74a4b49e6fea1a44d65ec5cb04",
+      "bytes": 1081
+    },
+    {
+      "path": "agents/proposal-critic.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "7ab7b5250dcb3f0ab09e3efda10bd2e9b7617fcb73911a0710ec1a73b49472cb",
+      "bytes": 1349
+    },
+    {
+      "path": "agents/proposal-router.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "5979e6763a10357c3e4bbe0d55f778f1f3a793fe070782266110910c93d25e46",
+      "bytes": 818
+    },
+    {
+      "path": "agents/request-classifier.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "561fde2fd355b4b583b8a6889dbd8ef8a9aa1ed1634328c35d02f51b9da3806b",
+      "bytes": 1355
+    },
+    {
+      "path": "agents/section-planner.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "c15fb85ef8b540a07733a4d9158e5c4bb6d030c936864665f5d7ba12f2b52ddb",
+      "bytes": 1483
+    },
+    {
+      "path": "agents/section-writer.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "911aed313f2247f4ca6fcaaf24ee5e1c7c8703aa577b6dd1ba66232781df6fe5",
+      "bytes": 1400
+    },
+    {
+      "path": "data/brand/template.html",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "b312d69dbe5d2ed962e37fce5247d697ff7e64e3130c6a470f405b50055ef055",
+      "bytes": 1790
+    },
+    {
+      "path": "data/playbooks/marketing-campaign-proposal.md",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "84bb2da7128a5c86d4a2f0559b9180ee3a51fce946ae9ef3612471b9a0e33ec4",
+      "bytes": 2694
+    },
+    {
+      "path": "data/playbooks/services-sales-proposal.md",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "1eff65b7f247599c86448729a01d08c8db1a900bf814edc880a0b3345ebe4d10",
+      "bytes": 2958
+    },
+    {
+      "path": "data/price-list.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "7150fe7e6f1df40adca9353165d087f33493efbd12307e8173b59f81f26123df",
+      "bytes": 2156
+    },
+    {
+      "path": "data/recordings/cover-note-writer.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "00e82b8de927419ce46bc3117991b77dd0ab6f952d976a952584f520239ac219",
+      "bytes": 3239
+    },
+    {
+      "path": "data/recordings/fact-extractor.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "cce37b24f4f1efcd94ed4eb5e810a5991316ecf99e6c94918670f2729cd2b3f4",
+      "bytes": 3117
+    },
+    {
+      "path": "data/recordings/html-generator.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "01918ac065dd50785f5d2363cf0a260e9baa1d97a0edf0d323e4f1e99f9dc6df",
+      "bytes": 21759
+    },
+    {
+      "path": "data/recordings/intent-refiner.jsonl",
+      "class": "synthetic",
+      "source": "none recorded: the lab ran with this model off",
+      "licence": "same as One Roof",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "data/recordings/playbook-answerer.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "ae8977779da4896154174ebd2730b16f18047c9499de998321a592fc741d6689",
+      "bytes": 2776
+    },
+    {
+      "path": "data/recordings/proposal-critic.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "31fb16b7ffe03b880a748659ee7d16e638a08cb26a5823c616cd2262f5ea633b",
+      "bytes": 2344
+    },
+    {
+      "path": "data/recordings/request-classifier.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "0638c4d168542ba56c48900a71f3bc2f565f35257ba131c8ab407f884e0abfbb",
+      "bytes": 2136
+    },
+    {
+      "path": "data/recordings/section-planner.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "972441b628801984a7aa32b9909a4324740b79b709f31ce8a2fe308421b5871d",
+      "bytes": 5484
+    },
+    {
+      "path": "data/recordings/section-writer.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "c53777d1788fee5d38bfb8058b5c241e3c13653c433c4891ad9adc91a6b7b059",
+      "bytes": 14673
+    },
+    {
+      "path": "data/register/obligations.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/obligations.json (filtered)",
+      "licence": "same as One Roof",
+      "sha256": "66006d82a81bca7b049410024e6e5512dacd40268b5d71f25d32ba6842e9a519",
+      "bytes": 51167
+    },
+    {
+      "path": "data/register/profile.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/profile.json",
+      "licence": "same as One Roof",
+      "sha256": "f91d94c7af49e17639f79e68ff4164a93201f28fa549c4f00827ebdf4caa623d",
+      "bytes": 3638
+    },
+    {
+      "path": "data/register/projects.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/projects.json (filtered)",
+      "licence": "same as One Roof",
+      "sha256": "c628f25e75b716df4066d4ffbeb69e51d2a9d2a7bececd13f8e5f71d9610f1ca",
+      "bytes": 4351
+    },
+    {
+      "path": "data/register/reviewers.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/reviewers.json",
+      "licence": "same as One Roof",
+      "sha256": "02a6b8ccabfd6a870c6ecf80ecce0315d9c3de7517e534497d15236db28d8142",
+      "bytes": 951
+    },
+    {
+      "path": "data/register/vendors.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/vendors.json",
+      "licence": "same as One Roof",
+      "sha256": "32cbd671f8e8c6dd63710625b2841d3df664cef4a01ad5d545cd4d75e3b1df63",
+      "bytes": 19193
+    },
+    {
+      "path": "data/requests.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "3c57ca43d6604a3dc5caf11002bb6dcb42ee45be8add8777dcfc0e6235454adf",
+      "bytes": 9265
+    },
+    {
+      "path": "data/requests/p01.json",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "b2315a78a13c5ca985387d99861f463596dc8fd47f20a4b644936ef0a3314700",
+      "bytes": 684
+    },
+    {
+      "path": "data/requests/p02.json",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "c8187f47f328d94470a867f3e2dab702bdb4c05194426e4888c8f1328b403073",
+      "bytes": 722
+    },
+    {
+      "path": "data/requests/p03.json",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "416d476758f2c4623eb7cfd7dcde6b4b94a656ea7a55fb515323b8834ddbd616",
+      "bytes": 701
+    },
+    {
+      "path": "data/requests/p04.json",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "becb5b319ee5cc77309385dee5c457c2d72738b48b1845d6d9f8675ad279912a",
+      "bytes": 600
+    },
+    {
+      "path": "data/requests/r10.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "e1d18d690e15043a588004cab6dc208954b82f0617be84b24a83f4d7a65d8286",
+      "bytes": 463
+    },
+    {
+      "path": "data/requests/r11.json",
+      "class": "synthetic",
+      "source": "written for the reference; expected = acme-lab's own intake answer",
+      "licence": "same as One Roof",
+      "sha256": "875dd3bc0c218fae65286e29684298501b476579806babd329344faa8fb5b821",
+      "bytes": 427
+    },
+    {
+      "path": "evals/items/intents.jsonl",
+      "class": "synthetic",
+      "source": "acme-lab evals/golden/intents.jsonl (stratified subset)",
+      "licence": "same as One Roof",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "evals/items/proposals.jsonl",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "55282daeda7dd0b21a7208e25bc930581339d5cb776988b2a4a95e6a6534e0de",
+      "bytes": 9616
+    },
+    {
+      "path": "evals/rubric.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "6fb172db7dc9d2e56a9a85dbf8d3574ccc189e3f5c7600fd87f8e85f7f7d305a",
+      "bytes": 1896
+    },
+    {
+      "path": "evals/sets/intents.yaml",
+      "class": "synthetic",
+      "source": "written for the reference; bars mirror acme-lab",
+      "licence": "same as One Roof",
+      "sha256": "16a31535deeffbdfda5a1b434cae53d9337e626165b391569a48ca8f48a34e4b",
+      "bytes": 350
+    },
+    {
+      "path": "evals/sets/proposals.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "685ae5f01b1e1fc9dd72f10360f487749b080594020d0a44a646feb8c35c5c82",
+      "bytes": 870
+    },
+    {
+      "path": "intake/contract.json",
+      "class": "synthetic",
+      "source": "acme-lab data/acme/intents.json keywords + intake.py examples",
+      "licence": "same as One Roof",
+      "sha256": "d8705f55cbae57929ba21d4340701b9a9ee2714151ea7f9d38a6d9981850e6da",
+      "bytes": 7580
+    },
+    {
+      "path": "intake/controls.defaults.yaml",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/controls.py DEFAULTS",
+      "licence": "same as One Roof",
+      "sha256": "46bd5e968a52e17775f9954af0ad3cebad61600435e8a0f8b12700e55edf54d5",
+      "bytes": 1015
+    },
+    {
+      "path": "intake/input_gate.yaml",
+      "class": "synthetic",
+      "source": "labs-core intake/scan.py + acme-lab intake.py ACME_INJECTION",
+      "licence": "same as One Roof",
+      "sha256": "5e1a3837516d9d9f46aff29bbba48d080bf966c7096e512a4cf90bb80acd27d4",
+      "bytes": 4282
+    },
+    {
+      "path": "intake/intents.json",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/intake.py INTENTS",
+      "licence": "same as One Roof",
+      "sha256": "d57cf03f7e97fa2dd9113bcce8051f8bf5805292a80c9b7e0548d327300aa6b2",
+      "bytes": 6530
+    },
+    {
+      "path": "intake/restrictions.yaml",
+      "class": "synthetic",
+      "source": "acme-lab intake.py restrictions in code",
+      "licence": "same as One Roof",
+      "sha256": "a9bc6f2a02b90214ecb8f602d375606a5d094197fc8f4c3001f3d1accc8bfa18",
+      "bytes": 1488
+    },
+    {
+      "path": "intake/rules.json",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/intake.py RULES",
+      "licence": "same as One Roof",
+      "sha256": "b8c0fc398772782e5f4b7f7002b71d6b4be9dc0d0b4bcc5203f059cf64e3195b",
+      "bytes": 7986
+    },
+    {
+      "path": "intake/use_cases.json",
+      "class": "synthetic",
+      "source": "acme-lab src/acme_lab/intake.py USE_CASES",
+      "licence": "same as One Roof",
+      "sha256": "799a41e94fc918d3850b844098240f31463fd09ee191ff045617f14019f8ac6e",
+      "bytes": 2141
+    },
+    {
+      "path": "models.yaml",
+      "class": "synthetic",
+      "source": "acme-lab controls.py allowed_models",
+      "licence": "same as One Roof",
+      "sha256": "10bffb637e1b0f5793f768551dd045ae004d0491ecfc7ca1f577dcadfb0da6fc",
+      "bytes": 1035
+    },
+    {
+      "path": "new-system.json",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "fec932233f58b04dfca18cb60124263b916dcf35512d35ec6376ce9d64ea42b8",
+      "bytes": 5406
+    },
+    {
+      "path": "package/manifest.yaml",
+      "class": "synthetic",
+      "source": "acme-lab packaging/acme.yaml, images renamed to a neutral registry",
+      "licence": "same as One Roof",
+      "sha256": "cda74918308abd02580a95366ed4b30cbe405613c27e27d2a48242949bd78fe7",
+      "bytes": 944
+    },
+    {
+      "path": "recipes/playbook-to-html.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "7206d36d59dec3835a834ba0e88c334fcb07a9eff314a8d8d93f79cd19b0160b",
+      "bytes": 14610
+    },
+    {
+      "path": "system.yaml",
+      "class": "synthetic",
+      "source": "written for the reference",
+      "licence": "same as One Roof",
+      "sha256": "81fe6c87a80b8a55aeb683e7cb3e3236200e7926325c4835cf8064271bb9035e",
+      "bytes": 910
+    },
+    {
+      "path": "team.yaml",
+      "class": "synthetic",
+      "source": "written for the reference from data/register/reviewers.json (tools/export-reference.py reference_team)",
+      "licence": "same as One Roof",
+      "sha256": "8acb2a426d5087fbf5c78a8935dfefac18ff24e349f31b78f1eb97ef198be8d6",
+      "bytes": 1398
+    },
+    {
+      "path": "tools/html-checks.py",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "6fa43f2de73fa70b4d9c014894ce12c36c8db0f984abac96a6adbb0ae0ae7e6c",
+      "bytes": 11248
+    },
+    {
+      "path": "tools/playbook-match.py",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "d783a1aea5c34193c63cc8aa6ff6cb6c0fe3fb50a90f7b3228fed1e944e3478e",
+      "bytes": 2587
+    },
+    {
+      "path": "trials/cast.yaml",
+      "class": "synthetic",
+      "source": "generated from team.yaml by tools/reference_scenarios.py",
+      "licence": "same as One Roof",
+      "sha256": "c2f6f2a5d2838516a891100fb868a4cacef1431c5ce951646c43293c31941536",
+      "bytes": 235
+    },
+    {
+      "path": "trials/scenarios/draft-p01.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "d927c951621b7fa99e6b3009472cdad3854a2960834a228e35c812362e4dbcd8",
+      "bytes": 938
+    },
+    {
+      "path": "trials/scenarios/draft-p02.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "befc25a9f9718bacabedc050efc0a0fb29854e62144153a20eae76047ba9d3a1",
+      "bytes": 938
+    },
+    {
+      "path": "trials/scenarios/draft-p03.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "bed1ab3b6b2cfe49cb55bfb4032f69c9fc0aa8e71a6e4142c4a021955ce344a7",
+      "bytes": 938
+    },
+    {
+      "path": "trials/scenarios/draft-p04.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "2174ef0c3cb7461023105608b5250709ed06ac9ec0a26ce9eaa50efdc5169c1c",
+      "bytes": 1018
+    },
+    {
+      "path": "trials/scenarios/draft-r10.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "ac6fcc352b11478e48d170d663045f63307f6dca9fa200593b15097d126470c5",
+      "bytes": 770
+    },
+    {
+      "path": "trials/scenarios/draft-r11.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "ea6d2727ae950a6fb43986ff2d314c210db52249b907cd67434a30354405c1e0",
+      "bytes": 761
+    },
+    {
+      "path": "types.yaml",
+      "class": "synthetic",
+      "source": "written by New system (V2 F8)",
+      "licence": "same as One Roof",
+      "sha256": "d84162ad3e32e4a1a2e85fed25ce990aab8ab93ead90cfa12bc1fd64f8c0ba05",
+      "bytes": 4340
+    }
+  ]
+}
