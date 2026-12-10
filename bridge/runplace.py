@@ -13,6 +13,7 @@ Ship   (LAB-2873)  the studio's systems (Acme Lab on localhost:8113 and saved on
                    Promote stays on the Mac (its gates: exams, trials, soak, approvals).
 """
 import fcntl
+import glob
 import json
 import os
 import re
@@ -32,11 +33,14 @@ def family(kind):
     return FAMILIES.get((kind or "").strip().lower(), "Other")
 
 
-def kit_repo():
-    """The ae kit repo One Roof uses (LoopBuiltIns.defaultRepoPath): $ONEROOF_AE_PATH, else the labs kit checkout."""
-    for p in (os.environ.get("ONEROOF_AE_PATH"), os.path.join(HOME, "Projects/labs/labs-agentic-engineering")):
-        if p and os.path.exists(os.path.join(p, "kit/loops/catalog.json")):
-            return p
+def kit_repo(marker="kit/loops/catalog.json"):
+    """Find a configured AE checkout or discover one in the workspace."""
+    configured = os.environ.get("ONEROOF_AE_PATH")
+    projects = os.environ.get("PROJECTS_ROOT", os.path.join(HOME, "Projects"))
+    checkouts = sorted(glob.glob(os.path.join(projects, "*", "*")))
+    for p in [configured, *checkouts]:
+        if p and os.path.isfile(os.path.join(os.path.expanduser(p), marker)):
+            return os.path.expanduser(p)
     return None
 
 
