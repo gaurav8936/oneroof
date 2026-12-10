@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.8 — Session controls and Viewer
+
+- **Mac.** Open a terminal URL or selected localhost address in the session's Viewer from the right-click menu.
+- **iPhone and iPad (1.3.1).** Quit a session or leave it running, pinch to zoom the terminal up to 3×, and press and
+  drag to select text. Open Viewer from the toolbar or from a terminal address.
+
 ## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
 
 - **Agents open their own side sessions.** Inside a One Roof session an agent can run `roof session run --label web --

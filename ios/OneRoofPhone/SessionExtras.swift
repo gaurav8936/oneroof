@@ -293,7 +293,7 @@ struct VoiceSheet: View {
                         .symbolEffect(.pulse, isActive: dictation.listening)
                 }
                 .accessibilityLabel(dictation.listening ? "Stop" : "Speak")
-                Text("Recognised on this iPhone. Nothing is sent to a cloud.").font(.caption2).foregroundStyle(.secondary)
+                Text("Recognised on this \(thisDevice). Nothing is sent to a cloud.").font(.caption2).foregroundStyle(.secondary)
                 Spacer()
             }
             .padding()
