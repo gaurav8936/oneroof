@@ -4,7 +4,7 @@
 
 > **One line:** Rex is a terminal and session manager whose sessions survive restarts and can be driven from any device or by any agent; One Roof already covers most of that layer and far more above it, so the gain is about ten specific features, led by a `roof` control CLI that agents can use and agent-conversation resume after a restart.
 
-Sources: all 39 pages of the Rex docs (superlogical.com/rex/docs, read 2026-12-09 via llms.txt) plus the product page, changelog and the 3 Dec "available to everyone" post. One Roof 2.1.6 (ganarasi/live `90af2dd5`), the One Roof functionality inventory (RUN-25), `CHANGELOG.md` and the source. The fetched Rex pages are Superlogical's content and are kept out of this public repo; read them at superlogical.com/rex/docs.
+Sources: all 39 pages of the Rex docs (superlogical.com/rex/docs, read 2026-12-09 via llms.txt) plus the product page, changelog and the 3 Dec "available to everyone" post. One Roof 2.1.6 (`90af2dd5`), the One Roof functionality inventory (RUN-25), `CHANGELOG.md` and the source. The fetched Rex pages are Superlogical's content and are kept out of this public repo; read them at superlogical.com/rex/docs.
 
 ---
 
