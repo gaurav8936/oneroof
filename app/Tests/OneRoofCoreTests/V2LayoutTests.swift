@@ -146,6 +146,9 @@ final class V2LayoutTests: XCTestCase {
     func test_LAB1363_commandDownScrollsToBottom() {
         XCTAssertTrue(V2Layout.terminalKeybinds.contains("keybind = super+arrow_down=scroll_to_bottom"))
         XCTAssertTrue(V2Layout.terminalKeybinds.contains("keybind = super+arrow_up=scroll_to_top"))
+        // LAB-2927: ⇧⌘↑ / ⇧⌘↓ jump between shell prompts (OSC 133).
+        XCTAssertTrue(V2Layout.terminalKeybinds.contains("keybind = super+shift+arrow_up=jump_to_prompt:-1"))
+        XCTAssertTrue(V2Layout.terminalKeybinds.contains("keybind = super+shift+arrow_down=jump_to_prompt:1"))
     }
 
     /// LAB-1367 / LAB-1368: the edge panels open only after the pointer rests at the edge (owner: 1–2 s).

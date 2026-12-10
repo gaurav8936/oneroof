@@ -344,6 +344,8 @@ final class AppModel: ObservableObject {
                     self.stored = rows
                 }
                 self.lastSnapshot = snap
+                self.trackLiveSessions(snap)   // LAB-2921
+                self.applyOpenRequests()       // LAB-2926
                 // LAB-1314: assign published values only when they change; each assignment re-renders every view
                 // observing the model, and this runs every second.
                 if !self.runtimeOK { self.runtimeOK = true }
@@ -567,17 +569,17 @@ final class AppModel: ObservableObject {
 
     func toggleSticker(_ item: BoardItem, _ tag: String) {
         let key = Sticker.resolve(tag).id
-        // LAB-2895: Priority is one at a time; turning one on takes the others off.
-        let priority = Sticker.priorityIds.contains(key)
-        let on = item.session.tags.contains { Sticker.resolve($0).id == key } || (key == "next" && item.status == .next)
-        if priority, !on {
-            update(item) { s in s.tags.removeAll { t in let k = Sticker.resolve(t).id; return k != key && Sticker.priorityIds.contains(k) } }
-        }
-        if key == "next" { setLifecycle(item, item.status == .next ? .planned : .next); return }
-        if priority, !on, item.status == .next { setLifecycle(item, item.liveAgent == nil ? .planned : .idle) }
         if key == "dnu" { setLifecycle(item, item.status == .doNotUse ? (item.liveAgent == nil ? .planned : .idle) : .doNotUse); return }
+        // LAB-2895: one sticker per group (Sticker.toggled), written in ONE save: `update` starts from the item's
+        // snapshot, so 2.1.5's two saves undid the first (priorities piled up). Next is a sticker like the others; the
+        // old lifecycle Next (which an adopted session cannot hold, so clicking Next did nothing) counts as on and is cleared.
+        let wasNext = item.status == .next
+        var tags = item.session.tags
+        if wasNext, !tags.contains(where: { Sticker.resolve($0).id == "next" }) { tags.append("next") }
+        let new = Sticker.toggled(tags, tag)
         update(item) { s in
-            if let i = s.tags.firstIndex(where: { Sticker.resolve($0).id == key }) { s.tags.remove(at: i) } else { s.tags.append(tag) }
+            s.tags = new
+            if wasNext, s.lifecycle == .next { s.lifecycle = item.liveAgent == nil ? .planned : .idle }
         }
     }
     func setIcon(_ item: BoardItem, _ icon: String?) { update(item) { $0.icon = icon } }
@@ -597,6 +599,14 @@ final class AppModel: ObservableObject {
 
     /// Sessions the owner closed or removed, newest last, for Session › Reopen Closed Session.
     private(set) var recentlyClosed: [Session] = []
+    /// LAB-2921: the sessions the last restart cut off, offered once in the Resume sheet (empty = nothing to offer).
+    @Published var rebootCandidates: [RebootResume.Candidate] = []
+    /// The sheet is up in one window (several windows share the model).
+    var rebootSheetShown = false
+    private var rebootChecked = false
+    private var liveSnapshotWritten: RebootResume.LiveSnapshot?
+    /// LAB-2926: roof-open requests being shown (session:seq), so one is never opened twice.
+    var openRequestsInFlight: Set<String> = []
 
     private func rememberClosed(_ s: Session) {
         recentlyClosed.removeAll { $0.id == s.id }
@@ -942,6 +952,10 @@ final class AppModel: ObservableObject {
             }
         case .file(let path, let line):
             openInViewer(path, line: line)
+        case .web(let url, let key):
+            // LAB-2926: in that session's Viewer, else the selected session's (else the default browser).
+            let i = key.flatMap { k in items.first { $0.id == k || $0.liveAgent == k || $0.session.name == k } }
+            openInWebViewer(url, session: i)
         case .plan(let agent, let repo, let name, let message):
             var s = Session(name: name, agent: agent, repoPath: repo, workstream: Workspace.workstream(in: name),
                             openingMessage: message, lifecycle: .planned)
@@ -1201,6 +1215,23 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// LAB-2921: start a session the restart cut off: its conversation when there is one, its seat, its folder, and
+    /// Manual instead of Full unless the owner kept Full. The row keeps its arguments without the resume itself.
+    func relaunchAfterRestart(_ s: Session, how: RebootResume.How, keepFull: Bool) {
+        let launch = RebootResume.resumed(s, how: how, keepFull: keepFull)
+        let saved = RebootResume.resumed(s, how: .fresh, keepFull: keepFull)
+        busy.insert(s.id)
+        switch LaunchPlan.spec(launch, stored: stored, command: nil, deliverOpening: false) {
+        case .failure(let refusal): busy.remove(s.id); lastError = refusal.description
+        case .success(var spec):
+            spec.replaces = OrphanSessions.replaced(liveAgent: nil, runtimeId: s.runtimeId)
+            queue.async {
+                do { self.finishLaunch(saved, .success(try self.runtime.start(spec))) }
+                catch { self.finishLaunch(saved, .failure(error)) }
+            }
+        }
+    }
+
     private func finishLaunch(_ session: Session, _ result: Result<RuntimeSessionRef, Error>) {
         DispatchQueue.main.async {
             var s = session
@@ -1250,6 +1281,81 @@ final class AppModel: ObservableObject {
             catch { DispatchQueue.main.async { self?.lastError = "Close failed: \(error)" } }
             self?.poll()
         }
+    }
+}
+
+// MARK: LAB-2926 · roof-open → the session's Viewer
+
+extension AppModel {
+    /// Every poll: show each address a session's program opened (`BROWSER=roof-open`) in that session's Viewer, then
+    /// tell roofd, so `roof-open` stops waiting (it opens the default browser itself after 4 s if nobody does).
+    func applyOpenRequests() {
+        guard let roofd = runtime as? RoofdRuntime else { return }
+        let live = lastSnapshotSessions
+        for item in items {
+            guard let rid = item.resourceKey, let st = live[rid], !st.openRequests.isEmpty else { continue }
+            for r in st.openRequests {
+                let tag = "\(rid):\(r.seq)"
+                guard !openRequestsInFlight.contains(tag) else { continue }
+                openRequestsInFlight.insert(tag)
+                openInWebViewer(WebViewerLinks.normalise(r.url) ?? r.url, session: item)
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    _ = try? roofd.openDone(rid, seq: r.seq)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self?.openRequestsInFlight.remove(tag) }
+                }
+            }
+        }
+    }
+}
+
+// MARK: LAB-2921 · resume after a restart
+
+extension AppModel {
+    /// ~/Library/Application Support/One Roof/live-sessions.json (ONEROOF_LIVE_SNAPSHOT overrides, for tests).
+    static var liveSnapshotURL: URL {
+        if let p = ProcessInfo.processInfo.environment["ONEROOF_LIVE_SNAPSHOT"], !p.isEmpty { return URL(fileURLWithPath: p) }
+        return URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/One Roof/live-sessions.json")
+    }
+
+    /// On the main thread, every poll: the first time, offer what an earlier boot left running; then keep the live set
+    /// on disk (written only when it changes), so the next restart knows. Never while the offer is still open.
+    func trackLiveSessions(_ snap: RuntimeSnapshot) {
+        if ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_DEMO"] == "1" { return }
+        let boot = RebootResume.bootTime()
+        let live = Set(snap.sessions.map(\.id))
+        if !rebootChecked {
+            rebootChecked = true
+            let homes = RebootResume.codexHomes()
+            let found = RebootResume.candidates(
+                snapshot: RebootResume.load(Self.liveSnapshotURL), bootTime: boot, sessions: stored, liveIds: live,
+                lastActive: lastActive,
+                codexConversation: { s in
+                    guard let at = s.launchedAt else { return nil }
+                    return RebootResume.codexConversation(cwd: s.launchDirectory, launchedAt: at, homes: homes)
+                })
+            if !found.isEmpty { rebootCandidates = found; return }
+        }
+        guard rebootCandidates.isEmpty else { return }
+        let now = RebootResume.LiveSnapshot(bootTime: boot, ids: Array(live))
+        if now != liveSnapshotWritten {
+            liveSnapshotWritten = now
+            let url = Self.liveSnapshotURL
+            storeQ.async { RebootResume.save(now, to: url) }
+        }
+    }
+
+    /// The owner's answer. `picks`: session id → keep Full. Unpicked rows stay in History (Resume there, as before).
+    /// Answered once: the live set is written for this boot right away, so the offer never comes back.
+    func answerRebootResume(_ picks: [String: Bool]) {
+        let offered = rebootCandidates
+        rebootCandidates = []
+        rebootSheetShown = false
+        liveSnapshotWritten = nil
+        for c in offered {
+            guard let keepFull = picks[c.id], let s = stored.first(where: { $0.id == c.id }) else { continue }
+            relaunchAfterRestart(s, how: c.how, keepFull: keepFull)
+        }
+        trackLiveSessions(lastSnapshot)
     }
 }
 

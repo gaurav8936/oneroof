@@ -275,6 +275,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         model.$themes.receive(on: DispatchQueue.main).sink { [weak self] t in self?.applyThemes(t) }.store(in: &bag)
         win.$centre.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] c in self?.centreChanged(c) }.store(in: &bag)
         win.$name.receive(on: DispatchQueue.main).sink { [weak window] n in window?.title = n }.store(in: &bag)
+        // LAB-2921: after a restart, one window offers the sessions it cut off.
+        model.$rebootCandidates.receive(on: DispatchQueue.main).sink { [weak self] c in self?.offerRebootResume(c) }.store(in: &bag)
         // LAB-590: the window's colour tints its toolbar band.
         win.$colour.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self else { return }
@@ -563,6 +565,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         w.appearance = model.themes.centre.appearance
         sheet = w
         window.beginSheet(w)
+    }
+
+    /// LAB-2921 · the Resume sheet, in the first window that can show it (others skip while it is up).
+    private func offerRebootResume(_ c: [RebootResume.Candidate]) {
+        guard !c.isEmpty, !model.rebootSheetShown, window?.attachedSheet == nil else { return }
+        model.rebootSheetShown = true
+        present(RebootResumeSheet(model: model, candidates: c, close: { [weak self] in self?.closeSheet() }))
     }
 
     func closeSheet() {

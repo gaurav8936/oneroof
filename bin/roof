@@ -15,6 +15,9 @@
 #   roof scenarios <command> ...    the old name of `roof trials`, kept for good
 #   roof check <project> [--json]   the canvas checks (R0, C1–C17) on a system project, headless; exit 1 = errors
 #   roof new-system --answers F [--out DIR]  New system headless: six answers → first graph; --out writes the project
+#   roof session <command> [--json]  drive One Roof sessions: ls/info/capture/send/run/kill/wait (`roof session help`)
+#   roof api list|describe <name>|call <method> [JSON]  roofd describes itself: every method's schema and an example
+#   roof events [--session S] [--kind K] [--since SEC] [--json]  follow what happens in sessions (status, ports, exits)
 set -euo pipefail
 ROOF_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/common.sh
@@ -115,6 +118,12 @@ cmd_install() {
       fi
     fi
   done
+
+  # LAB-2924: the One Roof skills (oneroof-session) into every agent's skills home.
+  if [ -d "$ROOF_HOME/skills" ]; then
+    if [ "$DRY" = 1 ]; then roof_say "  (dry run) roof sync-skills $ROOF_HOME/skills"
+    else bash "$ROOF_HOME/tools/sync-skills.sh" "$ROOF_HOME/skills" >/dev/null && roof_ok "skills → every agent (oneroof-session)"; fi
+  fi
 
   if [ "$shell_layer" = 1 ]; then
     roof_say "shell (layers 1 + 2)"
@@ -284,5 +293,19 @@ case "${1:-help}" in
     if [ -n "$bin" ]; then exec "$bin" "$@"; fi
     command -v swift >/dev/null 2>&1 || { echo "roof new-system: no oneroof-new-system build and no swift to build one (set ONEROOF_NEW_SYSTEM_BIN)" >&2; exit 2; }
     exec swift run --package-path "$ROOF_HOME/app" oneroof-new-system "$@" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+  session|api|events) verb="$1"; shift
+    # LAB-2920 · agents drive One Roof sessions (after Rex's `rex` CLI): roofd's `ctl` commands. Inside a session the
+    # holder sets ONEROOF_ROOFD_BIN; else ROOFD_BIN, the newest roofd build in this checkout, then the installed app's.
+    # Exit codes pass through: 0 ok · 1 failed · 2 usage · 3 not found · 4 roofd unreachable · 5 not yours · 124 timeout.
+    bin="${ROOFD_BIN:-${ONEROOF_ROOFD_BIN:-}}"
+    if [ -z "$bin" ]; then
+      for c in "$ROOF_HOME/app/.build/release/roofd" "$ROOF_HOME/app/.build/debug/roofd"; do
+        [ -x "$c" ] && { [ -z "$bin" ] || [ "$c" -nt "$bin" ]; } && bin="$c"
+      done
+    fi
+    [ -z "$bin" ] && [ -x "/Applications/One Roof.app/Contents/MacOS/roofd" ] && bin="/Applications/One Roof.app/Contents/MacOS/roofd"
+    [ -n "$bin" ] || { echo "roof session: no roofd found (install One Roof, or set ROOFD_BIN)" >&2; exit 4; }
+    if [ "$verb" != session ]; then exec "$bin" ctl "$verb" "$@"; fi
+    exec "$bin" ctl "$@" ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

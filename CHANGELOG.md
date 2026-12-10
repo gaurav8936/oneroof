@@ -1,5 +1,33 @@
 # Changelog
 
+## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
+
+- **Agents open their own side sessions.** Inside a One Roof session an agent can run `roof session run --label web --
+  npm run dev`, wait until it listens (`roof session wait web --for-port`), read it, type into it and end it. Sessions it
+  starts show under its row. It may change only its own session and the ones it started; anything else is refused.
+  `roof api` lists every command with an example. A new `oneroof-session` skill teaches agents all this (LAB-2920,
+  LAB-2924, LAB-2925).
+- **Exact status from programs that report it.** Codex, Antigravity and Kimi say what they are doing through the open
+  Program Status Protocol (OSC 7501); One Roof now shows that state, with their own words and progress on the row,
+  instead of guessing from the screen. A plain terminal running such a program gets a status too (LAB-2922).
+- **Resume after a restart.** When the Mac restarts, One Roof offers the agents that were running: Claude and Codex
+  continue the same conversation; a session that ran in Full comes back in Manual unless you keep Full (LAB-2921).
+- **`roof events`.** What happens in your sessions as it happens: started, status, progress, ports, exits. Loops can start
+  on `session.exited`, `session.blocked`, `session.done` and `session.port` (LAB-2923).
+- **Sign-ins land in the Viewer.** Links a program opens by itself (`gh auth login --web`, a dev server) open in the
+  session's Viewer; `oneroof://web?url=…` opens a page there (LAB-2926).
+- **Keys.** ⇧⌘↑ / ⇧⌘↓ jump between shell prompts; ⌥⌘[ / ⌥⌘] go Back / Forward through the sessions you looked at. Each
+  terminal keeps 32 MB of scrollback (was 8) (LAB-2927).
+- **Your own ⌘K actions.** Executable scripts in `~/.config/oneroof/actions/` show in ⌘K and are typed into the session's
+  run terminal for you to run (LAB-2928). Help: Agents drive sessions.
+
+## 2.1.6 — Stickers you can actually set (9 Dec 2026)
+
+- **One sticker per group.** Priority, Status and Kind each hold one sticker: picking one replaces the one there, and
+  clicking the one that is on takes it off. A session that had several in a group goes down to the one you click.
+  2.1.5 let picks pile up ("Priority: Important, Low, Parked") (LAB-2916).
+- **Next works.** Choosing Next now sticks, shows on the row and sorts the session second in Active (LAB-2916).
+
 ## 2.1.5 — A sticker menu you can read (8 Dec 2026)
 
 - **Stickers you can read.** 2.1.4 squeezed the stickers in the right-click menu into tiny specks. Stickers now sit in
