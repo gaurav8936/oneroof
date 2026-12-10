@@ -11,6 +11,8 @@
 #   roof sync-skills <skills-dir>   link one skills folder into every agent's skills home
 #   roof swarm run|merge|clean ...  parallel tasks in git worktrees with file claims (tools/fanout.py)
 #   roof eval <command> ...         run any model on any benchmark (Inspect AI); `roof eval help` lists the commands
+#   roof experiment <command> ...   model-routing experiments: one step × requests × models, scored and priced
+#                                   (validate/plan/run/score/summary/export; `roof experiment help`)
 #   roof trials <command> ...       Trials, the whole system end to end, headless: run/check/accept/migrate/rehearse/rig (`roof trials help`)
 #   roof scenarios <command> ...    the old name of `roof trials`, kept for good
 #   roof check <project> [--json]   the canvas checks (R0, C1–C17) on a system project, headless; exit 1 = errors
@@ -249,6 +251,11 @@ case "${1:-help}" in
     engine="$ROOF_HOME/app/Resources/evals/roof_eval.py"
     [ -f "$engine" ] || engine="/Applications/One Roof.app/Contents/Resources/evals/roof_eval.py"
     exec python3 "$engine" "$@" ;;
+  experiment) shift
+    # LAB-3006 · the experiment runner beside the eval engine (same keys, same live OpenRouter prices).
+    engine="$ROOF_HOME/app/Resources/evals/experiment.py"
+    [ -f "$engine" ] || engine="/Applications/One Roof.app/Contents/Resources/evals/experiment.py"
+    exec python3 "$engine" "$@" ;;
   trials|scenarios) shift
     # LAB-2550 · Trials T0c (LAB-2692, D88) · the headless Trials runner (OneRoofCore only); `roof scenarios` is the old
     # name, kept for good. ONEROOF_TRIALS_BIN (or the old ONEROOF_SCENARIOS_BIN), else the newest oneroof-trials build in
@@ -307,5 +314,5 @@ case "${1:-help}" in
     [ -n "$bin" ] || { echo "roof session: no roofd found (install One Roof, or set ROOFD_BIN)" >&2; exit 4; }
     if [ "$verb" != session ]; then exec "$bin" ctl "$verb" "$@"; fi
     exec "$bin" ctl "$@" ;;
-  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
