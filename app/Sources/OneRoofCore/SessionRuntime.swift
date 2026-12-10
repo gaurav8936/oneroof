@@ -65,6 +65,12 @@ public struct RuntimeSessionState: Sendable, Equatable {
     public var attached: Bool = false
     /// The name it was started with (roofd `label`); a session the iPhone started (LAB-2443) shows it on the Mac.
     public var label: String?
+    /// LAB-2922: what the program itself reported (OSC 7501): state, progress, app, message; nil if it never did.
+    public var program: ProgramStatusRecord?
+    /// LAB-2920: the runtime id of the session that started this one with `roof session run`; nil otherwise.
+    public var parent: RuntimeID?
+    /// LAB-2926: web addresses a program in the session opened (`BROWSER=roof-open`), waiting for its Viewer.
+    public var openRequests: [OpenRequest] = []
 
     public init(id: RuntimeID, isAgent: Bool, agentName: String? = nil, status: RuntimeStatus = .unknown, ready: Bool = false,
                 title: String? = nil, cwd: String? = nil, pane: String, groupId: String? = nil, seq: Int? = nil,
@@ -73,6 +79,18 @@ public struct RuntimeSessionState: Sendable, Equatable {
         self.id = id; self.isAgent = isAgent; self.agentName = agentName; self.status = status; self.ready = ready
         self.title = title; self.cwd = cwd; self.pane = pane; self.groupId = groupId; self.seq = seq; self.workPath = workPath
         self.activeAt = activeAt; self.pid = pid; self.memoryWarning = memoryWarning; self.issueRequests = issueRequests
+    }
+}
+
+/// LAB-2926 · one `roof-open` address waiting for the session's Viewer.
+public struct OpenRequest: Sendable, Equatable {
+    public let seq: Int
+    public let url: String
+    public init(seq: Int, url: String) { self.seq = seq; self.url = url }
+    public init?(json j: [String: Any]) {
+        guard let s = j["seq"] as? Int, let u = j["url"] as? String,
+              u.lowercased().hasPrefix("http://") || u.lowercased().hasPrefix("https://") else { return nil }
+        self.init(seq: s, url: u)
     }
 }
 

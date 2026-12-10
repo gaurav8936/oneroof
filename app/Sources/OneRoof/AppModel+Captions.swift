@@ -19,6 +19,10 @@ extension AppModel {
     func caption(for item: BoardItem) -> LiveCaption {
         // A session that has ended says so, whatever its last live caption was ("Idle <1m" under Exited before).
         if item.status == .exited { return LiveCaption(text: "Exited") }
+        // LAB-2922: the program said what it is doing (OSC 7501): its own words beat a guessed caption.
+        if let p = lastSnapshotSessions[item.liveAgent ?? ""]?.program, let line = Self.programCaption(p) {
+            return LiveCaption(text: line, tone: p.state == .blocked ? .needs : .normal, source: "reported by " + (p.app ?? "the program"))
+        }
         if let c = captions[item.id] { return c }
         let s = item.session
         switch item.status {
@@ -36,6 +40,18 @@ extension AppModel {
 }
 
 extension AppModel {
+    /// LAB-2922: "Running tests · 42%" from a program's OSC 7501 record; nil when it gave no words and no progress.
+    static func programCaption(_ p: ProgramStatusRecord) -> String? {
+        let words = p.message ?? p.title
+        let pct = p.progress.map { "\($0)%" }
+        switch (words, pct) {
+        case let (w?, p?): return w + " · " + p
+        case let (w?, nil): return w
+        case let (nil, p?): return (p == "100%" ? "Finishing" : "Working") + " · " + p
+        default: return nil
+        }
+    }
+
     /// "2:00 AM" for a session scheduled tonight / nightly (S09 When, Schedules engine); nil otherwise.
     func scheduleLabel(_ item: BoardItem) -> String? { schedules[item.id] }
 }

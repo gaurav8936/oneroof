@@ -96,7 +96,8 @@ struct MenuSpecV2 {
         i("Open in New Window", "session.popOut"), i("Open Repo in Finder", "session.openRepo"), i("Copy session id", "copy.id"),
         i("Copy Working Directory", "copy.cwd"), i("Copy Attach Command", "copy.attach"), i("Copy Link to Session", "copy.link"), sep,
         i("Close Agent…", "session.close"), i("Delete Session", "session.delete"), i("Remove Exited Sessions…", "session.removeExited"), sep,
-        i("Next Session", "session.selectNext", K.nextSession), i("Previous Session", "session.selectPrevious", K.previousSession)]
+        i("Next Session", "session.selectNext", K.nextSession), i("Previous Session", "session.selectPrevious", K.previousSession),
+        i("Back", "session.historyBack", K.historyBack), i("Forward", "session.historyForward", K.historyForward)]
 
     static let window: [V2Item] = [
         i("Minimize", "window.minimize", K.minimize), i("Zoom", "window.zoom"), sep,
