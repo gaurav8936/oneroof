@@ -57,6 +57,8 @@ enum SelfTestHarness {
         if let c {
             s["sessionsopen"] = c.sideItemRef.isCollapsed ? "false" : "true"
             s["railopen"] = c.v2RailItem?.isCollapsed == false ? "true" : "false"   // LAB-1829
+            s["railcard"] = c.v2RailCardShown ? "open" : "closed"   // LAB-3017
+            s["railscrolls"] = railScrollView(c) != nil ? "true" : "false"
             s["railwidth"] = c.v2RailItem.map { "\(Int($0.viewController.view.frame.width.rounded()))" } ?? "0"
             s["filesopen"] = c.filesItemRef.isCollapsed ? "false" : "true"
             if let w = c.window { s["width"] = "\(Int(w.frame.width))"; s["height"] = "\(Int(w.frame.height))" }
@@ -240,6 +242,18 @@ enum SelfTestHarness {
         }
         walk(root)
         return best
+    }
+
+    /// LAB-3017: the rail's places scroller, when the window is too short for them (nil when they all fit).
+    static func railScrollView(_ c: MainWindowController) -> NSScrollView? {
+        guard let root = c.v2RailItem?.viewController.view else { return nil }
+        var found: NSScrollView?
+        func walk(_ v: NSView) {
+            if found == nil, let sv = v as? NSScrollView, let doc = sv.documentView, doc.frame.height > sv.contentView.bounds.height + 1 { found = sv }
+            v.subviews.forEach(walk)
+        }
+        walk(root)
+        return found
     }
 
     /// LAB-1932 · one toolbar check: `CHECK PASS|FAIL toolbar clear <label>` with what the title crossed, if anything.
