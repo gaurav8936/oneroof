@@ -122,6 +122,9 @@ extension MainWindowController {
             self.v2ApplyLayout(animated: true)
         }.store(in: &v2Bag)
         v2InstallPageHost()
+        win.$railCardOpen.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] open in
+            self?.v2WatchRailCard(open)
+        }.store(in: &v2Bag)
         // Anything that changes the centre (a notification, Search, a link) closes the page over it.
         win.$centre.removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.v2Page = nil }.store(in: &v2Bag)
         // …and so does picking a session (a notification, a oneroof:// link, the menu-bar popover, the hotkey).
@@ -667,6 +670,36 @@ extension MainWindowController {
             if self.window?.firstResponder is TerminalSurfaceView { return e }
             self.v2LeaveFocus()
             return nil
+        }
+    }
+}
+
+// MARK: Rail card
+
+extension MainWindowController {
+    /// LAB-3017 · the consumption card is open on screen: the rail shows (not folded) at step 2.
+    var v2RailCardShown: Bool {
+        win.railCardOpen && win.focusStep == .wide && v2RailItem?.isCollapsed == false
+    }
+
+    /// LAB-3017: while the card is open, Esc or a click outside the rail closes it (a click on the rail is the rail's:
+    /// the card toggles, anywhere else closes). Only watched while open, so a closed card costs nothing.
+    func v2WatchRailCard(_ open: Bool) {
+        if let m = v2RailCardMonitor { NSEvent.removeMonitor(m); v2RailCardMonitor = nil }
+        guard open else { return }
+        v2RailCardMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] e in
+            guard let self, let w = self.window, e.window === w, self.v2RailCardShown else { return e }
+            if e.type == .keyDown {
+                guard e.keyCode == 53 else { return e }   // Esc
+                self.win.railCardOpen = false
+                return nil
+            }
+            if let rail = self.v2RailItem?.viewController.view {
+                let p = rail.convert(e.locationInWindow, from: nil)
+                if rail.bounds.contains(p) { return e }
+            }
+            self.win.railCardOpen = false
+            return e   // the click still does what it does there
         }
     }
 }

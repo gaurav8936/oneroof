@@ -411,16 +411,17 @@ struct V2NewButton: View {
             Button("New System…") { NewSystemWindow.show(theme: controller.model.themes.centre) }   // 2.0.16 (E8): draft a system project
         } label: {
             Text("+ New ▾").ui(11.5, .semibold)
-        } primaryAction: {
-            controller.newSession()
         }
+        // LAB-2950: a click always opens the menu (it used to start a session, the menu only on ▾ or a long press, so
+        // New System… and the rest were easy to miss). ⌘N still starts a session at once.
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .foregroundStyle(t.onAccent.color)
         .padding(.horizontal, 10).frame(height: 22)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(t.accent.color))
         .padding(.trailing, 6)
-        .barHelp("New session (⌘N); hold for terminal, window, objective, work item")
-        .accessibilityLabel("New session")
+        .barHelp("New: session (⌘N), terminal, workspace window, objective, work item or system")
+        .accessibilityLabel("New menu")
+        .accessibilityHint("Opens a menu: session, terminal, workspace window, objective, work item or system")
     }
 }
 
