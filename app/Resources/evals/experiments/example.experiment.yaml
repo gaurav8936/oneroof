@@ -51,10 +51,14 @@ prompt:
     price_list: {file: fixtures/price_list.csv}
     # `intake` differs per request, so it lives in each request line's "context" field.
 
-# The request set: JSONL, one object per line: id, kind, text (required); segment, difficulty, context (optional).
+# The request set: inline `items`, or a JSONL `path` with one object per line: id, kind, text (required); segment, difficulty, context (optional).
 # kind is used later for the held-out split when Train fits a router.
 requests:
-  path: fixtures/requests.jsonl
+  # Inline for this small example; a real set is a JSONL file outside the app (path: my-requests.jsonl).
+  items:
+    - {"id": "req-001", "kind": "single-service", "segment": "small-business", "difficulty": "low", "text": "Hi, I run Maple Street Bakery. We need a landing page for our new catering service before the holidays. Budget is about $2,000. We'd like to launch in three weeks.", "context": {"intake": "customer: Maple Street Bakery\nservices: Landing page\nbudget_usd: 2000\ndeadline: 3 weeks\nreturning: no"}}
+    - {"id": "req-002", "kind": "multi-service", "segment": "mid-size", "difficulty": "medium", "text": "This is Priya from Tideway Outfitters (we worked with you last year). We want a brand refresh and a new 5-page website, plus three months of social. Our budget is $15,000 and we'd like everything live by early spring.", "context": {"intake": "customer: Tideway Outfitters\nservices: Brand refresh; Website (5 pages); Monthly social x3\nbudget_usd: 15000\ndeadline: early spring\nreturning: yes"}}
+    - {"id": "req-003", "kind": "missing-facts", "segment": "small-business", "difficulty": "medium", "text": "Hello, Copperline Fitness here. We're opening a second gym and want a campaign kit for the launch. Can you send a proposal?", "context": {"intake": "customer: Copperline Fitness\nservices: Campaign kit\nbudget_usd: (not given)\ndeadline: (not given)\nreturning: no"}}
 
 # The model set. A bare id or openrouter/<id> goes through OpenRouter; hosted/<anthropic|openai|google>/<model> goes
 # to that provider's own API; mock/good, mock/bad and mock/echo are free and offline. Prices are read live from
