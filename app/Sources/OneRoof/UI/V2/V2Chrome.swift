@@ -631,6 +631,7 @@ struct V2RailConsumptionCard: View {
     let cap: CGFloat
     let openSeats: () -> Void
     @State private var hover = false
+    @State private var cardHeight: CGFloat = 80
     @FocusState private var focused: Bool
 
     static let help = "Agent consumption: how much of each seat's window is used. Click for every seat (Space)."
@@ -691,11 +692,13 @@ struct V2RailConsumptionCard: View {
         .accessibilityValue(win.railCardOpen ? "expanded" : "collapsed")
         .accessibilityHint(win.railCardOpen ? "Closes the list of seats" : "Shows every seat")
         .accessibilityAddTraits(.isButton)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
         // The open panel: its bottom 6 pt above the card's top, over the places (nothing below it moves).
-        .overlay(alignment: .top) {
+        .overlay(alignment: .bottom) {
             if win.railCardOpen {
                 V2RailConsumptionPanel(marks: RailConsumption.ranked(marks) { usage[$0]?.worst }, usage: usage, cap: cap, openSeats: openSeats)
-                    .alignmentGuide(.top) { d in d[.bottom] + 6 }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .offset(y: -(cardHeight + 6))
                     .transition(.opacity)
             }
         }
