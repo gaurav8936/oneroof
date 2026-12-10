@@ -44,16 +44,21 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to attach to a session on your Mac.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>One Roof connects to the One Roof helper on your Mac to show and answer your terminal sessions.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Approve risky answers and commands (like "always allow" or rm -rf) before they reach your Mac.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>One Roof connects to the One Roof helper on your Mac to show and answer your terminal sessions.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Speak an instruction to a session; speech is recognised on this iPhone.</string>
+	<string>Speak an instruction to a session; speech is recognised on this device.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Turns what you say into text on this iPhone (nothing is sent to a cloud).</string>
+	<string>Turns what you say into text on this device (nothing is sent to a cloud).</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>
@@ -66,10 +71,17 @@
 		<string>AccentColor</string>
 	</dict>
 	<key>UIRequiresFullScreen</key>
-	<true/>
+	<false/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>

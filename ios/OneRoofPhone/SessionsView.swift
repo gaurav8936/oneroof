@@ -52,8 +52,10 @@ struct SessionsView: View {
         path = [s]
     }
 
-    private var sections: [(String, [RemoteSession])] {
-        let rows = shown
+    private var sections: [(String, [RemoteSession])] { Self.sections(shown) }
+
+    /// The Mac's groups for a list of rows (shared with the iPad's sessions column, LAB-ONEROOF-IPAD).
+    static func sections(_ rows: [RemoteSession]) -> [(String, [RemoteSession])] {
         guard rows.contains(where: { $0.group != nil }) else {   // a 0.3 bridge: the old grouping
             let live = rows.filter { !$0.exited }
             return [("Needs you", live.filter(\.wantsYou)),
@@ -372,7 +374,7 @@ struct SettingsView: View {
                         }
                         SecurityRows(pairing: p, hello: h)   // LAB-2776/2777/2778: keys, paired iPhones, activity
                         if let e = model.macErrors[p.name] { Text(e).foregroundStyle(.orange).font(.caption) }
-                        Button(model.multiMac ? "Unpair \(p.name)" : "Unpair this iPhone", role: .destructive) {
+                        Button(model.multiMac ? "Unpair \(p.name)" : "Unpair this \(thisDevice)", role: .destructive) {
                             model.unpair(p.name)
                             if model.pairings.isEmpty { dismiss() }
                         }
@@ -394,7 +396,7 @@ struct SettingsView: View {
                 if let error { Text(error).foregroundStyle(.orange).font(.caption) }
                 if let m = model.pairMessage { Text(m).foregroundStyle(.orange).font(.caption) }   // LAB-2776
                 Section {
-                    Text("One Roof for iPhone \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
+                    Text("One Roof for \(thisDevice) \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

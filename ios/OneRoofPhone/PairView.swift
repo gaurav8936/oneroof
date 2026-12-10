@@ -33,7 +33,7 @@ struct PairView: View {
                         }
                     } icon: { Image(systemName: "1.circle") }
                     Label("Then run roof-phone pair. It shows a QR code.", systemImage: "2.circle")
-                    Label("Point this iPhone's Camera at it and tap the link.", systemImage: "3.circle")
+                    Label("Point this \(thisDevice)'s Camera at it and tap the link.", systemImage: "3.circle")
                 } header: { Text("Pair with your Mac") } footer: {
                     Text("Already use the One Roof Mac app? Its sessions show here too. Help: gaurav8936.github.io/oneroof/iphone")
                 }
@@ -63,7 +63,7 @@ struct PairView: View {
                     Section {
                         Button("Try the demo") { model.pairing = DemoMac.pairing }
                     } footer: {
-                        Text("A made-up Mac with three sessions, on this iPhone only. No Mac or network needed.")
+                        Text("A made-up Mac with three sessions, on this \(thisDevice) only. No Mac or network needed.")
                     }
                 }
                 if let mac = model.pairingWith {   // LAB-2776: sending this iPhone's key to the Mac

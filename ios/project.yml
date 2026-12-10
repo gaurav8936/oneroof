@@ -12,12 +12,12 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.2.0"   # LAB-2828: Files (this worktree only until 1.1 is out)
-    CURRENT_PROJECT_VERSION: "202612071238"
+    MARKETING_VERSION: "1.3.1"
+    CURRENT_PROJECT_VERSION: "202612091810"
     DEVELOPMENT_TEAM: NP93NS36XB
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
-    TARGETED_DEVICE_FAMILY: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
   OneRoofPhone:
@@ -25,6 +25,9 @@ targets:
     platform: iOS
     sources:
       - path: OneRoofPhone
+      - path: OneRoofPad   # LAB-2877: the iPad shell (the Mac's rail, 16 places) in the same app, shown on an iPad
+        excludes:
+          - "Info.plist"
       - path: Shared
       - path: OneRoofNotify/SealedAlert.swift   # LAB-2807: the device key in the shared Keychain group
     dependencies:
@@ -44,11 +47,13 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) PUSH_ENABLED   # LAB-2790/2807: Alerts settings + permission prompt
         PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ios
         PRODUCT_NAME: One Roof
-        TARGETED_DEVICE_FAMILY: "1"   # LAB-2790: iPhone only (xcodegen's target default is 1,2; no iPad layout yet, P6)
+        TARGETED_DEVICE_FAMILY: "1,2"   # LAB-2877: one universal app; App.swift shows the iPad shell on an iPad
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_FILE: OneRoofPhone/Resources/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+  # LAB-2877 (owner 2026-12-08): the iPad app is no longer its own target. OneRoofPhone is universal: it compiles
+  # OneRoofPad/ and App.swift shows PadAppRoot on an iPad (decision docs/decisions/20261207_01, superseded at v7).
   # LAB-2660 · the Live Activity (Lock Screen + Dynamic Island).
   OneRoofWidgets:
     type: app-extension
