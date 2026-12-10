@@ -6,7 +6,7 @@
 
 - Research: LAB-2919 · `docs/reports/20261209_01_one-roof-vs-rex-feature-comparison.md`
 - Issues: LAB-2920–2929 (gaps) · LAB-2930, LAB-2931 (spikes)
-- Code facts below come from a read of `app/` on ganarasi/live `3a2a131a` (2026-12-09). Per house rule, a code read is "unproven": R0 measures the two facts the plan leans on.
+- Code facts below come from a read of `app/` at `3a2a131a` (2026-12-09). Per house rule, a code read is "unproven": R0 measures the two facts the plan leans on.
 
 ---
 
