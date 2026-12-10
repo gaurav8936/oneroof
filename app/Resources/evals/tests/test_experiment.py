@@ -20,6 +20,12 @@ import experiment as X  # noqa: E402
 
 EXAMPLE = EVALS / "experiments" / "example.experiment.yaml"
 FIX = EVALS / "experiments" / "fixtures"
+# The example experiment carries these 3 requests inline (no dataset files are bundled into the app).
+_FIXTURE_REQUESTS = r'''
+{"id": "req-001", "kind": "single-service", "segment": "small-business", "difficulty": "low", "text": "Hi, I run Maple Street Bakery. We need a landing page for our new catering service before the holidays. Budget is about $2,000. We'd like to launch in three weeks.", "context": {"intake": "customer: Maple Street Bakery\nservices: Landing page\nbudget_usd: 2000\ndeadline: 3 weeks\nreturning: no"}}
+{"id": "req-002", "kind": "multi-service", "segment": "mid-size", "difficulty": "medium", "text": "This is Priya from Tideway Outfitters (we worked with you last year). We want a brand refresh and a new 5-page website, plus three months of social. Our budget is $15,000 and we'd like everything live by early spring.", "context": {"intake": "customer: Tideway Outfitters\nservices: Brand refresh; Website (5 pages); Monthly social x3\nbudget_usd: 15000\ndeadline: early spring\nreturning: yes"}}
+{"id": "req-003", "kind": "missing-facts", "segment": "small-business", "difficulty": "medium", "text": "Hello, Copperline Fitness here. We're opening a second gym and want a campaign kit for the launch. Can you send a proposal?", "context": {"intake": "customer: Copperline Fitness\nservices: Campaign kit\nbudget_usd: (not given)\ndeadline: (not given)\nreturning: no"}}
+'''
 PRICES = {"source": "test", "checked": "2026-12-10T00:00:00Z", "live": True, "models": {
     "cheap/a": {"input": 0.1, "output": 0.4}, "mid/b": {"input": 1.0, "output": 4.0},
     "top/c": {"input": 3.0, "output": 15.0}, "judge/j": {"input": 0.1, "output": 0.3}}}
@@ -71,7 +77,7 @@ def write_experiment(d: Path, **over) -> Path:
                                "\nIntake: {{context.intake}}",
                    "context": {"playbook": {"file": str(FIX / "playbook.md")},
                                "price_list": {"file": str(FIX / "price_list.csv")}}},
-        "requests": {"path": str(FIX / "requests.jsonl")},
+        "requests": {"items": [json.loads(l) for l in _FIXTURE_REQUESTS.strip().splitlines()]},
         "models": ["cheap/a", "mid/b", "top/c"], "repeats": 1,
         "generation": {"max_tokens": 2000, "temperature": 0, "retries": 1},
         "budget": {"max_usd": 1.0, "expected_output_tokens": [500, 2000]},

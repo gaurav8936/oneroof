@@ -288,13 +288,19 @@ def load_experiment(path: str | Path) -> dict:
     exp["_context"] = ctx
 
     # requests
-    rp = (base / exp["requests"]["path"]).resolve()
     reqs = []
-    if not rp.is_file():
+    rspec = exp["requests"]
+    if "items" in rspec:   # inline requests (small examples; real sets stay in a JSONL file outside the app bundle)
+        rp = Path("requests.items")
+        lines = [(n, json.dumps(r)) for n, r in enumerate(rspec["items"], 1)]
+    else:
+        rp = (base / rspec["path"]).resolve()
+        lines = list(enumerate(rp.read_text().splitlines(), 1)) if rp.is_file() else None
+    if lines is None:
         problems.append(f"requests.path: no file at {rp}")
     else:
         seen = set()
-        for n, line in enumerate(rp.read_text().splitlines(), 1):
+        for n, line in lines:
             if not line.strip():
                 continue
             try:
