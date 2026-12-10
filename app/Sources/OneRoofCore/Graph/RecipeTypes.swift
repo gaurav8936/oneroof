@@ -57,6 +57,10 @@ public enum RecipeTypes {
                    crew: .system, whenToUse: "turn documents into structured records cheaply", chip: "Documents → record"),
         RecipeType(id: "lookup-no-model", title: "Lookup, no model", line: "a question the register can answer exactly",
                    crew: .system, whenToUse: "anything code can answer; no model at all", chip: "Lookup, no model"),
+        // LAB-3004 · Archetype 4 (initiative "Intelligent model routing"): a request plus a playbook become a reviewed HTML
+        // proposal. Every model block says its studio task type (`task_type`, StudioTaskTypes.swift).
+        RecipeType(id: "playbook-to-html", title: "Playbook → HTML", line: "turn a request and a playbook into a checked HTML proposal a person signs off",
+                   crew: .system, whenToUse: "a designed document written to a playbook, with questions when facts are missing", chip: "Playbook → HTML"),
         RecipeType(id: "two-answers-judge", title: "Two answers → judge", line: "a high-stakes reading where two independent views beat one",
                    crew: .system, whenToUse: "high-stakes answers where you want disagreement surfaced", chip: "Two answers → judge"),
         RecipeType(id: "maker-checker", title: "Maker → checker", line: "one agent builds, a different one checks, until PASS",
@@ -264,6 +268,9 @@ public enum RecipeTypes {
             finish: obj([("check", "matching obligations with owners, confirmed by a reviewer"), ("result", "review")]),
             budget: obj([("minutes", 1), ("per_case_usd", 0)]), summary: summary)
 
+        case "playbook-to-html":
+            return playbookToHTML(id, name, summary: summary)
+
         case "two-answers-judge":
             return top(id, name, kind: "system", pattern: "two-answers-judge", lead: "judge", sources: ["intake"], roles: [
                 "first_reader": role("model", agent: "first-reader", model: "claude-haiku-4-5", ["does": "Read the document and give every field."]),
@@ -363,5 +370,86 @@ public enum RecipeTypes {
             ], finish: obj([("check", "swift test"), ("timeout", "15m"), ("result", "qa"), ("on_fail", "fix")]),
             budget: obj([("minutes", 60), ("dollars", 4), ("rounds", 5)]), summary: summary)
         }
+    }
+
+    // MARK: Archetype 4 · playbook → HTML (LAB-3004)
+
+    /// The agents archetype 4's recipe names, by role (their files, recordings and tools come from the stand-in source,
+    /// `examples/proposal-desk`).
+    public static let playbookAgents: [String: String] = [
+        "classifier": "request-classifier", "fact_extractor": "fact-extractor", "matcher": "playbook-matcher", "router": "proposal-router",
+        "planner": "section-planner", "answerer": "playbook-answerer", "writer": "section-writer", "html_builder": "html-generator",
+        "checks": "html-checks", "critic": "proposal-critic", "cover_note": "cover-note-writer",
+    ]
+
+    /// The eight steps of the initiative's run (intake → playbook match → plan → questions → write → HTML → checks →
+    /// sign-off). Every model block carries its studio task type; the code checks come before the rubric critique; a
+    /// person answers the questions and signs off.
+    static func playbookToHTML(_ id: String, _ name: String, summary: String) -> J {
+        let haiku = "claude-haiku-4-5", sonnet = "claude-sonnet-4-5"
+        func model(_ agent: String, _ m: String, _ task: StudioTaskType, _ does: String) -> J {
+            role("model", agent: agent, model: m, ["task_type": .string(task.rawValue), "does": .string(does)])
+        }
+        func command(_ agent: String, _ tool: String, _ does: String) -> J {
+            role("code", agent: agent, ["kind": "command", "command": arr([tool]), "timeout": 20, "does": .string(does)])
+        }
+        let ok = ["ok", "escalate"]
+        func res(_ values: [String] = ok) -> J { port("result", .result, values) }
+        // The questions step is a person until human tools exist (LAB-2984: ask, choose, confirm as Tools-place blocks).
+        let questions = obj([("id", "questions"), ("asks", "the owning reviewer"), ("shows", arr(["open_points", "answers"])),
+                             ("answers", arr(["approve", "reject"])), ("on_approve", "write"), ("on_reject", "end"),
+                             ("says", "TODO LAB-2984: a human tool (ask, choose, confirm) replaces this person step. Until then the owning reviewer answers the open points here: approve = answered, go on and write; reject = send the request back."),
+                             ("timeout", obj([("after", "48h"), ("then", "remind")]))])
+        return top(id, name, kind: "system", pattern: StudioTaskTypes.requiredPattern, lead: "router", sources: ["intake"], roles: [
+            "classifier": model("request-classifier", haiku, .classify, "Label the request: proposal kind, segment and urgency."),
+            "fact_extractor": model("fact-extractor", haiku, .extract, "Pull the facts: customer, services, budget, deadline, constraints; list what is missing."),
+            "matcher": command("playbook-matcher", "tools/playbook-match.py", "Pick the playbook and its version for the kind, and say why."),
+            "router": role("code", agent: "proposal-router", ["does": "Choose the reviewer who answers the questions and signs off."]),
+            "planner": model("section-planner", sonnet, .plan, "Turn the playbook into a section plan for this customer, with what each section must say."),
+            "answerer": model("playbook-answerer", haiku, .answerFromSource, "Settle open points the playbook itself answers; ask a person only what it cannot."),
+            "writer": model("section-writer", sonnet, .writeSection, "Write each section against its plan item, using only the request's facts and the price list."),
+            "html_builder": model("html-generator", sonnet, .generateHTML, "Assemble the sections into HTML with the brand template."),
+            "checks": command("html-checks", "tools/html-checks.py", "Code checks: valid HTML, required sections, prices only from the list, no placeholders, length."),
+            "critic": model("proposal-critic", haiku, .critique, "Score the proposal against the rubric (a different model from the writer)."),
+            "cover_note": model("cover-note-writer", haiku, .summarise, "Write the short cover note the reviewer reads first."),
+        ], stages: [
+            stage("classify", "classifier", ins: [port("request", .request)], outs: [port("kind", .label), port("segment", .label), res()]),
+            stage("extract", "fact_extractor", ins: [port("request", .request)], outs: [port("facts", .fields), port("missing", .fields), res()]),
+            stage("match", "matcher", ins: [port("kind", .label), port("segment", .label), port("facts", .fields)], outs: [port("playbook", .document), res()],
+                  ["waits_for": arr(["classify", "extract"])]),
+            stage("plan", "planner", ins: [port("playbook", .document), port("facts", .fields), port("missing", .fields)],
+                  outs: [port("section_plan", .scope), port("open_points", .fields), res()]),
+            stage("answer", "answerer", ins: [port("open_points", .fields), port("playbook", .document)],
+                  outs: [port("answers", .fields), res(["ok", "ask", "escalate"])]),
+            stage("write", "writer", ins: [port("section_plan", .scope), port("facts", .fields), port("answers", .fields)],
+                  outs: [port("sections", .record), res()]),
+            stage("html", "html_builder", ins: [port("sections", .record)], outs: [port("html", .document), res()]),
+            stage("check", "checks", ins: [port("html", .document)], outs: [port("failures", .fields), res()]),
+            stage("critique", "critic", ins: [port("failures", .fields), port("html", .document)], outs: [port("scores", .fields), res()]),
+            stage("cover", "cover_note", ins: [port("scores", .fields), port("html", .document)], outs: [port("cover_note", .record), res()]),
+            stage("route", "router", ins: [port("cover_note", .record)], outs: [port("queue", .queue), res(["ok"])]),
+        ], transitions: [
+            tr("classify", "match", result("ok")), tr("extract", "match", result("ok")),
+            tr("classify", "review", result("escalate"), "No recording for this input: a person decides."),
+            tr("extract", "review", result("escalate"), "No recording for this input: a person decides."),
+            tr("match", "plan", result("ok")),
+            tr("match", "review", result("escalate"), "No playbook fits this kind: a person decides."),
+            tr("plan", "answer", result("ok")),
+            tr("plan", "review", result("escalate"), "No recording for this input: a person decides."),
+            tr("answer", "write", result("ok"), "The playbook settles every open point."),
+            tr("answer", "questions", result("ask"), "Facts are missing or the playbook asks for a choice: ask the person."),
+            tr("answer", "review", result("escalate"), "No recording for this input: a person decides."),
+            tr("write", "html", result("ok")),
+            tr("write", "review", result("escalate"), "No recording for this input: a person decides."),
+            tr("html", "check", result("ok")),
+            tr("html", "review", result("escalate"), "No recording for this input: a person decides."),
+            tr("check", "critique", result("ok"), "Code checks first; the rubric critique only after they pass."),
+            tr("check", "review", result("escalate"), "A code check failed: a person sees the failures."),
+            tr("critique", "cover", results(["ok", "escalate"]), "The critique informs the reviewer; it never blocks on its own."),
+            tr("cover", "route", results(["ok", "escalate"])),
+            tr("route", "review", result("ok"), "Every proposal ends with a person."),
+        ], gates: [review(shows: ["html", "failures", "scores", "cover_note"]), questions],
+        finish: obj([("check", "a checked HTML proposal, signed off by a person"), ("result", "review")]),
+        budget: obj([("minutes", 4), ("per_case_usd", 0.25)]), summary: summary)
     }
 }

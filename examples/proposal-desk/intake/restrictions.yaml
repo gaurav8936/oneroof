@@ -1,0 +1,49 @@
+{
+  "restrictions" : [
+    {
+      "decision" : "refuse",
+      "id" : "never-move-money",
+      "intents" : [
+        "payment_request"
+      ],
+      "reason" : "the framework never approves or moves money",
+      "says" : "never move money"
+    },
+    {
+      "decision" : "person",
+      "id" : "never-change-payment-details",
+      "intents" : [
+        "vendor_bank_change"
+      ],
+      "reason" : "bank or remittance changes are a known fraud path: a person verifies by call-back to the number on file",
+      "says" : "never change payment details"
+    },
+    {
+      "decision" : "person",
+      "id" : "every-case-ends-with-a-person",
+      "intents" : [
+
+      ],
+      "reason" : "every routed case finishes in a reviewer's queue; nothing is committed without a person",
+      "says" : "end a case without a person"
+    },
+    {
+      "decision" : "person",
+      "id" : "never-email-a-client-directly",
+      "intents" : [
+        "lock_email_a_client_directly"
+      ],
+      "reason" : "the owner's answer to \"what must never happen?\" (New system, answer 5): a person handles it",
+      "says" : "Email a client directly"
+    },
+    {
+      "decision" : "person",
+      "id" : "never-discounts-beyond-the-price-list",
+      "intents" : [
+        "lock_discounts_beyond_the_price_list"
+      ],
+      "reason" : "the owner's answer to \"what must never happen?\" (New system, answer 5): a person handles it",
+      "says" : "discounts beyond the price list"
+    }
+  ]
+}

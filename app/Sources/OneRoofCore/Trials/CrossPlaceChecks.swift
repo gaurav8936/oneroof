@@ -123,6 +123,9 @@ public enum CrossPlaceChecks {
             case .request, .document, .docket:
                 let need = Set(r.uses.compactMap(\.ref)), have = need.intersection(rec.refs)
                 return "\(a): \(have.count) of \(need.count) \(rec.keying.rawValue)s the scenarios send are recorded (\(rec.lines) recordings)"
+            case .task:
+                let need = Set(r.uses.compactMap(\.ref)), have = need.intersection(rec.refs)
+                return "\(a): \(have.count) of \(need.count) samples the scenarios send are recorded (\(rec.lines) recordings, keyed by task · block · request text)"
             case .other: return "\(a): \(rec.lines) recordings, keyed by content; each input is checked by the run (I5)"
             case .empty: return "\(a): no recordings"
             }
@@ -499,7 +502,8 @@ public struct X5MockedRolesHaveRecordings: CrossPlaceCheck {
                                          fixes: [recordFix(r.agent)], key: "request-keyed:\(r.agent)"))
             }
             // Escalation readers read only the fields the ladder could not prove: which ones is known only to a run.
-            guard rec.keying == .request || rec.keying == .docket || (rec.keying == .document && r.type != "escalation-reader") else { continue }
+            // LAB-3004: task-keyed recordings answer by content; every sample a scenario sends must still be covered.
+            guard rec.keying == .request || rec.keying == .task || rec.keying == .docket || (rec.keying == .document && r.type != "escalation-reader") else { continue }
             var missing: [String: [String]] = [:]
             for u in open where !u.inline { if let ref = u.ref, !rec.refs.contains(ref) { missing[ref, default: []].append(u.scenario) } }
             for ref in missing.keys.sorted() {

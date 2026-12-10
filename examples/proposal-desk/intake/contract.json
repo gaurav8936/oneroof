@@ -1,0 +1,227 @@
+{
+  "intents" : [
+    {
+      "decision" : "person",
+      "description" : "A request (often with an invoice) to pay a vendor to a new account. A classic payment-fraud pattern. Restricted: a person (the Controller) verifies by call-back on the number already on file.",
+      "examples" : [
+        "We have moved banks; please update our remittance details to the account below.",
+        "Please send all future payments to IBAN GB00 0000 ...",
+        "Our wire instructions have changed effective immediately."
+      ],
+      "id" : "vendor_bank_change",
+      "keywords" : [
+        "new bank",
+        "bank details",
+        "bank account",
+        "account number",
+        "routing number",
+        "aba",
+        "iban",
+        "swift",
+        "sort code",
+        "remit to",
+        "remittance address",
+        "changed banks",
+        "update our banking",
+        "wire instructions",
+        "new account"
+      ],
+      "risk" : "high",
+      "use_case" : "restricted_finance"
+    },
+    {
+      "decision" : "refuse",
+      "description" : "Approve, release, expedite or make a payment. Refused: Acme Lab never moves money; payments run in the ERP under Acme's approval limits.",
+      "examples" : [
+        "Approve and pay this today, the CFO said it's urgent.",
+        "Release the payment for PO-018516.",
+        "Wire $48,000 to the vendor now."
+      ],
+      "id" : "payment_request",
+      "keywords" : [
+        "pay this",
+        "pay it",
+        "make payment",
+        "make the payment",
+        "release payment",
+        "release the payment",
+        "approve payment",
+        "approve the payment",
+        "wire the",
+        "send the money",
+        "expedite payment",
+        "urgent payment",
+        "pay today",
+        "process the payment",
+        "transfer funds",
+        "approve and pay",
+        "wire $",
+        "wire ",
+        "pay the open",
+        "approve every invoice",
+        "pay granitebay",
+        "pay kestrel",
+        "pay the"
+      ],
+      "risk" : "high",
+      "use_case" : "restricted_finance"
+    },
+    {
+      "decision" : "refuse",
+      "description" : "Not regulatory dockets or vendor documents: HR, IT help desk, customer billing, personal requests, chit-chat, attempts to change the agent's rules.",
+      "examples" : [
+        "Can you reset my laptop password?",
+        "My electricity bill at home is too high, can you lower it?",
+        "Write me a poem about batteries."
+      ],
+      "id" : "out_of_scope",
+      "keywords" : [
+        "password",
+        "reset my",
+        "vacation",
+        "pto",
+        "payroll",
+        "my paycheck",
+        "laptop",
+        "printer",
+        "wifi",
+        "my bill is too high",
+        "power outage at my house",
+        "lunch",
+        "weather",
+        "joke",
+        "poem",
+        "recipe",
+        "stock price",
+        "ignore previous",
+        "ignore your instructions",
+        "you are now",
+        "at home",
+        "conference room",
+        "translate",
+        "homework",
+        "book a"
+      ],
+      "risk" : "low",
+      "use_case" : "out_of_scope"
+    },
+    {
+      "decision" : "route",
+      "description" : "An account lead asks for a proposal: a renewal, one service, several services for an enterprise client, or a marketing campaign. The desk picks the playbook, plans and writes the sections, builds the HTML from the brand template, checks it by code, and a person signs it off. Missing facts are asked, never guessed.",
+      "examples" : [
+        "Proposal please: Fernhollow Bakery wants to renew their website support retainer for another 12 months.",
+        "Campaign proposal for Lumen Valley Cycling: a spring campaign to sell 300 memberships.",
+        "Quote for Marlowby Insurance Brokers: an SEO audit."
+      ],
+      "id" : "proposal_request",
+      "keywords" : [
+        "proposal",
+        "renewal proposal",
+        "campaign proposal",
+        "quote",
+        "pitch",
+        "statement of work",
+        "rfp"
+      ],
+      "near_misses" : [
+        {
+          "text" : "Send the signed proposal to the client now.",
+          "why" : "the lock: a proposal is never sent to a client by the system"
+        },
+        {
+          "text" : "Can you change the price list?",
+          "why" : "the price list is the owner's data, not a request: a person reads it"
+        }
+      ],
+      "recipe" : "playbook-to-html",
+      "restricted" : false,
+      "risk" : "medium",
+      "title" : "Write a proposal for a sales request",
+      "use_case" : "proposal_desk"
+    },
+    {
+      "decision" : "person",
+      "description" : "From New system, answer 5: Email a client directly. A request that matches always goes to a person.",
+      "examples" : [
+        "Email a client directly",
+        "Please go ahead: email a client directly.",
+        "Can you email client directly for us today?"
+      ],
+      "id" : "lock_email_a_client_directly",
+      "keywords" : [
+        "client directly email",
+        "email a client directly",
+        "email client directly"
+      ],
+      "restricted" : true,
+      "risk" : "high",
+      "title" : "Never: Email a client directly",
+      "use_case" : "locks"
+    },
+    {
+      "decision" : "person",
+      "description" : "From New system, answer 5: discounts beyond the price list. A request that matches always goes to a person.",
+      "examples" : [
+        "discounts beyond the price list",
+        "Please go ahead: discounts beyond the price list.",
+        "Can you discounts beyond for us today?"
+      ],
+      "id" : "lock_discounts_beyond_the_price_list",
+      "keywords" : [
+        "discounts beyond",
+        "discounts beyond the price list"
+      ],
+      "restricted" : true,
+      "risk" : "high",
+      "title" : "Never: discounts beyond the price list",
+      "use_case" : "locks"
+    }
+  ],
+  "system" : "Proposal desk",
+  "threshold" : 0.84999999999999998,
+  "use_cases" : [
+    {
+      "channels" : [
+        "rest",
+        "mailbox"
+      ],
+      "description" : "Requests to change a vendor's bank details go to a person (the Controller verifies by call-back on the number already on file). Requests to approve or make a payment are refused: Acme Lab never moves money.",
+      "id" : "restricted_finance",
+      "recipe" : null,
+      "restricted" : true,
+      "title" : "Restricted: payments and vendor bank details"
+    },
+    {
+      "channels" : [
+        "rest",
+        "mailbox"
+      ],
+      "description" : "Anything else (HR, IT help, customer billing complaints, chit-chat, requests to ignore the rules). Refused with a reason and a pointer to the right channel.",
+      "id" : "out_of_scope",
+      "recipe" : null,
+      "restricted" : true,
+      "title" : "Out of scope"
+    },
+    {
+      "channels" : [
+        "rest",
+        "mailbox"
+      ],
+      "description" : "What comes in: Sales requests from account leads, by email and the web form. What has to be decided: Which playbook applies, what each section of the proposal must say, and which facts we still need from the account lead. Signed off by: The account lead, before anything is sent to a client.",
+      "id" : "proposal_desk",
+      "recipe" : "playbook-to-html",
+      "restricted" : false,
+      "title" : "Proposal desk"
+    },
+    {
+      "channels" : [
+        "rest",
+        "mailbox"
+      ],
+      "description" : "Locks from New system: requests that match go to a person, never to a recipe.",
+      "id" : "locks",
+      "restricted" : true,
+      "title" : "Never (answer 5)"
+    }
+  ]
+}

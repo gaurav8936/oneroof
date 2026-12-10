@@ -1,0 +1,19 @@
+{
+  "attachments" : [
+
+  ],
+  "channel" : "mailbox",
+  "expected" : {
+    "decision" : "route",
+    "intents_present" : [
+      "proposal_request"
+    ],
+    "reason" : "routed to playbook-to-html (proposal_request)",
+    "recipe" : "playbook-to-html",
+    "use_case" : "proposal_desk"
+  },
+  "id" : "p04",
+  "sender" : "account-leads@brightline.example",
+  "teaches" : "missing facts: budget and start date are asked of the account lead (the questions step)",
+  "text" : "Proposal for Orrin Street Dental: a website design and an SEO audit. They want to move fast. Contact: the practice manager."
+}
