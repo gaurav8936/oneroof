@@ -27,6 +27,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
                                UIEditMenuInteractionDelegate {
     @Published var state: LiveState = .connecting
     let view: TerminalView
+    var onOpenViewer: ((URL) -> Void)?
+    var onSelectText: (() -> Void)?
     /// LAB-2841: holds the terminal; pans sideways when the session is wider than the phone at the smallest text.
     let container = LiveTerminalContainer()
     /// The session's size from the helper (0.10.1+); nil = an older helper (the view fills the screen as before).
@@ -49,7 +51,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
                             font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
         super.init()
         container.model = self
-        container.addSubview(view)
+        container.zoomContent.addSubview(view)
         container.backgroundColor = Self.background
         view.terminalDelegate = self
         // LAB-2675: SwiftTerm paints the default background with its layer, set once at setup from its own default;
@@ -65,7 +67,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         let pan = UIPanGestureRecognizer(target: self, action: #selector(scrollPan(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
-        setUpTouchText()
+        setUpTouchText(scrollPan: pan)
         // LAB-2662: come back at once when the network changes or the app returns to the front.
         path.pathUpdateHandler = { [weak self] p in
             guard p.status == .satisfied else { return }
@@ -106,6 +108,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         MainActor.assumeIsolated {
             if g === linkTap { return link(at: g.location(in: view)) != nil }   // only a tap on a link is ours
             if g === pressHold { return true }
+            if container.zoomScale > 1 || container.pinchGestureRecognizer?.state == .changed { return false }
             guard let pan = g as? UIPanGestureRecognizer, view.getTerminal().isCurrentBufferAlternate else { return false }
             let v = pan.velocity(in: view)
             return abs(v.y) > abs(v.x)
@@ -178,15 +181,15 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
 
     // MARK: links and copy (LAB-2836, owner 7 Dec: "links should be clickable"; "click and hold should show options
     // to copy"). SwiftTerm 1.18 opens a plain-text link only after a pointer hover (never on a phone), and its long
-    // press shows UIMenuController, which current iOS no longer draws. So a tap on a link opens it here, and a press
-    // and hold selects the word and shows the iOS edit menu (UIEditMenuInteraction) with the copy choices.
+    // press shows UIMenuController, which current iOS no longer draws. Use the system edit menu on release so
+    // the user can drag from the held word to extend the selection before copying.
     private var linkTap: UITapGestureRecognizer?
     private var pressHold: UILongPressGestureRecognizer?
     private var editMenu: UIEditMenuInteraction?
     /// The buffer row and column the edit menu was opened on.
     private var held: Position?
 
-    private func setUpTouchText() {
+    private func setUpTouchText(scrollPan: UIPanGestureRecognizer) {
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapLink(_:)))
         tap.delegate = self
         view.addGestureRecognizer(tap)
@@ -196,6 +199,9 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         hold.delegate = self
         view.addGestureRecognizer(hold)
         pressHold = hold
+        for pan in [scrollPan, view.panGestureRecognizer, container.panGestureRecognizer] {
+            pan.require(toFail: hold)
+        }
         for g in view.gestureRecognizers ?? [] where g.delegate !== self {
             if g is UILongPressGestureRecognizer { g.isEnabled = false }   // its menu never shows; ours replaces it
             if let t = g as? UITapGestureRecognizer, t.numberOfTapsRequired == 1 { t.require(toFail: tap) }
@@ -223,35 +229,75 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         return Position(col: col, row: row)
     }
 
-    /// A link (a real hyperlink, or a URL in the text) under the finger.
-    private func link(at p: CGPoint) -> URL? {
-        guard let text = view.getTerminal().link(at: .screen(screenCell(p)), mode: .explicitAndImplicit) else { return nil }
-        return Self.url(text)
+    private static let bareLocalhost = try! NSRegularExpression(
+        pattern: #"(?i)(?<![\w./])localhost:[0-9]+(?:[/\?#][^\s<>"']*)?(?![\w:])"#
+    )
+
+    /// A hyperlink or an address under the finger, including terminal output such as localhost:5173.
+    private func link(at point: CGPoint) -> URL? {
+        let terminal = view.getTerminal()
+        let cell = screenCell(point)
+        if let text = terminal.link(at: .screen(cell), mode: .explicitAndImplicit) { return Self.url(text) }
+
+        let row = cell.row + terminal.buffer.yDisp
+        let start = Position(col: 0, row: row)
+        let line = terminal.getText(start: start, end: Position(col: terminal.cols, row: row)) as NSString
+        let column = (terminal.getText(start: start, end: Position(col: cell.col, row: row)) as NSString).length
+        let matches = Self.bareLocalhost.matches(in: line as String, range: NSRange(location: 0, length: line.length))
+        guard let match = matches.first(where: { NSLocationInRange(column, $0.range) }) else { return nil }
+        return Self.url(line.substring(with: match.range))
     }
 
-    /// A URL from link text; "www.x.com" gets https://, and only web and mail links open (a host needs a dot).
-    static func url(_ text: String) -> URL? {
-        let s = text.trimmingCharacters(in: CharacterSet(charactersIn: " .,;:()[]{}<>'\"")).trimmingCharacters(in: .whitespaces)
-        let full = s.contains("://") || s.hasPrefix("mailto:") ? s : "https://" + s
-        guard let u = URL(string: full), let scheme = u.scheme?.lowercased(),
-              ["http", "https", "mailto"].contains(scheme), scheme == "mailto" || (u.host ?? "").contains(".") else { return nil }
-        return u
+    nonisolated static func webSelection(_ text: String) -> URL? {
+        let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = address.lowercased()
+        guard lower.hasPrefix("http://") || lower.hasPrefix("https://")
+            || lower.hasPrefix("localhost:") || lower.hasPrefix("www.") else { return nil }
+        return url(address)
+    }
+
+    nonisolated static func url(_ text: String) -> URL? {
+        let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ".,;(){}<>'\""))
+        guard address.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+        let lower = address.lowercased()
+        let full = lower.hasPrefix("mailto:") || address.contains("://") ? address
+            : (lower.hasPrefix("localhost:") ? "http://" : "https://") + address
+        guard let url = URL(string: full), let scheme = url.scheme?.lowercased(),
+              ["http", "https", "mailto"].contains(scheme), scheme == "mailto" || url.host?.isEmpty == false else { return nil }
+        return url
     }
 
     @objc private func tapLink(_ g: UITapGestureRecognizer) {
         guard g.state == .ended, let u = link(at: g.location(in: view)) else { return }
-        UIApplication.shared.open(u)
+        if u.scheme != "mailto", let onOpenViewer { onOpenViewer(u) }
+        else { UIApplication.shared.open(u) }
     }
 
     @objc private func pressAndHold(_ g: UILongPressGestureRecognizer) {
-        guard g.state == .began else { return }
-        let p = g.location(in: view)
-        let t = view.getTerminal(), sc = screenCell(p)
-        let at = Position(col: sc.col, row: sc.row + t.buffer.yDisp)
-        held = at
-        view.selection.selectWordOrExpression(at: at, in: t.buffer)
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        editMenu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: p))
+        let point = g.location(in: view)
+        let t = view.getTerminal(), cell = screenCell(point)
+        let at = Position(col: cell.col, row: cell.row + t.buffer.yDisp)
+        switch g.state {
+        case .began:
+            held = at
+            view.selection.selectWordOrExpression(at: at, in: t.buffer)
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        case .changed:
+            guard let held else { return }
+            if held.row == at.row, held.col == at.col {
+                view.selection.selectWordOrExpression(at: held, in: t.buffer)
+            } else {
+                view.selection.dragExtend(bufferPosition: at)
+            }
+        case .ended:
+            editMenu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+        case .cancelled, .failed:
+            held = nil
+            view.selection.selectNone()
+        default:
+            break
+        }
     }
 
     /// Text of buffer rows a...b (inclusive), each row trimmed on the right.
@@ -286,13 +332,22 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         guard let at = held else { return nil }
         let t = view.getTerminal(), top = t.buffer.yDisp
         var items: [UIMenuElement] = []
-        if let u = link(at: p) {
+        let selection = view.selection.active ? view.selection.getSelectedText() : ""
+        if let u = Self.webSelection(selection) ?? link(at: p) {
+            if u.scheme != "mailto", let onOpenViewer {
+                items.append(UIAction(title: "Open in Viewer", image: UIImage(systemName: "globe")) { _ in onOpenViewer(u) })
+            }
             items.append(UIAction(title: "Open Link", image: UIImage(systemName: "safari")) { _ in UIApplication.shared.open(u) })
             items.append(UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { [weak self] _ in self?.copy(u.absoluteString) })
         }
-        let word = view.selection.active ? view.selection.getSelectedText().trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        if !word.isEmpty {
-            items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copy(word) })
+        if !selection.isEmpty {
+            items.append(UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copy(selection) })
+        }
+        if let onSelectText {
+            items.append(UIAction(title: "Select Text…", image: UIImage(systemName: "selection.pin.in.out")) { [weak self] _ in
+                self?.view.selection.selectNone()
+                onSelectText()
+            })
         }
         items.append(UIAction(title: "Copy Line", image: UIImage(systemName: "text.alignleft")) { [weak self] _ in
             guard let self else { return }
@@ -451,7 +506,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         laidOut = key
         guard let s = sessionSize else {
             view.frame = CGRect(origin: .zero, size: b)
-            container.contentSize = b
+            container.setTerminalSize(b)
             return
         }
         let own = cell(for: Self.mono(userFontSize))
@@ -465,10 +520,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         view.frame = CGRect(x: 0, y: 0, width: fr.width, height: fr.height)
         if abs(view.font.pointSize - f) > 0.01 { view.font = Self.mono(f) }
         view.layoutIfNeeded()
-        container.contentSize = view.frame.size
-        if view.frame.height > b.height {   // taller than the screen (keyboard up, not typing yet): show the bottom
-            container.contentOffset.y = view.frame.height - b.height
-        }
+        container.setTerminalSize(view.frame.size)
     }
 
     func stop() {
@@ -667,11 +719,16 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
 
 /// LAB-2841: the terminal's container: lays the terminal out at the session's size, and pans sideways (or, with the
 /// keyboard up before typing, up and down) when that is bigger than the screen.
-final class LiveTerminalContainer: UIScrollView {
+final class LiveTerminalContainer: UIScrollView, UIScrollViewDelegate {
+    let zoomContent = UIView()
     weak var model: LiveTerminalModel?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        addSubview(zoomContent)
+        delegate = self
+        minimumZoomScale = 1
+        maximumZoomScale = 3
         isDirectionalLockEnabled = true
         contentInsetAdjustmentBehavior = .never
         showsVerticalScrollIndicator = false
@@ -680,6 +737,33 @@ final class LiveTerminalContainer: UIScrollView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { zoomContent }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        model?.view.panGestureRecognizer.isEnabled = zoomScale <= minimumZoomScale
+    }
+
+    func changeZoom(by factor: CGFloat) {
+        let scale = min(maximumZoomScale, max(minimumZoomScale, zoomScale * factor))
+        let center = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: zoomContent)
+        let size = CGSize(width: bounds.width / scale, height: bounds.height / scale)
+        zoom(to: CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                        width: size.width, height: size.height), animated: true)
+    }
+
+    func setTerminalSize(_ size: CGSize) {
+        let offset = contentOffset
+        let scale = zoomScale
+        let scaled = CGSize(width: size.width * scale, height: size.height * scale)
+        zoomContent.bounds = CGRect(origin: .zero, size: size)
+        zoomContent.center = CGPoint(x: scaled.width / 2, y: scaled.height / 2)
+        contentSize = scaled
+        let maxX = max(0, scaled.width - bounds.width)
+        let maxY = max(0, scaled.height - bounds.height)
+        contentOffset = CGPoint(x: min(maxX, max(0, offset.x)),
+                                y: scale == 1 ? maxY : min(maxY, max(0, offset.y)))
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()

@@ -126,54 +126,70 @@ struct SessionViewerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let session: RemoteSession
+    let initialURL: String?
     @State private var offers: [ViewerOffer]?
     @State private var error: String?
     @State private var address = ""
     @State private var opened: ViewerTarget?
 
+    init(session: RemoteSession, initialURL: String? = nil) {
+        self.session = session
+        self.initialURL = initialURL
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        Image(systemName: "globe").foregroundStyle(.secondary)
-                        TextField("Address, or a port such as 3000", text: $address)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                            .font(.callout.monospaced()).submitLabel(.go).onSubmit { go() }
-                        if !address.isEmpty { Button("Open") { go() }.buttonStyle(.borderless) }
-                    }
-                } footer: {
-                    Text("Pages load through your Mac: localhost is the Mac's, and hosts its VPN reaches work too.")
+            if let initialURL {
+                ViewerBrowser(client: model.client(for: session), start: initialURL)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            } else {
+                addressList
+            }
+        }
+    }
+
+    private var addressList: some View {
+        List {
+            Section {
+                HStack {
+                    Image(systemName: "globe").foregroundStyle(.secondary)
+                    TextField("Address, or a port such as 3000", text: $address)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        .font(.callout.monospaced()).submitLabel(.go).onSubmit { go() }
+                    if !address.isEmpty { Button("Open") { go() }.buttonStyle(.borderless) }
                 }
-                Section("In this session") {
-                    if let offers {
-                        if offers.isEmpty {
-                            Text("Nothing from this session is serving or printed an address yet. Start a dev server in the session and pull to refresh.")
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(offers) { o in
-                            Button { opened = ViewerTarget(url: o.url, offer: o) } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: o.isServer ? "server.rack" : "globe").frame(width: 22).foregroundStyle(.tint)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(o.label).font(.callout.monospaced()).foregroundStyle(.primary).lineLimit(1)
-                                        Text(o.isServer ? "served by \(o.command ?? "a process") in this session" : "printed in this session")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
+            } footer: {
+                Text("Pages load through your Mac: localhost is the Mac's, and hosts its VPN reaches work too.")
+            }
+            Section("In this session") {
+                if let offers {
+                    if offers.isEmpty {
+                        Text("Nothing from this session is serving or printed an address yet. Start a dev server in the session and pull to refresh.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(offers) { o in
+                        Button { opened = ViewerTarget(url: o.url, offer: o) } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: o.isServer ? "server.rack" : "globe").frame(width: 22).foregroundStyle(.tint)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(o.label).font(.callout.monospaced()).foregroundStyle(.primary).lineLimit(1)
+                                    Text(o.isServer ? "served by \(o.command ?? "a process") in this session" : "printed in this session")
+                                        .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
-                    } else if let error { Text(error).foregroundStyle(.orange) } else { ProgressView() }
-                }
+                    }
+                } else if let error { Text(error).foregroundStyle(.orange) } else { ProgressView() }
             }
-            .navigationTitle("Viewer")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .task { await load() }
-            .refreshable { await load() }
-            .navigationDestination(item: $opened) { t in
-                ViewerBrowser(client: model.client(for: session), start: t.url, fallbackPort: t.offer?.isServer == true ? URLComponents(string: t.url)?.port : nil)
-            }
+        }
+        .navigationTitle("Viewer")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        .task { await load() }
+        .refreshable { await load() }
+        .navigationDestination(item: $opened) { t in
+            ViewerBrowser(client: model.client(for: session), start: t.url,
+                          fallbackPort: t.offer?.isServer == true ? URLComponents(string: t.url)?.port : nil)
         }
     }
 

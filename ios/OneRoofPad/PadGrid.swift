@@ -72,6 +72,7 @@ struct GridTile: View {
     let focused: Bool
     let open: () -> Void
     @State private var live: LiveTerminalModel?
+    @State private var viewer: SessionViewerRequest?
     private var look: Look { Look(stored: lookName) }
 
     var body: some View {
@@ -91,6 +92,8 @@ struct GridTile: View {
                     Button { PadGridPicks.toggle(session.id) } label: { Image(systemName: "pin.fill").font(.caption) }
                         .buttonStyle(.borderless).accessibilityLabel("Unpin from the grid")
                 }
+                Button { viewer = SessionViewerRequest(url: nil) } label: { Image(systemName: "globe").font(.caption) }
+                    .buttonStyle(.borderless).accessibilityLabel("Viewer")
                 Button(action: open) { Image(systemName: "arrow.up.left.and.arrow.down.right").font(.caption) }
                     .buttonStyle(.borderless).accessibilityLabel("Open on its own")
             }
@@ -115,12 +118,16 @@ struct GridTile: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(focused ? look.accent : Color(white: 0.25), lineWidth: focused ? 2 : 1))
+        .sheet(item: $viewer) { SessionViewerSheet(session: session, initialURL: $0.url) }
         .onAppear {
             guard live == nil, let c = model.client(for: session) else { return }
-            live = LiveTerminalModel(client: c, sessionId: session.id, fontSize: 11)
+            let terminal = LiveTerminalModel(client: c, sessionId: session.id, fontSize: 11)
+            terminal.onOpenViewer = { viewer = SessionViewerRequest(url: $0.absoluteString) }
+            live = terminal
             model.openSessions += 1
         }
         .onDisappear {
+            live?.onOpenViewer = nil
             live?.stop()
             live = nil
             model.openSessions = max(0, model.openSessions - 1)

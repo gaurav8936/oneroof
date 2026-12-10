@@ -177,7 +177,7 @@ struct PadSessionDetail: View {
     @ViewBuilder private var single: some View {
         if let s = current {
             if s.openable {
-                NavigationStack { SessionView(session: s) }
+                NavigationStack { SessionView(session: s, onExit: { id = nil }) }
                     .id(s.id)   // a new session gets a new terminal, not the last one's
             } else {
                 ContentUnavailableView(s.displayName, systemImage: "moon.zzz",
