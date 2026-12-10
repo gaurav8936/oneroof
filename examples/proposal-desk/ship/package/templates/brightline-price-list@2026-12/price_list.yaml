@@ -1,0 +1,22 @@
+# Brightline Studio (fictitious) · price list, edition 2026-12. Synthetic data for the One Roof Proposal desk package.
+# Every price a proposal shows comes from this file, bound by id + version (run_checks enforces it).
+id: brightline-price-list
+version: "2026-12"
+currency: USD
+holds_for_days: 30
+services:
+  - {sku: brand-strategy, name: Brand strategy workshops, unit: project, price: 18000}
+  - {sku: ux-research, name: UX research sprint, unit: project, price: 14000}
+  - {sku: web-design, name: Website design (up to 12 pages), unit: project, price: 42000}
+  - {sku: web-build, name: Website build, unit: project, price: 56000}
+  - {sku: seo-audit, name: SEO audit, unit: project, price: 7500}
+  - {sku: analytics-setup, name: Analytics setup, unit: project, price: 5000}
+  - {sku: content-retainer, name: Content retainer, unit: month, price: 6500}
+  - {sku: support-retainer, name: Website support retainer, unit: month, price: 2200}
+  - {sku: campaign-concept, name: Campaign concept and creative, unit: project, price: 24000}
+  - {sku: video-production, name: Video production (one 60-second spot), unit: spot, price: 19000}
+  - {sku: paid-social, name: Paid social management, unit: month, price: 4800}
+  - {sku: email-program, name: Email program setup, unit: project, price: 8500}
+discounts:
+  - {code: loyalty, name: Loyalty discount (returning client), percent: 5}
+  - {code: bundle, name: Bundle discount (three or more services, enterprise), percent: 8}

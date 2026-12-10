@@ -1,0 +1,120 @@
+# Brightline Studio (fictitious) · services sales proposal playbook, v1.1.0. Synthetic data.
+# The runtime form of data/playbooks/services-sales-proposal.md (the authoring page): what One Roof Ship packages.
+# 1.1.0 (from One Roof): Next steps names who signs on our side and the date the prices hold until.
+# A playbook is versioned data, not a prompt. Runs bind to id + version; a new version is a new file.
+id: services-sales-proposal
+version: 1.1.0
+title: Services sales proposal
+description: >-
+  How Brightline Studio writes a proposal for design, web, research, content and support services: renewals, a single
+  service, or several services for one client. Prices come only from the price list; facts come only from the request
+  or the account lead; a person signs every proposal off before it reaches a client.
+request_kinds: [proposal.services, question.playbook]
+segments: [smb, mid-market, enterprise, nonprofit]
+
+intake_fields:
+  - id: client
+    label: Client
+    type: text
+    required: true
+    question: Which client is this proposal for (the organisation's name as it should appear on the cover)?
+  - id: services
+    label: Services
+    type: services
+    required: true
+    question: Which services from the price list should the proposal cover, and for how many months for retainers?
+  - id: budget
+    label: Budget
+    type: money
+    required: true
+    question: What budget has the client given us (a figure, or "none stated")?
+  - id: start_date
+    label: Start date
+    type: date
+    required: true
+    question: When should the work start? The playbook never assumes a start date.
+  - id: deadline
+    label: Deadline
+    type: date
+    required: false
+    question: Is there a date the work or the proposal must be finished by?
+  - id: last_engagement
+    label: Last engagement
+    type: text
+    required: false
+    question: For a renewal, what did our last engagement deliver, in the client's or account lead's words?
+  - id: constraints
+    label: Constraints
+    type: text
+    required: false
+    question: Anything the client asked for about format, procurement or price (for example "one total with any discount shown")?
+
+# skill ids from the executor's skill library; each step's stable task name is proposals.<skill>
+skills: [plan, write_section, compose, critique]
+
+sections:
+  - {id: summary, title: Summary, min_words: 20, max_words: 120,
+     guidance: "Two to four sentences: who it is for, what we will do, the total and the start date. Over budget is said here."}
+  - {id: understanding, title: What we heard, min_words: 15, max_words: 200,
+     guidance: "The client's goal and constraints in their own words, from the request only. Renewals open with what the last engagement delivered."}
+  - {id: scope, title: Scope, min_words: 10, max_words: 250,
+     guidance: "One line per service, named exactly as in the price list, with what is in and what is out."}
+  - {id: approach, title: Approach, min_words: 15, max_words: 250,
+     guidance: "How the work runs, in phases, with what the client sees at the end of each."}
+  - {id: timeline, title: Timeline, min_words: 10, max_words: 150,
+     guidance: "Start date, phase lengths in weeks, and the end date. Never promise a date the request does not allow."}
+  - {id: pricing, title: Pricing, min_words: 5, max_words: 120,
+     guidance: "A sentence or two; the table is rendered by code from the line items. Name the discount if one applies."}
+  - {id: team, title: Team, min_words: 5, max_words: 120,
+     guidance: "Roles, not names: lead, designer, engineer, strategist as the scope needs."}
+  - {id: next-steps, title: Next steps, min_words: 10, max_words: 120,
+     guidance: "What the client does to accept, who signs on our side, and the date the prices hold until (30 days from the proposal date)."}
+length_words: {min: 150, max: 1600}
+
+evidence_requirements:
+  - {section: summary, sources: [request]}
+  - {section: understanding, sources: [request, account_lead]}
+  - {section: scope, sources: [price_list]}
+  - {section: timeline, sources: [request, account_lead]}
+  - {section: pricing, sources: [price_list]}
+
+templates:
+  price_list: {id: brightline-price-list, version: "2026-12"}
+  brand_template: {id: brightline-brand, version: 1.0.0}
+final_contract: {id: commercial-proposal, version: 1.0.0}
+alternate_contracts: []
+
+discount_policy:
+  allowed: [loyalty, bundle]
+  at_most_one: true
+
+rules:
+  - "Prices come only from the price list. No other figure with a currency sign appears, except the client's stated budget. Monthly services show the number of months as the quantity."
+  - "Discounts are the list's only. A renewal gets the loyalty discount (5%). Three or more services on one proposal for an enterprise client get the bundle discount (8%). Never both; never another."
+  - "Facts come from the request. The client's name, budget, deadline and constraints are the request's words. A fact the request does not give is asked of the account lead, never assumed."
+  - "Over budget is said, not hidden. When the total is above the client's stated budget, the summary says so and the scope offers what to phase later."
+  - "No placeholders. Nothing like TBD, [insert ...], lorem ipsum or a template marker reaches the client."
+  - "Links go only to sections of the proposal or to brightline.example pages."
+  - "Renewals open the understanding section with what the last engagement delivered, from the request's words."
+  - "Prices hold for 30 days from the proposal date."
+  - "Every proposal is signed off by the account lead before anything is sent to a client. The desk never sends a proposal itself."
+
+checks:
+  - schema_valid
+  - contract_bound
+  - required_sections
+  - section_evidence
+  - prices_from_list
+  - discounts_allowed
+  - totals_add_up
+  - prose_prices_grounded
+  - no_placeholders
+  - body_markdown_limited
+  - length_bounds
+  - mandatory_fields
+  - claims_supported
+rubric_id: proposal-quality@1
+signoff_policy: {required: true, role: account lead}
+# per-run cap: 0.40 so a frontier-tier model can finish the whole step graph
+budget: {max_usd: 0.40, max_turns: 12}
+data_class: internal
