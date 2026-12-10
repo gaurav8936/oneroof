@@ -1,0 +1,45 @@
+{
+  "id": "proposal-router",
+  "type": "router",
+  "model": "rules",
+  "serving": "in-process",
+  "harness": "acme-lab",
+  "tools_context": [],
+  "instructions": "Choose the reviewer who answers the questions step and signs off: the recipe's reviewer (the account lead), else the root reviewer.",
+  "permissions": {
+    "writes": [
+      "queue"
+    ],
+    "reads": [
+      "case"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "cover_note",
+        "type": "record"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "queue",
+        "type": "queue"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok"
+        ]
+      }
+    ]
+  },
+  "emulator": {
+    "runs": "real code"
+  }
+}

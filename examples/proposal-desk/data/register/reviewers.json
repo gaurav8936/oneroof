@@ -1,0 +1,37 @@
+{
+  "note" : "Rebuilt by New system from team.yaml (the people named in answer 3). The engine routes to the first reviewer whose covers hold the case, then the '*' root.",
+  "reviewers" : [
+    {
+      "covers_categories" : [
+        "*"
+      ],
+      "covers_doc_types" : [
+        "*"
+      ],
+      "covers_reasons" : [
+        "unknown_type",
+        "intake_hold",
+        "intake_reject",
+        "dead_letter",
+        "stall_alert",
+        "out_of_scope",
+        "below_floor",
+        "rung_failed",
+        "totals_mismatch",
+        "po_missing",
+        "po_mismatch",
+        "duplicate",
+        "vendor_bank_change",
+        "superseded_by_amendment",
+        "liability_cap",
+        "opinion_not_unqualified"
+      ],
+      "escalation_target_id" : null,
+      "id" : "rev-account-lead",
+      "name" : "account lead",
+      "queue_slug" : "account-lead",
+      "role" : "root_router"
+    }
+  ],
+  "schema" : "acme-reviewers-v1"
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Proposal desk",
+  "customer": "Brightline Studio (fictitious)",
+  "comes_in": "Sales requests from account leads, by email and the web form",
+  "decide": "Which playbook applies, what each section of the proposal must say, and which facts we still need from the account lead",
+  "signs_off": "The account lead, before anything is sent to a client",
+  "written": "An HTML proposal in the proposals outbox",
+  "never": "Email a client directly · discounts beyond the price list",
+  "knows": "30 past requests where we know which playbook applied and what had to be asked"
+}

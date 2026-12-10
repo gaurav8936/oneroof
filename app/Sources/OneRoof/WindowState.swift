@@ -135,6 +135,8 @@ final class WindowState: ObservableObject, Identifiable {
     var railWidth: Double? { didSet { if let w = railWidth { save(w, "v2.railWidth") } } }
     /// LAB-1829: you dragged the rail closed (it stays closed until you drag it back or use View › Show Rail).
     @Published var railFolded = false { didSet { if railFolded != oldValue { save(railFolded, "v2.railFolded") } } }
+    /// LAB-3017: the rail's agent consumption card is open (every seat above the rail), remembered per window.
+    @Published var railCardOpen = false { didSet { if railCardOpen != oldValue { save(railCardOpen, "v2.railCardOpen") } } }
     /// LAB-1366: the Focus lane dragged wide to show the full list (nil = 52 pt avatars). Its own width, so widening
     /// it at Focus leaves the column width of the other steps alone.
     var focusColumnWidth: Double? {
@@ -175,6 +177,7 @@ final class WindowState: ObservableObject, Identifiable {
             columnWidth = d.object(forKey: "v2.columnWidth." + id) as? Double
             planWidth = d.object(forKey: "v2.planWidth." + id) as? Double
             railFolded = d.bool(forKey: "v2.railFolded." + id)
+            railCardOpen = d.bool(forKey: "v2.railCardOpen." + id)
             railWidth = d.object(forKey: "v2.railWidth." + id) as? Double
             focusColumnWidth = d.object(forKey: "v2.focusColumnWidth." + id) as? Double
             if let q: HistoryQuery = Self.loadJSON(d, "v2.historyQuery." + id) { historyQuery = q }

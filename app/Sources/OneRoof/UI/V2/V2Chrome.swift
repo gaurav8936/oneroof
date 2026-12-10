@@ -77,9 +77,10 @@ enum V2Counts {
 
 /// The 66 pt place rail (steps 0 and 2): icon + label per place, the Inbox badged. LAB-2452 (owner 2026-12-03): the
 /// places sit in labelled groups, WORK · BUILD · RUN · SANDBOX, each on its own shaded tray (LAB-2838) with a wider gap
-/// between groups; Learn and Settings share the foot. At step 2 the seat bars sit above the foot instead of a dock.
-/// LAB-2331/2332: the places spread out to fill the rail (`V2Layout.Rail.fit`); a short window tightens them and,
-/// last, scrolls them, so the foot always shows.
+/// between groups; Learn and Settings share the foot. At step 2 the agent consumption card sits above the foot instead
+/// of a dock. LAB-2331/2332: the places spread out to fill the rail (`V2Layout.Rail.fit`); a short window tightens them
+/// and, last, scrolls them, so the foot always shows. LAB-3017: the card is pinned above Settings and never squeezed;
+/// the places scroll behind its top edge, a soft fade showing that more is hidden.
 struct V2Rail: View {
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
@@ -87,25 +88,43 @@ struct V2Rail: View {
     let controller: MainWindowController
 
     var body: some View {
-        VStack(spacing: 0) {
-            GeometryReader { geo in
-                let fit = V2Layout.Rail.fit(available: geo.size.height)
-                if fit.scrolls {
-                    ScrollView(.vertical, showsIndicators: false) { places(fit) }
-                } else {
-                    places(fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        GeometryReader { rail in
+            VStack(spacing: 0) {
+                GeometryReader { geo in
+                    let fit = V2Layout.Rail.fit(available: geo.size.height)
+                    if fit.scrolls {
+                        V2RailScroller(viewport: geo.size.height) { places(fit) }
+                    } else {
+                        places(fit).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    }
                 }
+                .padding(.top, V2Layout.Rail.top)
+                .overlay { closeCatcher }
+                Spacer(minLength: 8).frame(maxHeight: 8)
+                StepReader(step: win.step) { s in   // LAB-1736: only this part follows the step
+                    if s.focusStep == .wide {
+                        // LAB-3017: the card, pinned; a click opens every seat above it (the panel draws over the places).
+                        V2RailConsumptionCard(model: model, win: win, limit: RailConsumption.compactLimit(railHeight: rail.size.height),
+                                              cap: max(160, rail.size.height * 0.78)) { controller.v2OpenSettings(tab: 2) }
+                            .padding(.horizontal, V2Layout.Rail.trayInset).padding(.bottom, 6)
+                            .zIndex(1)
+                    }
+                }
+                .zIndex(1)
+                foot.overlay { closeCatcher }
             }
-            .padding(.top, V2Layout.Rail.top)
-            Spacer(minLength: 8).frame(maxHeight: 8)
-            StepReader(step: win.step) { s in   // LAB-1736: only this part follows the step
-                if s.focusStep == .wide { V2RailSeats(model: model) { controller.v2OpenSettings(tab: 2) }.padding(.bottom, 6) }
-            }
-            foot
+            .padding(.bottom, V2Layout.Rail.bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(.bottom, V2Layout.Rail.bottom)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(t.control.color)
+    }
+
+    /// LAB-3017: while the card is open, a click anywhere else on the rail closes it (clicks outside the rail and Esc
+    /// are the controller's, `v2WatchRailCard`).
+    @ViewBuilder private var closeCatcher: some View {
+        if win.railCardOpen && win.focusStep == .wide {
+            Color.clear.contentShape(Rectangle()).onTapGesture { win.railCardOpen = false }.accessibilityHidden(true)
+        }
     }
 
     /// LAB-2452: the foot: Learn (a place) over Settings, under a hairline, so the course and the app's settings sit
@@ -155,6 +174,37 @@ struct V2Rail: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("\(g.label?.capitalized ?? ""): \(g.purpose)")
             }
+        }
+    }
+}
+
+/// LAB-3017 · the places when the rail is too short for them: a vertical scroll that runs behind the consumption
+/// card's top edge, a soft fade at the top and the bottom while more places are hidden there. The fades follow two
+/// booleans (`onGeometryChange` reports only their changes), so a scroll redraws nothing else.
+struct V2RailScroller<Content: View>: View {
+    @Environment(\.theme) private var t
+    let viewport: CGFloat
+    @ViewBuilder let content: () -> Content
+    @State private var hidden = Hidden()
+    struct Hidden: Equatable { var above = false; var below = false }
+    static var fade: CGFloat { 16 }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            content()
+                .onGeometryChange(for: Hidden.self) { g in
+                    let f = g.frame(in: .named("v2RailScroll"))
+                    return Hidden(above: f.minY < -1, below: f.maxY > viewport + 1)
+                } action: { hidden = $0 }
+        }
+        .coordinateSpace(name: "v2RailScroll")
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [t.control.color, t.control.color.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.fade).opacity(hidden.above ? 1 : 0).allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [t.control.color.opacity(0), t.control.color], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.fade).opacity(hidden.below ? 1 : 0).allowsHitTesting(false)
         }
     }
 }
@@ -566,76 +616,185 @@ struct V2DockLine: View {
     }
 }
 
-/// Seat bars at the foot of the rail (step 2, where there is no dock). LAB-1266: one button that opens Settings ›
-/// Seats & accounts (as the dock's seat chips do), each bar labelled with its seat (C1 · C2 · CX …), one tooltip for
-/// the block, keyboard focusable with the accent ring.
-struct V2RailSeats: View {
+/// LAB-3017 · the rail's agent consumption card (step 2, where there is no dock), pinned above Settings and styled
+/// like the SANDBOX group's tray. Compact: the most-used seats (highest first) as mini bars, "+N" for the rest and a
+/// red dot when any seat is at its warn level. A click (Space or Return) opens every seat above it, with its 5-hour
+/// and weekly windows and "seats" (Settings › Seats & accounts, as the old seat bars and the dock's chips open);
+/// a click outside or Esc closes it. Open or closed is remembered per window (`WindowState.railCardOpen`).
+struct V2RailConsumptionCard: View {
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
-    let open: () -> Void
+    @ObservedObject var win: WindowState
+    /// Seats the compact card lists (2 in a short rail, 3 otherwise).
+    let limit: Int
+    /// The tallest the open panel may be (it scrolls past that).
+    let cap: CGFloat
+    let openSeats: () -> Void
     @State private var hover = false
+    @State private var cardHeight: CGFloat = 80
     @FocusState private var focused: Bool
 
-    static let help = "Seats: usage this window — open Seats & accounts"
-
-    /// VoiceOver spells out when a seat has no quota reading.
-    static func spoken(_ marks: [SeatMark], _ usage: [SeatMark: SeatUsage]) -> String {
-        marks.map { m in
-            guard let percent = usage[m]?.worst else { return "\(m.mono) quota unavailable" }
-            return "\(m.mono) \(Int(percent))%"
-        }.joined(separator: ", ")
-    }
+    static let help = "Agent consumption: how much of each seat's window is used. Click for every seat (Space)."
 
     var body: some View {
         let usage = V2Seats.usage(model)
         let marks = V2Seats.marks(model)
-        Button(action: open) {
-            VStack(spacing: 6) {
-                // LAB-2041: each seat as large as a place icon (20 pt agent mark, like the dock), its use in words and a
-                // bar thick enough to read, spaced apart; a seat with no feed is dimmed but still readable.
-                ForEach(marks, id: \.self) { m in
-                    HStack(spacing: 5) {
-                        AgentBadge(m, size: 22)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(usage[m]?.worst.map { "\(Int($0))%" } ?? "–").ui(10.5, .semibold)
-                                .foregroundStyle(usage[m] == nil ? t.text3.color : t.text.color).lineLimit(1).fixedSize()
-                            // 2.0.0 gate: a fixed 30 pt bar (no GeometryReader per seat), so stepping to Wide stays smooth.
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(t.separatorStrong.color.opacity(0.45))
-                                Capsule().fill(m.fill.color).frame(width: 30 * CGFloat(min(100, max(0, usage[m]?.worst ?? 0))) / 100)
-                            }
-                            .frame(width: 30, height: 5)
-                        }
-                        .frame(width: 30)
-                    }
-                    .help(V2SeatChip.help(m, usage[m]))
-                    .opacity(usage[m] == nil ? 0.7 : 1)
-                    .frame(height: 24)
+        let seats = marks.map { RailConsumption.Seat($0.mono, usage[$0]?.worst) }
+        let c = RailConsumption.compact(marks, limit: limit) { usage[$0]?.worst }
+        let warn = RailConsumption.warns(seats)
+        Button { toggle() } label: {
+            VStack(spacing: 3) {
+                ZStack(alignment: .trailing) {
+                    Text("USAGE").ui(8, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
+                        .frame(maxWidth: .infinity, alignment: .center)
+                    if warn { Circle().fill(t.statusColor(.needsYou).color).frame(width: 6, height: 6).padding(.trailing, 2) }
                 }
-                Text("seats").ui(10.5).foregroundStyle(hover ? t.text.color : t.text2.color)
+                .frame(height: V2Layout.Rail.label)
+                ForEach(c.shown, id: \.self) { m in
+                    HStack(spacing: 3) {
+                        AgentBadge(m, size: 14)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(usage[m]?.worst.map { "\(Int($0.rounded()))%" } ?? "–").ui(9, .semibold)
+                                .foregroundStyle(usage[m] == nil ? t.text3.color : t.text.color).lineLimit(1).fixedSize()
+                            V2MiniBar(fraction: RailConsumption.fraction(usage[m]?.worst), fill: m.fill.color, track: t.separatorStrong.color.opacity(0.45))
+                        }
+                    }
+                    .frame(height: 20)
+                    .opacity(usage[m] == nil ? 0.7 : 1)
+                    .help(V2SeatChip.help(m, usage[m]))
+                }
+                HStack(spacing: 2) {
+                    if c.more > 0 {
+                        Text("+\(c.more)").ui(8.5, .bold).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
+                            .padding(.horizontal, 4).frame(height: 13)
+                            .background(Capsule().fill(t.surface.color.opacity(t.isDark ? 0.25 : 0.8)))
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: win.railCardOpen ? "chevron.down" : "chevron.up").font(.system(size: 7.5, weight: .bold))
+                        .foregroundStyle(hover ? t.text.color : t.text3.color)
+                }
+                .frame(height: 13)
             }
-            .padding(.vertical, 6).frame(width: 60)
+            .padding(.horizontal, 6).padding(.top, V2Layout.Rail.trayTop).padding(.bottom, V2Layout.Rail.trayBottom + 1)
+            .frame(maxWidth: .infinity)
+            .background(V2RailTray(depth: PlaceGroup.labelled.count - 1))   // the SANDBOX tray's tint
             .contentShape(Rectangle())
         }
-        .buttonStyle(RailSeatsStyle(hover: hover))
+        .buttonStyle(.plain)
         .focused($focused)
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(t.accent.color, lineWidth: 2).padding(-2).opacity(focused ? 1 : 0))
+        .overlay(RoundedRectangle(cornerRadius: V2Layout.Rail.trayRadius, style: .continuous).strokeBorder(t.accent.color, lineWidth: 2).padding(-2).opacity(focused ? 1 : 0))
         .onHover { hover = $0 }
+        .onKeyPress(.space) { toggle(); return .handled }
+        .onKeyPress(.return) { toggle(); return .handled }
         .help(Self.help)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Seats: " + Self.spoken(marks, usage))
-        .accessibilityHint("Opens Settings, Seats & accounts")
+        .accessibilityLabel(RailConsumption.spoken(seats))
+        .accessibilityValue(win.railCardOpen ? "expanded" : "collapsed")
+        .accessibilityHint(win.railCardOpen ? "Closes the list of seats" : "Shows every seat")
         .accessibilityAddTraits(.isButton)
-    }
-
-    private struct RailSeatsStyle: ButtonStyle {
-        @Environment(\.theme) private var t
-        let hover: Bool
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(configuration.isPressed ? t.selection.color : hover ? t.selection.color.opacity(0.5) : .clear))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+        // The open panel: its bottom 6 pt above the card's top, over the places (nothing below it moves).
+        .overlay(alignment: .bottom) {
+            if win.railCardOpen {
+                V2RailConsumptionPanel(marks: RailConsumption.ranked(marks) { usage[$0]?.worst }, usage: usage, cap: cap, openSeats: openSeats)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .offset(y: -(cardHeight + 6))
+                    .transition(.opacity)
+            }
         }
     }
+
+    private func toggle() {
+        if Motion.reduce { win.railCardOpen.toggle() } else { withAnimation(.easeOut(duration: 0.12)) { win.railCardOpen.toggle() } }
+    }
+}
+
+/// LAB-3017 · a seat's thin bar, drawn as a scaled capsule (no GeometryReader per seat, so a step to Wide stays smooth).
+struct V2MiniBar: View {
+    let fraction: Double
+    let fill: Color
+    let track: Color
+    var height: CGFloat = 4
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(track)
+            Capsule().fill(fill).scaleEffect(x: max(0.001, fraction), y: 1, anchor: .leading)
+        }
+        .frame(maxWidth: .infinity).frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// LAB-3017 · the card opened: every seat (most used first) with its %, its bar and its 5-hour and weekly windows, then
+/// "seats". A click on a seat or on "seats" opens Settings › Seats & accounts.
+struct V2RailConsumptionPanel: View {
+    @Environment(\.theme) private var t
+    let marks: [SeatMark]
+    let usage: [SeatMark: SeatUsage]
+    let cap: CGFloat
+    let openSeats: () -> Void
+
+    var body: some View {
+        let rows = VStack(spacing: 6) { ForEach(marks, id: \.self) { row($0) } }
+        let natural = CGFloat(marks.count) * 42 + 60
+        VStack(spacing: 5) {
+            Text("AGENT USE").ui(8, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity).frame(height: V2Layout.Rail.label)
+                .accessibilityAddTraits(.isHeader)
+            if natural > cap { ScrollView(.vertical, showsIndicators: false) { rows }.frame(height: cap - 60) } else { rows }
+            Button(action: openSeats) {
+                Text("seats").ui(10.5).foregroundStyle(t.accentText.color).frame(maxWidth: .infinity).frame(height: 18).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(V2RailSeatsHelp.text)
+            .accessibilityLabel("Seats & accounts")
+        }
+        .padding(.horizontal, 6).padding(.vertical, 6)
+        .background {
+            let r = RoundedRectangle(cornerRadius: V2Layout.Rail.trayRadius, style: .continuous)
+            ZStack {
+                r.fill(Color.black.opacity(t.isDark ? 0.35 : 0.14)).offset(y: 2)
+                r.fill(t.control.color)
+                V2RailTray(depth: PlaceGroup.labelled.count - 1)
+                r.strokeBorder(t.separatorStrong.color, lineWidth: 0.5)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Agent consumption, every seat")
+    }
+
+    private func row(_ m: SeatMark) -> some View {
+        let u = usage[m]
+        return Button(action: openSeats) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    AgentBadge(m, size: 16)
+                    Text(u?.worst.map { "\(Int($0.rounded()))%" } ?? "–").ui(10.5, .semibold)
+                        .foregroundStyle(u == nil ? t.text3.color : SeatLevel.isWarn(u?.worst) ? t.needsText.color : t.text.color)
+                        .lineLimit(1).fixedSize()
+                    Spacer(minLength: 0)
+                }
+                V2MiniBar(fraction: RailConsumption.fraction(u?.worst), fill: m.fill.color, track: t.separatorStrong.color.opacity(0.45))
+                Text(Self.windows(u)).ui(8.5).foregroundStyle(t.text2.color).lineLimit(1).minimumScaleFactor(0.65)
+            }
+            .frame(height: 36)
+            .opacity(u == nil ? 0.7 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(V2SeatChip.help(m, u))
+        .accessibilityLabel(V2SeatChip.help(m, u))
+    }
+
+    /// "5h 27 · wk 40", what the seat reports; "no reading" without one.
+    static func windows(_ u: SeatUsage?) -> String {
+        let parts = [u?.fiveHour.map { "5h \(Int($0.rounded()))" }, u?.sevenDay.map { "wk \(Int($0.rounded()))" }].compactMap { $0 }
+        return parts.isEmpty ? "no reading" : parts.joined(separator: " · ")
+    }
+}
+
+enum V2RailSeatsHelp {
+    static let text = "Seats: usage this window — open Seats & accounts"
 }
 
 // MARK: Shared bits

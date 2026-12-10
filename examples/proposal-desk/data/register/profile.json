@@ -1,0 +1,96 @@
+{
+  "company" : {
+    "customers" : 1150000,
+    "employees" : 5400,
+    "fleet" : {
+      "battery_storage_mw" : 520,
+      "battery_storage_mwh" : 2080,
+      "distribution_line_miles" : 24000,
+      "gas_peakers_mw" : 900,
+      "hydro_mw" : 140,
+      "substations" : 212,
+      "transmission_line_miles" : 1900,
+      "utility_solar_mw" : 610
+    },
+    "growth" : "Adds about 150 MW of four-hour storage and 200 MW of solar a year through 2030 (illustrative).",
+    "headquarters" : "Fresno, California (fictitious)",
+    "illustrative" : true,
+    "peak_load_mw" : 4300,
+    "service_territory" : "Central Valley and southern Sierra foothills, California (illustrative)",
+    "type" : "investor-owned electric utility (fictitious)"
+  },
+  "contacts_note" : "Reviewer names are roles, not people.",
+  "data_files" : {
+    "dockets" : "../dockets/index.json",
+    "document_corpus" : "../documents/index.json",
+    "document_tenant" : "document_tenant.json",
+    "documents" : "documents.json",
+    "intents" : "intents.json",
+    "obligations" : "obligations.json",
+    "projects" : "projects.json",
+    "reviewers" : "reviewers.json",
+    "use_cases" : "use_cases.json",
+    "vendors" : "vendors.json"
+  },
+  "disclaimer" : "Acme Power & Light is a fictitious company made up for Acme Lab (Lab 5). It is not a real utility. Its obligations, projects, documents, people and vendors are synthetic. The regulations it is held to are real public text (actual-regulations-v1); the vendor documents are Document Lab's generated corpus.",
+  "eval_reference_date" : "2026-12-03",
+  "fictitious" : true,
+  "regulators" : [
+    {
+      "id" : "US-CA-PUC",
+      "name" : "California Public Utilities Commission (CPUC)",
+      "why" : "rates (GRC), general orders 95/166/167/174, net billing tariff, procurement"
+    },
+    {
+      "id" : "FERC",
+      "name" : "Federal Energy Regulatory Commission",
+      "why" : "transmission rates, filings under 18 CFR, storage capacity rules"
+    },
+    {
+      "id" : "US-RTO-CAISO",
+      "name" : "California ISO",
+      "why" : "market participation, credit (Tariff §12), settlements, miscellaneous (§22)"
+    },
+    {
+      "id" : "NERC",
+      "name" : "North American Electric Reliability Corporation (via WECC)",
+      "why" : "CIP cyber standards, MOD generator verification"
+    },
+    {
+      "id" : "US-CA-CARB",
+      "name" : "California Air Resources Board",
+      "why" : "mandatory GHG reporting (17 CCR §95100 et seq.) for gas peakers"
+    },
+    {
+      "id" : "EPA",
+      "name" : "US Environmental Protection Agency",
+      "why" : "40 CFR Part 98 GHG reporting for stationary combustion"
+    },
+    {
+      "id" : "DOE",
+      "name" : "US Department of Energy Loan Programs Office",
+      "why" : "loan guarantee for the storage build-out (10 CFR Part 609)"
+    }
+  ],
+  "schema" : "acme-profile-v1",
+  "tenant" : {
+    "description" : "Mid-size investor-owned electric utility in California with a growing battery-storage and utility-scale solar fleet. Owns distribution and some transmission, runs gas peakers, buys under CAISO markets and files rates with the CPUC. A blend of the P1 Clearway (developer/operator of storage and solar) and P2 PG&E (regulated utility) personas, made clearly fictitious.",
+    "id" : "acme",
+    "legal_name" : "Acme Power & Light Company (fictitious)",
+    "name" : "Acme Power & Light (fictitious investor-owned utility)",
+    "regulators_of_interest" : [
+      "US-CA-PUC",
+      "FERC",
+      "US-RTO-CAISO",
+      "NERC",
+      "WECC",
+      "US-CA-CARB",
+      "EPA",
+      "DOE",
+      "US-CA-LEG"
+    ]
+  },
+  "use_cases" : [
+
+  ]
+}

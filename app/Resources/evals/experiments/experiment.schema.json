@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/gaurav8936/oneroof/app/Resources/evals/experiments/experiment.schema.json",
+  "title": "One Roof model-routing experiment (LAB-3006)",
+  "description": "One step of a system, run on every request x every model x repeats, then scored. See experiment.py.",
+  "type": "object",
+  "required": [
+    "id",
+    "system",
+    "prompt",
+    "requests",
+    "models"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "description": "folder-safe id; the default run folder is named after it"
+    },
+    "title": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "system": {
+      "type": "object",
+      "required": [
+        "name",
+        "task_type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the system (Factory recipe) under test"
+        },
+        "step": {
+          "type": "string",
+          "description": "the step (model block) under test"
+        },
+        "task_type": {
+          "type": "string",
+          "enum": [
+            "classify",
+            "extract",
+            "answer-from-source",
+            "plan",
+            "write-section",
+            "generate-html",
+            "critique",
+            "summarise"
+          ]
+        },
+        "reference_run": {
+          "type": "string",
+          "description": "where the frozen context came from (a run id or path)"
+        }
+      }
+    },
+    "prompt": {
+      "type": "object",
+      "required": [
+        "template"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "system": {
+          "type": "string",
+          "description": "optional system message; placeholders allowed"
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1,
+          "description": "the user message; {{request.<field>}} and {{context.<name>}} are filled in"
+        },
+        "context": {
+          "type": "object",
+          "description": "frozen inputs every model sees: name -> {file} or {text}",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "description": "{file: path}"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "description": "{text: ...}"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "requests": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "JSONL: one object per line with id, kind, text, optional segment, difficulty, context"
+        }
+      }
+    },
+    "models": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "pattern": "^(openrouter/|hosted/(openai|anthropic|google)/|mock/)?[A-Za-z0-9._~:-]+/?[A-Za-z0-9._~:-]*$",
+            "description": "a model id string"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string"
+              },
+              "tier": {
+                "type": "string",
+                "enum": [
+                  "small",
+                  "mid",
+                  "frontier"
+                ]
+              }
+            },
+            "description": "{id, label, tier}"
+          }
+        ]
+      }
+    },
+    "repeats": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+    },
+    "generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_tokens": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 64000
+        },
+        "temperature": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 900
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": [
+        "max_usd"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "max_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "expected_output_tokens": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "[low, typical-high] for the plan's low estimate; the high end is always max_tokens"
+        }
+      }
+    },
+    "scoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": [
+                  "html_valid",
+                  "required_sections",
+                  "prices_from_list",
+                  "no_placeholders",
+                  "length_bounds",
+                  "custom"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "python": {
+                "type": "string",
+                "description": "custom only: <file.py>:<function>, next to the experiment file"
+              },
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "price_list": {
+                "type": "string",
+                "pattern": "^context\\."
+              },
+              "allow_quantities": {
+                "type": "boolean"
+              },
+              "max_quantity": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "allow_totals": {
+                "type": "boolean"
+              },
+              "min_prices": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "require_document": {
+                "type": "boolean"
+              },
+              "extra_patterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "words",
+                  "chars"
+                ]
+              },
+              "min": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "text_only": {
+                "type": "boolean"
+              },
+              "allow_request_amounts": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "rubric": {
+          "type": "object",
+          "required": [
+            "judge_model"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            },
+            "judge_model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pass_mark": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "max_tokens": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 4000
+            }
+          }
+        }
+      }
+    }
+  }
+}

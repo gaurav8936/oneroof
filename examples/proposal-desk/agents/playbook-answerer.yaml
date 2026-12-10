@@ -1,0 +1,60 @@
+{
+  "id": "playbook-answerer",
+  "type": "source-answerer",
+  "task_type": "answer-from-source",
+  "model": "claude-haiku-4-5",
+  "serving": "gateway",
+  "harness": "proposal-desk",
+  "tools_context": [
+    "the request",
+    "the playbook"
+  ],
+  "instructions": "Answer each open point from the playbook text alone, quoting the rule. A point the playbook cannot settle is left unanswered and the result is ask: a person answers it.",
+  "permissions": {
+    "writes": [
+      "answers"
+    ],
+    "reads": [
+      "case",
+      "open_points",
+      "playbook"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "open_points",
+        "type": "fields"
+      },
+      {
+        "name": "playbook",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "answers",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "ask",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "proposals",
+  "emulator": {
+    "mock": "recordings/playbook-answerer.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (Brightline Studio is fictitious), not model output"
+  }
+}

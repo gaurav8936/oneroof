@@ -1,0 +1,59 @@
+{
+  "id": "cover-note-writer",
+  "type": "summariser",
+  "task_type": "summarise",
+  "model": "claude-haiku-4-5",
+  "serving": "gateway",
+  "harness": "proposal-desk",
+  "tools_context": [
+    "the request",
+    "the playbook"
+  ],
+  "instructions": "Write the two-sentence cover note the reviewer reads first: client, what, total, date, and anything the questions step or the checks raised.",
+  "permissions": {
+    "writes": [
+      "cover_note"
+    ],
+    "reads": [
+      "case",
+      "scores",
+      "html"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "scores",
+        "type": "fields"
+      },
+      {
+        "name": "html",
+        "type": "document"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "cover_note",
+        "type": "record"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "proposals",
+  "emulator": {
+    "mock": "recordings/cover-note-writer.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (Brightline Studio is fictitious), not model output"
+  }
+}

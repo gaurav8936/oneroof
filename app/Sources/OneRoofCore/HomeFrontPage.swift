@@ -236,7 +236,7 @@ public enum HomeFrontPage {
                 return "\(s.seat) " + (parts.isEmpty ? "no figures" : parts.joined(separator: ", "))
             }.joined(separator: " · ")
             let worst = seats.compactMap(\.worst).max() ?? 0
-            out.append(TickerItem(label: "Seats", value: v, tone: worst >= 90 ? .bad : worst >= 75 ? .warn : .info))
+            out.append(TickerItem(label: "Seats", value: v, tone: worst >= SeatLevel.bad ? .bad : worst >= SeatLevel.warn ? .warn : .info))
         } else {
             out.append(TickerItem(label: "Seats", value: "no usage figures yet", tone: .info))
         }
@@ -319,7 +319,7 @@ public enum HomeFrontPage {
                              body: short(handoffs.last!.text, 200), tone: .info, actions: [Action("Open History", .history)]))
         }
         // 7. Seats close to a limit.
-        if let s = i.seats.filter({ !stale($0, i.now) && ($0.worst ?? 0) >= 75 }).max(by: { ($0.worst ?? 0) < ($1.worst ?? 0) }) {
+        if let s = i.seats.filter({ !stale($0, i.now) && SeatLevel.isWarn($0.worst) }).max(by: { ($0.worst ?? 0) < ($1.worst ?? 0) }) {
             let week = (s.sevenDay ?? 0) >= (s.fiveHour ?? 0)
             let pct = Int((s.worst ?? 0).rounded())
             let resets = week ? s.sevenDayResets : s.fiveHourResets

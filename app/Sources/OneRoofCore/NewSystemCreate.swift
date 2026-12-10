@@ -44,6 +44,16 @@ public extension NewSystem {
                                   never: [], dataClass: "confidential", reviewers: plan.people)
         let p = try draft(e8, reference: reference, to: dst)
         var w = ProjectWriter(root: p)
+        // LAB-3004: an archetype whose stand-ins live outside the reference (archetype 4, from examples/proposal-desk)
+        // brings its agents, recordings, tools, data, exam and intake entries now; the steps below trim them like any other.
+        var packUseCases: [[String: Any]] = []
+        for a in plan.archetypes {
+            guard let src = standInSource(a, reference: reference) else {
+                if a.standInSource != nil { throw StudioError(status: 0, message: "\(a.title) needs its stand-ins in examples/\(a.standInSource!), which is missing") }
+                continue
+            }
+            packUseCases += try overlayStandIns(&w, archetype: a, from: src)
+        }
 
         // 2. Recipes from F3's types, one per answer pattern.
         try w.clear("recipes")
@@ -78,8 +88,8 @@ public extension NewSystem {
         // LAB-2815: the routed use cases the project keeps get ids from the answers (the system's name), never the
         // reference's (`regulatory_dockets` on a renewals desk). The floor ones (restricted, out of scope) keep theirs.
         // The reference's own list (the draft already dropped some from use_cases.json, never from the contract).
-        let refUseCases = ((SystemProjectChecks.read(reference, "intake/use_cases.json")?["use_cases"]?.any as? [[String: Any]])
-                           ?? (w.obj("intake/use_cases.json")["use_cases"] as? [[String: Any]])) ?? []
+        let refUseCases = (((SystemProjectChecks.read(reference, "intake/use_cases.json")?["use_cases"]?.any as? [[String: Any]])
+                           ?? (w.obj("intake/use_cases.json")["use_cases"] as? [[String: Any]])) ?? []) + packUseCases
         let keptIntentsAll = routed.union(floorIntents).union(restrictionLocks.map(lockIntentId))
         let routedUC = refUseCases.filter { u in
             u["recipe"] is String && (u["restricted"] as? Bool) != true && (u["id"] as? String) != "out_of_scope"
@@ -367,6 +377,98 @@ public extension NewSystem {
         return (root, try session.rehearse(key))
     }
 
+    // MARK: Stand-ins outside the reference (LAB-3004)
+
+    /// Where an archetype's stand-ins live when the reference has none: `examples/<id>` beside the reference's folder
+    /// (`<repo>/references/acme-2015` → `<repo>/examples/<id>`; in the app `Resources/references/acme-2015` →
+    /// `Resources/examples/<id>`, copied by bundle.sh). nil = the archetype uses the reference, or the folder is missing.
+    public static func standInSource(_ a: NewSystemArchetype, reference: String) -> String? {
+        guard let id = a.standInSource else { return nil }
+        let base = ((reference as NSString).deletingLastPathComponent as NSString).deletingLastPathComponent
+        let p = (base as NSString).appendingPathComponent("examples/\(id)")
+        return FileManager.default.fileExists(atPath: (p as NSString).appendingPathComponent("system.yaml")) ? p : nil
+    }
+
+    /// The data files archetype 4's tools read (playbooks, price list, brand template) and its request set.
+    internal static let playbookData = ["data/playbooks", "data/price-list.yaml", "data/brand", "data/requests.jsonl"]
+
+    /// Copies an archetype's stand-ins from `src` into the new project: the agents its recipe type names (and their
+    /// recordings and exams), the tools and data they read, the samples routed to its intents (their expected recipe
+    /// renamed to the new recipe), the models those agents run, and its intents, use cases and rules in Intake. Returns
+    /// the use cases it added (create renames them from the system's name, as it does the reference's).
+    internal static func overlayStandIns(_ w: inout ProjectWriter, archetype a: NewSystemArchetype, from src: String) throws -> [[String: Any]] {
+        let s = ProjectWriter(root: src)
+        let fm = FileManager.default
+        func copy(_ rel: String) throws {
+            guard s.exists(rel) else { return }
+            if w.exists(rel) { try w.remove(rel) }
+            try fm.createDirectory(atPath: (w.path(rel) as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            try fm.copyItem(atPath: s.path(rel), toPath: w.path(rel))
+        }
+        let agents: [String]
+        switch a {
+        case .playbookToHTML: agents = Array(Set(RecipeTypes.playbookAgents.values)).sorted()
+        default: agents = []
+        }
+        var exams = Set<String>(), models = Set<String>()
+        for id in agents {
+            try copy("agents/\(id).yaml")
+            try copy("data/recordings/\(id).jsonl")
+            if let e = s.json("agents/\(id).yaml")?["exam"]?.string { exams.insert(e) }
+            if let m = s.json("agents/\(id).yaml")?["model"]?.string { models.insert(m) }
+        }
+        for e in exams.sorted() { try copy("evals/sets/\(e).yaml"); try copy("evals/items/\(e).jsonl") }
+        try copy("evals/rubric.yaml")
+        // The source's own agent types (what its blocks take and give), when the new project has none yet.
+        if !w.exists("types.yaml") { try copy("types.yaml") }
+        for f in s.list("tools") where !f.hasPrefix("rekey") { try copy("tools/" + f) }
+        for d in playbookData { try copy(d) }
+
+        // Samples routed to the archetype's intents; their expected recipe is the new one.
+        let mine = Set(a.intents)
+        for f in s.list("data/requests") where f.hasSuffix(".json") {
+            var o = s.obj("data/requests/" + f)
+            let intents = ((o["expected"] as? [String: Any])?["intents_present"] as? [String]) ?? []
+            guard !intents.isEmpty, intents.allSatisfy(mine.contains) else { continue }
+            if var ex = o["expected"] as? [String: Any], ex["recipe"] as? String == a.referenceRecipe { ex["recipe"] = a.recipeId; o["expected"] = ex }
+            try w.write("data/requests/" + f, o)
+        }
+
+        // The models its agents run, when the reference's registry lacks them.
+        var reg = w.obj("models.yaml")
+        var list = (reg["models"] as? [[String: Any]]) ?? []
+        let have = Set(list.compactMap { $0["id"] as? String })
+        list += ((s.obj("models.yaml")["models"] as? [[String: Any]]) ?? []).filter { m in
+            guard let id = m["id"] as? String else { return false }
+            return models.contains(id) && !have.contains(id)
+        }
+        reg["models"] = list
+        try w.write("models.yaml", reg)
+
+        // Intake: its intents, the use cases that route them, and their rules (the contract and the runtime's lists).
+        func merged(_ file: String, _ key: String, keep: ([String: Any]) -> Bool) throws -> [[String: Any]] {
+            var o = w.obj(file)
+            let add = ((s.obj(file)[key] as? [[String: Any]]) ?? []).filter(keep)
+            let ids = Set(add.compactMap { $0["id"] as? String })
+            o[key] = ((o[key] as? [[String: Any]]) ?? []).filter { !ids.contains(($0["id"] as? String) ?? "") } + add
+            try w.write(file, o)
+            return add
+        }
+        let routesMine: ([String: Any]) -> Bool = { u in
+            (u["restricted"] as? Bool) != true && (((u["intents"] as? [String]) ?? []).contains(where: mine.contains) || (u["recipe"] as? String) == a.referenceRecipe)
+        }
+        _ = try merged("intake/intents.json", "intents") { mine.contains(($0["id"] as? String) ?? "") }
+        _ = try merged("intake/contract.json", "intents") { mine.contains(($0["id"] as? String) ?? "") }
+        let added = try merged("intake/use_cases.json", "use_cases", keep: routesMine)
+        _ = try merged("intake/contract.json", "use_cases", keep: routesMine)
+        var rules = w.obj("intake/rules.json")
+        var r = (rules["rules"] as? [String: Any]) ?? [:]
+        for (k, v) in (s.obj("intake/rules.json")["rules"] as? [String: Any]) ?? [:] where mine.contains(k) { r[k] = v }
+        rules["rules"] = r
+        try w.write("intake/rules.json", rules)
+        return added
+    }
+
     // MARK: Pieces
 
     /// `tracker task` → `tracker_task`: the write block's id.
@@ -451,6 +553,7 @@ public extension NewSystem {
                 case .ruleChange?: suffix = "rule_changes"
                 case .documents?: suffix = "documents"
                 case .lookup?: suffix = "lookups"
+                case .playbookToHTML?: suffix = "proposals"
                 case nil: suffix = id
                 }
                 new += "_" + suffix

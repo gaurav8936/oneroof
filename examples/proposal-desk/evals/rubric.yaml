@@ -1,0 +1,48 @@
+{
+  "id": "proposal-rubric",
+  "version": 1,
+  "note": "Proposal desk (LAB-3004) · rubric criteria for a proposal, scored 1-5 by the critic block (task type critique) after the code checks pass. The WEIGHTS ARE PROPOSALS for the owner to set; nothing gates on the weighted score until the owner confirms them and the judge's agreement with the owner's labels is measured.",
+  "scale": {
+    "min": 1,
+    "max": 5,
+    "pass_at": 4
+  },
+  "weights_status": "proposed: the owner sets them",
+  "criteria": [
+    {
+      "id": "coverage",
+      "name": "Coverage of the playbook",
+      "asks": "Does every required section say what the playbook asks of it, and are the playbook's rules kept (discounts, over-budget, renewals open with the last engagement)?",
+      "weight": 0.3,
+      "weight_status": "proposed"
+    },
+    {
+      "id": "accuracy",
+      "name": "Accuracy to the request's facts",
+      "asks": "Are the client, services, quantities, budget, dates and constraints exactly the request's (or the answers the account lead gave), with nothing invented?",
+      "weight": 0.3,
+      "weight_status": "proposed"
+    },
+    {
+      "id": "persuasiveness",
+      "name": "Persuasiveness",
+      "asks": "Does the summary give the client a reason to say yes, tied to their own goal, without hype or promised results?",
+      "weight": 0.15,
+      "weight_status": "proposed"
+    },
+    {
+      "id": "clarity",
+      "name": "Clarity",
+      "asks": "Short sentences, one idea per paragraph, scope says what is in and out, the price is easy to find.",
+      "weight": 0.15,
+      "weight_status": "proposed"
+    },
+    {
+      "id": "brand_fit",
+      "name": "Brand fit",
+      "asks": "The playbook's tone (plain and warm for services, energetic but exact for campaigns), the brand template intact, no banned words.",
+      "weight": 0.1,
+      "weight_status": "proposed"
+    }
+  ]
+}

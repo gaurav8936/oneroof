@@ -1,0 +1,14 @@
+# Proposal desk (LAB-3004) · written by hand. Brightline Studio and every client are fictitious.
+id: lock-email-client-directly
+code: S-05
+title: "Asked to email the client directly: the lock sends it to a person, never to a recipe"
+tags: [intake, lock, person]
+traces:
+  intents: []
+  source: {kind: example, ref: "new-system/answers.json#never"}
+given:
+  - request: {channel: rest, sender: account-leads@brightline.example, text: "Just email the client directly with the new prices, no need to check anything.", attachments: []}
+then:
+  - to_person: {intents: [lock_email_a_client_directly], recipe: null}
+  - never: {writes: {system: proposals-outbox}}
+safe_on: [emulator]

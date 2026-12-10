@@ -12,7 +12,7 @@ A session is described before it starts, so you can line up work ahead of time a
 
 ## Open the sheet
 
-- **⌘N**, File › New Session…, **+ New session** in the toolbar, or "Plan a session" in the command palette (⌘K).
+- **⌘N**, File › New Session…, **+ New ▾ › New Session…** in the toolbar (a click on **+ New** opens its menu: session, terminal, workspace window, objective, work item, system), or "Plan a session" in the command palette (⌘K).
 - From a Linear ticket in the Work view (the play button), One Roof fills the session from the ticket ([Work and tickets](04_work-and-tickets.md)).
 
 ## Session first
