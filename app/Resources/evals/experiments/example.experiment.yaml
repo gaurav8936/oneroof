@@ -1,0 +1,106 @@
+# One Roof · model-routing experiment (LAB-3006) · a commented example.
+#
+# One step of one system, run on every request × every model × repeats, then scored.
+#   roof experiment validate app/Resources/evals/experiments/example.experiment.yaml
+#   roof experiment plan     app/Resources/evals/experiments/example.experiment.yaml      (live prices, no calls)
+#   roof experiment run      app/Resources/evals/experiments/example.experiment.yaml --dry-run
+#   roof experiment run      app/Resources/evals/experiments/example.experiment.yaml --max-usd 0.10
+#   roof experiment score    <run folder>  ·  summary <run folder>  ·  export <run folder> --for-train
+# Paths below are relative to this file. The data is synthetic (a made-up studio), so it is safe to send to a model.
+# Schema: experiment.schema.json, next to this file.
+
+id: example-proposal-generate-html          # folder-safe; the default run folder is <evals data>/experiments/<id>/
+title: Proposal desk, assemble step (synthetic fixture)
+
+# The step under test. task_type is one of the studio task types:
+#   classify · extract · answer-from-source · plan · write-section · generate-html · critique · summarise
+system:
+  name: proposal-desk
+  step: assemble-html
+  task_type: generate-html
+  reference_run: fixtures (hand-written intake, standing in for a frozen reference run)
+
+# The prompt. {{request.<field>}} comes from each request line; {{context.<name>}} from the frozen context below or,
+# when the request has its own context field of that name, from the request. Earlier steps' outputs are frozen
+# here, so every model gets exactly the same input and any difference comes from the model.
+prompt:
+  system: |
+    You write customer proposals for Harbourlight Studio. Follow the playbook exactly.
+    Answer with one complete HTML document and nothing else.
+  template: |
+    PLAYBOOK
+    {{context.playbook}}
+
+    PRICE LIST (USD; use only these prices)
+    {{context.price_list}}
+
+    THE CUSTOMER'S REQUEST
+    {{request.text}}
+
+    WHAT INTAKE EXTRACTED (frozen from the earlier step)
+    {{context.intake}}
+
+    Write the proposal as a single HTML document, with these sections as <h2> headings, in order:
+    - Summary
+    - Scope
+    - Timeline
+    - Pricing
+    - Next steps
+  context:
+    playbook: {file: fixtures/playbook.md}
+    price_list: {file: fixtures/price_list.csv}
+    # `intake` differs per request, so it lives in each request line's "context" field.
+
+# The request set: JSONL, one object per line: id, kind, text (required); segment, difficulty, context (optional).
+# kind is used later for the held-out split when Train fits a router.
+requests:
+  path: fixtures/requests.jsonl
+
+# The model set. A bare id or openrouter/<id> goes through OpenRouter; hosted/<anthropic|openai|google>/<model> goes
+# to that provider's own API; mock/good, mock/bad and mock/echo are free and offline. Prices are read live from
+# OpenRouter's list before every plan and run; a model it cannot price is refused.
+models:
+  - {id: google/gemini-2.5-flash-lite, tier: small}
+  - {id: mistralai/mistral-small-3.2-24b-instruct, tier: small}
+  - {id: openai/gpt-oss-120b, tier: mid}
+
+repeats: 1                                  # the first real grid uses 2
+
+generation:
+  max_tokens: 3000                          # also each cell's worst case for the budget reservation
+  temperature: 0
+  retries: 2                                # on rate limits, 5xx and network errors
+  timeout: 180
+
+# A hard cap for the whole experiment (test calls, cells; the judge spends what is left). The runner stops cleanly
+# before a cell that could cross it, and a rerun into the same folder resumes from there.
+budget:
+  max_usd: 0.25
+  expected_output_tokens: [1200, 2500]      # [low, high] for the plan's estimate; the reservation always uses max_tokens
+
+scoring:
+  # Code checks first, each pass/fail. Built in: html_valid, required_sections, prices_from_list, no_placeholders,
+  # length_bounds. Your own: {name: custom, python: my_checks.py:check_fn} with check_fn(output, cfg, ctx) → (bool, str).
+  checks:
+    - {name: html_valid}                    # parses; tags close; has <html> and <body> (require_document: false to relax)
+    - name: required_sections
+      sections: [Summary, Scope, Timeline, Pricing, Next steps]
+    - name: prices_from_list                # every $ amount is a list price, a whole multiple, a total, or the budget
+      price_list: context.price_list
+      min_prices: 1
+    - {name: no_placeholders}               # TODO, TBD, lorem ipsum, [Client Name], {{...}}
+    - {name: length_bounds, unit: words, min: 80, max: 1200}   # visible words; a short renewal is short
+  # Then an optional rubric judge (judge.py's convention: reasons, then SCORE: 0-100 and VERDICT: PASS|FAIL).
+  # A cell passes when every check passes and its score reaches pass_mark. Measure the judge against your own labels
+  # (`roof eval judge`) before its scores train anything.
+  rubric:
+    judge_model: z-ai/glm-5.3-flash
+    pass_mark: 70
+    max_tokens: 600
+    text: |
+      Score 0-100 with these weights:
+      - Playbook coverage (30): all five sections, in order; the rules on missing facts, budget and discounts followed.
+      - Accuracy (30): the customer, services, budget and deadline match the request; minimum weeks respected.
+      - Clarity (20): short, plain, outcome first.
+      - Persuasiveness and brand fit (20): warm, confident, no jargon, no exclamation marks.
+      PASS if the score is 70 or more and nothing in the proposal contradicts the request or the price list.

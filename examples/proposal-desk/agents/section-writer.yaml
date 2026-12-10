@@ -1,0 +1,65 @@
+{
+  "id": "section-writer",
+  "type": "section-writer",
+  "task_type": "write-section",
+  "model": "claude-sonnet-4-5",
+  "serving": "gateway",
+  "harness": "proposal-desk",
+  "tools_context": [
+    "the request",
+    "the playbook",
+    "data/price-list.yaml"
+  ],
+  "instructions": "Write each planned section in the playbook's tone, using only the request's facts, the answers and the price list. No figure with a currency sign that is not on the price list.",
+  "permissions": {
+    "writes": [
+      "sections"
+    ],
+    "reads": [
+      "case",
+      "section_plan",
+      "facts",
+      "answers"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "section_plan",
+        "type": "scope"
+      },
+      {
+        "name": "facts",
+        "type": "fields"
+      },
+      {
+        "name": "answers",
+        "type": "fields"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "sections",
+        "type": "record"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "proposals",
+  "emulator": {
+    "mock": "recordings/section-writer.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (Brightline Studio is fictitious), not model output"
+  }
+}

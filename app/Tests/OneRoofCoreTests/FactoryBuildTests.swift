@@ -37,9 +37,9 @@ final class FactoryBuildTests: XCTestCase {
     // MARK: Recipe types (LAB-2610)
 
     func testEightTypesInTwoCrews() {
-        XCTAssertEqual(RecipeTypes.all.count, 9, "eight F3 types and Trials T7j's fix-until-trials-pass")
-        XCTAssertEqual(RecipeTypes.all.filter { $0.crew == .system }.count, 4)
-        XCTAssertEqual(Set(RecipeTypes.all.map(\.id)).count, 9)
+        XCTAssertEqual(RecipeTypes.all.count, 10, "eight F3 types, Trials T7j's fix-until-trials-pass and LAB-3004's playbook-to-html")
+        XCTAssertEqual(RecipeTypes.all.filter { $0.crew == .system }.count, 5)
+        XCTAssertEqual(Set(RecipeTypes.all.map(\.id)).count, 10)
     }
 
     func testANewRecipeFromEachTypeIsDesignedCheckedAndSavedWithACleanDiff() throws {

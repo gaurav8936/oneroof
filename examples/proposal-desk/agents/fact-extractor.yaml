@@ -1,0 +1,59 @@
+{
+  "id": "fact-extractor",
+  "type": "extractor",
+  "task_type": "extract",
+  "model": "claude-haiku-4-5",
+  "serving": "gateway",
+  "harness": "proposal-desk",
+  "tools_context": [
+    "the request",
+    "the playbook"
+  ],
+  "instructions": "Pull the facts from the request: client, services (price-list codes and quantities), budget in dollars, start or launch date, goals, audience, constraints, and whether the client is returning. A fact the request does not state goes in `missing`, never filled in.",
+  "permissions": {
+    "writes": [
+      "facts",
+      "missing"
+    ],
+    "reads": [
+      "case",
+      "request"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "request",
+        "type": "request"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "facts",
+        "type": "fields"
+      },
+      {
+        "name": "missing",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "proposals",
+  "emulator": {
+    "mock": "recordings/fact-extractor.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (Brightline Studio is fictitious), not model output"
+  }
+}

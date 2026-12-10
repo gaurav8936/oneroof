@@ -1,0 +1,133 @@
+{
+  "answers" : {
+    "comes_in" : "Sales requests from account leads, by email and the web form",
+    "customer" : "Brightline Studio (fictitious)",
+    "decide" : "Which playbook applies, what each section of the proposal must say, and which facts we still need from the account lead",
+    "knows" : "30 past requests where we know which playbook applied and what had to be asked",
+    "name" : "Proposal desk",
+    "never" : "Email a client directly · discounts beyond the price list",
+    "signs_off" : "The account lead, before anything is sent to a client",
+    "written" : "An HTML proposal in the proposals outbox"
+  },
+  "archetype_guessed" : false,
+  "archetypes" : [
+    "playbook-to-html"
+  ],
+  "blocks" : [
+    {
+      "answer" : 1,
+      "ghost" : false,
+      "id" : "request",
+      "label" : "sales request",
+      "why" : "From answer 1: “Sales requests from account leads, by email and the web form” is what arrives, through rest, mailbox. Each one is a request in Intake."
+    },
+    {
+      "ghost" : false,
+      "id" : "input_gate",
+      "label" : "input gate",
+      "why" : "House style: every request passes the input gate first (file type, size, encryption, hidden instructions, personal data). The defaults are kept; tune them in Intake."
+    },
+    {
+      "agent" : "intent-refiner",
+      "agent_type" : "intent-recogniser",
+      "answer" : 2,
+      "ghost" : false,
+      "id" : "intent",
+      "label" : "intent",
+      "why" : "From answers 1 and 2: the contract's intents decide which recipe takes the case (proposal_request); anything else is out of scope and refused."
+    },
+    {
+      "agent" : "request-classifier",
+      "agent_type" : "classifier",
+      "answer" : 1,
+      "ghost" : false,
+      "id" : "intake_read",
+      "label" : "classify + extract",
+      "why" : "From answer 2: “Which playbook applies, what each section of the proposal must say, and which facts we st…” is a request to read: a cheap model labels it (classify) and pulls the facts (extract), each block saying its task type so the router can learn per step."
+    },
+    {
+      "agent" : "section-planner",
+      "agent_type" : "planner",
+      "answer" : 2,
+      "ghost" : false,
+      "id" : "plan",
+      "label" : "plan sections",
+      "why" : "From answer 2: the playbook that fits is picked by code, then a stronger model turns it into a section plan for this customer (task type plan, the hard step)."
+    },
+    {
+      "answer" : 3,
+      "ghost" : false,
+      "id" : "questions",
+      "label" : "ask what is missing",
+      "why" : "House style: missing facts and choices the playbook leaves open are asked of a person, never guessed. A review step stands in until human tools (LAB-2984) exist."
+    },
+    {
+      "agent" : "section-writer",
+      "agent_type" : "writer",
+      "answer" : 4,
+      "ghost" : false,
+      "id" : "write_html",
+      "label" : "write → HTML",
+      "why" : "From answer 4: “An HTML proposal in the proposals outbox” is written section by section, then assembled into HTML with the brand template."
+    },
+    {
+      "agent" : "html-checks",
+      "agent_type" : "field-check",
+      "ghost" : false,
+      "id" : "html_checks",
+      "label" : "HTML checks",
+      "why" : "House style: code checks come first (valid HTML, required sections, prices only from the list, no placeholders, length); a rubric critique follows."
+    },
+    {
+      "answer" : 5,
+      "ghost" : false,
+      "id" : "lock_email_a_client_directly",
+      "label" : "Email a client directly",
+      "why" : "From answer 5: “Email a client directly” becomes a restriction card in Intake: requests that match it always go to a person, never to a recipe."
+    },
+    {
+      "answer" : 5,
+      "ghost" : false,
+      "id" : "lock_discounts_beyond_the_price_list",
+      "label" : "discounts beyond the pric…",
+      "why" : "From answer 5: “discounts beyond the price list” becomes a restriction card in Intake: requests that match it always go to a person, never to a recipe."
+    },
+    {
+      "answer" : 3,
+      "ghost" : false,
+      "id" : "signoff",
+      "label" : "account lead",
+      "why" : "From answer 3: account lead reviews every case in a review queue (before anything is sent to a client) before anything is written. Every case ends with a person."
+    },
+    {
+      "answer" : 4,
+      "ghost" : false,
+      "id" : "write",
+      "label" : "outbox html proposal",
+      "why" : "From answer 4: an approved case writes “An HTML proposal in the proposals outbox” through the outbox, once (an idempotency key), never before the sign-off."
+    },
+    {
+      "answer" : 6,
+      "ghost" : false,
+      "id" : "exam",
+      "label" : "first trials",
+      "why" : "From answer 6: “30 past requests where we know which playbook applied and what had to be asked”. Create project drafts the first trial set from the archetype's stand-in samples, marked as drafts (ghost) until you swap in your own cases and accept them."
+    }
+  ],
+  "drafts" : [
+    "trials/scenarios/draft-p01.yaml",
+    "trials/scenarios/draft-p02.yaml",
+    "trials/scenarios/draft-p03.yaml",
+    "trials/scenarios/draft-p04.yaml",
+    "trials/scenarios/draft-r10.yaml",
+    "trials/scenarios/draft-r11.yaml"
+  ],
+  "format" : 1,
+  "ghosts" : [
+
+  ],
+  "made_by" : "New system (V2 F8, LAB-2526)",
+  "recipes" : [
+    "playbook-to-html"
+  ]
+}

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.9 — Usage card, + New menu, Proposal desk and experiments
+
+- **Agent use stays in view.** The rail's seat usage is now a card pinned above Settings: the busiest seats at a glance,
+  a dot when one passes its warning level, and a click for every seat with its 5-hour and weekly use. In a short window
+  the places scroll behind it (LAB-3017).
+- **+ New always opens its menu.** One click shows New Session, Terminal, Workspace, Objective, Work Item and System;
+  ⌘N still starts a session directly (LAB-2950).
+- **A fourth system shape: playbook → HTML.** New system can draft a proposal desk: a request and a playbook become a
+  checked HTML proposal, with questions when facts are missing. Model steps declare their task type. A new example,
+  Proposal desk, rehearses end to end on the emulator (LAB-3004).
+- **Experiments from the command line.** `roof experiment` plans, runs, scores and summarises a request × model grid
+  with live prices and a hard budget cap, and exports a dataset for training a router (LAB-3006).
+
 ## 2.1.8 — Session controls and Viewer
 
 - **Mac.** Open a terminal URL or selected localhost address in the session's Viewer from the right-click menu.

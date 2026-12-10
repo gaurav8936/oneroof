@@ -1,0 +1,56 @@
+{
+  "format" : 1,
+  "note" : "From New system, answer 3: the people who sign off. The engine reads data/register/reviewers.json, rebuilt from this file.",
+  "people" : [
+    {
+      "covers" : {
+        "categories" : [
+          "*"
+        ],
+        "doc_types" : [
+          "*"
+        ],
+        "reasons" : [
+          "unknown_type",
+          "intake_hold",
+          "intake_reject",
+          "dead_letter",
+          "stall_alert",
+          "out_of_scope",
+          "below_floor",
+          "rung_failed",
+          "totals_mismatch",
+          "po_missing",
+          "po_mismatch",
+          "duplicate",
+          "vendor_bank_change",
+          "superseded_by_amendment",
+          "liability_cap",
+          "opinion_not_unqualified"
+        ]
+      },
+      "escalates_to" : null,
+      "id" : "rev-account-lead",
+      "name" : "account lead",
+      "queue" : "account-lead",
+      "role" : "owning-reviewer"
+    }
+  ],
+  "roles" : [
+    {
+      "aliases" : [
+        "the owning reviewer",
+        "owning reviewer",
+        "Root reviewer"
+      ],
+      "id" : "owning-reviewer",
+      "name" : "Owning reviewer",
+      "people" : [
+        "rev-account-lead"
+      ],
+      "register_role" : "root_router",
+      "says" : "Signs off every case before anything is written (New system, answer 3: before anything is sent to a client)."
+    }
+  ],
+  "team" : "proposal-desk"
+}

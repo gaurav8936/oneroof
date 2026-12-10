@@ -39,6 +39,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
     var v2EdgeOverlay: NSView?
     var v2V2Toolbar: V2ToolbarDelegate?
     var v2Bag = Set<AnyCancellable>()
+    /// LAB-3017: while the rail's consumption card is open, closes it on Esc or a click outside the rail.
+    var v2RailCardMonitor: Any?
     var v2EscMonitor: Any?
     /// ⌃⌘J at the current step: nil = the step's own dock (full at 0, a line at 1, none at 2 and 3).
     var v2DockOverride: Bool?
