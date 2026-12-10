@@ -23,6 +23,7 @@ final class TerminalSurfaceView: NSView, NSTextInputClient {
     var onSearchTotal: ((Int) -> Void)?
     var onSearchSelected: ((Int) -> Void)?
     var onOpenURL: ((String) -> Void)?
+    var hoveredLink: String?
     var onProcessExit: ((Bool) -> Void)?
     /// The roofd session this terminal shows (set by `AppModel.wire`), so notifications and Run in Terminal know it.
     var runtimeId: String?
@@ -316,6 +317,7 @@ final class TerminalSurfaceView: NSView, NSTextInputClient {
         guard let surface else { return super.rightMouseDown(with: event) }
         // Right-click opens One Roof's menu; Option-right-click goes to the program.
         if !event.modifierFlags.contains(.option) {
+            mouseMoved(with: event)
             NSMenu.popUpContextMenu(contextMenu(), with: event, for: self)
             return
         }
@@ -338,6 +340,19 @@ final class TerminalSurfaceView: NSView, NSTextInputClient {
         let copy = NSMenuItem(title: "Copy", action: #selector(copy(_:)), keyEquivalent: "c")
         copy.isEnabled = hasSel
         m.autoenablesItems = false
+        let selected = selectionText()?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = selected.flatMap { text in
+            guard text.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil as String? }
+            let address = text.lowercased().hasPrefix("localhost:") ? "http://" + text : text
+            return WebViewerLinks.normalise(address)
+        } ?? hoveredLink.flatMap(WebViewerLinks.normalise)
+        if onOpenURL != nil, let url {
+            let open = NSMenuItem(title: "Open in Viewer", action: #selector(openViewerLink(_:)), keyEquivalent: "")
+            open.target = self
+            open.representedObject = url
+            m.addItem(open)
+            m.addItem(.separator())
+        }
         m.addItem(copy)
         let paste = NSMenuItem(title: "Paste", action: #selector(paste(_:)), keyEquivalent: "v")
         paste.isEnabled = TerminalMouse.canPaste(.general)
@@ -378,6 +393,10 @@ final class TerminalSurfaceView: NSView, NSTextInputClient {
 
     @objc func clearScreen(_ sender: Any?) { bindingAction("clear_screen") }
 
+    @objc private func openViewerLink(_ item: NSMenuItem) {
+        if let url = item.representedObject as? String { onOpenURL?(url) }
+    }
+
     @objc func runSelection(_ sender: Any?) {
         guard let text = selectionText(), !text.isEmpty else { return }
         onRunSelection?(text)
@@ -397,6 +416,7 @@ final class TerminalSurfaceView: NSView, NSTextInputClient {
     override func rightMouseDragged(with event: NSEvent) { mouseMoved(with: event) }
 
     override func mouseExited(with event: NSEvent) {
+        hoveredLink = nil
         guard let surface else { return }
         ghostty_surface_mouse_pos(surface, -1, -1, Self.mods(event.modifierFlags))
     }

@@ -148,6 +148,10 @@ final class GhosttyRuntime {
             return true
         case GHOSTTY_ACTION_START_SEARCH, GHOSTTY_ACTION_END_SEARCH:
             return true
+        case GHOSTTY_ACTION_MOUSE_OVER_LINK:
+            let link = action.action.mouse_over_link
+            view.hoveredLink = link.url.map { String(decoding: Data(bytes: $0, count: Int(link.len)), as: UTF8.self) }
+            return true
         case GHOSTTY_ACTION_OPEN_URL:
             let u = action.action.open_url
             if let p = u.url {
