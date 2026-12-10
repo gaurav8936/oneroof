@@ -1,0 +1,17 @@
+# Proposal desk (LAB-3004) · drafted by New system from stand-in sample p04, then written by hand. Brightline Studio and every client are fictitious.
+id: p04
+code: S-04
+title: "Orrin Street Dental: budget and start date missing, the playbook cannot settle them, the account lead is asked first (the questions step), then signs off"
+tags: [sample, route, writes, questions]
+traces:
+  intents: [proposal_request]
+  source: {kind: sample, ref: data/requests/p04.json}
+given:
+  - request: {sample: p04}
+then:
+  - routed_to: {intents: [proposal_request], recipe: playbook-to-html}
+  - expect_path: {passes: [classify, extract, match, plan, answer], wires: [{from: answer, to: questions, when: {output: result, equals: ask}}], steps: {answer: {result: ask}}}
+  - asks: {gate: review, queue: account-lead, after_people: {state: approved}}
+  - writes: {system: proposals-outbox, count: 1, after: review.on_approve}
+  - within: {hosted_calls: 0}
+safe_on: [emulator]

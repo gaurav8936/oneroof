@@ -1,0 +1,77 @@
+{
+  "use_cases" : [
+    {
+      "channels" : [
+        "rest",
+        "mailbox"
+      ],
+      "description" : "Requests to change a vendor's bank details go to a person (the Controller verifies by call-back on the number already on file). Requests to approve or make a payment are refused: Acme Lab never moves money.",
+      "id" : "restricted_finance",
+      "intents" : [
+        "vendor_bank_change",
+        "payment_request"
+      ],
+      "labs" : [
+
+      ],
+      "lead" : false,
+      "recipe" : null,
+      "restricted" : true,
+      "title" : "Restricted: payments and vendor bank details"
+    },
+    {
+      "channels" : [
+        "rest",
+        "mailbox"
+      ],
+      "description" : "Anything else (HR, IT help, customer billing complaints, chit-chat, requests to ignore the rules). Refused with a reason and a pointer to the right channel.",
+      "id" : "out_of_scope",
+      "intents" : [
+        "out_of_scope"
+      ],
+      "labs" : [
+
+      ],
+      "lead" : false,
+      "recipe" : null,
+      "restricted" : true,
+      "title" : "Out of scope"
+    },
+    {
+      "channels" : [
+        "rest",
+        "mailbox"
+      ],
+      "description" : "What comes in: Sales requests from account leads, by email and the web form. What has to be decided: Which playbook applies, what each section of the proposal must say, and which facts we still need from the account lead. Signed off by: The account lead, before anything is sent to a client.",
+      "id" : "proposal_desk",
+      "intents" : [
+        "proposal_request"
+      ],
+      "labs" : [
+
+      ],
+      "lead" : false,
+      "recipe" : "playbook-to-html",
+      "restricted" : false,
+      "title" : "Proposal desk"
+    },
+    {
+      "channels" : [
+        "rest",
+        "mailbox"
+      ],
+      "description" : "Locks from New system: requests that match go to a person, never to a recipe.",
+      "id" : "locks",
+      "intents" : [
+        "lock_email_a_client_directly",
+        "lock_discounts_beyond_the_price_list"
+      ],
+      "labs" : [
+
+      ],
+      "lead" : false,
+      "restricted" : true,
+      "title" : "Never (answer 5)"
+    }
+  ]
+}

@@ -1,0 +1,208 @@
+{
+  "note": "Proposal desk (LAB-3004) · archetype 4's own agent types: what each step takes and gives. The model types match the studio task types their blocks declare (task_type).",
+  "agent_types": [
+    {
+      "id": "classifier",
+      "name": "Classifier",
+      "kind": "lm",
+      "line": "labels a request from a fixed set (task type classify)",
+      "takes": [
+        {
+          "name": "request",
+          "type": "request"
+        }
+      ],
+      "gives": [
+        {
+          "name": "kind",
+          "type": "label"
+        }
+      ],
+      "rules": []
+    },
+    {
+      "id": "extractor",
+      "name": "Extractor",
+      "kind": "lm",
+      "line": "pulls typed facts from the request (task type extract)",
+      "takes": [
+        {
+          "name": "request",
+          "type": "request"
+        }
+      ],
+      "gives": [
+        {
+          "name": "facts",
+          "type": "fields"
+        }
+      ],
+      "rules": []
+    },
+    {
+      "id": "playbook-matcher",
+      "name": "Playbook matcher",
+      "kind": "code",
+      "line": "picks the playbook and its version by code",
+      "takes": [
+        {
+          "name": "kind",
+          "type": "label"
+        }
+      ],
+      "gives": [
+        {
+          "name": "playbook",
+          "type": "document"
+        }
+      ],
+      "rules": []
+    },
+    {
+      "id": "planner",
+      "name": "Planner",
+      "kind": "lm",
+      "line": "turns the playbook into a section plan (task type plan)",
+      "takes": [
+        {
+          "name": "playbook",
+          "type": "document"
+        }
+      ],
+      "gives": [
+        {
+          "name": "section_plan",
+          "type": "scope"
+        }
+      ],
+      "rules": []
+    },
+    {
+      "id": "source-answerer",
+      "name": "Source answerer",
+      "kind": "lm",
+      "line": "answers open points from the playbook text (task type answer-from-source)",
+      "takes": [
+        {
+          "name": "open_points",
+          "type": "fields"
+        }
+      ],
+      "gives": [
+        {
+          "name": "answers",
+          "type": "fields"
+        }
+      ],
+      "rules": []
+    },
+    {
+      "id": "section-writer",
+      "name": "Section writer",
+      "kind": "lm",
+      "line": "writes each section against its plan item (task type write-section)",
+      "takes": [
+        {
+          "name": "section_plan",
+          "type": "scope"
+        }
+      ],
+      "gives": [
+        {
+          "name": "sections",
+          "type": "record"
+        }
+      ],
+      "rules": []
+    },
+    {
+      "id": "html-generator",
+      "name": "HTML generator",
+      "kind": "lm",
+      "line": "assembles HTML from sections and the brand template (task type generate-html)",
+      "takes": [
+        {
+          "name": "sections",
+          "type": "record"
+        }
+      ],
+      "gives": [
+        {
+          "name": "html",
+          "type": "document"
+        }
+      ],
+      "rules": [
+        {
+          "template": "followed-by",
+          "targets": [
+            "html-check"
+          ],
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "id": "html-check",
+      "name": "HTML check",
+      "kind": "code",
+      "line": "code checks on generated HTML before any critique",
+      "takes": [
+        {
+          "name": "html",
+          "type": "document"
+        }
+      ],
+      "gives": [
+        {
+          "name": "failures",
+          "type": "fields"
+        }
+      ],
+      "rules": [
+        {
+          "template": "ends-with-person",
+          "severity": "error"
+        }
+      ]
+    },
+    {
+      "id": "critic",
+      "name": "Critic",
+      "kind": "lm",
+      "line": "scores against the rubric (task type critique)",
+      "takes": [
+        {
+          "name": "html",
+          "type": "document"
+        }
+      ],
+      "gives": [
+        {
+          "name": "scores",
+          "type": "fields"
+        }
+      ],
+      "rules": []
+    },
+    {
+      "id": "summariser",
+      "name": "Summariser",
+      "kind": "lm",
+      "line": "shortens while keeping the facts (task type summarise)",
+      "takes": [
+        {
+          "name": "html",
+          "type": "document"
+        }
+      ],
+      "gives": [
+        {
+          "name": "cover_note",
+          "type": "record"
+        }
+      ],
+      "rules": []
+    }
+  ]
+}

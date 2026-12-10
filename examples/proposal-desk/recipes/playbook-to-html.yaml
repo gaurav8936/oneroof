@@ -1,0 +1,690 @@
+{
+  "recipe": "playbook-to-html",
+  "format": 3,
+  "name": "Playbook → HTML",
+  "summary": "Turn a request and a playbook into a checked HTML proposal a person signs off.",
+  "version": 1,
+  "kind": "system",
+  "pattern": "playbook-to-html",
+  "lead": "router",
+  "sources": [
+    "intake"
+  ],
+  "roles": {
+    "answerer": {
+      "by": "model",
+      "agent": "playbook-answerer",
+      "model": "claude-haiku-4-5",
+      "task_type": "answer-from-source",
+      "does": "Settle open points the playbook itself answers; ask a person only what it cannot."
+    },
+    "checks": {
+      "by": "code",
+      "agent": "html-checks",
+      "does": "Code checks: valid HTML, required sections, prices only from the list, no placeholders, length.",
+      "command": [
+        "tools/html-checks.py"
+      ],
+      "kind": "command",
+      "timeout": 20
+    },
+    "classifier": {
+      "by": "model",
+      "agent": "request-classifier",
+      "model": "claude-haiku-4-5",
+      "task_type": "classify",
+      "does": "Label the request: proposal kind, segment and urgency."
+    },
+    "cover_note": {
+      "by": "model",
+      "agent": "cover-note-writer",
+      "model": "claude-haiku-4-5",
+      "task_type": "summarise",
+      "does": "Write the short cover note the reviewer reads first."
+    },
+    "critic": {
+      "by": "model",
+      "agent": "proposal-critic",
+      "model": "claude-haiku-4-5",
+      "task_type": "critique",
+      "does": "Score the proposal against the rubric (a different model from the writer)."
+    },
+    "fact_extractor": {
+      "by": "model",
+      "agent": "fact-extractor",
+      "model": "claude-haiku-4-5",
+      "task_type": "extract",
+      "does": "Pull the facts: customer, services, budget, deadline, constraints; list what is missing."
+    },
+    "html_builder": {
+      "by": "model",
+      "agent": "html-generator",
+      "model": "claude-sonnet-4-5",
+      "task_type": "generate-html",
+      "does": "Assemble the sections into HTML with the brand template."
+    },
+    "matcher": {
+      "by": "code",
+      "agent": "playbook-matcher",
+      "does": "Pick the playbook and its version for the kind, and say why.",
+      "command": [
+        "tools/playbook-match.py"
+      ],
+      "kind": "command",
+      "timeout": 20
+    },
+    "planner": {
+      "by": "model",
+      "agent": "section-planner",
+      "model": "claude-sonnet-4-5",
+      "task_type": "plan",
+      "does": "Turn the playbook into a section plan for this customer, with what each section must say."
+    },
+    "router": {
+      "by": "code",
+      "agent": "proposal-router",
+      "does": "Choose the reviewer who answers the questions and signs off."
+    },
+    "writer": {
+      "by": "model",
+      "agent": "section-writer",
+      "model": "claude-sonnet-4-5",
+      "task_type": "write-section",
+      "does": "Write each section against its plan item, using only the request's facts and the price list."
+    }
+  },
+  "stages": [
+    {
+      "id": "classify",
+      "role": "classifier",
+      "inputs": [
+        {
+          "name": "request",
+          "type": "request"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "kind",
+          "type": "label"
+        },
+        {
+          "name": "segment",
+          "type": "label"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "extract",
+      "role": "fact_extractor",
+      "inputs": [
+        {
+          "name": "request",
+          "type": "request"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "facts",
+          "type": "fields"
+        },
+        {
+          "name": "missing",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "match",
+      "role": "matcher",
+      "inputs": [
+        {
+          "name": "kind",
+          "type": "label"
+        },
+        {
+          "name": "segment",
+          "type": "label"
+        },
+        {
+          "name": "facts",
+          "type": "fields"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "playbook",
+          "type": "document"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ],
+      "waits_for": [
+        "classify",
+        "extract"
+      ]
+    },
+    {
+      "id": "plan",
+      "role": "planner",
+      "inputs": [
+        {
+          "name": "playbook",
+          "type": "document"
+        },
+        {
+          "name": "facts",
+          "type": "fields"
+        },
+        {
+          "name": "missing",
+          "type": "fields"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "section_plan",
+          "type": "scope"
+        },
+        {
+          "name": "open_points",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "answer",
+      "role": "answerer",
+      "inputs": [
+        {
+          "name": "open_points",
+          "type": "fields"
+        },
+        {
+          "name": "playbook",
+          "type": "document"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "answers",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "ask",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "write",
+      "role": "writer",
+      "inputs": [
+        {
+          "name": "section_plan",
+          "type": "scope"
+        },
+        {
+          "name": "facts",
+          "type": "fields"
+        },
+        {
+          "name": "answers",
+          "type": "fields"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "sections",
+          "type": "record"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "html",
+      "role": "html_builder",
+      "inputs": [
+        {
+          "name": "sections",
+          "type": "record"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "html",
+          "type": "document"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "check",
+      "role": "checks",
+      "inputs": [
+        {
+          "name": "html",
+          "type": "document"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "failures",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "critique",
+      "role": "critic",
+      "inputs": [
+        {
+          "name": "failures",
+          "type": "fields"
+        },
+        {
+          "name": "html",
+          "type": "document"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "scores",
+          "type": "fields"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cover",
+      "role": "cover_note",
+      "inputs": [
+        {
+          "name": "scores",
+          "type": "fields"
+        },
+        {
+          "name": "html",
+          "type": "document"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "cover_note",
+          "type": "record"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok",
+            "escalate"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "route",
+      "role": "router",
+      "inputs": [
+        {
+          "name": "cover_note",
+          "type": "record"
+        }
+      ],
+      "outputs": [
+        {
+          "name": "queue",
+          "type": "queue"
+        },
+        {
+          "name": "result",
+          "type": "result",
+          "values": [
+            "ok"
+          ]
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "classify>match",
+      "from": "classify",
+      "to": "match",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      }
+    },
+    {
+      "id": "extract>match",
+      "from": "extract",
+      "to": "match",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      }
+    },
+    {
+      "id": "classify>review",
+      "from": "classify",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: a person decides."
+    },
+    {
+      "id": "extract>review",
+      "from": "extract",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: a person decides."
+    },
+    {
+      "id": "match>plan",
+      "from": "match",
+      "to": "plan",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      }
+    },
+    {
+      "id": "match>review",
+      "from": "match",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No playbook fits this kind: a person decides."
+    },
+    {
+      "id": "plan>answer",
+      "from": "plan",
+      "to": "answer",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      }
+    },
+    {
+      "id": "plan>review",
+      "from": "plan",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: a person decides."
+    },
+    {
+      "id": "answer>write",
+      "from": "answer",
+      "to": "write",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "The playbook settles every open point."
+    },
+    {
+      "id": "answer>questions",
+      "from": "answer",
+      "to": "questions",
+      "when": {
+        "output": "result",
+        "equals": "ask"
+      },
+      "says": "Facts are missing or the playbook asks for a choice: ask the person."
+    },
+    {
+      "id": "answer>review",
+      "from": "answer",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: a person decides."
+    },
+    {
+      "id": "write>html",
+      "from": "write",
+      "to": "html",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      }
+    },
+    {
+      "id": "write>review",
+      "from": "write",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: a person decides."
+    },
+    {
+      "id": "html>check",
+      "from": "html",
+      "to": "check",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      }
+    },
+    {
+      "id": "html>review",
+      "from": "html",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "No recording for this input: a person decides."
+    },
+    {
+      "id": "check>critique",
+      "from": "check",
+      "to": "critique",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "Code checks first; the rubric critique only after they pass."
+    },
+    {
+      "id": "check>review",
+      "from": "check",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "escalate"
+      },
+      "says": "A code check failed: a person sees the failures."
+    },
+    {
+      "id": "critique>cover",
+      "from": "critique",
+      "to": "cover",
+      "when": {
+        "output": "result",
+        "in": [
+          "ok",
+          "escalate"
+        ]
+      },
+      "says": "The critique informs the reviewer; it never blocks on its own."
+    },
+    {
+      "id": "cover>route",
+      "from": "cover",
+      "to": "route",
+      "when": {
+        "output": "result",
+        "in": [
+          "ok",
+          "escalate"
+        ]
+      }
+    },
+    {
+      "id": "route>review",
+      "from": "route",
+      "to": "review",
+      "when": {
+        "output": "result",
+        "equals": "ok"
+      },
+      "says": "Every proposal ends with a person."
+    },
+    {
+      "id": "outbox_html_proposal>finish",
+      "from": "outbox_html_proposal",
+      "to": "finish"
+    }
+  ],
+  "gates": [
+    {
+      "id": "review",
+      "asks": "the owning reviewer",
+      "shows": [
+        "html",
+        "failures",
+        "scores",
+        "cover_note"
+      ],
+      "answers": [
+        "approve",
+        "correct",
+        "reject",
+        "escalate"
+      ],
+      "on_approve": "outbox_html_proposal",
+      "on_correct": "outbox_html_proposal",
+      "on_escalate": "review",
+      "on_reject": "end",
+      "timeout": {
+        "after": "72h",
+        "then": "remind"
+      }
+    },
+    {
+      "id": "questions",
+      "asks": "the owning reviewer",
+      "shows": [
+        "open_points",
+        "answers"
+      ],
+      "answers": [
+        "approve",
+        "reject"
+      ],
+      "on_approve": "write",
+      "on_reject": "end",
+      "says": "TODO LAB-2984: a human tool (ask, choose, confirm) replaces this person step. Until then the owning reviewer answers the open points here: approve = answered, go on and write; reject = send the request back.",
+      "timeout": {
+        "after": "48h",
+        "then": "remind"
+      }
+    }
+  ],
+  "writes": [
+    {
+      "id": "outbox_html_proposal",
+      "system": "proposals-outbox",
+      "fields": {
+        "case": "case.id"
+      },
+      "key": "{case.id}:outbox_html_proposal",
+      "after": "review.approve",
+      "says": "New system, answer 4: outbox html proposal, through the outbox, after the sign-off"
+    }
+  ],
+  "finish_line": {
+    "check": "a checked HTML proposal, signed off by a person",
+    "result": "review"
+  },
+  "budget": {
+    "minutes": 4,
+    "per_case_usd": 0.25
+  },
+  "record": {
+    "handoff": "required",
+    "to": "agents"
+  },
+  "rehearse": "emulator"
+}

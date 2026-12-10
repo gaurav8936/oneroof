@@ -1,0 +1,69 @@
+{
+  "id": "section-planner",
+  "type": "planner",
+  "task_type": "plan",
+  "model": "claude-sonnet-4-5",
+  "serving": "gateway",
+  "harness": "proposal-desk",
+  "tools_context": [
+    "the request",
+    "the playbook"
+  ],
+  "instructions": "Turn the playbook's required sections into a plan for this client: for each section what it must say and which fact it rests on. List every open point: a missing fact, or a choice the playbook leaves open.",
+  "permissions": {
+    "writes": [
+      "section_plan",
+      "open_points"
+    ],
+    "reads": [
+      "case",
+      "playbook",
+      "facts",
+      "missing"
+    ],
+    "data_classes": [
+      "public",
+      "confidential"
+    ]
+  },
+  "ports": {
+    "inputs": [
+      {
+        "name": "playbook",
+        "type": "document"
+      },
+      {
+        "name": "facts",
+        "type": "fields"
+      },
+      {
+        "name": "missing",
+        "type": "fields"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "section_plan",
+        "type": "scope"
+      },
+      {
+        "name": "open_points",
+        "type": "fields"
+      },
+      {
+        "name": "result",
+        "type": "result",
+        "values": [
+          "ok",
+          "escalate"
+        ]
+      }
+    ]
+  },
+  "exam": "proposals",
+  "emulator": {
+    "mock": "recordings/section-planner.jsonl",
+    "on_missing": "escalate",
+    "note": "stand-in recordings written by hand for this example (Brightline Studio is fictitious), not model output"
+  }
+}
