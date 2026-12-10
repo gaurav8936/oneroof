@@ -40,7 +40,9 @@ public enum LoopTrigger: Codable, Equatable, Hashable, Sendable {
     public var event: String? { if case .onEvent(let e) = self { return e }; return nil }
 
     /// The kit's event names (`kit/loops/README.md`, Triggers).
-    public static let knownEvents = ["linear.issue.created", "woodpecker.pipeline.failed", "git.push", "oneroof.release"]
+    /// LAB-2923: roofd fires the `session.*` ones (any session; the event's detail names it) while scheduled runs are on.
+    public static let knownEvents = ["linear.issue.created", "woodpecker.pipeline.failed", "git.push", "oneroof.release",
+                                     "session.exited", "session.blocked", "session.done", "session.port"]
 }
 
 /// LAB-1369 · LAB-1865: what roofd knows besides the clock when it decides whether a loop starts.

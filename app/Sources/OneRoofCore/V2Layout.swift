@@ -104,9 +104,13 @@ public enum V2Layout {
 
     /// LAB-1363: terminal keys added to libghostty's defaults: ⌘↓ / ⌘↑ jump to the live bottom / the top, as in
     /// standalone terminals. Bound in the terminal (not a menu) so the editor and composer keep ⌘↓ for themselves.
+    /// LAB-2927: ⇧⌘↑ / ⇧⌘↓ jump to the previous / next shell prompt (OSC 133 marks, which the session's zsh
+    /// integration sends), as Rex and Ghostty do; ⌘↑/⌘↓ keep LAB-1363's top/bottom and ⌥⌘ arrows stay pane focus.
     public static let terminalKeybinds = """
     keybind = super+arrow_down=scroll_to_bottom
     keybind = super+arrow_up=scroll_to_top
+    keybind = super+shift+arrow_up=jump_to_prompt:-1
+    keybind = super+shift+arrow_down=jump_to_prompt:1
     """
 
     /// LAB-1367 / LAB-1368: seconds the pointer rests at a window edge at Focus before the session column (left) or

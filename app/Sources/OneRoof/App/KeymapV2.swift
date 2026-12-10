@@ -56,6 +56,7 @@ enum KeymapV2 {
     static let rawStream = Key("r"), debug = Key("r", [.command, .shift])
     // Session
     static let interrupt = Key("."), nextSession = Key("]"), previousSession = Key("[")
+    static let historyBack = Key("[", [.command, .option]), historyForward = Key("]", [.command, .option])   // LAB-2927
     // Window
     static let minimize = Key("m"), allWindows = Key(up, [.control])  // Home window cards in 1.0.0, Wall from 1.2.0
     static let workspaces: [Key] = (1...9).map { Key("\($0)", [.command, .option]) }

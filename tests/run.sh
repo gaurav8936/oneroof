@@ -43,6 +43,7 @@ check "settings: other keys kept" python3 -c "import json,sys; d=json.load(open(
 check "settings: hook entries not duplicated by second install" python3 -c "import json,sys; d=json.load(open('$HOME/.claude/settings.json')); sys.exit(0 if len(d['hooks']['UserPromptSubmit'])==1 else 1)"
 check "settings backup written" ls "$HOME/.claude/"settings.json.before-oneroof-*
 check "codex stand-in written" test -x "$CFG/bin/codex"
+check "oneroof-session skill linked for claude (LAB-2924)" test -L "$HOME/.claude/skills/oneroof-session"
 check "kimi stand-in written" test -x "$CFG/bin/kimi"
 
 echo "== claude hook (layer 3)"
@@ -55,6 +56,8 @@ check "allows a repo inside the workspace" sh -c "test -z \"\$(printf '{\"cwd\":
 check "start mode warns the user and the model" sh -c "printf '{\"cwd\":\"%s\"}' '$HOME' | '$H' start | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d[\"systemMessage\"] and d[\"hookSpecificOutput\"][\"additionalContext\"]'"
 check "ROOF_ALLOW_OUTSIDE=1 lets a one-off through" sh -c "test -z \"\$(printf '{\"cwd\":\"/tmp\"}' | ROOF_ALLOW_OUTSIDE=1 '$H' prompt)\""
 check "falls back to \$PWD without a payload" sh -c "cd /tmp && '$H' prompt </dev/null | grep -q block"
+check "inside a One Roof session, start mode names it and roof session (LAB-2924)" sh -c "printf '{\"cwd\":\"%s\"}' '$WS' | ONEROOF_SESSION=s-1 '$H' start | python3 -c 'import json,sys; c=json.load(sys.stdin)[\"hookSpecificOutput\"][\"additionalContext\"]; assert \"s-1\" in c and \"roof session\" in c'"
+check "outside a One Roof session, start mode in the workspace says nothing" sh -c "test -z \"\$(printf '{\"cwd\":\"%s\"}' '$WS' | env -u ONEROOF_SESSION '$H' start)\""
 
 echo "== PATH stand-ins (layer 2b)"
 (cd "$HOME" && "$CFG/bin/codex" --version >/dev/null 2>&1); check "codex refuses in ~ (exit 64)" test $? -eq 64

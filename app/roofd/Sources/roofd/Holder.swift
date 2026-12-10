@@ -56,7 +56,11 @@ final class Holder {
         init(_ fd: Int32) { self.fd = fd }
     }
 
-    static let scrollbackBytes = 8 << 20          // Q9: 8 MB in memory, never on disk
+    /// Q9: in memory, never on disk. LAB-2927: 32 MB (was 8; Rex keeps 64). Measured 2026-12-09, three holders
+    /// flooded with 720k lines each: footprint ≈ scrollback + 5 MB once full (8 MB → 12–13 MB, 32 MB → 36–37 MB), so
+    /// ten busy sessions cost ~370 MB, far under the 1 GB per-holder warning; quiet sessions never fill it.
+    /// `ROOFD_SCROLLBACK_MB` (1–256) overrides it.
+    static let scrollbackBytes = (Int(ProcessInfo.processInfo.environment["ROOFD_SCROLLBACK_MB"] ?? "").flatMap { (1...256).contains($0) ? $0 : nil } ?? 32) << 20
     static let clientQueueLimit = 4 << 20
     /// Bytes waiting for the program to read its input (LAB-310): a program that stops reading must not make the
     /// holder buffer every keystroke and query reply forever. Past this, new input is refused.
@@ -94,6 +98,11 @@ final class Holder {
     }
     /// Agent status (T14 §3f, Q4): evaluated here so it is right with the app closed.
     var engine = StatusEngine()
+    /// LAB-2922: OSC 7501 reports found in the output (Ghostty drops unknown OSCs, so the holder reads them itself).
+    var programScanner = ProgramStatusScanner()
+    var programRecords = ProgramStatusRecords()
+    /// LAB-2923: the status last written to the event stream.
+    var emittedStatus: RuntimeStatus?
     var agent: AgentKind?
     var lastOutput: Date?
     var lastEval = Date.distantPast
@@ -106,6 +115,9 @@ final class Holder {
     var issueQueue: [[String: Any]] = []
     var issueAnswers: [Int: String] = [:]
     var issueSeq = 0
+    /// LAB-2926: addresses `roof-open` asked to show in this session's Viewer, until the app claims them.
+    var openQueue: [[String: Any]] = []
+    var openAnswered: Set<Int> = []
     /// Process group leader of the agent last seen in the foreground (kept while it lives).
     var agentLeader: pid_t = 0
     var contentChangedAt: Date?
@@ -158,6 +170,9 @@ final class Holder {
         // LAB-529: replace, never append: an inherited copy listed first would win.
         var env = spec.env
         env["ONEROOF_SESSION"] = spec.id
+        // LAB-2926: links a program opens by itself (gh auth login, a dev server, python webbrowser) go to this
+        // session's Viewer. ONEROOF_KEEP_BROWSER=1 in the spec keeps the owner's own BROWSER.
+        if spec.env["ONEROOF_KEEP_BROWSER"] != "1", let open = OpenURL.ensureLink() { env["BROWSER"] = open }
         env["ONEROOF_ROOFD"] = Paths.control
         env["ONEROOF_ROOFD_BIN"] = Daemon.selfPath()   // what agent hooks call: `$ONEROOF_ROOFD_BIN report claude`
         // LAB-2006 · LAB-2241: which agent this session is, by name ("Claude", "Codex"…), so the commit hook can sign the
@@ -170,6 +185,10 @@ final class Holder {
         guard p > 0 else { unlink(socketPath); throw RoofdError("spawn \(path): \(String(cString: strerror(errno)))") }
         pid = p
         master = m
+        var started: [String: Any] = ["label": spec.label, "cwd": spec.cwd, "pid": Int(p)]
+        if let k = spec.kind { started["agent"] = k.rawValue }
+        if let parent = spec.env["ONEROOF_PARENT"], Paths.validId(parent) { started["parent"] = parent }
+        Events.emit("session.started", session: spec.id, started)   // LAB-2923
     }
 
     static func which(_ name: String, env: [String: String]) -> String? {
@@ -306,6 +325,8 @@ final class Holder {
         }
         seq += bytes.count
         lastOutput = Date()
+        let programEvents = programScanner.feed(bytes)
+        if !programEvents.isEmpty { programStatus(programEvents) }
         if !Holder.skipVT {
             // LAB-1324: one parse block at a time, fed everything read since it last ran. A block per read (a PTY
             // read is a few KB) woke a GCD worker hundreds of times a second under heavy output: that churn, not
@@ -318,6 +339,33 @@ final class Holder {
             vtLock.unlock()
             if schedule { vtQ.async { [weak self] in self?.drainVT() } }
         }
+    }
+
+    /// LAB-2922 · apply what the program reported (OSC 7501), answer its feature query, and let a new shell prompt
+    /// (OSC 133 A) or a full reset end its records as the spec says.
+    private func programStatus(_ events: [ProgramStatusScanner.Event]) {
+        let before = programRecords
+        for e in events {
+            switch e {
+            case .status(let body):
+                guard let report = ProgramStatus.parse(body) else { continue }
+                if report == .query {
+                    queueInput(ProgramStatus.queryReply)
+                    flushInput()
+                } else {
+                    programRecords.apply(report)
+                }
+            case .promptStart: programRecords.dropTransient()
+            case .reset: programRecords.removeAll()
+            }
+        }
+        if programRecords != before { programChanged() }
+    }
+
+    func programChanged() {
+        engine.setProgram(programRecords.effective, at: Date())
+        Events.emit("session.program", session: spec.id, programRecords.effective?.json ?? ["state": "clear"])
+        evaluateStatus()
     }
 
     /// LAB-1324 · bytes read but not yet parsed, and whether a drain is queued (both under vtLock).
@@ -436,6 +484,11 @@ final class Holder {
         guard r == pid else { return }
         if status & 0x7f == 0 { exitCode = (status >> 8) & 0xff } else { exitSignal = status & 0x7f }
         exitedAt = Date()
+        if !programRecords.isEmpty { programRecords.dropTransient(); engine.setProgram(programRecords.effective, at: exitedAt!) }
+        var ev: [String: Any] = [:]
+        if let c = exitCode { ev["code"] = Int(c) }
+        if let s = exitSignal { ev["signal"] = Int(s) }
+        Events.emit("session.exited", session: spec.id, ev)   // LAB-2923
         let exit = Wire.encode(.exit, json: ["code": exitCode as Any, "signal": exitSignal as Any, "reason": "exited"])
         for c in clients.values where c.attached || c.viewer { enqueue(c, exit); c.closeAfterFlush = true; flush(c) }
     }
@@ -524,6 +577,7 @@ final class Holder {
                 tellSize()
             }
             engine.input(at: Date())
+            if Holder.isKeypress(payload), !programRecords.isEmpty { programRecords.dropFinished(); engine.setProgram(programRecords.effective, at: Date()) }
             queueInput(payload)
             Holder.trace("attach", payload)
             flushInput()
@@ -629,6 +683,11 @@ final class Holder {
         }
         // The supervisor owns the outer PTY; the native hosted agent owns an inner PTY.
         if let kind = spec.kind, kind.isHosted, exitedAt == nil, pid > 0, kill(pid, 0) == 0 { fg = kind }
+        if fg != agent, !programRecords.isEmpty {
+            // LAB-2922: the program in the foreground changed (it exited): its working/blocked records end.
+            programRecords.dropTransient()
+            engine.setProgram(programRecords.effective, at: now)
+        }
         if fg != agent {
             // A new agent in the foreground: it may have drawn everything before it was seen, so read the screen now
             // and count that as its last change (otherwise a CLI that then goes quiet never becomes ready).
@@ -652,6 +711,16 @@ final class Holder {
             if key != contentKey || contentChangedAt == nil { contentKey = key; contentChangedAt = contentChangedAt == nil ? (lastOutput ?? now) : now }
         }
         engine.evaluate(.init(now: now, agent: fg, lastOutput: fg == nil ? lastOutput : contentChangedAt, screen: screen))
+        if engine.status != emittedStatus, exitedAt == nil {
+            // LAB-2923: every status change is an event; blocked and done are also loop events.
+            var f: [String: Any] = ["from": emittedStatus?.rawValue ?? "unknown", "to": engine.status.rawValue]
+            if let fg { f["agent"] = fg.rawValue }
+            if let q = engine.question { f["question"] = q }
+            Events.emit("session.status", session: spec.id, f, at: now)
+            if engine.status == .blocked { Events.emit("session.blocked", session: spec.id, f, at: now) }
+            if engine.status == .done { Events.emit("session.done", session: spec.id, f, at: now) }
+            emittedStatus = engine.status
+        }
         deliverOpening(now: now)
     }
 
@@ -724,7 +793,11 @@ final class Holder {
             // LAB-310: the holder's own memory, and whether it is past the warning line (the app can show it).
             "footprint": Int(footprint), "memoryWarning": watchdog.warned,
             "issues": issueQueue,
+            "open": openQueue,
         ]
+        if let p = programRecords.effective { out["program"] = p.json }   // LAB-2922
+        // LAB-2920: the session that started this one with `roof session run` (its agent may drive it).
+        if let parent = spec.env["ONEROOF_PARENT"], Paths.validId(parent) { out["parent"] = parent }
         if master >= 0 { out["pgid"] = Int(roof_foreground_pgrp(master)) }
         if let at = exitedAt {
             out["exited"] = at.timeIntervalSince1970
@@ -755,6 +828,7 @@ final class Holder {
             if (j["submit"] as? Bool) == true { bytes.append(0x0D) }
             guard queueInput(bytes) else { return ["error": "the program is not reading its input"] }
             engine.input(at: Date())
+            if !programRecords.isEmpty { programRecords.dropFinished(); engine.setProgram(programRecords.effective, at: Date()) }
             Holder.trace("input-op", bytes)
             flushInput()
             return [:]
@@ -767,6 +841,7 @@ final class Holder {
             return [:]
         case "seen":
             engine.seen()
+            if !programRecords.isEmpty { programRecords.dropFinished(); engine.setProgram(programRecords.effective, at: Date()) }
             return [:]
         case "signal":
             guard master >= 0 else { return ["error": "session exited"] }
@@ -783,6 +858,23 @@ final class Holder {
             issueQueue.append(r)
             if issueQueue.count > 50 { issueQueue.removeFirst(issueQueue.count - 50) }
             return ["seq": issueSeq]
+        case "open":
+            // LAB-2926: from `roof-open` in this session. http(s) only; at most 20 waiting.
+            guard let u = j["url"] as? String, u.lowercased().hasPrefix("http://") || u.lowercased().hasPrefix("https://"),
+                  u.count <= 8192 else { return ["error": "not a web address"] }
+            issueSeq += 1
+            openQueue.append(["seq": issueSeq, "url": u])
+            if openQueue.count > 20 { openQueue.removeFirst(openQueue.count - 20) }
+            return ["seq": issueSeq]
+        case "openStatus":
+            guard let n = j["seq"] as? Int else { return ["error": "no seq"] }
+            return ["done": openAnswered.contains(n)]
+        case "openDone", "openCancel":
+            guard let n = j["seq"] as? Int else { return ["error": "no seq"] }
+            openQueue.removeAll { ($0["seq"] as? Int) == n }
+            if j["op"] as? String == "openDone" { openAnswered.insert(n) }
+            if openAnswered.count > 50, let oldest = openAnswered.min() { openAnswered.remove(oldest) }
+            return [:]
         case "issueStatus":
             guard let n = j["seq"] as? Int else { return ["error": "no seq"] }
             // A refusal is "refused", not "error": an "error" reply makes the asker's call throw.

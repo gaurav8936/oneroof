@@ -41,8 +41,21 @@ public struct StatusEngine: Sendable {
     private var inputSinceBlockedHook = false
     /// LAB-1606: the question the agent's last turn ended with; the session waits in Needs you until you reply.
     public private(set) var question: String?
+    /// LAB-2922: the program's own report (OSC 7501, `ProgramStatusRecords.effective`), set by roofd's holder.
+    public private(set) var program: ProgramStatusRecord?
 
     public init() {}
+
+    /// LAB-2922: the program said what it is doing (OSC 7501). Stronger than hooks and the screen: the program knows.
+    /// nil = no record (cleared, or the program never reported): the other signals decide again.
+    public mutating func setProgram(_ record: ProgramStatusRecord?, at now: Date) {
+        program = record
+        guard let r = record else { return }
+        ready = true
+        readyAt = readyAt ?? now
+        if r.state == .blocked, r.kind == .question, let m = r.message, !m.isEmpty { question = m }
+        else if r.state != .blocked { question = nil }
+    }
 
     // MARK: Signals
 
@@ -94,6 +107,17 @@ public struct StatusEngine: Sendable {
             agentSince = o.agent == nil ? nil : o.now
             hookStatus = nil; hookAt = nil; workedSinceInput = false; ready = false; readyAt = nil; inputSinceBlockedHook = false
             question = nil
+        }
+        // LAB-2922: a program that reports its state (OSC 7501) decides, agent or plain shell (a build, a deploy).
+        if let p = program {
+            switch p.state {
+            case .idle: status = .idle
+            case .working: status = .working
+            case .blocked: status = .blocked
+            case .done, .error: status = .done
+            }
+            ready = true
+            return status
         }
         guard let kind = o.agent else { status = .unknown; ready = false; return status }
 

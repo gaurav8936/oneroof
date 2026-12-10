@@ -211,14 +211,22 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
             st.question = (s["question"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-1606
             st.attached = s["attached"] as? Bool ?? false   // LAB-2311
             st.label = (s["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-2443
+            st.program = (s["program"] as? [String: Any]).flatMap(ProgramStatusRecord.init(json:))   // LAB-2922
+            st.parent = (s["parent"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-2920
+            st.openRequests = (s["open"] as? [[String: Any]] ?? []).compactMap(OpenRequest.init(json:))   // LAB-2926
             return st
         } else {
+            // LAB-2922: a plain shell has no status, unless the program in it reports one (OSC 7501: a build, a deploy).
+            let program = (s["program"] as? [String: Any]).flatMap(ProgramStatusRecord.init(json:))
             var st = RuntimeSessionState(
-                id: id, isAgent: false, status: .unknown, ready: true, title: title, cwd: cwd, pane: id,
+                id: id, isAgent: false, status: program == nil ? .unknown : RuntimeStatus(s["status"] as? String), ready: true, title: title, cwd: cwd, pane: id,
                 seq: s["seq"] as? Int, workPath: cwd, activeAt: active, pid: pid, memoryWarning: warning,
                 issueRequests: requests)
             st.attached = s["attached"] as? Bool ?? false   // LAB-2311
             st.label = (s["label"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-2443
+            st.program = program
+            st.parent = (s["parent"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-2920
+            st.openRequests = (s["open"] as? [[String: Any]] ?? []).compactMap(OpenRequest.init(json:))   // LAB-2926
             return st
         }
     }
@@ -357,6 +365,11 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
 
     /// Answer an agent's issue request (LAB-518): roofd drops it from the session's list and the waiting
     /// `roofd issue` prints the result.
+    /// LAB-2926: the app showed a `roof-open` address; `roof-open` stops waiting.
+    public func openDone(_ id: RuntimeID, seq: Int) throws {
+        try call("openDone", ["id": id, "seq": seq])
+    }
+
     public func issueDone(_ id: RuntimeID, seq: Int, error: String?) throws {
         try call("issueDone", ["id": id, "seq": seq, "error": error ?? ""])
     }

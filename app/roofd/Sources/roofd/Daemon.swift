@@ -45,6 +45,7 @@ enum Daemon {
         let fd = try Sock.listen(Paths.control)
         Scheduler.start()
         startWatchdog()
+        startEventsLoop()
         var flags = fcntl(fd, F_GETFL); flags &= ~O_NONBLOCK; _ = fcntl(fd, F_SETFL, flags)
         while true {
             let c = accept(fd, nil, nil)
@@ -89,6 +90,27 @@ enum Daemon {
         }
     }
 
+    /// LAB-2923: every 3 s, keep events.jsonl small and, while someone follows it (or loops may want them), turn
+    /// listening ports into `session.port` events. ROOFD_EVENTS_SECONDS for tests.
+    static func startEventsLoop() {
+        let every = Double(ProcessInfo.processInfo.environment["ROOFD_EVENTS_SECONDS"] ?? "") ?? 3
+        Thread.detachNewThread {
+            while true {
+                autoreleasepool {
+                    Events.trim()
+                    guard Events.wanted() else { Events.ports = [:]; return }
+                    let sessions: [(id: String, pid: Int32)] = sessionIds().compactMap { id in
+                        guard let info = try? Sock.holderRequest(Paths.session(id), ["op": "info"], timeout: 2),
+                              info["exited"] == nil, let pid = info["pid"] as? Int else { return nil }
+                        return (id, Int32(pid))
+                    }
+                    Events.scanPorts(sessions: sessions)
+                }
+                Thread.sleep(forTimeInterval: every)
+            }
+        }
+    }
+
     /// How often each roofd process looks at its footprint (ROOFD_WATCHDOG_SECONDS for tests).
     static let watchdogInterval = Double(ProcessInfo.processInfo.environment["ROOFD_WATCHDOG_SECONDS"] ?? "") ?? 10
 
@@ -115,6 +137,10 @@ enum Daemon {
         data.append(0x0A)
         Sock.writeAll(fd, data)
     }
+
+    /// LAB-2925: every method `handle` answers (each has a schema in ApiSchemas; RoofdTests checks both ways).
+    static let methods = ["hello", "upgrade", "create", "list", "scheduler", "info", "read", "input", "signal", "close",
+                          "seen", "issueDone", "openDone"]
 
     static func handle(_ method: String, _ p: [String: Any]) throws -> [String: Any] {
         switch method {
@@ -158,7 +184,7 @@ enum Daemon {
             }
             let c = Scheduler.config()
             return ["enabled": c?.enabled ?? false, "store": c?.store ?? ""]
-        case "info", "read", "input", "signal", "close", "seen", "issueDone":
+        case "info", "read", "input", "signal", "close", "seen", "issueDone", "openDone":
             guard let id = p["id"] as? String, Paths.validId(id) else { throw RoofdError("bad id") }
             var r = p
             r["op"] = method
