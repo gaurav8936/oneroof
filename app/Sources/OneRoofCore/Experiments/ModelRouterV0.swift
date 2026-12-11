@@ -376,7 +376,7 @@ public enum RouterStore {
         let outcomes = runs.flatMap(RouterOutcome.from)
         var inc: [String: String] = [:]
         for r in runs { if let i = r.incumbent { inc[r.stepKey] = i } }
-        let router = RouterTrainer.train(outcomes, incumbents: inc, thresholds: t, previous: load(folder), sources: runs.map(\.folder), at: at)
+        let router = RouterTrainer.train(outcomes, incumbents: inc, thresholds: t, previous: load(folder), sources: runs.map { ($0.folder as NSString).abbreviatingWithTildeInPath }, at: at)
         let exams = router.steps.map { RouterExam.run(outcomes, step: $0.step, incumbent: $0.incumbent, thresholds: t) }
         try save(router, exams: exams, to: folder)
         return (router, exams, folder)

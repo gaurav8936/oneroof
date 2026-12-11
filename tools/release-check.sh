@@ -137,7 +137,7 @@ case "${1:-}" in
              scan_tracker "$(basename "$d")" "${files[@]}"; exit $? ;;
 esac
 
-pat='/Users/[a-z][a-z0-9_-]+|@gmail\.com|@[a-z0-9-]+\.edu\b|\b(CMN|GBL|HYP|AGM|ZIB)-[0-9]+\b|\bws-(wsp|gg|inf|hy|hyp|el|ae|ca|lc|agm|dl|ed|br|sec|dc|onewksp|blog)(-[a-z0-9]+)*\b|\bganarasi\b|labs-agentic-engineering|labs-data|access_admin|sk-[A-Za-z0-9]{20,}|xox[bp]-|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
+pat='/Users/[a-z][a-z0-9_-]+|\\/Users\\/[a-z]|@gmail\.com|@[a-z0-9-]+\.edu\b|\b(CMN|GBL|HYP|AGM|ZIB)-[0-9]+\b|\bws-(wsp|gg|inf|hy|hyp|el|ae|ca|lc|agm|dl|ed|br|sec|dc|onewksp|blog)(-[a-z0-9]+)*\b|\bganarasi\b|labs-agentic-engineering|labs-data|access_admin|sk-[A-Za-z0-9]{20,}|xox[bp]-|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
 [ -n "${RELEASE_PRIVATE:-}" ] && pat="$pat|$RELEASE_PRIVATE"
 allow='github\.com/gaurav8936/oneroof|io\.github\.gaurav8936\.oneroof|/Users/(someone|example|you)\b|com\.gaurav8936\.oneroof'
 

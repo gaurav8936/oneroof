@@ -184,10 +184,10 @@
   "format" : "oneroof-router\/0",
   "rule" : "hard filters (state eligible or canary; invalid outputs count against a model) → Wilson LCB rank → cost → latency; none admitted → the incumbent",
   "sources" : [
-    "\/Users\/gauravnarasimhan\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-plan",
-    "\/Users\/gauravnarasimhan\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-write-section",
-    "\/Users\/gauravnarasimhan\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-compose",
-    "\/Users\/gauravnarasimhan\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-critique"
+    "~\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-plan",
+    "~\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-write-section",
+    "~\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-compose",
+    "~\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-critique"
   ],
   "steps" : [
     {
