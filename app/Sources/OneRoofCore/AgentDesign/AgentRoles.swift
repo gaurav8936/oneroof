@@ -178,7 +178,11 @@ public struct AgentArchitecture: Equatable, Sendable {
     static let plannerTaskTypes: Set<String> = ["plan"]
     static let plannerRoles: Set<String> = ["planner", "splitter"]
     static let adjudicatorTaskTypes: Set<String> = ["critique", "judge"]
-    static let adjudicatorRoles: Set<String> = ["critic", "judge", "checker", "checks", "tester", "guard", "verifier"]
+    // LAB-3071: the documents recipes' citation prover checks every value against its quote (Invariants.verifiers).
+    static let adjudicatorRoles: Set<String> = ["critic", "judge", "checker", "checks", "tester", "guard", "verifier", "prover"]
+    /// LAB-3071 · What the case itself brings, so no step has to produce it: the request, its document (the intake's
+    /// attachment) and the project's controls (intake/controls.defaults). The DAG runner is given them at the start.
+    public static let caseInputs: Set<String> = ["request", "document", "controls"]
 
     /// Which kind a recipe role plays.
     public static func kind(role: String, def: JSONValue) -> DesignRoleKind {
@@ -265,7 +269,7 @@ public struct AgentArchitecture: Equatable, Sendable {
 
         // Wiring: every input is produced upstream (or is the request), names unique.
         var problems: [String] = []
-        var produced: Set<String> = ["request"]
+        var produced: Set<String> = caseInputs
         for r in roles where r.kind != .orchestrator { for o in r.outputs { produced.insert(o.name) } }
         for r in roles where r.kind != .orchestrator {
             for i in r.inputs where !produced.contains(i.name) { problems.append("\(r.id): input \"\(i.name)\" is produced by no step") }

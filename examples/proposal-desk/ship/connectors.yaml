@@ -1,0 +1,12 @@
+# Proposal desk · Ship › Connectors (Lab 3). Credentials are named once, in Settings, never copied here.
+#   deploy-repo   the target's app repository: One Roof Ship opens and merges the package pull request through the GitHub
+#                 CLI's sign-in (Settings › Connectors › GitHub, gh-cli:). The target's adapter config names the repo.
+# The model provider is not a write connector: the step experiments and the live desk reach OpenRouter through the
+# model connection in Settings › Hosted (the eval engine's providers.json names its key file); the deployed engine reads
+# its own key from the target's secret store, by reference. One Roof passes no key to a target.
+format: 1
+connectors:
+  - id: deploy-repo
+    system: GitHub (the deploy target's app repository)
+    title: Package pull requests
+    connection: github

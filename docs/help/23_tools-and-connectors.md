@@ -73,7 +73,8 @@ A block that names a tool behaves like this on the emulator:
 
 ## The worked example: the renewals desk
 
-`examples/vendor-renewals` has five tools with contracts, fixtures and recordings:
+The Vendor renewals example (in the source tree at `examples/vendor-renewals`; since 2.2.1 also in the app, under
+DESIGNING) has five tools with contracts, fixtures and recordings:
 
 - **split-schedule, price-schedule and renewal-decision:** the recipe's three code blocks.
 - **rekey-recordings:** a maintenance script. It needs a gate.

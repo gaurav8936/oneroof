@@ -1,0 +1,433 @@
+{
+  "fitness" : [
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.7193135021517204,
+      "model" : "google\/gemini-3.5-flash-lite",
+      "n" : 32,
+      "step" : "compose",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.72 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.6469050424507756,
+      "model" : "google\/gemini-3.6-flash",
+      "n" : 32,
+      "step" : "compose",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.65 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.3932530203122613,
+      "model" : "google\/gemma-4-26b-a4b-it",
+      "n" : 32,
+      "step" : "compose",
+      "to" : "demoted",
+      "why" : "LCB 0.39 < 0.4 on n 32"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.7193135021517204,
+      "model" : "openai\/gpt-4.1-mini",
+      "n" : 32,
+      "step" : "compose",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.72 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.3932530203122613,
+      "model" : "qwen\/qwen3-235b-a22b-2507",
+      "n" : 32,
+      "step" : "compose",
+      "to" : "demoted",
+      "why" : "LCB 0.39 < 0.4 on n 32"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.8928172849426365,
+      "model" : "google\/gemini-3.5-flash-lite",
+      "n" : 32,
+      "step" : "critique",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.89 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.3086912990168234,
+      "model" : "google\/gemma-4-26b-a4b-it",
+      "n" : 32,
+      "step" : "critique",
+      "to" : "demoted",
+      "why" : "LCB 0.31 < 0.4 on n 32"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.8425539219962727,
+      "model" : "openai\/gpt-4.1-mini",
+      "n" : 32,
+      "step" : "critique",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.84 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.8928172849426365,
+      "model" : "google\/gemini-3.5-flash-lite",
+      "n" : 32,
+      "step" : "plan",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.89 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.7578150066422117,
+      "model" : "google\/gemini-3.6-flash",
+      "n" : 32,
+      "step" : "plan",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.76 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.8928172849426365,
+      "model" : "google\/gemma-4-26b-a4b-it",
+      "n" : 32,
+      "step" : "plan",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.89 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.8928172849426365,
+      "model" : "openai\/gpt-4.1-mini",
+      "n" : 32,
+      "step" : "plan",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.89 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.8425539219962727,
+      "model" : "qwen\/qwen3-235b-a22b-2507",
+      "n" : 32,
+      "step" : "plan",
+      "to" : "canary",
+      "why" : "n 32 ≥ 20 and LCB 0.84 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.9708620041018918,
+      "model" : "google\/gemini-3.5-flash-lite",
+      "n" : 128,
+      "step" : "write-section",
+      "to" : "eligible",
+      "why" : "n 128 ≥ 50 and LCB 0.97 ≥ 0.75"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.6767870437261758,
+      "model" : "google\/gemini-3.6-flash",
+      "n" : 128,
+      "step" : "write-section",
+      "to" : "canary",
+      "why" : "n 128 ≥ 20 and LCB 0.68 ≥ 0.6"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.9570726816506787,
+      "model" : "google\/gemma-4-26b-a4b-it",
+      "n" : 128,
+      "step" : "write-section",
+      "to" : "eligible",
+      "why" : "n 128 ≥ 50 and LCB 0.96 ≥ 0.75"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.9708620041018918,
+      "model" : "openai\/gpt-4.1-mini",
+      "n" : 128,
+      "step" : "write-section",
+      "to" : "eligible",
+      "why" : "n 128 ≥ 50 and LCB 0.97 ≥ 0.75"
+    },
+    {
+      "at" : "2026-12-11T07:50:52Z",
+      "from" : "shadow",
+      "lcb" : 0.9708620041018918,
+      "model" : "qwen\/qwen3-235b-a22b-2507",
+      "n" : 128,
+      "step" : "write-section",
+      "to" : "eligible",
+      "why" : "n 128 ≥ 50 and LCB 0.97 ≥ 0.75"
+    }
+  ],
+  "format" : "oneroof-router\/0",
+  "rule" : "hard filters (state eligible or canary; invalid outputs count against a model) → Wilson LCB rank → cost → latency; none admitted → the incumbent",
+  "sources" : [
+    "~\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-plan",
+    "~\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-write-section",
+    "~\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-compose",
+    "~\/Library\/Application Support\/One Roof\/evals\/experiments\/proposal-desk-step-critique"
+  ],
+  "steps" : [
+    {
+      "candidates" : [
+        {
+          "invalid" : 0,
+          "lcb" : 0.7193135021517204,
+          "meanCost" : 0.005675721875,
+          "medianLatency" : 4.303,
+          "model" : "google\/gemini-3.5-flash-lite",
+          "n" : 32,
+          "passes" : 28,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 5,
+          "lcb" : 0.6469050424507756,
+          "meanCost" : 0.0210204796875,
+          "medianLatency" : 18.265,
+          "model" : "google\/gemini-3.6-flash",
+          "n" : 32,
+          "passes" : 26,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.3932530203122613,
+          "meanCost" : 0.0007264351951874999,
+          "medianLatency" : 9.722,
+          "model" : "google\/gemma-4-26b-a4b-it",
+          "n" : 32,
+          "passes" : 18,
+          "state" : "demoted"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.7193135021517204,
+          "meanCost" : 0.0026591499999999994,
+          "medianLatency" : 17.109,
+          "model" : "openai\/gpt-4.1-mini",
+          "n" : 32,
+          "passes" : 28,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.3932530203122613,
+          "meanCost" : 0.0012927606250000003,
+          "medianLatency" : 40.447,
+          "model" : "qwen\/qwen3-235b-a22b-2507",
+          "n" : 32,
+          "passes" : 18,
+          "state" : "demoted"
+        }
+      ],
+      "incumbent" : "google\/gemini-3.5-flash-lite",
+      "step" : "compose",
+      "taskType" : "generate-html"
+    },
+    {
+      "candidates" : [
+        {
+          "invalid" : 0,
+          "lcb" : 0.8928172849426365,
+          "meanCost" : 0.0012584031250000003,
+          "medianLatency" : 1.036,
+          "model" : "google\/gemini-3.5-flash-lite",
+          "n" : 32,
+          "passes" : 32,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 11,
+          "lcb" : 0.4525410058952512,
+          "meanCost" : 0.008124583593749998,
+          "medianLatency" : 6.284,
+          "model" : "google\/gemini-3.6-flash",
+          "n" : 32,
+          "passes" : 20,
+          "state" : "shadow"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.3086912990168234,
+          "meanCost" : 0.00032528879,
+          "medianLatency" : 0.913,
+          "model" : "google\/gemma-4-26b-a4b-it",
+          "n" : 32,
+          "passes" : 15,
+          "state" : "demoted"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.8425539219962727,
+          "meanCost" : 0.0008027,
+          "medianLatency" : 1.076,
+          "model" : "openai\/gpt-4.1-mini",
+          "n" : 32,
+          "passes" : 31,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.4525410058952512,
+          "meanCost" : 0.0003888528125000001,
+          "medianLatency" : 2.539,
+          "model" : "qwen\/qwen3-235b-a22b-2507",
+          "n" : 32,
+          "passes" : 20,
+          "state" : "shadow"
+        }
+      ],
+      "incumbent" : "google\/gemini-3.5-flash-lite",
+      "step" : "critique",
+      "taskType" : "critique"
+    },
+    {
+      "candidates" : [
+        {
+          "invalid" : 0,
+          "lcb" : 0.8928172849426365,
+          "meanCost" : 0.0018946875,
+          "medianLatency" : 1.908,
+          "model" : "google\/gemini-3.5-flash-lite",
+          "n" : 32,
+          "passes" : 32,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 3,
+          "lcb" : 0.7578150066422117,
+          "meanCost" : 0.0095874609375,
+          "medianLatency" : 9.347,
+          "model" : "google\/gemini-3.6-flash",
+          "n" : 32,
+          "passes" : 29,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.8928172849426365,
+          "meanCost" : 0.00033690850684375,
+          "medianLatency" : 1.997,
+          "model" : "google\/gemma-4-26b-a4b-it",
+          "n" : 32,
+          "passes" : 32,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.8928172849426365,
+          "meanCost" : 0.0009460500000000003,
+          "medianLatency" : 5.362,
+          "model" : "openai\/gpt-4.1-mini",
+          "n" : 32,
+          "passes" : 32,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.8425539219962727,
+          "meanCost" : 0.00045752437500000013,
+          "medianLatency" : 11.072,
+          "model" : "qwen\/qwen3-235b-a22b-2507",
+          "n" : 32,
+          "passes" : 31,
+          "state" : "canary"
+        }
+      ],
+      "incumbent" : "google\/gemini-3.5-flash-lite",
+      "step" : "plan",
+      "taskType" : "plan"
+    },
+    {
+      "candidates" : [
+        {
+          "invalid" : 0,
+          "lcb" : 0.9708620041018918,
+          "meanCost" : 0.0013050890625,
+          "medianLatency" : 1.274,
+          "model" : "google\/gemini-3.5-flash-lite",
+          "n" : 128,
+          "passes" : 128,
+          "state" : "eligible"
+        },
+        {
+          "invalid" : 31,
+          "lcb" : 0.6767870437261758,
+          "meanCost" : 0.008163503906250003,
+          "medianLatency" : 6.995,
+          "model" : "google\/gemini-3.6-flash",
+          "n" : 128,
+          "passes" : 97,
+          "state" : "canary"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.9570726816506787,
+          "meanCost" : 0.00023629568021875003,
+          "medianLatency" : 1.386,
+          "model" : "google\/gemma-4-26b-a4b-it",
+          "n" : 128,
+          "passes" : 127,
+          "state" : "eligible"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.9708620041018918,
+          "meanCost" : 0.0007439999999999999,
+          "medianLatency" : 2.787,
+          "model" : "openai\/gpt-4.1-mini",
+          "n" : 128,
+          "passes" : 128,
+          "state" : "eligible"
+        },
+        {
+          "invalid" : 0,
+          "lcb" : 0.9708620041018918,
+          "meanCost" : 0.00031490320312499995,
+          "medianLatency" : 3.748,
+          "model" : "qwen\/qwen3-235b-a22b-2507",
+          "n" : 128,
+          "passes" : 128,
+          "state" : "eligible"
+        }
+      ],
+      "incumbent" : "google\/gemini-3.5-flash-lite",
+      "step" : "write-section",
+      "taskType" : "write-section"
+    }
+  ],
+  "thresholds" : {
+    "canaryLCB" : 0.6,
+    "canaryN" : 20,
+    "demoteBelow" : 0.4,
+    "demoteMinN" : 20,
+    "eligibleLCB" : 0.75,
+    "eligibleN" : 50,
+    "lcbTieBand" : 0.05,
+    "source" : "ship\/package\/policy.yaml (v0, owner-set)"
+  },
+  "trainedAt" : "2026-12-11T07:50:52Z"
+}

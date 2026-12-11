@@ -1,0 +1,72 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "render-proposal",
+  "name": "Render the proposal as HTML",
+  "version": "1.0.0",
+  "summary": "Fill the brand template from the composed proposal: escaped bodies with limited Markdown, the pricing table drawn from the line items and totals. Code, not a model.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/render-proposal.py"
+    ],
+    "timeout": 20
+  },
+  "input": {
+    "type": "object",
+    "properties": {
+      "proposal": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "proposal"
+    ]
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "result": {
+        "enum": [
+          "ok",
+          "escalate"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "outputs": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "result",
+      "outputs",
+      "summary"
+    ]
+  },
+  "side_effects": "none",
+  "data_classes": [
+    "synthetic",
+    "confidential"
+  ],
+  "permissions": {
+    "callers": [
+      "html-generator",
+      "html_builder"
+    ],
+    "approval": "none"
+  },
+  "cost": {
+    "class": "free",
+    "usd_per_call": 0
+  },
+  "latency": {
+    "class": "instant",
+    "p50_ms": 60
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/render-proposal.py"
+  ]
+}

@@ -115,3 +115,19 @@ case** (the step's output) and in the work record; the routed model block then a
 - Data-class rules on the block (a restricted input never goes to a hosted model) are not in v0.
 - On the emulator the routed block's answer is its recording, whichever model was picked: the decision is real, the
   answer is recorded.
+
+
+## Headless: train and ship the router (2.2.1)
+
+```bash
+roof experiment run   examples/proposal-desk/experiments/steps/plan.experiment.yaml --parallel 6
+roof experiment score <run folder>
+roof train router examples/proposal-desk <run folder> [<run folder>...]   # writes train/registry/router.json + router-exam.json
+python3 examples/proposal-desk/tools/lab-evidence.py <run folder>...       # ship/evidence/experiment.json
+roof ship package proposal-desk                                           # router/router.json + evidence/ in the package
+```
+
+The package's router is JSON (`oneroof-router/0`), never a pickle; a runtime applies the same rule as Train (decision
+`docs/decisions/20261211_01_router-json-and-evidence-in-the-package.md`). The Proposal desk's four step experiments
+(plan, write-section, compose, critique) each freeze the earlier steps' outputs from one reference run, so a model is
+judged on its own step; `json_object` is the validity check (invalid apart from fail).

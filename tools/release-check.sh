@@ -137,7 +137,7 @@ case "${1:-}" in
              scan_tracker "$(basename "$d")" "${files[@]}"; exit $? ;;
 esac
 
-pat='/Users/[a-z][a-z0-9_-]+|@gmail\.com|@[a-z0-9-]+\.edu\b|\b(CMN|GBL|HYP|AGM|ZIB)-[0-9]+\b|\bws-(wsp|gg|inf|hy|hyp|el|ae|ca|lc|agm|dl|ed|br|sec|dc|onewksp|blog)(-[a-z0-9]+)*\b|\bganarasi\b|labs-agentic-engineering|labs-data|access_admin|sk-[A-Za-z0-9]{20,}|xox[bp]-|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
+pat='/Users/[a-z][a-z0-9_-]+|\\/Users\\/[a-z]|@gmail\.com|@[a-z0-9-]+\.edu\b|\b(CMN|GBL|HYP|AGM|ZIB)-[0-9]+\b|\bws-(wsp|gg|inf|hy|hyp|el|ae|ca|lc|agm|dl|ed|br|sec|dc|onewksp|blog)(-[a-z0-9]+)*\b|\bganarasi\b|labs-agentic-engineering|labs-data|access_admin|sk-[A-Za-z0-9]{20,}|xox[bp]-|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'
 [ -n "${RELEASE_PRIVATE:-}" ] && pat="$pat|$RELEASE_PRIVATE"
 allow='github\.com/gaurav8936/oneroof|io\.github\.gaurav8936\.oneroof|/Users/(someone|example|you)\b|com\.gaurav8936\.oneroof'
 
@@ -159,8 +159,9 @@ ds="$(git ls-files | grep -iE '\.(parquet|arrow)$|(^|/)huggingface/|evals/questi
 tok="$(git ls-files -z | grep -zv -E '\.(png|jpg|jpeg|gif|icns|mp3|gguf)$' | xargs -0 grep -nIE "$HF_TOKEN_RE" 2>/dev/null || true)"
 if [ -n "$ds$tok" ]; then echo "FAIL eval datasets or Hugging Face tokens tracked:"; printf '%s\n%s\n' "$ds" "$tok" | sed '/^$/d' | head -20; bad=1
 else echo "ok   no eval datasets or Hugging Face tokens tracked (gated sets download on the user's Mac only)"; fi
-if [ -d app/Resources/evals ] && find app/Resources/evals -type f \( -iname '*.parquet' -o -iname '*.arrow' -o -iname '*.jsonl' \) | grep -q .; then
-  echo "FAIL dataset files under app/Resources/evals (bundled into the app):"; find app/Resources/evals -type f \( -iname '*.parquet' -o -iname '*.arrow' -o -iname '*.jsonl' \); bad=1
+# evals/experiments/fixtures holds the example experiment's hand-written, made-up requests (not an eval dataset)
+if [ -d app/Resources/evals ] && find app/Resources/evals -type f \( -iname '*.parquet' -o -iname '*.arrow' -o -iname '*.jsonl' \) -not -path '*/evals/experiments/fixtures/*' | grep -q .; then
+  echo "FAIL dataset files under app/Resources/evals (bundled into the app):"; find app/Resources/evals -type f \( -iname '*.parquet' -o -iname '*.arrow' -o -iname '*.jsonl' \) -not -path '*/evals/experiments/fixtures/*'; bad=1
 fi
 
 # LAB-2116 · every narrated player says the voice is AI-generated: a view file that plays narration (One Roof's player,

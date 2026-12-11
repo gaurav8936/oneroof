@@ -1,10 +1,15 @@
 {
   "format": "oneroof-package/1",
-  "note": "What One Roof Ship puts in this project's package (LAB-3019): the playbooks in their runtime form, the templates they bind, the routing policy and v0 promotion thresholds as data, and Train's router model when there is one. The contract is referenced by id and version (the runtime holds the schema). The target adds the engine pin. `version: auto` is the highest playbook version. Build it with `roof ship package proposal-desk`; ship it with `roof ship deploy proposal-desk`.",
+  "note": "What One Roof Ship puts in this project's package (LAB-3019): the playbooks in their runtime form, the templates they bind, the routing policy and v0 promotion thresholds as data, Train's router (router v0 as JSON, LAB-3044) when there is one, and the evidence it was judged on (the step experiments' summary, the router's exam, the QA report) under evidence/. The contract is referenced by id and version (the runtime holds the schema). The target adds the engine pin. `version: auto` is the highest playbook version; 1.2.0 is Lab 3's (the playbooks of 1.1.0 plus the router and its evidence). Build it with `roof ship package proposal-desk`; ship it with `roof ship deploy proposal-desk`.",
   "id": "proposal-desk",
-  "version": "auto",
+  "version": "1.2.0",
   "playbooks": "ship/package/playbooks",
   "templates": "ship/package/templates",
   "policy": "ship/package/policy.yaml",
-  "router_model": "train/registry/router.joblib"
+  "router_model": "train/registry/router.json",
+  "evidence": {
+    "experiment": "ship/evidence/experiment.json",
+    "router-exam": "train/registry/router-exam.json",
+    "qa": "ship/evidence/qa.json"
+  }
 }

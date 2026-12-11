@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.1 — The four desks in the app, and the router Ship carries
+
+- **The release check is clean again:** the kit is found by scanning the workspace, no fixed paths; the iPad pairing script uses `$HOME` (LAB-3072).
+
+- **The Vendor renewals desk ships in the app.** All four desks of the guide are now in One Roof: Documents → record and Rule change → action from the Acme 2015 reference, and the Vendor renewals and Proposal desk examples, listed read-only under DESIGNING (Copy to a new project makes one yours). Vendor renewals runs in Agents › Architecture and Factory › Agent run on the emulator, with seeded adjudicator cases; the package check refuses a bundle without either desk (LAB-3071).
+- **`roof train router <project> <run>...`: Train › Router headless.** Router v0 from scored experiment runs (validity gate, Wilson LCB, cost), examined against always-cheapest, always-strongest, the incumbent and the oracle; writes `train/registry/router.json` + `router-exam.json` (LAB-3008, LAB-3044).
+- **Ship packages the router as JSON and the evidence it was judged on.** `router_model: train/registry/router.json` (was `router.joblib`), summarised in package.json; `evidence: {name: path}` copies the experiment summary, the router exam and the QA report into `evidence/` (LAB-3044, LAB-3019).
+- **Proposal desk: the per-step experiments and every code tool with a contract.** Four step experiments (plan, write-section, compose, critique × 5 models, frozen inputs, validity apart from quality, `experiments/steps/`); six tools with contracts, fixtures and recordings (price lookup, the contract checks, the renderer, HTML checks, playbook match, re-key); `tools/lab-evidence.py` (LAB-3004).
+- **`oneroof-harness <project> tools-test [--record]`:** the Tools place's Tests tab headless (LAB-2963).
+
 ## 2.2.0 — The studio places: Experiments and the router, Tools and Connectors, Trace, Agent design, Work planner, Flashback, Ship targets
 
 The studio places: Experiments and the router, Tools and Connectors, Observability (Trace), Agent design, work without picking an agent, and Home › Flashback.

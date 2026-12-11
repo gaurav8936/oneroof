@@ -246,11 +246,12 @@ public struct DagRunner {
     private struct Task { var node: String; var part: DagPart?; var attempt: Int; var tier: ToolTier? }
     private struct Running { var task: Task; var start: Double; var end: Double; var outcome: StepOutcome; var issues: [String] }
 
-    public func run(request: JSONValue, resume: DagCheckpoint? = nil) -> DagRunResult {
+    /// `caseInputs`: what the case brings besides the request (its document, the controls; AgentArchitecture.caseInputs).
+    public func run(request: JSONValue, caseInputs: [String: JSONValue] = [:], resume: DagCheckpoint? = nil) -> DagRunResult {
         var clock = 0.0
         var nodes = Dictionary(uniqueKeysWithValues: plan.nodes.map { ($0.id, DagNodeRun(id: $0.id)) })
         var events: [DagEvent] = []
-        var outputs: [String: JSONValue] = ["request": request]
+        var outputs: [String: JSONValue] = caseInputs.merging(["request": request]) { _, r in r }
         var nodeOutputs: [String: [String: JSONValue]] = [:]
         var partOutputs: [String: [Int: [String: JSONValue]]] = [:]
         var partsLeft: [String: Int] = [:]
