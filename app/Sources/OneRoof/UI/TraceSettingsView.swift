@@ -38,7 +38,7 @@ struct TraceSettingsPage: View {
                 }
             }
             Section("Redaction") {
-                Toggle("API keys and tokens (sk-…, ghp_…, xoxb-…, AKIA…, JWTs, Bearer, key=…)", isOn: $s.redaction.keys)
+                Toggle("API keys and tokens (OpenAI, GitHub, Slack and AWS keys, JWTs, Bearer, key=…)", isOn: $s.redaction.keys)
                 Toggle("Email addresses", isOn: $s.redaction.emails)
                 Toggle("Passwords in addresses (https://user:password@host)", isOn: $s.redaction.urlPasswords)   // ae:allow-secret (a label, not a credential)
                 Toggle("Private keys (-----BEGIN … PRIVATE KEY-----)", isOn: $s.redaction.privateKeys)
