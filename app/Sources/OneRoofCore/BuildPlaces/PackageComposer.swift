@@ -221,11 +221,11 @@ public struct PackageComposer: Equatable, Sendable {
         switch t {
         case .emulator: return nil
         case .staging:
-            let r = examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "Trials: \($0)" }
+            let r = examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "QA: \($0)" }
             return r.isEmpty ? nil : r.joined(separator: " · ")
         case .customerVM:
             if !promotions.contains(Target.staging.rawValue) { return "after staging: promote to staging and let it pass first" }
-            let r = examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "Trials: \($0)" }
+            let r = examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "QA: \($0)" }
             return r.isEmpty ? nil : r.joined(separator: " · ")
         }
     }
@@ -372,7 +372,7 @@ public struct PackageComposer: Equatable, Sendable {
         if allGatesPass {
             return (examGate.passes.first ?? "exam passed in real mode") + " · 0 secrets · all pinned" + (trials?.applicable == true ? " · \(trials!.headline)" : "")
         }
-        return (examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "Trials: \($0)" }).first ?? ""
+        return (examGate.reasons + packageGate.reasons + trialsGate.reasons.map { "QA: \($0)" }).first ?? ""
     }
 }
 

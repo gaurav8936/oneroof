@@ -32,7 +32,7 @@ struct MenuSpecV2 {
         i("New Session…", "file.newSession", K.newSession), i("New Terminal", "file.newTerminal", K.newTerminal),
         i("New Terminal in Selected Repo", "file.newTerminalInRepo", K.newTerminalInRepo),
         i("New Workspace Window…", "file.newWorkspace", K.newWorkspaceWindow), i("New Roof Window for Selected Repo", "file.newRoofWindow", K.newRoofWindow),
-        i("New Objective…", "file.newObjective", K.newObjective), i("New Work V2Item…", "file.newWorkItem", K.newWorkItem), sep,
+        i("New Objective…", "file.newObjective", K.newObjective), i("New Work…", "file.newWork"), i("New Work V2Item…", "file.newWorkItem", K.newWorkItem), sep,
         i("Open File…", "file.open", K.openFile), i("Save", "file.save", K.save), sep,
         i("Launch Selected Session", "session.launch", K.launchSelected), i("Close Session…", "session.close", K.closeSession),
         i("Reopen Closed Session", "session.reopen", K.reopenClosed), i("Reopen Closed Session (⌥⌘T)", "session.reopen", K.reopenClosedHidden, hidden: true),

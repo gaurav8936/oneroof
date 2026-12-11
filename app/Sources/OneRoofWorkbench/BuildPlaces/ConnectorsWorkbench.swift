@@ -232,6 +232,14 @@ struct ConnectorsInspector: View {
     private func connector(_ c: Connector, _ d: ConnectorDesign) -> some View {
         BuildInspector(kicker: "Connector · \(Connector.kindTitle(c.kind) ?? c.kind)", tag: d.readOnly ? "read-only" : nil, title: c.name, scrolls: scrolls) {
             InspectorRow(key: "System", value: c.system)
+            // 2.2.0 (LAB-2992): the connection it uses is a Settings › Connectors one (one credential, no copy here).
+            if let p = model.project, let link = ShipConnectorLinks.resolve(project: p, registry: ConnectionRegistry.load()).first(where: { $0.id == c.id }) {
+                slot("Settings connection") {
+                    InspectorRow(key: "Uses", value: link.connection ?? "none named")
+                    Text(link.problem ?? "Resolved in Settings › Connectors: its account and secret live there.")
+                        .wbFont(11).foregroundStyle((link.resolved ? t.text2 : t.needsText).color).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             slot("Key slot") {
                 ChoiceBox(title: c.key ?? "empty", options: [Option(id: "", label: "empty")] + d.secrets.keys.sorted().map { Option(id: $0, label: $0) },
                           interactive: interactive && !d.readOnly && !c.implied) { model.setKey(c.id, $0.isEmpty ? nil : $0) }

@@ -189,7 +189,7 @@ public struct CastMember: Equatable, Sendable {
             return s
         }
         if let nm = o["no_match"], nm != .null, nm.string != "fail" {
-            throw Fault.Problem(message: "\(key): \(who)'s no_match can only be fail: Trials never guesses an answer")
+            throw Fault.Problem(message: "\(key): \(who)'s no_match can only be fail: QA never guesses an answer")
         }
         var plays: [String]?
         if let p = o["plays"], p != .null {

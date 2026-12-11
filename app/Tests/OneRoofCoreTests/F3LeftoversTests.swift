@@ -315,7 +315,7 @@ final class F3LeftoversTests: XCTestCase {
                       ModelEntry(id: "rules", kind: "code")]
         let p = BlockTemplate.designerPalette(models: models)
         XCTAssertEqual(p.map(\.section), ["Patterns", "Who plays a role", "Engine parts", "Models", "Data and ends"])
-        XCTAssertEqual(p[0].items.compactMap(\.pattern), ["maker-checker", "escalation-ladder", "two-answers-judge", "fan-out-merge"])
+        XCTAssertEqual(p[0].items.compactMap(\.pattern), ["maker-checker", "escalation-ladder", "two-answers-judge", "fan-out-merge", "model-router"])   // LAB-3009
         XCTAssertEqual(p[3].items.map(\.label), ["claude-haiku-4-5", "ed-minilm"], "code is not a model block")
         XCTAssertEqual(p[3].items.map(\.kind), [.lm, .small])
         XCTAssertEqual(p[3].items.first?.sub, "language model · pinned 20251001")
@@ -349,7 +349,7 @@ final class F3LeftoversTests: XCTestCase {
         let back = try RecipeCodec().graph(from: try RecipeCodec().file(from: e.graph, preserving: nil))
         XCTAssertEqual(back.frame(f)?.members, ["maker", "checker"])
         for id in PalettePatterns.all.map(\.id) { XCTAssertNoThrow(try e.addPattern(id, at: GraphPoint(x: 0, y: 900)), id) }
-        e.undo(); e.undo(); e.undo(); e.undo(); e.undo(); e.undo()
+        for _ in 0..<(2 + PalettePatterns.all.count) { e.undo() }   // LAB-3009: one undo per pattern dropped
         XCTAssertEqual(e.graph, before)
     }
 

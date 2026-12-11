@@ -206,7 +206,7 @@ final class OnSaveTests: XCTestCase {
         XCTAssertTrue(r.waitUntilIdle(timeout: 60))
         let green = reader.read(onSave: true)
         XCTAssertEqual(green.tone, .green, green.help)
-        XCTAssertTrue(green.text.hasPrefix("Trials \(total)/\(total)"), green.text)
+        XCTAssertTrue(green.text.hasPrefix("QA \(total)/\(total)"), green.text)
         XCTAssertTrue(green.changedFiles.isEmpty)
     }
 

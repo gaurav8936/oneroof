@@ -188,7 +188,7 @@ public final class TrialsPlaceModel {
         let wb = WorkbenchModel(graph: g, layout: map.layout(collapsed: collapsed, for: g), title: map.projectName, kindTag: "TRIALS",
                                 version: "last run", savedTo: "read-only", palette: [])
         wb.checks = []
-        wb.editor.structureLock = "The Trials map is read-only: open a recipe in the Factory to change it."
+        wb.editor.structureLock = "The QA map is read-only: open a recipe in the Factory to change it."
         var states: [BlockID: BlockState] = [:], tokens: [BlockID: String] = [:]
         for b in g.blocks {
             let h = heat[b.id]

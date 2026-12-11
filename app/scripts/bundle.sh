@@ -41,7 +41,8 @@ fi
 # LAB-2668 · the headless Trials runner (OneRoofCore only, no libghostty), so `roof trials` works from an installed app
 # without a checkout or SwiftPM; `oneroof-scenarios` is its old name (Trials T0c, D88), kept for scripts written before
 # the rename. tools/sign-and-notarize.sh signs every Mach-O in the bundle, so both are signed like roofd.
-for tool in oneroof-trials oneroof-scenarios; do
+# LAB-2955 · oneroof-flashback: the Flashback nightly digest (the flashback-nightly loop runs it from here).
+for tool in oneroof-trials oneroof-scenarios oneroof-flashback; do
   swift build -c "$CONF" --product "$tool" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
   cp "$(dirname "$BIN")/$tool" "$APP/Contents/MacOS/$tool"
 done
@@ -61,9 +62,14 @@ rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' ../references
 # reference (NewSystem.standInSource), so the shipped reference stays as it is.
 mkdir -p "$APP/Contents/Resources/examples"
 rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' ../examples/proposal-desk/ "$APP/Contents/Resources/examples/proposal-desk/"
+# 2.2.0 (LAB-2990 / LAB-2985): the starter SQLite connection's database and the example MCP server (Settings › Connectors).
+rsync -a --delete --exclude '.DS_Store' ../examples/connectors/ "$APP/Contents/Resources/examples/connectors/"
+rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' ../examples/mcp-servers/ "$APP/Contents/Resources/examples/mcp-servers/"
 # The eval engine (LAB-EVALS): a Python launcher + pinned requirements; `roof eval setup` installs Inspect beside the
 # app's data, never into the bundle.
 rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' Resources/evals/ "$APP/Contents/Resources/evals/"
+# LAB-3019 · `roof ship` (Ship targets) runs from the app too.
+rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' Resources/ship/ "$APP/Contents/Resources/ship/"
 # Scenarios H3 (LAB-2556): the file contracts X9 checks (SchemaStore.defaultDirectory reads Resources/schemas).
 rsync -a --delete --exclude '.DS_Store' Sources/OneRoofCore/Resources/schemas/ "$APP/Contents/Resources/schemas/"
 # LAB-768 · plus the whole Agentic Engineering deck (every skill, narrated card, track page and its audio, and the hooks)

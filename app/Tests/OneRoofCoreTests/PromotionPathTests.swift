@@ -170,12 +170,12 @@ final class PromotionPathTests: XCTestCase {
         var path = PromotionPath.load(project: p, readOnly: false)
         let why = path.blocked(from: "local", to: "staging", version: held.version, composer: held)
         XCTAssertFalse(why.isEmpty)
-        XCTAssertTrue(why.allSatisfy { $0.hasPrefix("Trials: ") }, why.joined(separator: "\n"))
+        XCTAssertTrue(why.allSatisfy { $0.hasPrefix("QA: ") }, why.joined(separator: "\n"))
         // The same reasons `PromotionGate.decide(…, trials:)` gives (T7).
         let decided = PromotionGate.decide(exams: held.evidence.filter(\.isReal).map(\.run), package: PackageChecks.run(held.manifest), trials: held.trials)
         XCTAssertFalse(decided.ok)
-        XCTAssertEqual(Set(why), Set(decided.reasons.filter { $0.hasPrefix("Trials: ") }))
-        XCTAssertThrowsError(try path.promote(from: "local", to: "staging", composer: held, project: p)) { XCTAssertTrue($0.localizedDescription.hasPrefix("Not promoted: Trials: ")) }
+        XCTAssertEqual(Set(why), Set(decided.reasons.filter { $0.hasPrefix("QA: ") }))
+        XCTAssertThrowsError(try path.promote(from: "local", to: "staging", composer: held, project: p)) { XCTAssertTrue($0.localizedDescription.hasPrefix("Not promoted: QA: ")) }
         // Mock-only exam results never open the exam bar on the path either (D18).
         let mock = PackageComposer.load(project: p, evidence: F6BuildPlacesTests.realEvidence(mode: "emulator (mock)"))
         XCTAssertTrue(path.blocked(from: "local", to: "staging", version: mock.version, composer: mock).contains { $0.contains(PromotionGate.emulatorReason) })

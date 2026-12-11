@@ -47,6 +47,7 @@ struct ResourcesView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 18, pinnedViews: []) {
                             tiles(snap, sum, proxy)
+                            TraceMachineCard { win.open(.trace) }   // LAB-2997
                             MacAppsCard(res: res, folds: folds)
                             ownProcesses(snap)
                             if groups.isEmpty { emptyCard }
@@ -127,6 +128,7 @@ struct ResourcesView: View {
                         _ names: [String: (name: String, sub: [String])], _ proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             tiles(snap, sum, proxy)
+            TraceMachineCard { win.open(.trace) }   // LAB-2997: cost, errors, slow tools, quota burn
             HStack(alignment: .top, spacing: 14) {
                 ScrollView { MacAppsCard(res: res, folds: folds).padding(.bottom, 8) }
                     .frame(maxWidth: .infinity)

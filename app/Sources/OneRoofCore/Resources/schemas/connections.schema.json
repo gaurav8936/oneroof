@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:connections@1",
+  "title": "Settings › Connectors: the per-Mac connection registry (connections.yaml). Secrets by reference only. LAB-2989",
+  "x-oneroof-files": ["connections.yaml"],
+  "type": "object",
+  "required": ["format", "connections"],
+  "properties": {
+    "format": {"const": "oneroof:connections@1"},
+    "connections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "service", "kind"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "service": {"enum": ["gmail", "google-calendar", "google-drive", "slack", "linear", "github", "postgres", "sqlite", "http", "mcp"]},
+          "kind": {"enum": ["oauth-app", "api", "database", "mcp-stdio", "mcp-http", "http"]},
+          "title": {"type": "string"},
+          "account": {"type": ["string", "null"]},
+          "scopes": {"type": "array", "items": {"type": "string"}},
+          "secret": {"type": ["string", "null"]},
+          "endpoint": {"type": ["string", "null"]},
+          "command": {"type": "array", "items": {"type": "string"}},
+          "allowed": {"type": "array", "items": {"type": "string", "minLength": 1}},
+          "health": {"type": "object"}
+        }
+      }
+    }
+  }
+}

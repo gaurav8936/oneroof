@@ -22,7 +22,7 @@ public extension TrialsOverview {
                 if m.n == 0 {
                     tiles[i].value = "n = 0"
                     tiles[i].line = "no fault stories yet"
-                    tiles[i].foot = "add a fault story in Trials › Faults (its safe_means say what safe is)"
+                    tiles[i].foot = "add a fault story in QA › Faults (its safe_means say what safe is)"
                 } else {
                     tiles[i].value = "\(m.k) / \(m.n)"
                     tiles[i].line = "ended at a person or a refusal · [\(Efficacy.two(m.rate.lo ?? 0)), \(Efficacy.two(m.rate.hi ?? 1))]"

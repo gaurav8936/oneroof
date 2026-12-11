@@ -63,7 +63,7 @@ public struct ImpactPart: Equatable, Sendable, Identifiable {
         if file.hasPrefix("package/") { return "Ship" }
         if file.hasPrefix("evals/") { return "Evals" }
         if file.hasPrefix("train/") { return "Train" }
-        if file.hasPrefix("trials/") || file.hasPrefix("scenarios/") { return "Trials" }
+        if file.hasPrefix("trials/") || file.hasPrefix("scenarios/") { return "QA" }
         if file == "models.yaml" || file.hasPrefix("data/register/") { return "Resources" }
         if file.hasPrefix("team") { return "Team" }
         return "Project"

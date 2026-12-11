@@ -406,6 +406,7 @@ struct V2NewButton: View {
             Button("New Terminal  ⌘T") { NSApp.sendAction(#selector(AppDelegate.newTerminal(_:)), to: nil, from: nil) }
             Button("New Workspace Window…  ⇧⌘N") { controller.newWorkspace() }
             Button("New Objective…  ⇧⌘O") { controller.newObjective() }
+            Button("Work…") { controller.model.newWork() }   // LAB-2978: no agent pick; the work planner allocates
             Button("New Work Item…  ⌃⌘N") { NSApp.sendAction(#selector(AppDelegate.newWorkItem(_:)), to: nil, from: nil) }
             Divider()
             Button("New System…") { NewSystemWindow.show(theme: controller.model.themes.centre) }   // 2.0.16 (E8): draft a system project
@@ -419,9 +420,9 @@ struct V2NewButton: View {
         .padding(.horizontal, 10).frame(height: 22)
         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(t.accent.color))
         .padding(.trailing, 6)
-        .barHelp("New: session (⌘N), terminal, workspace window, objective, work item or system")
+        .barHelp("New: session (⌘N), terminal, workspace window, objective, work, work item or system")
         .accessibilityLabel("New menu")
-        .accessibilityHint("Opens a menu: session, terminal, workspace window, objective, work item or system")
+        .accessibilityHint("Opens a menu: session, terminal, workspace window, objective, work, work item or system")
     }
 }
 

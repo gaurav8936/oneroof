@@ -269,7 +269,7 @@ struct FailureReplayPage: View {
         var l = ["\(r.scenario) \(r.result) in trial run #\(r.run)", "", "Seen: \(r.actualOutcome)", "Expected: \(r.expectedOutcome)"]
         if let d = r.divergence { l.append("Diverged at step \(d.step) of \(d.of), \(d.name): \(d.message)") }
         for f in r.broken { l.append("Broke: \(f.id): \(f.message)") }
-        l.append(""); l.append("Replay: roof trials show \(r.run) · Trials ▸ Runs ▸ #\(r.run) ▸ \(r.scenario)")
+        l.append(""); l.append("Replay: roof trials show \(r.run) · QA ▸ Runs ▸ #\(r.run) ▸ \(r.scenario)")
         return l.joined(separator: "\n")
     }
 }

@@ -347,10 +347,10 @@ final class ShipGateTests: XCTestCase {
         XCTAssertEqual(g.rows.filter { !$0.status.opens }.count, 1, g.reasons.joined(separator: "\n"))
         let decided = PromotionGate.decide(exams: [], package: [], trials: g)
         XCTAssertFalse(decided.ok)
-        XCTAssertTrue(decided.reasons.contains { $0.hasPrefix("Trials: S-01 r01-go166-rule-change: failed") }, decided.reasons.joined(separator: "\n"))
+        XCTAssertTrue(decided.reasons.contains { $0.hasPrefix("QA: S-01 r01-go166-rule-change: failed") }, decided.reasons.joined(separator: "\n"))
         var c = PackageComposer.load(project: root)
         XCTAssertFalse(c.trialsGate.ok)
-        XCTAssertTrue(c.blocked(.staging)?.contains("Trials: S-01 r01-go166-rule-change: failed") == true, c.blocked(.staging) ?? "")
+        XCTAssertTrue(c.blocked(.staging)?.contains("QA: S-01 r01-go166-rule-change: failed") == true, c.blocked(.staging) ?? "")
         XCTAssertThrowsError(try c.promote(to: .staging, project: root))
         XCTAssertEqual(c.states()["gate.trials"], .error)
     }
@@ -414,9 +414,9 @@ final class ShipGateTests: XCTestCase {
         XCTAssertTrue(g.passes.first?.contains("stand-in slots") == true, g.passes.first ?? "")
         let c = PackageComposer.load(project: root)
         XCTAssertTrue(c.trialsGate.ok)
-        XCTAssertFalse(c.blocked(.staging)?.contains("Trials:") ?? false)
+        XCTAssertFalse(c.blocked(.staging)?.contains("QA:") ?? false)
         XCTAssertEqual(c.states()["gate.trials"], .lit)
-        XCTAssertTrue(PromotionGate.decide(exams: [], package: [], trials: g).reasons.allSatisfy { !$0.hasPrefix("Trials:") })
+        XCTAssertTrue(PromotionGate.decide(exams: [], package: [], trials: g).reasons.allSatisfy { !$0.hasPrefix("QA:") })
 
         // A fix to the lookup recipe: those stories are stale and hold Promote; the rest carry.
         let url = URL(fileURLWithPath: root + "/recipes/obligation-lookup.yaml")

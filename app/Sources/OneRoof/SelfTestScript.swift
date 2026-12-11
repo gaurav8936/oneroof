@@ -35,6 +35,7 @@ import OneRoofCore
 ///   expect · newwindow · switchwindow · place · search · textcount · hitch · resizegesture · windowsize   (SelfTestHarness)
 ///   window <name> · activate <name>   (LAB-1591: a new workspace window, active; or make an open one active)
 ///   place <place>                  (LAB-1592: home · needsYou · sessions · work · machine · loops · learn)
+///   experiments project <dir> · select <id> · plan · run · cell <request> <model> · router · train · factory <recipe> <pattern>
 ///   pick <i>                       (LAB-1839: press the oldest open decision's i-th own option)
 ///   needspick <i> · selectblocked  (LAB-1907: show Needs you's i-th entry; select a session waiting at a prompt)
 ///   needspick decided [i]          (LAB-1939: show the i-th decided ask, newest first)
@@ -345,6 +346,8 @@ enum SelfTestScript {
             Prefs.viewState.set(arg, forKey: "home.mode"); delay = 0.8
         case "learngo":   // LAB-2212: `learngo #ae/band/context`: the Learn page at that screen
             MainActor.assumeIsolated { LearnSharedController.current?.go(arg) }; delay = 2
+        case "experiments":   // LAB-3007/3008/3009: `experiments <verb> [arg]` (SelfTestExperiments.swift)
+            delay = MainActor.assumeIsolated { SelfTestExperiments.run(arg, app: app, log: { log(out, $0) }) }
         case "loop":   // LAB-2212: `loop <id>`: open that loop's details on the Loops page
             m.openLoop(arg); delay = 1.5
         case "windowname":   // LAB-2212: rename the active window, as Window › Rename Window… does

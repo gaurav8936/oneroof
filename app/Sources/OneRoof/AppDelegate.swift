@@ -123,12 +123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !model.settings.setupDone, !SelfTest.isActive || Prefs.freshProfile {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.showSetup(nil) }
         }
+        AppTelemetry.shared.start(model: model)   // LAB-2994
         SelfTest.runIfRequested(app: self)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         // LAB-706: AppKit closes every window after this; they must stay "open" so they all come back.
         MainWindowController.quitting = true
+        AppTelemetry.shared.quit()   // LAB-2994
         LocalModel.shared.stop()
     }
 
@@ -192,6 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func newSession(_ sender: Any?) { main.newSession() }
     @objc func newTerminal(_ sender: Any?) { model.newTerminal() }
     @objc func newObjective(_ sender: Any?) { main.newObjective() }
+    @objc func newWork(_ sender: Any?) { model.newWork() }
     @objc func newTerminalInRepo(_ sender: Any?) { model.newTerminal(in: model.selected?.session.repoPath, from: model.selected) }
     @objc func showSettings(_ sender: Any?) {
         if isV2Window { main.v2ShowSettings(pane: Int(ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_SETTINGS_TAB"] ?? "") ?? 0); return }   // B1.x page
@@ -650,6 +653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         file.addItem(item("New Workspace Window…", #selector(newWorkspaceWindow(_:)), "n", [.command, .shift]))
         file.addItem(item("New Roof Window for Selected Repo", #selector(newRoofWindow(_:)), "n", [.command, .option]))
         file.addItem(item("New Objective…", #selector(newObjective(_:)), "o", [.command, .shift]))
+        file.addItem(item("New Work…", #selector(newWork(_:)), ""))   // LAB-2978: agentless, the work planner picks
         file.addItem(item("New Work Item…", #selector(newWorkItem(_:)), "n", [.command, .control]))
         file.addItem(.separator())
         file.addItem(item("Open File…", #selector(openFile(_:)), "o"))

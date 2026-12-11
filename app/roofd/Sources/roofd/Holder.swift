@@ -84,6 +84,8 @@ final class Holder {
     var exitCode: Int32?
     var exitSignal: Int32?
     var exitedAt: Date?
+    /// LAB-2994: when the program started (its session span runs from here to the exit).
+    var startedAt = Date()
     /// LAB-2311: a `close` was asked for (see `closedLingerSeconds`).
     var closeRequested = false
     let created = Date()
@@ -188,6 +190,7 @@ final class Holder {
         var started: [String: Any] = ["label": spec.label, "cwd": spec.cwd, "pid": Int(p)]
         if let k = spec.kind { started["agent"] = k.rawValue }
         if let parent = spec.env["ONEROOF_PARENT"], Paths.validId(parent) { started["parent"] = parent }
+        startedAt = Date()
         Events.emit("session.started", session: spec.id, started)   // LAB-2923
     }
 
@@ -489,6 +492,8 @@ final class Holder {
         if let c = exitCode { ev["code"] = Int(c) }
         if let s = exitSignal { ev["signal"] = Int(s) }
         Events.emit("session.exited", session: spec.id, ev)   // LAB-2923
+        RoofdTelemetry.sessionEnded(id: spec.id, label: spec.label, agent: spec.kind?.rawValue, cwd: spec.cwd, started: startedAt,
+                                    ended: exitedAt!, code: exitCode, signal: exitSignal)   // LAB-2994
         let exit = Wire.encode(.exit, json: ["code": exitCode as Any, "signal": exitSignal as Any, "reason": "exited"])
         for c in clients.values where c.attached || c.viewer { enqueue(c, exit); c.closeAfterFlush = true; flush(c) }
     }

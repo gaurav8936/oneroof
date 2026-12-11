@@ -519,6 +519,9 @@ struct BlockInspector: View {
                 }
             }
             if RetrievalSettings.isRetrieval(block, in: model.graph) { RetrievalBox(model: model, block: block, interactive: interactive) }
+            if block.typeRef?.part == .role && (block.kind == .code || model.toolName(of: block.id) != nil) {
+                ToolSlotBox(model: model, block: block, interactive: interactive)   // 2.2.0 (LAB-2986)
+            }
             ChecksBox(problems: problems, passing: passingLine)
             badges
             notes

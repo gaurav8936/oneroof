@@ -327,7 +327,7 @@ public struct PromotionPath: Equatable, Sendable {
             case .packageCheck: why += composer.packageGate.reasons.map { "package check: \($0)" }
             case .trialsGate:
                 // T7: the same decision Promote makes everywhere (`PromotionGate.decide(…, trials:)`), its trials half.
-                why += composer.trialsGate.reasons.map { "Trials: \($0)" }
+                why += composer.trialsGate.reasons.map { "QA: \($0)" }
             case .soak(let h):
                 guard let cur = current(from), cur.version == version, let at = ISO8601DateFormatter().date(from: cur.at) else {
                     if src.kind != "local" { why.append("soak: \(version) has not run on \(src.name) yet") }

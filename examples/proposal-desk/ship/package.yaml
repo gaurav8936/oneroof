@@ -1,0 +1,10 @@
+{
+  "format": "oneroof-package/1",
+  "note": "What One Roof Ship puts in this project's package (LAB-3019): the playbooks in their runtime form, the templates they bind, the routing policy and v0 promotion thresholds as data, and Train's router model when there is one. The contract is referenced by id and version (the runtime holds the schema). The target adds the engine pin. `version: auto` is the highest playbook version. Build it with `roof ship package proposal-desk`; ship it with `roof ship deploy proposal-desk`.",
+  "id": "proposal-desk",
+  "version": "auto",
+  "playbooks": "ship/package/playbooks",
+  "templates": "ship/package/templates",
+  "policy": "ship/package/policy.yaml",
+  "router_model": "train/registry/router.joblib"
+}

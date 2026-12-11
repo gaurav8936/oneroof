@@ -588,7 +588,7 @@ public struct NewSystemPlan: Equatable, Sendable {
         }
         if answers.answered(6) {
             out.append(NewSystemCard(answer: 6, title: "FROM ANSWER 6", text: "The first trial set is drafted from the stand-in samples and marked as drafts"
-                                     + (wantedCases.map { "; add your \($0) known-right cases in Trials" } ?? "") + ".", missing: false))
+                                     + (wantedCases.map { "; add your \($0) known-right cases in QA" } ?? "") + ".", missing: false))
         }
         for n in missing where n != 2 || !archetypeGuessed {
             let text: String

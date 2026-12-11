@@ -23,6 +23,7 @@ struct HomeFrontPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 topRow
+                FlashbackCard(model: model, win: win, mode: $mode).padding(.bottom, 16)   // LAB-2958 · since yesterday
                 if let p = page { content(p) } else {
                     Text("Reading last night…").ui(TypeScale.body).foregroundStyle(t.text2.color).padding(.top, 24)
                 }
@@ -469,7 +470,7 @@ struct HomeModePicker: View {
     let model: AppModel
     @ObservedObject var win: WindowState
     var body: some View {
-        Segmented(options: [("front", "Front page"), ("windows", "All windows"), ("subagents", "Subagents")],
+        Segmented(options: [("front", "Front page"), ("flashback", "Flashback"), ("windows", "All windows"), ("subagents", "Subagents")],
                   selection: Binding(get: { mode }, set: { v in if v == "subagents" { model.show(.subagents, in: win) } else { mode = v } }))
             .accessibilityLabel("Home view")
     }

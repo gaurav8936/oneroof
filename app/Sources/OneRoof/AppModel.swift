@@ -291,6 +291,7 @@ final class AppModel: ObservableObject {
             if ticks % 60 == 40 { self?.tickCommitWatch() }
             if ticks % 15 == 3 { self?.refreshLoopInbox() }   // LAB-1866 · LAB-1919: loop items for Needs you
             if ticks % 1800 == 120 && !SelfTest.isActive { AgentRecordCenter.shared.collect() }   // LAB-2383: the record stays current
+            if ticks % 900 == 20 { FlashbackState.tick(first: ticks == 20) }   // LAB-2954 · LAB-2955: archive sessions, register the nightly loop
         }
         timer?.tolerance = 0.1   // LAB-1323: let the system batch wake-ups
     }
@@ -1037,6 +1038,7 @@ final class AppModel: ObservableObject {
             recheckFoundationsThenLaunch(item)
             return
         }
+        AppTelemetry.shared.sessionLaunched(item)   // LAB-2994
         if s.agent.isHosted {
             guard let connection = settings.hostedConnections.resolved(id: s.hostedConnectionID, model: s.model),
                   connection.model == s.model, connection.configurationErrors().isEmpty else {
