@@ -107,7 +107,7 @@ struct WorkbenchToolbar: View {
     }
 
     /// What the compact row moves into "View ▾" (the view toggles; the modes and menus stay on the row).
-    static let overflowItems = ["Tidy layout", "Fit", "Selection", "100%", "Present", "Capabilities", "Search"]
+    static let overflowItems = ["Tidy layout", "Zoom in", "Zoom out", "Fit", "Selection", "100%", "Present", "Capabilities", "Search"]
 
     private func row(compact: Bool) -> some View {
         HStack(spacing: 10) {
@@ -140,6 +140,10 @@ struct WorkbenchToolbar: View {
             } else {
                 if model.viewMode == .graph {
                     button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                    button("−") { withAnimation(WBMotion.snappy) { model.zoomOut() } }.keyboardShortcut("-", modifiers: .command)
+                        .accessibilityLabel("Zoom out").help("Zoom out (⌘−)")
+                    button("+") { withAnimation(WBMotion.snappy) { model.zoomIn() } }.keyboardShortcut("=", modifiers: .command)
+                        .accessibilityLabel("Zoom in").help("Zoom in (⌘=)")
                     button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
                     if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
                     button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
@@ -160,6 +164,8 @@ struct WorkbenchToolbar: View {
         if interactive {
             Menu {
                 Button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                Button("Zoom in") { withAnimation(WBMotion.snappy) { model.zoomIn() } }.keyboardShortcut("=", modifiers: .command)
+                Button("Zoom out") { withAnimation(WBMotion.snappy) { model.zoomOut() } }.keyboardShortcut("-", modifiers: .command)
                 Button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
                 if !model.designer { Button("Zoom to the selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
                 Button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
