@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// One measurement over time (quota percent, open places, memory): name, value, when, a few labels.
@@ -27,9 +28,13 @@ public final class SpanStore: @unchecked Sendable {
         self.dir = dir; self.writer = writer.replacingOccurrences(of: "/", with: "-")
     }
 
-    /// `ONEROOF_TELEMETRY_DIR`, else `<One Roof data>/telemetry`.
+    /// `ONEROOF_TELEMETRY_DIR`; a test run's store folder; else `<One Roof data>/telemetry`.
     public static var defaultDir: String {
-        ProcessInfo.processInfo.environment["ONEROOF_TELEMETRY_DIR"] ?? Workspace.appSupport + "/telemetry"
+        let env = ProcessInfo.processInfo.environment
+        if let d = env["ONEROOF_TELEMETRY_DIR"], !d.isEmpty { return d }
+        // A test or self-test run (its own store) keeps its spans next to that store, never in the owner's.
+        if let store = env["ONEROOF_STORE"], !store.isEmpty { return (store as NSString).deletingLastPathComponent + "/telemetry" }
+        return Workspace.appSupport + "/telemetry"
     }
 
     static let day: DateFormatter = {
@@ -66,14 +71,14 @@ public final class SpanStore: @unchecked Sendable {
         }
     }
 
+    /// One `write` with O_APPEND per batch, so processes sharing a file (roofd's holders) never interleave lines.
     private func write(_ lines: [Data], to path: String) {
         var blob = Data()
         for l in lines { blob.append(l); blob.append(0x0A) }
-        if let h = FileHandle(forWritingAtPath: path) {
-            h.seekToEndOfFile(); h.write(blob); try? h.close()
-        } else {
-            FileManager.default.createFile(atPath: path, contents: blob, attributes: [.posixPermissions: 0o600])
-        }
+        let fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        guard fd >= 0 else { return }
+        blob.withUnsafeBytes { _ = Darwin.write(fd, $0.baseAddress, $0.count) }
+        close(fd)
     }
 
     // MARK: Read

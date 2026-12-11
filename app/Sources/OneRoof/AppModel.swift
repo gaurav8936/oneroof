@@ -1037,6 +1037,7 @@ final class AppModel: ObservableObject {
             recheckFoundationsThenLaunch(item)
             return
         }
+        AppTelemetry.shared.sessionLaunched(item)   // LAB-2994
         if s.agent.isHosted {
             guard let connection = settings.hostedConnections.resolved(id: s.hostedConnectionID, model: s.model),
                   connection.model == s.model, connection.configurationErrors().isEmpty else {

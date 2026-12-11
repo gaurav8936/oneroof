@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0 (unreleased)
+
+- **Observability: Trace › Traces, Cost and Settings.** One Roof records its own work, roofd's sessions and loop runs, and your Claude Code, Codex and Kimi sessions as traces (OpenTelemetry GenAI spans): a waterfall per trace, each turn's tokens and estimated cost, each tool call with its (redacted) arguments and result. Kept on this Mac 14 days; optional export to your own Langfuse (LAB-2993, LAB-2994, LAB-2995, LAB-2996).
+- **Cost, errors, slow tools and quota burn** in Trace › Cost and on the Resources page, with alerts when a line is crossed (LAB-2997).
+- **Redaction and Clear all:** keys, tokens, emails and your own patterns are taken out before anything is stored (LAB-2998).
+- **The release gate records the Mac's state** (free disk, disk I/O, load, processes, Spotlight, swap) in env.json and shows it next to any regression (LAB-2999).
+
 ## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
 
 - **Agents open their own side sessions.** Inside a One Roof session an agent can run `roof session run --label web --

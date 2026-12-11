@@ -154,6 +154,7 @@ final class WindowState: ObservableObject, Identifiable {
     @Published var place: Place = .sessions {
         didSet {
             save(place.rawValue, "place")
+            if oldValue != place { AppTelemetry.shared.placeOpened(place, window: id) }   // LAB-2994
             if centre.place != place, !(place == .sessions && centre.place == nil) { centre = place.centre }
         }
     }

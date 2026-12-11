@@ -18,7 +18,7 @@ shows; in a shorter window the list scrolls and the foot stays.
 | | Evals | ⌃⌘8 | The exam: test models and agents on benchmarks |
 | | Train | ⌃⌘R | Training jobs inside the data boundary, datasets, the model registry, what to label next |
 | **Run** · operate it and deliver it | Loops | ⌃⌘6 | Work that runs by itself |
-| | Trace | ⌃⌘9 | Every agent action: History (its first tab), X-ray and Cost (planned) |
+| | Trace | ⌃⌘9 | Every agent action: History (its first tab), Traces, Cost and Settings (help 27) |
 | | Resources | ⌃⌘5 | Memory, CPU, sessions and processes on this Mac |
 | | Ship | ⌃⌘S | Package checks, promotion, deploys, bundles and the way back |
 | **Learn** · under a line below Ship | Emulator | ⌃⌘E | A whole agent system (Acme 2015 or your project) running on this Mac: real code, recorded models |

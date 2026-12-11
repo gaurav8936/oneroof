@@ -163,6 +163,7 @@ enum LoopEngine {
                 try? ledger.addOutcome(loop: l.id, runId: runId, kind: "commit", title: c.subject, link: "commit:\(c.sha)@\(l.branch)")
             }
         }
+        RoofdTelemetry.loopRun(loop: l.id, runId: runId, started: line.started, ended: line.ended, result: result, reason: l.stopReason)   // LAB-2994
         if l.state == .failed { LoopAlert.send(loop: l, reason: l.stopReason ?? "stopped at a limit") }
     }
 

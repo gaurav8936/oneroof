@@ -1,6 +1,6 @@
 import Foundation
 
-// LAB-2965 · Observability (decision: docs/decisions/20261210_01_observability-trace-model.md). One Roof records what
+// LAB-2965 · Observability (decision: docs/decisions/20261210_07_observability-trace-model.md). One Roof records what
 // it and the agents do as OpenTelemetry-shaped spans: a trace id (32 hex), a span id (16 hex), a parent, a name, start
 // and end, a status, and attributes named after the OpenTelemetry GenAI semantic conventions where one exists
 // (`gen_ai.*`), and `oneroof.*` otherwise. The spans live on this Mac (SpanStore); export to a self-hosted Langfuse

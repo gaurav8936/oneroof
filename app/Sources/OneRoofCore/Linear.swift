@@ -166,11 +166,18 @@ public final class LinearClient: @unchecked Sendable {
         if let transport { return try transport(req) }
         let sem = DispatchSemaphore(value: 0)
         var result: Result<(Int, Data), Error> = .failure(Failure.api("no response"))
+        let t0 = Date()
         URLSession.shared.dataTask(with: req) { d, r, e in
             if let e { result = .failure(e) } else { result = .success(((r as? HTTPURLResponse)?.statusCode ?? 0, d ?? Data())) }
             sem.signal()
         }.resume()
         sem.wait()
+        // LAB-2996: every Linear call is a tool span (One Roof's own tool calls, the shared shape). The body is not kept.
+        let code = (try? result.get())?.0
+        let failed: String? = { if case .failure(let e) = result { return e.localizedDescription }; return code.map { (200..<300).contains($0) ? nil : "HTTP \($0)" } ?? nil }()
+        Tracer.shared.toolCall(TracedToolCall(system: "one-roof", tool: req.httpMethod == "PUT" ? "linear.upload" : "linear.graphql",
+                                              resultBytes: (try? result.get())?.1.count, start: t0, error: failed, source: .app,
+                                              attributes: ["http.response.status_code": .int(code ?? 0), "server.address": .string(req.url?.host ?? "")]))
         return try result.get()
     }
 

@@ -119,6 +119,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: n.identifier, content: c, trigger: nil))
     }
 
+    /// LAB-2997 · a Trace alert (a cost, error, slow-tool or quota line was crossed): the same permission rules as the
+    /// other banners, its own thread; a click opens Trace.
+    func postAlert(id: String, title: String, body: String) {
+        guard let center else { return }
+        permission { st in
+            guard NotePermission.action(st, askedThisLaunch: self.askedThisLaunch) == .deliver else { return }
+            let c = UNMutableNotificationContent()
+            c.title = title
+            c.body = String(body.prefix(240))
+            c.threadIdentifier = "trace-alerts"
+            c.userInfo = ["kind": "trace"]
+            center.add(UNNotificationRequest(identifier: "trace-" + id, content: c, trigger: nil))
+        }
+    }
+
     /// The session is gone: drop its banners.
     func clear(session: String) {
         gate.forget(session: session)
@@ -137,8 +152,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let sid = response.notification.request.content.userInfo["session"] as? String
+        let trace = response.notification.request.content.userInfo["kind"] as? String == "trace"
         DispatchQueue.main.async {
             if let sid { self.model?.showSession(sid) }
+            if trace { NSApp.activate(ignoringOtherApps: true); self.model?.active.open(.trace) }   // LAB-2997
             completionHandler()
         }
     }

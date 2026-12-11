@@ -88,6 +88,9 @@ T0=$(date +%s); STARTED=$(date '+%Y-%m-%d %H:%M')
 LOCKED=0; ioreg -n Root -d1 -a 2>/dev/null | grep -A1 CGSSessionScreenIsLocked | grep -q true && LOCKED=1
 say "oneroof-test $VERSION → $OUT (suites $SUITES$([ "$QUICK" = 1 ] && echo ', quick')$([ "$LOCKED" = 1 ] && echo ', SCREEN LOCKED'))"
 [ "${OTHERS:-0}" -gt 0 ] && say "⚠ $OTHERS other One Roof test build(s) running: CPU numbers will be noisier"
+# LAB-2999: sample the Mac (free disk, disk I/O, load, processes, mdworkers, Spotlight CPU, swap) now and every 30 s;
+# the summary goes into env.json and the report shows it next to any regression.
+python3 "$T/machine_context.py" start "$OUT" --every 30 2>/dev/null
 
 # ── the test copy ──
 APP="$OUT/app/One Roof.app"; mkdir -p "$OUT/app"
@@ -99,7 +102,7 @@ fi
 ditto "$SRC" "$APP" || exit 2
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier io.github.gaurav8936.oneroof.perf" "$APP/Contents/Info.plist"
 codesign --force --deep -s - "$APP" >> "$LOG" 2>&1
-trap '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$APP" 2>/dev/null; bash "$APPDIR/scripts/stop-test-roofd.sh" "$OUT/app" >/dev/null 2>&1' EXIT
+trap '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$APP" 2>/dev/null; bash "$APPDIR/scripts/stop-test-roofd.sh" "$OUT/app" >/dev/null 2>&1; [ -f "$OUT/machine-context.pid" ] && python3 "$T/machine_context.py" stop "$OUT" >/dev/null 2>&1' EXIT
 if [ -z "$PROFILE" ]; then PROFILE="$OUT/profile"; bash "$T/make-profile.sh" "$PROFILE" || { say "no profile to copy"; exit 2; }; fi
 
 INST="/Applications/One Roof.app/Contents/MacOS/roofd"
@@ -196,9 +199,10 @@ for s in functional suite perf compare sim; do has "$s" && timed "$s" "suite_$s"
 AFTER=$(installed)
 [ "$BEFORE" = "$AFTER" ] || say "⚠ INSTALLED ROOFD CHANGED during the run: $BEFORE → $AFTER"
 COMMIT=$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null)
+python3 "$T/machine_context.py" stop "$OUT" > "$OUT/machine.json" 2>/dev/null || echo '{}' > "$OUT/machine.json"
 python3 - "$OUT/env.json" <<PY
 import json, sys
-json.dump(dict(version="$VERSION", commit="$COMMIT", started="$STARTED", quick=$QUICK == 1, screen_locked=$LOCKED == 1,
+json.dump(dict(machine=json.load(open("$OUT/machine.json")), version="$VERSION", commit="$COMMIT", started="$STARTED", quick=$QUICK == 1, screen_locked=$LOCKED == 1,
                suites="$SUITES".split(','), suite_seconds={${SUITE_SECS%, }}, total_seconds=$(( $(date +%s) - T0 )),
                regression_pct=json.load(open("$LIMITS"))["regression_pct"], installed_roofd_before="$BEFORE", installed_roofd_after="$AFTER",
                gate="$GATE", other_test_builds=${OTHERS:-0}), open(sys.argv[1], "w"), indent=1)

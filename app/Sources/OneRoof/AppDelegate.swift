@@ -123,12 +123,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !model.settings.setupDone, !SelfTest.isActive || Prefs.freshProfile {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.showSetup(nil) }
         }
+        AppTelemetry.shared.start(model: model)   // LAB-2994
         SelfTest.runIfRequested(app: self)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         // LAB-706: AppKit closes every window after this; they must stay "open" so they all come back.
         MainWindowController.quitting = true
+        AppTelemetry.shared.quit()   // LAB-2994
         LocalModel.shared.stop()
     }
 
