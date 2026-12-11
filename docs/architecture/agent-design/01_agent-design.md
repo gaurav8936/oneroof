@@ -139,7 +139,7 @@ never quoted dollars. The baseline is the same calls all on L3 (code steps too, 
 `TierSavings` reports calls and share per tier, escalations, cost and the saving.
 
 Observability (LAB-2996) owns the span schema. Calls go through the `ToolCallSink` protocol: the run folder
-(`calls.jsonl`) and, since LAB-2996 landed on ganarasi/live, `SpanToolCallSink`, which records each call as an
+(`calls.jsonl`) and, since LAB-2996 landed on the live branch, `SpanToolCallSink`, which records each call as an
 `execute_tool <tool>` span (system `agent-design`, one trace per run) with `oneroof.tool.tier`, the escalated-from tier,
 cost units against L3, mode, input hash and whether the result was used, so runs show in Trace › Traces. The spans are
 laid out on the run's virtual clock from its real start (`oneroof.clock`). Insights over coding agents' spans and a

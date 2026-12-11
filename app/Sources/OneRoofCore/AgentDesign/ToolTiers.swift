@@ -13,7 +13,7 @@ import Foundation
 // / 4) and say so.
 //
 // LAB-2971 shares `ToolCallRecord`. Observability (LAB-2996) owns the span schema; until its tool-call span API is on
-// ganarasi/live, records go through `ToolCallSink`, and an adapter maps them onto spans when it lands.
+// the live branch, records go through `ToolCallSink`, and an adapter maps them onto spans when it lands.
 
 public enum ToolTier: Int, Codable, CaseIterable, Comparable, Sendable {
     case l1 = 1, l2 = 2, l3 = 3

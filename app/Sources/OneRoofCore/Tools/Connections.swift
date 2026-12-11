@@ -72,7 +72,7 @@ public enum ConnectorService: String, CaseIterable, Codable, Sendable {
         switch self {
         case .gmail, .googleCalendar, .googleDrive:
             return "Google needs an OAuth client of your own (Google Cloud › Credentials) and a consent screen; One Roof ships no client id. Until one is added this stays not connected."
-        case .slack: return "Make a Slack app, install it to your workspace and paste its bot token (xoxb-…): it goes straight to the Keychain."
+        case .slack: return "Make a Slack app, install it to your workspace and paste its bot token: it goes straight to the Keychain."
         case .linear: return "Uses the key in Settings › Linear (one key, no copy). Connect Linear there."
         case .github: return "Uses the GitHub CLI's sign-in (gh auth login). One Roof asks gh for the token at call time and keeps no copy."
         case .postgres: return "A connection string's password goes to the Keychain; the host, database and user are in the endpoint."

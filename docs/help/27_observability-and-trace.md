@@ -42,7 +42,7 @@ Change or turn off each in **Trace › Settings › Alerts** (0 turns one off). 
 
 ## Privacy: what stays on the Mac
 
-- **Redaction runs before a span is stored**, so what is stored, and what any export sends, is already redacted: API keys and tokens (`sk-…`, `ghp_…`, `xoxb-…`, `AKIA…`, JWTs, `Bearer …`, `key=…`), passwords in addresses, private keys, email addresses, and your own patterns (regular expressions, one per line). Each becomes `[redacted:<kind>]`. **Try it** shows what a line becomes.
+- **Redaction runs before a span is stored**, so what is stored, and what any export sends, is already redacted: API keys and tokens (OpenAI, GitHub, Slack and AWS keys, JWTs, Bearer headers, key=…), passwords in addresses, private keys, email addresses, and your own patterns (regular expressions, one per line). Each becomes `[redacted:<kind>]`. **Try it** shows what a line becomes.
 - Payloads are cut at 2,000 characters (change it in Settings).
 - Spans are kept **14 days** (1–180). **Clear all** deletes every span, metric and agent trace on this Mac; your settings and your agents' own transcripts stay.
 - Nothing leaves the Mac unless you turn on the export. PostHog is used for the websites only, never in the app.

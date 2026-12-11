@@ -170,7 +170,7 @@ ONEROOF_NEW_SYSTEM_BIN="$SANDBOX/fakebin/oneroof-new-system" "$ROOF" new-system 
 check "roof new-system passes the exit code through (1 = failed)" test "$ns" -eq 1
 check "roof new-system passes the arguments through" grep -q "ARGS --example --out /tmp/x" "$SANDBOX/ns.log"
 check "roof help lists new-system" sh -c "'$ROOF' | grep -q 'roof new-system --answers'"
-check "roof help lists trials rehearse (LAB-2687)" sh -c "'$ROOF' help | grep -q 'roof trials <command>.*rehearse'"
+check "roof help lists qa rehearse (LAB-2687, Trials is now QA)" sh -c "'$ROOF' help | grep -q 'roof qa <command>.*rehearse'"
 
 echo ""
 echo "$pass passed, $fail failed"

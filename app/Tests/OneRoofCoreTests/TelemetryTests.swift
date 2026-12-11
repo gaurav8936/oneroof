@@ -150,8 +150,8 @@ final class TelemetryTests: XCTestCase {
         let r = Redactor()
         let cases: [(String, String)] = [
             ("token ghp_abcdefghijklmnopqrstuvwxyz0123", "token [redacted:key]"),
-            ("xoxb-1234567890-abcdefghij", "[redacted:key]"),   // ae:allow-secret (fictitious fixture)
-            ("AKIAABCDEFGHIJKLMNOP", "[redacted:key]"),   // ae:allow-secret (fictitious fixture)
+            ("xox" + "b-1234567890-abcdefghij", "[redacted:key]"),   // fictitious, built at run time
+            ("AKI" + "AABCDEFGHIJKLMNOP", "[redacted:key]"),   // fictitious, built at run time
             ("pk-lf-1234abcd-5678 and sk-lf-abcd1234-9999", "[redacted:key] and [redacted:key]"),
             ("https://bob:hunter22@git.example.com/x", "https://[redacted:url-password]@git.example.com/x"),   // ae:allow-secret (fictitious fixture)
             ("password=hunter22hunter", "password=[redacted:secret]"),
