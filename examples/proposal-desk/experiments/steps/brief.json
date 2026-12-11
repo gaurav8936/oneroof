@@ -1,0 +1,233 @@
+{
+ "ref": {
+  "id": "services-sales-proposal",
+  "version": "1.0.0"
+ },
+ "title": "Services sales proposal",
+ "final_contract": {
+  "id": "commercial-proposal",
+  "version": "1.0.0"
+ },
+ "issue_date": "2026-12-10",
+ "sections": [
+  {
+   "id": "summary",
+   "title": "Summary",
+   "min_words": 20,
+   "max_words": 120,
+   "guidance": "Two to four sentences: who it is for, what we will do, the total and the start date. Over budget is said here."
+  },
+  {
+   "id": "understanding",
+   "title": "What we heard",
+   "min_words": 15,
+   "max_words": 200,
+   "guidance": "The client's goal and constraints in their own words, from the request only. Renewals open with what the last engagement delivered."
+  },
+  {
+   "id": "scope",
+   "title": "Scope",
+   "min_words": 10,
+   "max_words": 250,
+   "guidance": "One line per service, named exactly as in the price list, with what is in and what is out."
+  },
+  {
+   "id": "approach",
+   "title": "Approach",
+   "min_words": 15,
+   "max_words": 250,
+   "guidance": "How the work runs, in phases, with what the client sees at the end of each."
+  },
+  {
+   "id": "timeline",
+   "title": "Timeline",
+   "min_words": 10,
+   "max_words": 150,
+   "guidance": "Start date, phase lengths in weeks, and the end date. Never promise a date the request does not allow."
+  },
+  {
+   "id": "pricing",
+   "title": "Pricing",
+   "min_words": 5,
+   "max_words": 120,
+   "guidance": "A sentence or two; the table is rendered by code from the line items. Name the discount if one applies."
+  },
+  {
+   "id": "team",
+   "title": "Team",
+   "min_words": 5,
+   "max_words": 120,
+   "guidance": "Roles, not names: lead, designer, engineer, strategist as the scope needs."
+  },
+  {
+   "id": "next-steps",
+   "title": "Next steps",
+   "min_words": 10,
+   "max_words": 120,
+   "guidance": "What the client does to accept, and that prices hold for 30 days."
+  }
+ ],
+ "length_words": {
+  "min": 150,
+  "max": 1600
+ },
+ "rules": [
+  "Prices come only from the price list. No other figure with a currency sign appears, except the client's stated budget. Monthly services show the number of months as the quantity.",
+  "Discounts are the list's only. A renewal gets the loyalty discount (5%). Three or more services on one proposal for an enterprise client get the bundle discount (8%). Never both; never another.",
+  "Facts come from the request. The client's name, budget, deadline and constraints are the request's words. A fact the request does not give is asked of the account lead, never assumed.",
+  "Over budget is said, not hidden. When the total is above the client's stated budget, the summary says so and the scope offers what to phase later.",
+  "No placeholders. Nothing like TBD, [insert ...], lorem ipsum or a template marker reaches the client.",
+  "Links go only to sections of the proposal or to brightline.example pages.",
+  "Renewals open the understanding section with what the last engagement delivered, from the request's words.",
+  "Prices hold for 30 days from the proposal date.",
+  "Every proposal is signed off by the account lead before anything is sent to a client. The desk never sends a proposal itself."
+ ],
+ "discount_policy": {
+  "allowed": [
+   "loyalty",
+   "bundle"
+  ],
+  "at_most_one": true
+ },
+ "evidence_requirements": [
+  {
+   "section": "summary",
+   "sources": [
+    "request"
+   ],
+   "min_pointers": 1
+  },
+  {
+   "section": "understanding",
+   "sources": [
+    "request",
+    "account_lead"
+   ],
+   "min_pointers": 1
+  },
+  {
+   "section": "scope",
+   "sources": [
+    "price_list"
+   ],
+   "min_pointers": 1
+  },
+  {
+   "section": "timeline",
+   "sources": [
+    "request",
+    "account_lead"
+   ],
+   "min_pointers": 1
+  },
+  {
+   "section": "pricing",
+   "sources": [
+    "price_list"
+   ],
+   "min_pointers": 1
+  }
+ ],
+ "price_list": {
+  "price_source": "brightline-price-list@2026-12",
+  "currency": "USD",
+  "services": [
+   {
+    "sku": "brand-strategy",
+    "name": "Brand strategy workshops",
+    "unit": "project",
+    "price": 18000
+   },
+   {
+    "sku": "ux-research",
+    "name": "UX research sprint",
+    "unit": "project",
+    "price": 14000
+   },
+   {
+    "sku": "web-design",
+    "name": "Website design (up to 12 pages)",
+    "unit": "project",
+    "price": 42000
+   },
+   {
+    "sku": "web-build",
+    "name": "Website build",
+    "unit": "project",
+    "price": 56000
+   },
+   {
+    "sku": "seo-audit",
+    "name": "SEO audit",
+    "unit": "project",
+    "price": 7500
+   },
+   {
+    "sku": "analytics-setup",
+    "name": "Analytics setup",
+    "unit": "project",
+    "price": 5000
+   },
+   {
+    "sku": "content-retainer",
+    "name": "Content retainer",
+    "unit": "month",
+    "price": 6500
+   },
+   {
+    "sku": "support-retainer",
+    "name": "Website support retainer",
+    "unit": "month",
+    "price": 2200
+   },
+   {
+    "sku": "campaign-concept",
+    "name": "Campaign concept and creative",
+    "unit": "project",
+    "price": 24000
+   },
+   {
+    "sku": "video-production",
+    "name": "Video production (one 60-second spot)",
+    "unit": "spot",
+    "price": 19000
+   },
+   {
+    "sku": "paid-social",
+    "name": "Paid social management",
+    "unit": "month",
+    "price": 4800
+   },
+   {
+    "sku": "email-program",
+    "name": "Email program setup",
+    "unit": "project",
+    "price": 8500
+   }
+  ],
+  "discounts": [
+   {
+    "code": "loyalty",
+    "name": "Loyalty discount (returning client)",
+    "percent": 5
+   },
+   {
+    "code": "bundle",
+    "name": "Bundle discount (three or more services",
+    "enterprise)": null,
+    "percent": 8
+   }
+  ]
+ },
+ "how_to_fill_the_contract": [
+  "sections: one per playbook section, in the order listed, with the same id and title",
+  "request: {id: meta.request_id, text: the request verbatim}; date: issue_date",
+  "contract: final_contract; playbook: ref",
+  "facts and provenance: copy intake.facts and intake.provenance exactly; a provenance entry for 'client' too (source request, the quote from the request)",
+  "line_items: sku, description (the list name), qty, unit, unit_price and amount from price_list; price_source 'brightline-price-list@2026-12'; monthly services: qty = months",
+  "totals: subtotal = sum of amounts; at most one allowed discount, with its percent, amount and price_source; total = subtotal - discount",
+  "section evidence: pointers such as 'request', 'account_lead', 'price_list:<sku>', 'playbook:<rule>'; scope and pricing cite price_list:<sku>",
+  "money in prose: only list prices, the computed totals, or the client's stated budget, written exactly as in intake.facts.budget",
+  "bodies are plain text or limited Markdown (paragraphs, '- ' bullets, bold, italics); no headings, no HTML, no placeholders"
+ ]
+}

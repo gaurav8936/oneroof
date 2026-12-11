@@ -1,0 +1,326 @@
+[
+  {
+    "folds" : [
+      "proposal.services\/easy",
+      "proposal.services\/hard",
+      "proposal.services\/typical"
+    ],
+    "note" : "leave one kind out: 3 folds; each policy that learns is trained on the other kinds and judged on the held-out kind's requests. Quality is the pass rate (an invalid output counts as a fail); the oracle picks, per request, the best model and then the cheapest.",
+    "rows" : [
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/hard" : "openai\/gpt-4.1-mini",
+          "proposal.services\/typical" : "openai\/gpt-4.1-mini"
+        },
+        "cost" : 0.0037356218749999993,
+        "extraCost" : 0.0008604773643437493,
+        "invalidRate" : 0,
+        "policy" : "router",
+        "quality" : 0.875,
+        "regret" : 0.03125,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/hard" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/typical" : "google\/gemma-4-26b-a4b-it"
+        },
+        "cost" : 0.0007264351951875,
+        "extraCost" : -0.00214870931546875,
+        "invalidRate" : 0,
+        "policy" : "always-cheapest",
+        "quality" : 0.5625,
+        "regret" : 0.34375,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "openai\/gpt-4.1-mini",
+          "proposal.services\/hard" : "openai\/gpt-4.1-mini",
+          "proposal.services\/typical" : "openai\/gpt-4.1-mini"
+        },
+        "cost" : 0.00265915,
+        "extraCost" : -0.0002159945106562501,
+        "invalidRate" : 0,
+        "policy" : "always-strongest",
+        "quality" : 0.875,
+        "regret" : 0.03125,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/hard" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/typical" : "google\/gemini-3.5-flash-lite"
+        },
+        "cost" : 0.005675721875,
+        "extraCost" : 0.0028005773643437503,
+        "invalidRate" : 0,
+        "policy" : "fixed rule (incumbent)",
+        "quality" : 0.875,
+        "regret" : 0.03125,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "per request",
+          "proposal.services\/hard" : "per request",
+          "proposal.services\/typical" : "per request"
+        },
+        "cost" : 0.00287514451065625,
+        "extraCost" : 0,
+        "invalidRate" : 0.03125,
+        "policy" : "oracle",
+        "quality" : 0.90625,
+        "regret" : 0,
+        "requests" : 16
+      }
+    ],
+    "step" : "compose"
+  },
+  {
+    "folds" : [
+      "proposal.services\/easy",
+      "proposal.services\/hard",
+      "proposal.services\/typical"
+    ],
+    "note" : "leave one kind out: 3 folds; each policy that learns is trained on the other kinds and judged on the held-out kind's requests. Quality is the pass rate (an invalid output counts as a fail); the oracle picks, per request, the best model and then the cheapest.",
+    "rows" : [
+      {
+        "choices" : {
+          "proposal.services\/easy" : "openai\/gpt-4.1-mini",
+          "proposal.services\/hard" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/typical" : "google\/gemini-3.5-flash-lite"
+        },
+        "cost" : 0.001110240625,
+        "extraCost" : 0.00062896562603125,
+        "invalidRate" : 0,
+        "policy" : "router",
+        "quality" : 0.96875,
+        "regret" : 0.03125,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/hard" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/typical" : "google\/gemma-4-26b-a4b-it"
+        },
+        "cost" : 0.00032528879,
+        "extraCost" : -0.00015598620896875,
+        "invalidRate" : 0,
+        "policy" : "always-cheapest",
+        "quality" : 0.46875,
+        "regret" : 0.53125,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "openai\/gpt-4.1-mini",
+          "proposal.services\/hard" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/typical" : "google\/gemini-3.5-flash-lite"
+        },
+        "cost" : 0.001110240625,
+        "extraCost" : 0.00062896562603125,
+        "invalidRate" : 0,
+        "policy" : "always-strongest",
+        "quality" : 0.96875,
+        "regret" : 0.03125,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/hard" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/typical" : "google\/gemini-3.5-flash-lite"
+        },
+        "cost" : 0.0012584031249999999,
+        "extraCost" : 0.0007771281260312499,
+        "invalidRate" : 0,
+        "policy" : "fixed rule (incumbent)",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "per request",
+          "proposal.services\/hard" : "per request",
+          "proposal.services\/typical" : "per request"
+        },
+        "cost" : 0.00048127499896875,
+        "extraCost" : 0,
+        "invalidRate" : 0,
+        "policy" : "oracle",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 16
+      }
+    ],
+    "step" : "critique"
+  },
+  {
+    "folds" : [
+      "proposal.services\/easy",
+      "proposal.services\/hard",
+      "proposal.services\/typical"
+    ],
+    "note" : "leave one kind out: 3 folds; each policy that learns is trained on the other kinds and judged on the held-out kind's requests. Quality is the pass rate (an invalid output counts as a fail); the oracle picks, per request, the best model and then the cheapest.",
+    "rows" : [
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/hard" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/typical" : "google\/gemma-4-26b-a4b-it"
+        },
+        "cost" : 0.00033690850684375004,
+        "extraCost" : 3.880625000000047e-06,
+        "invalidRate" : 0,
+        "policy" : "router",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/hard" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/typical" : "google\/gemma-4-26b-a4b-it"
+        },
+        "cost" : 0.00033690850684375004,
+        "extraCost" : 3.880625000000047e-06,
+        "invalidRate" : 0,
+        "policy" : "always-cheapest",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/hard" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/typical" : "google\/gemma-4-26b-a4b-it"
+        },
+        "cost" : 0.00033690850684375004,
+        "extraCost" : 3.880625000000047e-06,
+        "invalidRate" : 0,
+        "policy" : "always-strongest",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/hard" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/typical" : "google\/gemini-3.5-flash-lite"
+        },
+        "cost" : 0.0018946875,
+        "extraCost" : 0.0015616596181562501,
+        "invalidRate" : 0,
+        "policy" : "fixed rule (incumbent)",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 16
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "per request",
+          "proposal.services\/hard" : "per request",
+          "proposal.services\/typical" : "per request"
+        },
+        "cost" : 0.00033302788184375,
+        "extraCost" : 0,
+        "invalidRate" : 0,
+        "policy" : "oracle",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 16
+      }
+    ],
+    "step" : "plan"
+  },
+  {
+    "folds" : [
+      "proposal.services\/easy",
+      "proposal.services\/hard",
+      "proposal.services\/typical"
+    ],
+    "note" : "leave one kind out: 3 folds; each policy that learns is trained on the other kinds and judged on the held-out kind's requests. Quality is the pass rate (an invalid output counts as a fail); the oracle picks, per request, the best model and then the cheapest.",
+    "rows" : [
+      {
+        "choices" : {
+          "proposal.services\/easy" : "qwen\/qwen3-235b-a22b-2507",
+          "proposal.services\/hard" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/typical" : "qwen\/qwen3-235b-a22b-2507"
+        },
+        "cost" : 0.00028481635451562494,
+        "extraCost" : 5.635250785156236e-05,
+        "invalidRate" : 0,
+        "policy" : "router",
+        "quality" : 0.9921875,
+        "regret" : 0.0078125,
+        "requests" : 128
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/hard" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/typical" : "google\/gemma-4-26b-a4b-it"
+        },
+        "cost" : 0.00023629568021875003,
+        "extraCost" : 7.83183355468746e-06,
+        "invalidRate" : 0,
+        "policy" : "always-cheapest",
+        "quality" : 0.9921875,
+        "regret" : 0.0078125,
+        "requests" : 128
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "qwen\/qwen3-235b-a22b-2507",
+          "proposal.services\/hard" : "google\/gemma-4-26b-a4b-it",
+          "proposal.services\/typical" : "qwen\/qwen3-235b-a22b-2507"
+        },
+        "cost" : 0.00028481635451562494,
+        "extraCost" : 5.635250785156236e-05,
+        "invalidRate" : 0,
+        "policy" : "always-strongest",
+        "quality" : 0.9921875,
+        "regret" : 0.0078125,
+        "requests" : 128
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/hard" : "google\/gemini-3.5-flash-lite",
+          "proposal.services\/typical" : "google\/gemini-3.5-flash-lite"
+        },
+        "cost" : 0.0013050890625000006,
+        "extraCost" : 0.001076625215835938,
+        "invalidRate" : 0,
+        "policy" : "fixed rule (incumbent)",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 128
+      },
+      {
+        "choices" : {
+          "proposal.services\/easy" : "per request",
+          "proposal.services\/hard" : "per request",
+          "proposal.services\/typical" : "per request"
+        },
+        "cost" : 0.00022846384666406257,
+        "extraCost" : 0,
+        "invalidRate" : 0,
+        "policy" : "oracle",
+        "quality" : 1,
+        "regret" : 0,
+        "requests" : 128
+      }
+    ],
+    "step" : "write-section"
+  }
+]

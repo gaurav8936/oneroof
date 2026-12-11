@@ -1,0 +1,70 @@
+# Proposal desk · compose step · a per-step model-routing experiment (Lab 3, LAB-3004; runner LAB-3006).
+#
+# Which model should compose the final proposal? The earlier steps are frozen: each request line carries this step's exact input from
+# one reference run of the desk (the incumbent played every step), so any difference comes from the model.
+# Validity is kept apart from quality: `json_object` is a validity check (an answer that is not one JSON object of the
+# step's shape is INVALID, counted against the model by Train's router); the other checks are quality (a usable answer
+# that breaks a rule FAILS). Checks: step_checks.py. Brightline Studio and every client here are fictitious.
+#   roof experiment plan examples/proposal-desk/experiments/steps/compose.experiment.yaml
+#   roof experiment run  examples/proposal-desk/experiments/steps/compose.experiment.yaml --parallel 6
+#   roof experiment score <run folder>   then Train › Router (or `roof train router proposal-desk <run folders>`)
+
+id: proposal-desk-step-compose
+title: Proposal desk, compose the final proposal (per-step, synthetic)
+
+system:
+  name: proposal-desk
+  step: compose
+  task_type: generate-html     # the studio type for "the deliverable": the contract that code renders as HTML
+  reference_run: one incumbent reference run per request (frozen step inputs in compose.requests.jsonl)
+
+prompt:
+  system: |
+    You work for Brightline Studio, a fictitious design agency, inside one step of a playbook run. Answer with one JSON object and nothing else (no prose, no Markdown fence needed). Never invent prices: use only the price list in the playbook brief. A fact the request does not give is listed as an open question, never assumed.
+    Compose the final deliverable (the commercial-proposal contract) from the plan and the written sections: keep every section, merge the line items, compute the totals and carry assumptions and open questions. Follow the brief's how_to_fill_the_contract list exactly.
+    The JSON object has this shape:
+    {"contract": {"id": "...", "version": "..."}, "playbook": {"id": "...", "version": "..."}, "request": {"id": "...", "text": "..."}, "title": "...", "client": "...", "date": "...", "facts": {}, "sections": [{"id": "...", "title": "...", "body": "...", "evidence": ["..."]}], "line_items": [{"sku": "...", "description": "...", "qty": 1, "unit": "...", "unit_price": 0, "amount": 0, "price_source": "..."}], "totals": {"currency": "USD", "subtotal": 0, "discount": null, "total": 0}, "assumptions": ["..."], "open_questions": ["..."], "provenance": {}}
+  template: |
+    PLAYBOOK BRIEF (sections with word bounds, rules, the price list, the discount policy)
+    {{context.brief}}
+
+    THIS STEP'S INPUT (frozen from the earlier steps)
+    {{context.input}}
+
+    Answer with the JSON object only.
+  context:
+    brief: {file: brief.json}
+
+requests:
+  path: compose.requests.jsonl
+
+models:
+  - {id: google/gemini-3.5-flash-lite, tier: small, incumbent: true}
+  - {id: google/gemma-4-26b-a4b-it, tier: small, label: open-weight}
+  - {id: qwen/qwen3-235b-a22b-2507, tier: mid, label: open-weight}
+  - {id: openai/gpt-4.1-mini, tier: mid}
+  - {id: google/gemini-3.6-flash, tier: mid}
+
+repeats: 2
+
+generation:
+  max_tokens: 6000
+  temperature: 0
+  retries: 2
+  timeout: 180
+
+budget:
+  max_usd: 4.0
+  expected_output_tokens: [1500, 3500]
+
+scoring:
+  checks:
+    - {name: custom, label: json_object, python: step_checks.py:json_object, step: compose, validity: true}
+    - {name: custom, label: compose_sections, python: step_checks.py:compose_sections}
+    - {name: custom, label: compose_prices, python: step_checks.py:compose_prices}
+    - {name: custom, label: compose_totals, python: step_checks.py:compose_totals}
+    - {name: custom, label: compose_prose_money, python: step_checks.py:compose_prose_money}
+    - {name: custom, label: compose_facts, python: step_checks.py:compose_facts}
+    - {name: custom, label: compose_plain, python: step_checks.py:compose_plain}
+    - {name: custom, label: compose_length, python: step_checks.py:compose_length}
+    - {name: custom, label: no_placeholders, python: step_checks.py:no_placeholders}

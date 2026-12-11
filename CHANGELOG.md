@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1 (unreleased)
+
+- **`roof train router <project> <run>...`: Train › Router headless.** Router v0 from scored experiment runs (validity gate, Wilson LCB, cost), examined against always-cheapest, always-strongest, the incumbent and the oracle; writes `train/registry/router.json` + `router-exam.json` (LAB-3008, LAB-3044).
+- **Ship packages the router as JSON and the evidence it was judged on.** `router_model: train/registry/router.json` (was `router.joblib`), summarised in package.json; `evidence: {name: path}` copies the experiment summary, the router exam and the QA report into `evidence/` (LAB-3044, LAB-3019).
+- **Proposal desk: the per-step experiments and every code tool with a contract.** Four step experiments (plan, write-section, compose, critique × 5 models, frozen inputs, validity apart from quality, `experiments/steps/`); six tools with contracts, fixtures and recordings (price lookup, the contract checks, the renderer, HTML checks, playbook match, re-key); `tools/lab-evidence.py` (LAB-3004).
+- **`oneroof-harness <project> tools-test [--record]`:** the Tools place's Tests tab headless (LAB-2963).
+
 ## 2.2.0
 
 The studio places: Experiments and the router, Tools and Connectors, Observability (Trace), Agent design, work without picking an agent, and Home › Flashback.

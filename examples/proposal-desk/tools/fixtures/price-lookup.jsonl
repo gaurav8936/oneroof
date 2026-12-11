@@ -1,0 +1,3 @@
+{"name": "a sku", "input": {"sku": "seo-audit"}, "expect": {"result": "ok", "outputs": {"items": [{"sku": "seo-audit", "name": "SEO audit", "unit": "project", "price": 7500.0, "currency": "USD", "price_source": "brightline-price-list@2026-12"}]}}}
+{"name": "words", "input": {"query": "support retainer"}, "expect": {"result": "ok", "outputs": {"items": [{"sku": "support-retainer", "name": "Website support retainer", "unit": "month", "price": 2200.0, "currency": "USD", "price_source": "brightline-price-list@2026-12"}]}}}
+{"name": "not on the list", "input": {"sku": "logo-design"}, "expect": {"result": "not_found"}}

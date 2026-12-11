@@ -12,6 +12,8 @@ import OneRoofCore
 //     oneroof-harness <project> exam <set>
 //     oneroof-harness <project> package
 //     oneroof-harness <project> e2e <sample> [--exam <set>]           request → rehearse → exam → package
+//     oneroof-harness <project> train-router <run folder>...           Train › Router headless: router.json + router-exam.json (LAB-3044)
+//     oneroof-harness <project> tools-test [--record]                 every project tool's contract and fixtures (Tools › Tests)
 //     oneroof-harness <project> coverage                              the project's coverage of the 85 capabilities
 //     oneroof-harness <project> templates-export [--out DIR]          templates/ (built-ins and the project's own)
 //     oneroof-harness <dir> templates-read                            what a templates/ folder holds (and refuses)
@@ -50,6 +52,48 @@ extension HeadlessWorkbench { func history() -> [WorkbenchEvent] { events.histor
 
 // Commands that need no emulator.
 switch command {
+case "train-router":
+    // Lab 3 · Train › Router headless (LAB-3008, LAB-3044): train router v0 from experiment run folders, examine each
+    // step against the baselines, write <project>/train/registry/router.json + router-exam.json. No model calls.
+    let runs = args.compactMap { ExperimentRun.load(URL(fileURLWithPath: $0).standardizedFileURL.path) }
+    guard !runs.isEmpty, runs.count == args.count else {
+        emit(.object(["step": "train-router", "ok": false, "reason": .string("give one or more experiment run folders (each with experiment.json and runs.jsonl); read \(runs.count) of \(args.count)")]))
+        exit(1)
+    }
+    do {
+        let (r, exams, folder) = try RouterStore.trainAndSave(runs: runs, projectRoot: project, dataDir: EvalEngine.dataDir)
+        let steps: [JSONValue] = r.steps.map { s in
+            let d = r.decide(step: s.step)
+            return .object(["step": .string(s.step), "task_type": .string(s.taskType), "incumbent": .string(s.incumbent),
+                            "chosen": .string(d.model), "why": .string(d.why), "fallback": .bool(d.fallback),
+                            "admitted": .array(s.candidates.filter { $0.state.admitted }.map { .string($0.model) })])
+        }
+        let ex: [JSONValue] = exams.map { e in
+            .object(["step": .string(e.step), "folds": .number(Double(e.folds.count)),
+                     "rows": .array(e.rows.map { .object(["policy": .string($0.policy), "quality": .number($0.quality), "cost": .number($0.cost),
+                                                          "regret": .number($0.regret), "invalid_rate": .number($0.invalidRate)]) })])
+        }
+        emit(.object(["step": "train-router", "ok": true, "router": .string(RouterStore.routerPath(folder)),
+                      "exam": .string(RouterStore.examPath(folder)), "runs": .number(Double(runs.count)),
+                      "scored_cells": .number(Double(runs.reduce(0) { $0 + $1.scoredCount })), "steps": .array(steps), "exams": .array(ex)]))
+        exit(0)
+    } catch {
+        emit(.object(["step": "train-router", "ok": false, "reason": .string("\(error)")]))
+        exit(1)
+    }
+case "tools-test":
+    // Lab 3 · the Tools place's Tests tab headless (LAB-2963): every project tool's contract and fixtures; with --record
+    // each passing real answer of a safe tool is kept as a recording for the emulator. Exit 1 if any tool fails.
+    let record = args.contains("--record")
+    let catalog = ToolCatalog.load(project: project)
+    let reports = ToolConformance.runAll(project: project, catalog: catalog, runner: ToolRunner(project: project), record: record)
+    for r in reports {
+        emit(.object(["step": "tools-test", "tool": .string(r.tool), "ok": .bool(r.pass), "line": .string(r.line),
+                      "contract_problems": .array(r.contractProblems.map { .string($0) }),
+                      "fixtures": .array(r.results.map { .object(["name": .string($0.fixture), "pass": .bool($0.pass), "source": .string($0.source.rawValue),
+                                                                  "problems": .array($0.problems.map { .string($0) })]) })]))
+    }
+    exit(!reports.isEmpty && reports.allSatisfy(\.pass) ? 0 : 1)
 case "coverage":
     let c = CapabilityOverlay.coverage(project: project)
     emit(.object(["step": "coverage", "ok": true, "exercised": .number(Double(c.count)), "of": .number(Double(c.total)), "line": .string(c.line),
