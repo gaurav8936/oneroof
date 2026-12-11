@@ -102,7 +102,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     // exam); RUN operates and delivers it. Intake, Factory, Agents, Train and Ship are PLANNED placeholders; History
     // folds into Trace (its first tab). The case order is the rail order (LAB-2332 had six groups).
     case home, needsYou, sessions, work               // WORK · your desk, today
-    case intake, factory, agents, evals, train        // BUILD · design and prove a system
+    case intake, tools, factory, agents, evals, train   // BUILD · design and prove a system (2.2.0 LAB-2980: Tools before Factory)
     case loops, trace, machine, ship                  // RUN · operate it and deliver it
     case emulator, trials, learn                      // SANDBOX · under a line below Ship: the engine, what drives and judges it, what explains it (D10; Trials T1 / D70)
     public var id: String { rawValue }
@@ -117,12 +117,12 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
 
     public var title: String {
         switch self { case .home: return "Home"; case .needsYou: return "Inbox"; case .sessions: return "Sessions"; case .work: return "Projects"   // LAB-2049 (was Work); Resources: LAB-2039 (was Machine)
-        case .intake: return "Intake"; case .agents: return "Agents"; case .factory: return "Factory"; case .loops: return "Loops"; case .trace: return "Trace"
+        case .intake: return "Intake"; case .tools: return "Tools"; case .agents: return "Agents"; case .factory: return "Factory"; case .loops: return "Loops"; case .trace: return "Trace"
         case .machine: return "Resources"; case .evals: return "Evals"; case .train: return "Train"; case .ship: return "Ship"; case .emulator: return "Emulator"; case .trials: return "Trials"; case .learn: return "Learn" }
     }
     public var symbol: String {
         switch self { case .home: return "house"; case .needsYou: return "tray"; case .sessions: return "rectangle.stack"; case .work: return "square.grid.2x2"
-        case .intake: return "list.bullet.clipboard"; case .agents: return "person.2"; case .factory: return "rectangle.3.group"; case .loops: return "arrow.triangle.2.circlepath"
+        case .intake: return "list.bullet.clipboard"; case .tools: return "wrench.and.screwdriver"; case .agents: return "person.2"; case .factory: return "rectangle.3.group"; case .loops: return "arrow.triangle.2.circlepath"
         case .trace: return "waveform.path.ecg"; case .machine: return "gauge"; case .evals: return "chart.bar.xaxis"; case .train: return "brain"
         case .ship: return "shippingbox"; case .emulator: return "play.display"; case .trials: return "flask"; case .learn: return "graduationcap" }   // Trials T1a: the flask (D70)
     }
@@ -137,6 +137,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
         case .home: return "1"; case .needsYou: return "2"; case .sessions: return "3"; case .work: return "4"; case .machine: return "5"
         case .loops: return "6"; case .learn: return "7"; case .evals: return "8"; case .trace: return "9"
         case .intake: return "I"; case .agents: return "A"; case .factory: return "P"; case .train: return "R"; case .ship: return "S"
+        case .tools: return "L"      // 2.2.0 (LAB-2982): ⌃⌘L, tooLs (no menu item, place or macOS default uses it)
         case .emulator: return "E"   // 2.0.16: ⌃⌘E (no menu item, place or macOS default uses it)
         case .trials: return "X"     // Trials T1a: ⌃⌘X (⌃⌘T is a menu item's; X is free: no menu item, place or macOS default)
         }
@@ -146,7 +147,7 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     public var group: PlaceGroup {
         switch self {
         case .home, .needsYou, .sessions, .work: return .work
-        case .intake, .factory, .agents, .evals, .train: return .build
+        case .intake, .tools, .factory, .agents, .evals, .train: return .build
         case .loops, .trace, .machine, .ship: return .run
         case .emulator, .trials, .learn: return .sandbox   // 2.0.16 (D10) under a line below Ship (LAB-2492); Trials T1a (D70): SANDBOX
         }

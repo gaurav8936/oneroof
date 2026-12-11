@@ -1,4 +1,4 @@
-# The rail: Work · Build · Run · Learn, 15 places
+# The rail: Work · Build · Run · Learn, 17 places
 
 The rail is laid out for a development environment: three groups, each under a small label (— WORK —, — BUILD —,
 — RUN —) with a wider gap between groups, then a line under Ship and the **LEARN** group: the **Emulator** (a whole
@@ -12,6 +12,7 @@ shows; in a shorter window the list scrolls and the foot stays.
 | | Sessions | ⌃⌘3 | Every agent session, by window |
 | | Projects | ⌃⌘4 | Linear projects and tickets |
 | **Build** · design and prove a system | Intake | ⌃⌘I | The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety |
+| | Tools | ⌃⌘L | Every tool recipes and agents call: contracts, try a call, tests, MCP servers and connector actions (2.2.0, help page 22) |
 | | Factory | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
 | | Agents | ⌃⌘A | The record: every agent and account, signed in, limits, cost, how each does on our work |
 | | Evals | ⌃⌘8 | The exam: test models and agents on benchmarks |

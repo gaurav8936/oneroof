@@ -17,6 +17,7 @@ extension Place {
         case .sessions: return .workspace
         case .work: return .work
         case .intake: return .intake   // LAB-2452: planned
+        case .tools: return .tools     // 2.2.0 (LAB-2982)
         case .agents: return .agents   // LAB-2332: planned
         case .factory: return .factory
         case .loops: return .loops
@@ -47,6 +48,7 @@ extension CentreView {
         case .evals: return .evals
         case .history: return .trace   // LAB-2044; LAB-2332: inside Trace
         case .intake: return .intake
+        case .tools: return .tools
         case .agents: return .agents
         case .factory: return .factory
         case .train: return .train

@@ -753,6 +753,7 @@ final class CentreController: NSViewController {
         case .emulator: v = AnyView(CentreThemed(model: m, win: w) { V2EmulatorPage(model: m) })   // 2.0.16 (E2)
         case .trials: v = AnyView(CentreThemed(model: m, win: w) { V2TrialsPage() })   // Trials T1 (LAB-2558)
         case .web: v = AnyView(CentreThemed(model: m, win: w) { V2ViewerTab(model: m, win: w) })   // LAB-2889: the Viewer
+        case .tools: v = AnyView(CentreThemed(model: m, win: w) { V2ToolsPage(model: m) })   // 2.2.0 (LAB-2982): the Tools place
         case .intake, .agents, .factory, .train, .ship:   // LAB-2332: the planned places; LAB-2452: Intake
             let place = c.place ?? .agents, o = owner
             // 2.0.16 (E6): the studio places in four levels; PlannedPlacePage stays for a place with no studio page.
