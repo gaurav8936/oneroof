@@ -12,7 +12,7 @@ shows; in a shorter window the list scrolls and the foot stays.
 | | Sessions | ⌃⌘3 | Every agent session, by window |
 | | Projects | ⌃⌘4 | Linear projects and tickets |
 | **Build** · design and prove a system | Intake | ⌃⌘I | The contract with the customer: use cases, intent classification, channels and APIs, restrictions, customer controls, input safety |
-| | Tools | ⌃⌘L | Every tool recipes and agents call: contracts, try a call, tests, MCP servers and connector actions (2.2.0, help page 22) |
+| | Tools | ⌃⌘L | Every tool recipes and agents call: contracts, try a call, tests, MCP servers and connector actions (2.2.0, help page 23) |
 | | Factory | ⌃⌘P | The playbook: teams of agents (recipes) for a kind of task |
 | | Agents | ⌃⌘A | The record: every agent and account, signed in, limits, cost, how each does on our work |
 | | Evals | ⌃⌘8 | The exam: test models and agents on benchmarks |

@@ -1,6 +1,10 @@
 # Changelog
 
-## 2.2.0 (unreleased)
+## 2.2.0
+
+The studio places: Experiments and the router, Tools and Connectors, Observability (Trace), Agent design, work without picking an agent, and Home › Flashback.
+
+- **Ship › Targets: deploy a studio project to a target.** `roof ship targets|package|deploy|rollback|status|history` and a generic GitOps + Argo CD target kind; the package carries playbooks, templates, policy and a content hash, and the gates run before a deploy (LAB-3019).
 
 - **Observability: Trace › Traces, Cost and Settings.** One Roof records its own work, roofd's sessions and loop runs, and your Claude Code, Codex and Kimi sessions as traces (OpenTelemetry GenAI spans): a waterfall per trace, each turn's tokens and estimated cost, each tool call with its (redacted) arguments and result. Kept on this Mac 14 days; optional export to your own Langfuse (LAB-2993, LAB-2994, LAB-2995, LAB-2996).
 - **Cost, errors, slow tools and quota burn** in Trace › Cost and on the Resources page, with alerts when a line is crossed (LAB-2997).

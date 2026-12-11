@@ -1,7 +1,7 @@
 # Agent design: roles, contracts, context, the DAG, staging, tiers, insights, the adjudicator
 
 **Status:** built in 2.2.0 (unreleased), owner review pending · **Date:** 2026-12-10 · **Issues:** LAB-2961 (parent),
-LAB-2966–2973 · **Decision:** `docs/decisions/20261210_04_agent-design-architecture.md` · **Help:** `docs/help/24_agent-design.md`
+LAB-2966–2973 · **Decision:** `docs/decisions/20261210_04_agent-design-architecture.md` · **Help:** `docs/help/25_agent-design.md`
 
 > **One line:** a system designed in One Roof now has an agent architecture you can see and run: an orchestrator runs
 > the plan as a DAG, a planner splits the work, worker subagents do one part each, an adjudicator decides quality calls
