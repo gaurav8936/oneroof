@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.2.1 (unreleased)
+## 2.2.1 — The four desks in the app, and the router Ship carries
+
+- **The release check is clean again:** the kit is found by scanning the workspace, no fixed paths; the iPad pairing script uses `$HOME` (LAB-3072).
 
 - **The Vendor renewals desk ships in the app.** All four desks of the guide are now in One Roof: Documents → record and Rule change → action from the Acme 2015 reference, and the Vendor renewals and Proposal desk examples, listed read-only under DESIGNING (Copy to a new project makes one yours). Vendor renewals runs in Agents › Architecture and Factory › Agent run on the emulator, with seeded adjudicator cases; the package check refuses a bundle without either desk (LAB-3071).
 - **`roof train router <project> <run>...`: Train › Router headless.** Router v0 from scored experiment runs (validity gate, Wilson LCB, cost), examined against always-cheapest, always-strongest, the incumbent and the oracle; writes `train/registry/router.json` + `router-exam.json` (LAB-3008, LAB-3044).
