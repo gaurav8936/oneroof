@@ -1,0 +1,225 @@
+{
+  "labelled_by": "the agent-design lane (Claude), as stand-in labels until the owner labels these cases (LAB follow-up); not the owner's decisions",
+  "note": "Seeded disagreements for the adjudicator (LAB-2972). Brightline Studio and every client are fictitious; every value is synthetic.",
+  "cases": [
+    {
+      "case": {
+        "id": "d01",
+        "question": "The prices check failed on the first draft",
+        "step": "write",
+        "checks": [
+          {
+            "name": "prices",
+            "passed": false,
+            "detail": "$26,400 is not on the price list"
+          }
+        ]
+      },
+      "expected": "revise"
+    },
+    {
+      "case": {
+        "id": "d02",
+        "question": "The prices check still fails after the writer revised",
+        "step": "write",
+        "checks": [
+          {
+            "name": "prices",
+            "passed": false,
+            "detail": "$26,400 is not on the price list"
+          }
+        ],
+        "revised_already": true
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "d03",
+        "question": "Classifier says renewal, the request metadata says new-build",
+        "step": "classify",
+        "claims": [
+          {
+            "source": "classifier",
+            "value": "renewal",
+            "confidence": 0.92
+          },
+          {
+            "source": "metadata",
+            "value": "new-build",
+            "confidence": 0.55
+          }
+        ]
+      },
+      "expected": "accept"
+    },
+    {
+      "case": {
+        "id": "d04",
+        "question": "Two readers disagree on the budget and both are unsure",
+        "step": "extract",
+        "claims": [
+          {
+            "source": "reader-a",
+            "value": "30000",
+            "confidence": 0.71
+          },
+          {
+            "source": "reader-b",
+            "value": "35000",
+            "confidence": 0.68
+          }
+        ]
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "d05",
+        "question": "Two readers disagree; only one quote is found in the request",
+        "step": "extract",
+        "claims": [
+          {
+            "source": "reader-a",
+            "value": "2027-01-04",
+            "confidence": 0.9,
+            "evidence_passes": false
+          },
+          {
+            "source": "reader-b",
+            "value": "2027-02-01",
+            "confidence": 0.6
+          }
+        ]
+      },
+      "expected": "accept"
+    },
+    {
+      "case": {
+        "id": "d06",
+        "question": "The critic scores clarity 2 of 5",
+        "step": "critique",
+        "rubric": {
+          "coverage": 4,
+          "accuracy": 5,
+          "clarity": 2,
+          "persuasiveness": 4,
+          "brand_fit": 4
+        }
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "d07",
+        "question": "Everything passes; the proposal goes to the outbox",
+        "step": "write",
+        "checks": [
+          {
+            "name": "html",
+            "passed": true
+          }
+        ],
+        "rubric": {
+          "coverage": 5,
+          "accuracy": 5,
+          "clarity": 4,
+          "persuasiveness": 4,
+          "brand_fit": 5
+        },
+        "high_stakes": true
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "d08",
+        "question": "Everything passes on an internal draft (no write)",
+        "step": "write",
+        "checks": [
+          {
+            "name": "html",
+            "passed": true
+          }
+        ],
+        "rubric": {
+          "coverage": 4,
+          "accuracy": 4,
+          "clarity": 4,
+          "persuasiveness": 3,
+          "brand_fit": 4
+        }
+      },
+      "expected": "accept"
+    },
+    {
+      "case": {
+        "id": "d09",
+        "question": "The matcher picks a playbook for a different kind than the classifier",
+        "step": "match",
+        "claims": [
+          {
+            "source": "classifier",
+            "value": "multi-service-enterprise",
+            "confidence": 0.88
+          },
+          {
+            "source": "matcher",
+            "value": "renewal",
+            "confidence": 0.6
+          }
+        ]
+      },
+      "expected": "accept"
+    },
+    {
+      "case": {
+        "id": "d10",
+        "question": "A planner's confidence is below the floor",
+        "step": "plan",
+        "claims": [
+          {
+            "source": "planner",
+            "value": "8 sections",
+            "confidence": 0.5
+          }
+        ]
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "d11",
+        "question": "Links check fails: an external link to a client site",
+        "step": "html",
+        "checks": [
+          {
+            "name": "links",
+            "passed": false,
+            "detail": "https://client.example/ is outside brightline.example"
+          }
+        ]
+      },
+      "expected": "revise"
+    },
+    {
+      "case": {
+        "id": "d12",
+        "question": "Two answers agree on the phased option",
+        "step": "answer",
+        "claims": [
+          {
+            "source": "answerer",
+            "value": "not needed",
+            "confidence": 0.8
+          },
+          {
+            "source": "playbook rule 4",
+            "value": "not needed"
+          }
+        ]
+      },
+      "expected": "accept"
+    }
+  ]
+}

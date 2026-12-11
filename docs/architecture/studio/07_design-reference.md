@@ -469,6 +469,9 @@ only where needed?
 
 **Tabs:** Overview · Recipes (the editor, § 9) · Runs (work in flight and history) · Cases (the system's cases on the
 target, with the review queue) · Capabilities (15).
+2.2.0 adds **Agent run** (LAB-2968/2973): the system run through the DAG runner on the emulator, with its timeline,
+escalations (L1/L2/L3), adjudicator decisions, context packs, staging and insights
+(`docs/architecture/agent-design/01_agent-design.md`).
 
 **Changes:** recipes gain stages, transitions, gates and a lead (§ 9). The overview adds the work-in-flight board.
 The review queue stays, under Cases, and works on the emulator too.
@@ -498,8 +501,9 @@ transcripts, AS BUILT).
 
 **Three questions:** Who should play this role? · How much of a person did it need? · What did it cost?
 
-**Tabs:** Overview · Agents (definitions, the six parts) · Work records · Models (catalogue: closed, open-weight,
-classic, code and rules; data classes; plug-in slots) · Capabilities (14).
+**Tabs:** Overview · Architecture (2.2.0, LAB-2966/2973: orchestrator, planner, workers, adjudicators and gates, each
+role's contract, the live DAG) · Agents (definitions, the six parts) · Work records · Models (catalogue: closed,
+open-weight, classic, code and rules; data classes; plug-in slots) · Capabilities (14).
 
 **Changes:** separates builder and system agents everywhere. Shows mock / real per role.
 
