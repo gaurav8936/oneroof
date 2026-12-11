@@ -33,6 +33,8 @@ final class BuildPlacesCenter: ObservableObject {
     @Published private(set) var triggers: TriggersModel?
     /// V2 F9 batch 3 (LAB-2644): Evals › Watch (drift watches, the shadow block, the exam schedule).
     @Published private(set) var watch: WatchModel?
+    /// LAB-3082: runs a command in a terminal the owner sees (Ship › Targets › "Publish here"); set by the app.
+    var runCommand: ((String, String) -> Void)?
     private var builtFor: [String: String] = [:]
 
     init() {
@@ -315,7 +317,7 @@ struct BuildPlacePage: View {
         case "ship":
             if center.shipTab == "Path", let m = center.pathModel() { PromotionPathView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
             else if center.shipTab == "Connectors", let m = center.connectorsModel() { ConnectorsView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
-            else if center.shipTab == "Targets" { ShipTargetsView(project: projects.current.path, theme: t.name).id(projects.current.path) }
+            else if center.shipTab == "Targets" { ShipTargetsView(project: projects.current.path, theme: t.name, publish: center.runCommand).id(projects.current.path) }
             else if let m = center.composerModel() { PackageComposerView(model: m, theme: t.name) } else { empty("Open a project under Designing.") }
         default:
             if center.emulatorTab == "Dataset", let m = center.datasetModel() { DatasetBoardView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
