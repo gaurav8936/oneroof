@@ -15,6 +15,11 @@ extension View {
     func wbFont(_ size: CGFloat, _ weight: Font.Weight = .regular, mono: Bool = false) -> some View {
         font(.system(size: size, weight: weight, design: mono ? .monospaced : .default))
     }
+
+    /// LAB-3086 · after a `scaleEffect` zoom, draw the view as vectors at its final size. A plain `scaleEffect` scales
+    /// the 1× drawing, so canvas text and outlines went soft at any zoom but 100 % (worst on a 1× display).
+    /// Always on (not only off 100 %), so a block keeps its identity as the zoom passes 100 %.
+    func crispZoom(_ zoom: Double) -> some View { drawingGroup() }
 }
 
 private struct WorkbenchThemeKey: EnvironmentKey { static let defaultValue = ThemeName.daylight.tokens }

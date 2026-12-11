@@ -220,7 +220,7 @@ struct V2RailGroupLabel: View {
     let group: PlaceGroup
 
     var body: some View {
-        Text(group.label ?? "").ui(8, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
+        Text(group.label ?? "").ui(10, .bold).tracking(0.5).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
             .frame(maxWidth: .infinity, alignment: .center)   // owner 7 Dec: centred like the places under it
             .frame(height: V2Layout.Rail.label)
             .help("\(group.label?.capitalized ?? "") · \(group.purpose.lowercased())")
@@ -649,7 +649,7 @@ struct V2RailConsumptionCard: View {
         Button { toggle() } label: {
             VStack(spacing: 3) {
                 ZStack(alignment: .trailing) {
-                    Text("USAGE").ui(8, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).fixedSize()
+                    Text("USAGE").ui(9.5, .bold).tracking(0.5).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
                         .frame(maxWidth: .infinity, alignment: .center)
                     if warn { Circle().fill(t.statusColor(.needsYou).color).frame(width: 6, height: 6).padding(.trailing, 2) }
                 }
@@ -669,7 +669,7 @@ struct V2RailConsumptionCard: View {
                 }
                 HStack(spacing: 2) {
                     if c.more > 0 {
-                        Text("+\(c.more)").ui(8.5, .bold).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
+                        Text("+\(c.more)").ui(9.5, .bold).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
                             .padding(.horizontal, 4).frame(height: 13)
                             .background(Capsule().fill(t.surface.color.opacity(t.isDark ? 0.25 : 0.8)))
                     }
@@ -742,7 +742,7 @@ struct V2RailConsumptionPanel: View {
         let rows = VStack(spacing: 6) { ForEach(marks, id: \.self) { row($0) } }
         let natural = CGFloat(marks.count) * 42 + 60
         VStack(spacing: 5) {
-            Text("AGENT USE").ui(8, .bold).tracking(0.8).foregroundStyle(t.text3.color).lineLimit(1).minimumScaleFactor(0.7)
+            Text("AGENT USE").ui(9.5, .bold).tracking(0.5).foregroundStyle(t.text2.color).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity).frame(height: V2Layout.Rail.label)
                 .accessibilityAddTraits(.isHeader)
             if natural > cap { ScrollView(.vertical, showsIndicators: false) { rows }.frame(height: cap - 60) } else { rows }
@@ -779,7 +779,7 @@ struct V2RailConsumptionPanel: View {
                     Spacer(minLength: 0)
                 }
                 V2MiniBar(fraction: RailConsumption.fraction(u?.worst), fill: m.fill.color, track: t.separatorStrong.color.opacity(0.45))
-                Text(Self.windows(u)).ui(8.5).foregroundStyle(t.text2.color).lineLimit(1).minimumScaleFactor(0.65)
+                Text(Self.windows(u)).ui(9.5).foregroundStyle(t.text2.color).lineLimit(1).minimumScaleFactor(0.65)
             }
             .frame(height: 36)
             .opacity(u == nil ? 0.7 : 1)
