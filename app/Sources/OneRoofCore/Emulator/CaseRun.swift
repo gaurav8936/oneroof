@@ -166,6 +166,8 @@ struct CaseRun {
         default:
             // A designer-invented code part with a `command` runs on the plug-in slot contract (LAB-2615).
             if def["command"] != nil { command(role, def); return }
+            // 2.2.0 (LAB-2986): a block that names a catalog tool (ToolBlock.swift).
+            if let tool = def["tool"]?.string { toolBlock(role, def, tool: tool); return }
             // LAB-3004: a model role with a studio task type answers from its agent's recordings (TaskModelPart.swift).
             if Self.playsTaskModel(def) { taskModel(role, def); return }
             step(role, kind: kind, def: def, t0: Date(), summary: "no emulator part plays \(kind) yet: skipped", decidedBy: "skipped", mode: "skipped", result: "skipped")

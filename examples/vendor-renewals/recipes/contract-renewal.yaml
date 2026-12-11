@@ -17,6 +17,7 @@
       "kind": "command",
       "agent": "split-schedule",
       "type": "code-splitter",
+      "tool": "split-schedule",
       "command": [
         "tools/split-schedule.py"
       ],
@@ -46,6 +47,7 @@
       "kind": "command",
       "agent": "price-schedule",
       "type": "code-reader",
+      "tool": "price-schedule",
       "command": [
         "tools/price-schedule.py"
       ],
@@ -56,6 +58,7 @@
       "kind": "command",
       "agent": "renewal-policy",
       "type": "policy-decider",
+      "tool": "renewal-decision",
       "command": [
         "tools/renewal-decision.py"
       ],

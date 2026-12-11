@@ -23,11 +23,13 @@ struct SettingsView: View {
 
     /// The panes (B1.x, LAB-1084 order): every 0.5 setting is in one of them. Permissions (LAB-1600) is added last so
     /// the self-test pane numbers stay the same.
-    static let v2Panes = ["General", "Appearance", "Seats & accounts", "Notifications", "On-device model", "Foundations", "Learn", "Shortcuts", "Updates", "Permissions", "Linear", "Evals"]
+    static let v2Panes = ["General", "Appearance", "Seats & accounts", "Notifications", "On-device model", "Foundations", "Learn", "Shortcuts", "Updates", "Permissions", "Linear", "Evals", "Connectors"]
     /// LAB-2102: Settings › Linear (added last, so the other pane numbers stay the same).
     static let linearPane = 10
     /// LAB-2117: Settings › Evals (after Linear).
     static let evalsPane = 11
+    /// 2.2.0 (LAB-2988): Settings › Connectors (added last, so the other pane numbers stay the same).
+    static let connectorsPane = 12
 
     @ViewBuilder private func v2Content(_ p: Int) -> some View {
         switch p {
@@ -42,6 +44,7 @@ struct SettingsView: View {
         case 9: permissions
         case 10: LinearSettings(model: model)
         case 11: EvalsSettingsPane()   // LAB-2117
+        case 12: ConnectorsSettingsPane(model: model)   // 2.2.0 (LAB-2988)
         default: v2Updates
         }
     }
