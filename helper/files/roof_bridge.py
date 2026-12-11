@@ -1,0 +1,2892 @@
+#!/usr/bin/python3
+"""roof-bridge · LAB-2356 · One Roof on iPhone.
+
+A small HTTP front for roofd's control socket, so the One Roof iPhone app can see the sessions running on this Mac,
+start one, read its screen and answer it. The phone talks to this Mac directly (home Wi-Fi, or Tailscale later),
+never through a server.
+
+Every request needs `Authorization: Bearer <token>`; the token lives in ~/.config/oneroof/bridge-token (0600) and
+reaches the phone by the pairing QR (bridge/pair.sh). Standard library only, so it runs on the system Python 3.9.
+
+    /usr/bin/python3 roof_bridge.py [--port 3972]
+"""
+import argparse
+import calendar
+import base64
+import difflib
+import hashlib
+import hmac
+import struct
+import threading
+import json
+import os
+import re
+import secrets
+import shlex
+import sqlite3
+import plistlib
+import socket
+import subprocess
+import sys
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.request
+from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import standalone  # noqa: E402  (LAB-2749: the built-in backend, installed next to this file)
+import procs  # noqa: E402  (LAB-2751/2773: processes on terminals)
+import tabs  # noqa: E402  (LAB-2773: Terminal.app and iTerm2 tabs)
+import tmuxsrc  # noqa: E402  (LAB-2751: tmux sessions)
+
+VERSION = "0.7.0"
+HOME = os.path.expanduser("~")
+PROJECTS = os.path.join(HOME, "Projects")
+SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
+ROOFD_DIR = os.environ.get("ROOFD_DIR") or os.path.join(SUPPORT, "roofd")
+STORE = os.environ.get("ROOF_STORE") or os.path.join(SUPPORT, "sessions.sqlite")
+PHONE_SEATS = os.path.join(SUPPORT, "bridge", "phone-seats.json")
+CONTROL = os.path.join(ROOFD_DIR, "roofd.sock")
+TOKEN_PATH = os.path.join(HOME, ".config/oneroof/bridge-token")
+HELPER_DIR = os.environ.get("ROOF_HELPER_DIR") or os.path.join(SUPPORT, "bridge")
+BACKEND_MODE = (os.environ.get("ROOF_BACKEND") or "auto").strip().lower()   # auto | roofd | standalone
+ID_RE = re.compile(r"^[A-Za-z0-9_.:~-]{1,120}$")   # 0.7.0: also tmux:<server>:<name> and tab:<app>:… ids
+
+# Keys the phone can press: what a terminal sends for each.
+KEYS = {
+    "enter": "\r", "esc": "\x1b", "tab": "\t", "shift-tab": "\x1b[Z", "up": "\x1b[A", "down": "\x1b[B",
+    "left": "\x1b[D", "right": "\x1b[C", "ctrl-c": "\x03", "backspace": "\x7f",
+}
+# The Mac's agents and seats (bridge 0.4.0, LAB-2514/2516): the same list, badges and launch as One Roof's own
+# (OneRoofCore AgentAccounts.swift, Theme.swift, PermissionMode.swift, Stickers.swift; Board.swift for the groups).
+KINDS = ["claude", "codex", "kimi", "gemini", "agy", "opencode", "goose"]
+NAMES = {"claude": "Claude", "codex": "Codex", "kimi": "Kimi", "gemini": "Gemini", "agy": "Antigravity",
+         "opencode": "OpenCode", "goose": "Goose", "shell": "Terminal"}
+SINGLE = {"agy", "opencode", "goose"}   # one account only
+MONO = {"codex": "CX", "kimi": "KM", "gemini": "GM", "agy": "AG", "opencode": "OC", "goose": "GS", "shell": ">_"}
+MONO_N = {"claude": "C", "codex": "X", "gemini": "G", "kimi": "K"}
+FILL = {"claude1": "#FF9F0A", "claude2": "#FFD60A", "codex": "#30D158", "kimi": "#BF5AF2", "gemini": "#0A84FF",
+        "agy": "#FF375F", "opencode": "#00A6A6", "goose": "#D4A017", "shell": "#C7C7CC"}
+ACCOUNT_ENV = {"claude": ("CLAUDE_CONFIG_DIR", ".claude-%d"), "codex": ("CODEX_HOME", ".codex-%d"),
+               "gemini": ("GEMINI_CLI_HOME", ".gemini-home-%d"), "kimi": ("KIMI_CODE_HOME", ".kimi-code-%d")}
+PERMISSION_ARGS = {
+    ("claude", "manual"): ["--permission-mode", "manual"], ("claude", "plan"): ["--permission-mode", "plan"],
+    ("claude", "auto"): ["--permission-mode", "auto"], ("claude", "full"): ["--dangerously-skip-permissions"],
+    ("codex", "manual"): ["--ask-for-approval", "on-request"],
+    ("codex", "plan"): ["--sandbox", "read-only", "--ask-for-approval", "on-request"],
+    ("codex", "auto"): ["--approve-for-me"], ("codex", "full"): ["--dangerously-bypass-approvals-and-sandbox"],
+    ("kimi", "plan"): ["--plan"], ("kimi", "auto"): ["--yolo"], ("kimi", "full"): ["--auto"],
+    ("gemini", "manual"): ["--approval-mode", "default"], ("gemini", "plan"): ["--approval-mode", "plan"],
+    ("gemini", "auto"): ["--approval-mode", "yolo"], ("gemini", "full"): ["--approval-mode", "yolo"],
+    ("agy", "plan"): ["--mode", "plan"], ("agy", "auto"): ["--mode", "auto"], ("agy", "full"): ["--dangerously-skip-permissions"],
+}
+# Stickers: id → (label, bold chip fill). "next" and "dnu" are lifecycles, never shown as chips.
+STICKERS = {
+    "next": ("Next", "#E8590C"), "wip": ("WIP", "#1A6FE0"), "parked": ("Parked", "#5E6068"),
+    "important": ("Important", "#DC3B3B"), "blocked": ("Blocked", "#8341C9"), "review": ("Review", "#0E8F87"),
+    "idea": ("Idea", "#F5B800"), "bug": ("Bug", "#D12E7A"), "research": ("Research", "#4652D9"),
+    "shipped": ("Shipped", "#1F9D55"), "dnu": ("Do not use", "#5E6068"),
+}
+CUSTOM_FILLS = ["#E8590C", "#1A6FE0", "#DC3B3B", "#8341C9", "#0E8F87", "#F5B800", "#D12E7A", "#4652D9", "#1F9D55"]
+GROUP_RANK = {"pinned": -1, "needsYou": 0, "active": 1, "next": 4, "planned": 5, "exited": 6, "dnu": 7}
+TIER_RANK = {"now": 0, "parked": 1, "shipped": 2}
+
+
+def token():
+    """The bridge token, made on first run."""
+    if os.path.exists(TOKEN_PATH):
+        with open(TOKEN_PATH) as f:
+            t = f.read().strip()
+        if t:
+            return t
+    os.makedirs(os.path.dirname(TOKEN_PATH), exist_ok=True)
+    t = secrets.token_urlsafe(32)
+    fd = os.open(TOKEN_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(t + "\n")
+    return t
+
+
+class RoofdError(Exception):
+    pass
+
+
+class RoofdBackend:
+    """One Roof's daemon: one request on roofd's control socket, a JSON line out, a JSON line back."""
+    name = "roofd"
+
+    def __init__(self):
+        self._up = [0.0, False]
+
+    def up(self):
+        """roofd answers on its socket (cached 1 s: /health and every call ask)."""
+        if time.time() - self._up[0] < 1.0:
+            return self._up[1]
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(0.5)
+        try:
+            s.connect(CONTROL)
+            ok = True
+        except OSError:
+            ok = False
+        finally:
+            s.close()
+        self._up[:] = [time.time(), ok]
+        return ok
+
+    def session_sock(self, sid):
+        return os.path.join(ROOFD_DIR, sid + ".sock")
+
+    def call(self, method, params=None, timeout=8):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        try:
+            s.connect(CONTROL)
+        except OSError:
+            s.close()
+            self._up[:] = [time.time(), False]
+            raise RoofdError("roofd is not running on this Mac (open One Roof)")
+        try:
+            s.sendall(json.dumps({"method": method, "params": params or {}}).encode() + b"\n")
+            buf = b""
+            while not buf.endswith(b"\n"):
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+        finally:
+            s.close()
+        try:
+            reply = json.loads(buf.decode("utf-8", "replace"))
+        except ValueError:
+            raise RoofdError("bad reply from roofd")
+        if isinstance(reply, dict) and reply.get("error"):
+            raise RoofdError(reply["error"])
+        return reply
+
+
+class StandaloneBackend:
+    """LAB-2749: the bridge's own sessions (standalone.Engine) when One Roof is not installed, or for roof-phone."""
+    name = "standalone"
+
+    def __init__(self, engine):
+        self.engine = engine
+
+    def has(self, sid):
+        return self.engine.has(sid)
+
+    def session_sock(self, sid):
+        return self.engine.session_sock(sid)
+
+    def call(self, method, params=None, timeout=8):
+        try:
+            return self.engine.call(method, params or {})
+        except standalone.StandaloneError as e:
+            raise RoofdError(str(e))
+
+
+class SourceBackend:
+    """LAB-2751 / LAB-2773: tmux sessions and Terminal/iTerm2 tabs, behind roofd's methods (errors as RoofdError)."""
+
+    def __init__(self, impl, errors):
+        self.impl, self.errors = impl, errors
+        self.name = impl.name
+
+    def has(self, sid):
+        return self.impl.has(sid)
+
+    def session_sock(self, sid):
+        return None
+
+    def call(self, method, params=None, timeout=8):
+        try:
+            return self.impl.call(method, params or {})
+        except self.errors as e:
+            raise RoofdError(str(e))
+
+    def open_viewer(self, sid):
+        if not hasattr(self.impl, "open_viewer"):
+            raise RoofdError("no_stream")
+        try:
+            return self.impl.open_viewer(sid)
+        except self.errors as e:
+            raise RoofdError(str(e))
+
+
+ROOFD = RoofdBackend()
+STANDALONE = None   # a StandaloneBackend once main() starts it (never with ROOF_BACKEND=roofd)
+TMUX = None         # 0.7.0: SourceBackend(TmuxBackend) unless ROOF_TMUX=0
+TABS = None         # 0.7.0: SourceBackend(TabsBackend) unless ROOF_TABS=0
+PROCS = procs.Procs()
+SOURCES = {"tmux:": "TMUX", "tab:": "TABS"}
+
+
+def source_backends():
+    return [b for b in (TMUX, TABS) if b is not None]
+
+
+def start_sources():
+    """tmux (when the tool is found) and Terminal/iTerm2 tabs: on unless ROOF_TMUX=0 / ROOF_TABS=0."""
+    global TMUX, TABS
+    if TMUX is None and os.environ.get("ROOF_TMUX", "1") != "0":
+        servers = [x.strip() for x in (os.environ.get("ROOF_TMUX_SERVERS") or "default").split(",") if x.strip()]
+        impl = tmuxsrc.TmuxBackend(servers, procs=PROCS, question_fn=_question_line)
+        if impl.available():
+            TMUX = SourceBackend(impl, tmuxsrc.TmuxError)
+    if TABS is None and os.environ.get("ROOF_TABS", "1") != "0":
+        apps = [x.strip() for x in (os.environ.get("ROOF_TAB_APPS") or "terminal,iterm").split(",") if x.strip()]
+        TABS = SourceBackend(tabs.TabsBackend(procs=PROCS, question_fn=_question_line, apps=apps), tabs.TabsError)
+
+
+def _question_line(text):
+    """For the built-in backend's status: the question on screen when it shows a menu (LAB-2659's parser)."""
+    q = parse_question(text)
+    return (q["text"] or "Waiting for a choice") if q["choices"] else ""
+
+
+def start_standalone():
+    global STANDALONE
+    if STANDALONE is None:
+        eng = standalone.Engine(HELPER_DIR, VERSION, question_fn=_question_line, port=PORT,
+                                default_cwd=PROJECTS if os.path.isdir(PROJECTS) else HOME)
+        STANDALONE = StandaloneBackend(eng)
+    return STANDALONE
+
+
+def backend():
+    """"standalone" when forced or roofd is absent; else "roofd" (sessions roof-phone made still answer from the
+    built-in backend: they are merged into `list` and routed by id)."""
+    if BACKEND_MODE == "standalone" or (STANDALONE is not None and BACKEND_MODE != "roofd" and not ROOFD.up()):
+        return "standalone"
+    return "roofd"
+
+
+def _owner(method, params):
+    sid = str((params or {}).get("id") or "")
+    for prefix, name in SOURCES.items():   # 0.7.0: tmux:… and tab:… ids belong to their source, whatever the mode
+        if sid.startswith(prefix):
+            b = globals()[name]
+            if b is None:
+                raise RoofdError("%s sessions are off on this Mac" % prefix.rstrip(":"))
+            return b
+    if STANDALONE is None:
+        return ROOFD
+    if backend() == "standalone":
+        return STANDALONE
+    sid = (params or {}).get("id")
+    if method != "create" and sid and STANDALONE.has(sid):
+        return STANDALONE
+    return ROOFD
+
+
+def roofd(method, params=None, timeout=8):
+    """roofd's control methods (hello, list, create, info, read, input, seen, signal, close), answered by the backend
+    that owns the session: every caller below stays backend-blind."""
+    owner = _owner(method, params)
+    reply = owner.call(method, params or {}, timeout)
+    if owner is STANDALONE and STANDALONE is not None and method in ("list", "info"):
+        reply = enrich_builtin(reply)
+    if method == "list":
+        extra = []
+        if owner is ROOFD and STANDALONE is not None:
+            extra += enrich_builtin(STANDALONE.call("list")).get("sessions") or []
+        for b in source_backends():   # 0.7.0: tmux sessions and terminal tabs join the one list
+            try:
+                extra += b.call("list").get("sessions") or []
+            except RoofdError as e:
+                log("list: %s: %s" % (b.name, e))
+        if extra:
+            reply = dict(reply, sessions=list(reply.get("sessions") or []) + extra)
+    return reply
+
+
+def enrich_builtin(reply):
+    """LAB-2752: a built-in shell session where the user started an agent by hand: name the agent (from its process),
+    when it started and its folder, so status, questions and the transcript extras work as for an agent session."""
+    rows = reply.get("sessions") if isinstance(reply, dict) and "sessions" in reply else None
+    for info in (rows if rows is not None else [reply]):
+        if not isinstance(info, dict) or info.get("exited") or not info.get("pid"):
+            continue
+        if info.get("agent"):
+            continue
+        agent, apid, started = PROCS.agent_under(info["pid"])
+        if not agent:
+            continue
+        info.update({"agent": agent, "kind": agent, "agentStarted": started, "agentDetected": True})
+        cwd = PROCS.cwd_of(apid)
+        if cwd:
+            info["work"] = cwd
+        if info.get("status") == "idle" and STANDALONE is not None:
+            try:
+                q = _question_line(STANDALONE.call("read", {"id": info["id"], "lines": 60}).get("text", ""))
+            except RoofdError:
+                q = ""
+            if q:
+                info["status"], info["question"] = "blocked", q
+    return reply
+
+
+def session_sock(sid):
+    """The viewer socket of a session (roofd's holder, or the built-in backend's)."""
+    return _owner("info", {"id": sid}).session_sock(sid)
+
+
+def open_viewer(sid):
+    """A connected viewer socket for the session: roofd's or the helper's socket file, or a tmux mirror (0.7.0).
+    RoofdError("no_stream") for a source with no byte stream (Terminal/iTerm2 tabs)."""
+    owner = _owner("info", {"id": sid})
+    if isinstance(owner, SourceBackend):
+        return owner.open_viewer(sid)
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(owner.session_sock(sid))
+    except OSError:
+        s.close()
+        raise RoofdError("session not running")
+    return s
+
+
+def sources_available():
+    """/api/hello (0.7.0): the session sources this Mac offers right now."""
+    out = []
+    if BACKEND_MODE != "standalone" and ROOFD.up():
+        out.append("oneroof")
+    if STANDALONE is not None:
+        out.append("roof-phone")
+    if TMUX is not None:
+        out.append("tmux")
+    if TABS is not None:
+        try:
+            TABS.impl._rows()   # cached 2 s; sets each app's state
+        except Exception:
+            pass
+        out += TABS.impl.sources()
+    return out
+
+
+def permissions():
+    """/api/hello (0.7.0): {"terminalTabs": ok | needs-permission | not-running | off | …}."""
+    if TABS is None:
+        return {"terminalTabs": "off"}
+    return {"terminalTabs": TABS.impl.permission()}
+
+
+def source_of(info):
+    """T7 (LAB-2775): where a session comes from: oneroof | roof-phone | tmux | terminal | iterm."""
+    if info.get("source"):
+        return info["source"]
+    if info.get("backend") == "standalone":
+        return "roof-phone"
+    sid = str(info.get("id") or "")
+    if sid.startswith("tmux:"):
+        return "tmux"
+    if sid.startswith("tab:"):
+        return sid.split(":")[1] if sid.count(":") >= 2 else "terminal"
+    return "oneroof"
+
+
+def _out(argv):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=3).stdout.strip()
+    except Exception:
+        return ""
+
+
+PORT = 3972   # set from --port in main()
+
+
+def addresses():
+    """This Mac's addresses for the phone, as pair.sh builds them (LAB-2503): name.local, Wi-Fi/Ethernet IPs and the
+    Tailscale IP. The phone adds new ones to its pairing, so one paired before Tailscale learns the away-from-home route."""
+    hosts = []
+    local = _out(["scutil", "--get", "LocalHostName"])
+    if local:
+        hosts.append("%s.local:%d" % (local, PORT))
+    for iface in ("en0", "en1"):
+        ip = _out(["ipconfig", "getifaddr", iface])
+        if ip:
+            hosts.append("%s:%d" % (ip, PORT))
+    for ts in ("/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"):
+        if os.path.exists(ts):
+            ip = _out([ts, "ip", "-4"]).splitlines()
+            if ip and ip[0]:
+                hosts.append("%s:%d" % (ip[0], PORT))
+                break
+    return hosts
+
+
+def ink(fill):
+    """White or near-black, whichever reads better on `fill`."""
+    h = fill.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+    return "#FFFFFF" if (1.05 / (lum + 0.05)) >= ((lum + 0.05) / (0.0107 + 0.05)) else "#1B1C20"
+
+
+def sticker(tag):
+    key = tag.strip().lower()
+    for sid, (label, fill) in STICKERS.items():
+        if key in (sid, label.lower()):
+            return {"id": sid, "label": label, "fill": fill, "ink": ink(fill)}
+    hsh = 0x811C9DC5
+    for ch in key.encode():
+        hsh = ((hsh ^ ch) * 0x01000193) & 0xFFFFFFFF
+    fill = CUSTOM_FILLS[hsh % len(CUSTOM_FILLS)]
+    return {"id": key, "label": tag.strip(), "fill": fill, "ink": ink(fill)}
+
+
+_settings_cache = [0.0, {}]
+
+
+def settings():
+    """One Roof's settings (UserDefaults io.github.gaurav8936.oneroof, key `settings`: JSON in plist data)."""
+    if time.time() - _settings_cache[0] < 10:
+        return _settings_cache[1]
+    out = {}
+    try:
+        raw = subprocess.run(["/usr/bin/defaults", "export", "io.github.gaurav8936.oneroof", "-"],
+                             capture_output=True, timeout=4).stdout
+        blob = plistlib.loads(raw).get("settings")
+        if isinstance(blob, bytes):
+            blob = blob.decode("utf-8", "replace")
+        if isinstance(blob, str):
+            out = json.loads(blob)
+    except Exception:
+        out = {}
+    _settings_cache[:] = [time.time(), out]
+    return out
+
+
+def account_number(agent, account):
+    if not account:
+        return 1
+    if agent == "claude":
+        return 2 if "2" in account else 1
+    m = re.search(r"(\d+)$", account)
+    return int(m.group(1)) if m else 1
+
+
+def badge(agent, number):
+    """The row's seat square: monogram and fill (SeatMark)."""
+    if agent is None or agent == "shell":
+        return {"mono": ">_", "fill": FILL["shell"], "ink": "#1C1C1E"}
+    if agent == "claude":
+        fill = FILL["claude2"] if number == 2 else FILL["claude1"]
+        mono = "C%d" % number
+    else:
+        fill = FILL.get(agent, "#8E8E93")
+        mono = MONO.get(agent, agent[:2].upper()) if number == 1 else "%s%d" % (MONO_N.get(agent, agent[:1].upper()), number)
+    return {"mono": mono, "fill": fill, "ink": "#1C1C1E"}
+
+
+def seats():
+    """The Mac's New session cards, in its order: each agent's accounts, then Terminal (AgentAccounts.effective)."""
+    st = settings()
+    removed = set(st.get("removedAccounts") or [])
+    by_id = {}
+
+    def add(agent, number, label=None):
+        sid = "%s%d" % (NAMES[agent], number)
+        by_id[sid] = {"id": sid, "agent": agent, "number": number, "label": label or sid}
+
+    for k in KINDS:
+        add(k, 1)
+    if os.path.isdir(os.path.join(HOME, ".claude-2")) and "Claude2" not in removed:
+        add("claude", 2)
+    for a in st.get("accounts") or []:
+        k, n = a.get("agent"), int(a.get("number") or 1)
+        if k not in KINDS or (n > 1 and (k in SINGLE or "%s%d" % (NAMES[k], n) in removed)):
+            continue
+        add(k, n, a.get("label") or None)
+    out = sorted(by_id.values(), key=lambda a: (KINDS.index(a["agent"]), a["number"]))
+    modes = st.get("permissionModes") or {}
+    for a in out:
+        a["name"] = NAMES[a["agent"]]
+        a["badge"] = badge(a["agent"], a["number"])
+        a["permission"] = modes.get(a["agent"], "")
+    out.append({"id": "Terminal", "agent": "shell", "number": 1, "label": "Terminal", "name": "Terminal",
+                "badge": badge("shell", 1), "permission": ""})
+    return out
+
+
+def _phone_seats():
+    try:
+        with open(PHONE_SEATS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _phone_seat(v):
+    """A phone-seats entry's seat id (always the bare string: a 0.4.0 bridge reads the same file and needs it)."""
+    return v if isinstance(v, str) else None
+
+
+def _remember_phone_seat(sid, seat, workstream=""):
+    m = _phone_seats()
+    m[sid] = seat
+    if workstream:   # LAB-2665: its own "ws:<id>" key, which a 0.4.0 bridge never looks up
+        m["ws:" + sid] = workstream
+    os.makedirs(os.path.dirname(PHONE_SEATS), exist_ok=True)
+    tmp = PHONE_SEATS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(dict(list(m.items())[-400:]), f)
+    os.replace(tmp, PHONE_SEATS)
+
+
+def _iso(v):
+    if not v:
+        return None
+    try:
+        return calendar.timegm(time.strptime(v[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+def store():
+    """The Mac's saved sessions and their captions (read only)."""
+    try:
+        db = sqlite3.connect("file:%s?mode=ro" % STORE, uri=True, timeout=2)
+    except sqlite3.Error:
+        return [], {}
+    try:
+        rows = []
+        for (blob,) in db.execute("select json from sessions"):
+            try:
+                rows.append(json.loads(blob))
+            except ValueError:
+                pass
+        try:
+            caps = {sid: text for sid, text in db.execute("select session_id, text from captions")}
+        except sqlite3.Error:
+            caps = {}
+        return rows, caps
+    except sqlite3.Error:
+        return [], {}
+    finally:
+        db.close()
+
+
+def short_place(cwd):
+    c = (cwd or "").replace(HOME, "~", 1)
+    if c in ("", "~/Projects", "~/Projects/"):
+        return "workspace root"
+    return c[len("~/Projects/"):] if c.startswith("~/Projects/") else c
+
+
+def board():
+    """The Mac's Sessions list (Board.merge + the V2 column's rules): one row per saved session that is not archived,
+    plus every live roofd session the Mac has not saved (e.g. phone- ones)."""
+    live = {s.get("id"): s for s in roofd("list").get("sessions", [])}
+    saved, caps = store()
+    now = time.time()
+    phone_seats = _phone_seats()
+    out, seen = [], set()
+
+    def row(base, d, r):
+        tags = [t for t in (d.get("tags") or []) if t.strip().lower() not in ("next", "dnu", "do not use")]
+        tl = [t.strip().lower() for t in (d.get("tags") or [])]
+        agent = d.get("agent") if d else (r or {}).get("agent")
+        is_shell = agent in (None, "shell")
+        lifecycle = d.get("lifecycle") or ""
+        launched = _iso(d.get("launchedAt"))
+        if r is not None and not r.get("exited"):
+            st = r.get("status") or "unknown"
+            group = "needsYou" if (st == "blocked" or (r.get("question") or "")) and not is_shell else "active"
+        elif d and d.get("herdrAgent") and launched and not (lifecycle == "doNotUse" or now - launched < 10):
+            group = "exited"
+        elif d and lifecycle == "doNotUse":
+            group = "dnu"
+        elif d and not d.get("herdrAgent"):
+            group = "next" if lifecycle == "next" else "planned"
+        else:
+            group = "exited" if r is None or r.get("exited") else "active"
+        if lifecycle == "doNotUse" and group != "exited":
+            group = "dnu"
+        tier = "parked" if "parked" in tl else ("shipped" if "shipped" in tl else "now")
+        pinned = bool(d.get("pinned"))
+        account = d.get("account") if d else None
+        if not account and r is not None:
+            account = _phone_seat(phone_seats.get(r.get("id")))
+        number = account_number(agent, account)
+        last = (r or {}).get("active") or launched or _iso(d.get("createdAt")) or 0
+        started = launched or (r or {}).get("created") or base.get("created")
+        old = group == "exited" and not pinned and now - (launched or last or 0) > 86400
+        cap = caps.get(d.get("id")) if d else None
+        if group == "exited":
+            caption = "Exited"
+        elif cap:
+            caption = cap
+        elif group == "needsYou":
+            caption = "Needs you" + (" · " + r.get("question") if r and r.get("question") else "")
+        elif group in ("planned", "next"):
+            caption = (d.get("objective") or d.get("openingMessage") or ("Up next" if group == "next" else "Planned"))[:90]
+        elif group == "dnu":
+            caption = "Parked · do not use"
+        elif is_shell:
+            caption = base.get("cwd") or "Terminal"
+        else:
+            caption = (r or {}).get("title") or "no caption yet"
+        seat_name = account or NAMES.get(agent or "shell", (agent or "").capitalize())
+        cwd = base.get("cwd") or ""
+        if d and not cwd:
+            cwd = (d.get("repoPath") or "").replace(HOME, "~", 1)
+        base.update({
+            "name": base["label"], "uuid": d.get("id") if d else None, "group": "pinned" if pinned else group,
+            "tier": tier, "tags": [sticker(t) for t in tags], "workstream": (d.get("workstream") or "") if d else "",
+            "caption": caption, "badge": badge(agent, number), "seat": seat_name, "pinned": pinned, "old": old,
+            "isShell": is_shell, "live": r is not None and not r.get("exited"), "place": short_place(cwd),
+            "lastActive": last, "ticket": (d.get("ticket") or "") if d else "",
+            # 0.5.0: the real attention state (a pinned row hides it in `group`) and how long it has run
+            "needsYou": group == "needsYou",
+            "elapsed": int(max(0, (now if r is not None and not r.get("exited") else last or now) - started)) if started else None,
+        })
+        if not base["workstream"] and r is not None:   # LAB-2665: a phone-started session's project
+            base["workstream"] = phone_seats.get("ws:%s" % r.get("id")) or ""
+        if group == "exited":
+            base["exited"] = True
+            base["status"] = "exited"
+        return base
+
+    for d in saved:
+        rid = d.get("herdrAgent")
+        r = live.get(rid) if rid else None
+        if rid:
+            seen.add(rid)
+        if d.get("archived"):
+            continue
+        if r is not None:
+            base = summary(r)
+            base["label"] = d.get("name") or base["label"]
+        else:
+            base = {"id": rid or "store-" + (d.get("id") or "")[:8].lower(), "label": d.get("name") or "Session",
+                    "title": "", "agent": d.get("agent") if d.get("agent") != "shell" else None, "status": "exited",
+                    "question": "", "cwd": (d.get("repoPath") or "").replace(HOME, "~", 1), "active": None,
+                    "created": _iso(d.get("createdAt")), "attached": False, "exited": True, "fromPhone": False,
+                    "source": "oneroof", "stream": False}
+        out.append(row(base, d, r))
+    for rid, r in live.items():
+        if rid in seen:
+            continue
+        base = summary(r)
+        if base["fromPhone"]:
+            base["label"] = re.sub(r" \(phone\)$", "", base["label"]) + " · iPhone"
+        out.append(row(base, {}, r))
+
+    def key(x):
+        names = [t["id"] for t in x["tags"]]
+        hot = 0 if ("wip" in names or "important" in names) and x["tier"] == "now" else 1
+        return (GROUP_RANK.get(x["group"], 9), TIER_RANK.get(x["tier"], 9) if x["group"] in ("active", "pinned") else 0,
+                hot, x["name"].lower())
+    out.sort(key=key)
+    return out
+
+
+def summary(info):
+    """What the phone needs from one session's info."""
+    exited = info.get("exited")
+    status = "exited" if exited else (info.get("status") or "unknown")
+    cwd = info.get("work") or info.get("pwd") or info.get("cwd") or ""
+    if cwd.startswith("file://"):
+        cwd = urlparse(cwd).path
+    return {
+        "id": info.get("id"), "label": info.get("label") or info.get("title") or info.get("id"),
+        "title": info.get("title") or "", "agent": info.get("agent"), "status": status,
+        "question": info.get("question") or "", "cwd": cwd.replace(HOME, "~", 1) if cwd else "",
+        "active": info.get("active"), "created": info.get("created"), "attached": bool(info.get("attached")),
+        "exited": exited is not None, "fromPhone": str(info.get("id", "")).startswith("phone-"),
+        # 0.7.0 (LAB-2775): the badge, and whether a real byte stream exists (false: poll /screen; `live` on the board
+        # row still means "open and openable")
+        "source": source_of(info), "stream": bool(info.get("stream", True)) and exited is None,
+    }
+
+
+def projects():
+    """Folders under ~/Projects to start a session in: each domain and the git repos inside it."""
+    if not os.path.isdir(PROJECTS):   # LAB-2749: a Mac without the ~/Projects layout starts in the home folder
+        return [{"path": "~", "name": "Home"}]
+    out = [{"path": "~/Projects", "name": "Projects"}]
+    try:
+        domains = sorted(d for d in os.listdir(PROJECTS) if not d.startswith("."))
+    except OSError:
+        return out
+    for d in domains:
+        dp = os.path.join(PROJECTS, d)
+        if not os.path.isdir(dp) or d.startswith("_archive"):
+            continue
+        out.append({"path": "~/Projects/" + d, "name": d})
+        try:
+            for r in sorted(os.listdir(dp)):
+                rp = os.path.join(dp, r)
+                if not r.startswith(".") and os.path.exists(os.path.join(rp, ".git")):
+                    out.append({"path": "~/Projects/%s/%s" % (d, r), "name": "%s/%s" % (d, r)})
+        except OSError:
+            pass
+    return out
+
+
+def resolve_cwd(path):
+    """A start folder from the phone: only inside ~/Projects (inside the home folder when there is no ~/Projects)."""
+    has_projects = os.path.isdir(PROJECTS)
+    p = os.path.realpath(os.path.expanduser(path or ("~/Projects" if has_projects else "~")))
+    root = os.path.realpath(PROJECTS if has_projects else HOME)
+    if p != root and not p.startswith(root + os.sep):
+        raise RoofdError("folder must be inside %s" % ("~/Projects" if has_projects else "your home folder"))
+    if not os.path.isdir(p):
+        raise RoofdError("no such folder")
+    return p
+
+
+def session_env():
+    """A login-shell environment for a session (zsh -l -i adds the owner's PATH and setup)."""
+    env = {k: v for k, v in os.environ.items() if k in ("HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "SSH_AUTH_SOCK")}
+    env.setdefault("HOME", HOME)
+    env.setdefault("SHELL", "/bin/zsh")
+    env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    env["TERM"] = "xterm-256color"
+    env["COLORTERM"] = "truecolor"
+    env["LANG"] = env.get("LANG") or "en_US.UTF-8"
+    env["SSL_CERT_FILE"] = os.environ.get("SSL_CERT_FILE") or "/etc/ssl/cert.pem"
+    return env
+
+
+def seat_launch(seat_id):
+    """agent kind, account number and the account env for a seat id ("Claude2", "Codex1", "Terminal")."""
+    if not seat_id or seat_id == "Terminal":
+        return "shell", 1
+    for a in seats():
+        if a["id"] == seat_id:
+            return a["agent"], a["number"]
+    raise RoofdError("unknown seat %s" % seat_id)
+
+
+def create(body):
+    seat_id = body.get("seat")
+    if seat_id:
+        agent, number = seat_launch(seat_id)
+    else:   # iPhone 0.3.x: "claude" / "codex" / "shell"
+        agent, number = (body.get("agent") or "claude"), 1
+        if agent not in KINDS and agent != "shell":
+            raise RoofdError("unknown agent")
+        seat_id = "Terminal" if agent == "shell" else "%s1" % NAMES[agent]
+    cwd = resolve_cwd(body.get("cwd"))
+    sid = "phone-" + uuid.uuid4().hex[:8]
+    prompt = (body.get("prompt") or "").strip()
+    issue = (body.get("issue") or "").strip().upper()
+    if issue:   # LAB-2665: start on a Linear issue; its title leads the prompt and names the session
+        if not ISSUE_RE.match(issue):
+            raise RoofdError("bad issue key")
+        title = ""
+        try:
+            title = (linear_issues([issue]).get(issue) or {}).get("title") or ""
+        except RoofdError:
+            pass   # offline: the key alone still tells the agent what to work on
+        prompt = ("Work on %s: %s" % (issue, title) if title else "Work on %s" % issue) + ("\n\n" + prompt if prompt else "")
+        body = dict(body, label=body.get("label") or issue)
+    workstream = (body.get("workstream") or "").strip()[:80]
+    label = (body.get("label") or "").strip()[:80] or "%s · %s (phone)" % (NAMES.get(agent, agent), os.path.basename(cwd))
+    env = session_env()
+    if agent == "shell":
+        argv = ["/bin/zsh", "-l", "-i"]
+    else:
+        st = settings()
+        conf = (st.get("agents") or {}).get(agent) or {}
+        args = []
+        if conf.get("model"):
+            args += ["--model", conf["model"]]
+        if conf.get("args"):
+            try:
+                args += shlex.split(conf["args"])
+            except ValueError:
+                pass
+        args += PERMISSION_ARGS.get((agent, (st.get("permissionModes") or {}).get(agent, "")), [])
+        cmd = " ".join([agent] + [shlex.quote(a) for a in args])
+        argv = ["/bin/zsh", "-l", "-i", "-c", "%s; exec /bin/zsh -l -i" % cmd]
+        if agent == "claude":
+            env["CLAUDE_CODE_NO_FLICKER"] = "1"
+        if number >= 2 and agent in ACCOUNT_ENV:
+            var, folder = ACCOUNT_ENV[agent]
+            env[var] = os.path.join(HOME, folder % number)
+    params = {"id": sid, "label": label, "cwd": cwd, "env": env, "argv": argv, "cols": 72, "rows": 48, "kind": agent}
+    if prompt and agent != "shell":
+        params["opening"] = prompt   # the holder types it once the agent is ready (OpeningGate)
+    roofd("create", params, timeout=15)
+    try:
+        _remember_phone_seat(sid, seat_id, workstream)
+    except OSError:
+        pass
+    info = summary(roofd("info", {"id": sid}))
+    for b in board():
+        if b["id"] == sid:
+            return b
+    return info
+
+
+# ─────────────────────────────── 0.5.0 · shared helpers ───────────────────────────────
+ISSUE_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d{1,6}$")
+HOST = "0.0.0.0"   # set from --host in main(); the preview listeners bind the same address
+
+
+def log(msg):
+    """One line to the bridge log (launchd sends stderr to bridge.log). Never a token, key or JWT."""
+    try:
+        sys.stderr.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
+def _run(argv, cwd=None, timeout=5, data=None, env=None):
+    """(exit code, stdout bytes); -1 on a timeout or a missing tool, so no endpoint hangs on a slow child."""
+    try:
+        p = subprocess.run(argv, cwd=cwd, input=data, capture_output=True, timeout=timeout, env=env)
+        return p.returncode, p.stdout
+    except (OSError, subprocess.SubprocessError):
+        return -1, b""
+
+
+def _saved_for(sid, saved=None):
+    """The Mac's saved session behind a board id (its roofd id, or the "store-xxxxxxxx" id of an old row)."""
+    if saved is None:
+        saved, _ = store()
+    for d in saved:
+        if d.get("herdrAgent") == sid or "store-" + (d.get("id") or "")[:8].lower() == sid:
+            return d
+    return None
+
+
+def _live_info(sid):
+    try:
+        info = roofd("info", {"id": sid}, timeout=4)
+        return info if isinstance(info, dict) and info.get("id") else None
+    except RoofdError:
+        return None
+
+
+def _info_cwd(info):
+    for k in ("work", "pwd", "cwd"):
+        v = (info or {}).get(k) or ""
+        if v.startswith("file://"):
+            v = urlparse(v).path
+        if v:
+            return v
+    return ""
+
+
+def _row_for(sid):
+    for b in board():
+        if b["id"] == sid:
+            return b
+    return None
+
+
+# ─────────────────────────────── LAB-2659 · one-tap approvals ───────────────────────────────
+# A menu option: an optional cursor glyph, a number, ". " or ") ", the label. The cursor marks the live menu, so an
+# agent's own numbered prose (a reply listing "1. … 2. …") never reads as a question.
+OPTION_RE = re.compile(r"^\s*([❯›>▶▸➤→●]\s*)?(\d{1,2})[.)]\s+(.+?)\s*$")
+YN_RE = re.compile(r"(\(y/n\)|\[y/n\]|\(yes/no\)|\[yes/no\])\s*:?\s*$", re.I)
+SAFE_START = ("yes", "no", "approve", "allow", "reject", "deny", "proceed", "ok", "cancel")
+UNSAFE_WORDS = ("don't ask", "dont ask", "do not ask", "always", "session", "future", "auto mode", "and allow",
+                "all ", "tell ", "feedback", "type something", "chat about", "amend", "every")
+FREE_TEXT = ("tell claude", "tell codex", "feedback", "type something", "chat about", "what to do differently")
+FOOTER_RE = re.compile(r"(esc to cancel|enter to (select|confirm)|to navigate|↑/↓|choose|navigate|tab to amend)", re.I)
+RULE_RE = re.compile(r"^[\s─━╌┄═\-]{8,}$")
+
+
+def _clean_label(label):
+    label = re.sub(r"\s+\((?:[a-z]|esc|enter|tab)\)\s*$", "", label.strip(), flags=re.I)   # Codex shortcut "(y)"
+    return re.sub(r"^\[[ xX✓✔]\]\s+", "", label).strip()   # a multi-select box "[ ] "
+
+
+def choice_safe(label):
+    """True only for a plain yes / no / once: never 'don't ask again', 'always', a session-wide rule or a free reply."""
+    low = label.lower().replace("’", "'")
+    low = re.sub(r"\s*\(recommended\)", "", low)
+    return low.startswith(SAFE_START) and not any(w in low for w in UNSAFE_WORDS)
+
+
+def parse_question(text, agent=None):
+    """The question on a session's screen and its choices: {text, choices: [{label, text, key?, safe}]}.
+    `text`/`key` are what POST /api/sessions/<id>/input takes. Numbered menus (Claude Code, Codex, Kimi, Antigravity)
+    answer with the digit; a (y/n) prompt with y or n and Enter. Nothing found: {text, choices: []}."""
+    lines = [l.rstrip() for l in (text or "").replace("\r", "").split("\n")]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    tail = lines[-60:]
+    # the last menu on screen: the last "1." whose 2., 3. … follow in order, with a cursor on one of them
+    opts, start = [], None
+    for i in range(len(tail) - 1, -1, -1):
+        m = OPTION_RE.match(tail[i])
+        if not m or m.group(2) != "1":
+            continue
+        found, want = [], 1
+        for j in range(i, len(tail)):
+            mm = OPTION_RE.match(tail[j])
+            if mm and int(mm.group(2)) == want:
+                found.append((j, bool(mm.group(1)), mm.group(3)))
+                want += 1
+        if len(found) >= 2 and any(c for _, c, _ in found) and len(tail) - found[-1][0] <= 25:
+            opts, start = found, i
+        break
+    if opts:
+        confirm = any(re.search(r"↵ confirm", l) for l in tail[opts[-1][0]:])
+        choices = []
+        for _, _, raw in opts:
+            label = _clean_label(raw)
+            c = {"label": label, "text": str(len(choices) + 1), "safe": choice_safe(label)}
+            sc = re.search(r"\((esc|[a-z])\)\s*$", raw.strip(), re.I)
+            if sc and sc.group(1).lower() == "esc":   # Codex: each choice has its own key, which acts at once
+                c["text"], c["key"] = "", "esc"
+            elif sc:
+                c["text"] = sc.group(1).lower()
+            elif confirm:
+                c["key"] = "enter"   # Kimi: the digit moves the cursor, Enter confirms
+            if any(w in label.lower() for w in FREE_TEXT):
+                c["freeText"] = True
+                c["safe"] = False
+            choices.append(c)
+        return {"text": _question_text(tail[:start]), "choices": choices}
+    for l in reversed(tail[-6:]):
+        if YN_RE.search(l.strip()):
+            q = YN_RE.sub("", l.strip()).strip()
+            return {"text": q, "choices": [{"label": "Yes", "text": "y", "key": "enter", "safe": True},
+                                           {"label": "No", "text": "n", "key": "enter", "safe": True}]}
+    return {"text": "", "choices": []}
+
+
+def _question_text(above):
+    """The prompt above a menu: the nearest line ending in '?' (within a dozen lines), else the nearest text line."""
+    near = []
+    for l in reversed(above[-14:]):
+        t = l.strip().strip("│").strip()
+        if not t:
+            continue   # Codex leaves blank lines inside its prompt
+        if RULE_RE.match(t):
+            if near:
+                break
+            continue
+        near.append(t)
+    for t in near:
+        if t.endswith("?"):
+            return re.sub(r"^[▶›>❯●]\s*", "", t)[:300]
+    return re.sub(r"^[▶›>❯●]\s*", "", near[0])[:300] if near else ""
+
+
+def question(sid):
+    info = _live_info(sid)
+    if not info:
+        raise RoofdError("session not running")
+    text = roofd("read", {"id": sid, "lines": 60}).get("text", "")
+    out = parse_question(text, info.get("agent"))
+    if not out["text"]:
+        out["text"] = info.get("question") or ""   # roofd's own reading of the question, when the screen has no menu
+    return out
+
+
+# ─────────────────────────────── LAB-2661 · diffs ───────────────────────────────
+GIT_ENV = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")   # read only: never take index.lock
+DIFF_CAP = 200 * 1024
+
+
+def _git(repo, *args, timeout=5):
+    code, out = _run(["/usr/bin/git", "-C", repo] + list(args), timeout=timeout, env=GIT_ENV)
+    return code, out
+
+
+def git_root(path):
+    if not path or not os.path.isdir(path):
+        return None
+    code, out = _git(path, "rev-parse", "--show-toplevel", timeout=3)
+    if code != 0:
+        return None
+    return out.decode("utf-8", "replace").strip() or None
+
+
+def session_repo(sid):
+    """The repo a session works in: its live folder, else the repo it last touched, else where it started."""
+    info, d = _live_info(sid), _saved_for(sid) or {}
+    dirs = [_info_cwd(info)] if info and not info.get("exited") else []
+    dirs += [d.get("lastRepo") or "", d.get("repoPath") or "", _info_cwd(info) if info else ""]
+    for x in dirs:
+        r = git_root(os.path.expanduser(x)) if x else None
+        if r:
+            return r
+    return None
+
+
+def parse_porcelain_z(raw):
+    """`git status --porcelain=v1 -z` → [(XY, path)]; a rename's old name (the next field) is skipped."""
+    out, parts, i = [], raw.split("\0"), 0
+    while i < len(parts):
+        e = parts[i]
+        i += 1
+        if len(e) < 4:
+            continue
+        xy, path = e[:2], e[3:]
+        if xy[0] in "RC":
+            i += 1
+        out.append((xy, path))
+    return out
+
+
+def parse_numstat_z(raw):
+    """`git diff --numstat -z` → {path: (added, removed)}; binary files give (None, None)."""
+    out, parts, i = {}, raw.split("\0"), 0
+    while i < len(parts):
+        e = parts[i]
+        i += 1
+        f = e.split("\t")
+        if len(f) < 3:
+            continue
+        path = f[2]
+        if path == "" and i + 1 < len(parts):   # rename: "a\tr\t\0old\0new\0"
+            path = parts[i + 1]
+            i += 2
+        out[path] = (None if f[0] == "-" else int(f[0]), None if f[1] == "-" else int(f[1]))
+    return out
+
+
+def _is_binary(data):
+    return b"\0" in data[:8192]
+
+
+def changes(sid):
+    repo = session_repo(sid)
+    if not repo:
+        return {"repo": None, "branch": None, "files": []}
+    _, b = _git(repo, "rev-parse", "--abbrev-ref", "HEAD", timeout=3)
+    code, st = _git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all", timeout=8)
+    _, ns = _git(repo, "diff", "--numstat", "-z", "HEAD", timeout=8)
+    stats = parse_numstat_z(ns.decode("utf-8", "replace"))
+    files = []
+    for xy, path in parse_porcelain_z(st.decode("utf-8", "replace"))[:500]:
+        status = "??" if xy == "??" else (xy[0] if xy[0] != " " else xy[1])
+        added, removed = stats.get(path, (0, 0))
+        if xy == "??":
+            added, removed = _count_lines(os.path.join(repo, path)), 0
+        files.append({"path": path, "status": status, "added": added, "removed": removed})
+    return {"repo": repo.replace(HOME, "~", 1), "branch": b.decode().strip() or None, "files": files,
+            "ok": code == 0}
+
+
+def _count_lines(full):
+    try:
+        if not os.path.isfile(full) or os.path.getsize(full) > 2 << 20:   # a FIFO or /dev/zero link would hang
+            return None
+        with open(full, "rb") as f:
+            data = f.read((2 << 20) + 1)
+        return None if _is_binary(data) else data.count(b"\n") + (0 if data.endswith(b"\n") or not data else 1)
+    except OSError:
+        return None
+
+
+def safe_rel(repo, rel):
+    """The full path of `rel` inside `repo`, or None when it would leave the repo (.., absolute, a symlink out)."""
+    if not rel or rel.startswith("/") or "\0" in rel or rel.startswith("~"):
+        return None
+    root = os.path.realpath(repo)
+    full = os.path.realpath(os.path.join(root, rel))
+    return full if full.startswith(root + os.sep) else None
+
+
+def file_diff(sid, rel):
+    repo = session_repo(sid)
+    if not repo:
+        raise RoofdError("no git repo for this session")
+    full = safe_rel(repo, rel)
+    if not full:
+        raise ValueError("path outside the repo")
+    rel = os.path.relpath(full, os.path.realpath(repo))
+    _, out = _git(repo, "diff", "--no-color", "--no-ext-diff", "HEAD", "--", rel, timeout=8)
+    if not out.strip() and os.path.isfile(full):
+        _, tracked = _git(repo, "ls-files", "--", rel, timeout=3)
+        if not tracked.strip():   # untracked: the whole file as added
+            try:
+                with open(full, "rb") as f:
+                    data = f.read(DIFF_CAP + 1)
+            except OSError:
+                data = b""
+            if _is_binary(data):
+                return {"path": rel, "diff": "", "binary": True, "truncated": False}
+            body = data.decode("utf-8", "replace").split("\n")
+            if body and body[-1] == "":
+                body.pop()
+            out = ("--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n" % (rel, len(body)) +
+                   "".join("+" + l + "\n" for l in body)).encode()
+    binary = out.startswith(b"Binary files") or b"\nBinary files " in out[:4096] or b"GIT binary patch" in out[:4096]
+    truncated = len(out) > DIFF_CAP
+    return {"path": rel, "diff": "" if binary else out[:DIFF_CAP].decode("utf-8", "replace"), "binary": binary,
+            "truncated": truncated}
+
+
+# ─────────────────────────────── LAB-2664 · search ───────────────────────────────
+def _snippet(text, i, n):
+    a, b = max(0, i - 40), min(len(text), i + n + 60)
+    return ("…" if a else "") + " ".join(text[a:b].split()) + ("…" if b < len(text) else "")
+
+
+def search(q):
+    ql = (q or "").strip().lower()
+    if not ql:
+        return {"results": []}
+    out, screens = [], 0
+    for r in board():   # board order, old rows included
+        hit = None
+        fields = [("name", r.get("name") or ""), ("workstream", r.get("workstream") or ""),
+                  ("tag", " ".join(t["label"] for t in r.get("tags") or [])), ("caption", r.get("caption") or "")]
+        for where, val in fields:
+            i = val.lower().find(ql)
+            if i >= 0:
+                hit = {"where": where, "snippet": _snippet(val, i, len(ql))}
+                break
+        if hit is None and r.get("live") and screens < 30:
+            screens += 1
+            try:
+                text = roofd("read", {"id": r["id"], "lines": 200}, timeout=3).get("text", "")
+            except RoofdError:
+                text = ""
+            i = text.lower().find(ql)
+            if i >= 0:
+                hit = {"where": "screen", "snippet": _snippet(text, i, len(ql))}
+        if hit:
+            out.append(dict(r, hit=hit))
+            if len(out) >= 50:
+                break
+    return {"results": out}
+
+
+# ─────────────────────────────── LAB-2665 · project context (Linear) ───────────────────────────────
+LINEAR_KEY = os.path.join(HOME, ".config/linear-commit-hook/api-key")
+LINEAR_URL = "https://api.linear.app/graphql"
+_linear_cache = {}
+_linear_lock = threading.Lock()
+ISSUE_FIELDS = "identifier title url state{name type} project{name}"
+
+
+def linear(query, variables=None, ttl=60):
+    """One Linear GraphQL call (cached 60 s). The key stays on the Mac: the phone only ever gets the results."""
+    ck = json.dumps([query, variables], sort_keys=True)
+    with _linear_lock:
+        hit = _linear_cache.get(ck)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+    try:
+        with open(LINEAR_KEY) as f:
+            key = f.read().strip()
+    except OSError:
+        raise RoofdError("no Linear key on this Mac")
+    req = urllib.request.Request(LINEAR_URL, data=json.dumps({"query": query, "variables": variables or {}}).encode(),
+                                 headers={"Authorization": key, "Content-Type": "application/json",
+                                          "User-Agent": "roof-bridge/" + VERSION})
+    try:
+        with urllib.request.urlopen(req, timeout=6) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception as e:   # offline, DNS, 4xx: the caller answers without Linear
+        raise RoofdError("Linear unreachable (%s)" % e.__class__.__name__)
+    if not isinstance(data, dict) or (data.get("errors") and not data.get("data")):
+        raise RoofdError("Linear error")
+    out = data.get("data") or {}
+    with _linear_lock:
+        if len(_linear_cache) > 200:
+            _linear_cache.clear()
+        _linear_cache[ck] = (time.time(), out)
+    return out
+
+
+def _issue(n):
+    if not n:
+        return None
+    proj = ((n.get("project") or {}).get("name") or "")
+    return {"key": n.get("identifier"), "title": n.get("title") or "", "status": (n.get("state") or {}).get("name"),
+            "project": proj.split(" · ", 1)[0], "url": n.get("url")}
+
+
+def linear_issues(keys):
+    """{KEY: issue} for issue keys, in one aliased query."""
+    keys = [k for k in keys if ISSUE_RE.match(k)][:25]
+    if not keys:
+        return {}
+    q = "query(%s){%s}" % (", ".join("$k%d: String!" % i for i in range(len(keys))),
+                           " ".join("i%d: issue(id: $k%d){%s}" % (i, i, ISSUE_FIELDS) for i in range(len(keys))))
+    data = linear(q, {"k%d" % i: k for i, k in enumerate(keys)})
+    out = {}
+    for i, k in enumerate(keys):
+        it = _issue(data.get("i%d" % i))
+        if it:
+            out[k] = it
+    return out
+
+
+def context(sid):
+    d = _saved_for(sid) or {}
+    workstream = d.get("workstream") or ""
+    if not workstream:
+        workstream = _phone_seats().get("ws:" + sid) or ""
+    keys = []
+    for k in [d.get("ticket")] + [(t or {}).get("key") for t in d.get("moreTickets") or []] + list(d.get("reviewedTickets") or []):
+        if k and k not in keys:
+            keys.append(k)
+    out = {"workstream": workstream, "objective": d.get("objective") or "", "team": d.get("ticketTeam") or "",
+           "project": None, "tickets": [{"key": k, "title": "", "status": None, "url": None} for k in keys],
+           "linear": os.path.exists(LINEAR_KEY)}
+    try:
+        found = linear_issues(keys)
+        out["tickets"] = [dict(found.get(k) or t) for k, t in zip(keys, out["tickets"])]
+        if workstream:
+            ps = linear('query($n: String!){projects(first: 1, filter: {name: {startsWithIgnoreCase: $n}})'
+                        '{nodes{name url status{name}}}}', {"n": workstream})
+            nodes = (ps.get("projects") or {}).get("nodes") or []
+            if nodes:
+                out["project"] = {"code": nodes[0]["name"].split(" · ", 1)[0], "name": nodes[0]["name"],
+                                  "url": nodes[0].get("url"), "status": (nodes[0].get("status") or {}).get("name")}
+    except RoofdError:
+        out["linear"] = False
+    return out
+
+
+def issues(project, q):
+    project, q = (project or "").strip(), (q or "").strip()
+    if ISSUE_RE.match(q.upper()):
+        return {"issues": list(linear_issues([q.upper()]).values())}
+    f = {"state": {"type": {"nin": ["completed", "canceled", "duplicate"]}}}
+    if project:
+        f["project"] = {"name": {"startsWithIgnoreCase": project}}
+    if q:
+        f["title"] = {"containsIgnoreCase": q}
+    data = linear("query($f: IssueFilter){issues(first: 30, filter: $f, orderBy: updatedAt){nodes{%s}}}" % ISSUE_FIELDS,
+                  {"f": f})
+    return {"issues": [_issue(n) for n in (data.get("issues") or {}).get("nodes") or []]}
+
+
+# ─────────────────────────────── LAB-2666 · dev-server preview ───────────────────────────────
+PREVIEW_PORTS = range(3980, 4000)
+PREVIEW_IDLE = 30 * 60
+_previews = {}   # target port → {"port", "key", "sock", "last", "active"}
+_preview_lock = threading.Lock()
+
+
+def process_tree(root):
+    """root and every descendant pid (ps -axo pid,ppid)."""
+    _, out = _run(["/bin/ps", "-axo", "pid=,ppid="], timeout=3)
+    kids = {}
+    for line in out.decode().splitlines():
+        f = line.split()
+        if len(f) == 2 and f[0].isdigit() and f[1].isdigit():
+            kids.setdefault(int(f[1]), []).append(int(f[0]))
+    seen, todo = set(), [int(root)]
+    while todo:
+        p = todo.pop()
+        if p not in seen:
+            seen.add(p)
+            todo.extend(kids.get(p, []))
+    return seen
+
+
+def parse_lsof_listen(raw):
+    """`lsof -Fpcn` records → [{port, command, pid}] for sockets on loopback or every address."""
+    out, pid, cmd = {}, None, ""
+    for line in raw.splitlines():
+        if not line:
+            continue
+        tag, val = line[0], line[1:]
+        if tag == "p":
+            pid = int(val) if val.isdigit() else None
+        elif tag == "c":
+            cmd = val
+        elif tag == "n" and ":" in val:
+            host, _, port = val.rpartition(":")
+            if host in ("127.0.0.1", "[::1]", "*", "localhost", "0.0.0.0", "[::]") and port.isdigit():
+                out.setdefault(int(port), {"port": int(port), "command": cmd, "pid": pid})
+    return sorted(out.values(), key=lambda x: x["port"])
+
+
+def ports(sid):
+    info = _live_info(sid)
+    if not info or not info.get("pid"):
+        return []
+    pids = process_tree(info["pid"])
+    _, out = _run(["/usr/sbin/lsof", "-a", "-p", ",".join(str(p) for p in sorted(pids)), "-iTCP", "-sTCP:LISTEN",
+                   "-P", "-n", "-Fpcn"], timeout=5)
+    own = {PORT} | set(PREVIEW_PORTS)
+    return [p for p in parse_lsof_listen(out.decode("utf-8", "replace")) if p["port"] not in own]
+
+
+def preview_auth(path, cookie, key, name="orpk"):
+    """("ok"|"redirect"|"deny", location). The first visit carries ?k=<key>: it trades it for an HttpOnly cookie and
+    a redirect to the same URL without k, so the key leaves the address bar; later requests need the cookie."""
+    url = urlparse(path)
+    pairs = parse_qsl(url.query, keep_blank_values=True)
+    ks = [v for k, v in pairs if k == "k"]
+    if ks:
+        if not hmac.compare_digest(ks[0].encode(), key.encode()):
+            return "deny", None
+        rest = [(k, v) for k, v in pairs if k != "k"]
+        return "redirect", (url.path or "/") + ("?" + urlencode(rest) if rest else "")
+    for part in (cookie or "").split(";"):   # one cookie per preview, so two previews don't lock each other out
+        cname, _, val = part.strip().partition("=")
+        if cname == name and hmac.compare_digest(val.encode(), key.encode()):
+            return "ok", None
+    return "deny", None
+
+
+def _strip_cookie(cookie):
+    keep = [p.strip() for p in (cookie or "").split(";") if p.strip() and not re.match(r"orpk\d*=", p.strip())]
+    return "; ".join(keep)
+
+
+def _splice(client, upstream, entry):
+    def pump(src, dst):
+        try:
+            while True:
+                data = src.recv(65536)
+                if not data:
+                    break
+                entry["last"] = time.time()
+                dst.sendall(data)
+        except OSError:
+            pass
+        finally:
+            try:
+                dst.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+    t = threading.Thread(target=pump, args=(client, upstream), daemon=True)
+    t.start()
+    pump(upstream, client)
+    for s in (client, upstream):
+        try:
+            s.close()
+        except OSError:
+            pass
+
+
+def _preview_conn(conn, target, entry):
+    """One browser connection: check the key, rewrite Host (dev servers check it), then splice raw bytes, so plain
+    HTTP and a WebSocket upgrade (Vite/Next HMR) both pass. Plain requests go upstream with Connection: close, one
+    request per connection, so every request is checked."""
+    with _preview_lock:
+        entry["active"] += 1
+    try:
+        conn.settimeout(30)
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            c = conn.recv(65536)
+            if not c:
+                return
+            buf += c
+            if len(buf) > 65536:
+                return
+        head, rest = buf.split(b"\r\n\r\n", 1)
+        lines = head.decode("latin-1").split("\r\n")
+        try:
+            method, path, ver = lines[0].split(" ", 2)
+        except ValueError:
+            return
+        headers = []
+        for l in lines[1:]:
+            k, _, v = l.partition(":")
+            headers.append((k.strip(), v.strip()))
+        hget = {k.lower(): v for k, v in headers}
+        cname = "orpk%d" % target
+        verdict, loc = preview_auth(path, hget.get("cookie", ""), entry["key"], cname)
+        if verdict == "redirect":
+            conn.sendall(("HTTP/1.1 302 Found\r\nLocation: %s\r\nSet-Cookie: %s=%s; Path=/; HttpOnly; SameSite=Lax\r\n"
+                          "Content-Length: 0\r\nConnection: close\r\n\r\n" % (loc, cname, entry["key"])).encode())
+            return
+        if verdict != "ok":
+            conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 39\r\n"
+                         b"Connection: close\r\n\r\nOpen this preview from the iPhone app.\n")
+            return
+        upgrade = "upgrade" in hget.get("connection", "").lower()
+        out = ["%s %s %s" % (method, path, ver)]
+        for k, v in headers:
+            kl = k.lower()
+            if kl == "host":
+                v = "localhost:%d" % target
+            elif kl == "cookie":
+                v = _strip_cookie(v)
+                if not v:
+                    continue
+            elif kl in ("connection", "keep-alive", "proxy-connection") and not upgrade:
+                continue
+            elif kl == "origin":
+                v = "http://localhost:%d" % target
+            out.append("%s: %s" % (k, v))
+        if not upgrade:
+            out.append("Connection: close")
+        up = socket.create_connection(("127.0.0.1", target), timeout=5)
+        up.settimeout(None)
+        conn.settimeout(None)
+        up.sendall(("\r\n".join(out) + "\r\n\r\n").encode("latin-1") + rest)
+        _splice(conn, up, entry)
+    except OSError:
+        pass
+    finally:
+        with _preview_lock:
+            entry["active"] -= 1
+            entry["last"] = time.time()
+        try:
+            conn.close()
+        except OSError:
+            pass
+
+
+def _preview_serve(target, entry):
+    s = entry["sock"]
+    s.settimeout(30)
+    while True:
+        try:
+            conn, _ = s.accept()
+        except socket.timeout:
+            if entry["active"] == 0 and time.time() - entry["last"] > PREVIEW_IDLE:
+                break
+            continue
+        except OSError:
+            break
+        entry["last"] = time.time()
+        threading.Thread(target=_preview_conn, args=(conn, target, entry), daemon=True).start()
+    with _preview_lock:
+        if _previews.get(target) is entry:
+            del _previews[target]
+    try:
+        s.close()
+    except OSError:
+        pass
+    log("preview %d closed (idle)" % target)
+
+
+def preview(target, host):
+    """Start (or reuse) the proxy for a localhost port; the URL the phone opens."""
+    target = int(target)
+    if not 0 < target < 65536 or target == PORT or target in PREVIEW_PORTS:
+        raise ValueError("bad port")
+    with _preview_lock:
+        entry = _previews.get(target)
+        if entry is None:
+            s = None
+            for p in PREVIEW_PORTS:
+                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                try:
+                    s.bind((HOST, p))
+                    s.listen(32)
+                    break
+                except OSError:
+                    s.close()
+                    s = None
+            if s is None:
+                raise RoofdError("no free preview port (3980-3999)")
+            entry = {"port": s.getsockname()[1], "key": secrets.token_urlsafe(24), "sock": s, "last": time.time(),
+                     "active": 0}
+            _previews[target] = entry
+            threading.Thread(target=_preview_serve, args=(target, entry), daemon=True).start()
+            log("preview %d on %d" % (target, entry["port"]))
+        entry["last"] = time.time()
+    h = (host or "").strip()
+    if h.startswith("["):
+        h = h[:h.index("]") + 1]
+    else:
+        h = h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+    return {"url": "http://%s:%d/?k=%s" % (h or "127.0.0.1", entry["port"], entry["key"]), "port": entry["port"],
+            "target": target, "idleMinutes": PREVIEW_IDLE // 60}
+
+
+# ─────────────────────────────── LAB-2682 · image attach ───────────────────────────────
+PASTES = os.path.join(HOME, "Library/Caches/OneRoof/pastes")   # where the Mac app keeps pasted images
+ATTACH_MAX = 20 << 20
+ATTACH_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/heic": "heic", "image/heif": "heic",
+              "image/gif": "gif"}
+
+
+def attach_name(stamp, ext, exists):
+    """phone-<YYYYMMDD-HHMMSS>-<n>.<ext>, the first n that is free (HEIC is stored as its PNG name too)."""
+    n = 1
+    while exists("phone-%s-%d.%s" % (stamp, n, ext)) or (ext == "heic" and exists("phone-%s-%d.png" % (stamp, n))):
+        n += 1
+    return "phone-%s-%d.%s" % (stamp, n, ext)
+
+
+def attach_typed(path):
+    """What gets typed into the session: the path (quoted only when it has a space) and one space, no Enter."""
+    return (shlex.quote(path) if " " in path else path) + " "
+
+
+def attach(sid, ctype, data, type_it):
+    ext = ATTACH_EXT.get((ctype or "").split(";")[0].strip().lower())
+    if not ext:
+        raise ValueError("send image/png, image/jpeg, image/heic or image/gif")
+    os.makedirs(PASTES, exist_ok=True)
+    for _ in range(20):   # two uploads in the same second: the loser takes the next number
+        name = attach_name(time.strftime("%Y%m%d-%H%M%S"), ext, lambda n: os.path.exists(os.path.join(PASTES, n)))
+        path = os.path.join(PASTES, name)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except FileExistsError:
+            continue
+    else:
+        raise RoofdError("could not pick a file name for the image")
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    if ext == "heic":   # agents read PNG, not HEIC
+        png = path[:-5] + ".png"
+        code, _ = _run(["/usr/bin/sips", "-s", "format", "png", path, "--out", png], timeout=30)
+        if code != 0 or not os.path.exists(png):
+            os.unlink(path)
+            raise RoofdError("could not convert HEIC to PNG")
+        os.unlink(path)
+        os.chmod(png, 0o600)
+        path = png
+    typed = False
+    if type_it:
+        roofd("input", {"id": sid, "text": attach_typed(path)})
+        typed = True
+    return {"path": path, "bytes": os.path.getsize(path), "typed": typed}
+
+
+# ─────────────────────────────── LAB-2677 · conversation map ───────────────────────────────
+# The agent's own transcript (Claude JSONL, Codex rollout JSONL) read into milestones (each prompt, plus landmarks:
+# plan, commit, compact, question) holding steps (edits, commands, reads, replies …). Parsed once and then
+# incrementally from the last byte offset as the file grows; the step detail re-reads only its own lines.
+STEP_TEXT_CAP = 20 * 1024
+TEST_RE = re.compile(r"\btests?\b|pytest|unittest|vitest|jest\b|xcodebuild[^\n]*\btest|go test|cargo test|npm (run )?test", re.I)
+COMMIT_RE = re.compile(r"\bgit\b[^\n|;&]*\bcommit\b")
+COMMIT_MSG_RE = re.compile(r"""-[a-zA-Z]*m\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|\$'([^']*)')""")
+SKIP_PROMPT = ("<command-", "<local-command", "Caveat:", "<task-notification>", "<system-reminder>", "[Request interrupted",
+               "<bash-input>", "<bash-stdout>", "<bash-stderr>", "<user-prompt-submit-hook>", "<environment_context",
+               "<user_instructions", "# AGENTS.md", "<turn_aborted")
+
+
+def _ts(v):
+    """An ISO timestamp (…Z, with or without milliseconds) → epoch seconds."""
+    if not v or not isinstance(v, str):
+        return None
+    try:
+        base = calendar.timegm(time.strptime(v[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+    m = re.match(r"\.(\d+)", v[19:])
+    return base + (float("0." + m.group(1)) if m else 0.0)
+
+
+def _first_line(text, n):
+    for l in (text or "").split("\n"):
+        l = re.sub(r"</?pasted_content[^>]*>", "", l).strip()
+        if l and not re.match(r"^\[Image #\d+\]$", l):
+            return l[:n - 1] + "…" if len(l) > n else l
+    return ""
+
+
+def _short(s, n):
+    s = " ".join((s or "").split())
+    return s[:n - 1] + "…" if len(s) > n else s
+
+
+def _commit_title(cmd):
+    m = COMMIT_MSG_RE.search(cmd)
+    msg = next((g for g in m.groups() if g), "") if m else ""
+    return _first_line(msg.replace("\\n", "\n"), 90) or "Commit"
+
+
+def _command_kind(cmd):
+    """(step kind, landmark or None, title) for a shell command."""
+    if COMMIT_RE.search(cmd):
+        return "commit", "commit", _commit_title(cmd)
+    return ("test" if TEST_RE.search(cmd) else "command"), None, _first_line(cmd, 70) or "command"
+
+
+def classify_tool(name, inp):
+    """A Claude tool call → (step kind, landmark or None, title)."""
+    inp = inp if isinstance(inp, dict) else {}
+    if name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+        return "edit", None, os.path.basename(inp.get("file_path") or inp.get("notebook_path") or "") or name
+    if name == "Bash":
+        return _command_kind(inp.get("command") or "")
+    if name in ("Read", "Grep", "Glob", "LS"):
+        t = os.path.basename(inp.get("file_path") or "") if name == "Read" else (inp.get("pattern") or inp.get("path") or "")
+        return "read", None, _short("%s %s" % (name, t) if name != "Read" else (t or "Read"), 70)
+    if name in ("WebFetch", "WebSearch"):
+        return "web", None, _short(inp.get("url") or inp.get("query") or name, 70)
+    if name in ("Task", "Agent"):
+        return "agent", None, _short(inp.get("description") or inp.get("subagent_type") or name, 70)
+    if name == "TodoWrite":
+        todos = inp.get("todos") or []
+        now = next((t.get("activeForm") or t.get("content") for t in todos if t.get("status") == "in_progress"), "")
+        return "plan", "plan", _short("Plan · %d steps%s" % (len(todos), " · " + now if now else ""), 90)
+    if name == "ExitPlanMode":
+        return "plan", "plan", _first_line(inp.get("plan") or "", 90) or "Plan ready"
+    if name == "AskUserQuestion":
+        qs = inp.get("questions") or [{}]
+        return "question", "question", _short((qs[0] or {}).get("question") or "Question", 90)
+    if name.startswith("mcp__"):
+        bits = name.split("__")
+        name = " · ".join(b for b in bits[1:] if b)
+    return "tool", None, _short(name, 70)
+
+
+def imported_input(body):
+    """The tool input of an imported call: "input: {json}" or "key: value" lines (a value may run on)."""
+    body = re.sub(r"\n?\[/external_agent_tool_call\]\s*$", "", body or "")
+    if body.startswith("input: "):
+        try:
+            v = json.loads(body[7:])
+            return v if isinstance(v, dict) else {}
+        except ValueError:
+            return {}
+    out, key = {}, None
+    for line in body.split("\n"):
+        m = re.match(r"^([a-z_]+): (.*)$", line)
+        if m:
+            key = m.group(1)
+            out[key] = m.group(2)
+        elif key:
+            out[key] += "\n" + line
+    return out
+
+
+class Timeline:
+    """Milestones and steps for one transcript, fed line by line (feed(obj, offset)); refs keep each step's byte
+    offsets so the detail call re-reads two lines, not the file."""
+
+    def __init__(self, agent):
+        self.agent = agent
+        self.milestones, self.refs, self.pending = [], {}, {}
+        self.started = self.last = None
+        self.turns = self.nsteps = 0
+        self.offset = self.size = 0
+        self.ino = None
+        self.items = False   # Codex: the item_completed format seen (newer CLI); the legacy events are then ignored
+
+    def _at(self, at):
+        if at:
+            self.started = at if self.started is None else min(self.started, at)
+            self.last = at if self.last is None else max(self.last, at)
+
+    def milestone(self, kind, title, at, ref=None):
+        m = {"id": "m%d" % len(self.milestones), "kind": kind, "title": title, "at": at, "seconds": 0, "steps": []}
+        self.milestones.append(m)
+        if kind == "prompt":
+            self.turns += 1
+        if ref is not None:
+            self.refs[m["id"]] = ref
+        return m
+
+    def step(self, kind, title, at, ok, ref, landmark=None):
+        if landmark:
+            self.milestone(landmark, title, at)
+        elif not self.milestones:
+            self.milestone("start", "Session start", at)
+        m = self.milestones[-1]
+        s = {"id": "%ss%d" % (m["id"], len(m["steps"])), "kind": kind, "title": title, "at": at, "ok": ok}
+        m["steps"].append(s)
+        if at and m["at"]:
+            m["seconds"] = int(max(m["seconds"], at - m["at"]))
+        self.refs[s["id"]] = ref
+        self.nsteps += 1
+        return s
+
+    # Claude Code JSONL
+    def feed_claude(self, o, off):
+        if o.get("isSidechain"):
+            return
+        t, at = o.get("type"), _ts(o.get("timestamp"))
+        if t == "system" and o.get("subtype") == "compact_boundary":
+            self._at(at)
+            self.milestone("compact", "Conversation compacted", at)
+            return
+        if t not in ("user", "assistant"):
+            return
+        self._at(at)
+        content = (o.get("message") or {}).get("content")
+        if t == "user":
+            blocks = [{"type": "text", "text": content}] if isinstance(content, str) else (content or [])
+            texts = []
+            for b in blocks:
+                if not isinstance(b, dict):
+                    continue
+                if b.get("type") == "tool_result":
+                    s = self.pending.pop(b.get("tool_use_id"), None)
+                    if s is not None:
+                        s["ok"] = not b.get("is_error")
+                        self.refs[s["id"]] = self.refs[s["id"]][:3] + (off,)
+                elif b.get("type") == "text":
+                    texts.append(b.get("text") or "")
+                elif b.get("type") == "image":
+                    texts.append("[image]")
+            origin = (o.get("origin") or {}).get("kind")
+            text = "\n".join(texts).strip()
+            if (text and not o.get("isMeta") and not o.get("isCompactSummary") and origin in (None, "human")
+                    and not text.startswith(SKIP_PROMPT)):
+                self.milestone("prompt", _first_line(text, 90) or "Prompt", at, ("c-prompt", off))
+            return
+        for i, b in enumerate(content or []):
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use":
+                kind, landmark, title = classify_tool(b.get("name") or "", b.get("input"))
+                s = self.step(kind, title, at, None, ("c-tool", off, b.get("id"), None), landmark)
+                self.pending[b.get("id")] = s
+            elif b.get("type") == "text" and (b.get("text") or "").strip():
+                self.step("reply", _first_line(b["text"], 90), at, True, ("c-text", off, i))
+
+    # Codex rollout JSONL
+    def feed_codex(self, o, off):
+        t, p, at = o.get("type"), o.get("payload") or {}, _ts(o.get("timestamp"))
+        if t == "event_msg":
+            pt = p.get("type")
+            if pt == "item_completed":
+                self.items = True
+                self._codex_item(p.get("item") or {}, at, off)
+            elif not self.items:
+                self._codex_legacy(p, pt, at, off)
+        elif t == "response_item" and not self.items:
+            if p.get("type") == "function_call" and p.get("name") in ("shell", "exec_command", "local_shell"):
+                self._at(at)
+                try:
+                    args = json.loads(p.get("arguments") or "{}")
+                except ValueError:
+                    args = {}
+                cmd = args.get("command") or args.get("cmd") or ""
+                cmd = cmd[-1] if isinstance(cmd, list) and cmd else cmd
+                kind, landmark, title = _command_kind(str(cmd))
+                s = self.step(kind, title, at, None, ("x-line", off), landmark)
+                self.pending[p.get("call_id")] = s
+            elif p.get("type") in ("function_call_output", "custom_tool_call_output"):
+                s = self.pending.pop(p.get("call_id"), None)
+                if s is not None:
+                    out = p.get("output")
+                    s["ok"] = not (isinstance(out, str) and '"exit_code":' in out and '"exit_code":0' not in out)
+            elif p.get("type") == "custom_tool_call" and p.get("name") == "apply_patch":
+                self._at(at)
+                files = re.findall(r"\*\*\* (?:Update|Add|Delete) File: (.+)", p.get("input") or "")
+                self.step("edit", os.path.basename(files[0].strip()) if files else "patch", at, True, ("x-line", off))
+        elif t == "compacted" and not self.items:
+            self._at(at)
+            self.milestone("compact", "Conversation compacted", at)
+
+    def _codex_item(self, it, at, off):
+        ty = it.get("type")
+        if ty in ("Reasoning", "FunctionCallOutput", None):
+            return
+        self._at(at)
+        if ty == "UserMessage":
+            text = "\n".join(c.get("text") or "" for c in it.get("content") or [] if isinstance(c, dict)).strip()
+            if text and not text.startswith(SKIP_PROMPT):
+                self.milestone("prompt", _first_line(text, 90) or "Prompt", at, ("x-line", off))
+        elif ty == "AgentMessage":
+            text = "\n".join(c.get("text") or "" for c in it.get("content") or [] if isinstance(c, dict)).strip()
+            if text:
+                self.step("reply", _first_line(text, 90), at, True, ("x-line", off))
+        elif ty == "CommandExecution":
+            cmd = it.get("command")
+            cmd = cmd[-1] if isinstance(cmd, list) and cmd else str(cmd or "")
+            kind, landmark, title = _command_kind(cmd)
+            ok = None if it.get("status") not in ("completed", "failed", "declined") else it.get("exit_code") == 0
+            self.step(kind, title, at, ok, ("x-line", off), landmark)
+        elif ty in ("FileChange", "PatchApply"):
+            ch = it.get("changes") or []
+            paths = list(ch.keys()) if isinstance(ch, dict) else [c.get("path") for c in ch if isinstance(c, dict)]
+            st = it.get("status")
+            self.step("edit", os.path.basename(paths[0] or "") if paths else "patch", at,
+                      None if st not in ("completed", "failed", "declined") else st == "completed", ("x-line", off))
+        elif ty == "ImageView":
+            self.step("read", os.path.basename(urlparse(it.get("path") or "").path) or "image", at, True, ("x-line", off))
+        elif ty in ("Extension", "WebSearch"):
+            kind = "web" if "web" in (it.get("kind") or ty).lower() else "tool"
+            self.step(kind, _short(it.get("query") or it.get("kind") or ty, 70), at, True, ("x-line", off))
+        elif ty == "McpToolCall":
+            self.step("tool", _short("%s · %s" % (it.get("server") or "mcp", it.get("tool") or ""), 70), at,
+                      it.get("status") != "failed", ("x-line", off))
+        elif ty == "ContextCompaction":
+            self.milestone("compact", "Conversation compacted", at)
+        else:
+            self.step("tool", ty, at, True, ("x-line", off))
+
+    def _codex_legacy(self, p, pt, at, off):
+        if pt == "user_message":
+            text = (p.get("message") or "").strip()
+            self._at(at)
+            if text and not text.startswith(SKIP_PROMPT):
+                self.milestone("prompt", _first_line(text, 90) or "Prompt", at, ("x-line", off))
+        elif pt == "agent_message":
+            text = (p.get("message") or "").strip()
+            self._at(at)
+            m = re.match(r"\[external_agent_tool_call: ([^\]]+)\]\n?(.*)", text, re.S)
+            if m:   # a session imported from Claude Code
+                kind, landmark, title = classify_tool(m.group(1).strip(), imported_input(m.group(2)))
+                self.step(kind, title, at, True, ("x-line", off), landmark)
+            elif text and not text.startswith("[external_agent_tool_result"):
+                self.step("reply", _first_line(text, 90), at, True, ("x-line", off))
+        elif pt == "exec_command_end":
+            self._at(at)
+            cmd = p.get("command")
+            cmd = cmd[-1] if isinstance(cmd, list) and cmd else str(cmd or "")
+            kind, landmark, title = _command_kind(cmd)
+            self.step(kind, title, at, p.get("exit_code") == 0, ("x-line", off), landmark)
+        elif pt == "patch_apply_end":
+            self._at(at)
+            ch = p.get("changes") or {}
+            paths = list(ch.keys()) if isinstance(ch, dict) else []
+            self.step("edit", os.path.basename(paths[0]) if paths else "patch", at, bool(p.get("success", True)),
+                      ("x-line", off))
+
+    def feed(self, o, off):
+        if isinstance(o, dict):
+            (self.feed_codex if self.agent == "codex" else self.feed_claude)(o, off)
+
+    def read_from(self, f):
+        """Parse the complete lines after self.offset (a half-written last line waits for the next call)."""
+        f.seek(self.offset)
+        off = self.offset
+        for line in f:
+            if not line.endswith(b"\n"):
+                break
+            try:
+                o = json.loads(line)
+            except ValueError:
+                o = None
+            if o is not None:
+                try:
+                    self.feed(o, off)
+                except Exception:   # one odd line must not wedge the session's map (offset still moves on)
+                    pass
+            off += len(line)
+        self.offset = off
+
+    def view(self, since=None, launched=None):
+        started = self.started or launched
+        out = {"agent": self.agent, "started": started,
+               "elapsed": int(max(0, (self.last or started or 0) - (started or 0))) if started else 0,
+               "turns": self.turns, "steps": self.nsteps, "milestones": self.milestones,
+               "last": self.milestones[-1]["steps"][-1]["id"] if self.milestones and self.milestones[-1]["steps"]
+               else (self.milestones[-1]["id"] if self.milestones else None)}
+        if since:
+            out["since"] = since
+            out["milestones"] = timeline_since(self.milestones, since)
+        return out
+
+
+def timeline_since(milestones, since):
+    """Milestones after `since` ("m3" or "m3s12"): the one holding it with only its newer steps — plus any of its
+    steps still waiting for a result, so a late ok/failed reaches the phone — marked partial; the rest whole."""
+    m = re.match(r"^m(\d+)(?:s(\d+))?$", since or "")
+    if not m:
+        return milestones
+    mi, si = int(m.group(1)), int(m.group(2)) if m.group(2) is not None else None
+    out = []
+    for i, ms in enumerate(milestones):
+        if i < mi:
+            continue
+        if i == mi:
+            # A bare "m5" was a milestone seen before any of its steps: all of its steps are new.
+            start = -1 if si is None else si
+            steps = [s for j, s in enumerate(ms["steps"]) if j > start or s["ok"] is None]
+            out.append(dict(ms, steps=steps, partial=True))
+        else:
+            out.append(ms)
+    return out
+
+
+def parse_transcript(path, agent):
+    """A whole transcript, from scratch (the tests use this; the endpoint goes through the cache)."""
+    tl = Timeline(agent)
+    with open(path, "rb") as f:
+        tl.read_from(f)
+    return tl
+
+
+_tl_cache = {}   # path → Timeline
+_tl_lock = threading.Lock()
+
+
+def timeline_for(path, agent):
+    """The cached parse, brought up to date: from the last offset when the file only grew, from scratch otherwise."""
+    st = os.stat(path)
+    with _tl_lock:
+        tl = _tl_cache.get(path)
+        if tl is None or tl.ino != st.st_ino or st.st_size < tl.offset or tl.agent != agent:
+            tl = Timeline(agent)
+            tl.ino = st.st_ino
+        if st.st_size != tl.offset:
+            with open(path, "rb") as f:
+                tl.read_from(f)
+        tl.size = st.st_size
+        _tl_cache.pop(path, None)
+        _tl_cache[path] = tl
+        while len(_tl_cache) > 12:   # keep the newest dozen transcripts in memory
+            _tl_cache.pop(next(iter(_tl_cache)))
+        return tl
+
+
+def _config_dirs(agent, number):
+    """The agent's config folders, the session's own account first (CLAUDE_CONFIG_DIR / CODEX_HOME as create() sets)."""
+    base = ".claude" if agent == "claude" else ".codex"
+    first = os.path.join(HOME, base if number < 2 else ACCOUNT_ENV[agent][1] % number)
+    try:
+        others = sorted(os.path.join(HOME, n) for n in os.listdir(HOME) if n == base or n.startswith(base + "-"))
+    except OSError:
+        others = []
+    return [first] + [d for d in others if d != first]
+
+
+def _birth(p):
+    st = os.stat(p)
+    return getattr(st, "st_birthtime", st.st_mtime)
+
+
+def find_transcript(sid):
+    """(agent, transcript path or None, launched epoch). The Mac's own conversationPath first; else the agent's
+    folders: Claude projects/<cwd as dashes>/*.jsonl, Codex sessions/Y/M/D/rollout-*.jsonl with the same cwd —
+    the one created closest after the launch, since several sessions often share a folder."""
+    d = _saved_for(sid) or {}
+    info = _live_info(sid) if not d or not d.get("conversationPath") else None
+    agent = d.get("agent") or (info or {}).get("agent") or ""
+    # 0.7.0 (LAB-2752): a tmux pane, a terminal tab or a built-in shell knows when its agent process started
+    launched = _iso(d.get("launchedAt")) or (info or {}).get("agentStarted") or (info or {}).get("created")
+    loose = not d   # no One Roof record: also accept the newest transcript written since the agent started
+    p = d.get("conversationPath") or ""
+    if p and os.path.isfile(p):
+        return agent, p, launched
+    account = d.get("account") or _phone_seat(_phone_seats().get(sid)) or ""
+    number = account_number(agent, account)
+    if agent == "claude":
+        dirs = _config_dirs("claude", number)
+        if p:   # the file moved accounts (same id under another ~/.claude*)
+            for c in dirs:
+                for proj in _listdir(os.path.join(c, "projects")):
+                    q = os.path.join(c, "projects", proj, os.path.basename(p))
+                    if os.path.isfile(q):
+                        return agent, q, launched
+        cwd = os.path.realpath(os.path.expanduser(d.get("repoPath") or _info_cwd(info) or ""))
+        if not cwd or not launched:
+            return agent, None, launched
+        name = re.sub(r"[^A-Za-z0-9]", "-", cwd)
+        best = None
+        for c in dirs:
+            folder = os.path.join(c, "projects", name)
+            for f in _listdir(folder):
+                if f.endswith(".jsonl"):
+                    q = os.path.join(folder, f)
+                    try:
+                        dt = _birth(q) - launched
+                    except OSError:
+                        continue
+                    if -30 <= dt <= 900 and (best is None or dt < best[0]):
+                        best = (dt, q)
+        if best is None and loose:
+            best = _newest_since([os.path.join(c, "projects", name) for c in dirs], launched,
+                                 lambda f: f.endswith(".jsonl"))
+        return agent, best[1] if best else None, launched
+    if agent == "codex":
+        cwd = os.path.realpath(os.path.expanduser(d.get("repoPath") or _info_cwd(info) or ""))
+        if not cwd or not launched:
+            return agent, None, launched
+        best = lb = None
+        for c in _config_dirs("codex", number):
+            for day in (launched - 86400, launched, launched + 86400):
+                folder = os.path.join(c, "sessions", time.strftime("%Y/%m/%d", time.localtime(day)))
+                for f in _listdir(folder):
+                    if not (f.startswith("rollout-") and f.endswith(".jsonl")):
+                        continue
+                    q = os.path.join(folder, f)
+                    meta = _codex_meta(q)
+                    if not meta or os.path.realpath(meta.get("cwd") or "") != cwd:
+                        continue
+                    dt = (_ts(meta.get("timestamp")) or 0) - launched
+                    if -30 <= dt <= 900 and (best is None or dt < best[0]):
+                        best = (dt, q)
+                    elif loose and dt < -30:   # started earlier (a resume) but still being written: a candidate
+                        try:
+                            if os.path.getmtime(q) >= launched - 30 and (lb is None or os.path.getmtime(q) > lb[0]):
+                                lb = (os.path.getmtime(q), q)
+                        except OSError:
+                            pass
+        if best is None and loose and lb:
+            best = lb
+        return agent, best[1] if best else None, launched
+    return agent, None, launched
+
+
+def _newest_since(folders, since, ok):
+    """(mtime, path) of the newest file in folders written at or after since (minus 30 s), else None: the transcript
+    an agent started by hand is writing (it may have been created long after the launch, or before it on a resume)."""
+    best = None
+    for folder in folders:
+        for f in _listdir(folder):
+            if not ok(f):
+                continue
+            q = os.path.join(folder, f)
+            try:
+                m = os.path.getmtime(q)
+            except OSError:
+                continue
+            if m >= since - 30 and (best is None or m > best[0]):
+                best = (m, q)
+    return best
+
+
+def _listdir(p):
+    try:
+        return os.listdir(p)
+    except OSError:
+        return []
+
+
+def _codex_meta(path):
+    try:
+        with open(path, "rb") as f:
+            o = json.loads(f.readline(1 << 20) or b"{}")
+        return o.get("payload") if o.get("type") == "session_meta" else None
+    except (OSError, ValueError):
+        return None
+
+
+def timeline(sid, since=None):
+    agent, path, launched = find_transcript(sid)
+    if not path:
+        return {"agent": agent, "started": launched, "elapsed": 0, "turns": 0, "steps": 0, "milestones": [],
+                "last": None}
+    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    with _tl_lock:
+        return json.loads(json.dumps(tl.view(since, launched)))   # a snapshot: the parse may grow under us
+
+
+def _line_at(path, off):
+    with open(path, "rb") as f:
+        f.seek(off)
+        return json.loads(f.readline())
+
+
+def _cap(text):
+    return text if len(text) <= STEP_TEXT_CAP else text[:STEP_TEXT_CAP] + "\n… (truncated)"
+
+
+def _result_text(c):
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "\n".join(b.get("text") or ("[image]" if b.get("type") == "image" else "") for b in c if isinstance(b, dict))
+    return json.dumps(c) if c is not None else ""
+
+
+def tool_input_text(name, inp):
+    """A Claude tool call as text: the command, or the file and old→new as a unified diff."""
+    inp = inp if isinstance(inp, dict) else {}
+    if name == "Bash":
+        return "$ " + (inp.get("command") or "")
+    if name in ("Edit", "MultiEdit"):
+        edits = inp.get("edits") or [{"old_string": inp.get("old_string") or "", "new_string": inp.get("new_string") or ""}]
+        fp = inp.get("file_path") or ""
+        out = [fp]
+        for e in edits:
+            out += list(difflib.unified_diff((e.get("old_string") or "").split("\n"), (e.get("new_string") or "").split("\n"),
+                                             "a/" + os.path.basename(fp), "b/" + os.path.basename(fp), lineterm="", n=2))
+        return "\n".join(out)
+    if name == "Write":
+        return "%s\n%s" % (inp.get("file_path") or "", "\n".join("+" + l for l in (inp.get("content") or "").split("\n")))
+    return json.dumps(inp, indent=1, ensure_ascii=False)
+
+
+def _ref_text(path, ref):
+    """The full text behind a timeline ref: a prompt, a reply, a tool call with its result, a Codex item."""
+    text = ""
+    if ref:
+        o = _line_at(path, ref[1])
+        if ref[0] == "c-prompt":
+            c = (o.get("message") or {}).get("content")
+            text = c if isinstance(c, str) else _result_text([b for b in c or [] if b.get("type") in ("text", "image")])
+        elif ref[0] == "c-text":
+            text = ((o.get("message") or {}).get("content") or [])[ref[2]].get("text") or ""
+        elif ref[0] == "c-tool":
+            b = next((b for b in (o.get("message") or {}).get("content") or [] if b.get("id") == ref[2]), {})
+            text = tool_input_text(b.get("name") or "", b.get("input"))
+            if len(ref) > 3 and ref[3] is not None:
+                r = _line_at(path, ref[3])
+                res = next((x for x in (r.get("message") or {}).get("content") or []
+                            if isinstance(x, dict) and x.get("tool_use_id") == ref[2]), {})
+                text += "\n\n── result%s ──\n%s" % (" (error)" if res.get("is_error") else "", _cap(_result_text(res.get("content"))))
+        elif ref[0] == "x-line":
+            p = o.get("payload") or {}
+            it = p.get("item") or {}
+            if it.get("type") == "CommandExecution":
+                cmd = it.get("command")
+                text = "$ %s\n\n── result (exit %s) ──\n%s" % (cmd[-1] if isinstance(cmd, list) and cmd else cmd,
+                                                              it.get("exit_code"), _cap(it.get("aggregated_output") or ""))
+            elif it.get("type") in ("UserMessage", "AgentMessage"):
+                text = "\n".join(c.get("text") or "" for c in it.get("content") or [] if isinstance(c, dict))
+            elif it:
+                text = json.dumps(it, indent=1, ensure_ascii=False)
+            elif p.get("type") in ("user_message", "agent_message"):
+                text = p.get("message") or ""
+            elif p.get("type") == "exec_command_end":
+                text = "$ %s\n\n── result (exit %s) ──\n%s" % (p.get("command"), p.get("exit_code"),
+                                                              _cap(p.get("aggregated_output") or p.get("stdout") or ""))
+            else:
+                text = json.dumps(p, indent=1, ensure_ascii=False)
+    return _cap(text)
+
+
+def step_detail(sid, step_id):
+    agent, path, _ = find_transcript(sid)
+    if not path:
+        raise KeyError(step_id)
+    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    with _tl_lock:
+        ref = tl.refs.get(step_id)
+        found = None
+        m = re.match(r"^m(\d+)(?:s(\d+))?$", step_id)
+        if m and int(m.group(1)) < len(tl.milestones):
+            ms = tl.milestones[int(m.group(1))]
+            found = ms if m.group(2) is None else (ms["steps"][int(m.group(2))] if int(m.group(2)) < len(ms["steps"]) else None)
+        if found is None:
+            raise KeyError(step_id)
+        found = dict(found)
+        found.pop("steps", None)
+    found["text"] = _ref_text(path, ref)
+    return found
+
+
+# ── LAB-2684 / LAB-2685 · the conversation itself, around a milestone ─────────────────────────────────────────────
+# The phone jumps from the rail to a turn and reads the real thing: your prompt and the agent's replies in full, its
+# tool steps in order. compact=1 leaves tool text out (the phone shows one line and fetches a step when tapped).
+
+def conversation(sid, mid, around=2, compact=True):
+    agent, path, launched = find_transcript(sid)
+    if not path:
+        return {"agent": agent, "milestones": [], "total": 0}
+    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    with _tl_lock:
+        total = len(tl.milestones)
+        m = re.match(r"^m(\d+)", mid or "")
+        centre = int(m.group(1)) if m else total - 1
+        lo, hi = max(0, centre - around), min(total, centre + around + 1)
+        picked = [(i, dict(tl.milestones[i]), list(tl.milestones[i]["steps"])) for i in range(lo, hi)]
+        refs = dict(tl.refs)
+    out = []
+    for i, ms, steps in picked:
+        ms.pop("steps", None)
+        ms["text"] = _ref_text(path, refs.get(ms["id"])) if refs.get(ms["id"]) else ms.get("title", "")
+        items = []
+        for st in steps:
+            it = dict(st)
+            if not compact or st["kind"] in ("reply", "question", "plan"):
+                it["text"] = _ref_text(path, refs.get(st["id"])) if refs.get(st["id"]) else ""
+            items.append(it)
+        ms["items"] = items
+        out.append(ms)
+    return {"agent": agent, "milestones": out, "total": total, "first": lo, "last": hi - 1}
+
+
+# ─────────────────────────────── LAB-2658 · push alerts sent by the Mac ───────────────────────────────
+# No server: the bridge signs its own APNs token (ES256 via openssl) and posts with curl --http2. A watcher thread
+# diffs the board every 2 s: a row entering needs-you, or Working going idle ("finished"), alerts every registered
+# iPhone; the Live Activity gets the counts.
+DEVICES = os.path.join(SUPPORT, "bridge", "devices.json")
+APNS_ENV = os.path.join(HOME, ".config/oneroof/apns.env")
+APNS_TOPIC_DEFAULT = "io.github.gaurav8936.oneroof.ios"
+APNS_TEAM_DEFAULT = "NP93NS36XB"
+TOKEN_RE = re.compile(r"^[0-9a-fA-F]{32,256}$")
+_devices_lock = threading.Lock()
+_jwt_cache = [0.0, "", ""]   # made at, key id, jwt
+_jwt_lock = threading.Lock()   # several deliveries at the 50-minute mark make one new token, not several
+
+
+def load_devices():
+    try:
+        with open(DEVICES) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_devices(d):
+    os.makedirs(os.path.dirname(DEVICES), exist_ok=True)
+    tmp = DEVICES + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, DEVICES)
+
+
+def add_device(b):
+    tok = (b.get("token") or "").strip()
+    if not TOKEN_RE.match(tok):
+        raise ValueError("bad device token")
+    env = b.get("env") if b.get("env") in ("sandbox", "production") else "sandbox"
+    la = (b.get("liveActivityToken") or "").strip()
+    if la and not TOKEN_RE.match(la):
+        raise ValueError("bad liveActivityToken")
+    kinds = b.get("kinds") if isinstance(b.get("kinds"), dict) else {}
+    with _devices_lock:
+        d = load_devices()
+        d[tok] = {"env": env, "name": (b.get("name") or "")[:60], "liveActivityToken": la or None,
+                  "kinds": {"needsYou": kinds.get("needsYou", True) is not False, "finished": kinds.get("finished", True) is not False},
+                  "added": int(time.time())}
+        save_devices(d)
+        return len(d)
+
+
+def remove_device(tok, live_activity_only=False):
+    with _devices_lock:
+        d = load_devices()
+        if live_activity_only:   # `tok` is the activity's token; devices are keyed by the device token
+            hit = [k for k, v in d.items() if v.get("liveActivityToken") == tok]
+            for k in hit:
+                d[k]["liveActivityToken"] = None
+            if hit:
+                save_devices(d)
+            return bool(hit)
+        if tok in d:
+            del d[tok]
+            save_devices(d)
+            return True
+        return False
+
+
+def apns_config():
+    """(config, None) or (None, why push is off). apns.env: KEY=VALUE lines."""
+    conf = {}
+    try:
+        with open(APNS_ENV) as f:
+            for line in f:
+                k, eq, v = line.strip().partition("=")
+                if eq and not k.startswith("#"):
+                    conf[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        return None, "no ~/.config/oneroof/apns.env on this Mac"
+    conf.setdefault("APNS_TEAM_ID", APNS_TEAM_DEFAULT)
+    conf.setdefault("APNS_TOPIC", APNS_TOPIC_DEFAULT)
+    if not conf.get("APNS_KEY_ID"):
+        return None, "APNS_KEY_ID missing in apns.env"
+    path = os.path.expanduser(conf.get("APNS_KEY_PATH") or "")
+    if not path or not os.path.isfile(path):
+        return None, "APNS_KEY_PATH missing or not a file"
+    conf["APNS_KEY_PATH"] = path
+    return conf, None
+
+
+def b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def der_to_raw(der, size=32):
+    """An ECDSA signature in DER (SEQUENCE{INTEGER r, INTEGER s}, what openssl writes) → raw r||s, 64 bytes (JWS ES256)."""
+    def length(i):
+        n = der[i]
+        if n < 0x80:
+            return n, i + 1
+        k = n & 0x7F
+        return int.from_bytes(der[i + 1:i + 1 + k], "big"), i + 1 + k
+    if not der or der[0] != 0x30:
+        raise ValueError("not a DER sequence")
+    _, i = length(1)
+    out = b""
+    for _ in range(2):
+        if der[i] != 0x02:
+            raise ValueError("not a DER integer")
+        n, i = length(i + 1)
+        v = der[i:i + n].lstrip(b"\0")
+        if len(v) > size:
+            raise ValueError("integer too long")
+        out += v.rjust(size, b"\0")
+        i += n
+    return out
+
+
+def apns_jwt(conf, now=None):
+    """The provider token, made once per ~50 minutes (APNs refuses one older than an hour or renewed too often)."""
+    with _jwt_lock:
+        return _apns_jwt(conf, now)
+
+
+def _apns_jwt(conf, now=None):
+    now = now or time.time()
+    if _jwt_cache[1] == conf["APNS_KEY_ID"] and now - _jwt_cache[0] < 50 * 60:
+        return _jwt_cache[2]
+    head = b64url(json.dumps({"alg": "ES256", "kid": conf["APNS_KEY_ID"]}, separators=(",", ":")).encode())
+    claims = b64url(json.dumps({"iss": conf["APNS_TEAM_ID"], "iat": int(now)}, separators=(",", ":")).encode())
+    signing = ("%s.%s" % (head, claims)).encode()
+    code, der = _run(["/usr/bin/openssl", "dgst", "-sha256", "-sign", conf["APNS_KEY_PATH"]], data=signing, timeout=10)
+    if code != 0 or not der:
+        raise RoofdError("openssl could not sign the APNs token")
+    jwt = "%s.%s.%s" % (head, claims, b64url(der_to_raw(der)))
+    _jwt_cache[:] = [now, conf["APNS_KEY_ID"], jwt]
+    return jwt
+
+
+def _curl_quote(s):
+    return '"%s"' % s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "")
+
+
+def apns_send(conf, token, env, push_type, payload, collapse=None, priority=10, topic=None):
+    """(HTTP status, APNs reason). Everything secret (JWT, device token) goes in a curl config on stdin, never argv."""
+    host = "api.push.apple.com" if env == "production" else "api.sandbox.push.apple.com"
+    cfg = ["url = " + _curl_quote("https://%s/3/device/%s" % (host, token)),
+           "header = " + _curl_quote("authorization: bearer " + apns_jwt(conf)),
+           "header = " + _curl_quote("apns-topic: " + (topic or conf["APNS_TOPIC"])),
+           "header = " + _curl_quote("apns-push-type: " + push_type),
+           "header = " + _curl_quote("apns-priority: %d" % priority),
+           "header = " + _curl_quote("content-type: application/json"),
+           "data-binary = " + _curl_quote(json.dumps(payload, separators=(",", ":")))]
+    if collapse:
+        cfg.append("header = " + _curl_quote("apns-collapse-id: " + collapse[:64]))
+    code, out = _run(["/usr/bin/curl", "--http2", "-s", "-o", "-", "-w", "%{http_code}", "--max-time", "15", "-K", "-"],
+                     data=("\n".join(cfg) + "\n").encode(), timeout=20)
+    out = out.decode("utf-8", "replace")
+    status = int(out[-3:]) if out[-3:].isdigit() else 0
+    reason = ""
+    try:
+        reason = json.loads(out[:-3] or "{}").get("reason", "")
+    except ValueError:
+        pass
+    return status, reason
+
+
+def push_status():
+    conf, why = apns_config()
+    out = {"enabled": conf is not None, "devices": len(load_devices())}
+    if why:
+        out["reason"] = why
+    return out
+
+
+def transitions(prev, rows):
+    """(state, events) for one board scan. state: {id: (attention, status)}; events: [(kind, row)] with kind
+    "needsYou" (a row entering needs-you) or "finished" (Working → idle/done/exited). prev None (the first scan
+    after start) seeds the state silently. Terminals never alert."""
+    cur, byid = {}, {}
+    for r in rows:
+        if r.get("isShell") or str(r.get("id", "")).startswith("store-"):
+            continue
+        st = "exited" if not r.get("live") else (r.get("status") or "unknown")
+        cur[r["id"]] = ("needsYou" if r.get("needsYou") else "ok", st)
+        byid[r["id"]] = r
+    if prev is None:
+        return cur, []
+    events = []
+    for sid, (att, st) in cur.items():
+        p = prev.get(sid)
+        if p is None:
+            continue
+        if att == "needsYou" and p[0] != "needsYou":
+            events.append(("needsYou", byid[sid]))
+        elif p[1] == "working" and st in ("idle", "done", "exited") and att != "needsYou":
+            events.append(("finished", byid[sid]))
+    return cur, events
+
+
+def live_activity_step(state, rows, now):
+    """(state, event or None, content-state) for the Live Activity: "update" when the counts or the top rows change,
+    "end" once nothing needs you and nothing works for 60 s."""
+    needs = [r for r in rows if r.get("needsYou") and r.get("live") and not r.get("isShell")]
+    working = sum(1 for r in rows if r.get("live") and not r.get("isShell") and r.get("status") == "working")
+    top = [{"id": r["id"], "name": r.get("name") or "", "seat": r.get("seat") or "", "caption": (r.get("caption") or "")[:120]}
+           for r in needs[:2]]
+    content = {"needs": len(needs), "working": working, "top": top}
+    sig = (len(needs), working, tuple(t["id"] for t in top))
+    state = dict(state or {})
+    event = None
+    if state.get("sig") is None:
+        state["sig"] = sig   # first scan: seed
+    elif sig != state["sig"]:
+        state["sig"] = sig
+        event = "update"
+        state["ended"] = False
+    if len(needs) == 0 and working == 0:
+        if state.get("idleSince") is None:
+            state["idleSince"] = now
+        if now - state["idleSince"] >= 60 and not state.get("ended") and event is None:
+            event, state["ended"] = "end", True
+    else:
+        state["idleSince"] = None
+    return state, event, content
+
+
+def _alert_payload(kind, row, choices=0):
+    name = row.get("name") or "Session"
+    if kind == "needsYou":
+        body = row.get("caption") or ""
+        body = re.sub(r"^Needs you( · )?", "", body)
+        aps = {"alert": {"title": "%s needs you" % name, "body": body[:180]}, "sound": "default",
+               "category": "QUESTION", "thread-id": row["id"]}
+        return {"aps": aps, "sid": row["id"], "choices": choices}
+    return {"aps": {"alert": {"title": "%s finished" % name, "body": (row.get("caption") or "")[:180]},
+                    "sound": "default", "thread-id": row["id"]}, "sid": row["id"]}
+
+
+def _deliver(conf, jobs):
+    """Send [(token, env, push_type, payload, collapse, priority, topic, kind, sid)] and drop dead tokens."""
+    for tok, env, ptype, payload, collapse, prio, topic, kind, sid in jobs:
+        try:
+            status, reason = apns_send(conf, tok, env, ptype, payload, collapse, prio, topic)
+        except RoofdError as e:
+            log("push failed %s %s: %s" % (kind, sid, e))
+            return
+        log("push %d %s %s %s%s" % (status, kind, sid, env, " " + reason if reason else ""))
+        if status == 410 or reason in ("BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"):
+            remove_device(tok, live_activity_only=(ptype == "liveactivity"))
+
+
+def watch_once(st, now=None):
+    """One watcher beat over st = {"prev", "la", "sent"}: (conf, jobs) to deliver; nothing while push is off or no
+    iPhone is registered (the state then reseeds, so turning push on sends no burst of stale alerts)."""
+    devices = load_devices()
+    conf, _ = apns_config()
+    if not devices or conf is None:
+        st["prev"] = st["la"] = None
+        return conf, []
+    rows = board()
+    st["prev"], events = transitions(st.get("prev"), rows)
+    now = now or time.time()
+    sent, jobs = st.setdefault("sent", {}), []
+    for kind, row in events:
+        if now - sent.get((kind, row["id"]), 0) < 30:   # a flapping status: one alert, not ten
+            continue
+        sent[(kind, row["id"])] = now
+        n = 0
+        if kind == "needsYou":
+            try:
+                n = len(question(row["id"])["choices"])
+            except Exception:
+                n = 0
+        payload = _alert_payload(kind, row, n)
+        for tok, dv in devices.items():
+            if (dv.get("kinds") or {}).get(kind, True):
+                jobs.append((tok, dv.get("env"), "alert", payload, "%s-%s" % (kind, row["id"]), 10, None, kind, row["id"]))
+    st["la"], event, content = live_activity_step(st.get("la"), rows, now)
+    if event:
+        payload = {"aps": {"timestamp": int(now), "event": event, "content-state": content}}
+        if event == "end":
+            payload["aps"]["dismissal-date"] = int(now)
+        for tok, dv in devices.items():
+            if dv.get("liveActivityToken"):
+                jobs.append((dv["liveActivityToken"], dv.get("env"), "liveactivity", payload, None,
+                             10 if content["needs"] else 5, conf["APNS_TOPIC"] + ".push-type.liveactivity",
+                             "activity-" + event, "-"))
+    if len(sent) > 500:
+        st["sent"] = {k: v for k, v in sent.items() if now - v < 3600}
+    return conf, jobs
+
+
+def watcher():
+    """Every 2 s: diff the board, send alerts and Live Activity updates (LAB-2658)."""
+    st = {"prev": None, "la": None, "sent": {}}
+    while True:
+        time.sleep(2)
+        try:
+            conf, jobs = watch_once(st)
+            if jobs:
+                threading.Thread(target=_deliver, args=(conf, jobs), daemon=True).start()
+        except Exception as e:   # the watcher never dies; roofd down etc. just skips a beat
+            if not isinstance(e, RoofdError):
+                log("watcher: %s" % e)
+
+
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+class WebSocket:
+    """The server side of RFC 6455, just enough for one terminal stream (binary out, text in)."""
+
+    def __init__(self, sock):
+        self.sock = sock
+        self.lock = threading.Lock()
+
+    def send(self, payload, text=False):
+        op = 0x1 if text else 0x2
+        if isinstance(payload, str):
+            payload = payload.encode()
+        n = len(payload)
+        if n < 126:
+            head = struct.pack("!BB", 0x80 | op, n)
+        elif n < 1 << 16:
+            head = struct.pack("!BBH", 0x80 | op, 126, n)
+        else:
+            head = struct.pack("!BBQ", 0x80 | op, 127, n)
+        with self.lock:
+            self.sock.sendall(head + payload)
+
+    def send_json(self, obj):
+        self.send(json.dumps(obj), text=True)
+
+    def close(self):
+        try:
+            with self.lock:
+                self.sock.sendall(b"\x88\x00")
+        except OSError:
+            pass
+
+    def _read(self, n):
+        buf = b""
+        while len(buf) < n:
+            c = self.sock.recv(n - len(buf))
+            if not c:
+                raise EOFError
+            buf += c
+        return buf
+
+    def recv(self):
+        """The next text or binary message (a reassembled one), or None on close."""
+        message, first_op = b"", None
+        while True:
+            b1, b2 = self._read(2)
+            fin, op = b1 & 0x80, b1 & 0x0F
+            n = b2 & 0x7F
+            if n == 126:
+                n = struct.unpack("!H", self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack("!Q", self._read(8))[0]
+            if n > 1 << 20:
+                return None
+            mask = self._read(4) if b2 & 0x80 else b"\0\0\0\0"
+            data = bytes(c ^ mask[i % 4] for i, c in enumerate(self._read(n)))
+            if op == 0x8:
+                return None
+            if op == 0x9:   # ping → pong
+                with self.lock:
+                    self.sock.sendall(struct.pack("!BB", 0x8A, len(data)) + data)
+                continue
+            if op == 0xA:
+                continue
+            if first_op is None:
+                first_op = op
+            message += data
+            if fin:
+                return message
+
+
+def frame(kind, payload):
+    return bytes([kind]) + struct.pack("!I", len(payload)) + payload
+
+
+def terminal(ws, sid, cols, rows):
+    """LAB-2405: attach to the session as a viewer (roofd's second-screen role) and pump bytes both ways.
+    Holders older than the viewer role answer not_primary while the Mac shows the session: the app then falls back
+    to the text view."""
+    try:
+        s = open_viewer(sid)
+    except RoofdError as e:
+        if str(e) == "no_stream":   # 0.7.0: a Terminal/iTerm2 tab: the phone polls /screen instead
+            ws.send_json({"type": "error", "code": "no_stream",
+                          "message": "no live view for this tab: its text is read every second"})
+        else:
+            ws.send_json({"type": "error", "code": "no_session", "message": str(e) or "session not running"})
+        ws.close()
+        return
+    hello = {"proto": 1, "cols": cols, "rows": rows, "role": "viewer", "redraw": True, "history": 2000}
+    s.sendall(frame(1, json.dumps(hello).encode()))
+    done = threading.Event()
+
+    def from_session():
+        buf = b""
+        try:
+            while not done.is_set():
+                c = s.recv(256 * 1024)
+                if not c:
+                    break
+                buf += c
+                while len(buf) >= 5:
+                    n = struct.unpack("!I", buf[1:5])[0]
+                    if len(buf) < 5 + n:
+                        break
+                    kind, payload = buf[0], buf[5:5 + n]
+                    buf = buf[5 + n:]
+                    if kind in (0x82, 0x84):        # redraw, output: the terminal bytes
+                        ws.send(payload)
+                    elif kind == 0x81:              # welcome
+                        info = json.loads(payload or b"{}")
+                        ws.send_json({"type": "welcome", "viewer": info.get("primary") is False})
+                    elif kind == 0x83:
+                        ws.send_json({"type": "redrawn"})
+                    elif kind == 0x85:
+                        ws.send_json({"type": "exit"})
+                        return
+                    elif kind == 0x86:
+                        err = json.loads(payload or b"{}")
+                        ws.send_json({"type": "error", "code": err.get("code", "error"), "message": err.get("message", "")})
+                        return
+        except (OSError, ValueError):
+            pass
+        finally:
+            done.set()
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            ws.close()
+
+    t = threading.Thread(target=from_session, daemon=True)
+    t.start()
+    try:
+        while not done.is_set():
+            m = ws.recv()
+            if m is None:
+                break
+            try:
+                j = json.loads(m)
+            except ValueError:
+                continue
+            if j.get("type") == "input" and j.get("data"):
+                s.sendall(frame(2, base64.b64decode(j["data"])))
+            elif j.get("type") == "resize":
+                c, r = int(j.get("cols", 0)), int(j.get("rows", 0))
+                if 0 < c < 1000 and 0 < r < 1000:
+                    s.sendall(frame(3, struct.pack("!HH", c, r)))
+    except (EOFError, OSError):
+        pass
+    finally:
+        done.set()
+        try:
+            s.sendall(frame(5, b""))   # detach: the holder gives the Mac its size back
+        except OSError:
+            pass
+        s.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "roof-bridge/" + VERSION
+    protocol_version = "HTTP/1.1"   # the WebSocket handshake (iOS wants a 1.1 101); replies carry Content-Length
+    token = ""
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s %s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), self.address_string(), fmt % args))
+
+    def reply(self, code, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def authorized(self):
+        got = self.headers.get("Authorization", "")
+        return got.startswith("Bearer ") and hmac.compare_digest(got[7:].strip(), self.token)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 1 << 20:
+            raise RoofdError("request too large")
+        raw = self.rfile.read(n) if n else b"{}"
+        try:
+            obj = json.loads(raw or b"{}")
+        except ValueError:
+            raise RoofdError("bad JSON")
+        return obj if isinstance(obj, dict) else {}
+
+    def raw_body(self, n):
+        """Exactly n bytes of a raw (non-JSON) body, e.g. an image (LAB-2682)."""
+        chunks, got = [], 0
+        while got < n:
+            c = self.rfile.read(min(1 << 20, n - got))
+            if not c:
+                raise RoofdError("body cut short")
+            chunks.append(c)
+            got += len(c)
+        return b"".join(chunks)
+
+    def route(self, method):
+        url = urlparse(self.path)
+        parts = [unquote(p) for p in url.path.split("/") if p]   # 0.7.0: ids may arrive as tmux%3A…
+        if parts == ["health"]:
+            return 200, {"ok": True, "name": "roof-bridge", "version": VERSION, "backend": backend()}
+        if not self.authorized():
+            return 401, {"error": "not paired: scan the pairing code on the Mac"}
+        if parts[:1] != ["api"]:
+            return 404, {"error": "not found"}
+        parts = parts[1:]
+        q = parse_qs(url.query)
+        if method == "GET" and parts == ["hello"]:
+            h = roofd("hello")
+            be = backend()
+            return 200, {"name": socket.gethostname().replace(".local", ""), "bridge": VERSION,
+                         "roofd": h.get("version") if be == "roofd" else None,
+                         "sessions": h.get("sessions"), "hosts": addresses(), "backend": be,
+                         "linear": os.path.exists(LINEAR_KEY),   # LAB-2749: /api/issues can answer
+                         "sources": sources_available(), "permissions": permissions()}   # 0.7.0
+        if method == "GET" and parts == ["sessions"]:
+            rows = board()
+            if (parse_qs(url.query).get("older") or ["0"])[0] != "1":   # day-old exited rows: counted, not sent
+                old = [r for r in rows if r.get("old")]
+                rows = [r for r in rows if not r.get("old")]
+                return 200, {"sessions": rows, "older": {"sessions": sum(1 for r in old if not r["isShell"]),
+                                                         "terminals": sum(1 for r in old if r["isShell"])}}
+            return 200, {"sessions": rows}
+        if method == "GET" and parts == ["seats"]:
+            return 200, {"seats": seats()}
+        if method == "GET" and parts == ["projects"]:
+            return 200, {"projects": projects()}
+        if method == "POST" and parts == ["sessions"]:
+            return 200, create(self.body())
+        # LAB-2658 push alerts
+        if method == "POST" and parts == ["devices"]:
+            n = add_device(self.body())
+            return 200, {"ok": True, "devices": n}
+        if method == "POST" and parts == ["devices", "remove"]:
+            return 200, {"ok": remove_device((self.body().get("token") or "").strip())}
+        if method == "GET" and parts == ["push"]:
+            return 200, push_status()
+        if method == "GET" and parts == ["search"]:   # LAB-2664
+            return 200, search((q.get("q") or [""])[0])
+        if method == "GET" and parts == ["issues"]:   # LAB-2665
+            if backend() == "standalone" and not os.path.exists(LINEAR_KEY):   # LAB-2749: no One Roof, no Linear
+                return 200, {"issues": [], "linear": False, "message": "Linear is not set up on this Mac"}
+            return 200, issues((q.get("project") or [""])[0], (q.get("q") or [""])[0])
+        if method == "POST" and parts == ["preview"]:   # LAB-2666
+            return 200, preview(self.body().get("port") or 0, self.headers.get("Host", ""))
+        if len(parts) >= 2 and parts[0] == "sessions":
+            sid = parts[1]
+            if not ID_RE.match(sid):
+                return 400, {"error": "bad id"}
+            action = parts[2] if len(parts) > 2 else ""
+            if method == "GET" and action == "":
+                return 200, summary(roofd("info", {"id": sid}))
+            if method == "GET" and action == "screen":
+                q = parse_qs(url.query)
+                lines = max(0, min(int((q.get("lines") or ["300"])[0]), 2000))
+                text = roofd("read", {"id": sid, "lines": lines}).get("text", "")
+                info = summary(roofd("info", {"id": sid}))
+                return 200, {"text": text.rstrip("\n"), "session": info}
+            if method == "POST" and action == "input":
+                b = self.body()
+                text = b.get("text") or ""
+                key = b.get("key")
+                if key:
+                    if key not in KEYS:
+                        return 400, {"error": "unknown key"}
+                    text += KEYS[key]
+                if not text and not b.get("submit"):
+                    return 400, {"error": "nothing to send"}
+                if text:
+                    roofd("input", {"id": sid, "text": text})
+                if b.get("submit"):
+                    time.sleep(0.12)   # Enter on its own: a submit, not a newline inside a paste
+                    roofd("input", {"id": sid, "text": "\r"})
+                roofd("seen", {"id": sid})
+                return 200, {"ok": True}
+            if method == "POST" and action == "interrupt":
+                roofd("signal", {"id": sid, "signal": 2})
+                return 200, {"ok": True}
+            if method == "POST" and action == "close":
+                roofd("close", {"id": sid})
+                return 200, {"ok": True}
+            if method == "GET" and action == "question":   # LAB-2659
+                return 200, question(sid)
+            if method == "GET" and action == "changes":   # LAB-2661
+                if parts[3:] == ["file"]:
+                    try:
+                        return 200, file_diff(sid, (q.get("path") or [""])[0])
+                    except ValueError as e:
+                        return 400, {"error": str(e)}
+                return 200, changes(sid)
+            if method == "GET" and action == "context":   # LAB-2665
+                return 200, context(sid)
+            if method == "GET" and action == "ports":   # LAB-2666
+                return 200, ports(sid)
+            if method == "GET" and action == "conversation":   # LAB-2684
+                q = parse_qs(url.query)
+                around = max(0, min(int((q.get("around") or ["2"])[0]), 10))
+                return 200, conversation(sid, (q.get("m") or [""])[0], around, (q.get("compact") or ["1"])[0] != "0")
+            if method == "GET" and action == "timeline":   # LAB-2677
+                if len(parts) == 5 and parts[3] == "steps":
+                    try:
+                        return 200, step_detail(sid, parts[4])
+                    except KeyError:
+                        return 404, {"error": "no such step"}
+                return 200, timeline(sid, (q.get("since") or [None])[0])
+            if method == "POST" and action == "attach":   # LAB-2682
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > ATTACH_MAX:
+                    self.close_connection = True   # the body stays unread: do not reuse this connection
+                    return 413, {"error": "image too large (20 MB max)"}
+                if n <= 0:
+                    return 400, {"error": "empty body"}
+                data = self.raw_body(n)
+                try:
+                    return 200, attach(sid, self.headers.get("Content-Type", ""), data,
+                                       (q.get("type") or ["0"])[0] == "1")
+                except ValueError as e:
+                    return 415, {"error": str(e)}
+        return 404, {"error": "not found"}
+
+    def handle_any(self, method):
+        try:
+            code, obj = self.route(method)
+        except RoofdError as e:
+            code, obj = 502, {"error": str(e)}
+        except ValueError as e:   # a bad field from the phone (device token, port, …)
+            code, obj = 400, {"error": str(e)}
+        except Exception as e:  # never kill the server on one bad request
+            code, obj = 500, {"error": "bridge error: %s" % e}
+        self.reply(code, obj)
+
+    def do_GET(self):
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            return self.upgrade()
+        self.handle_any("GET")
+
+    def upgrade(self):
+        url = urlparse(self.path)
+        parts = [unquote(p) for p in url.path.split("/") if p]   # 0.7.0: ids may arrive as tmux%3A…
+        q = parse_qs(url.query)
+        if not self.authorized():
+            return self.reply(401, {"error": "not paired"})
+        if len(parts) != 4 or parts[:2] != ["api", "sessions"] or parts[3] != "terminal" or not ID_RE.match(parts[2]):
+            return self.reply(404, {"error": "not found"})
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+        self.send_response(101, "Switching Protocols")
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept)
+        self.end_headers()
+        self.wfile.flush()
+        cols = int((q.get("cols") or ["80"])[0])
+        rows = int((q.get("rows") or ["24"])[0])
+        self.log_message("terminal %s %dx%d", parts[2], cols, rows)
+        terminal(WebSocket(self.connection), parts[2], cols, rows)
+        self.close_connection = True
+
+    def do_POST(self):
+        self.handle_any("POST")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="roof-bridge: One Roof sessions for the iPhone app")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("ROOF_BRIDGE_PORT", "3972")))
+    ap.add_argument("--host", default=os.environ.get("ROOF_BRIDGE_HOST", "0.0.0.0"))
+    ap.add_argument("--print-token", action="store_true")
+    a = ap.parse_args()
+    t = token()
+    if a.print_token:
+        print(t)
+        return
+    Handler.token = t
+    global PORT, HOST
+    PORT, HOST = a.port, a.host
+    start_sources()   # 0.7.0: tmux sessions and Terminal/iTerm2 tabs (LAB-2751, LAB-2773)
+    if BACKEND_MODE != "roofd":   # LAB-2749: the built-in backend and roof-phone's control socket
+        eng = start_standalone().engine
+        if not eng.start_control():
+            log("helper: another helper already answers on %s; roof-phone talks to that one" % eng.control_path)
+
+        def stop(signum, _frame):   # launchd's SIGTERM: end the sessions and take the sockets down
+            eng.shutdown()
+            sys.exit(0)
+        import signal as _signal
+        _signal.signal(_signal.SIGTERM, stop)
+    threading.Thread(target=watcher, daemon=True).start()   # LAB-2658: push alerts (idle until an iPhone registers)
+    srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    srv.daemon_threads = True
+    sys.stderr.write("roof-bridge %s on %s:%d (roofd %s, backend %s, mode %s, tmux %s, tabs %s)\n"
+                     % (VERSION, a.host, a.port, CONTROL, backend(), BACKEND_MODE, "on" if TMUX else "off",
+                        "on" if TABS else "off"))
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
