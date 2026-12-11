@@ -615,7 +615,7 @@ private struct ADPacksCard: View {
                     HStack(alignment: .top, spacing: 8) {
                         Text(n.id).ui(11.5, .semibold, mono: true).foregroundStyle(t.text.color).frame(width: 80, alignment: .leading)
                         Text(p.version).ui(11, mono: true).foregroundStyle(t.text3.color).frame(width: 120, alignment: .leading)
-                        Text(p.items.map { "\($0.kind) \($0.name) (\($0.freshness.label))" }.joined(separator: " · "))
+                        Text(p.items.map { ($0.kind == $0.name ? $0.kind : "\($0.kind) \($0.name)") + " (\($0.freshness.label))" }.joined(separator: " · "))
                             .ui(11).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
                     }
                 }

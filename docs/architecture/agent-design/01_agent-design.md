@@ -187,10 +187,11 @@ timings come from a nominal latency model, tokens are estimates (characters / 4)
 | Shape | DAG: classify ∥ extract → match (join); writer fans out over 8 planned sections |
 | Wall against serial (3 lanes) | 43.8 s against 63.7 s, 1.45× (nominal latency) |
 | Calls per tier (first run) | L1 code 3 · L2 5 · L3 10 (8 of them the writer's parts) |
-| Cost against all-L3 | 31.7 of 43.6 units on the first run (27 % saved); a later run of the same request served 14 of 19 calls from the cache (L1): 98 % saved |
+| Cost against all-L3 | 31.7 of 43.6 units on the first run (27 % saved); the same request again: all 18 calls on L1 (code or the pack cache), 100 % saved |
 | Seeded contract fault | classify's L2 answer drops `kind`, the retry climbs to L3, the adjudicator accepts the retry's answer with the first tier's failure as evidence |
 | Adjudicator | the clean run ends at **a person signs off** (the outbox write is high stakes), with the HTML checks and rubric as evidence |
-| Staging | declared reads by reference read well under half the tokens of carrying the run state (test bar: over 30 % fewer) |
+| Staging | declared reads by reference: 5,462 tokens against 11,438 carrying the whole run state (52 % fewer, estimates) |
+| Context packs | 7,176 tokens across the steps, 1,834 of them a cacheable pinned prefix, against 17,923 carrying every file and the run state |
 | Accuracy against all-L3 | **not measured**: on recordings every tier plays the same answer; needs real-mode runs (follow-up) |
 
 ## 11. What is left (build issues LAB-3031–3035, sub-issues of LAB-2973)
