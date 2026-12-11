@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0
+## 2.2.0 — The studio places: Experiments and the router, Tools and Connectors, Trace, Agent design, Work planner, Flashback, Ship targets
 
 The studio places: Experiments and the router, Tools and Connectors, Observability (Trace), Agent design, work without picking an agent, and Home › Flashback.
 
