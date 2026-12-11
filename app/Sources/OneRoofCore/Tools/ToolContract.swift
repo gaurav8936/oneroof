@@ -46,7 +46,7 @@ public enum ToolKind: String, Codable, CaseIterable, Sendable {
 }
 
 public enum ToolSideEffects: String, Codable, CaseIterable, Sendable { case none, read, write }
-public enum ToolTier: String, Codable, CaseIterable, Sendable { case l1 = "L1", l2 = "L2", l3 = "L3" }
+public enum ToolContractTier: String, Codable, CaseIterable, Sendable { case l1 = "L1", l2 = "L2", l3 = "L3" }
 
 /// Where a tool comes from (the catalog's source column).
 public enum ToolOrigin: Equatable, Hashable, Sendable {
@@ -88,7 +88,7 @@ public struct ToolContract: Equatable, Sendable, Identifiable {
     public var usdPerCall: Double?
     public var latencyClass: String
     public var p50ms: Double?
-    public var tier: ToolTier
+    public var tier: ToolContractTier
     public var aliases: [String]
     public var fixtures: String?
     public var recordings: String?
@@ -99,7 +99,7 @@ public struct ToolContract: Equatable, Sendable, Identifiable {
     public init(id: String, name: String? = nil, version: String = "1.0.0", summary: String = "", kind: ToolKind, run: JSONValue = .object([:]),
                 input: JSONValue = .object(["type": .string("object")]), output: JSONValue = .object(["type": .string("object")]),
                 sideEffects: ToolSideEffects = .none, dataClasses: [String] = ["public"], callers: [String] = ["*"], approval: String = "none",
-                costClass: String = "free", usdPerCall: Double? = nil, latencyClass: String = "instant", p50ms: Double? = nil, tier: ToolTier = .l1,
+                costClass: String = "free", usdPerCall: Double? = nil, latencyClass: String = "instant", p50ms: Double? = nil, tier: ToolContractTier = .l1,
                 aliases: [String] = [], fixtures: String? = nil, recordings: String? = nil, origin: ToolOrigin = .builtIn, raw: JSONValue = .null) {
         self.id = id; self.name = name ?? id; self.version = version; self.summary = summary; self.kind = kind; self.run = run
         self.input = input; self.output = output; self.sideEffects = sideEffects; self.dataClasses = dataClasses; self.callers = callers
@@ -165,7 +165,7 @@ public enum ToolContractParser {
             callers: perms["callers"]?.array.compactMap(\.string) ?? [], approval: perms["approval"]?.string ?? "none",
             costClass: v.at("cost.class")?.string ?? "", usdPerCall: v.at("cost.usd_per_call")?.double,
             latencyClass: v.at("latency.class")?.string ?? "", p50ms: v.at("latency.p50_ms")?.double,
-            tier: ToolTier(rawValue: v["tier"]?.string ?? "") ?? .l3,
+            tier: ToolContractTier(rawValue: v["tier"]?.string ?? "") ?? .l3,
             aliases: v["aliases"]?.array.compactMap(\.string) ?? [],
             fixtures: v["fixtures"]?.string, recordings: v["recordings"]?.string, origin: origin, raw: v)
     }
@@ -190,7 +190,7 @@ public enum ToolContractParser {
         if c.sideEffects == .write && c.approval == "none" { bad("a tool that writes needs permissions.approval confirm or gate") }
         if !["free", "low", "medium", "high"].contains(c.costClass) { bad("cost.class must be free, low, medium or high") }
         if !["instant", "fast", "slow"].contains(c.latencyClass) { bad("latency.class must be instant, fast or slow") }
-        if v["tier"]?.string.flatMap(ToolTier.init(rawValue:)) == nil { bad("tier must be L1, L2 or L3") }
+        if v["tier"]?.string.flatMap(ToolContractTier.init(rawValue:)) == nil { bad("tier must be L1, L2 or L3") }
         if case .object = c.input {} else { bad("input must be a JSON Schema (an object)") }
         if case .object = c.output {} else { bad("output must be a JSON Schema (an object)") }
         if c.dataClasses.contains("restricted") && (c.kind == .model || c.kind == .mcp) {
