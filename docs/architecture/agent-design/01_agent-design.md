@@ -138,9 +138,12 @@ Cost is in **price-index units** by catalogue cost tier (`lowest` 0.1, `low` 1, 
 never quoted dollars. The baseline is the same calls all on L3 (code steps too, as if a strong model did them).
 `TierSavings` reports calls and share per tier, escalations, cost and the saving.
 
-Observability (LAB-2996) owns the span schema. Until its tool-call span API is on ganarasi/live, calls go through the
-`ToolCallSink` protocol (`calls.jsonl` and memory); an adapter maps `ToolCallRecord` onto spans when it lands
-(follow-up issue).
+Observability (LAB-2996) owns the span schema. Calls go through the `ToolCallSink` protocol: the run folder
+(`calls.jsonl`) and, since LAB-2996 landed on ganarasi/live, `SpanToolCallSink`, which records each call as an
+`execute_tool <tool>` span (system `agent-design`, one trace per run) with `oneroof.tool.tier`, the escalated-from tier,
+cost units against L3, mode, input hash and whether the result was used, so runs show in Trace › Traces. The spans are
+laid out on the run's virtual clock from its real start (`oneroof.clock`). Insights over coding agents' spans and a
+weekly report remain (LAB-3031).
 
 ## 7. Insights from tool calls (LAB-2971)
 
@@ -196,8 +199,8 @@ timings come from a nominal latency model, tokens are estimates (characters / 4)
 
 ## 11. What is left (build issues LAB-3031–3035, sub-issues of LAB-2973)
 
-- Adapter from `ToolCallRecord` to the observability span store once LAB-2996's API lands; insights then read real
-  coding-agent and studio spans, weekly report (LAB-2971's done-when).
+- Insights over every span (coding agents' transcripts as well as studio runs) and a weekly report (LAB-3031;
+  LAB-2971's done-when). The span adapter itself is built.
 - Real-mode runs (plug-in slots) to measure accuracy against all-L3, and packs against no packs on accuracy.
 - Owner labels for the seeded disagreements; measure agreement with the owner.
 - The canvas: role kinds on blocks, tier on tool blocks, the DAG drawn in the Factory designer, pack and staging

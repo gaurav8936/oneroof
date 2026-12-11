@@ -66,7 +66,7 @@ final class AgentDesignCenter: ObservableObject {
     func run() {
         guard let p = project, !running, !requestId.isEmpty else { return }
         running = true; error = nil
-        let opts = DesignRunOptions(requestId: requestId, maxParallel: maxParallel, seedFault: seedFault)
+        let opts = DesignRunOptions(requestId: requestId, maxParallel: maxParallel, seedFault: seedFault, spans: true)
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try DesignRun.run(project: p, options: opts) }
             DispatchQueue.main.async {

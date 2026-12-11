@@ -332,4 +332,19 @@ final class AgentDesignTests: XCTestCase {
         let ids = Set(ToolInsights.of(r.calls).map(\.id))
         for k in ["failing:request-classifier", "climb:request-classifier", "sequence:request-classifier"] { XCTAssertTrue(ids.contains(k), "\(k) in \(ids)") }
     }
+
+    func testCallsBecomeToolSpans() throws {
+        let dir = tmp("spans")
+        let tracer = Tracer(store: SpanStore(dir: dir, writer: "test"), source: .studio)
+        let sink = SpanToolCallSink(tracer: tracer, runStart: Date(), runId: "r1")
+        sink.record(call("r1", "html-generator", tier: .l3, from: .l2, at: 5, s: 20))
+        tracer.flush()
+        let spans = tracer.store.spans(since: Date().addingTimeInterval(-60))
+        XCTAssertEqual(spans.count, 1)
+        let sp = try XCTUnwrap(spans.first)
+        XCTAssertEqual(sp.name, "execute_tool html-generator")
+        XCTAssertEqual(sp[SpanToolCallSink.tierKey], "L3")
+        XCTAssertEqual(sp["oneroof.tool.escalated_from"], "L2")
+        XCTAssertEqual(sp.duration, 20, accuracy: 0.001)
+    }
 }

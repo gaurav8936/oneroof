@@ -128,3 +128,36 @@ public struct TierSavings: Equatable, Sendable {
                                                        Int((savedFraction * 100).rounded()))
     }
 }
+
+/// LAB-3031 · Tool calls as observability spans (LAB-2996): one `execute_tool` span per call under one trace per run, with
+/// the tier and the agent-design measures as `oneroof.*` attributes. The virtual clock's offsets are laid out from the
+/// run's real start, and the span says so (`oneroof.clock`).
+public final class SpanToolCallSink: ToolCallSink {
+    public static let tierKey = "oneroof.tool.tier"
+    let tracer: Tracer
+    let start: Date
+    let trace: String
+    public init(tracer: Tracer = .shared, runStart: Date, runId: String) {
+        self.tracer = tracer; self.start = runStart
+        trace = SpanIds.stable("agent-design:" + runId, bytes: 16)
+    }
+    public func record(_ c: ToolCallRecord) {
+        var a: [String: SpanValue] = [Self.tierKey: .string(c.tier.label), "oneroof.cost_units": .double(c.costUnits),
+                                      "oneroof.cost_units_l3": .double(c.l3CostUnits), "oneroof.tool.mode": .string(c.mode),
+                                      "oneroof.tool.input_hash": .string(c.inputHash), "oneroof.tool.result_used": .bool(c.resultUsed),
+                                      "oneroof.tool.cached": .bool(c.cached), "oneroof.step": .string(c.step), "oneroof.run": .string(c.runId),
+                                      "oneroof.clock": "virtual (agent design runner)"]
+        if let f = c.escalatedFrom { a["oneroof.tool.escalated_from"] = .string(f.label) }
+        if c.tokens > 0 { a["oneroof.tokens_estimated"] = .int(c.tokens) }
+        let call = TracedToolCall(system: "agent-design", tool: c.tool, resultBytes: c.resultBytes, start: start.addingTimeInterval(c.at),
+                                  end: start.addingTimeInterval(c.at + c.seconds), error: c.error, source: .studio, callId: c.id, attributes: a)
+        tracer.record(call.span(traceId: trace))
+    }
+}
+
+/// Several sinks at once (the run folder's memory, the span store).
+public final class FanOutToolCallSink: ToolCallSink {
+    let sinks: [ToolCallSink]
+    public init(_ sinks: [ToolCallSink]) { self.sinks = sinks }
+    public func record(_ call: ToolCallRecord) { for s in sinks { s.record(call) } }
+}

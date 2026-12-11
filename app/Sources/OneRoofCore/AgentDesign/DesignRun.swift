@@ -28,8 +28,11 @@ public struct DesignRunOptions: Sendable {
     public var seedFault: Bool
     public var base: String
     public var runId: String?
-    public init(requestId: String, maxParallel: Int = 3, seedFault: Bool = false, base: String = RunStaging.defaultBase, runId: String? = nil) {
-        self.requestId = requestId; self.maxParallel = maxParallel; self.seedFault = seedFault; self.base = base; self.runId = runId
+    /// Also record each call as an observability span (off in tests).
+    public var spans: Bool
+    public init(requestId: String, maxParallel: Int = 3, seedFault: Bool = false, base: String = RunStaging.defaultBase, runId: String? = nil,
+                spans: Bool = false) {
+        self.requestId = requestId; self.maxParallel = maxParallel; self.seedFault = seedFault; self.base = base; self.runId = runId; self.spans = spans
     }
 }
 
@@ -193,6 +196,7 @@ public enum DesignRun {
         let arch = AgentArchitecture.derive(recipe: recipe, agents: p.agents, models: p.models)
         let plan = DagPlan.from(recipe: recipe, architecture: arch, maxParallel: o.maxParallel)
 
+        let runStart = Date()
         // 1. The emulator walks the case (code for real, models from recordings) in a scratch state folder.
         let scratch = NSTemporaryDirectory() + "oneroof-design-\(UUID().uuidString)"
         defer { try? FileManager.default.removeItem(atPath: scratch) }
@@ -229,6 +233,8 @@ public enum DesignRun {
         for c in arch.roles { for i in c.inputs { readers.insert(i.name) } }
         let finals: Set<String> = ["html", "cover_note", "queue"]
         let sink = MemoryToolCallSink()
+        // LAB-3031: the same calls as observability spans (Trace › Traces), when telemetry is on.
+        let out = FanOutToolCallSink([sink] + (o.spans ? [SpanToolCallSink(runStart: runStart, runId: runId)] : []))
         var lastTier: [String: ToolTier] = [:]
         for (i, a) in result.attempts.enumerated() {
             let key = a.node + (a.part.map { "#" + $0 } ?? "")
@@ -242,7 +248,7 @@ public enum DesignRun {
                                       resultUsed: used, error: a.issues.isEmpty ? nil : a.issues.joined(separator: "; "),
                                       inputHash: exec.inputHashes[key] ?? "", mode: a.outcome.mode)
             lastTier[key] = a.outcome.tier
-            sink.record(call)
+            out.record(call)
             staging.append("calls.jsonl", (try? JSONValue(data: JSONEncoder().encode(call))) ?? .null)
         }
 
