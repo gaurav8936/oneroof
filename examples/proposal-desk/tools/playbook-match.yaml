@@ -1,0 +1,86 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "playbook-match",
+  "name": "Match the playbook",
+  "version": "1.0.0",
+  "summary": "Pick the playbook and its version for the request kind from data/playbooks (applies_to), and say why; anything else escalates to a person.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/playbook-match.py"
+    ],
+    "timeout": 20
+  },
+  "input": {
+    "type": "object",
+    "properties": {
+      "role": {
+        "type": "string"
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string"
+          },
+          "case": {
+            "type": "object"
+          },
+          "carried": {
+            "type": "object"
+          },
+          "today": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "result": {
+        "enum": [
+          "ok",
+          "escalate"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "outputs": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "result",
+      "outputs",
+      "summary"
+    ]
+  },
+  "side_effects": "none",
+  "data_classes": [
+    "synthetic",
+    "confidential"
+  ],
+  "permissions": {
+    "callers": [
+      "playbook-matcher",
+      "matcher"
+    ],
+    "approval": "none"
+  },
+  "cost": {
+    "class": "free",
+    "usd_per_call": 0
+  },
+  "latency": {
+    "class": "instant",
+    "p50_ms": 60
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/playbook-match.py"
+  ]
+}

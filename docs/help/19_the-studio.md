@@ -11,7 +11,11 @@ Every studio place has the same header row: the place's **tabs** on the left and
 
 - **DESIGNING:** the system project you are working on. One Roof ships a reference, **Acme 2015** (a small, frozen copy
   of Acme Lab with a public and synthetic dataset), which opens read-only. **Copy to a new project** writes it to a
-  folder you choose and opens the copy, yours to edit. **Open a project folder…** opens any folder with a
+  folder you choose and opens the copy, yours to edit. Two example desks ship beside it and open read-only the same
+  way: **Vendor renewals** (a contract up for renewal becomes renew, renegotiate or terminate, approved by procurement)
+  and **Proposal desk** (a sales request becomes a reviewed HTML proposal). With the reference's Documents → record and
+  Rule change → action, these are the four desks of the guide; in the app they sit in
+  `One Roof.app/Contents/Resources/examples/` (2.2.1). **Open a project folder…** opens any folder with a
   `system.yaml`. **+ New › System…** drafts a new one (below).
 - **RUNNING ON:** where the design runs: the **Emulator** (always first) or a connected system (staging, hosted, a
   customer VM, a lab on this Mac; **Add a system…** takes an address and, for a hosted one, a token).

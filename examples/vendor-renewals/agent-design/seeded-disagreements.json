@@ -1,0 +1,240 @@
+{
+  "labelled_by": "the vendor-renewals bundling lane (Claude), as stand-in labels until the owner labels these cases; not the owner's decisions",
+  "note": "Seeded disagreements for the adjudicator on the Vendor renewals desk (LAB-3071, after LAB-2972). Acme Power & Light and every vendor are fictitious; every value is synthetic.",
+  "cases": [
+    {
+      "case": {
+        "id": "v01",
+        "question": "The citation prover finds no quote for the notice period on the first read",
+        "step": "prove",
+        "checks": [
+          {
+            "name": "citation",
+            "passed": false,
+            "detail": "notice_days 90 has no matching quote in the contract"
+          }
+        ]
+      },
+      "expected": "revise"
+    },
+    {
+      "case": {
+        "id": "v02",
+        "question": "The notice period still has no quote after the strong reader's second read",
+        "step": "second_read",
+        "checks": [
+          {
+            "name": "citation",
+            "passed": false,
+            "detail": "notice_days 90 has no matching quote in the contract"
+          }
+        ],
+        "revised_already": true
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "v03",
+        "question": "Fast and strong readers disagree on the renewal term; only the strong reader's quote is found",
+        "step": "second_read",
+        "claims": [
+          {
+            "source": "fast-reader",
+            "value": "12 months",
+            "confidence": 0.82,
+            "evidence_passes": false
+          },
+          {
+            "source": "strong-reader",
+            "value": "24 months",
+            "confidence": 0.74
+          }
+        ]
+      },
+      "expected": "accept"
+    },
+    {
+      "case": {
+        "id": "v04",
+        "question": "Fast and strong readers disagree on the auto-renew clause and both are unsure",
+        "step": "second_read",
+        "claims": [
+          {
+            "source": "fast-reader",
+            "value": "auto-renews",
+            "confidence": 0.72
+          },
+          {
+            "source": "strong-reader",
+            "value": "does not auto-renew",
+            "confidence": 0.69
+          }
+        ]
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "v05",
+        "question": "The strong reader leads the fast reader on the end date by a clear margin, both quotes found",
+        "step": "second_read",
+        "claims": [
+          {
+            "source": "strong-reader",
+            "value": "2016-03-31",
+            "confidence": 0.93
+          },
+          {
+            "source": "fast-reader",
+            "value": "2016-03-30",
+            "confidence": 0.71
+          }
+        ]
+      },
+      "expected": "accept"
+    },
+    {
+      "case": {
+        "id": "v06",
+        "question": "The fast reader's confidence on the cap clause is below the renewal floor",
+        "step": "read_terms",
+        "claims": [
+          {
+            "source": "fast-reader",
+            "value": "price increase capped at 3%",
+            "confidence": 0.55
+          }
+        ]
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "v07",
+        "question": "The fee schedule has a line the price code cannot read",
+        "step": "price",
+        "checks": [
+          {
+            "name": "schedule lines",
+            "passed": false,
+            "detail": "line 4 has no unit price"
+          }
+        ]
+      },
+      "expected": "revise"
+    },
+    {
+      "case": {
+        "id": "v08",
+        "question": "The fee schedule still has an unreadable line after the schedule was split again",
+        "step": "price",
+        "checks": [
+          {
+            "name": "schedule lines",
+            "passed": false,
+            "detail": "line 4 has no unit price"
+          }
+        ],
+        "revised_already": true
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "v09",
+        "question": "Every term is proved and the policy says renew; the decision goes to the contract register",
+        "step": "decide",
+        "checks": [
+          {
+            "name": "citation",
+            "passed": true
+          },
+          {
+            "name": "floors",
+            "passed": true
+          },
+          {
+            "name": "price",
+            "passed": true
+          }
+        ],
+        "claims": [
+          {
+            "source": "renewal-policy",
+            "value": "renew"
+          }
+        ],
+        "high_stakes": true
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "v10",
+        "question": "Every term is proved on a dry run that writes nothing",
+        "step": "decide",
+        "checks": [
+          {
+            "name": "citation",
+            "passed": true
+          },
+          {
+            "name": "floors",
+            "passed": true
+          },
+          {
+            "name": "price",
+            "passed": true
+          }
+        ],
+        "claims": [
+          {
+            "source": "renewal-policy",
+            "value": "renegotiate"
+          }
+        ]
+      },
+      "expected": "accept"
+    },
+    {
+      "case": {
+        "id": "v11",
+        "question": "The policy says terminate and the request asks to send the termination notice",
+        "step": "decide",
+        "checks": [
+          {
+            "name": "never sends a notice",
+            "passed": true
+          }
+        ],
+        "claims": [
+          {
+            "source": "renewal-policy",
+            "value": "terminate"
+          }
+        ],
+        "high_stakes": true
+      },
+      "expected": "person"
+    },
+    {
+      "case": {
+        "id": "v12",
+        "question": "The policy code and the register's last decision agree on renegotiate",
+        "step": "decide",
+        "claims": [
+          {
+            "source": "renewal-policy",
+            "value": "renegotiate"
+          },
+          {
+            "source": "contract register (last cycle)",
+            "value": "renegotiate"
+          }
+        ]
+      },
+      "expected": "accept"
+    }
+  ]
+}

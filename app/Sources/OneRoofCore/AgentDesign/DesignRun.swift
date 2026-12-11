@@ -132,6 +132,12 @@ final class EmulatorReplayExecutor: DagStepExecutor {
         }
 
         guard let step = steps[node.id] else {
+            // LAB-3071: a conditional step the case's path did not take (the renewals desk's second read runs only
+            // when a term failed the floors) answers `skipped` when its contract allows it, so the plan carries on.
+            if c.outputs.first(where: { $0.type == "result" })?.values?.contains("skipped") == true {
+                return StepOutcome(result: "skipped", seconds: 0, mode: "not taken",
+                                   note: "the case's path did not take \(node.id) (its wire's condition was not met): skipped, as its contract allows", tool: tool)
+            }
             return StepOutcome(result: "escalate", seconds: 0, mode: "not reached", note: "the emulator's walk of this case did not reach \(node.id)", tool: tool)
         }
         var outs = outputs(of: c)
@@ -225,7 +231,15 @@ public enum DesignRun {
         let contracts = Dictionary(uniqueKeysWithValues: arch.roles.map { ($0.id, $0) })
         // Stage each step's outputs as it finishes: a wrapper so the next step's pack sees the refs.
         let staged = StagingExecutor(inner: exec, staging: staging, dataClass: dataClass)
-        let result = DagRunner(plan: plan, executor: staged, contracts: contracts).run(request: request)
+        // LAB-3071: what the case brings besides the request, for the steps that read it (the renewals desk's splitter
+        // reads the document, its floors read the controls).
+        let wanted = Set(arch.roles.flatMap { $0.inputs.map(\.name) })
+        var caseInputs: [String: JSONValue] = [:]
+        if wanted.contains("document"), let doc = (request["attachments"]?.array ?? []).first(where: { $0["kind"]?.string == "document" }) ?? request["attachments"]?.array.first {
+            caseInputs["document"] = doc
+        }
+        if wanted.contains("controls") { caseInputs["controls"] = p.controlDefaults }
+        let result = DagRunner(plan: plan, executor: staged, contracts: contracts).run(request: request, caseInputs: caseInputs)
         exec.cache.save(cachePath)
 
         // 3. Tool calls with their tiers; which results a later step read.
@@ -289,7 +303,10 @@ public enum DesignRun {
                 claims.append(Claim(source: "matcher", value: pk))
             }
             let highStakes = !(recipe["writes"]?.array ?? []).isEmpty
-            decisions.append(adj.decide(AdjudicationCase(id: "\(runId):quality", question: "Is the proposal good enough to go to sign-off?", step: "write",
+            // LAB-3071: the question names what the desk makes (a proposal, or the renewals desk's recommendation).
+            let made = result.outputs["html"] != nil ? "proposal" : (result.outputs["decision"] != nil ? "recommendation" : "result")
+            let judged = contracts["write"] != nil ? "write" : (plan.nodes.last { result.nodes[$0.id]?.status == .done }?.id ?? "write")
+            decisions.append(adj.decide(AdjudicationCase(id: "\(runId):quality", question: "Is the \(made) good enough to go to sign-off?", step: judged,
                                                          claims: claims, checks: checks, rubric: rubric, highStakes: highStakes), at: at))
         }
         for d in decisions { staging.append("decisions.jsonl", d.json) }

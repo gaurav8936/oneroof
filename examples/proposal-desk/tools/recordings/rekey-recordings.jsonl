@@ -1,0 +1,1 @@
+{"input": {}, "key": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a", "output": {"result": "ok", "summary": "exit 0: the stand-in recordings re-keyed (idempotent)"}, "recorded": "2026-12-11T08:00:00Z", "source": "a real run (stdout last line wrapped as summary)", "tool": "rekey-recordings", "version": "1.0.0"}

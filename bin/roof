@@ -18,6 +18,7 @@
 #   roof qa <command> ...           QA (was Trials), the whole system end to end, headless: run/check/accept/migrate/rehearse/rig (`roof qa help`)
 #   roof trials <command> ...       the same as `roof qa` (the name before 2.2.0, LAB-3007), kept for good
 #   roof scenarios <command> ...    the oldest name of `roof qa`, kept for good
+#   roof train router <project> <run>...  Train › Router headless: router v0 from experiment runs + its exam (LAB-3008)
 #   roof check <project> [--json]   the canvas checks (R0, C1–C17) on a system project, headless; exit 1 = errors
 #   roof new-system --answers F [--out DIR]  New system headless: six answers → first graph; --out writes the project
 #   roof session <command> [--json]  drive One Roof sessions: ls/info/capture/send/run/kill/wait (`roof session help`)
@@ -285,6 +286,24 @@ case "${1:-help}" in
     if [ -n "$bin" ]; then exec "$bin" "$@"; fi
     command -v swift >/dev/null 2>&1 || { echo "roof trials: no oneroof-trials build and no swift to build one (set ONEROOF_TRIALS_BIN)" >&2; exit 2; }
     exec swift run --package-path "$ROOF_HOME/app" oneroof-trials "$@" ;;
+  train) shift
+    # Lab 3 · Train › Router headless (LAB-3008, LAB-3044): `roof train router <project> <run folder>...` trains router v0
+    # from scored experiment runs (validity gate, Wilson LCB, cost), examines it against the baselines, and writes
+    # <project>/train/registry/router.json + router-exam.json, the files Ship packages. Runs oneroof-harness.
+    [ "${1:-}" = router ] || { echo "usage: roof train router <project> <experiment run folder>..." >&2; exit 2; }
+    shift
+    [ $# -ge 2 ] || { echo "usage: roof train router <project> <experiment run folder>..." >&2; exit 2; }
+    proj="$1"; shift
+    bin="${ONEROOF_HARNESS_BIN:-}"
+    if [ -z "$bin" ]; then
+      for c in "$ROOF_HOME/app/.build/release/oneroof-harness" "$ROOF_HOME/app/.build/debug/oneroof-harness"; do
+        [ -x "$c" ] && { [ -z "$bin" ] || [ "$c" -nt "$bin" ]; } && bin="$c"
+      done
+    fi
+    if [ -z "$bin" ] && [ -x "/Applications/One Roof.app/Contents/MacOS/oneroof-harness" ]; then bin="/Applications/One Roof.app/Contents/MacOS/oneroof-harness"; fi
+    if [ -n "$bin" ]; then exec "$bin" "$proj" train-router "$@"; fi
+    command -v swift >/dev/null 2>&1 || { echo "roof train: no oneroof-harness build and no swift to build one (set ONEROOF_HARNESS_BIN)" >&2; exit 2; }
+    exec swift run --package-path "$ROOF_HOME/app" oneroof-harness "$proj" train-router "$@" ;;
   check) shift
     # LAB-2604 · V2 F2 · the canvas checks, headless (OneRoofCore only): ONEROOF_CHECK_BIN, else the newest build in this
     # checkout, else build and run it with SwiftPM. Exit codes pass through: 0 clean (warnings allowed) · 1 errors · 2 usage.
@@ -324,5 +343,5 @@ case "${1:-help}" in
     [ -n "$bin" ] || { echo "roof session: no roofd found (install One Roof, or set ROOFD_BIN)" >&2; exit 4; }
     if [ "$verb" != session ]; then exec "$bin" ctl "$verb" "$@"; fi
     exec "$bin" ctl "$@" ;;
-  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
 esac
