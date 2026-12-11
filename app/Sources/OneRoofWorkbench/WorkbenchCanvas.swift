@@ -238,6 +238,8 @@ struct WiresLayer: View {
     var interactive: Bool
     @Environment(\.wbTheme) private var t
     @State private var marqueeStart: CanvasPoint?
+    /// The frame a drag started on (it moves with its members); nil while the drag draws the marquee.
+    @State private var draggedFrame: FrameID?
 
     var body: some View {
         Canvas { ctx, _ in
@@ -259,15 +261,32 @@ struct WiresLayer: View {
     }
 
     /// A drag on empty canvas draws the marquee (⇧ adds to the selection); two-finger scroll pans instead.
+    /// A drag that starts inside a frame moves the frame with every block in it (⌥ draws the marquee there instead).
     private var marqueeGesture: some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named(WorkbenchCanvas.space))
             .onChanged { v in
+                if marqueeStart == nil, draggedFrame == nil, !NSEvent.modifierFlags.contains(.option),
+                   let f = frameHit(model.toGraph(v.startLocation)) {
+                    draggedFrame = f
+                    model.selection = .frame(f)
+                }
+                if let f = draggedFrame, let frame = model.graph.frame(f) {
+                    let d = CGSize(width: v.translation.width / model.zoom, height: v.translation.height / model.zoom)
+                    for m in frame.members { model.dragOffset[m] = d }
+                    return
+                }
                 let a = marqueeStart ?? model.toGraph(v.startLocation)
                 marqueeStart = a
                 let b = model.toGraph(v.location)
                 model.marquee = CanvasRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(b.x - a.x), height: abs(b.y - a.y))
             }
-            .onEnded { _ in
+            .onEnded { v in
+                if let f = draggedFrame {
+                    draggedFrame = nil
+                    model.dragOffset = [:]
+                    model.moveFrame(f, dx: v.translation.width / model.zoom, dy: v.translation.height / model.zoom)
+                    return
+                }
                 if let r = model.marquee { model.select(in: r, extend: NSEvent.modifierFlags.contains(.shift)) }
                 model.marquee = nil; marqueeStart = nil
             }
@@ -283,7 +302,9 @@ struct WiresLayer: View {
     private func drawFrames(_ ctx: inout GraphicsContext) {
         for f in model.graph.frames {
             guard let r = model.scene.frames[f.id] else { continue }
-            let path = Path(roundedRect: CGRect(x: r.x, y: r.y, width: r.width, height: r.height), cornerRadius: 12)
+            // A frame being dragged (all its members carry the same offset) is drawn where it will land.
+            let d = f.members.first.flatMap { m in model.dragOffset[m].flatMap { o in f.members.allSatisfy { model.dragOffset[$0] == o } ? o : nil } } ?? .zero
+            let path = Path(roundedRect: CGRect(x: r.x + d.width, y: r.y + d.height, width: r.width, height: r.height), cornerRadius: 12)
             let sel = model.selection == .frame(f.id)
             switch f.kind {
             case .budget:

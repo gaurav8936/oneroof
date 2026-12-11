@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.2 — Evals opens again; charts zoom and frames move
+
+- **Evals no longer hangs.** With a project whose golden sets did not include the default `dockets` set, Evals › Golden set builder rebuilt its model on every redraw and the window spun at 100 % CPU. The builder now opens the project's first set when the chosen one is missing, and the set list is read once per project, not on every redraw.
+- **Zoom in and out on every chart canvas.** − and + (⌘− and ⌘=) beside Fit and 100 % on the workbench toolbar and on every build place's canvas (Evals, Train, Ship, Emulator), with the current zoom shown.
+- **Frames move.** Dragging inside a frame (a zone, lane, pattern or budget box) moves it with every block in it, as one undo step; ⌥-drag still draws a selection box there.
+- **Sharper charts by default.** Fit no longer zooms past 100 %, so a small chart is not drawn enlarged and soft.
+
 ## 2.2.1 — The four desks in the app, and the router Ship carries
 
 - **The release check is clean again:** the kit is found by scanning the workspace, no fixed paths; the iPad pairing script uses `$HOME` (LAB-3072).
