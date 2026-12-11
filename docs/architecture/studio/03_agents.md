@@ -252,3 +252,14 @@ engine's own model gateway is LAB-2468; until then One Roof's hosted connections
 `OneRoofCore/AgentRecords.swift`, `OneRoofCore/StudioChecks.swift` (`AgentDefinition`, `ModelCatalogue`),
 `OneRoof/UI/V2/V2Agents.swift` (`AgentRecordCenter`, `AgentsRecordView`), `OneRoof/UI/V2/V2Studio.swift`
 (`StudioAgents`). Tests: `AgentRecordsTests`, `StudioTests`.
+
+
+## 13. Agent design (2.2.0, LAB-2966 · LAB-2973)
+
+**Agents › Architecture** shows each system's agent architecture, derived from its recipe and agents: the orchestrator
+(code), the planner, worker subagents (one per part when a worker takes the planner's scope list), adjudicators (code
+checks first, then the rubric) and the people at the gates, each with its typed contract (ports, result values, budget,
+tools, stop rule, where it escalates), and the live DAG with each step's state, tier and mode after the last run.
+Code: `OneRoofCore/AgentDesign/` (`AgentRoles.swift`, `ContextPacks.swift`, `DagRunner.swift`, `RunStaging.swift`,
+`ToolTiers.swift`, `ToolInsights.swift`, `Adjudicator.swift`, `DesignRun.swift`). Design:
+`docs/architecture/agent-design/01_agent-design.md`.

@@ -7,6 +7,13 @@
 - **Redaction and Clear all:** keys, tokens, emails and your own patterns are taken out before anything is stored (LAB-2998).
 - **The release gate records the Mac's state** (free disk, disk I/O, load, processes, Spotlight, swap) in env.json and shows it next to any regression (LAB-2999).
 - **Home › Flashback: since yesterday.** Home opens with a "Since yesterday" card and a full Flashback page: what was done, shipped and learned in the last 24 h, and where the process drifted (docs folders outside the vocabulary, commits with no issue key, a release with no CHANGELOG entry …), every line linked to its session, commit, issue, loop run or file. A nightly `flashback-nightly` loop (05:00) builds it on this Mac from a session archive, the repos, loop runs, handoffs and gotchas; nothing leaves the Mac (LAB-2953–LAB-2960).
+- **Agent design: who plans, who works, who decides.** Agents › Architecture shows each system's orchestrator,
+  planner, worker subagents, adjudicators and gates, each with a typed contract checked on every step, and the live DAG
+  (LAB-2966, LAB-2973).
+- **Factory › Agent run.** Runs a system through the new DAG runner on the emulator (recorded stand-ins, no model calls):
+  steps side by side, the writer fanned out per section, retries that climb L1 → L2 → L3, budgets, a timeline against
+  serial, context packs with versions and a cache, a staged run folder, the adjudicator's decisions with evidence, and
+  insights from every run's tool calls (LAB-2967–2972).
 
 ## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
 
