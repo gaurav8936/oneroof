@@ -182,7 +182,12 @@ extension CaseRun {
         switch name {
         case "warrant": return caseValue["warrant"]?["text"] ?? output["text"]
         case "queue": return caseValue["review"]?["queue"]
+        // LAB-3071: the documents router's queues (queue → review items), as it routed them.
+        case "queues": return caseValue["review"]?["queues"]
         case "verified": return output["verified"]
+        // LAB-3071: the citation prover marks the fields in place (proved: EXACT · VALUE_IN_SPAN · NONE); its `proved`
+        // output is those fields, so a step after it (and the DAG runner in Factory › Agent run) reads them.
+        case "proved": return ctx.fields.isEmpty ? nil : .array(ctx.fields)
         default: return nil
         }
     }

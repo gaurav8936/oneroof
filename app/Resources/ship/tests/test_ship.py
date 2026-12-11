@@ -89,6 +89,8 @@ class ShipTest(unittest.TestCase):
         for f in (self.project / "ship/package/playbooks").glob("*.yaml"):    # start from 1.0.0 only
             if not f.name.endswith("@1.0.0.yaml"):
                 f.unlink()
+        spec = self.project / "ship/package.yaml"                         # the tests exercise version: auto
+        spec.write_text(json.dumps({**json.loads(spec.read_text()), "version": "auto"}))
         self.target = self.tmp / "target.yaml"
         self.target.write_text(json.dumps({
             "id": "test-dev", "kind": "gitops-argo", "title": "Test (dev)", "serves": ["proposal-desk"],
@@ -140,6 +142,27 @@ class ShipTest(unittest.TestCase):
         self.assertNotEqual(doc2["hash"], doc["hash"])
         listing = json.loads(self.roof("targets", "--json").stdout)
         self.assertEqual(listing["targets"][0]["id"], "test-dev")
+
+    def test_router_json_and_evidence(self):
+        # LAB-3044: the router is Train's router.json (summarised in the manifest); evidence files go to evidence/
+        self.roof("targets", "add", str(self.target))
+        reg = self.project / "train" / "registry"
+        reg.mkdir(parents=True, exist_ok=True)
+        (reg / "router.json").write_text(json.dumps({"format": "oneroof-router/0", "trainedAt": "2026-12-11T00:00:00Z",
+                                                    "steps": [{"step": "plan", "candidates": []}]}))
+        (reg / "router-exam.json").write_text("[]")
+        (self.project / "ship" / "evidence").mkdir(parents=True, exist_ok=True)
+        (self.project / "ship" / "evidence" / "experiment.json").write_text('{"total_cells": 1}')
+        (self.project / "ship" / "evidence" / "qa.json").unlink(missing_ok=True)
+        out = self.tmp / "pkg-r"
+        doc = json.loads(self.roof("package", str(self.project), "--out", str(out), "--json").stdout)["package"]
+        self.assertEqual(doc["router_model"]["file"], "router/router.json")
+        self.assertEqual(doc["router_model"]["format"], "oneroof-router/0")
+        self.assertEqual(doc["router_model"]["steps"], ["plan"])
+        self.assertEqual(doc["evidence"]["experiment"], "evidence/experiment.json")
+        self.assertEqual(doc["evidence"]["router-exam"], "evidence/router-exam.json")
+        self.assertIsNone(doc["evidence"]["qa"])                          # missing: listed, not invented
+        self.assertTrue((out / "evidence" / "experiment.json").is_file())
 
     def test_secret_refused(self):
         self.roof("targets", "add", str(self.target))

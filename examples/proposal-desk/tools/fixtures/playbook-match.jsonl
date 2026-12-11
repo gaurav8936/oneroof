@@ -1,0 +1,3 @@
+{"name": "renewal", "input": {"input": {"block": "matcher", "carried": {"classify.kind": "renewal"}}}, "expect": {"result": "ok", "outputs": {"playbook": {"id": "services-sales-proposal"}}}}
+{"name": "campaign", "input": {"input": {"block": "matcher", "carried": {"classify.kind": "campaign"}}}, "expect": {"result": "ok", "outputs": {"playbook": {"id": "marketing-campaign-proposal"}}}}
+{"name": "no kind escalates", "input": {"input": {"block": "matcher", "carried": {}}}, "expect": {"result": "escalate"}}

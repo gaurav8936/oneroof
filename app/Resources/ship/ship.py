@@ -349,6 +349,25 @@ def build_package(project: Path, target: dict, out: Path, *, with_gates: bool = 
             router = {"file": f"router/{src.name}"}
         else:
             router = {"skipped": f"{spec['router_model']} not found (Train has not produced one yet)"}
+        if isinstance(router, dict) and router.get("file", "").endswith(".json"):
+            try:  # LAB-3044: a JSON router (Train's router v0) is summarised in the manifest: its format and steps
+                rj = json.loads((out / router["file"]).read_text())
+                router.update(format=rj.get("format"), trained_at=rj.get("trainedAt"),
+                              steps=[s.get("step") for s in rj.get("steps") or []])
+            except (OSError, ValueError):
+                router["error"] = "the router file does not read as JSON"
+    # Lab 3: the evidence the package was judged on (experiment summaries, the router's exam, the QA report), copied
+    # as data into evidence/ so the target can show it; `evidence: {name: path}` in ship/package.yaml. Missing = listed.
+    evidence = {}
+    for name, rel in (spec.get("evidence") or {}).items():
+        src = project / rel
+        if src.is_file():
+            (out / "evidence").mkdir(exist_ok=True)
+            dst = out / "evidence" / f"{name}{src.suffix}"
+            shutil.copy2(src, dst)
+            evidence[name] = f"evidence/{dst.name}"
+        else:
+            evidence[name] = None
     version = str(spec.get("version") or "auto")
     if version == "auto":
         version = max((p["version"] for p in playbooks), key=version_key)
@@ -373,6 +392,7 @@ def build_package(project: Path, target: dict, out: Path, *, with_gates: bool = 
         "contracts": contracts,
         "policy": policy,
         "router_model": router,
+        "evidence": evidence,
         "engine": dict(target.get("engine") or {}),
         "target": target["id"],
         "gates": g,
