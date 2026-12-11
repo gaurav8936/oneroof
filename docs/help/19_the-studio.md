@@ -43,7 +43,7 @@ when its answer is a recording.
 | **Factory** | Which crew does each job, and how? | Overview (our builder crews and the system's crews, side by side, never mixed; work in flight) · Recipes (recipe v2 library and editor, the recipe library, the system's recipes) · Runs (work in flight by stage, gates, every run) · Cases (the review queue and every case) · Capabilities |
 | **Agents** | What does the work, and how well did it do? | Overview (the record: kind of task × agent and model) · Agents (the six parts of each) · Work records (our builders' record and the system's record, kept apart) · Models (the catalogue and plug-in slots) · Capabilities |
 | **Evals** | Is it good enough? | unchanged; **System exams** run on the target. On the emulator they are labelled `mode: emulator (mock)` and never mixed with real results |
-| **Train** | How does the weak part get better? | Overview (the loop: find, train, exam, ship; model history) · New job (templates, cheapest first; the data boundary) · Compare · Registry and label next · Capabilities |
+| **Train** | How does the weak part get better? | Overview (the loop: find, train, exam, ship; model history) · New job (templates, cheapest first; the data boundary) · Compare · Registry and label next · Router (2.2.0: the per-step model router trained from Experiments, its exam and fitness record) · Capabilities |
 | **Ship** | How does the proven version reach the customer? | Overview (package → gate → staging → the customer, and the way back) · Package · Promote · Deploys and rollback · Capabilities |
 
 **Promotion is permission, not deployment.** A version may move only when every exam with a bar passes on

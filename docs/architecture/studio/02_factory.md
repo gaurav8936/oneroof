@@ -249,3 +249,14 @@ Retrieval (the sibling labs run as stubs). **Missing:** Outbox and idempotency (
 `OneRoofCore/AgentRecipe.swift`, `OneRoofCore/Factory.swift`, `OneRoof/AppModel+Factory.swift`,
 `OneRoof/UI/V2/V2PlannedPlaces.swift` (library, runs, editor), `OneRoof/UI/V2/V2Studio.swift` (`StudioFactory`,
 `CaseDetail`). Tests: `FactoryTests`, `AgentRecipeSaveTests`.
+
+
+## 12. Agent design (2.2.0, LAB-2968 · LAB-2973)
+
+A system recipe now runs through the **DAG runner** (`OneRoofCore/AgentDesign/DagRunner.swift`): success transitions
+and `waits_for` are the edges, independent stages run side by side, a worker over a planner's scope list fans out per
+part and joins, contracts are checked on every step, retries climb one tier, budgets per step and per run hold, and a
+checkpoint resumes a run. **Factory › Agent run** runs the open system this way on the emulator and shows the DAG
+executing, the timeline against serial, escalations and savings, the adjudicator's decisions, context packs, the run
+folder and insights. Design: `docs/architecture/agent-design/01_agent-design.md`; decision
+`docs/decisions/20261210_04_agent-design-architecture.md`.

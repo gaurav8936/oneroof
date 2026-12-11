@@ -36,7 +36,7 @@ public struct CostProjection: Equatable, Sendable {
     public var paths: [Path]
     public var perCaseUSD: Double
     public var p50Seconds: Double
-    /// "Trials run #4 · 9 stories" or "equal weights (no stored Trials run for this recipe)".
+    /// "QA run #4 · 9 stories" or "equal weights (no stored QA run for this recipe)".
     public var weightsFrom: String
     /// Any block figured from a stand-in (labelled "stand-in figures" in the run bar).
     public var usesStandIns: Bool
@@ -186,9 +186,9 @@ public struct CostProjection: Equatable, Sendable {
             acc += p.weight
             if acc >= 0.5 - 1e-9 { p50 = p.seconds; break }
         }
-        let from = weightsFrom ?? (matched > 0 ? "\(matched) stored stor\(matched == 1 ? "y" : "ies")" : "equal weights (no stored Trials run for this recipe)")
+        let from = weightsFrom ?? (matched > 0 ? "\(matched) stored stor\(matched == 1 ? "y" : "ies")" : "equal weights (no stored QA run for this recipe)")
         let used = Set(ps.flatMap { $0 })
-        return CostProjection(paths: out, perCaseUSD: perCase, p50Seconds: p50, weightsFrom: matched > 0 ? from : "equal weights (no stored Trials run for this recipe)",
+        return CostProjection(paths: out, perCaseUSD: perCase, p50Seconds: p50, weightsFrom: matched > 0 ? from : "equal weights (no stored QA run for this recipe)",
                               usesStandIns: used.contains { f[$0]?.source != .record && (f[$0]?.usd ?? 0) + (f[$0]?.ms ?? 0) > 0 && [.small, .lm, .agent].contains(byId[$0]?.kind ?? .code) },
                               figures: f)
     }
@@ -204,6 +204,6 @@ public struct CostProjection: Equatable, Sendable {
         let run = store?.latest()
         let visits = trialsVisits(recipe: recipe, run: run)
         return Self.project(g, figures: figures(g, cases: cases), visits: visits,
-                       weightsFrom: run.map { "Trials run #\($0.number) · \(visits.count) stor\(visits.count == 1 ? "y" : "ies")" })
+                       weightsFrom: run.map { "QA run #\($0.number) · \(visits.count) stor\(visits.count == 1 ? "y" : "ies")" })
     }
 }

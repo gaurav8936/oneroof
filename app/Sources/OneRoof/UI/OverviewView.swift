@@ -21,6 +21,8 @@ struct OverviewView: View {
         let mode = Binding(get: { override ?? stored }, set: { override = nil; stored = $0 })
         if mode.wrappedValue == "windows" {
             OverviewWindowsView(model: model, win: win, mode: mode)
+        } else if mode.wrappedValue == "flashback" {
+            FlashbackPageView(model: model, win: win, mode: mode)   // LAB-2958
         } else {
             HomeFrontPageView(model: model, win: win, mode: mode)
         }

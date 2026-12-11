@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "oneroof:tools@1",
+  "title": "Tools: one tool's contract (schema in and out, side effects, data classes, permissions, cost, latency, tier, version). LAB-2981",
+  "x-oneroof-files": ["tools/*.yaml", "tools/*.yml", "tools/*.json"],
+  "type": "object",
+  "required": ["format", "id", "version", "summary", "kind", "run", "input", "output", "side_effects", "data_classes", "permissions", "cost", "latency", "tier"],
+  "properties": {
+    "format": {"const": "oneroof:tools@1"},
+    "id": {"type": "string", "minLength": 1},
+    "name": {"type": "string"},
+    "version": {"type": "string", "minLength": 5},
+    "summary": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["code", "http", "mcp", "connector-action", "human", "model"]},
+    "run": {"type": "object"},
+    "input": {"type": "object"},
+    "output": {"type": "object"},
+    "side_effects": {"enum": ["none", "read", "write"]},
+    "data_classes": {"type": "array", "minItems": 1, "items": {"enum": ["public", "synthetic", "internal", "confidential", "restricted"]}},
+    "permissions": {
+      "type": "object",
+      "required": ["callers"],
+      "properties": {
+        "callers": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "approval": {"enum": ["none", "confirm", "gate"]}
+      }
+    },
+    "cost": {"type": "object", "required": ["class"], "properties": {"class": {"enum": ["free", "low", "medium", "high"]}, "usd_per_call": {"type": "number", "minimum": 0}}},
+    "latency": {"type": "object", "required": ["class"], "properties": {"class": {"enum": ["instant", "fast", "slow"]}, "p50_ms": {"type": "number", "minimum": 0}}},
+    "tier": {"enum": ["L1", "L2", "L3"]},
+    "aliases": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "fixtures": {"type": "string"},
+    "recordings": {"type": "string"}
+  }
+}

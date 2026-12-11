@@ -58,6 +58,20 @@ for n in ('functional', 'suite', 'perf', 'compare', 'sim'):
 md += ['']
 md.append('**Regressions and budget misses:** ' + ('none' if not regress else '; '.join(f'{r[1]} {r[2]} {fmt(r[3])}{was(r)} {r[6]}' for r in regress)))
 md.append('')
+# LAB-2999: the Mac's state during the run, right under the regressions.
+M = env.get('machine') or {}
+def mline(m):
+    if not m.get('samples'): return 'not recorded'
+    st = m.get('start', {})
+    return (f"{m['samples']} samples · free disk {st.get('disk_free_gb')} GB (lowest {m.get('min_disk_free_gb')}) · disk I/O up to "
+            f"{m.get('max_disk_io_mb_s')} MB/s · load up to {m.get('max_load1')} · processes up to {m.get('max_procs')} · "
+            f"mdworkers up to {m.get('max_mdworker')} · Spotlight CPU up to {m.get('max_spotlight_cpu')} % · swap up to {m.get('max_swap_used_mb')} MB")
+busy = M.get('busy') or []
+md.append('**Machine during the run:** ' + mline(M))
+if busy:
+    md.append(('**⚠ The Mac was busy** (' if regress else '**Machine busy** (') + '; '.join(busy) + ')'
+              + (': the regressions above may come from the machine, not the app. Re-run on a quiet Mac or A/B.' if regress else ''))
+md.append('')
 md.append('**Changes vs last release:** ' + ('no baseline yet' if not perf.get('baseline', {}).get('version') else
           (f"{len(better)} measures better, {len(regress)} worse beyond limits; full table below")))
 for fl in [x for n in required for x in ((S.get(n) or {}).get('fails') or [])][:20]: md.append(f'- ✗ {fl}')
@@ -162,6 +176,9 @@ H.append(table(['Suite', 'Result', 'Time', 'Detail'],
                [[E(n) + (' <span class="meta">(required)</span>' if n in required else ''), badge(status[n]), f'{times.get(n, "–")} s', E(detail.get(n, ''))]
                 for n in ('functional', 'suite', 'perf', 'compare', 'sim')]))
 H.append('<p><b>Regressions and budget misses:</b> ' + ('none' if not regress else '; '.join(E(f'{r[1]} {r[2]} {fmt(r[3])}{was(r)} {r[6]}') for r in regress)) + '</p>')
+H.append('<p><b>Machine during the run:</b> ' + E(mline(M)) + '</p>')
+if busy: H.append('<p class="bad b">' + E(('The Mac was busy: ' if regress else 'Machine busy: ') + '; '.join(busy)
+                  + (' — the regressions above may come from the machine, not the app.' if regress else '')) + '</p>')
 fl = [x for n in required for x in ((S.get(n) or {}).get('fails') or [])]
 if fl: H.append('<ul>' + ''.join(f'<li>{E(x)}</li>' for x in fl[:30]) + '</ul>')
 if perf.get('notes'): H.append('<p><b>Notes</b></p><ul>' + ''.join(f'<li>{E(n)}</li>' for n in perf['notes']) + '</ul>')

@@ -67,7 +67,8 @@ public enum V2Layout {
     /// but since the icon row grew to 13 places (LAB-2332) the column's minimum at step 1 is ~409, which left a 31 pt
     /// range: the edge showed its cursor and would hardly move. Keep it well above `sessionsColumnMin`.
     /// Trials T1a: 620 (was 600) once the row grew to 16 places (minimum 466), keeping LAB-2440's 150 pt of drag.
-    public static let columnMax: Double = 620
+    /// LAB-3007: 660 once the row grew to 18 places (Tools, Experiments: minimum 508).
+    public static let columnMax: Double = 660
 
     /// LAB-1366 / LAB-1382: the Focus lane's width after a drag: back to the avatars (nil) below the snap point, else
     /// where you let go (up to the column's maximum).
@@ -206,7 +207,7 @@ public enum V2Layout {
     /// of the list's height and never shrinks, so the groups stay clearly apart at every window height. Learn moved to the
     /// foot next to Settings; both foot buttons are `foot` tall.
     public enum Rail {
-        public static let button: Double = 48, buttonMin: Double = 30
+        public static let button: Double = 48, buttonMin: Double = 28   // LAB-3007: 28 (was 30) so 18 places still show at 850 pt
         public static let icon: Double = 21, iconFrame: Double = 24
         public static let gapMin: Double = 4, gapMax: Double = 12
         public static let groupGap: Double = 10, groupGapMin: Double = 6   // LAB-2838: the trays separate the groups (was 18 · 8)
@@ -250,7 +251,7 @@ public enum V2Layout {
             // 2. Places 4 pt apart; the group gaps shrink (18 → 8).
             let gg = between > 0 ? (room - p * button - inGroup * gapMin) / between : groupGap
             if gg >= groupGapMin { return Fit(button: button, gap: gapMin, groupGap: min(groupGap, gg.rounded(.down)), scrolls: false) }
-            // 3. The buttons shrink (48 → 30; `iconFrame(button:)` shrinks the icon so the label still fits).
+            // 3. The buttons shrink (48 → 28; `iconFrame(button:)` shrinks the icon so the label still fits).
             let b = (room - inGroup * gapMin - between * groupGapMin) / p
             if b >= buttonMin { return Fit(button: min(button, b.rounded(.down)), gap: gapMin, groupGap: groupGapMin, scrolls: false) }
             // 4. The list scrolls; the foot stays.

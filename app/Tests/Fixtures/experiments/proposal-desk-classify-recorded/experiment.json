@@ -1,0 +1,69 @@
+{
+ "_fixture": "RECORDED FIXTURE, not a live run: the real result of `roof experiment run` on examples/proposal-desk/experiments/classify-request.experiment.yaml, run through OpenRouter on 2026-12-10 (240 cells, $0.0055), then scored by code. Outputs are cut to 60 characters and unused fields dropped to keep it small. Brightline Studio and every request are fictitious and synthetic. Used by the router tests (LAB-3008) and the Experiments place's self-test when no key or run is present.",
+ "budget": {
+  "expected_output_tokens": [
+   2,
+   200
+  ],
+  "max_usd": 0.2
+ },
+ "generation": {
+  "max_tokens": 400,
+  "retries": 2,
+  "temperature": 0,
+  "timeout": 90
+ },
+ "id": "proposal-desk-classify",
+ "models": [
+  {
+   "id": "mistralai/mistral-small-3.2-24b-instruct",
+   "incumbent": true,
+   "tier": "small"
+  },
+  {
+   "id": "google/gemini-2.5-flash-lite",
+   "tier": "small"
+  },
+  {
+   "id": "meta-llama/llama-3.1-8b-instruct",
+   "tier": "small"
+  },
+  {
+   "id": "openai/gpt-oss-120b",
+   "tier": "mid"
+  }
+ ],
+ "prompt": {
+  "system": "You label sales requests for Brightline Studio, a small design and web studio.\nAnswer with exactly one label and nothing else.\n",
+  "template": "Labels:\n- renewal: the client renews an existing retainer or service\n- single-service: one new service (a website, a brand refresh, an audit)\n- multi-service-enterprise: an enterprise client asking for several services together\n- campaign: a marketing campaign with a launch date\n- escalate: the request is missing facts we need (no budget, no date or no clear service); never guess\n\nRequest:\n{{request.text}}\n\nLabel:\n"
+ },
+ "repeats": 2,
+ "requests": {
+  "path": "classify-requests.jsonl"
+ },
+ "scoring": {
+  "checks": [
+   {
+    "labels": [
+     "renewal",
+     "single-service",
+     "multi-service-enterprise",
+     "campaign",
+     "escalate"
+    ],
+    "name": "one_of"
+   },
+   {
+    "field": "expected",
+    "name": "equals_field"
+   }
+  ]
+ },
+ "system": {
+  "name": "proposal-desk",
+  "reference_run": "hand-written synthetic requests (data/requests.jsonl)",
+  "step": "request-classifier",
+  "task_type": "classify"
+ },
+ "title": "Proposal desk, request classifier (synthetic)"
+}

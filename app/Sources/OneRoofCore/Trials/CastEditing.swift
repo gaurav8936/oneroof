@@ -34,7 +34,7 @@ public enum CastMode: String, CaseIterable, Sendable, Equatable {
     /// The finding when a run that cannot pause (the CLI, CI, a run with no one to ask) reaches such a person.
     public static func refusal(who: String, gate: String, mode: CastMode) -> String {
         "cast: \(who) is set to \(mode.label) at \(gate), and a run outside the app never pauses, so this scenario fails. "
-            + "Answer it in Trials › Cast, or set \(who) to Script."
+            + "Answer it in QA › Cast, or set \(who) to Script."
     }
 }
 
@@ -305,7 +305,7 @@ public struct CastDocument: Equatable, Sendable {
         let file = Cast.file(for: p)
         let path = (p.root as NSString).appendingPathComponent(file)
         guard let text = try? String(contentsOfFile: path, encoding: .utf8) else {
-            return (CastDocument(header: "# How each person answers the gates they play (Trials › Cast, D47, D74). First match wins; no match fails.\n"), file, nil)
+            return (CastDocument(header: "# How each person answers the gates they play (QA › Cast, D47, D74). First match wins; no match fails.\n"), file, nil)
         }
         do { return (try parse(text), file, nil) } catch {
             return (CastDocument(), file, "\(file) does not read: " + ((error as? LocalizedError)?.errorDescription ?? "\(error)"))

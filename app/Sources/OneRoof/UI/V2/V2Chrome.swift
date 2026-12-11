@@ -17,6 +17,7 @@ extension Place {
         case .sessions: return .workspace
         case .work: return .work
         case .intake: return .intake   // LAB-2452: planned
+        case .tools: return .tools     // 2.2.0 (LAB-2982)
         case .agents: return .agents   // LAB-2332: planned
         case .factory: return .factory
         case .loops: return .loops
@@ -26,7 +27,8 @@ extension Place {
         case .train: return .train
         case .ship: return .ship
         case .emulator: return .emulator
-        case .trials: return .trials   // Trials T1a
+        case .trials: return .trials   // Trials T1a (QA since LAB-3007)
+        case .experiments: return .experiments   // LAB-3007
         case .learn: return .learn
         }
     }
@@ -47,12 +49,14 @@ extension CentreView {
         case .evals: return .evals
         case .history: return .trace   // LAB-2044; LAB-2332: inside Trace
         case .intake: return .intake
+        case .tools: return .tools
         case .agents: return .agents
         case .factory: return .factory
         case .train: return .train
         case .ship: return .ship
         case .emulator: return .emulator
         case .trials: return .trials
+        case .experiments: return .experiments
         case .subagents, .objective, .editor, .review, .web: return nil
         }
     }

@@ -87,7 +87,7 @@ final class TrialsPlaceViewTests: XCTestCase {
                        "Overview and Runs are built in T1, the Rig in T2b, Scenarios in T2e, Cast in T2g, Suites in T3b, Efficacy and Coverage in T5, Impact in T4, Faults in T6")
         XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), [])
         XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .build }, [.rig, .scenarios, .cast, .suites, .faults])
-        XCTAssertEqual(TrialsSentence.text, "Exams test parts · Trials test the whole · Rehearse runs one recipe")
+        XCTAssertEqual(TrialsSentence.text, "Exams test parts · QA tests the whole · Rehearse runs one recipe")
         let m = TrialsPlaceModel(projectRoot: Self.reference, base: runs)
         var opened: [String] = []
         m.onPlace = { opened.append($0) }

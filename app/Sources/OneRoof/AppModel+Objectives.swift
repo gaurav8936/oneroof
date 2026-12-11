@@ -113,6 +113,7 @@ extension AppModel {
                 default: break
                 }
             }
+            WorkCenter.shared.tick(self)   // LAB-2962: quota history, registry, agentless lifecycle
         }
     }
 
@@ -180,7 +181,9 @@ extension AppModel {
         let runDir = o.runDir(common: settings.sharedFolder)
         let marker = "\n\nWhen this step is finished and its done-when check passes, write a short summary to \(runDir)/\(step.id).done. If it cannot be done, write the reason to \(runDir)/\(step.id).failed. Do not start other steps."
         let prompt = step.prompt.contains(".done") ? step.prompt : step.prompt + marker
-        let account = agent == .claude ? (step.account ?? settings.defaults(for: .claude).account) : nil
+        // LAB-2977: an agentless step keeps the account the work planner gave it (Codex2, Claude2 …).
+        let account = agent == .claude ? (step.account ?? settings.defaults(for: .claude).account)
+            : o.agentless && AgentAccounts.canAdd(agent) ? step.account : nil
         var s = Session(name: "\(o.title) · \(step.id) \(step.title)", agent: agent, account: account, repoPath: repo,
                         workstream: o.workstream, objective: step.done_when ?? step.title, openingMessage: prompt,
                         tags: [step.kind ?? "step"].filter { Sticker.resolve($0).builtIn }, lifecycle: .next,
@@ -197,7 +200,8 @@ extension AppModel {
             s.hostedConnectionID = id; s.permissionMode = .manual; s.agentArgs = []; s.startInRepo = true
         }
         // Objective steps keep their own Auto-approve switch (LAB-1600): off means the CLI asks, whatever Settings say.
-        if !o.autoApprove { s.permissionMode = .manual }
+        // LAB-2977: agentless steps start in the owner's chosen mode per agent (Settings › Permissions; createPlanned fills it).
+        if !o.autoApprove && !o.agentless { s.permissionMode = .manual }
         o.stepSessions[step.id] = s.id
         createPlanned(s, launchNow: true)
     }

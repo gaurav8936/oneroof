@@ -20,6 +20,10 @@ Open it with **⇧⌘U** (View › Resources), **Resources** in the toolbar, or 
 - **Sessions, by window.** One card per window, with the window's total. Each running session shows its agent, name and status, how many processes it has, a 10-minute memory chart, CPU, memory, and a bar for its holder against roofd's limits. **Heaviest** (the default) sorts by memory within each window; **Name** sorts alphabetically. Sessions whose window is closed, and sessions roofd runs that have no One Roof row, are under **Other**. A session whose agent has finished but whose terminal is still open keeps its row (status Exited): that terminal still uses memory until you close the session. Planned sessions, and sessions that are fully closed, use nothing, so they are not listed.
 - **Click a session** to go to it: its window comes forward with its terminal in the centre, as from the Overview.
 
+## Agents and tools (2.2.0)
+
+Under the tiles, a card shows the agents' estimated cost today, errors in the last 24 hours, and the top rows of cost per account and model, errors per agent and tool, the slowest tools and each seat's quota burn. **Open Trace** goes to the Trace place for the whole picture (help 27).
+
 ## This Mac, by app
 
 Added on 22 Oct 2026 (LAB-544): the Mac was at 14 GB of 16 with 18 GB of swap and the page only showed One Roof's 1.7 GB.

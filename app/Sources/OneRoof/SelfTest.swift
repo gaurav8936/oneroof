@@ -192,6 +192,7 @@ enum SelfTest {
         }
         // P6 (v2): ONEROOF_SELFTEST_PLACE=<home|needsYou|sessions|work|machine|loops|learn>, ONEROOF_SELFTEST_FOCUS=<0-3>,
         // ONEROOF_SELFTEST_LAYOUT=<single|grid|wall>. Place first (it sets its default step), then the step.
+        ToolsSelfTest.start(app)   // 2.2.0: ONEROOF_SELFTEST_STUDIO_PROJECT / _FACTORY_BLOCK (V2Tools.swift)
         if app.model.settings.ui2, let p = env["ONEROOF_SELFTEST_PLACE"], let place = Place(rawValue: p) { app.model.active.open(place) }
         // 2.0.9.1: WINCOLOUR=<pastel name> gives the window a colour (its band tint and stripe), for the top-left check.
         if let c = env["ONEROOF_SELFTEST_WINCOLOUR"] { app.model.active.setColour(c) }
@@ -501,6 +502,18 @@ enum SelfTest {
         if env["ONEROOF_SELFTEST_EDITAGENTS"] == "1", let out = env["ONEROOF_SELFTEST_OUT"] {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { app.main.v2ShowSettings(pane: 2) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { editAgentsProbe(app: app, out: out + ".editagents.txt") }
+        }
+        // LAB-2962 · ONEROOF_SELFTEST_WORK=plan|quota|lifecycle|fixture opens + New › Work… on that tab (fixture: the
+        // lifecycle from fixed states); WORKOBJECTIVE=<text> plans it at once; WORKSTART=dry then runs the dry run.
+        if let w = env["ONEROOF_SELFTEST_WORK"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let tab: WorkPlanView.Tab = w == "quota" ? .quota : (w == "lifecycle" || w == "fixture") ? .lifecycle : .plan
+                if w == "fixture" { WorkCenter.shared.loadFixture(app.model) }
+                WorkPlanWindow.show(model: app.model, tab: tab)
+            }
+            if env["ONEROOF_SELFTEST_WORKSTART"] == "dry" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { WorkCenter.shared.start(app.model, dryRun: true) }
+            }
         }
         if env["ONEROOF_SELFTEST_SETTINGS"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {

@@ -14,6 +14,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; APPDIR="$(cd "$HERE/../.." && pwd)"
 BIN="$APP/Contents/MacOS/OneRoof"
 [ -x "$BIN" ] || { echo "run-app: no app at $APP" >&2; exit 2; }
 mkdir -p "$RUN/work"; RUN="$(cd "$RUN" && pwd)"
+# LAB-2999: the Mac's state when this run started (disk, I/O, load, processes, Spotlight, swap), next to its numbers.
+python3 "$HERE/machine_context.py" snapshot > "$RUN/env.json" 2>/dev/null || true
 cp "$PROFILE/sessions.sqlite" "$RUN/store.sqlite"
 sed "s|@DIR@|$RUN/work|g" "$SCRIPT" > "$RUN/script.txt"
 BASE=/tmp/claude-$(id -u); mkdir -p "$BASE"; RD=$(mktemp -d "$BASE/ort.XXXX"); chmod 700 "$RD"

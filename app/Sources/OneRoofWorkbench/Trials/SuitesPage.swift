@@ -43,7 +43,7 @@ public struct SuitesPage: View {
         }
         .background(t.window.color)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Trials suites")
+        .accessibilityLabel("QA suites")
     }
 
     // MARK: Header
@@ -189,7 +189,7 @@ public struct SuitesPage: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("ONLY WHAT IT TOUCHES").wbFont(11, .bold).foregroundStyle(t.text2.color)
-                Text("On a save, Trials walks from the changed files to the scenarios whose last passing path crosses them, and runs only those of a must-pass set before Save as live. A scenario that never passed always runs. Save draft is never held.")
+                Text("On a save, QA walks from the changed files to the scenarios whose last passing path crosses them, and runs only those of a must-pass set before Save as live. A scenario that never passed always runs. Save draft is never held.")
                     .wbFont(12).foregroundStyle(t.text.color).fixedSize(horizontal: false, vertical: true)
             }
             .padding(12).background(t.canvas.color, in: RoundedRectangle(cornerRadius: 10))

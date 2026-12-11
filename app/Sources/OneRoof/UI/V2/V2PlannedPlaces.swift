@@ -202,15 +202,16 @@ struct FactoryLibrary: View {
 
 // MARK: Trace
 
-/// LAB-2332 · Trace: every agent action. History (today's page, unchanged) is its first tab; X-ray and Cost move in
-/// later (LAB-2326).
+/// LAB-2332 · Trace: every agent action. History (today's page, unchanged) is its first tab. LAB-2997: Traces (the
+/// planned X-ray: traces, the span waterfall, redacted payloads), Cost (cost, errors, slow tools, quota burn, loops)
+/// and Settings (retention, redaction, alerts, export) are live.
 struct V2TracePage: View {
     @Environment(\.theme) private var t
     let model: AppModel   // LAB-2105: not observed (the model publishes every second); History listens for its own changes
     @ObservedObject var win: WindowState
 
-    enum Tab: String, CaseIterable { case history = "History", xray = "X-ray", cost = "Cost" }
-    @State private var tab: Tab = .history
+    enum Tab: String, CaseIterable { case history = "History", xray = "Traces", cost = "Cost", settings = "Settings" }
+    @State private var tab: Tab = SelfTestTrace.tab.flatMap { v in Tab.allCases.first { $0.rawValue.lowercased() == v || (v == "xray" && $0 == .xray) } } ?? .history
 
     var body: some View {
         VStack(spacing: 0) {
@@ -219,7 +220,6 @@ struct V2TracePage: View {
                     Button { tab = tb } label: {
                         HStack(spacing: 4) {
                             Text(tb.rawValue).ui(12.5, tab == tb ? .semibold : .regular)
-                            if tb != .history { Text(PlannedPlaceCopy.tag.uppercased()).ui(7, .bold).foregroundStyle(t.text3.color) }
                         }
                         .foregroundStyle(tab == tb ? t.text.color : t.text2.color)
                         .padding(.horizontal, 10).padding(.vertical, 4)
@@ -227,7 +227,7 @@ struct V2TracePage: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(tb.rawValue + (tb != .history ? ", planned" : "") + (tab == tb ? ", selected" : ""))
+                    .accessibilityLabel(tb.rawValue + (tab == tb ? ", selected" : ""))
                 }
                 Spacer()
             }
@@ -235,8 +235,9 @@ struct V2TracePage: View {
             .overlay(alignment: .bottom) { Hairline() }
             switch tab {
             case .history: V2HistoryPage(model: model, win: win)
-            case .xray: tracePlanned("X-ray: each agent's tool calls, files and subagents, step by step, for any session or loop round.")
-            case .cost: tracePlanned("Cost per run: what each session, loop round and recipe run cost, by agent and account.")
+            case .xray: TraceSpansPage()
+            case .cost: TraceCostPage()
+            case .settings: TraceSettingsPage()
             }
         }
         .background(t.window.color)
