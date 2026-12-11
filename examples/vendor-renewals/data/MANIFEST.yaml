@@ -2,8 +2,16 @@
   "project": "renewals-desk",
   "drafted_from": "acme-2015 (New system, documents archetype)",
   "written": "2026-12-05",
-  "total_bytes": 267104,
+  "total_bytes": 273249,
   "files": [
+    {
+      "path": "agent-design/seeded-disagreements.json",
+      "class": "synthetic",
+      "source": "written for the renewals desk: seeded adjudicator cases for Agent design (One Roof 2.2.1, LAB-3071)",
+      "licence": "same as One Roof",
+      "sha256": "0c9c6815284e90c1f1fc1c33c8f92161fa6443a7436de8b60cf20f2b6abffb58",
+      "bytes": 6145
+    },
     {
       "path": "agents/citation-prover.yaml",
       "class": "synthetic",

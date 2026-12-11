@@ -15,6 +15,13 @@ has no system recipe with stages) you see:
 - **Workers**: one part each. A worker marked **× per part** runs once per planned part (the section writer).
 - **Adjudicators**: the code checks first, then the rubric critic. They decide accept, revise once, or a person.
 - **People**: the gates (sign-off, open questions).
+
+The **Vendor renewals** example (2.2.1, in the app at `Contents/Resources/examples/vendor-renewals`; choose it under
+DESIGNING) shows a different shape: an escalation ladder with no planner. Code splits the fee schedule out, a fast
+reader reads the terms, code proves every value against its quote and applies the floors, a strong reader re-reads only
+the terms that failed, code prices the schedule and decides by policy, and every recommendation waits at procurement's
+approval gate before one write to the contract register. Run request r01 in Factory › Agent run and read Escalations;
+its seeded adjudicator cases are in `agent-design/seeded-disagreements.json`.
 - **Live DAG**: the plan drawn as columns; after a run each step shows done, escalated or skipped, its tier (L1, L2,
   L3) and whether its answer was recorded, cached or code.
 - **Contracts**: each role's inputs and outputs with their types, its budget, where it escalates, and its stop rule.

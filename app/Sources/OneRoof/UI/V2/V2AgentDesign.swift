@@ -53,19 +53,9 @@ final class AgentDesignCenter: ObservableObject {
         refreshInsights()
     }
 
-    static var exampleFolder: String? {
-        let bundled = Bundle.main.resourcePath.map { $0 + "/examples/proposal-desk" }
-        if let b = bundled, FileManager.default.fileExists(atPath: b + "/system.yaml") { return b }
-        #if DEBUG
-        // A development build: the checkout's example (#filePath stays out of release builds, release-check).
-        var u = URL(fileURLWithPath: #filePath)
-        for _ in 0..<6 { u.deleteLastPathComponent() }
-        let dev = u.appendingPathComponent("examples/proposal-desk").path
-        return FileManager.default.fileExists(atPath: dev + "/system.yaml") ? dev : nil
-        #else
-        return nil
-        #endif
-    }
+    /// The Proposal desk (Resources/examples, or the checkout's in a debug build): the fallback when the open project has
+    /// no system recipe with stages. LAB-3071: the Vendor renewals desk ships beside it; open it under DESIGNING.
+    static var exampleFolder: String? { BundledExamples.path("proposal-desk") }
 
     func run() {
         guard let p = project, !running, !requestId.isEmpty else { return }
@@ -149,7 +139,7 @@ struct AgentArchitectureTab: View {
                     ForEach(a.roles) { ADContractRow(c: $0) }
                 }
             } else {
-                Text("This project has no system recipe with stages; open the Proposal desk example to see an architecture.").ui(13).foregroundStyle(t.text2.color)
+                Text("This project has no system recipe with stages; open the Proposal desk or Vendor renewals example under DESIGNING to see an architecture.").ui(13).foregroundStyle(t.text2.color)
             }
         }
         .onAppear { center.load(); AgentDesignSelfTest.start(center) }
