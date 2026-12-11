@@ -502,6 +502,18 @@ enum SelfTest {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { app.main.v2ShowSettings(pane: 2) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { editAgentsProbe(app: app, out: out + ".editagents.txt") }
         }
+        // LAB-2962 · ONEROOF_SELFTEST_WORK=plan|quota|lifecycle|fixture opens + New › Work… on that tab (fixture: the
+        // lifecycle from fixed states); WORKOBJECTIVE=<text> plans it at once; WORKSTART=dry then runs the dry run.
+        if let w = env["ONEROOF_SELFTEST_WORK"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let tab: WorkPlanView.Tab = w == "quota" ? .quota : (w == "lifecycle" || w == "fixture") ? .lifecycle : .plan
+                if w == "fixture" { WorkCenter.shared.loadFixture(app.model) }
+                WorkPlanWindow.show(model: app.model, tab: tab)
+            }
+            if env["ONEROOF_SELFTEST_WORKSTART"] == "dry" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { WorkCenter.shared.start(app.model, dryRun: true) }
+            }
+        }
         if env["ONEROOF_SELFTEST_SETTINGS"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                 app.showSettings(nil)

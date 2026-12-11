@@ -14,6 +14,9 @@
   steps side by side, the writer fanned out per section, retries that climb L1 → L2 → L3, budgets, a timeline against
   serial, context packs with versions and a cache, a staged run folder, the adjudicator's decisions with evidence, and
   insights from every run's tool calls (LAB-2967–2972).
+- **Work without picking an agent.** + New › Work… takes the work in your words; the work planner splits it into steps and gives each an agent, account and model with the reason (rules, quota left, what would go unused, its record); change any pick; Start is a dry run by default (LAB-2976, LAB-2978). Help: Work without picking an agent.
+- **Agent and account registry + quota forecast.** Work planner › Quota lists every account on this Mac with its windows, when each runs out at the current pace or how much will go unused, its rules, models, record and cost (LAB-2974, LAB-2975).
+- **Close sessions early.** Work planner › Lifecycle watches started work: closes a session when its done-when is reached or it stalls (asks first unless you allow it), hands off when a window is nearly spent, never answers a permission prompt (LAB-2977). Evaluation against your past picks: docs/reports/20261210_agentless-planner-vs-owner-picks.md (LAB-2979).
 
 ## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
 
