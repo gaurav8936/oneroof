@@ -30,7 +30,7 @@ public struct TrialBadge: Equatable, Sendable {
     /// Files changed since the run (stale), newest first.
     public var changedFiles: [String] = []
 
-    public static let none = TrialBadge(tone: .none, text: "Trials · no run yet", run: nil, help: "No stored trial run for this project yet: Run all in Trials stores one.")
+    public static let none = TrialBadge(tone: .none, text: "QA · no run yet", run: nil, help: "No stored trial run for this project yet: Run all in QA stores one.")
 }
 
 public final class TrialBadgeReader {
@@ -191,28 +191,28 @@ public final class TrialBadgeReader {
         if !changed.isEmpty {
             if onSave {
                 var b = badge(s0, changed: [], now: now, facts: facts)
-                b.text = "Trials \(s.score) · checking"
+                b.text = "QA \(s.score) · checking"
                 b.help = "\(changed.count) file\(changed.count == 1 ? "" : "s") changed (\(changed.prefix(3).joined(separator: ", "))): the crossing stories re-run on save. Last: " + b.help
                 b.changedFiles = changed
                 return b
             }
-            return TrialBadge(tone: .grey, text: "Trials \(s.score) · stale", run: s.number,
+            return TrialBadge(tone: .grey, text: "QA \(s.score) · stale", run: s.number,
                               help: "\(what), \(age). Since then \(changed.count) file\(changed.count == 1 ? "" : "s") changed (\(changed.prefix(3).joined(separator: ", "))) and nothing re-ran: run the trials again.",
                               changedFiles: changed)
         }
         if checkErrors > 0 && s.failed == 0 {
             let lines = facts?.checks.lines.prefix(2).joined(separator: "; ") ?? ""
-            return TrialBadge(tone: .red, text: "Trials \(s.score) · \(checkErrors) check\(checkErrors == 1 ? "" : "s") failed", run: s.number,
-                              help: "\(what), \(age): a cross-place check found an error (\(lines)). Open the run, or Trials › Overview.")
+            return TrialBadge(tone: .red, text: "QA \(s.score) · \(checkErrors) check\(checkErrors == 1 ? "" : "s") failed", run: s.number,
+                              help: "\(what), \(age): a cross-place check found an error (\(lines)). Open the run, or QA › Overview.")
         }
         if s.failed > 0 {
-            return TrialBadge(tone: .red, text: "Trials \(s.score) · \(s.failed) failed", run: s.number,
+            return TrialBadge(tone: .red, text: "QA \(s.score) · \(s.failed) failed", run: s.number,
                               help: "\(what), \(age): \(s.failed) failed. Open the run to replay the failure.")
         }
         if s.changed > 0 {
-            return TrialBadge(tone: .amber, text: "Trials \(s.score) · \(s.changed) changed", run: s.number,
+            return TrialBadge(tone: .amber, text: "QA \(s.score) · \(s.changed) changed", run: s.number,
                               help: "\(what), \(age): every probe held, \(s.changed) outcome\(s.changed == 1 ? "" : "s") differ from the baseline. Accept the differences (signed) or look at the change.")
         }
-        return TrialBadge(tone: .green, text: "Trials \(s.score) · \(age)", run: s.number, help: "\(what): every scenario passed.")
+        return TrialBadge(tone: .green, text: "QA \(s.score) · \(age)", run: s.number, help: "\(what): every scenario passed.")
     }
 }

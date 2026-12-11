@@ -293,7 +293,7 @@ public enum Efficacy {
         let (title, note) = sampleNote(ro, bar: bar)
         var report = EfficacyReport(run: run.number, set: run.set, mode: run.mode, bar: bar, main: main, synthetic: syn, skipped: skipped,
                                     problems: run.problems.count, sampleNote: note, sampleTitle: title,
-                                    cannotSee: "Trials counts outcomes and paths. A better writer may change no outcome on these scenarios and still write better warrants: Evals measures that, not Trials.")
+                                    cannotSee: "QA counts outcomes and paths. A better writer may change no outcome on these scenarios and still write better warrants: Evals measures that, not QA.")
         report.cost = [EfficacyCostPoint(label: "All-mock", mode: "mock", usd: main.operating.medianUSD, rightOutcome: ro.rate, placeholder: false)]
             + ["Real matcher only", "All real"].map { EfficacyCostPoint(label: $0, mode: "real", usd: 0, rightOutcome: Rate(0, 0), placeholder: true) }
         if run.mode != "mock" { report.cost[0].label = run.mode == "real" ? "All real" : "Mixed" }

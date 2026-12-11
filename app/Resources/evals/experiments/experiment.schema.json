@@ -158,9 +158,13 @@
                   "mid",
                   "frontier"
                 ]
+              },
+              "incumbent": {
+                "type": "boolean",
+                "description": "LAB-3008: the model this step uses today (the router's cold start and fallback); one at most"
               }
             },
-            "description": "{id, label, tier}"
+            "description": "{id, label, tier, incumbent}"
           }
         ]
       }
@@ -238,7 +242,9 @@
                   "prices_from_list",
                   "no_placeholders",
                   "length_bounds",
-                  "custom"
+                  "custom",
+                  "one_of",
+                  "equals_field"
                 ]
               },
               "label": {
@@ -300,6 +306,24 @@
                 "type": "boolean"
               },
               "allow_request_amounts": {
+                "type": "boolean"
+              },
+              "validity": {
+                "type": "boolean",
+                "description": "LAB-3008: a failed validity check makes the output INVALID (not a usable answer), counted apart from a valid wrong one. Default: true for html_valid and one_of"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "one_of: the allowed answers"
+              },
+              "field": {
+                "type": "string",
+                "description": "equals_field: the request field the answer must equal"
+              },
+              "case_sensitive": {
                 "type": "boolean"
               }
             }

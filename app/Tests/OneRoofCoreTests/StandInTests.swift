@@ -262,7 +262,7 @@ final class StandInTests: XCTestCase {
         XCTAssertEqual(w.status, .blocked)
         let i4 = try XCTUnwrap(rule(r, "I4"))
         XCTAssertFalse(i4.ok)
-        XCTAssertEqual(i4.message, "tracker_task tried to write to compliance-tracker, which has no stand-in: Trials never writes to a real system (add compliance-tracker to stand_ins in trials/rig.yaml)")
+        XCTAssertEqual(i4.message, "tracker_task tried to write to compliance-tracker, which has no stand-in: QA never writes to a real system (add compliance-tracker to stand_ins in trials/rig.yaml)")
         XCTAssertEqual(r.evidence?.afterPeople?["state"], "needs_review", "nothing written; a person looks")
         // With both stand-ins in the rig, it passes.
         try write(root, "trials/rig.yaml", "{\"rig\": 1, \"stand_ins\": [{\"system\": \"compliance-tracker\"}, {\"system\": \"records\"}]}\n")

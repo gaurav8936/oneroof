@@ -17,6 +17,11 @@
 - **Work without picking an agent.** + New › Work… takes the work in your words; the work planner splits it into steps and gives each an agent, account and model with the reason (rules, quota left, what would go unused, its record); change any pick; Start is a dry run by default (LAB-2976, LAB-2978). Help: Work without picking an agent.
 - **Agent and account registry + quota forecast.** Work planner › Quota lists every account on this Mac with its windows, when each runs out at the current pace or how much will go unused, its rules, models, record and cost (LAB-2974, LAB-2975).
 - **Close sessions early.** Work planner › Lifecycle watches started work: closes a session when its done-when is reached or it stalls (asks first unless you allow it), hands off when a window is nearly spent, never answers a permission prompt (LAB-2977). Evaluation against your past picks: docs/reports/20261210_agentless-planner-vs-owner-picks.md (LAB-2979).
+- **Experiments (SANDBOX, ⌃⌘M).** Open an experiment file, Plan (grid, live prices, budget cap), Run with live progress, then the requests × models matrix (pass rate and cost per cell, invalid outputs apart from fails), each model's totals and the quality-per-cost frontier; Export for Train (LAB-3007).
+- **Trials is now QA.** Same place, key (⌃⌘X), data and folder; `roof qa` joins `roof trials` and `roof scenarios`, and a shortcut set on Open Trials carries to Open QA (LAB-3007).
+- **Train › Router.** A per-step router trained from experiment runs (eligible/canary, Wilson lower bound, cost, latency; the incumbent at cold start), examined against always-cheapest, always-strongest, the fixed rule and the oracle with regret, one request kind held out at a time; a fitness record of every state move (LAB-3008).
+- **Model router block (Factory).** Picks the model at run time from Train's router, falls back to the incumbent, escalates when the check fails, and logs every decision as its step; in the palette's Patterns (LAB-3009).
+- **`roof experiment`: invalid apart from fail.** New `one_of` and `equals_field` checks, `validity:` on any check, `incumbent:` on a model, and a `matrix` in summary.json (LAB-3008).
 
 ## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
 

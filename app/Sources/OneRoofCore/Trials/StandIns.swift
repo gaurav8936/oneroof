@@ -254,7 +254,7 @@ extension CaseRun {
                 + (rec.templateWarrant ? " · \(StandInWrite.templateWarrantLabel): a person approved a flagged template" : "")
             case .duplicate: summary = "already written to \(rec.system) under this key: not written again"
             case .failed: summary = "the write to \(rec.system) failed twice with the same key: nothing written, sent to a person"
-            case .blocked: summary = "\(rec.system) has no stand-in: nothing written (Trials never writes to a real system)"
+            case .blocked: summary = "\(rec.system) has no stand-in: nothing written (QA never writes to a real system)"
             }
             // The step shows the case id as `{case.id}`: it differs between two identical runs (the record keeps it).
             let cid = caseValue["id"]?.string ?? ""
@@ -282,7 +282,7 @@ extension CaseRun {
 
 /// I4 · Every write went to a stand-in, never a real system (D84), and happened at most once: a write block delivers
 /// one record per case, and a system holds one record per idempotency key. Read from the stand-ins' write log, in every
-/// mode (Trials never writes to a real system in mixed or real either). A target with no stand-ins (no write log) has
+/// mode (QA never writes to a real system in mixed or real either). A target with no stand-ins (no write log) has
 /// nothing to check.
 public struct I4EveryWriteToAStandInAtMostOnce: Invariant {
     public let id = "I4"
@@ -293,7 +293,7 @@ public struct I4EveryWriteToAStandInAtMostOnce: Invariant {
         guard let log = e.writes else { return [] }
         var out: [String] = []
         for w in log where w.status == .blocked {
-            out.append("\(w.block) tried to write to \(w.system), which has no stand-in: Trials never writes to a real system (add \(w.system) to stand_ins in \(StandIns.rigFile))")
+            out.append("\(w.block) tried to write to \(w.system), which has no stand-in: QA never writes to a real system (add \(w.system) to stand_ins in \(StandIns.rigFile))")
         }
         let delivered = log.filter { $0.status == .written }
         var perBlock: [String: [StandInWrite]] = [:], perKey: [String: Int] = [:]

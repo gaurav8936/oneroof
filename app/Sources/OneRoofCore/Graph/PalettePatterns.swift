@@ -77,6 +77,19 @@ public enum PalettePatterns {
             link("splitter", "parts", "worker", "part", when: .present("parts")),
             link("worker", "handoff", "merger", "worker.handoff"),
         ]),
+        // LAB-3009: the model-router block before a model block, its check, and the way back up when the check fails.
+        PalettePattern(id: "model-router", title: "Model router", line: "Train's router picks the model; a failed check goes one rung up", kind: .code, steps: [
+            step("model_router", .code, ins: [("request", .request), ("verdict", .verdict)], outs: [("model", .label, nil)],
+                 "Pick the model for the next block from Train's router; fall back to the incumbent; on a failed check, escalate.",
+                 ["kind": .string(ModelRouterBlock.kind), "routes": .string("routed_model"), "router": .string(ModelRouterBlock.defaultRouter)]),
+            step("routed_model", .lm, ins: [("model", .label), ("request", .request)], outs: [("answer", .answer, nil)],
+                 "Do the step with the model the router chose.", ["task_type": .string(StudioTaskType.classify.rawValue)]),
+            step("routed_check", .code, ins: [("answer", .answer)], outs: [("verdict", .verdict, pf)], "Check the answer; FAIL sends it back to the router."),
+        ], links: [
+            link("model_router", "model", "routed_model", "model"),
+            link("routed_model", "answer", "routed_check", "answer"),
+            link("routed_check", "verdict", "model_router", "verdict", when: .verdict(.fail), says: "Escalate: the router picks the strongest model not yet tried.", back: true),
+        ]),
     ]
 
     public static func named(_ id: String) -> PalettePattern? { all.first { $0.id == id } }
@@ -109,6 +122,8 @@ public extension GraphEditor {
                 let kind: BlockKind = s.kind == .code ? .code : (builder ? .agent : .lm)
                 g.blocks.append(Block(id: bid, kind: kind, typeRef: t, label: bid.replacingOccurrences(of: "_", with: " "), properties: props))
                 var rp: [String: JSONValue] = ["does": .string(s.does)]
+                // LAB-3009: a part's own settings live on its role (the recipe file), where the emulator reads them.
+                for k in ["kind", "routes", "router", "task_type"] { if let v = s.extra[k] { rp[k] = k == "routes" ? .string(name(v.string ?? "")) : v } }
                 if let other = s.extra["independent_of"]?.string { rp["independent_of"] = .string(name(other)) }
                 g.roles.append(GraphRole(id: bid, by: s.kind == .code ? "code" : "model", properties: rp))
                 // Two answers sit one above the other; the rest go left to right.

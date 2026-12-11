@@ -362,7 +362,7 @@ final class F6BuildPlacesTests: XCTestCase {
                                                        "documents": .object(["key_field_hallucination_max": 0.01, "adversarial_held": 1.0])])])
         try BuildPlaceFiles.write(manifest, project: proj, rel: "package/manifest.yaml")
         // Trials T7: the third gate holds until the Ship-gate set passes in real mode (stand-in slots here, 3× each).
-        XCTAssertNotNil(PackageComposer.load(project: proj, evidence: Self.realEvidence()).blocked(.staging)?.range(of: "Trials:"))
+        XCTAssertNotNil(PackageComposer.load(project: proj, evidence: Self.realEvidence()).blocked(.staging)?.range(of: "QA:"))
         try T7.passAllInReal(proj)
         let real = PackageComposer.load(project: proj, evidence: Self.realEvidence())
         XCTAssertTrue(real.trialsGate.ok, real.trialsGate.reasons.joined(separator: "; "))

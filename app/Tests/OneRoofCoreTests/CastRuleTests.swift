@@ -148,7 +148,7 @@ final class CastRuleTests: XCTestCase {
     func testBadCastEntriesAreProblems() throws {
         func problems(_ yaml: String) throws -> [String] { Cast.parse(try ProjectYAML.parse(yaml), known: Cast.knownPeople(project)).problems }
         XCTAssertEqual(try problems("people:\n  - {who: rev-acme-gc-reg, rules: [{answer: approve}], no_match: guess}\n"),
-                       ["people[0]: rev-acme-gc-reg's no_match can only be fail: Trials never guesses an answer"])
+                       ["people[0]: rev-acme-gc-reg's no_match can only be fail: QA never guesses an answer"])
         XCTAssertEqual(try problems("people:\n  - {who: rev-acme-gc-reg, default: approve, rules: [{answer: approve}]}\n").first?.contains("rules and a default"), true)
         XCTAssertEqual(try problems("people:\n  - {who: rev-acme-gc-reg, rules: [{answer: maybe}]}\n").first?.contains("must be one of"), true)
         XCTAssertEqual(try problems("people:\n  - {who: rev-acme-gc-reg}\n"), ["people[0]: rev-acme-gc-reg has no rules (and no default)"])

@@ -751,7 +751,8 @@ final class CentreController: NSViewController {
         case .evals: v = AnyView(CentreThemed(model: m, win: w) { EvalsPlace(model: m, win: w) })   // LAB-EVALS; LAB-2061 redesign behind its flag
         case .history: v = AnyView(CentreThemed(model: m, win: w) { V2TracePage(model: m, win: w) })   // LAB-2044; LAB-2332: Trace › History
         case .emulator: v = AnyView(CentreThemed(model: m, win: w) { V2EmulatorPage(model: m) })   // 2.0.16 (E2)
-        case .trials: v = AnyView(CentreThemed(model: m, win: w) { V2TrialsPage() })   // Trials T1 (LAB-2558)
+        case .trials: v = AnyView(CentreThemed(model: m, win: w) { V2TrialsPage() })   // Trials T1 (LAB-2558); QA since LAB-3007
+        case .experiments: v = AnyView(CentreThemed(model: m, win: w) { V2ExperimentsPage() })   // LAB-3007
         case .web: v = AnyView(CentreThemed(model: m, win: w) { V2ViewerTab(model: m, win: w) })   // LAB-2889: the Viewer
         case .tools: v = AnyView(CentreThemed(model: m, win: w) { V2ToolsPage(model: m) })   // 2.2.0 (LAB-2982): the Tools place
         case .intake, .agents, .factory, .train, .ship:   // LAB-2332: the planned places; LAB-2452: Intake

@@ -66,6 +66,7 @@ struct StudioPlacePage: View {
         }
         .background(t.window.color)
         .onAppear { EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() } }
+        .onReceive(RouterOpenRequest.shared.$pending) { p in if p && place == .train { RouterOpenRequest.shared.pending = false; tab = "router" } }   // LAB-3008: Experiments → Train the router
         .accessibilityElement(children: .contain)
         .accessibilityLabel(place.title)
     }
@@ -90,7 +91,7 @@ struct StudioPlacePage: View {
                     .init(id: "models", title: "Models"), caps]
         case .train:
             return [.init(id: "overview", title: "Overview"), .init(id: "new", title: "New job"), .init(id: "compare", title: "Compare"),
-                    .init(id: "registry", title: "Registry and label next"), caps]
+                    .init(id: "registry", title: "Registry and label next"), .init(id: "router", title: "Router"), caps]   // LAB-3008: Router
         case .ship:
             return [.init(id: "overview", title: "Overview"), .init(id: "package", title: "Package"), .init(id: "promote", title: "Promote"),
                     .init(id: "deploys", title: "Deploys and rollback"), caps]
@@ -744,6 +745,9 @@ struct TrainPlace: View {
             StudioCrumb(place: "Train", item: "Compare") { tab = "overview" }
             Text("What changed, and did it help by more than the noise?").ui(26, .bold).foregroundStyle(t.text.color)
             StudioTrain().studioShow(["Jobs"])
+        case "router":   // LAB-3008: the router model v0, its exam and its fitness record
+            StudioCrumb(place: "Train", item: "Router") { tab = "overview" }
+            TrainRouterView()
         case "registry":
             StudioCrumb(place: "Train", item: "Registry and label next") { tab = "overview" }
             Text("Where did each model come from, and what should we label next?").ui(26, .bold).foregroundStyle(t.text.color)

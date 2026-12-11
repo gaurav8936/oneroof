@@ -408,5 +408,54 @@ class TestCLI(Base):
         self.assertEqual(X.main(["nonsense"]), 2)
 
 
+class LabelClient:
+    """Classify answers by model: 'cheap/a' the right kind, 'mid/b' always 'renewal', 'top/c' chatty (invalid)."""
+
+    def complete(self, spec, messages, max_tokens, temperature, timeout):
+        content = messages[-1]["content"]
+        if content == X.TEST_PROMPT:
+            text = "OK"
+        elif spec["id"] == "cheap/a":
+            text = content.split("KIND=")[1].split()[0] + "."
+        elif spec["id"] == "mid/b":
+            text = "renewal"
+        else:
+            text = "I think this request is probably a renewal of some kind."
+        return {"text": text, "input_tokens": 100, "output_tokens": 3, "reasoning_tokens": 0, "provider_cost": None,
+                "finish_reason": "stop", "served_by": "fake"}
+
+
+class TestValidity(Base):
+    """LAB-3008: invalid outputs (call failed, or a validity check failed) are counted apart from valid fails."""
+
+    def test_one_of_and_equals_field_split_invalid_from_fail(self):
+        reqs = self.tmp / "reqs.jsonl"
+        reqs.write_text("".join(json.dumps({"id": f"q{i}", "kind": k, "text": f"KIND={k} please"}) + "\n"
+                                for i, k in enumerate(["renewal", "campaign", "campaign"])))
+        p = write_experiment(self.tmp, system={"name": "proposal-desk", "step": "classify", "task_type": "classify"},
+                             prompt={"template": "{{request.text}}"}, requests={"path": str(reqs)},
+                             models=["cheap/a", "mid/b", {"id": "top/c", "incumbent": True}],
+                             scoring={"checks": [{"name": "one_of", "labels": ["renewal", "campaign"]},
+                                                 {"name": "equals_field", "field": "kind"}]})
+        exp = X.load_experiment(p)
+        X.run(exp, self.out, LabelClient(), PRICES)
+        X.score(self.out, LabelClient(), None)
+        rows = {r["cell"]: r for r in X.read_jsonl(self.out / "scores.jsonl")}
+        self.assertTrue(rows["q1|cheap/a|r1"]["valid"] and rows["q1|cheap/a|r1"]["pass"], "'campaign.' is a label")
+        self.assertTrue(rows["q1|mid/b|r1"]["valid"])
+        self.assertFalse(rows["q1|mid/b|r1"]["pass"], "a valid wrong label is a fail")
+        self.assertFalse(rows["q0|top/c|r1"]["valid"], "a sentence is not a label: invalid")
+        s = X.summarize(self.out)
+        self.assertEqual(s["incumbent"], "top/c")
+        self.assertEqual((s["models"]["cheap/a"]["invalid"], s["models"]["cheap/a"]["fails"]), (0, 0))
+        self.assertEqual((s["models"]["mid/b"]["invalid"], s["models"]["mid/b"]["fails"]), (0, 2))
+        self.assertEqual((s["models"]["top/c"]["invalid"], s["models"]["top/c"]["fails"]), (3, 0))
+        cell = next(c for c in s["matrix"] if c["request_id"] == "q0" and c["model"] == "top/c")
+        self.assertEqual((cell["n"], cell["invalid"], cell["failed"], cell["pass_rate"]), (1, 1, 0, 0.0))
+        self.assertEqual(len(s["matrix"]), 9, "3 requests × 3 models")
+        self.assertEqual({r["model"]: r["invalid"] for r in X.export_rows(self.out) if r["request_id"] == "q2"},
+                         {"cheap/a": 0, "mid/b": 0, "top/c": 1})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

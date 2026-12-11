@@ -51,7 +51,7 @@ public struct TrialsPlaceView: View {
         .environment(\.wbTheme, t)
         .environment(\.colorScheme, t.isDark ? .dark : .light)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Trials, \(model.mode == .check ? "Check" : "Build"), \(model.tab.title)")
+        .accessibilityLabel("QA, \(model.mode == .check ? "Check" : "Build"), \(model.tab.title)")
     }
 }
 
@@ -65,7 +65,7 @@ struct TrialsHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
-                Text("Trials").wbFont(17, .semibold).foregroundStyle(t.text.color)
+                Text("QA").wbFont(17, .semibold).foregroundStyle(t.text.color)
                 ModeSwitch(mode: $model.mode, interactive: interactive)
                 Spacer()
                 Text("⌘1 Check · ⌘2 Build · Run all from the Overview").wbFont(11.5).foregroundStyle(t.text3.color)
@@ -107,7 +107,7 @@ struct TrialsSentence: View {
     var interactive = true
     @Environment(\.wbTheme) private var t
 
-    static let phrases: [(text: String, place: String)] = [("Exams test parts", "evals"), ("Trials test the whole", "trials"), ("Rehearse runs one recipe", "factory")]
+    static let phrases: [(text: String, place: String)] = [("Exams test parts", "evals"), ("QA tests the whole", "trials"), ("Rehearse runs one recipe", "factory")]
     static var text: String { phrases.map(\.text).joined(separator: " · ") }
 
     var body: some View {

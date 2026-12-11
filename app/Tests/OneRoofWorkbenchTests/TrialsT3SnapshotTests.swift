@@ -84,7 +84,7 @@ final class TrialsT3SnapshotTests: XCTestCase {
         try storeRun(at: t0)
         let green = reader.read(now: t0.addingTimeInterval(40))
         XCTAssertEqual(green.tone, .green, green.help)
-        XCTAssertEqual(green.text, "Trials 32/32 · 40 s ago")
+        XCTAssertEqual(green.text, "QA 32/32 · 40 s ago")
         XCTAssertEqual(green.run, 1)
 
         // Amber: r03's baseline says another dollar figure, so its outcome is changed.
@@ -95,7 +95,7 @@ final class TrialsT3SnapshotTests: XCTestCase {
         try storeRun(at: Date().addingTimeInterval(1))
         let amber = reader.read()
         XCTAssertEqual(amber.tone, .amber, amber.help)
-        XCTAssertEqual(amber.text, "Trials 31/32 · 1 changed")
+        XCTAssertEqual(amber.text, "QA 31/32 · 1 changed")
 
         // Red: a breaking save (r11's expected decision flipped) and the run after it.
         // Since Trials T2h r11 says it as a probe: `refused` flipped to `routed_to`.
@@ -106,14 +106,14 @@ final class TrialsT3SnapshotTests: XCTestCase {
         let redAfter = Date().timeIntervalSince(saved)
         XCTAssertEqual(red.tone, .red, red.help)
         XCTAssertEqual(red.run, n)
-        XCTAssertEqual(red.text, "Trials 0/1 · 1 failed")
+        XCTAssertEqual(red.text, "QA 0/1 · 1 failed")
 
         // Grey: a file changed after the newest run, and nothing re-ran.
         Thread.sleep(forTimeInterval: 2.1)   // the run above is dated +2 s
         try setFile("intake/controls.defaults.yaml", "\"intent_threshold\": 0.85", "\"intent_threshold\": 0.84")
         let grey = reader.read()
         XCTAssertEqual(grey.tone, .grey, grey.help)
-        XCTAssertEqual(grey.text, "Trials 0/1 · stale")
+        XCTAssertEqual(grey.text, "QA 0/1 · stale")
         XCTAssertEqual(grey.changedFiles, ["intake/controls.defaults.yaml"])
         // Putting it back is not stale: the content equals the run's stamps.
         try setFile("intake/controls.defaults.yaml", "\"intent_threshold\": 0.84", "\"intent_threshold\": 0.85")

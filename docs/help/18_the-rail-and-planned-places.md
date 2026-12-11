@@ -22,6 +22,8 @@ shows; in a shorter window the list scrolls and the foot stays.
 | | Resources | ⌃⌘5 | Memory, CPU, sessions and processes on this Mac |
 | | Ship | ⌃⌘S | Package checks, promotion, deploys, bundles and the way back |
 | **Learn** · under a line below Ship | Emulator | ⌃⌘E | A whole agent system (Acme 2015 or your project) running on this Mac: real code, recorded models |
+| | QA | ⌃⌘X | Drives and judges the whole system: stories, faults, the Ship gate (was **Trials**; old menus, `roof trials` and saved windows still work, 2.2.0) |
+| | Experiments | ⌃⌘M | One step × every request × every model: plan, run, the matrix and the frontier (2.2.0; help page 24) |
 | | Learn | ⌃⌘7 | The Agentic Engineering course, papers, influences |
 | | Settings | ⌘, | Agents, seats, appearance, notifications, shortcuts |
 

@@ -1018,9 +1018,40 @@ def check_length_bounds(output: str, cfg: dict, ctx: dict) -> tuple[bool, str]:
     return (lo <= n <= hi, f"{n} {unit} (bounds {lo}–{hi if hi != float('inf') else '∞'})")
 
 
+def label_of(output: str, cfg: dict) -> str:
+    """A short answer as a label: trimmed, outer quotes, backticks and a final full stop removed; lower case unless
+    case_sensitive."""
+    t = (output or "").strip().strip("`").strip().strip("\"'").strip().rstrip(".").strip()
+    return t if cfg.get("case_sensitive") else t.lower()
+
+
+def check_one_of(output: str, cfg: dict, ctx: dict) -> tuple[bool, str]:
+    """LAB-3008 · the answer is exactly one of `labels` (a validity check by default: anything else is not a usable
+    answer, so it counts as invalid, not as a wrong label)."""
+    labels = [x if cfg.get("case_sensitive") else x.lower() for x in cfg.get("labels", [])]
+    got = label_of(output, cfg)
+    return (got in labels, f"{got[:40]!r} is one of the labels" if got in labels else f"{got[:40]!r} is not one of {labels}")
+
+
+def check_equals_field(output: str, cfg: dict, ctx: dict) -> tuple[bool, str]:
+    """LAB-3008 · the answer equals the request's own field (`field`, e.g. the expected kind)."""
+    want = str((ctx.get("_request") or {}).get(cfg.get("field", "expected"), ""))
+    want = want if cfg.get("case_sensitive") else want.lower()
+    got = label_of(output, cfg)
+    return (got == want, f"{got[:40]!r} {'=' if got == want else '≠'} expected {want!r}")
+
+
 CHECKS = {"html_valid": check_html_valid, "required_sections": check_required_sections,
           "prices_from_list": check_prices_from_list, "no_placeholders": check_no_placeholders,
-          "length_bounds": check_length_bounds}
+          "length_bounds": check_length_bounds, "one_of": check_one_of, "equals_field": check_equals_field}
+# LAB-3008: checks that decide whether an output is usable at all. A cell whose call failed, or whose output fails a
+# validity check, is INVALID (counted apart from a valid output that fails a quality check). `validity: true|false`
+# on a check overrides its default.
+VALIDITY_DEFAULT = {"html_valid", "one_of"}
+
+
+def is_validity(c: dict) -> bool:
+    return bool(c.get("validity", c["name"] in VALIDITY_DEFAULT))
 
 
 def custom_check(base: Path, ref: str):
@@ -1040,7 +1071,7 @@ def run_checks(output: str, checks: list[dict], ctx: dict, base: Path) -> dict:
             ok, detail = fn(output or "", c, ctx)
         except Exception as e:  # a broken check fails its cell, loudly, and never stops scoring
             ok, detail = False, f"check crashed: {type(e).__name__}: {e}"
-        res[label] = {"pass": bool(ok), "detail": detail}
+        res[label] = {"pass": bool(ok), "detail": detail, "validity": is_validity(c)}
     return res
 
 
@@ -1113,12 +1144,17 @@ def score(run_dir: Path, client, prices: dict | None, max_usd: float | None = No
         c = cells[cid]
         row = {"cell": cid, "request_id": c["request_id"], "model": c["model"], "repeat": c["repeat"],
                "output_sha": sha(c.get("output")), "error": c.get("error"), "checks": {}, "checks_pass": False,
-               "rubric": None, "rubric_sha": rub_sha, "pass": False, "ts": now()}
+               "rubric": None, "rubric_sha": rub_sha, "pass": False, "ts": now(),
+               "valid": not c.get("error"), "invalid_reason": ("call failed: " + c["error"]) if c.get("error") else None}
         if not c.get("error"):
             req = req_by.get(c["request_id"]) or {}
-            ctx = dict(exp.get("_context") or {}, **(req.get("context") or {}), _request_text=req.get("text", ""))
+            ctx = dict(exp.get("_context") or {}, **(req.get("context") or {}), _request_text=req.get("text", ""),
+                       _request=req)
             row["checks"] = run_checks(c["output"], checks, ctx, base)
             row["checks_pass"] = all(v["pass"] for v in row["checks"].values())
+            bad = [k for k, v in row["checks"].items() if v.get("validity") and not v["pass"]]
+            row["valid"] = not bad
+            row["invalid_reason"] = ("failed validity check " + ", ".join(bad)) if bad else None
             if rub:
                 key = (cid, row["output_sha"])
                 if key in cached:
@@ -1219,6 +1255,10 @@ def summarize(run_dir: Path) -> dict:
             for k, v in (s.get("checks") or {}).items():
                 row["check_pass_rates"].setdefault(k, []).append(v["pass"])
         row["check_pass_rates"] = {k: sum(v) / len(v) for k, v in row["check_pass_rates"].items()}
+        # LAB-3008: invalid (the call failed, or a validity check failed) apart from fails (valid but wrong)
+        row["invalid"] = sum(1 for c in cs if c.get("error") or (c["cell"] in scores and scores[c["cell"]].get("valid") is False))
+        row["fails"] = sum(1 for s in sc if not s["pass"] and s.get("valid", not s.get("error")))
+        row["invalid_rate"] = row["invalid"] / len(cs)
         q = (row["mean_rubric"] / 100) if (has_rubric and row["mean_rubric"] is not None) else row["pass_rate"]
         row["quality"] = q
         per[m] = row
@@ -1245,7 +1285,24 @@ def summarize(run_dir: Path) -> dict:
         best[r["id"]] = {"kind": r.get("kind"), "segment": r.get("segment"), "best": top["model"],
                          "best_pass_rate": top["pass_rate"], "best_rubric": top["mean_rubric"],
                          "cheapest_passing": passing[0]["model"] if passing else None, "candidates": cand}
+    # LAB-3007: the requests × models matrix the Experiments place draws (pass rate, invalid apart, cost per cell)
+    matrix = []
+    for r in reqs:
+        for m in per:
+            cs = [c for c in cells.values() if c["request_id"] == r["id"] and c["model"] == m]
+            if not cs:
+                continue
+            sc = [scores[c["cell"]] for c in cs if c["cell"] in scores]
+            inv = sum(1 for c in cs if c.get("error") or (c["cell"] in scores and scores[c["cell"]].get("valid") is False))
+            matrix.append({"request_id": r["id"], "kind": r.get("kind"), "model": m, "n": len(cs),
+                           "scored": len(sc), "passed": sum(1 for x in sc if x["pass"]), "invalid": inv,
+                           "failed": sum(1 for x in sc if not x["pass"] and x.get("valid", not x.get("error"))),
+                           "pass_rate": (sum(x["pass"] for x in sc) / len(sc)) if sc else None,
+                           "cost_usd_mean": mean([c.get("cost_usd") or 0 for c in cs]),
+                           "latency_s_mean": mean([c.get("latency_s") for c in cs if not c.get("error")])})
+    inc = [model_spec(m)["id"] for m in exp["models"] if isinstance(m, dict) and m.get("incumbent")]
     doc = {"experiment": exp.get("id"), "task_type": exp["system"]["task_type"], "system": exp["system"],
+           "incumbent": inc[0] if inc else (models[0] if models else None), "matrix": matrix,
            "generated": now(), "quality_measure": "mean rubric / 100" if has_rubric else "pass rate",
            "cells": len(cells), "scored": len(scores), "models": per, "pareto_front": front, "per_request": best,
            "model_cost_usd": round(sum(c.get("cost_usd") or 0 for c in cells.values()), 6),
@@ -1263,13 +1320,13 @@ def pct(x):
 def summary_text(s: dict) -> str:
     lines = [f"{s['experiment']} · {s['task_type']} · {s['cells']} cells, {s['scored']} scored · quality = "
              f"{s['quality_measure']}", "",
-             f"{'model':<48} {'pass':>5} {'rubric':>6} {'total $':>9} {'mean $':>9} {'p50 s':>6} {'p95 s':>6} {'err':>4}  front"]
+             f"{'model':<48} {'pass':>5} {'rubric':>6} {'total $':>9} {'mean $':>9} {'p50 s':>6} {'p95 s':>6} {'err':>4} {'inval':>5}  front"]
     def num(x, d):
         return "—" if x is None else f"{x:.{d}f}"
     for m, r in sorted(s["models"].items(), key=lambda kv: kv[1]["mean_cost_usd"]):
         lines.append(f"{m:<48} {pct(r['pass_rate']):>5} {num(r['mean_rubric'], 0):>6} "
                      f"{usd(r['total_cost_usd']):>9} {usd(r['mean_cost_usd']):>9} "
-                     f"{num(r['p50_latency_s'], 1):>6} {num(r['p95_latency_s'], 1):>6} {r['errors']:>4}  "
+                     f"{num(r['p50_latency_s'], 1):>6} {num(r['p95_latency_s'], 1):>6} {r['errors']:>4} {r.get('invalid', 0):>5}  "
                      f"{'◆' if r['on_front'] else ''}")
     lines += ["", f"Pareto front (cheapest first): {' → '.join(s['pareto_front']) or '—'}", "", "best model per request:"]
     for rid, b in s["per_request"].items():
@@ -1284,7 +1341,7 @@ def summary_text(s: dict) -> str:
 TRAIN_COLUMNS = ["experiment", "system", "step", "task_type", "request_id", "kind", "segment", "difficulty",
                  "request_chars", "request_words", "prompt_chars", "model", "repeats", "pass", "pass_rate",
                  "checks_pass_rate", "quality", "rubric_mean", "cost_usd_mean", "output_tokens_mean", "latency_s_mean",
-                 "errors"]
+                 "errors", "invalid"]
 
 
 def export_rows(run_dir: Path) -> list[dict]:
@@ -1314,7 +1371,8 @@ def export_rows(run_dir: Path) -> list[dict]:
                 "quality": (rb / 100 if rb is not None else None) if has_rubric else pr, "rubric_mean": rb,
                 "cost_usd_mean": mean([c.get("cost_usd") or 0 for c in cs]),
                 "output_tokens_mean": mean([c.get("output_tokens") for c in ok]),
-                "latency_s_mean": mean([c.get("latency_s") for c in ok]), "errors": len(cs) - len(ok)})
+                "latency_s_mean": mean([c.get("latency_s") for c in ok]), "errors": len(cs) - len(ok),
+                "invalid": sum(1 for c in cs if c.get("error") or (c["cell"] in scores and scores[c["cell"]].get("valid") is False))})
     return rows
 
 
