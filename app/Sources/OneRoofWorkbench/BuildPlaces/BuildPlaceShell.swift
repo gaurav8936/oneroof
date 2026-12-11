@@ -118,7 +118,7 @@ struct BuildPlacePalette: View {
     }
 }
 
-/// The toolbar over a build canvas: the file, its kind tag, a line, Tidy layout, Fit, Graph | File.
+/// The toolbar over a build canvas: the file, its kind tag, a line, Tidy layout, − zoom +, Fit, 100%, Graph | File.
 struct BuildToolbar: View {
     @Bindable var model: WorkbenchModel
     @Binding var showsFile: Bool
@@ -133,7 +133,14 @@ struct BuildToolbar: View {
             Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
             Spacer(minLength: 8)
             button("Tidy layout") { model.tidy() }
-            button("Fit") { model.fit() }
+            button("−") { withAnimation(WBMotion.snappy) { model.zoomOut() } }.keyboardShortcut("-", modifiers: .command)
+                .accessibilityLabel("Zoom out").help("Zoom out (⌘−)")
+            Text("\(Int((model.zoom * 100).rounded())) %").wbFont(11, mono: true).foregroundStyle(t.text3.color).fixedSize()
+                .accessibilityHidden(true)
+            button("+") { withAnimation(WBMotion.snappy) { model.zoomIn() } }.keyboardShortcut("=", modifiers: .command)
+                .accessibilityLabel("Zoom in").help("Zoom in (⌘=)")
+            button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
+            button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
             HStack(spacing: 0) {
                 ForEach([false, true], id: \.self) { file in
                     let on = showsFile == file
