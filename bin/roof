@@ -343,5 +343,5 @@ case "${1:-help}" in
     [ -n "$bin" ] || { echo "roof session: no roofd found (install One Roof, or set ROOFD_BIN)" >&2; exit 4; }
     if [ "$verb" != session ]; then exec "$bin" ctl "$verb" "$@"; fi
     exec "$bin" ctl "$@" ;;
-  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
 esac
