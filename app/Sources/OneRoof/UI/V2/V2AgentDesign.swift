@@ -56,11 +56,15 @@ final class AgentDesignCenter: ObservableObject {
     static var exampleFolder: String? {
         let bundled = Bundle.main.resourcePath.map { $0 + "/examples/proposal-desk" }
         if let b = bundled, FileManager.default.fileExists(atPath: b + "/system.yaml") { return b }
-        // A development build: the checkout's example.
+        #if DEBUG
+        // A development build: the checkout's example (#filePath stays out of release builds, release-check).
         var u = URL(fileURLWithPath: #filePath)
         for _ in 0..<6 { u.deleteLastPathComponent() }
         let dev = u.appendingPathComponent("examples/proposal-desk").path
         return FileManager.default.fileExists(atPath: dev + "/system.yaml") ? dev : nil
+        #else
+        return nil
+        #endif
     }
 
     func run() {
