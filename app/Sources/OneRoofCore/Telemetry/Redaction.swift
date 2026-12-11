@@ -4,7 +4,7 @@ import Foundation
 /// tokens, passwords in URLs, private keys, emails, and the owner's own patterns. Each match becomes `[redacted:<rule>]`,
 /// so a reader sees that something was there and what kind. Payloads are also cut to `maxPayload` characters.
 public struct RedactionRules: Codable, Equatable, Sendable {
-    public var keys = true          // API keys and tokens (sk-…, ghp_…, xoxb-…, AKIA…, JWTs, Bearer …, key=…)
+    public var keys = true          // API keys and tokens (OpenAI, GitHub, Slack and AWS keys, JWTs, Bearer …, key=…)
     public var emails = true
     public var urlPasswords = true  // https://user:pass@host
     public var privateKeys = true   // -----BEGIN … PRIVATE KEY-----
