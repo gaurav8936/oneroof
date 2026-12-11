@@ -89,8 +89,9 @@ public enum WorkLifecycle {
         if [.planned, .next].contains(s) || (!i.live && s != .exited) { return .starting }
         if s == .exited { return .failed("the session ended without a done-when marker") }
         if let u = i.usage, !u.stale {
-            if let f = u.fiveHour, f >= policy.skipFiveHour { return .handOff("\(u.seat) at \(Int(f.rounded()))% of its 5 h window") }
-            if let w = u.sevenDay, w >= policy.skipSevenDay { return .handOff("\(u.seat) at \(Int(w.rounded()))% of its week") }
+            let now = Date()
+            if let f = u.fiveHour, f >= policy.skipFiveHour, u.fiveHourResets.map({ $0 > now }) ?? true { return .handOff("\(u.seat) at \(Int(f.rounded()))% of its 5 h window") }
+            if let w = u.sevenDay, w >= policy.skipSevenDay, u.sevenDayResets.map({ $0 > now }) ?? true { return .handOff("\(u.seat) at \(Int(w.rounded()))% of its week") }
         }
         if i.rotating { return .handOff("asked for a handoff") }
         if s != .running, i.quietMinutes >= stallMinutes { return .closeStalled(Int(i.quietMinutes)) }
