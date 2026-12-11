@@ -5,7 +5,8 @@
 - **Evals no longer hangs.** With a project whose golden sets did not include the default `dockets` set, Evals › Golden set builder rebuilt its model on every redraw and the window spun at 100 % CPU. The builder now opens the project's first set when the chosen one is missing, and the set list is read once per project, not on every redraw.
 - **Zoom in and out on every chart canvas.** − and + (⌘− and ⌘=) beside Fit and 100 % on the workbench toolbar and on every build place's canvas (Evals, Train, Ship, Emulator), with the current zoom shown.
 - **Frames move.** Dragging inside a frame (a zone, lane, pattern or budget box) moves it with every block in it, as one undo step; ⌥-drag still draws a selection box there.
-- **Sharper charts by default.** Fit no longer zooms past 100 %, so a small chart is not drawn enlarged and soft.
+- **Sharp charts at every zoom.** Chart blocks were drawn at 100 % and then scaled, so their text and outlines went soft at any other zoom (worst on a non-Retina display); they are now drawn as vectors at their final size. Fit also no longer zooms past 100 %.
+- **Readable small labels.** The rail's group headings (WORK · BUILD · RUN · SANDBOX) and the agent-use card's labels go from 8 pt light grey to 10 pt (9.5 pt on the card) in a darker grey, so they stay sharp on a 1× display.
 
 ## 2.2.1 — The four desks in the app, and the router Ship carries
 

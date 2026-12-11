@@ -81,6 +81,7 @@ struct WorkbenchCanvas: View {
                 let d = model.dragOffset[p.block.id] ?? .zero
                 BlockView(placed: p, model: model, interactive: interactive)
                     .scaleEffect(model.zoom, anchor: .topLeading)
+                    .crispZoom(model.zoom)
                     .frame(width: p.rect.width * model.zoom, height: p.rect.height * model.zoom, alignment: .topLeading)
                     .offset(x: (p.rect.x + d.width) * model.zoom + model.pan.width, y: (p.rect.y + d.height) * model.zoom + model.pan.height)
             } else {
