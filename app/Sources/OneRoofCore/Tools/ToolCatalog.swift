@@ -140,6 +140,9 @@ public enum ToolChecks {
                 }
             }
         }
+        if out.isEmpty {
+            out.append(ProjectFinding(ok: true, file: "tools/", message: "T1 no project tools yet: recipes and agents may use the built-in tools"))
+        }
         return out
     }
 }

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "oneroof:connections@1",
   "title": "Settings › Connectors: the per-Mac connection registry (connections.yaml). Secrets by reference only. LAB-2989",
-  "x-oneroof-files": [],
+  "x-oneroof-files": ["connections.yaml"],
   "type": "object",
   "required": ["format", "connections"],
   "properties": {
