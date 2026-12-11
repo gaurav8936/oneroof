@@ -100,6 +100,21 @@ final class AgentlessTests: XCTestCase {
         XCTAssertTrue(f.basis.hasPrefix("average"))
     }
 
+    func test_2975_forecast_windowResetSinceTheReading_projectsNothing() {
+        let f = QuotaTracker.forecast(seat: "Claude2", window: .sevenDay, used: 14, resets: now.addingTimeInterval(-3600), history: [], now: now)
+        XCTAssertTrue(f.resetPassed)
+        XCTAssertNil(f.pacePerHour)
+        XCTAssertEqual(f.summary(now: now), "reset since the last reading")
+    }
+
+    func test_2976_allocator_ignoresAWindowThatHasReset() {
+        var u = usage("Claude1", five: 95, week: 10); u.fiveHourResets = now.addingTimeInterval(-60)
+        let s = [WorkStep(id: "s1", title: "Build it", kind: "code", prompt: "p", doneWhen: "d")]
+        let a = Allocator.allocate(s, registry: registry([u, usage("Claude2", five: 20, week: 50)]), policy: policy, forecasts: [], budget: "normal", now: now)
+        XCTAssertEqual(a[0].seat?.account, "Claude1")
+        XCTAssertFalse(a[0].reason.contains("skipped"), a[0].reason)
+    }
+
     func test_2975_merge_keepsOneSamplePerFiveMinutes_andDropsOldOnes() {
         let r = now.addingTimeInterval(3600)
         let a = QuotaSample(seat: "C", window: .fiveHour, percent: 1, at: now, resets: r)

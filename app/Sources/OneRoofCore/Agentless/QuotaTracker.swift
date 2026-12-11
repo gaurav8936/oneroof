@@ -34,11 +34,14 @@ public struct QuotaForecast: Equatable, Sendable, Identifiable {
     public var endOfDay: Double?
     /// How the pace was measured: "pace over the last 3 h", "average since the window opened".
     public var basis: String
+    /// The window has reset since the reading (its numbers are the old window's).
+    public var resetPassed = false
 
     public var id: String { seat + "·" + window.rawValue }
 
     /// "runs out in 2 h 10 m" · "about 40% unused when it resets in 1 d 4 h" · "no pace yet".
     public func summary(now: Date = Date()) -> String {
+        if resetPassed { return "reset since the last reading" }
         if let r = runsOut { return "runs out in \(QuotaTracker.span(r.timeIntervalSince(now))) at this pace" }
         if let u = unusedAtReset, let r = resets {
             return "about \(Int(u.rounded()))% unused when it resets in \(QuotaTracker.span(r.timeIntervalSince(now)))"
@@ -94,6 +97,12 @@ public enum QuotaTracker {
                                 now: Date = Date()) -> QuotaForecast {
         var f = QuotaForecast(seat: seat, window: window, used: used, resets: resets, pacePerHour: nil, runsOut: nil,
                               unusedAtReset: nil, endOfDay: nil, basis: "no pace yet")
+        // The window reset after this reading: the reading describes the old window, so there is no pace to project.
+        if let r = resets, r <= now {
+            f.basis = "the window reset \(span(now.timeIntervalSince(r))) ago; waiting for a fresh reading"
+            f.resetPassed = true
+            return f
+        }
         let recentSpan: TimeInterval = window == .fiveHour ? 3 * 3600 : 24 * 3600
         let recent = sameWindow(history, seat: seat, window: window, resets: resets)
             .filter { now.timeIntervalSince($0.at) <= recentSpan && $0.at <= now }

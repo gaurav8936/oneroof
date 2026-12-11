@@ -149,11 +149,20 @@ public enum Allocator {
     }
 
     /// The tighter window's use (nil: no reading).
-    static func worst(_ e: RegistryEntry) -> Double? { e.usage?.worst }
+    /// Windows that reset since the reading count as empty.
+    static func worst(_ e: RegistryEntry, now: Date = Date()) -> Double? {
+        guard let u = e.usage else { return nil }
+        let five = u.fiveHourResets.map { $0 > now } ?? true ? u.fiveHour : 0
+        let week = u.sevenDayResets.map { $0 > now } ?? true ? u.sevenDay : 0
+        return [five, week].compactMap { $0 }.max()
+    }
 
-    static func full(_ e: RegistryEntry, _ policy: RoutingPolicy) -> Bool {
+    /// Near its limit, counting only windows that have not reset since the reading.
+    static func full(_ e: RegistryEntry, _ policy: RoutingPolicy, now: Date = Date()) -> Bool {
         guard let u = e.usage, !u.stale else { return false }
-        return (u.fiveHour ?? 0) >= policy.skipFiveHour || (u.sevenDay ?? 0) >= policy.skipSevenDay
+        let five = u.fiveHourResets.map { $0 > now } ?? true ? (u.fiveHour ?? 0) : 0
+        let week = u.sevenDayResets.map { $0 > now } ?? true ? (u.sevenDay ?? 0) : 0
+        return five >= policy.skipFiveHour || week >= policy.skipSevenDay
     }
 
     /// The share of its week an account would leave unused at its reset (the "use it or lose it" pull).
@@ -165,8 +174,9 @@ public enum Allocator {
     static func usagePhrase(_ e: RegistryEntry, _ forecasts: [QuotaForecast], now: Date) -> String {
         guard let u = e.usage else { return "no usage reading" }
         var parts: [String] = []
-        if let f = u.fiveHour { parts.append("\(Int(f.rounded()))% of 5 h") }
-        if let s = u.sevenDay { parts.append("\(Int(s.rounded()))% of its week") }
+        if let f = u.fiveHour, u.fiveHourResets.map({ $0 > now }) ?? true { parts.append("\(Int(f.rounded()))% of 5 h") }
+        if let s = u.sevenDay, u.sevenDayResets.map({ $0 > now }) ?? true { parts.append("\(Int(s.rounded()))% of its week") }
+        if parts.isEmpty, u.fiveHour != nil || u.sevenDay != nil { parts.append("its windows reset since the last reading") }
         if let w = waste(e, forecasts), w >= 1, let r = u.sevenDayResets {
             parts.append("~\(Int(w.rounded()))% would go unused at its reset in \(QuotaTracker.span(r.timeIntervalSince(now)))")
         }
@@ -204,14 +214,14 @@ public enum Allocator {
                     if let a = accounts.first, let why = a.unavailableReason { skipped.append("\(c.agent.displayName) (\(why))") }
                     continue
                 }
-                let open = usable.filter { !full($0, policy) }
-                for e in usable where full(e, policy) { skipped.append("\(e.id) (near its limit: \(usagePhrase(e, forecasts, now: now)))") }
+                let open = usable.filter { !full($0, policy, now: now) }
+                for e in usable where full(e, policy, now: now) { skipped.append("\(e.id) (near its limit: \(usagePhrase(e, forecasts, now: now)))") }
                 guard let best = open.min(by: { a, b in
                     let la = load[a.id, default: 0], lb = load[b.id, default: 0]
                     if la != lb { return la < lb }
                     let wa = waste(a, forecasts) ?? -1, wb = waste(b, forecasts) ?? -1
                     if wa != wb { return wa > wb }
-                    return (worst(a) ?? 0) < (worst(b) ?? 0)
+                    return (worst(a, now: now) ?? 0) < (worst(b, now: now) ?? 0)
                 }) else { continue }
                 picked = (WorkSeat(agent: c.agent, account: best.id, model: c.model), best, i)
                 break
