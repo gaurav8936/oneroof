@@ -130,10 +130,10 @@ final class RailPlacesTests: XCTestCase {
     }
 
     func testEveryWindowHeightFitsWithoutClipping() {
-        // 2.0.16: 15 places (Emulator joined LEARN); from 800 pt every place shows, at 700 the list scrolls and the
+        // 2.0.16: 15 places (Emulator joined LEARN); 2.2.0: 17 (Tools): from 850 pt every place shows (800 with 16), at 700 the list scrolls and the
         // foot stays (fit step 4).
         XCTAssertTrue(V2Layout.Rail.fit(available: V2Layout.Rail.available(windowHeight: 700)).scrolls)
-        for h in [800.0, 900, 1000, 1100, 1400] {
+        for h in [850.0, 900, 1000, 1100, 1400] {
             let avail = V2Layout.Rail.available(windowHeight: h)
             let f = V2Layout.Rail.fit(available: avail)
             XCTAssertFalse(f.scrolls, "\(h) pt scrolls")
@@ -158,9 +158,10 @@ final class RailPlacesTests: XCTestCase {
         // 1200 pt (2.2.0, 17 places; 1100 pt with 16): full buttons, full group gaps.
         let at1200 = r.fit(available: r.available(windowHeight: 1200))
         XCTAssertEqual(at1200.button, 48); XCTAssertEqual(at1200.groupGap, V2Layout.Rail.groupGap)
-        // 800 pt: places at 4, group gaps at their minimum, buttons shorter (the icon shrinks with them).
-        let at800 = r.fit(available: r.available(windowHeight: 800))
-        XCTAssertEqual(at800.gap, 4); XCTAssertEqual(at800.groupGap, V2Layout.Rail.groupGapMin); XCTAssertLessThan(at800.button, 40)
+        // 850 pt (2.2.0, 17 places; 800 with 16): places at 4, group gaps at their minimum, buttons shorter (the icon shrinks with them).
+        let at850 = r.fit(available: r.available(windowHeight: 850))
+        XCTAssertEqual(at850.gap, 4); XCTAssertEqual(at850.groupGap, V2Layout.Rail.groupGapMin); XCTAssertLessThan(at850.button, 40)
+        XCTAssertTrue(r.fit(available: r.available(windowHeight: 800)).scrolls, "17 places: an 800 pt window scrolls the list; the foot stays")
         XCTAssertEqual(r.footer(), 38 + 8, "Settings alone in the foot (Learn moved under Ship)")
         XCTAssertEqual(r.available(windowHeight: 700), 700 - 52 - 50 - 8 - 10 - 46)
         XCTAssertEqual(r.iconFrame(button: 48), 24); XCTAssertEqual(r.iconFrame(button: 35), 21); XCTAssertEqual(r.iconFrame(button: 30), 16)

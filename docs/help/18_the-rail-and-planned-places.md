@@ -2,7 +2,7 @@
 
 The rail is laid out for a development environment: three groups, each under a small label (— WORK —, — BUILD —,
 — RUN —) with a wider gap between groups, then a line under Ship and the **LEARN** group: the **Emulator** (a whole
-agent system running on this Mac, 2.0.16) and **Learn**. Settings sits alone at the foot. From 800 pt tall every place
+agent system running on this Mac, 2.0.16) and **Learn**. Settings sits alone at the foot. From 850 pt tall every place
 shows; in a shorter window the list scrolls and the foot stays.
 
 | Group | Place | Key | What it holds |
