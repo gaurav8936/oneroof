@@ -7,7 +7,7 @@
 - **Proposal desk: the per-step experiments and every code tool with a contract.** Four step experiments (plan, write-section, compose, critique × 5 models, frozen inputs, validity apart from quality, `experiments/steps/`); six tools with contracts, fixtures and recordings (price lookup, the contract checks, the renderer, HTML checks, playbook match, re-key); `tools/lab-evidence.py` (LAB-3004).
 - **`oneroof-harness <project> tools-test [--record]`:** the Tools place's Tests tab headless (LAB-2963).
 
-## 2.2.0
+## 2.2.0 — The studio places: Experiments and the router, Tools and Connectors, Trace, Agent design, Work planner, Flashback, Ship targets
 
 The studio places: Experiments and the router, Tools and Connectors, Observability (Trace), Agent design, work without picking an agent, and Home › Flashback.
 
