@@ -1,0 +1,86 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "html-checks",
+  "name": "Check the proposal HTML",
+  "version": "1.0.0",
+  "summary": "Code checks on the rendered HTML: it parses, every required section in order, prices only from the list, no placeholders, links internal or brightline.example, length.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/html-checks.py"
+    ],
+    "timeout": 20
+  },
+  "input": {
+    "type": "object",
+    "properties": {
+      "role": {
+        "type": "string"
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string"
+          },
+          "case": {
+            "type": "object"
+          },
+          "carried": {
+            "type": "object"
+          },
+          "today": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "result": {
+        "enum": [
+          "ok",
+          "escalate"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "outputs": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "result",
+      "outputs",
+      "summary"
+    ]
+  },
+  "side_effects": "none",
+  "data_classes": [
+    "synthetic",
+    "confidential"
+  ],
+  "permissions": {
+    "callers": [
+      "html-checks",
+      "checks"
+    ],
+    "approval": "none"
+  },
+  "cost": {
+    "class": "free",
+    "usd_per_call": 0
+  },
+  "latency": {
+    "class": "instant",
+    "p50_ms": 60
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/html-checks.py"
+  ]
+}

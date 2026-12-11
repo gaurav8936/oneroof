@@ -12,7 +12,9 @@ struct ProjectRef: Identifiable, Equatable, Codable {
     var name: String
     var path: String
     var readOnly: Bool
-    var label: String { readOnly ? "\(name) · reference · read-only" : name }
+    /// LAB-3071 · a bundled example desk (Resources/examples), read-only like the reference.
+    var example: Bool? = nil
+    var label: String { example == true ? "\(name) · example · read-only" : readOnly ? "\(name) · reference · read-only" : name }
 }
 
 final class ProjectCenter: ObservableObject {
@@ -31,8 +33,11 @@ final class ProjectCenter: ObservableObject {
     init() {
         var list: [ProjectRef] = []
         if let p = Self.referencePath { list.append(ProjectRef(name: Self.reference, path: p, readOnly: true)) }
+        // LAB-3071 · the example desks the app bundles (Vendor renewals, Proposal desk), read-only beside the reference.
+        let examples = BundledExamples.available().map { ProjectRef(name: $0.desk.name, path: $0.path, readOnly: true, example: true) }
+        list += examples
         if let d = UserDefaults.standard.data(forKey: Self.key), let mine = try? JSONDecoder().decode([ProjectRef].self, from: d) {
-            list += mine.filter { FileManager.default.fileExists(atPath: $0.path) && $0.path != Self.referencePath }
+            list += mine.filter { m in FileManager.default.fileExists(atPath: m.path) && m.path != Self.referencePath && !examples.contains { $0.path == m.path } }
         }
         if list.isEmpty { list.append(ProjectRef(name: Self.reference, path: "", readOnly: true)) }
         projects = list

@@ -1,0 +1,86 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "proposal-checks",
+  "name": "Check a composed proposal",
+  "version": "1.0.0",
+  "summary": "The contract checks on a composed proposal: shape (validity), sections in order, prices from the list, totals and discount, grounded figures, facts copied, limited Markdown, length, no placeholders.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/proposal-checks.py"
+    ],
+    "timeout": 20
+  },
+  "input": {
+    "type": "object",
+    "properties": {
+      "proposal": {},
+      "input": {
+        "type": "object"
+      }
+    },
+    "required": [
+      "proposal"
+    ]
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "result": {
+        "enum": [
+          "ok",
+          "escalate"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "checks": {
+            "type": "array"
+          },
+          "failures": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks",
+          "failures"
+        ]
+      }
+    },
+    "required": [
+      "result",
+      "outputs",
+      "summary"
+    ]
+  },
+  "side_effects": "none",
+  "data_classes": [
+    "synthetic",
+    "confidential"
+  ],
+  "permissions": {
+    "callers": [
+      "html-checks",
+      "proposal-critic",
+      "checks"
+    ],
+    "approval": "none"
+  },
+  "cost": {
+    "class": "free",
+    "usd_per_call": 0
+  },
+  "latency": {
+    "class": "instant",
+    "p50_ms": 60
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/proposal-checks.py"
+  ]
+}

@@ -62,6 +62,9 @@ rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' ../references
 # reference (NewSystem.standInSource), so the shipped reference stays as it is.
 mkdir -p "$APP/Contents/Resources/examples"
 rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' ../examples/proposal-desk/ "$APP/Contents/Resources/examples/proposal-desk/"
+# LAB-3071 (2.2.1, owner 11 Dec 2026): the Vendor renewals desk ships beside it, so all four desks of the guide are in the
+# app (Documents → record and Rule change → action start from the reference). Both open read-only under DESIGNING.
+rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' --exclude '__pycache__' ../examples/vendor-renewals/ "$APP/Contents/Resources/examples/vendor-renewals/"
 # 2.2.0 (LAB-2990 / LAB-2985): the starter SQLite connection's database and the example MCP server (Settings › Connectors).
 rsync -a --delete --exclude '.DS_Store' ../examples/connectors/ "$APP/Contents/Resources/examples/connectors/"
 rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' ../examples/mcp-servers/ "$APP/Contents/Resources/examples/mcp-servers/"

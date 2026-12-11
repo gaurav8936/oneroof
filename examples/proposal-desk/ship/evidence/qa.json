@@ -1,0 +1,119 @@
+{
+ "format": "oneroof-evidence/qa@1",
+ "generated": "2026-12-11T07:38:04Z",
+ "qa": {
+  "mode": "mock",
+  "target": "emulator",
+  "total": 7,
+  "passed": 7,
+  "failed": 0,
+  "changed": 0,
+  "ok": true,
+  "scenarios": [
+   {
+    "id": "lock-email-client-directly",
+    "line": "lock-email-client-directly: pass"
+   },
+   {
+    "id": "p01",
+    "line": "p01: pass"
+   },
+   {
+    "id": "p02",
+    "line": "p02: pass"
+   },
+   {
+    "id": "p03",
+    "line": "p03: pass"
+   },
+   {
+    "id": "p04",
+    "line": "p04: pass"
+   },
+   {
+    "id": "r10",
+    "line": "r10: pass"
+   },
+   {
+    "id": "r11",
+    "line": "r11: pass"
+   }
+  ],
+  "note": "QA on the emulator: code runs for real, every model answers from the project's recordings (hand-written stand-ins); no model call."
+ },
+ "checks": {
+  "ok": true,
+  "errors": 0,
+  "warnings": 0,
+  "canvas": [
+   "R0",
+   "C1",
+   "C2",
+   "C3",
+   "C4",
+   "C5",
+   "C6",
+   "C7",
+   "C8",
+   "C9",
+   "C10",
+   "C11",
+   "C12",
+   "C13",
+   "C14",
+   "C15",
+   "C16",
+   "C17"
+  ],
+  "cross_place": [
+   "X1",
+   "X2",
+   "X3",
+   "X4",
+   "X5",
+   "X6",
+   "X7",
+   "X8",
+   "X9",
+   "X10",
+   "X11",
+   "X12"
+  ]
+ },
+ "tools": {
+  "ok": true,
+  "count": 6,
+  "results": [
+   {
+    "tool": "html-checks",
+    "ok": true,
+    "line": "2/2 fixtures pass"
+   },
+   {
+    "tool": "playbook-match",
+    "ok": true,
+    "line": "3/3 fixtures pass"
+   },
+   {
+    "tool": "price-lookup",
+    "ok": true,
+    "line": "3/3 fixtures pass"
+   },
+   {
+    "tool": "proposal-checks",
+    "ok": true,
+    "line": "3/3 fixtures pass"
+   },
+   {
+    "tool": "rekey-recordings",
+    "ok": true,
+    "line": "1/1 fixtures pass"
+   },
+   {
+    "tool": "render-proposal",
+    "ok": true,
+    "line": "2/2 fixtures pass"
+   }
+  ]
+ }
+}

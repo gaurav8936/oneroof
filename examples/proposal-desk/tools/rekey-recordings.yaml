@@ -1,0 +1,57 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "rekey-recordings",
+  "name": "Re-key the stand-in recordings",
+  "version": "1.0.0",
+  "summary": "Maintenance: recompute each stand-in recording's key from its sample's text. Idempotent; never changes an answer.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/rekey-recordings.py"
+    ],
+    "timeout": 60
+  },
+  "input": {
+    "type": "object"
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "result": {
+        "enum": [
+          "ok"
+        ]
+      },
+      "summary": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "result",
+      "summary"
+    ]
+  },
+  "side_effects": "write",
+  "data_classes": [
+    "synthetic",
+    "confidential"
+  ],
+  "permissions": {
+    "callers": [
+      "people"
+    ],
+    "approval": "gate"
+  },
+  "cost": {
+    "class": "free",
+    "usd_per_call": 0
+  },
+  "latency": {
+    "class": "fast",
+    "p50_ms": 400
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/rekey-recordings.py"
+  ]
+}

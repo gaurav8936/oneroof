@@ -1,0 +1,503 @@
+{
+ "format": "oneroof-evidence/experiment@1",
+ "id": "proposal-desk-steps",
+ "title": "Proposal desk, per-step experiments (4 model steps, frozen inputs)",
+ "generated": "2026-12-11T07:50:52Z",
+ "models": [
+  "google/gemini-3.5-flash-lite",
+  "google/gemini-3.6-flash",
+  "google/gemma-4-26b-a4b-it",
+  "openai/gpt-4.1-mini",
+  "qwen/qwen3-235b-a22b-2507"
+ ],
+ "total_cells": 1120,
+ "total_spend_usd": 3.1542,
+ "note": "One row per step x model. Invalid (not one JSON object of the step's shape, or the call failed) is kept apart from fail (usable but broke a rule); the LCB counts invalid as a fail.",
+ "steps": [
+  {
+   "step": "plan",
+   "task_type": "plan",
+   "experiment": "proposal-desk-step-plan",
+   "requests": 16,
+   "repeats": 2,
+   "cells": 160,
+   "spend_usd": 0.423256,
+   "incumbent": "google/gemini-3.5-flash-lite",
+   "pareto_front": [
+    "google/gemma-4-26b-a4b-it"
+   ],
+   "per_model": [
+    {
+     "model": "google/gemma-4-26b-a4b-it",
+     "n": 32,
+     "pass": 32,
+     "fail": 0,
+     "invalid": 0,
+     "pass_rate": 1.0,
+     "lcb": 0.8928,
+     "mean_cost_usd": 0.00033691,
+     "total_cost_usd": 0.010781,
+     "p50_latency_s": 1.9835,
+     "p95_latency_s": 5.00775
+    },
+    {
+     "model": "openai/gpt-4.1-mini",
+     "n": 32,
+     "pass": 32,
+     "fail": 0,
+     "invalid": 0,
+     "pass_rate": 1.0,
+     "lcb": 0.8928,
+     "mean_cost_usd": 0.00094605,
+     "total_cost_usd": 0.030274,
+     "p50_latency_s": 5.343,
+     "p95_latency_s": 7.288799999999999
+    },
+    {
+     "model": "google/gemini-3.5-flash-lite",
+     "n": 32,
+     "pass": 32,
+     "fail": 0,
+     "invalid": 0,
+     "pass_rate": 1.0,
+     "lcb": 0.8928,
+     "mean_cost_usd": 0.00189469,
+     "total_cost_usd": 0.06063,
+     "p50_latency_s": 1.9009999999999998,
+     "p95_latency_s": 2.6229
+    },
+    {
+     "model": "qwen/qwen3-235b-a22b-2507",
+     "n": 32,
+     "pass": 31,
+     "fail": 1,
+     "invalid": 0,
+     "pass_rate": 0.9688,
+     "lcb": 0.8426,
+     "mean_cost_usd": 0.00045752,
+     "total_cost_usd": 0.014641,
+     "p50_latency_s": 11.0715,
+     "p95_latency_s": 14.0112
+    },
+    {
+     "model": "google/gemini-3.6-flash",
+     "n": 32,
+     "pass": 29,
+     "fail": 0,
+     "invalid": 3,
+     "pass_rate": 0.9062,
+     "lcb": 0.7578,
+     "mean_cost_usd": 0.00958746,
+     "total_cost_usd": 0.306799,
+     "p50_latency_s": 9.3095,
+     "p95_latency_s": 10.93675
+    }
+   ],
+   "checks": [
+    "json_object",
+    "plan_sections",
+    "no_placeholders"
+   ]
+  },
+  {
+   "step": "write-section",
+   "task_type": "write-section",
+   "experiment": "proposal-desk-step-write-section",
+   "requests": 128,
+   "repeats": 1,
+   "cells": 640,
+   "spend_usd": 1.37789,
+   "incumbent": "google/gemini-3.5-flash-lite",
+   "pareto_front": [
+    "google/gemma-4-26b-a4b-it",
+    "qwen/qwen3-235b-a22b-2507"
+   ],
+   "per_model": [
+    {
+     "model": "qwen/qwen3-235b-a22b-2507",
+     "n": 128,
+     "pass": 128,
+     "fail": 0,
+     "invalid": 0,
+     "pass_rate": 1.0,
+     "lcb": 0.9709,
+     "mean_cost_usd": 0.0003149,
+     "total_cost_usd": 0.040308,
+     "p50_latency_s": 3.734,
+     "p95_latency_s": 6.45365
+    },
+    {
+     "model": "openai/gpt-4.1-mini",
+     "n": 128,
+     "pass": 128,
+     "fail": 0,
+     "invalid": 0,
+     "pass_rate": 1.0,
+     "lcb": 0.9709,
+     "mean_cost_usd": 0.000744,
+     "total_cost_usd": 0.095232,
+     "p50_latency_s": 2.7845,
+     "p95_latency_s": 3.8236000000000003
+    },
+    {
+     "model": "google/gemini-3.5-flash-lite",
+     "n": 128,
+     "pass": 128,
+     "fail": 0,
+     "invalid": 0,
+     "pass_rate": 1.0,
+     "lcb": 0.9709,
+     "mean_cost_usd": 0.00130509,
+     "total_cost_usd": 0.167051,
+     "p50_latency_s": 1.2730000000000001,
+     "p95_latency_s": 1.56545
+    },
+    {
+     "model": "google/gemma-4-26b-a4b-it",
+     "n": 128,
+     "pass": 127,
+     "fail": 1,
+     "invalid": 0,
+     "pass_rate": 0.9922,
+     "lcb": 0.9571,
+     "mean_cost_usd": 0.0002363,
+     "total_cost_usd": 0.030246,
+     "p50_latency_s": 1.3845,
+     "p95_latency_s": 2.70455
+    },
+    {
+     "model": "google/gemini-3.6-flash",
+     "n": 128,
+     "pass": 97,
+     "fail": 0,
+     "invalid": 31,
+     "pass_rate": 0.7578,
+     "lcb": 0.6768,
+     "mean_cost_usd": 0.0081635,
+     "total_cost_usd": 1.044929,
+     "p50_latency_s": 6.933,
+     "p95_latency_s": 9.2425
+    }
+   ],
+   "checks": [
+    "json_object",
+    "section_fields",
+    "section_length",
+    "section_plain",
+    "section_prices",
+    "no_placeholders"
+   ]
+  },
+  {
+   "step": "compose",
+   "task_type": "generate-html",
+   "experiment": "proposal-desk-step-compose",
+   "requests": 16,
+   "repeats": 2,
+   "cells": 160,
+   "spend_usd": 1.004118,
+   "incumbent": "google/gemini-3.5-flash-lite",
+   "pareto_front": [
+    "google/gemma-4-26b-a4b-it",
+    "openai/gpt-4.1-mini"
+   ],
+   "per_model": [
+    {
+     "model": "openai/gpt-4.1-mini",
+     "n": 32,
+     "pass": 28,
+     "fail": 4,
+     "invalid": 0,
+     "pass_rate": 0.875,
+     "lcb": 0.7193,
+     "mean_cost_usd": 0.00265915,
+     "total_cost_usd": 0.085093,
+     "p50_latency_s": 17.061500000000002,
+     "p95_latency_s": 22.173099999999998
+    },
+    {
+     "model": "google/gemini-3.5-flash-lite",
+     "n": 32,
+     "pass": 28,
+     "fail": 4,
+     "invalid": 0,
+     "pass_rate": 0.875,
+     "lcb": 0.7193,
+     "mean_cost_usd": 0.00567572,
+     "total_cost_usd": 0.181623,
+     "p50_latency_s": 4.3025,
+     "p95_latency_s": 5.0443
+    },
+    {
+     "model": "google/gemini-3.6-flash",
+     "n": 32,
+     "pass": 26,
+     "fail": 1,
+     "invalid": 5,
+     "pass_rate": 0.8125,
+     "lcb": 0.6469,
+     "mean_cost_usd": 0.02102048,
+     "total_cost_usd": 0.672655,
+     "p50_latency_s": 17.823,
+     "p95_latency_s": 22.4176
+    },
+    {
+     "model": "google/gemma-4-26b-a4b-it",
+     "n": 32,
+     "pass": 18,
+     "fail": 14,
+     "invalid": 0,
+     "pass_rate": 0.5625,
+     "lcb": 0.3933,
+     "mean_cost_usd": 0.00072644,
+     "total_cost_usd": 0.023246,
+     "p50_latency_s": 9.501,
+     "p95_latency_s": 52.31974999999998
+    },
+    {
+     "model": "qwen/qwen3-235b-a22b-2507",
+     "n": 32,
+     "pass": 18,
+     "fail": 14,
+     "invalid": 0,
+     "pass_rate": 0.5625,
+     "lcb": 0.3933,
+     "mean_cost_usd": 0.00129276,
+     "total_cost_usd": 0.041368,
+     "p50_latency_s": 40.17100000000001,
+     "p95_latency_s": 52.9061
+    }
+   ],
+   "checks": [
+    "json_object",
+    "compose_sections",
+    "compose_prices",
+    "compose_totals",
+    "compose_prose_money",
+    "compose_facts",
+    "compose_plain",
+    "compose_length",
+    "no_placeholders"
+   ]
+  },
+  {
+   "step": "critique",
+   "task_type": "critique",
+   "experiment": "proposal-desk-step-critique",
+   "requests": 16,
+   "repeats": 2,
+   "cells": 160,
+   "spend_usd": 0.348927,
+   "incumbent": "google/gemini-3.5-flash-lite",
+   "pareto_front": [
+    "google/gemma-4-26b-a4b-it",
+    "qwen/qwen3-235b-a22b-2507",
+    "openai/gpt-4.1-mini",
+    "google/gemini-3.5-flash-lite"
+   ],
+   "per_model": [
+    {
+     "model": "google/gemini-3.5-flash-lite",
+     "n": 32,
+     "pass": 32,
+     "fail": 0,
+     "invalid": 0,
+     "pass_rate": 1.0,
+     "lcb": 0.8928,
+     "mean_cost_usd": 0.0012584,
+     "total_cost_usd": 0.040269,
+     "p50_latency_s": 1.0305,
+     "p95_latency_s": 1.46725
+    },
+    {
+     "model": "openai/gpt-4.1-mini",
+     "n": 32,
+     "pass": 31,
+     "fail": 1,
+     "invalid": 0,
+     "pass_rate": 0.9688,
+     "lcb": 0.8426,
+     "mean_cost_usd": 0.0008027,
+     "total_cost_usd": 0.025686,
+     "p50_latency_s": 1.0705,
+     "p95_latency_s": 2.74645
+    },
+    {
+     "model": "qwen/qwen3-235b-a22b-2507",
+     "n": 32,
+     "pass": 20,
+     "fail": 12,
+     "invalid": 0,
+     "pass_rate": 0.625,
+     "lcb": 0.4525,
+     "mean_cost_usd": 0.00038885,
+     "total_cost_usd": 0.012443,
+     "p50_latency_s": 2.4995000000000003,
+     "p95_latency_s": 9.472150000000001
+    },
+    {
+     "model": "google/gemini-3.6-flash",
+     "n": 32,
+     "pass": 20,
+     "fail": 1,
+     "invalid": 11,
+     "pass_rate": 0.625,
+     "lcb": 0.4525,
+     "mean_cost_usd": 0.00812458,
+     "total_cost_usd": 0.259987,
+     "p50_latency_s": 6.2795000000000005,
+     "p95_latency_s": 7.22215
+    },
+    {
+     "model": "google/gemma-4-26b-a4b-it",
+     "n": 32,
+     "pass": 15,
+     "fail": 17,
+     "invalid": 0,
+     "pass_rate": 0.4688,
+     "lcb": 0.3087,
+     "mean_cost_usd": 0.00032529,
+     "total_cost_usd": 0.010409,
+     "p50_latency_s": 0.901,
+     "p95_latency_s": 2.4904
+    }
+   ],
+   "checks": [
+    "json_object",
+    "critique_agrees",
+    "no_placeholders"
+   ]
+  }
+ ],
+ "exam_bar": "on held-out kinds: >= always-cheapest; within 0.05 of the incumbent; no costlier than the incumbent; within 0.05 of always-strongest (set before the run)",
+ "exam_verdict": [
+  {
+   "step": "compose",
+   "passed": true,
+   "tests": [
+    {
+     "test": "beats or ties always-cheapest",
+     "passed": true
+    },
+    {
+     "test": "within 0.05 of the incumbent's quality",
+     "passed": true
+    },
+    {
+     "test": "costs no more than the incumbent",
+     "passed": true
+    },
+    {
+     "test": "within 0.05 of always-strongest",
+     "passed": true
+    }
+   ],
+   "router": {
+    "quality": 0.875,
+    "cost": 0.0037356218749999993
+   },
+   "incumbent": {
+    "quality": 0.875,
+    "cost": 0.005675721875
+   },
+   "regret_vs_oracle": 0.0312,
+   "saving_vs_incumbent_pct": 34.2
+  },
+  {
+   "step": "critique",
+   "passed": true,
+   "tests": [
+    {
+     "test": "beats or ties always-cheapest",
+     "passed": true
+    },
+    {
+     "test": "within 0.05 of the incumbent's quality",
+     "passed": true
+    },
+    {
+     "test": "costs no more than the incumbent",
+     "passed": true
+    },
+    {
+     "test": "within 0.05 of always-strongest",
+     "passed": true
+    }
+   ],
+   "router": {
+    "quality": 0.96875,
+    "cost": 0.001110240625
+   },
+   "incumbent": {
+    "quality": 1,
+    "cost": 0.0012584031249999999
+   },
+   "regret_vs_oracle": 0.0312,
+   "saving_vs_incumbent_pct": 11.8
+  },
+  {
+   "step": "plan",
+   "passed": true,
+   "tests": [
+    {
+     "test": "beats or ties always-cheapest",
+     "passed": true
+    },
+    {
+     "test": "within 0.05 of the incumbent's quality",
+     "passed": true
+    },
+    {
+     "test": "costs no more than the incumbent",
+     "passed": true
+    },
+    {
+     "test": "within 0.05 of always-strongest",
+     "passed": true
+    }
+   ],
+   "router": {
+    "quality": 1,
+    "cost": 0.00033690850684375004
+   },
+   "incumbent": {
+    "quality": 1,
+    "cost": 0.0018946875
+   },
+   "regret_vs_oracle": 0,
+   "saving_vs_incumbent_pct": 82.2
+  },
+  {
+   "step": "write-section",
+   "passed": true,
+   "tests": [
+    {
+     "test": "beats or ties always-cheapest",
+     "passed": true
+    },
+    {
+     "test": "within 0.05 of the incumbent's quality",
+     "passed": true
+    },
+    {
+     "test": "costs no more than the incumbent",
+     "passed": true
+    },
+    {
+     "test": "within 0.05 of always-strongest",
+     "passed": true
+    }
+   ],
+   "router": {
+    "quality": 0.9921875,
+    "cost": 0.00028481635451562494
+   },
+   "incumbent": {
+    "quality": 1,
+    "cost": 0.0013050890625000006
+   },
+   "regret_vs_oracle": 0.0078,
+   "saving_vs_incumbent_pct": 78.2
+  }
+ ]
+}

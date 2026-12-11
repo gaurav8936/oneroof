@@ -1,0 +1,84 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "price-lookup",
+  "name": "Look up a list price",
+  "version": "1.0.0",
+  "summary": "Find a service on the bound Brightline price list by sku or by words in its name; never invents a price.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/price-lookup.py"
+    ],
+    "timeout": 20
+  },
+  "input": {
+    "type": "object",
+    "properties": {
+      "sku": {
+        "type": "string"
+      },
+      "query": {
+        "type": "string"
+      },
+      "price_list": {
+        "type": "string"
+      }
+    }
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "result": {
+        "enum": [
+          "ok",
+          "not_found"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "outputs": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      }
+    },
+    "required": [
+      "result",
+      "outputs",
+      "summary"
+    ]
+  },
+  "side_effects": "none",
+  "data_classes": [
+    "synthetic",
+    "confidential"
+  ],
+  "permissions": {
+    "callers": [
+      "section-writer",
+      "section-planner",
+      "html-generator"
+    ],
+    "approval": "none"
+  },
+  "cost": {
+    "class": "free",
+    "usd_per_call": 0
+  },
+  "latency": {
+    "class": "instant",
+    "p50_ms": 60
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/price-lookup.py"
+  ]
+}

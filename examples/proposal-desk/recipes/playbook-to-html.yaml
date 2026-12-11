@@ -26,7 +26,8 @@
         "tools/html-checks.py"
       ],
       "kind": "command",
-      "timeout": 20
+      "timeout": 20,
+      "tool": "html-checks"
     },
     "classifier": {
       "by": "model",
@@ -71,7 +72,8 @@
         "tools/playbook-match.py"
       ],
       "kind": "command",
-      "timeout": 20
+      "timeout": 20,
+      "tool": "playbook-match"
     },
     "planner": {
       "by": "model",
