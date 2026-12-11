@@ -41,7 +41,8 @@ fi
 # LAB-2668 · the headless Trials runner (OneRoofCore only, no libghostty), so `roof trials` works from an installed app
 # without a checkout or SwiftPM; `oneroof-scenarios` is its old name (Trials T0c, D88), kept for scripts written before
 # the rename. tools/sign-and-notarize.sh signs every Mach-O in the bundle, so both are signed like roofd.
-for tool in oneroof-trials oneroof-scenarios; do
+# LAB-2955 · oneroof-flashback: the Flashback nightly digest (the flashback-nightly loop runs it from here).
+for tool in oneroof-trials oneroof-scenarios oneroof-flashback; do
   swift build -c "$CONF" --product "$tool" ${SWIFT_FLAGS[@]+"${SWIFT_FLAGS[@]}"}
   cp "$(dirname "$BIN")/$tool" "$APP/Contents/MacOS/$tool"
 done

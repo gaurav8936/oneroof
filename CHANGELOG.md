@@ -6,6 +6,7 @@
 - **Cost, errors, slow tools and quota burn** in Trace › Cost and on the Resources page, with alerts when a line is crossed (LAB-2997).
 - **Redaction and Clear all:** keys, tokens, emails and your own patterns are taken out before anything is stored (LAB-2998).
 - **The release gate records the Mac's state** (free disk, disk I/O, load, processes, Spotlight, swap) in env.json and shows it next to any regression (LAB-2999).
+- **Home › Flashback: since yesterday.** Home opens with a "Since yesterday" card and a full Flashback page: what was done, shipped and learned in the last 24 h, and where the process drifted (docs folders outside the vocabulary, commits with no issue key, a release with no CHANGELOG entry …), every line linked to its session, commit, issue, loop run or file. A nightly `flashback-nightly` loop (05:00) builds it on this Mac from a session archive, the repos, loop runs, handoffs and gotchas; nothing leaves the Mac (LAB-2953–LAB-2960).
 
 ## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
 
