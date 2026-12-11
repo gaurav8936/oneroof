@@ -34,7 +34,9 @@ def family(kind):
 
 def kit_repo():
     """The ae kit repo One Roof uses (LoopBuiltIns.defaultRepoPath): $ONEROOF_AE_PATH, else the labs kit checkout."""
-    for p in (os.environ.get("ONEROOF_AE_PATH"), os.path.join(HOME, "Projects/labs/labs-agentic-engineering")):
+    import glob
+    env = os.environ.get("ONEROOF_AE_PATH")
+    for p in ([env] if env else []) + sorted(glob.glob(os.path.join(HOME, "Projects", "*", "*"))):
         if p and os.path.exists(os.path.join(p, "kit/loops/catalog.json")):
             return p
     return None

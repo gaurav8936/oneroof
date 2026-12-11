@@ -11,6 +11,7 @@ Learn    (LAB-2875)  the Agentic Engineering catalog (the kit's content/catalog.
                      tracks and every card. The radio, writing and the narration player are the shared web page on the iPad.
 """
 import json
+import glob
 import os
 import re
 import subprocess
@@ -200,7 +201,8 @@ def start_trial(project_id=None, set_name=None, roots=None, bins=TRIALS_BINS, po
 
 def catalog_path():
     for p in (os.path.join(os.environ.get("ONEROOF_AE_PATH") or "", "content/catalog.json"),
-              os.path.join(HOME, "Projects/labs/labs-agentic-engineering/content/catalog.json"),
+              *sorted(c for c in glob.glob(os.path.join(HOME, "Projects", "*", "*", "content", "catalog.json"))
+                      if os.path.exists(os.path.join(os.path.dirname(os.path.dirname(c)), "kit/loops/catalog.json"))),
               "/Applications/One Roof.app/Contents/Resources/agentic_engineering/learn/catalog.json"):
         if p and os.path.exists(p):
             return p

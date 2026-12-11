@@ -1,6 +1,6 @@
 # One Roof for iPad: the whole Mac app, one version at a time
 
-**Status:** ACTIVE · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Owner:** gaurav · **Linear:** [LAB-ONEROOF-IPAD](https://linear.app/gaurav8936/project/lab-oneroof-ipad-one-roof-for-ipad-the-whole-mac-app-one-version-at-a-6662f166da13) (umbrella LAB-2365, v1 LAB-2853–LAB-2859)
+**Status:** ACTIVE · **Date:** 2026-12-07 · **Workstream:** LAB-ONEROOF-IPAD · **Owner:** gaurav · **Linear:** LAB-ONEROOF-IPAD (Linear project LAB-ONEROOF-IPAD) (umbrella LAB-2365, v1 LAB-2853–LAB-2859)
 
 > **One line:** a new iPad app that reaches everything the Mac app does (all 16 places), built in seven versions on top of the iPhone app's connection code, until Mac, iPad and iPhone ship together on one release train.
 
