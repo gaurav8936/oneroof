@@ -63,14 +63,33 @@ final class BuildPlacesCenter: ObservableObject {
         return builtFor[key] != p
     }
 
+    /// The project's golden sets (`evals/sets/*.yaml`), read once per project, not on every redraw.
+    private var setsFor: (path: String, sets: [String])?
+    var sets: [String] {
+        let p = project.path
+        if let c = setsFor, c.path == p { return c.sets }
+        let dir = (p as NSString).appendingPathComponent("evals/sets")
+        let found = ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".yaml") }
+            .map { ($0 as NSString).deletingPathExtension }.sorted()
+        setsFor = (p, found)
+        return found
+    }
+
+    /// The set the builder shows: the chosen one when this project has it, else its first set.
+    var shownSet: String? { sets.contains(evalsSet) ? evalsSet : sets.first }
+
     func goldenModel() -> GoldenSetBuilderModel? {
-        guard !project.path.isEmpty else { return nil }
-        if golden == nil || fresh("golden") || golden?.design.id != evalsSet {
-            golden = GoldenSetBuilderModel(project: project.path, set: evalsSet, readOnly: project.readOnly, engine: engine)
+        guard !project.path.isEmpty, let set = shownSet else { return nil }
+        // Rebuilt only when the project or the chosen set changes. (Comparing with the loaded design's id rebuilt it on
+        // every redraw when the set file names a different id or is missing, and the window hung in a redraw loop.)
+        if golden == nil || fresh("golden") || builtSet != set {
+            golden = GoldenSetBuilderModel(project: project.path, set: set, readOnly: project.readOnly, engine: engine)
             builtFor["golden"] = project.path
+            builtSet = set
         }
         return golden
     }
+    private var builtSet: String?
 
     func examRunsModel() -> ExamRunsModel? {
         guard !project.path.isEmpty else { return nil }
@@ -219,7 +238,7 @@ final class BuildPlacesCenter: ObservableObject {
         return watch
     }
 
-    func reset() { watch = nil; golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; path = nil; connectors = nil; triggers = nil; builtFor = [:] }
+    func reset() { watch = nil; golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; path = nil; connectors = nil; triggers = nil; builtFor = [:]; setsFor = nil; builtSet = nil }
 }
 
 /// Hidden ⌘1 / ⌘2 for a place with Check and Build.
@@ -279,8 +298,8 @@ struct BuildPlacePage: View {
             BuildPlaceHeader(place: title, mode: center.binding(place), tabs: tabs, tab: tabBinding) {
                 HStack(spacing: 14) {
                     if place == "evals" && center.evalsTab == "Golden set builder" {
-                        Picker("Set", selection: $center.evalsSet) {
-                            ForEach(sets, id: \.self) { Text($0).tag($0) }
+                        Picker("Set", selection: Binding(get: { center.shownSet ?? center.evalsSet }, set: { center.evalsSet = $0 })) {
+                            ForEach(center.sets, id: \.self) { Text($0).tag($0) }
                         }.frame(width: 180)
                     }
                     DesigningPicker(); RunningOnPicker()
@@ -295,11 +314,6 @@ struct BuildPlacePage: View {
         .onChange(of: projects.currentPath) { _, _ in center.reset() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title), Build")
-    }
-
-    private var sets: [String] {
-        let dir = (projects.current.path as NSString).appendingPathComponent("evals/sets")
-        return ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".yaml") }.map { ($0 as NSString).deletingPathExtension }.sorted()
     }
 
     @ViewBuilder private var content: some View {

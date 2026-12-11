@@ -311,15 +311,27 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public var fitZoom: Double {
         let b = scene.bounds
         guard b.width > 0, b.height > 0 else { return 1 }
-        return CanvasNavigation.fit(b, viewport: (Double(viewport.width), Double(viewport.height)), minZoom: Self.minZoom, maxZoom: 1.25).zoom
+        return CanvasNavigation.fit(b, viewport: (Double(viewport.width), Double(viewport.height)), minZoom: Self.minZoom, maxZoom: 1.0).zoom
     }
 
-    /// Fit the whole graph in the viewport (never above 125 %, so a small recipe stays readable).
+    /// Fit the whole graph in the viewport (never above 100 %: blocks are drawn at 1× and scaled, so a fit above
+    /// 100 % made a small recipe look big and soft; ⌘= zooms in on purpose).
     public func fit() {
         // LAB-2687: while rehearsing, the intake lane left of the recipe is part of the picture.
         let b = rehearse?.intakeLane?.bounds.map { scene.bounds.union($0) } ?? scene.bounds
         guard b.width > 0, b.height > 0 else { zoom = 1; pan = CGSize(width: 32, height: 32); return }
-        show(b, maxZoom: 1.25)
+        show(b, maxZoom: 1.0)
+    }
+
+    /// The steps ⌘= and ⌘− (and the toolbar's + and −) move through.
+    public static let zoomSteps: [Double] = [0.25, 0.33, 0.5, 0.67, 0.8, 1.0, 1.25, 1.5, 2.0]
+
+    /// One step in (or out), keeping the centre of the view still.
+    public func zoomIn() { step(Self.zoomSteps.first { $0 > zoom + 0.001 } ?? Self.maxZoom) }
+    public func zoomOut() { step(Self.zoomSteps.last { $0 < zoom - 0.001 } ?? Self.minZoom) }
+    private func step(_ z: Double) {
+        let c = CGPoint(x: viewport.width / 2, y: viewport.height / 2)
+        zoom(by: z / zoom, around: c)
     }
 
     /// 100 %, keeping the graph's top-left corner in view.
@@ -403,6 +415,9 @@ public final class WorkbenchModel: CanvasProblemsSource {
         let name = moves.count == 1 ? "Move \(graph.block(moves.keys.first!)?.label ?? moves.keys.first!)" : "Move \(moves.count) blocks"
         report(editor.moveBlocks(moves, name: name))
     }
+
+    /// A frame dragged by its body moves as one: every member by the same offset, one undo step.
+    public func moveFrame(_ f: FrameID, dx: Double, dy: Double) { moveCollapsedFrame(f, dx: dx, dy: dy) }
 
     /// LAB-2683 · D61: a collapsed frame moves as one: every member (ghosts too) by the same offset, one undo step;
     /// the frame goes with them and keeps its members.

@@ -355,7 +355,7 @@ final class FinalFollowupsViewTests: XCTestCase {
         let full = width(false), compact = width(true)
         XCTAssertGreaterThan(full, available, "the full row crowds at 1440 pt (the batch-3 snapshot wrapped)")
         XCTAssertLessThanOrEqual(compact, available, "the compact row fits")
-        XCTAssertEqual(WorkbenchToolbar.overflowItems, ["Tidy layout", "Fit", "Selection", "100%", "Present", "Capabilities", "Search"])
+        XCTAssertEqual(WorkbenchToolbar.overflowItems, ["Tidy layout", "Zoom in", "Zoom out", "Fit", "Selection", "100%", "Present", "Capabilities", "Search"])
         wb.toggleCapabilities()
         try themes { theme, s in
             fit(wb)
