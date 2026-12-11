@@ -1,0 +1,1 @@
+{"name": "idempotent re-run", "input": {}, "expect": {"result": "ok"}}

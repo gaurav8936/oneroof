@@ -147,6 +147,14 @@
           null
         ]
       }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "2.2.0 (LAB-2986): the tools this agent may call, by catalog id"
     }
   }
 }

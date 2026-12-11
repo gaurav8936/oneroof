@@ -1,0 +1,1 @@
+{"expect": {"result": "ok", "written": {"decision": "renew"}}, "input": {"decision": "renew", "doc": "ren-brightfern-0001", "note": "Renew; ask for a two-year price lock next time.", "vendor": "Brightfern Fleet Services LLC"}, "name": "renew Brightfern (answered from its recording: it writes)"}

@@ -1,0 +1,89 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "register-decision",
+  "name": "Register a decision",
+  "version": "1.0.0",
+  "summary": "Write the approved decision for one renewal to the contract register's outbox.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/register-decision.py"
+    ],
+    "timeout": 10
+  },
+  "input": {
+    "type": "object",
+    "required": [
+      "doc",
+      "vendor",
+      "decision"
+    ],
+    "properties": {
+      "doc": {
+        "type": "string",
+        "minLength": 1
+      },
+      "vendor": {
+        "type": "string",
+        "minLength": 1
+      },
+      "decision": {
+        "enum": [
+          "renew",
+          "renegotiate",
+          "terminate"
+        ]
+      },
+      "note": {
+        "type": "string"
+      }
+    }
+  },
+  "output": {
+    "type": "object",
+    "required": [
+      "result",
+      "summary"
+    ],
+    "properties": {
+      "result": {
+        "enum": [
+          "ok",
+          "escalate"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "written": {
+        "type": [
+          "object",
+          "null"
+        ]
+      }
+    }
+  },
+  "side_effects": "write",
+  "data_classes": [
+    "synthetic",
+    "confidential"
+  ],
+  "permissions": {
+    "callers": [
+      "renew-by-chat",
+      "people"
+    ],
+    "approval": "confirm"
+  },
+  "cost": {
+    "class": "free"
+  },
+  "latency": {
+    "class": "instant"
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/register-decision.py"
+  ]
+}

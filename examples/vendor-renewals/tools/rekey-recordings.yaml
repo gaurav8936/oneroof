@@ -1,0 +1,55 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "rekey-recordings",
+  "name": "Re-key the readers' recordings",
+  "version": "1.0.0",
+  "summary": "Maintenance: recompute each reader recording's key from split-schedule's text and refresh data/MANIFEST.yaml. Idempotent; never changes an answer.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/rekey-recordings.py"
+    ],
+    "timeout": 60
+  },
+  "input": {
+    "type": "object"
+  },
+  "output": {
+    "type": "object",
+    "required": [
+      "result",
+      "summary"
+    ],
+    "properties": {
+      "result": {
+        "enum": [
+          "ok"
+        ]
+      },
+      "summary": {
+        "type": "string"
+      }
+    }
+  },
+  "side_effects": "write",
+  "data_classes": [
+    "synthetic",
+    "confidential"
+  ],
+  "permissions": {
+    "callers": [
+      "people"
+    ],
+    "approval": "gate"
+  },
+  "cost": {
+    "class": "free"
+  },
+  "latency": {
+    "class": "fast"
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/rekey-recordings.py"
+  ]
+}

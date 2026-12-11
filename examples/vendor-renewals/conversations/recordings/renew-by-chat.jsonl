@@ -1,0 +1,6 @@
+{"output": {"choice": "ren-brightfern-0001"}, "step": "which"}
+{"output": {"answer": "Renew; ask for a two-year price lock next time."}, "step": "note"}
+{"output": {"confirmed": true}, "step": "confirm"}
+{"output": {"choice": "ren-brightfern-0001"}, "set": "declines", "step": "which"}
+{"output": {"answer": "Hold off: legal is reviewing."}, "set": "declines", "step": "note"}
+{"output": {"confirmed": false}, "set": "declines", "step": "confirm"}

@@ -87,6 +87,11 @@
             "string",
             "array"
           ]
+        },
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "description": "2.2.0 (LAB-2986): the tool this block calls, by its catalog id; an older command stays as its alias"
         }
       }
     },

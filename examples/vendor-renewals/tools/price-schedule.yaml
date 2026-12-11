@@ -1,0 +1,92 @@
+{
+  "format": "oneroof:tools@1",
+  "id": "price-schedule",
+  "name": "Read the fee schedule",
+  "version": "1.0.0",
+  "summary": "Read the current and renewal annual fee from Schedule A's lines and give the change in percent.",
+  "kind": "code",
+  "run": {
+    "command": [
+      "tools/price-schedule.py"
+    ],
+    "timeout": 20
+  },
+  "input": {
+    "type": "object",
+    "required": [
+      "input"
+    ],
+    "properties": {
+      "role": {
+        "type": "string"
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "block": {
+            "type": "string"
+          },
+          "case": {
+            "type": "object"
+          },
+          "carried": {
+            "type": "object"
+          },
+          "today": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "output": {
+    "type": "object",
+    "required": [
+      "result",
+      "outputs",
+      "summary"
+    ],
+    "properties": {
+      "result": {
+        "enum": [
+          "ok",
+          "escalate"
+        ]
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1
+      },
+      "outputs": {
+        "type": "object",
+        "required": [
+          "price"
+        ]
+      }
+    }
+  },
+  "side_effects": "none",
+  "data_classes": [
+    "synthetic",
+    "restricted"
+  ],
+  "permissions": {
+    "callers": [
+      "price-schedule",
+      "price"
+    ],
+    "approval": "none"
+  },
+  "cost": {
+    "class": "free",
+    "usd_per_call": 0
+  },
+  "latency": {
+    "class": "instant",
+    "p50_ms": 60
+  },
+  "tier": "L1",
+  "aliases": [
+    "tools/price-schedule.py"
+  ]
+}

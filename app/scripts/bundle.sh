@@ -62,6 +62,9 @@ rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' ../references
 # reference (NewSystem.standInSource), so the shipped reference stays as it is.
 mkdir -p "$APP/Contents/Resources/examples"
 rsync -a --delete --exclude '.DS_Store' --exclude 'emulator-state' ../examples/proposal-desk/ "$APP/Contents/Resources/examples/proposal-desk/"
+# 2.2.0 (LAB-2990 / LAB-2985): the starter SQLite connection's database and the example MCP server (Settings › Connectors).
+rsync -a --delete --exclude '.DS_Store' ../examples/connectors/ "$APP/Contents/Resources/examples/connectors/"
+rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' ../examples/mcp-servers/ "$APP/Contents/Resources/examples/mcp-servers/"
 # The eval engine (LAB-EVALS): a Python launcher + pinned requirements; `roof eval setup` installs Inspect beside the
 # app's data, never into the bundle.
 rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' Resources/evals/ "$APP/Contents/Resources/evals/"

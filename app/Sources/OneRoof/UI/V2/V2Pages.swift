@@ -71,7 +71,8 @@ struct V2SettingsPage: View {
                             "Which build you run, and how new ones arrive.",
                             "How much each agent may do without asking: Manual, Plan, Auto or Full (never asks).",
                             "Connect your Linear, test it, and see how One Roof reads your teams, projects, statuses and labels.",
-                            "Your own Hugging Face account for gated eval datasets, and each one's terms."]
+                            "Your own Hugging Face account for gated eval datasets, and each one's terms.",
+                            "Outside systems agents may use: add, authorise, test, health, scopes and where each may be used."]
 
     var body: some View {
         let pane = min(max(controller.v2SettingsPane, 0), SettingsView.v2Panes.count - 1)

@@ -22,6 +22,14 @@
 - **Train › Router.** A per-step router trained from experiment runs (eligible/canary, Wilson lower bound, cost, latency; the incumbent at cold start), examined against always-cheapest, always-strongest, the fixed rule and the oracle with regret, one request kind held out at a time; a fitness record of every state move (LAB-3008).
 - **Model router block (Factory).** Picks the model at run time from Train's router, falls back to the incumbent, escalates when the check fails, and logs every decision as its step; in the palette's Patterns (LAB-3009).
 - **`roof experiment`: invalid apart from fail.** New `one_of` and `equals_field` checks, `validity:` on any check, `incumbent:` on a model, and a `matrix` in summary.json (LAB-3008).
+- **Tools place (BUILD, ⌃⌘L).** A catalog of every tool a system can call: built in, the project's, imported MCP servers and connector actions. It shows contracts, Used by and Try a call (safe tools run on click; writes and outside calls need a confirm) (LAB-2980, LAB-2982).
+- **Tool contracts** (`tools/<id>.yaml`, `oneroof:tools@1`): schema in and out, side effects, data classes, permissions, cost, latency, tier and version, checked as T1–T3 (LAB-2981).
+- **Tool tests:** fixtures per tool, conformance against the contract, and recordings the emulator replays (never an invented answer) (LAB-2983).
+- **Human tools** (ask, confirm, choose, form, preview), and a conversation design replayed with recorded user turns: the renewals desk's Renew by chat (LAB-2984).
+- **MCP import:** read-only discovery (initialize and tools/list) of the servers this Mac's agents know, imported into the catalog with their schemas. An example server ships in `examples/mcp-servers` (LAB-2985).
+- **Factory blocks pick their tool from the catalog** (`tool: <id>`). Old typed commands keep working as aliases (LAB-2986).
+- **Settings › Connectors:** add, authorise, test, health, scopes and where each connection may be used. Secrets are references only (Keychain, gh, Settings › Linear). The starter set covers Gmail, Calendar, Drive, Slack, Linear, GitHub, Postgres, SQLite and HTTP (LAB-2987–LAB-2990).
+- **Connector actions are tools,** recorded for the emulator, and Ship › Connectors names a Settings connection (no duplicate credentials) (LAB-2991, LAB-2992).
 
 ## 2.1.7 — Agents drive sessions (staged 9 Dec 2026)
 

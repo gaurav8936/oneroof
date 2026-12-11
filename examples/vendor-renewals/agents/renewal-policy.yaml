@@ -5,6 +5,9 @@
   "serving": "in-process",
   "harness": "command block (plug-in slot contract)",
   "tools_context": [],
+  "tools": [
+    "renewal-decision"
+  ],
   "instructions": "tools/renewal-decision.py: apply data/register/renewal_policy.json in a fixed order (unproved terms, notice window, fee schedule, vendor register, approval limit, rules and fee change) and recommend renew, renegotiate, terminate or person, with the approver and every reason. It recommends; procurement approves at the gate.",
   "permissions": {
     "writes": [
