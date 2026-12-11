@@ -51,6 +51,7 @@ public enum MenuRenames {
         "History": "Scroll",   // LAB-2044: a shortcut set on View › Scroll reaches History   // LAB-2072: a shortcut set on Evals stays; LAB-2039/2049: shortcuts set under Machine or Work keep working
         "Sessions Column": "Toggle Sidebar", "Plan": "Toggle Plan Panel", "Files Tab": "File Browser", "Changes": "Review Changes",
         "Focus: Step On": "Focus: Terminal Only", "Sessions": "Focus Terminal",
+        "Open QA": "Open Trials",   // LAB-3007: Trials is QA; a shortcut set on Open Trials keeps working
     ]
 
     /// The overrides with each new title given its old title's override (unless it has its own), chains followed.

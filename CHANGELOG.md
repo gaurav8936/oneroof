@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.2.0
+
+The studio places: Experiments and the router, Tools and Connectors, Observability (Trace), Agent design, work without picking an agent, and Home › Flashback.
+
+- **Ship › Targets: deploy a studio project to a target.** `roof ship targets|package|deploy|rollback|status|history` and a generic GitOps + Argo CD target kind; the package carries playbooks, templates, policy and a content hash, and the gates run before a deploy (LAB-3019).
+
+- **Observability: Trace › Traces, Cost and Settings.** One Roof records its own work, roofd's sessions and loop runs, and your Claude Code, Codex and Kimi sessions as traces (OpenTelemetry GenAI spans): a waterfall per trace, each turn's tokens and estimated cost, each tool call with its (redacted) arguments and result. Kept on this Mac 14 days; optional export to your own Langfuse (LAB-2993, LAB-2994, LAB-2995, LAB-2996).
+- **Cost, errors, slow tools and quota burn** in Trace › Cost and on the Resources page, with alerts when a line is crossed (LAB-2997).
+- **Redaction and Clear all:** keys, tokens, emails and your own patterns are taken out before anything is stored (LAB-2998).
+- **The release gate records the Mac's state** (free disk, disk I/O, load, processes, Spotlight, swap) in env.json and shows it next to any regression (LAB-2999).
+- **Home › Flashback: since yesterday.** Home opens with a "Since yesterday" card and a full Flashback page: what was done, shipped and learned in the last 24 h, and where the process drifted (docs folders outside the vocabulary, commits with no issue key, a release with no CHANGELOG entry …), every line linked to its session, commit, issue, loop run or file. A nightly `flashback-nightly` loop (05:00) builds it on this Mac from a session archive, the repos, loop runs, handoffs and gotchas; nothing leaves the Mac (LAB-2953–LAB-2960).
+- **Agent design: who plans, who works, who decides.** Agents › Architecture shows each system's orchestrator,
+  planner, worker subagents, adjudicators and gates, each with a typed contract checked on every step, and the live DAG
+  (LAB-2966, LAB-2973).
+- **Factory › Agent run.** Runs a system through the new DAG runner on the emulator (recorded stand-ins, no model calls):
+  steps side by side, the writer fanned out per section, retries that climb L1 → L2 → L3, budgets, a timeline against
+  serial, context packs with versions and a cache, a staged run folder, the adjudicator's decisions with evidence, and
+  insights from every run's tool calls (LAB-2967–2972).
+- **Work without picking an agent.** + New › Work… takes the work in your words; the work planner splits it into steps and gives each an agent, account and model with the reason (rules, quota left, what would go unused, its record); change any pick; Start is a dry run by default (LAB-2976, LAB-2978). Help: Work without picking an agent.
+- **Agent and account registry + quota forecast.** Work planner › Quota lists every account on this Mac with its windows, when each runs out at the current pace or how much will go unused, its rules, models, record and cost (LAB-2974, LAB-2975).
+- **Close sessions early.** Work planner › Lifecycle watches started work: closes a session when its done-when is reached or it stalls (asks first unless you allow it), hands off when a window is nearly spent, never answers a permission prompt (LAB-2977). Evaluation against your past picks: docs/reports/20261210_agentless-planner-vs-owner-picks.md (LAB-2979).
+- **Experiments (SANDBOX, ⌃⌘M).** Open an experiment file, Plan (grid, live prices, budget cap), Run with live progress, then the requests × models matrix (pass rate and cost per cell, invalid outputs apart from fails), each model's totals and the quality-per-cost frontier; Export for Train (LAB-3007).
+- **Trials is now QA.** Same place, key (⌃⌘X), data and folder; `roof qa` joins `roof trials` and `roof scenarios`, and a shortcut set on Open Trials carries to Open QA (LAB-3007).
+- **Train › Router.** A per-step router trained from experiment runs (eligible/canary, Wilson lower bound, cost, latency; the incumbent at cold start), examined against always-cheapest, always-strongest, the fixed rule and the oracle with regret, one request kind held out at a time; a fitness record of every state move (LAB-3008).
+- **Model router block (Factory).** Picks the model at run time from Train's router, falls back to the incumbent, escalates when the check fails, and logs every decision as its step; in the palette's Patterns (LAB-3009).
+- **`roof experiment`: invalid apart from fail.** New `one_of` and `equals_field` checks, `validity:` on any check, `incumbent:` on a model, and a `matrix` in summary.json (LAB-3008).
+- **Tools place (BUILD, ⌃⌘L).** A catalog of every tool a system can call: built in, the project's, imported MCP servers and connector actions. It shows contracts, Used by and Try a call (safe tools run on click; writes and outside calls need a confirm) (LAB-2980, LAB-2982).
+- **Tool contracts** (`tools/<id>.yaml`, `oneroof:tools@1`): schema in and out, side effects, data classes, permissions, cost, latency, tier and version, checked as T1–T3 (LAB-2981).
+- **Tool tests:** fixtures per tool, conformance against the contract, and recordings the emulator replays (never an invented answer) (LAB-2983).
+- **Human tools** (ask, confirm, choose, form, preview), and a conversation design replayed with recorded user turns: the renewals desk's Renew by chat (LAB-2984).
+- **MCP import:** read-only discovery (initialize and tools/list) of the servers this Mac's agents know, imported into the catalog with their schemas. An example server ships in `examples/mcp-servers` (LAB-2985).
+- **Factory blocks pick their tool from the catalog** (`tool: <id>`). Old typed commands keep working as aliases (LAB-2986).
+- **Settings › Connectors:** add, authorise, test, health, scopes and where each connection may be used. Secrets are references only (Keychain, gh, Settings › Linear). The starter set covers Gmail, Calendar, Drive, Slack, Linear, GitHub, Postgres, SQLite and HTTP (LAB-2987–LAB-2990).
+- **Connector actions are tools,** recorded for the emulator, and Ship › Connectors names a Settings connection (no duplicate credentials) (LAB-2991, LAB-2992).
+
 ## 2.1.9 — Usage card, + New menu, Proposal desk and experiments
 
 - **Agent use stays in view.** The rail's seat usage is now a card pinned above Settings: the busiest seats at a glance,

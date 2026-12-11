@@ -75,7 +75,8 @@ enum KeymapV2 {
         // LAB-2332: the new places take letters (Place.controlKey); ⌃⌘F stays macOS's full screen, so Factory is ⌃⌘P.
         .agents: Key("a", [.control, .command]), .factory: Key("p", [.control, .command]),
         .train: Key("r", [.control, .command]), .ship: Key("s", [.control, .command]),
-        .intake: Key("i", [.control, .command])]   // LAB-2452: ⌃⌘I was free (no menu item, place or macOS default)
+        .intake: Key("i", [.control, .command]),
+        .tools: Key("l", [.control, .command])]   // 2.2.0 (LAB-2982): ⌃⌘L was free   // LAB-2452: ⌃⌘I was free (no menu item, place or macOS default)
     static let layouts: [Key] = (1...3).map { Key("\($0)", [.control, .option, .command]) }  // Single, Grid, Wall (LAB-2044: Scroll → History)
     static let focusBack = Key("f", [.shift, .option, .command])
     /// V2 F3 (§ 4.2): Check and Build in a place that has both. Hidden view shortcuts, not menu items: the key window

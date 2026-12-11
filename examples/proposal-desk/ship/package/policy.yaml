@@ -1,0 +1,12 @@
+# Proposal desk · routing policy and promotion thresholds, v0 (owner-set). Synthetic. Shipped as data with the package.
+policy:
+  cold_start: incumbent            # no evidence yet: serve the incumbent model
+  fallback_to_incumbent: true      # evidence but nothing qualified: a labelled fallback, never a silent abstain
+  quality_floor: 0.6
+  access_strategy: best_overall
+thresholds:
+  status: v0, owner-set
+  canary: {min_n: 20, min_lcb: 0.60}
+  eligible: {min_n: 50, min_lcb: 0.75}
+  demote_below_lcb: 0.40
+  demote_min_n: 20

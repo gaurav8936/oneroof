@@ -14,7 +14,8 @@ struct StudioPlacePage: View {
     weak var controller: MainWindowController?
     @ObservedObject var center = StudioCenter.shared
     @ObservedObject var projects = ProjectCenter.shared
-    @State private var tab = "overview"
+    // LAB-2973: ONEROOF_SELFTEST_STUDIOTAB opens a place on one tab (self-test captures).
+    @State private var tab = AgentDesignSelfTest.initialTab ?? "overview"
     /// V2 F3: the Factory's Check | Build (§ 4.2).
     @ObservedObject var build = FactoryBuildCenter.shared
     /// V2 F5: Intake's and Agents' Check | Build.
@@ -65,6 +66,7 @@ struct StudioPlacePage: View {
         }
         .background(t.window.color)
         .onAppear { EmulatorCenter.shared.ensureStarted(); if center.snapshot.bodies.isEmpty { center.refresh() } }
+        .onReceive(RouterOpenRequest.shared.$pending) { p in if p && place == .train { RouterOpenRequest.shared.pending = false; tab = "router" } }   // LAB-3008: Experiments → Train the router
         .accessibilityElement(children: .contain)
         .accessibilityLabel(place.title)
     }
@@ -81,13 +83,15 @@ struct StudioPlacePage: View {
         case .factory:
             return [.init(id: "overview", title: "Overview"), .init(id: "recipes", title: "Recipes", count: AgentRecipes.load().recipes.count),
                     .init(id: "runs", title: "Runs", count: FactoryCenter.shared.runs.count),
-                    .init(id: "cases", title: "Cases", count: StudioFacts.cases(s).count), caps]
+                    .init(id: "cases", title: "Cases", count: StudioFacts.cases(s).count),
+                    .init(id: "agentrun", title: "Agent run"), caps]   // LAB-2968 · LAB-2973
         case .agents:
-            return [.init(id: "overview", title: "Overview"), .init(id: "agents", title: "Agents"), .init(id: "records", title: "Work records"),
+            return [.init(id: "overview", title: "Overview"), .init(id: "architecture", title: "Architecture"),   // LAB-2966 · LAB-2973
+                    .init(id: "agents", title: "Agents"), .init(id: "records", title: "Work records"),
                     .init(id: "models", title: "Models"), caps]
         case .train:
             return [.init(id: "overview", title: "Overview"), .init(id: "new", title: "New job"), .init(id: "compare", title: "Compare"),
-                    .init(id: "registry", title: "Registry and label next"), caps]
+                    .init(id: "registry", title: "Registry and label next"), .init(id: "router", title: "Router"), caps]   // LAB-3008: Router
         case .ship:
             return [.init(id: "overview", title: "Overview"), .init(id: "package", title: "Package"), .init(id: "promote", title: "Promote"),
                     .init(id: "deploys", title: "Deploys and rollback"), caps]
@@ -401,6 +405,8 @@ struct FactoryPlace: View {
     var body: some View {
         let s = center.snapshot
         switch tab {
+        case "agentrun":
+            AgentRunTab(tab: $tab)
         case "recipes":
             StudioCrumb(place: "Factory", item: "Recipes") { tab = "overview" }
             Text("Which crew does each job, and how?").ui(26, .bold).foregroundStyle(t.text.color)
@@ -633,6 +639,8 @@ struct AgentsPlace: View {
     var body: some View {
         let s = center.snapshot
         switch tab {
+        case "architecture":
+            AgentArchitectureTab(tab: $tab)
         case "agents":
             StudioCrumb(place: "Agents", item: "Agents") { tab = "overview" }
             Text("What is each agent made of?").ui(26, .bold).foregroundStyle(t.text.color)
@@ -737,6 +745,9 @@ struct TrainPlace: View {
             StudioCrumb(place: "Train", item: "Compare") { tab = "overview" }
             Text("What changed, and did it help by more than the noise?").ui(26, .bold).foregroundStyle(t.text.color)
             StudioTrain().studioShow(["Jobs"])
+        case "router":   // LAB-3008: the router model v0, its exam and its fitness record
+            StudioCrumb(place: "Train", item: "Router") { tab = "overview" }
+            TrainRouterView()
         case "registry":
             StudioCrumb(place: "Train", item: "Registry and label next") { tab = "overview" }
             Text("Where did each model come from, and what should we label next?").ui(26, .bold).foregroundStyle(t.text.color)

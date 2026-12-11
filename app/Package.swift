@@ -17,7 +17,8 @@ let package = Package(
         + [.executable(name: "oneroof-trials", targets: ["oneroof-trials"]),
            .executable(name: "oneroof-scenarios", targets: ["oneroof-scenarios"]),
            .executable(name: "oneroof-new-system", targets: ["oneroof-new-system"]),
-           .executable(name: "oneroof-harness", targets: ["oneroof-harness"])],
+           .executable(name: "oneroof-harness", targets: ["oneroof-harness"]),
+           .executable(name: "oneroof-flashback", targets: ["oneroof-flashback"])],
     targets: (hasGhostty ? appTargets : []) + (hasRoofVT ? roofdTargets : []) + [
         // Pure Swift: sessions, roofd client, account probe, store, grouping, schedules, themes. Unit-tested.
         .target(
@@ -73,6 +74,14 @@ let package = Package(
             name: "oneroof-harness",
             dependencies: ["OneRoofCore"],
             path: "Sources/oneroof-harness",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+
+        // LAB-2955 · `oneroof-flashback`: the Flashback nightly digest, headless (the flashback-nightly loop runs it). OneRoofCore only.
+        .executableTarget(
+            name: "oneroof-flashback",
+            dependencies: ["OneRoofCore"],
+            path: "Sources/oneroof-flashback",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
 

@@ -158,9 +158,9 @@ final class F9Batch2ViewTests: XCTestCase {
         try BuildPlaceFiles.write(manifest, project: p, rel: "package/manifest.yaml")
         let held = PromotionPathModel(project: p, readOnly: false, evidence: F6Example.evidence())
         XCTAssertEqual(held.headline, "2015.1 held before Staging")
-        XCTAssertTrue(held.line.hasPrefix("Trials: "), held.line)
+        XCTAssertTrue(held.line.hasPrefix("QA: "), held.line)
         held.promote()
-        XCTAssertTrue(held.message?.hasPrefix("Not promoted: Trials: ") == true, held.message ?? "")
+        XCTAssertTrue(held.message?.hasPrefix("Not promoted: QA: ") == true, held.message ?? "")
         XCTAssertNil(SystemProjectChecks.read(p, PromotionPath.promotionsFile))
         try render(page("Ship", Self.shipTabs, "Path", .daylight) { PromotionPathView(model: held, theme: .daylight, snapshot: true) }, Self.size, "f9b2-path-held-by-trials-light")
 

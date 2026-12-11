@@ -2,7 +2,7 @@
   "project": "renewals-desk",
   "drafted_from": "acme-2015 (New system, documents archetype)",
   "written": "2026-12-05",
-  "total_bytes": 233878,
+  "total_bytes": 267104,
   "files": [
     {
       "path": "agents/citation-prover.yaml",
@@ -49,24 +49,24 @@
       "class": "synthetic",
       "source": "written for the renewals desk on New system's documents archetype",
       "licence": "same as One Roof",
-      "sha256": "b81eb1cfbd460174b56c307fb235024350494b201d09c35ccd39047e5910876c",
-      "bytes": 1155
+      "sha256": "7288a46bf1c944057e8981130b4d20a766d7e347b7634889e527206d19db6a17",
+      "bytes": 1194
     },
     {
       "path": "agents/renewal-policy.yaml",
       "class": "synthetic",
       "source": "written for the renewals desk on New system's documents archetype",
       "licence": "same as One Roof",
-      "sha256": "63e8e1861213113ca5ad868f71c82b2829cb86085d8067d893e493a3027be77b",
-      "bytes": 1636
+      "sha256": "14dd8e4064bf809fdecf65555fb921a0914a5025f526151656d6932c35932666",
+      "bytes": 1677
     },
     {
       "path": "agents/split-schedule.yaml",
       "class": "synthetic",
       "source": "written for the renewals desk: Schedule A is cut out before the readers",
       "licence": "same as One Roof",
-      "sha256": "5d868c4a2d929090ccb4f7ffa6a273d6403484a340bbae926d6a857752e5e329",
-      "bytes": 1267
+      "sha256": "dd1ce9418a460999009522573d175d0fa68c99e8a878bac61e60d5abe46b6a4d",
+      "bytes": 1306
     },
     {
       "path": "agents/strong-reader.yaml",
@@ -75,6 +75,22 @@
       "licence": "same as One Roof",
       "sha256": "780e34e8d9604cdcb0a425adb50644e81b7ed04e162099c9b84b43dcebe79f45",
       "bytes": 1339
+    },
+    {
+      "path": "conversations/recordings/renew-by-chat.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "1b573ebd4f9667b14514ed082b6daae6b5adc141e030df98d86eb7775c0efabb",
+      "bytes": 448
+    },
+    {
+      "path": "conversations/renew-by-chat.yaml",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "a14e1837603f424deca9a00db714b27f971a623d126c29a08c2281356381b82b",
+      "bytes": 1565
     },
     {
       "path": "data/documents/index.json",
@@ -489,8 +505,8 @@
       "class": "synthetic",
       "source": "written for the renewals desk on New system's documents archetype",
       "licence": "same as One Roof",
-      "sha256": "f4edc4140d3ab07502853efaa6ceb26d86b1f7b098aa9356cbb8e511bd27d35e",
-      "bytes": 11184
+      "sha256": "e77672fa1478c3a5312723b4a0dffebe5572a5c3c029bfc24a0f4b93cbd9116a",
+      "bytes": 11282
     },
     {
       "path": "ship/environments.yaml",
@@ -517,12 +533,116 @@
       "bytes": 2308
     },
     {
+      "path": "tools/fixtures/price-schedule.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "33127104b51225b41f356f0b4c8d0fde4497cc1c21be0c3a3beccc93e2c84841",
+      "bytes": 4490
+    },
+    {
+      "path": "tools/fixtures/register-decision.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "6f9c9227a8829793d6e0ac4503ea64bd996a9a6c2e5a12078ec7fdf516171cf3",
+      "bytes": 296
+    },
+    {
+      "path": "tools/fixtures/rekey-recordings.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "6f3eda7dbf4ed801793370a6b175e0432e087dc8d2e7486ff3fd30518001304d",
+      "bytes": 71
+    },
+    {
+      "path": "tools/fixtures/renewal-decision.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "2bbc16b31bd7beb0acb7bf6eec8a9087163add4f47036f138bf0b0fbfac9713f",
+      "bytes": 1972
+    },
+    {
+      "path": "tools/fixtures/split-schedule.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "b9185c7809a8ab8900ad688a2db13d3b4e886ec4f6d3da056f94284f4e16c53c",
+      "bytes": 678
+    },
+    {
       "path": "tools/price-schedule.py",
       "class": "synthetic",
       "source": "written for the renewals desk on New system's documents archetype",
       "licence": "same as One Roof",
       "sha256": "ac90142c83c3a2562a0abc0bd84ade1547ee42d9f4319aca9ce26a82545a7e71",
       "bytes": 3410
+    },
+    {
+      "path": "tools/price-schedule.yaml",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "14fc16161341c4b15b581bce88f71262ed859e47914f8f1e5e868d24416f0c54",
+      "bytes": 1623
+    },
+    {
+      "path": "tools/recordings/price-schedule.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "8a527b41286ab79ea56508f7fcfa4074c0efd3e00683250aaac0cfd33defcf59",
+      "bytes": 5237
+    },
+    {
+      "path": "tools/recordings/register-decision.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "640c361a927d84f1729c9fa4262002f44ddb721b8dab24fd01bab3d91c2350f6",
+      "bytes": 709
+    },
+    {
+      "path": "tools/recordings/rekey-recordings.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "4289601e59757764fbc9f061851aa5cdfd76fc88a4f99f933b2c125dc3451dfd",
+      "bytes": 377
+    },
+    {
+      "path": "tools/recordings/renewal-decision.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "da48ac2cfeb9fa5e9852d368991a8dffee58082e74431a38dde4e1e43a7039ab",
+      "bytes": 4107
+    },
+    {
+      "path": "tools/recordings/split-schedule.jsonl",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "7b037a1a1f349a5614d2616b0e4967549ff29b6d81cba111b11e5814d8829235",
+      "bytes": 4028
+    },
+    {
+      "path": "tools/register-decision.py",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "dcf63c5fb626060385a34586d4db18fde57b5c3fc5c2a32b334ce16bde067531",
+      "bytes": 1546
+    },
+    {
+      "path": "tools/register-decision.yaml",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "e86457e4639f865c4d688bd7e3678d3ffddbfb921a430d4da29ad47561559a85",
+      "bytes": 1516
     },
     {
       "path": "tools/rekey-recordings.py",
@@ -533,6 +653,14 @@
       "bytes": 3506
     },
     {
+      "path": "tools/rekey-recordings.yaml",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "2d3a494d7038aa8c14bc73ef36c953c9190351e87c61dc201ca887ea13171aa9",
+      "bytes": 1005
+    },
+    {
       "path": "tools/renewal-decision.py",
       "class": "synthetic",
       "source": "written for the renewals desk on New system's documents archetype",
@@ -541,12 +669,28 @@
       "bytes": 7045
     },
     {
+      "path": "tools/renewal-decision.yaml",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "f01ea146c0d8fdbf9c6401e268f6bd0fbfdd2e47a52b98a71432275a51e40662",
+      "bytes": 1698
+    },
+    {
       "path": "tools/split-schedule.py",
       "class": "synthetic",
       "source": "written for the renewals desk: Schedule A is cut out before the readers",
       "licence": "same as One Roof",
       "sha256": "bf95db1b8f737a05f1da70773591d0af2b948d1424849107aecb123158a4e138",
       "bytes": 3004
+    },
+    {
+      "path": "tools/split-schedule.yaml",
+      "class": "synthetic",
+      "source": "written for the renewals desk: tools, fixtures, recordings and a conversation (One Roof 2.2.0)",
+      "licence": "same as One Roof",
+      "sha256": "ceb10f2824e9ef0de7eddc7eab8a7dfd0f6be5c79372094dfc8b80173d93e952",
+      "bytes": 1643
     },
     {
       "path": "trials/cast.yaml",

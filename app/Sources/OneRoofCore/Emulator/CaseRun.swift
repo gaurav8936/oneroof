@@ -22,6 +22,10 @@ struct CaseRun {
     var answered: [String: JSONValue] = [:]
     /// The run state's outputs so far (`<stage>.<output>`), handed to a command block.
     var runOutputs: [String: String] = [:]
+    /// LAB-3009: the model a model-router block chose for a role (it plays that role's step), and the models already
+    /// tried on this case whose check failed (the router escalates past them when the run comes back to it).
+    var routedModels: [String: String] = [:]
+    var routedTried: [String: [String]] = [:]
 
     struct Context {
         var docketRef: String?
@@ -86,7 +90,7 @@ struct CaseRun {
                        mode: String = "real", result: String = "ok", recordedFrom: JSONValue? = nil, cost: Double = 0) {
         // A `slow` fault (run-only, § 22.8) adds its milliseconds to the block's step.
         let ms = Int(Date().timeIntervalSince(t0) * 1000) + (engine.faults?.slowMs(at: block.isEmpty ? role : block, role: role) ?? 0)
-        let model = def["model"]?.string ?? (mode == "real" ? "code" : "model")
+        let model = routedModels[role] ?? def["model"]?.string ?? (mode == "real" ? "code" : "model")   // LAB-3009: the routed model
         let agent = def["agent"]?.string ?? role
         steps.append(.object(["n": .number(Double(steps.count + 1)), "block_id": .string(block.isEmpty ? role : block),
                               "role": .string(role), "kind": .string(kind), "agent": .string(agent),
@@ -157,10 +161,13 @@ struct CaseRun {
         case "rules": rules(role, def)
         case "committer": committer(role, def)
         case "router": router(role, def)
+        case ModelRouterBlock.kind: modelRouter(role, def)   // LAB-3009
         case "command": command(role, def)
         default:
             // A designer-invented code part with a `command` runs on the plug-in slot contract (LAB-2615).
             if def["command"] != nil { command(role, def); return }
+            // 2.2.0 (LAB-2986): a block that names a catalog tool (ToolBlock.swift).
+            if let tool = def["tool"]?.string { toolBlock(role, def, tool: tool); return }
             // LAB-3004: a model role with a studio task type answers from its agent's recordings (TaskModelPart.swift).
             if Self.playsTaskModel(def) { taskModel(role, def); return }
             step(role, kind: kind, def: def, t0: Date(), summary: "no emulator part plays \(kind) yet: skipped", decidedBy: "skipped", mode: "skipped", result: "skipped")
@@ -663,7 +670,7 @@ struct CaseRun {
         let failedWrite = clean && auto && !committed
         step(role, kind: "committer", def: def, t0: t0,
              summary: committed ? "committed to the outbox (emulated system of record)" + (attempts.count > 1 ? " after \(attempts.count) attempts, same key" : "")
-                : blocked ? "\(system) has no stand-in: nothing committed (Trials never writes to a real system), sent to a person"
+                : blocked ? "\(system) has no stand-in: nothing committed (QA never writes to a real system), sent to a person"
                 : failedWrite ? "the write failed twice with the same key: nothing written, sent to a person"
                 : "not committed: " + (clean ? "a person must sign off" : "awaiting field review"),
              output: attempts.isEmpty ? .null : .object(["attempts": .array(attempts)]),

@@ -1,0 +1,64 @@
+# Proposal desk · request-classifier step · a model-routing experiment (LAB-3006 runner, LAB-3007 Experiments place).
+#
+# Which model should label a sales request's kind? Every request × every model × repeats, scored by code.
+# Brightline Studio, its clients and every request here are fictitious and synthetic (copied from data/requests.jsonl
+# with the label the classifier should give: a request with missing facts is "escalate", never guessed).
+#   roof experiment plan examples/proposal-desk/experiments/classify-request.experiment.yaml
+#   roof experiment run  examples/proposal-desk/experiments/classify-request.experiment.yaml --parallel 4
+# Or open Experiments in One Roof (⌃⌘M), pick this file, Plan, Run.
+#
+# Scoring: `one_of` is a validity check (an answer that is not one of the labels is INVALID: not usable at all),
+# `equals_field` is the quality check (a valid label that is wrong is a FAIL). Train's router counts invalid outputs
+# against a model (LAB-3008).
+
+id: proposal-desk-classify
+title: Proposal desk, request classifier (synthetic)
+
+system:
+  name: proposal-desk
+  step: request-classifier
+  task_type: classify
+  reference_run: hand-written synthetic requests (data/requests.jsonl)
+
+prompt:
+  system: |
+    You label sales requests for Brightline Studio, a small design and web studio.
+    Answer with exactly one label and nothing else.
+  template: |
+    Labels:
+    - renewal: the client renews an existing retainer or service
+    - single-service: one new service (a website, a brand refresh, an audit)
+    - multi-service-enterprise: an enterprise client asking for several services together
+    - campaign: a marketing campaign with a launch date
+    - escalate: the request is missing facts we need (no budget, no date or no clear service); never guess
+
+    Request:
+    {{request.text}}
+
+    Label:
+
+requests:
+  path: classify-requests.jsonl
+
+models:
+  - {id: mistralai/mistral-small-3.2-24b-instruct, tier: small, incumbent: true}
+  - {id: google/gemini-2.5-flash-lite, tier: small}
+  - {id: meta-llama/llama-3.1-8b-instruct, tier: small}
+  - {id: openai/gpt-oss-120b, tier: mid}
+
+repeats: 2
+
+generation:
+  max_tokens: 400
+  temperature: 0
+  retries: 2
+  timeout: 90
+
+budget:
+  max_usd: 0.20
+  expected_output_tokens: [2, 200]
+
+scoring:
+  checks:
+    - {name: one_of, labels: [renewal, single-service, multi-service-enterprise, campaign, escalate]}
+    - {name: equals_field, field: expected}

@@ -1,0 +1,64 @@
+{
+  "format": "oneroof:conversation@1",
+  "id": "renew-by-chat",
+  "name": "Renew by chat: choose \u2192 ask \u2192 confirm \u2192 register",
+  "summary": "A procurement lead acts on one renewal by talking: pick the contract, add a note, confirm, and the decision is registered.",
+  "steps": [
+    {
+      "id": "which",
+      "tool": "human.choose",
+      "input": {
+        "question": "Which renewal do you want to act on?",
+        "options": [
+          "ren-brightfern-0001",
+          "ren-cindergate-0008"
+        ]
+      },
+      "save": {
+        "doc": "choice"
+      }
+    },
+    {
+      "id": "vendor",
+      "tool": "oneroof.json_get",
+      "input": {
+        "path": "data/documents/renewal/{doc}.key.json",
+        "at": "fields.vendor_name.value"
+      },
+      "save": {
+        "vendor": "value"
+      },
+      "say": "Looked up the vendor: {vendor}"
+    },
+    {
+      "id": "note",
+      "tool": "human.ask",
+      "input": {
+        "question": "Any note for procurement about {vendor}?",
+        "placeholder": "a sentence"
+      },
+      "save": {
+        "note": "answer"
+      }
+    },
+    {
+      "id": "confirm",
+      "tool": "human.confirm",
+      "input": {
+        "action": "Register renew for {vendor} ({doc}) in the contract register",
+        "details": "Note: {note}"
+      },
+      "stop_if": "confirmed == false"
+    },
+    {
+      "id": "act",
+      "tool": "register-decision",
+      "input": {
+        "doc": "{doc}",
+        "vendor": "{vendor}",
+        "decision": "renew",
+        "note": "{note}"
+      }
+    }
+  ]
+}

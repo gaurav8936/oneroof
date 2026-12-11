@@ -49,6 +49,13 @@ final class ProjectCenter: ObservableObject {
         EmulatorCenter.shared.load(project: current)
     }
 
+    /// 2.2.0 self-test (ONEROOF_SELFTEST_STUDIO_PROJECT): open a project folder for this run only (never remembered).
+    func useForSelfTest(_ path: String) {
+        guard FileManager.default.fileExists(atPath: (path as NSString).appendingPathComponent("system.yaml")) else { return }
+        if !projects.contains(where: { $0.path == path }) { projects.append(ProjectRef(name: (path as NSString).lastPathComponent, path: path, readOnly: false)) }
+        currentPath = path
+    }
+
     /// A project made elsewhere (New system): remember it and open it.
     func adopt(_ p: ProjectRef) { remember(p) }
 

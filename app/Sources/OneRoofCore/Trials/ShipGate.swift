@@ -151,7 +151,7 @@ extension PromotionGate {
     public static func decide(exams: [ExamRun], package: [PackageChecks.Finding], emulator: Bool = false, trials: TrialsGate?) -> (ok: Bool, reasons: [String]) {
         var r = decide(exams: exams, package: package, emulator: emulator)
         if let t = trials, !t.ok {
-            r.reasons += t.reasons.map { "Trials: \($0)" }
+            r.reasons += t.reasons.map { "QA: \($0)" }
             r.ok = false
         }
         return r

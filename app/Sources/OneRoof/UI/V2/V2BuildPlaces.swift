@@ -258,7 +258,7 @@ struct BuildPlacePage: View {
         switch place {
         case "evals": return ["Golden set builder", "Exam runs", "Watch"]
         case "train": return ["Pipeline", "Labelling queue"]
-        case "ship": return ["Package composer", "Path", "Connectors"]
+        case "ship": return ["Package composer", "Path", "Connectors", "Targets"]   // LAB-3019: Targets
         default: return ["System map", "Dataset", "Triggers"]
         }
     }
@@ -315,6 +315,7 @@ struct BuildPlacePage: View {
         case "ship":
             if center.shipTab == "Path", let m = center.pathModel() { PromotionPathView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
             else if center.shipTab == "Connectors", let m = center.connectorsModel() { ConnectorsView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+            else if center.shipTab == "Targets" { ShipTargetsView(project: projects.current.path, theme: t.name).id(projects.current.path) }
             else if let m = center.composerModel() { PackageComposerView(model: m, theme: t.name) } else { empty("Open a project under Designing.") }
         default:
             if center.emulatorTab == "Dataset", let m = center.datasetModel() { DatasetBoardView(model: m, theme: t.name).id(ObjectIdentifier(m)) }

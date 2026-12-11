@@ -94,7 +94,7 @@ final class TrialsT7ViewTests: XCTestCase {
         XCTAssertNotNil(held.workbench.graph.block("gate.trials"))
         XCTAssertEqual(held.workbench.states["gate.trials"], .error)
         held.promote(.staging)
-        XCTAssertTrue(held.message?.contains("Trials:") == true, held.message ?? "")
+        XCTAssertTrue(held.message?.contains("QA:") == true, held.message ?? "")
         held.workbench.selection = .block("gate.trials")
         let size = CGSize(width: 1440, height: 1000)
         for (theme, look) in [(ThemeName.daylight, "light"), (.midnight, "dark")] {

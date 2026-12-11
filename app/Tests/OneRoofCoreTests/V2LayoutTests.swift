@@ -104,7 +104,7 @@ final class V2LayoutTests: XCTestCase {
         XCTAssertEqual(V2Layout.columnWidth(step: .focus, saved: 320, focusWide: nil), V2Layout.focusLane)
         XCTAssertEqual(V2Layout.columnWidth(step: .focus, saved: 320, focusWide: 260), 260)
         XCTAssertEqual(V2Layout.columnWidth(step: .focus, saved: nil, focusWide: 900), 440)
-        XCTAssertEqual(V2Layout.columnWidth(step: .sessions, saved: 480, focusWide: 260), 480, "other steps keep theirs")   // Trials T1a: 480 (the step-1 minimum is 466 with 16 places)
+        XCTAssertEqual(V2Layout.columnWidth(step: .sessions, saved: 520, focusWide: 260), 520, "other steps keep theirs")   // LAB-3007: 520 (the step-1 minimum is 508 with 18 places)
         XCTAssertNil(V2Layout.focusLaneSnap(dragged: 52))
         XCTAssertNil(V2Layout.focusLaneSnap(dragged: 109))
         XCTAssertEqual(V2Layout.focusLaneSnap(dragged: 700), 440)

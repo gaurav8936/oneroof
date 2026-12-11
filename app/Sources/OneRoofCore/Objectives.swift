@@ -27,6 +27,9 @@ public struct Objective: Codable, Identifiable, Equatable, Sendable {
     public var rotating: [String: String] = [:]      // step id → agent being rotated away from
     /// Step agents start in their auto-approve mode. Off by default; only steps started after it changes.
     public var autoApprove = false
+    /// LAB-2977: started from + New › Work… (agentless): steps start in the owner's chosen permission mode per agent
+    /// (Settings › Permissions) on the account the work planner gave them, and close early through the lifecycle.
+    public var agentless = false
 
     public init(id: String = UUID().uuidString, title: String, doneWhen: String = "", repoPath: String = Workspace.projectsRoot,
                 workstream: String? = nil, urgency: String = "week", budget: String = "normal", notes: String = "") {
@@ -37,7 +40,7 @@ public struct Objective: Codable, Identifiable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, doneWhen, repoPath, workstream, urgency, budget, notes, status, createdAt, plannerSession, plan,
-             stepSessions, stepResults, rotations, rotating, autoApprove
+             stepSessions, stepResults, rotations, rotating, autoApprove, agentless
     }
 
     public init(from d: Decoder) throws {
@@ -59,6 +62,7 @@ public struct Objective: Codable, Identifiable, Equatable, Sendable {
         rotations = try c.decodeIfPresent([String: Int].self, forKey: .rotations) ?? [:]
         rotating = try c.decodeIfPresent([String: String].self, forKey: .rotating) ?? [:]
         autoApprove = try c.decodeIfPresent(Bool.self, forKey: .autoApprove) ?? false
+        agentless = try c.decodeIfPresent(Bool.self, forKey: .agentless) ?? false
     }
 
     public var slug: String {

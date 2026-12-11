@@ -10,8 +10,10 @@ enum CentreView: String, CaseIterable, Codable {
     case history   // LAB-2044: the History place (was the Scroll layout page); LAB-2332: Trace, History its first tab
     case agents, factory, train, ship   // LAB-2332: the planned places
     case intake   // LAB-2452: planned (BUILD)
+    case tools    // 2.2.0 (LAB-2982): the Tools place (BUILD)
     case emulator   // 2.0.16: the Emulator place (SANDBOX since Trials T1a)
-    case trials     // Trials T1a (LAB-2558): the Trials place (SANDBOX)
+    case trials     // Trials T1a (LAB-2558): the Trials place (SANDBOX); LAB-3007: shown as QA, stored name kept
+    case experiments   // LAB-3007: the Experiments place (SANDBOX)
     case web        // LAB-2889: the session's Viewer (a browser inside the session)
 
     var title: String {
@@ -32,8 +34,10 @@ enum CentreView: String, CaseIterable, Codable {
         case .evals: return "Evals"   // LAB-EVALS
         case .history: return "Trace"   // LAB-2044; LAB-2332: Trace (History is its first tab)
         case .intake: return "Intake"
+        case .tools: return "Tools"
         case .emulator: return "Emulator"
-        case .trials: return "Trials"
+        case .trials: return "QA"   // LAB-3007
+        case .experiments: return "Experiments"
         case .web: return "Viewer"
         case .agents: return "Agents"
         case .factory: return "Factory"
@@ -46,7 +50,7 @@ enum CentreView: String, CaseIterable, Codable {
     static let switcher: [CentreView] = [.workspace, .overview, .resources, .board, .decisions, .work, .learn]
 
     /// Fleet views fold the Sessions panel away (v0.1 rule); the Plan panel stays for details.
-    var foldsSessions: Bool { [.overview, .resources, .board, .decisions, .subagents, .work, .learn, .loops, .catalog, .evals, .history, .intake, .agents, .factory, .train, .ship, .emulator, .trials].contains(self) }
+    var foldsSessions: Bool { [.overview, .resources, .board, .decisions, .subagents, .work, .learn, .loops, .catalog, .evals, .history, .intake, .tools, .agents, .factory, .train, .ship, .emulator, .trials, .experiments].contains(self) }
 }
 
 /// One main window = one workspace (WINDOW_SHELL §1): its own sessions, selection, centre view and text size. All
@@ -152,6 +156,7 @@ final class WindowState: ObservableObject, Identifiable {
     @Published var place: Place = .sessions {
         didSet {
             save(place.rawValue, "place")
+            if oldValue != place { AppTelemetry.shared.placeOpened(place, window: id) }   // LAB-2994
             if centre.place != place, !(place == .sessions && centre.place == nil) { centre = place.centre }
         }
     }
