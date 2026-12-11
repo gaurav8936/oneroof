@@ -164,6 +164,7 @@ public enum ConversationReplay {
                 if note.isEmpty { note = o["summary"]?.string ?? "" }
             }
             for (k, field) in s.save { if let v = output?[field] { values[k] = v.string ?? v.text } }
+            if let say = s.say { note = ConversationReplay.fill(.string(say), values).string ?? say }   // after this step's values are saved
             turns.append(ConversationTurn(step: s.id, tool: tool.id, who: who, input: input, output: output, note: note))
             if let cond = s.stopIf, let o = output, holds(cond, o) {
                 return ConversationRun(turns: turns, finished: true, stoppedAt: s.id, error: nil, values: values)
