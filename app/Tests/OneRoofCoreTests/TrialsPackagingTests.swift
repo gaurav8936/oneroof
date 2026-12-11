@@ -12,7 +12,7 @@ final class TrialsPackagingTests: XCTestCase {
 
     func testTheBundleBuildsAndShipsBothNames() throws {
         let bundle = try text("app/scripts/bundle.sh")
-        XCTAssertTrue(bundle.contains("for tool in oneroof-trials oneroof-scenarios; do"))
+        XCTAssertTrue(bundle.contains("for tool in oneroof-trials oneroof-scenarios"))   // 2.2.0 adds oneroof-flashback to the same loop
         XCTAssertTrue(bundle.contains(#"swift build -c "$CONF" --product "$tool""#))
         XCTAssertTrue(bundle.contains(#"cp "$(dirname "$BIN")/$tool" "$APP/Contents/MacOS/$tool""#))
         // package-app refuses a bundle without them (its need list), and the gate checks the built app too.
