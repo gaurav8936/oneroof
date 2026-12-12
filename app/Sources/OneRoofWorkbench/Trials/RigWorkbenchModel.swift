@@ -188,6 +188,10 @@ public final class RigWorkbenchModel {
     public func zoomOut(from fit: Double) { let z = scale(fit: fit); zoom = Self.zoomSteps.last { $0 < z - 0.001 } ?? Self.zoomSteps.first }
     public func zoomToFit() { zoom = nil }
     public func actualSize() { zoom = 1.0 }
+    public func setZoom(_ value: Double) {
+        let lo = Self.zoomSteps.first ?? 0.25, hi = Self.zoomSteps.last ?? 2.0
+        zoom = min(hi, max(lo, value))
+    }
     public func zoom(by factor: Double, from fit: Double) {
         let lo = Self.zoomSteps.first ?? 0.25, hi = Self.zoomSteps.last ?? 2.0
         zoom = min(hi, max(lo, scale(fit: fit) * factor))

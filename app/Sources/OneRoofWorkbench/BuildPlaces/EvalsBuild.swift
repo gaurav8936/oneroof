@@ -36,6 +36,12 @@ public final class GoldenSetBuilderModel {
         self.init(design: d, project: project, readOnly: readOnly, engine: engine, dataTag: readOnly ? "example data" : nil)
     }
 
+    /// Apply measurements computed asynchronously on a background thread without blocking initial canvas open (LAB-3129).
+    public func applyMeasured(_ measured: GoldenSetDesign) {
+        self.design = measured
+        rebuild()
+    }
+
     func rebuild() {
         let g = design.graph()
         let wb = WorkbenchModel.buildCanvas(g, title: "evals/\(design.id).v\(design.version)", tag: "GOLDEN SET",

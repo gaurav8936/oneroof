@@ -209,7 +209,7 @@ struct FrameLabel: View {
 
 // MARK: - Layers drawn in one Canvas each
 
-/// The dot grid, in screen space (sharp at every zoom).
+/// The dot grid, in screen space (sharp at every zoom; uses rect batching instead of per-dot ellipses, LAB-3129).
 struct GridLayer: View {
     let zoom: Double
     let pan: CGSize
@@ -217,15 +217,25 @@ struct GridLayer: View {
     var body: some View {
         Canvas { ctx, size in
             var step = 16 * zoom
-            while step < 10 { step *= 2 }
+            while step < 14 { step *= 2 }
             let x0 = pan.width.truncatingRemainder(dividingBy: step), y0 = pan.height.truncatingRemainder(dividingBy: step)
-            var p = Path()
-            var y = y0 < 0 ? y0 + step : y0
+            let startX = x0 < 0 ? x0 + step : x0
+            let startY = y0 < 0 ? y0 + step : y0
+            let cols = max(0, Int((size.width - startX) / step) + 1)
+            let rows = max(0, Int((size.height - startY) / step) + 1)
+            var rects: [CGRect] = []
+            rects.reserveCapacity(cols * rows)
+            var y = startY
             while y < size.height {
-                var x = x0 < 0 ? x0 + step : x0
-                while x < size.width { p.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5)); x += step }
+                var x = startX
+                while x < size.width {
+                    rects.append(CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
+                    x += step
+                }
                 y += step
             }
+            var p = Path()
+            p.addRects(rects)
             ctx.fill(p, with: .color(dot.color))
         }
         .allowsHitTesting(false)
@@ -462,7 +472,12 @@ public struct CanvasHost: View {
             .background(ScrollZoomCatcher(
                 id: id,
                 onScroll: { delta, at, zoomKey in
-                    if zoomKey { model.zoom(by: Foundation.exp(Double(delta.height) * 0.01), around: at) } else { model.pan(by: delta) }
+                    if zoomKey {
+                        let clamped = max(-35.0, min(35.0, Double(delta.height)))
+                        model.zoom(by: Foundation.exp(clamped * 0.008), around: at)
+                    } else {
+                        model.pan(by: delta)
+                    }
                 },
                 onMagnify: { m, at in model.zoom(by: 1 + m, around: at) }))
     }
@@ -522,7 +537,10 @@ public struct ScrollZoomCatcher: NSViewRepresentable {
                 case .scrollWheel:
                     let k = e.hasPreciseScrollingDeltas ? 1.0 : 10.0
                     let delta = CGSize(width: e.scrollingDeltaX * k, height: e.scrollingDeltaY * k)
-                    let zoomKey = e.modifierFlags.contains(.command)
+                    // LAB-3129: physical mouse wheels (raw or smooth-scroll without trackpad gesture phases) zoom
+                    // directly around the pointer; trackpad two-finger swipes pan, and ⌘/⌥-scroll or pinch zooms.
+                    let isMouseWheel = !e.hasPreciseScrollingDeltas || (e.phase.isEmpty && e.momentumPhase.isEmpty)
+                    let zoomKey = isMouseWheel || e.modifierFlags.contains(.command) || e.modifierFlags.contains(.option)
                     if let check = self.shouldConsumeScroll, !check(delta, zoomKey) { return e }
                     self.onScroll?(delta, p, zoomKey)
                 case .magnify:

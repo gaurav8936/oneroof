@@ -24,13 +24,59 @@ final class ChartZoomTests: XCTestCase {
         XCTAssertEqual(state.zoom, 1.25, accuracy: 0.0001)
 
         state.fit()
-        XCTAssertEqual(state.zoom, 0.5, accuracy: 0.0001)
-        XCTAssertEqual(state.pan, .zero)
+        // 576/1200 = 0.48, 276/600 = 0.46 -> 0.46, centered in 600x300
+        XCTAssertEqual(state.zoom, 0.46, accuracy: 0.001)
+        XCTAssertEqual(state.pan.width, (600 - 1200 * 0.46) / 2, accuracy: 0.5)
+        XCTAssertEqual(state.pan.height, (300 - 600 * 0.46) / 2, accuracy: 0.5)
 
         state.actualSize()
         XCTAssertEqual(state.zoom, 1.0, accuracy: 0.0001)
         XCTAssertEqual(state.pan, .zero)
         XCTAssertFalse(state.isTransformed)
+    }
+
+    func testSetZoomAndCenteredActualSize() {
+        let state = ChartZoomState()
+        state.viewportSize = CGSize(width: 1000, height: 600)
+        state.contentSize = CGSize(width: 400, height: 200)
+
+        state.setZoom(1.25)
+        XCTAssertEqual(state.zoom, 1.25, accuracy: 0.0001)
+
+        state.setZoom(9.0)
+        XCTAssertEqual(state.zoom, state.maxZoom, accuracy: 0.0001)
+
+        state.setZoom(0.01)
+        XCTAssertEqual(state.zoom, state.minZoom, accuracy: 0.0001)
+
+        state.actualSize()
+        XCTAssertEqual(state.zoom, 1.0, accuracy: 0.0001)
+        // Content 400x200 in 1000x600 viewport should be centered at (300, 200), not pinned to (0, 0).
+        XCTAssertEqual(state.pan.width, 300, accuracy: 0.5)
+        XCTAssertEqual(state.pan.height, 200, accuracy: 0.5)
+    }
+
+    func testWorkbenchModelSetZoomAndCenteredActualSize() throws {
+        let g = try RecipeCodec().graph(from: Data(RecipesV2.buildAndCheck.json.utf8))
+        let model = WorkbenchModel(graph: g, title: "test")
+        model.viewport = CGSize(width: 2400, height: 1400)
+
+        model.setZoom(1.5)
+        XCTAssertEqual(model.zoom, 1.5, accuracy: 0.0001)
+        model.setZoom(10.0)
+        XCTAssertEqual(model.zoom, WorkbenchModel.maxZoom, accuracy: 0.0001)
+
+        model.actualSize()
+        XCTAssertEqual(model.zoom, 1.0, accuracy: 0.0001)
+        let b = model.scene.bounds
+        if b.width < 2400 {
+            let expectedX = (2400 - b.width) / 2 - b.x
+            XCTAssertEqual(model.pan.width, expectedX, accuracy: 1.0)
+        }
+        if b.height < 1400 {
+            let expectedY = (1400 - b.height) / 2 - b.y
+            XCTAssertEqual(model.pan.height, expectedY, accuracy: 1.0)
+        }
     }
 
     func testZoomClampsAndAnchorsAroundPointer() {

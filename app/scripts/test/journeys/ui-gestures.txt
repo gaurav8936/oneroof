@@ -19,6 +19,9 @@ scrollmark 180,400 width pw
 mdrag 301,450 401,450 16
 scrollexpect 180,400 width > @pw
 scrollexpect 180,400 width >= 320
+# LAB-3129: inspector starts collapsed by default; open it before testing its divider drag
+mclick zoom:inspector.toggle
+wait 0.4
 scrollmark 1300,400 width iw
 mdrag 1139,450 1039,450 16
 scrollexpect 1300,400 width > @iw

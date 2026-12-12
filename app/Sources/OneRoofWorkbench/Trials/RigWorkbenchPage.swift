@@ -203,7 +203,8 @@ struct RigCanvas: View {
                         onZoomOut: { model.zoomOut(from: fit) },
                         onZoomIn: { model.zoomIn(from: fit) },
                         onFit: { model.zoomToFit() },
-                        onActualSize: { model.actualSize() }
+                        onActualSize: { model.actualSize() },
+                        onSetZoom: { v in model.setZoom(v) }
                     )
                 }
                 Group {

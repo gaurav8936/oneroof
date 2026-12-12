@@ -43,7 +43,7 @@ import OneRoofWorkbench
 /// Points may also be `blk:<block id>` (a Designer block, its top-left + 24,16) or `canvas` (the canvas's centre).
 @MainActor
 enum SelfTestGestures {
-    static let verbs: Set<String> = ["axdump", "hit", "mdrag", "mclick", "wheel", "wheelcmd", "pinch", "key", "axexpect", "axmark",
+    static let verbs: Set<String> = ["axdump", "hit", "mdrag", "mclick", "wheel", "wheelcmd", "wheelmouse", "pinch", "key", "axexpect", "axmark",
                                      "scrollexpect", "scrollmark", "designer", "wbexpect", "wbmark", "zoomexpect", "zoommark", "focusapp", "stickercheck", "fixture", "blockcheck"]
 
     /// Handles a gesture step; false when `cmd` is not one. `done(delay)` continues the script.
@@ -98,6 +98,15 @@ enum SelfTestGestures {
             if let e = scroll(at, w, dy: 0, dx: 0, phase: 4, command: cmd == "wheelcmd") { evs.append(e) }   // … ended
             if let e = evs.first { log("  wheel event: window \(e.window?.windowNumber ?? -1) (main \(w.windowNumber)) at \(Int(e.locationInWindow.x)),\(Int(e.locationInWindow.y)) dy \(e.scrollingDeltaY) precise \(e.hasPreciseScrollingDeltas) phase \(e.phase.rawValue)") }
             post(evs, every: 1.0 / 60) { log("  scrolled at \(fmt(at)) \(n)×(\(dy),\(dx))\(cmd == "wheelcmd" ? " with ⌘" : "")"); done(0.8) }
+        case "wheelmouse":   // LAB-3129: physical mouse-wheel scroll (non-continuous, no gesture phases, no ⌘) -> zooms around pointer
+            guard p.count >= 2, let at = point(p[0], in: w, log: log), let dy = Double(p[1]) else { log("  bad wheelmouse '\(arg)'"); done(0.2); return true }
+            let n = max(1, Int(p.count > 2 ? p[2] : "4") ?? 4)
+            var evs: [NSEvent] = []
+            for _ in 0..<n {
+                if let e = mouseWheel(at, w, dy: dy) { evs.append(e) }
+            }
+            if let e = evs.first { log("  wheelmouse event: dy \(e.scrollingDeltaY) precise \(e.hasPreciseScrollingDeltas) phase \(e.phase.rawValue)") }
+            post(evs, every: 1.0 / 60) { log("  mouse-wheeled at \(fmt(at)) \(n)×(\(dy))"); done(0.8) }
         case "pinch":
             guard p.count >= 2, let at = point(p[0], in: w, log: log), let total = Double(p[1]) else { log("  bad pinch '\(arg)'"); done(0.2); return true }
             let n = p.count > 2 ? max(1, Int(p[2]) ?? 8) : 8
@@ -199,7 +208,13 @@ enum SelfTestGestures {
             done(0.1)
         case "zoomexpect", "zoommark":
             guard p.count >= (cmd == "zoomexpect" ? 3 : 2) else { log("  CHECK FAIL bad \(cmd) line '\(arg)'"); done(0.1); return true }
-            let got = ChartZoomRegistry.shared.percent(for: p[0]).map(String.init) ?? "none"
+            let got: String
+            if p[0].hasPrefix("btn:") {
+                let key = "zoom." + String(p[0].dropFirst(4))
+                got = ChartZoomRegistry.shared.buttonView(for: key) != nil ? "1" : "0"
+            } else {
+                got = ChartZoomRegistry.shared.percent(for: p[0]).map(String.init) ?? "none"
+            }
             if cmd == "zoommark" { SelfTestHarness.marks[p[1]] = got; log("  mark \(p[1]) = \(got)") } else {
                 let raw = p[2...].joined(separator: " ")
                 let want = raw.hasPrefix("@") ? (SelfTestHarness.marks[String(raw.dropFirst())] ?? raw) : raw
@@ -516,6 +531,18 @@ enum SelfTestGestures {
         cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(w.windowNumber))
         cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(w.windowNumber))
         if command { cg.flags = .maskCommand }
+        return attach(NSEvent(cgEvent: cg), to: w, at: p)
+    }
+
+    /// A physical mouse-wheel scroll (line units, non-continuous, no trackpad phase, no ⌘; LAB-3129).
+    static func mouseWheel(_ p: CGPoint, _ w: NSWindow, dy: Double) -> NSEvent? {
+        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(dy.rounded()), wheel2: 0, wheel3: 0) else { return nil }
+        cg.location = globalPoint(p, w)
+        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
+        cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: 0)
+        cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: 0)
+        cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(w.windowNumber))
+        cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(w.windowNumber))
         return attach(NSEvent(cgEvent: cg), to: w, at: p)
     }
 

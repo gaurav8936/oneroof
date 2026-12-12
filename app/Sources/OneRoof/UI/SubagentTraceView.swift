@@ -126,7 +126,8 @@ struct SubagentTraceView: View {
                     onZoomOut: { minutes = min(60, max(1, minutes * 1.25)) },
                     onZoomIn: { minutes = min(60, max(1, minutes / 1.25)) },
                     onFit: { minutes = min(60, max(1, ceil(tick.timeIntervalSince(start) / 60))) },
-                    onActualSize: { minutes = 14 }
+                    onActualSize: { minutes = 14 },
+                    onSetZoom: { v in minutes = min(60, max(1, 14.0 / max(0.25, v))) }
                 )
             }
             .padding(.horizontal, 26).frame(height: 60)

@@ -217,6 +217,9 @@ public final class AgentBuilderModel {
 public struct AgentsBuildView: View {
     @Bindable var model: AgentBuilderModel
     var interactive: Bool
+    @State private var boardZoom = ChartZoomState()
+    /// LAB-3129 · Right inspector starts collapsed on live canvases; opens on toggle or when the user selects a slot.
+    @State private var inspectorOpen = false
     @Environment(\.wbTheme) private var t
 
     public init(model: AgentBuilderModel, interactive: Bool = true) { self.model = model; self.interactive = interactive }
@@ -225,7 +228,7 @@ public struct AgentsBuildView: View {
         if model.tab == .types {
             AgentTypesGallery(project: model.builder.project, interactive: interactive) { id in model.tab = .builder; model.setType(id) }
         } else {
-            BuildShell {
+            BuildShell(interactive: interactive, inspectorOpen: $inspectorOpen) {
                 palette
             } toolbar: {
                 HStack(spacing: 10) {
@@ -241,15 +244,16 @@ public struct AgentsBuildView: View {
                                 enabled: model.previousVersion != nil || model.comparingVersion != nil) {
                         model.compareWithVersion(model.comparingVersion != nil ? nil : model.previousVersion)
                     }
+                    ZoomControls(model: boardZoom, id: "agents.builder", style: .toolbar, interactive: interactive)
                     Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
                         .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
                 }
             } board: {
                 VStack(alignment: .leading, spacing: 0) {
                     TypeChips(model: model, interactive: interactive)
-                    AgentBuilderCanvas(model: model, interactive: interactive)
-                    Spacer(minLength: 0)
+                    AgentBuilderCanvas(model: model, zoomState: boardZoom, interactive: interactive, onUserSelect: { inspectorOpen = true })
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } help: {
                 if let m = model.message { Text(m).foregroundStyle((model.messageIsRefusal ? t.needsText : t.text2).color).lineLimit(2) }
                 else {
@@ -355,7 +359,9 @@ struct TypeChips: View {
 /// The agent in the middle, six slots round it (§ 9.3, screen 03-1).
 struct AgentBuilderCanvas: View {
     @Bindable var model: AgentBuilderModel
+    var zoomState: ChartZoomState
     var interactive: Bool
+    var onUserSelect: (() -> Void)? = nil
 
     static let slotRects: [AgentSlot: CGRect] = [
         .model: CGRect(x: 40, y: 40, width: 170, height: 56),
@@ -396,15 +402,25 @@ struct AgentBuilderCanvas: View {
             wires.append(BoardWire(id: "compare>agent", from: r.rightMid, to: CGPoint(x: a.minX, y: a.midY - 4), style: .ghost, chip: "compare"))
             frames.append(BoardFrame(id: "modelslot", rect: CGRect(x: 30, y: 28, width: 190, height: 134), label: "MODEL SLOT · 2 MODELS", kind: .strip))
         }
-        return ZoomableContainer(id: "agents.builder", contentSize: CGSize(width: 880, height: 400), interactive: interactive) {
+        return ZoomableContainer(id: "agents.builder", state: zoomState, contentSize: CGSize(width: 880, height: 400), fillHeight: true, interactive: interactive, showControls: false) {
             BoardCanvas(blocks: blocks, wires: wires, frames: frames, size: CGSize(width: 870, height: 400), interactive: interactive,
-                        tap: { id in if id.hasPrefix("slot:"), let s = AgentSlot(rawValue: String(id.dropFirst(5))) { model.selectedSlot = s } else if id == "slot:compare" { model.selectedSlot = .model } },
+                        tap: { id in
+                            if id.hasPrefix("slot:"), let s = AgentSlot(rawValue: String(id.dropFirst(5))) {
+                                model.selectedSlot = s
+                                onUserSelect?()
+                            } else if id == "slot:compare" {
+                                model.selectedSlot = .model
+                                onUserSelect?()
+                            }
+                        },
                         drop: { payload, id in
                             let s = id.hasPrefix("slot:") ? AgentSlot(rawValue: String(id.dropFirst(5))) : nil
+                            onUserSelect?()
                             return model.drop(payload, on: s)
                         })
                 .padding(.leading, 10)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Agent builder, \(b.agentId), six slots")
     }

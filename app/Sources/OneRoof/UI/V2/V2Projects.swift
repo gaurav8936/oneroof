@@ -180,6 +180,48 @@ final class EmulatorCenter: ObservableObject {
         }
     }
 
+    private var startTask: Task<EmulatorEngine?, Never>?
+    private var startingPath: String?
+
+    /// Non-blocking startup for Build canvases: runs `SystemProject.load` + `EmulatorHub.start` off the main thread (LAB-3129).
+    @MainActor
+    func ensureStartedAsync() async -> EmulatorEngine? {
+        let project = ProjectCenter.shared.current
+        guard !project.path.isEmpty else { error = "This build has no reference project to run."; return nil }
+        let path = project.path
+        if port != nil, loadedPath == path {
+            refresh()
+            return EmulatorHub.shared.server(for: path)?.engine
+        }
+        if let task = startTask, startingPath == path {
+            return await task.value
+        }
+        startingPath = path
+        let task = Task<EmulatorEngine?, Never> {
+            let result: Result<Int, Error> = await Task.detached(priority: .userInitiated) {
+                Result { try EmulatorHost.start(projectPath: path) }
+            }.value
+            switch result {
+            case .success(let p):
+                self.port = p
+                self.loadedPath = path
+                self.error = nil
+                StudioCenter.shared.useEmulator(port: p)
+                self.refresh()
+                self.startTask = nil
+                self.startingPath = nil
+                return EmulatorHub.shared.server(for: path)?.engine
+            case .failure(let err):
+                self.error = "The emulator could not start: \(err.localizedDescription)"
+                self.startTask = nil
+                self.startingPath = nil
+                return nil
+            }
+        }
+        startTask = task
+        return await task.value
+    }
+
     func load(project: ProjectRef) {
         EmulatorHost.stop()
         port = nil; loadedPath = nil; trace = nil; casesSinceReset = 0

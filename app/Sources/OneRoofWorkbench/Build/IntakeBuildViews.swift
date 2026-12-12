@@ -18,6 +18,15 @@ struct ContractBoardLayout {
 
     static let laneX: CGFloat = 494, cardW: CGFloat = 172, targetW: CGFloat = 168, rowH: CGFloat = 64, blockH: CGFloat = 54
 
+    static func boardSize(_ b: IntakeBoard) -> CGSize {
+        var y: CGFloat = 30
+        for l in b.lanes {
+            let h = CGFloat(max(1, l.cards.count)) * Self.rowH + 22
+            y += h + 18
+        }
+        return CGSize(width: Self.laneX + Self.cardW + Self.targetW + 86, height: max(y + 10, 470))
+    }
+
     init(_ b: IntakeBoard, selectedCard: String?, selectedLane: String?, marks: (lit: Set<String>, current: String?, wires: Set<String>)? = nil,
          token: String? = nil) {
         let lanes = b.lanes
@@ -108,12 +117,14 @@ public struct IntakeBuildView: View {
     @Bindable var model: IntakeBuildModel
     var interactive: Bool
     @State private var boardZoom = ChartZoomState()
+    /// LAB-3129 · Right inspector starts collapsed on live canvases; opens on toggle or when the user selects a card/lane.
+    @State private var inspectorOpen = false
     @Environment(\.wbTheme) private var t
 
     public init(model: IntakeBuildModel, interactive: Bool = true) { self.model = model; self.interactive = interactive }
 
     public var body: some View {
-        BuildShell {
+        BuildShell(interactive: interactive, inspectorOpen: $inspectorOpen) {
             palette
         } toolbar: {
             toolbar
@@ -168,21 +179,24 @@ public struct IntakeBuildView: View {
 
     private func tapPalette(_ r: BuildPaletteRow) {
         switch r.payload {
-        case "intake.custom": model.tab = .gate; model.addDraftCheck()
-        case let p where p.hasPrefix("gate:"): model.tab = .gate; model.selectedCheck = String(p.dropFirst(5))
+        case "intake.custom": model.tab = .gate; model.addDraftCheck(); inspectorOpen = true
+        case let p where p.hasPrefix("gate:"): model.tab = .gate; model.selectedCheck = String(p.dropFirst(5)); inspectorOpen = true
         case "intake.lock", "intake.person", "intake.refuse":
             if let c = model.selectedCard { model.drop(r.payload, on: "card:\(c)") } else { model.message = "Select a card first, or drag onto one" }
         // LAB-2735: new intents and use cases are made on the board; the controls are edited in place in the lane.
         case "intake.intent":
             let lane = model.selectedLane ?? model.selected?.useCase ?? model.board.lanes.first { !$0.restricted }?.id
             model.creating = .intent(lane: lane)
+            inspectorOpen = true
             model.message = "New intent: name it and pick its lane; it routes to the lane's recipe"
         case "intake.usecase":
             model.creating = .useCase
+            inspectorOpen = true
             model.message = "New use case: a lane of its own, routed to a recipe or restricted"
         default:
             let lane = model.selectedLane ?? model.selected?.useCase ?? model.board.lanes.first?.id
             if let lane { model.drop(r.payload, on: "lane:\(lane)") }
+            inspectorOpen = true
             model.message = "\(IntakeControlItem(payload: r.payload)?.title ?? "Control"): edit it in place in the lane's inspector (controls only tighten)"
         }
     }
@@ -215,20 +229,27 @@ public struct IntakeBuildView: View {
     // MARK: Board area
 
     @ViewBuilder private var boardArea: some View {
+        let boardContentSize: CGSize? = (model.tab == .board || model.tab == .rehearse)
+            ? ContractBoardLayout.boardSize(model.board)
+            : nil
         let content = Group {
             switch model.tab {
-            case .board: ContractBoardCanvas(model: model, interactive: interactive)
+            case .board: ContractBoardCanvas(model: model, interactive: interactive, onUserSelect: { inspectorOpen = true })
             case .gate: GateStripCanvas(model: model, interactive: interactive)
             case .examples: ExampleLanesView(model: model, interactive: interactive)
             case .rehearse: VStack(alignment: .leading, spacing: 0) {
                 RehearseChips(model: model, interactive: interactive)
-                ContractBoardCanvas(model: model, interactive: interactive, rehearsing: true)
+                ContractBoardCanvas(model: model, interactive: interactive, rehearsing: true, onUserSelect: { inspectorOpen = true })
             }
             }
         }
         if interactive {
-            ZoomableContainer(id: "intake.board", state: boardZoom, interactive: true, showControls: false) {
-                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            ZoomableContainer(id: "intake.board", state: boardZoom, contentSize: boardContentSize, fillHeight: true, interactive: true, showControls: false) {
+                if boardContentSize != nil {
+                    content
+                } else {
+                    content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .clipped()
@@ -317,6 +338,7 @@ struct ContractBoardCanvas: View {
     @Bindable var model: IntakeBuildModel
     var interactive: Bool
     var rehearsing = false
+    var onUserSelect: (() -> Void)? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -326,9 +348,15 @@ struct ContractBoardCanvas: View {
         ZStack(alignment: .topLeading) {
             BoardCanvas(blocks: l.blocks, wires: l.wires, frames: l.frames, size: l.size, interactive: interactive && !rehearsing,
                         tap: { id in
-                            if id.hasPrefix("card:") || id.hasPrefix("target:") { model.select(card: String(id.split(separator: ":", maxSplits: 1)[1])) }
+                            if id.hasPrefix("card:") || id.hasPrefix("target:") {
+                                model.select(card: String(id.split(separator: ":", maxSplits: 1)[1]))
+                                onUserSelect?()
+                            }
                         },
-                        tapFrame: { id in model.select(lane: String(id.dropFirst("lane:".count))) },
+                        tapFrame: { id in
+                            model.select(lane: String(id.dropFirst("lane:".count)))
+                            onUserSelect?()
+                        },
                         drop: { payload, id in model.drop(payload, on: id) },
                         drag: { id in id.hasPrefix("card:") ? id : nil },          // LAB-2735: a card drags to another lane
                         dropFrame: { payload, id in model.drop(payload, on: id) })
