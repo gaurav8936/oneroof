@@ -71,7 +71,8 @@ struct BuildShell<Palette: View, Toolbar: View, Board: View, Help: View, Inspect
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                palette.frame(width: 232).frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped().background(t.sidebar.color)
+                palette.frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped().background(t.sidebar.color)
+                    .resizableColumn(.buildPalette, edge: .trailing)   // LAB-3097
                 Divider()
                 VStack(spacing: 0) {
                     toolbar.padding(.horizontal, 16).frame(height: 46).background(t.canvas.color)
@@ -81,7 +82,8 @@ struct BuildShell<Palette: View, Toolbar: View, Board: View, Help: View, Inspect
                         .frame(maxWidth: .infinity, alignment: .leading).background(t.canvas.color)
                 }
                 Divider()
-                inspector.frame(width: 300).frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped().background(t.surface.color)
+                inspector.frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped().background(t.surface.color)
+                    .resizableColumn(.buildInspector, edge: .leading)   // LAB-3097
             }
             runBar
         }

@@ -1,0 +1,184 @@
+# LAB-3094 · UI gestures: every place's resize, scroll, zoom and drag, performed with real events (SelfTestGestures:
+# mdrag · mclick · wheel · wheelcmd · pinch · key) and checked (scrollexpect · wbexpect · expect). One journey per fixed
+# bug (its Linear key in the heading) plus the gestures that already worked, so none of them breaks again.
+# Window 1440×900 at (40, 40); points are window points from the top-left. @DIR@ is the run's scratch folder.
+# Run: app/scripts/test/ui-gestures.sh <One Roof.app>   (or oneroof-test --suite ui)
+frame 40 40 1440 900
+wait 4
+fixture @DIR@/acme
+wait 1
+
+## G1 · LAB-3097 Agents › Build: drag the palette's edge and the inspector's edge to widen them
+place agents
+wait 3
+snap g1-before
+scrollmark 180,400 width pw
+mdrag 301,450 401,450 16
+scrollexpect 180,400 width > @pw
+scrollexpect 180,400 width >= 320
+scrollmark 1300,400 width iw
+mdrag 1139,450 1039,450 16
+scrollexpect 1300,400 width > @iw
+snap g1-after
+place tools
+wait 1
+place agents
+wait 2
+scrollexpect 180,400 width >= 320
+
+## G2 · LAB-3097 the other Build places share the widths, and narrow back with a drag
+place intake
+wait 3
+scrollexpect 180,400 width >= 320
+scrollmark 180,400 width pw2
+mdrag 401,450 281,450 16
+scrollexpect 180,400 width < @pw2
+place evals
+wait 3
+scrollexpect 180,400 width < @pw2
+snap g2-evals
+
+## G3 · LAB-3097 Factory › Designer: the palette's edge drags
+designer recipes/docket-change-to-action.yaml
+wait 3
+snap g3-before
+scrollmark 150,500 width dp
+mdrag 301,500 421,500 16
+scrollexpect 150,500 width > @dp
+snap g3-after
+
+## G4 · Designer canvas: a block drags, the canvas pans with two fingers
+wbexpect readonly = 0
+wbmark x:guard gx
+wbmark y:guard gy
+mdrag blk:guard blk:guard@120,70 20
+wbexpect x:guard > @gx
+wbexpect y:guard > @gy
+wbmark panx px
+wbmark pany py
+wheel canvas -60 -40 6
+wbexpect pany != @py
+wbexpect panx != @px
+snap g4-moved
+
+## G5 · LAB-3102 Designer zoom: pinch, ⌘-scroll, ⌘+ and ⌘− all zoom; blocks stay whole past 100 %
+wbmark zoom z0
+pinch canvas 0.4 8
+wbexpect zoom > @z0
+wbmark zoom z1
+key cmd+-
+wbexpect zoom < @z1
+wbmark zoom z2
+key cmd+=
+wbexpect zoom > @z2
+wbmark zoom z3
+wheelcmd canvas -30 4
+wbexpect zoom != @z3
+pinch blk:guard 3.0 20
+wbexpect zoom >= 150
+blockcheck guard
+snap g5-zoomed-blocks-whole
+
+## G6 · LAB-3098 Tools: the catalog list's edge drags
+place tools
+wait 3
+scrollmark 200,500 width lw
+mdrag 410,500 520,500 16
+scrollexpect 200,500 width > @lw
+snap g6-tools
+scrollmark 200,500 offset lo
+wheel 200,500 -60 0 6
+scrollexpect 200,500 offset > @lo
+
+## G7 · LAB-3099 Experiments: the list's edge drags; LAB-3103 the frontier's names apart
+place experiments
+wait 3
+scrollmark 200,300 width lw
+mdrag 350,500 450,500 16
+scrollexpect 200,300 width > @lw
+snap g7-experiments
+scrollmark 900,400 offset eo
+wheel 900,400 -80 0 8
+scrollexpect 900,400 offset > @eo
+
+## G8 · LAB-3100 Inbox: the asks list's edge drags
+place needsYou
+wait 3
+scrollmark 300,500 width lw
+mdrag 509,500 629,500 16
+scrollexpect 300,500 width > @lw
+snap g8-inbox
+
+## G9 · LAB-3101 Loops: the details panel's edge drags
+place loops
+wait 3
+scrollmark 1200,500 width lw
+mdrag 1079,500 959,500 16
+scrollexpect 1200,500 width > @lw
+snap g9-loops
+
+## G10 · scroll areas scroll under a two-finger swipe (Trace, Inbox list, Agents palette)
+place trace
+wait 3
+scrollmark 700,500 offset t0
+wheel 700,500 -80 0 6
+scrollexpect 700,500 offset > @t0
+place agents
+wait 2
+scrollmark 180,500 offset a0
+wheel 180,500 -60 0 6
+scrollexpect 180,500 offset > @a0
+
+## G11 · LAB-3051 the rail's usage card grows in place: one card, the places above get shorter
+place sessions
+wait 2
+focusstep 2
+frame 40 40 1440 700
+wait 2
+railcard close
+wait 1
+scrollmark 35,200 height rh
+railcard open
+wait 1
+expect railcard = open
+scrollexpect 35,200 height < @rh
+snap g11-card-open
+railcard close
+wait 1
+scrollexpect 35,200 height = @rh
+frame 40 40 1440 900
+wait 2
+
+## G12 · LAB-3085 the session rows' sticker pills are compact
+stickercheck shipped
+stickercheck important
+place sessions
+wait 2
+snap g12-sessions
+
+## G13 · LAB-2837 the rail's foot (Settings on its own tray) in a dark and a light look
+themes midnight
+wait 1.5
+snap g13-foot-midnight
+themes daylight
+wait 1.5
+
+## G14 · Ship › Targets (the Atlas admin panel, LAB-3096) draws its controls
+place ship
+wait 3
+mclick 398,112
+wait 2.5
+snap g14-ship-targets
+
+## G15 · scroll areas grow with the window
+frame 40 40 1700 1150
+wait 2
+place agents
+wait 2
+scrollexpect 180,600 height > 675
+place tools
+wait 2
+scrollexpect 200,600 height > 544
+frame 40 40 1440 900
+wait 2
+quit

@@ -646,66 +646,78 @@ struct V2RailConsumptionCard: View {
         let seats = marks.map { RailConsumption.Seat($0.mono, usage[$0]?.worst) }
         let c = RailConsumption.compact(marks, limit: limit) { usage[$0]?.worst }
         let warn = RailConsumption.warns(seats)
-        Button { toggle() } label: {
-            VStack(spacing: 3) {
-                ZStack(alignment: .trailing) {
-                    Text("USAGE").ui(9.5, .bold).tracking(0.5).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
-                        .frame(maxWidth: .infinity, alignment: .center)
-                    if warn { Circle().fill(t.statusColor(.needsYou).color).frame(width: 6, height: 6).padding(.trailing, 2) }
-                }
-                .frame(height: V2Layout.Rail.label)
-                ForEach(c.shown, id: \.self) { m in
-                    HStack(spacing: 3) {
-                        AgentBadge(m, size: 14)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(usage[m]?.worst.map { "\(Int($0.rounded()))%" } ?? "–").ui(9, .semibold)
-                                .foregroundStyle(usage[m] == nil ? t.text3.color : t.text.color).lineLimit(1).fixedSize()
-                            V2MiniBar(fraction: RailConsumption.fraction(usage[m]?.worst), fill: m.fill.color, track: t.separatorStrong.color.opacity(0.45))
+        // LAB-3051 (owner 2026-12-10): one card. Open, the same card grows upward in place to every seat with its windows
+        // and "seats" (the places above it get shorter and scroll); closed, it shows the top seats again. Before, a second
+        // "Agent use" card opened over the places while the compact one stayed under it, so every number showed twice.
+        VStack(spacing: 3) {
+            Button { toggle() } label: {
+                VStack(spacing: 3) {
+                    ZStack(alignment: .trailing) {
+                        Text("USAGE").ui(9.5, .bold).tracking(0.5).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
+                            .frame(maxWidth: .infinity, alignment: .center)
+                        if warn { Circle().fill(t.statusColor(.needsYou).color).frame(width: 6, height: 6).padding(.trailing, 2) }
+                    }
+                    .frame(height: V2Layout.Rail.label)
+                    if !win.railCardOpen {
+                        ForEach(c.shown, id: \.self) { m in
+                            HStack(spacing: 3) {
+                                AgentBadge(m, size: 14)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(usage[m]?.worst.map { "\(Int($0.rounded()))%" } ?? "–").ui(9, .semibold)
+                                        .foregroundStyle(usage[m] == nil ? t.text3.color : t.text.color).lineLimit(1).fixedSize()
+                                    V2MiniBar(fraction: RailConsumption.fraction(usage[m]?.worst), fill: m.fill.color, track: t.separatorStrong.color.opacity(0.45))
+                                }
+                            }
+                            .frame(height: 20)
+                            .opacity(usage[m] == nil ? 0.7 : 1)
+                            .help(V2SeatChip.help(m, usage[m]))
                         }
+                        footRow(more: c.more)
                     }
-                    .frame(height: 20)
-                    .opacity(usage[m] == nil ? 0.7 : 1)
-                    .help(V2SeatChip.help(m, usage[m]))
                 }
-                HStack(spacing: 2) {
-                    if c.more > 0 {
-                        Text("+\(c.more)").ui(9.5, .bold).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
-                            .padding(.horizontal, 4).frame(height: 13)
-                            .background(Capsule().fill(t.surface.color.opacity(t.isDark ? 0.25 : 0.8)))
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: win.railCardOpen ? "chevron.down" : "chevron.up").font(.system(size: 7.5, weight: .bold))
-                        .foregroundStyle(hover ? t.text.color : t.text3.color)
-                }
-                .frame(height: 13)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 6).padding(.top, V2Layout.Rail.trayTop).padding(.bottom, V2Layout.Rail.trayBottom + 1)
-            .frame(maxWidth: .infinity)
-            .background(V2RailTray(depth: PlaceGroup.labelled.count - 1))   // the SANDBOX tray's tint
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(RailConsumption.spoken(seats))
+            .accessibilityValue(win.railCardOpen ? "expanded" : "collapsed")
+            .accessibilityHint(win.railCardOpen ? "Closes the list of seats" : "Shows every seat")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("rail.usage.card")
+            if win.railCardOpen {
+                V2RailConsumptionPanel(marks: RailConsumption.ranked(marks) { usage[$0]?.worst }, usage: usage,
+                                       cap: max(80, cap - 40), openSeats: openSeats, embedded: true)
+                    .transition(.opacity)
+                Button { toggle() } label: { footRow(more: 0).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Show fewer seats")
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 6).padding(.top, V2Layout.Rail.trayTop).padding(.bottom, V2Layout.Rail.trayBottom + 1)
+        .frame(maxWidth: .infinity)
+        .background(V2RailTray(depth: PlaceGroup.labelled.count - 1))   // the SANDBOX tray's tint
+        .focusable()
         .focused($focused)
         .overlay(RoundedRectangle(cornerRadius: V2Layout.Rail.trayRadius, style: .continuous).strokeBorder(t.accent.color, lineWidth: 2).padding(-2).opacity(focused ? 1 : 0))
         .onHover { hover = $0 }
         .onKeyPress(.space) { toggle(); return .handled }
         .onKeyPress(.return) { toggle(); return .handled }
         .help(Self.help)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(RailConsumption.spoken(seats))
-        .accessibilityValue(win.railCardOpen ? "expanded" : "collapsed")
-        .accessibilityHint(win.railCardOpen ? "Closes the list of seats" : "Shows every seat")
-        .accessibilityAddTraits(.isButton)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-        // The open panel: its bottom 6 pt above the card's top, over the places (nothing below it moves).
-        .overlay(alignment: .bottom) {
-            if win.railCardOpen {
-                V2RailConsumptionPanel(marks: RailConsumption.ranked(marks) { usage[$0]?.worst }, usage: usage, cap: cap, openSeats: openSeats)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .offset(y: -(cardHeight + 6))
-                    .transition(.opacity)
+    }
+
+    /// "+N" (closed, when seats are left out) and the chevron: up while closed (the card opens upward), down while open.
+    private func footRow(more: Int) -> some View {
+        HStack(spacing: 2) {
+            if more > 0 {
+                Text("+\(more)").ui(9.5, .bold).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 4).frame(height: 13)
+                    .background(Capsule().fill(t.surface.color.opacity(t.isDark ? 0.25 : 0.8)))
             }
+            Spacer(minLength: 0)
+            Image(systemName: win.railCardOpen ? "chevron.down" : "chevron.up").font(.system(size: 7.5, weight: .bold))
+                .foregroundStyle(hover ? t.text.color : t.text3.color)
         }
+        .frame(height: 13)
     }
 
     private func toggle() {
@@ -737,10 +749,32 @@ struct V2RailConsumptionPanel: View {
     let usage: [SeatMark: SeatUsage]
     let cap: CGFloat
     let openSeats: () -> Void
+    /// LAB-3051: drawn inside the rail's usage card (no title, tray or shadow of its own).
+    var embedded = false
 
     var body: some View {
         let rows = VStack(spacing: 6) { ForEach(marks, id: \.self) { row($0) } }
         let natural = CGFloat(marks.count) * 42 + 60
+        if embedded {
+            VStack(spacing: 5) {
+                if natural > cap { ScrollView(.vertical, showsIndicators: false) { rows }.frame(height: max(60, cap - 30)) } else { rows }
+                seatsLink
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Agent consumption, every seat")
+        } else { floating(rows, natural: natural) }
+    }
+
+    private var seatsLink: some View {
+        Button(action: openSeats) {
+            Text("seats").ui(10.5).foregroundStyle(t.accentText.color).frame(maxWidth: .infinity).frame(height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(V2RailSeatsHelp.text)
+        .accessibilityLabel("Seats & accounts")
+    }
+
+    private func floating<R: View>(_ rows: R, natural: CGFloat) -> some View {
         VStack(spacing: 5) {
             Text("AGENT USE").ui(9.5, .bold).tracking(0.5).foregroundStyle(t.text2.color).lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity).frame(height: V2Layout.Rail.label)

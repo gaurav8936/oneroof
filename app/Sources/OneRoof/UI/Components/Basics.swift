@@ -189,17 +189,19 @@ struct StickerTag: View {
     let sticker: Sticker
     var filled = true
     var size: CGFloat = 10.5
-    /// LAB-2491: a session row's sticker: twice the size, its icon, a bold saturated colour (pastels read too faint).
+    /// LAB-2491: a session row's sticker: its icon, a bold saturated colour (pastels read too faint).
     var bold = false
+    /// LAB-3085: a session row's sticker size (13 pt was too big next to the 10.5 pt meta line).
+    static let rowSize: CGFloat = 11
 
     var body: some View {
         if bold {
             HStack(spacing: 4) {
-                Image(systemName: sticker.symbol).font(.system(size: size - 1, weight: .bold))
-                Text(sticker.label).ui(size, .bold)
+                Image(systemName: sticker.symbol).font(.system(size: size - 2, weight: .bold))
+                Text(sticker.label).ui(size, .semibold)
             }
             .foregroundStyle(sticker.pastel.boldInk.color)
-            .padding(.vertical, 3).padding(.horizontal, 9)
+            .padding(.vertical, 2).padding(.horizontal, 7)
             .background(Capsule().fill(sticker.pastel.bold.color))
             .lineLimit(1).fixedSize()
             .accessibilityLabel("Sticker " + sticker.label)
