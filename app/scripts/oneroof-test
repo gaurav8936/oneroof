@@ -122,8 +122,13 @@ suite_functional() {
   # LAB-3094 · the UI gesture journeys (resize, scroll, zoom, drag on every place, real events), counted with the
   # functional journeys: their checks and fails join functional.json, so a broken gesture fails the run.
   say "· functional: UI gesture journeys (journeys/ui-gestures.txt)"
+  # The journeys switch places to Build and drag columns; the test copy's own defaults domain keeps that, and the suite
+  # and perf runs after this read it (2.2.3 gate run 2: C7 found Intake/Factory/Agents open in Build). Put it back after.
+  local D=io.github.gaurav8936.oneroof.perf UIPREFS="$OUT/ui-prefs-before.plist"
+  defaults export "$D" "$UIPREFS" >/dev/null 2>&1 || rm -f "$UIPREFS"
   bash "$T/run-app.sh" "$APP" "$T/journeys/ui-gestures.txt" "$OUT/ui" "$PROFILE" 600
   python3 "$T/functional.py" "$OUT/ui" ui | tee -a "$LOG"
+  if [ -f "$UIPREFS" ]; then defaults delete "$D" >/dev/null 2>&1; defaults import "$D" "$UIPREFS"; else defaults delete "$D" >/dev/null 2>&1; fi
   python3 - "$OUT" <<'PY'
 import json, pathlib, sys
 out = pathlib.Path(sys.argv[1]); f, u = out / 'functional.json', out / 'ui.json'

@@ -18,6 +18,13 @@ COPY="$OUT/app/One Roof.app"; rm -rf "$OUT/app"; mkdir -p "$OUT/app"
 ditto "$APP" "$COPY" || exit 2
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier io.github.gaurav8936.oneroof.perf" "$COPY/Contents/Info.plist"
 codesign --force --deep -s - "$COPY" >/dev/null 2>&1
-trap '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$COPY" 2>/dev/null' EXIT
+# The copy's defaults domain is shared with oneroof-test's copies: put it back as it was after the run.
+D=io.github.gaurav8936.oneroof.perf; PREFS="$OUT/prefs-before.plist"
+defaults export "$D" "$PREFS" >/dev/null 2>&1 || rm -f "$PREFS"
+restore() {
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$COPY" 2>/dev/null
+  if [ -f "$PREFS" ]; then defaults delete "$D" >/dev/null 2>&1; defaults import "$D" "$PREFS"; else defaults delete "$D" >/dev/null 2>&1; fi
+}
+trap restore EXIT
 bash "$HERE/run-app.sh" "$COPY" "$HERE/journeys/ui-gestures.txt" "$OUT/ui" "$OUT/profile" 600
 python3 "$HERE/functional.py" "$OUT/ui" ui
