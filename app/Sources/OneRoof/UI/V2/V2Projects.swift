@@ -76,7 +76,7 @@ final class ProjectCenter: ObservableObject {
     func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
-        panel.message = "Choose a system project folder (it holds system.yaml)"
+        panel.message = "Choose a use case folder (it holds system.yaml)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard FileManager.default.fileExists(atPath: url.appendingPathComponent("system.yaml").path) else {
             NSSound.beep(); return
@@ -87,8 +87,8 @@ final class ProjectCenter: ObservableObject {
     /// Copy the open (reference) project to a folder you choose and open the copy read-write.
     func copyCurrentToNewProject() {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "my-system"
-        panel.message = "Where should the new project go? The copy is yours to edit; the emulator runs it the same way."
+        panel.nameFieldStringValue = "my-use-case"
+        panel.message = "Where should the new use case go? The copy is yours to edit; the emulator runs it the same way."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             _ = try SystemProjectChecks.copyProject(from: current.path, to: url.path, name: url.lastPathComponent)

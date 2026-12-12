@@ -84,7 +84,7 @@ public struct NewSystemPage: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            PlaceBuildHeader(place: "New system", mode: $model.mode, tabs: NewSystemTab.allCases.map { ($0.rawValue, $0.title, $0.available) },
+            PlaceBuildHeader(place: "New Use Case", mode: $model.mode, tabs: NewSystemTab.allCases.map { ($0.rawValue, $0.title, $0.available) },
                              tab: Binding(get: { model.tab.rawValue }, set: { model.tab = NewSystemTab(rawValue: $0) ?? .start }),
                              interactive: interactive) { trailing }
             switch model.tab {

@@ -416,13 +416,7 @@ struct SessionContextMenu: View {
     /// Rename… on the row's own session (the Session menu's item acts on the selected one).
     private func rename(_ it: BoardItem) {
         DispatchQueue.main.async {
-            let a = NSAlert()
-            a.messageText = "Rename session"
-            let f = NSTextField(string: it.session.name)
-            f.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
-            a.accessoryView = f
-            a.addButton(withTitle: "Rename"); a.addButton(withTitle: "Cancel")
-            if a.runModal() == .alertFirstButtonReturn { model.rename(it, f.stringValue) }
+            if let name = SessionRenameDialog.run(currentName: it.session.name) { model.rename(it, name) }
         }
     }
 

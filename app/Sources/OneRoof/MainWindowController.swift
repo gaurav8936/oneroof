@@ -740,7 +740,7 @@ final class CentreController: NSViewController {
                                 : AnyView(CentreThemed(model: m, win: w) { DecisionsView(model: m, win: w) })
         case .subagents: v = v2 ? AnyView(CentreThemed(model: m, win: w) { V2SubagentsHost(model: m, win: w) })
                                 : AnyView(CentreThemed(model: m, win: w) { SubagentTraceView(model: m, win: w) })
-        case .work: v = AnyView(CentreThemed(model: m, win: w) { WorkView(model: m) })
+        case .work: v = AnyView(CentreThemed(model: m, win: w) { UseCasesHubView(model: m, win: w) })   // LAB-3132: Use Cases Hub + Projects & Admin
         case .learn: v = AnyView(CentreThemed(model: m, win: w) { LearnView(model: m) })
         case .objective: v = AnyView(CentreThemed(model: m, win: w) { ObjectiveView(model: m) })
         case .editor: v = v2 ? AnyView(CentreThemed(model: m, win: w) { V2FilesTab(model: m, win: w) })

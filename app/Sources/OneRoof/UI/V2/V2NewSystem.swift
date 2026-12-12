@@ -27,7 +27,7 @@ enum NewSystemWindow {
         let host = NSHostingController(rootView: page)
         host.sizingOptions = []
         let w = NSWindow(contentViewController: host)
-        w.title = "New system"
+        w.title = "New Use Case"
         w.styleMask = [.titled, .closable, .resizable, .miniaturizable]
         w.setContentSize(NSSize(width: 1440, height: 940))
         w.contentMinSize = NSSize(width: 1100, height: 700)
@@ -42,7 +42,7 @@ enum NewSystemWindow {
         if let w = classic { w.makeKeyAndOrderFront(nil); return }
         let host = NSHostingController(rootView: NewSystemSheet(done: { classic?.close(); classic = nil; close() }).themed(theme))
         let w = NSWindow(contentViewController: host)
-        w.title = "New system · classic form"
+        w.title = "New Use Case · classic form"
         w.styleMask = [.titled, .closable]
         w.isReleasedWhenClosed = false
         w.center()
@@ -123,7 +123,7 @@ struct NewSystemSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("New system").ui(TypeScale.title, .bold).foregroundStyle(t.text.color)
+            Text("New Use Case").ui(TypeScale.title, .bold).foregroundStyle(t.text.color)
             Text("Six questions draft the first project: the contract, the archetype's crews, empty golden sets and a package manifest. You review the draft as files; the emulator runs it at once.")
                 .ui(12.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
             TextField("Name of the system", text: $name).textFieldStyle(.roundedBorder)

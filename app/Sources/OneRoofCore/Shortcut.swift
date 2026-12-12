@@ -47,7 +47,7 @@ public enum MenuRenames {
         // One Roof 1 window (A11, MENUS.md): the v2 names keep any shortcut you set under the old ones.
         "Home": "Overview", "Resources": "Machine", "Inbox": "Needs You", "Needs You": "Decisions",   // LAB-2043: Inbox ← Needs You ← Decisions
         "Work": "Work: Projects and Roadmap",
-        "Projects": "Work", "Evals · Draft": "Evals",
+        "Projects": "Work", "Use Cases": "Projects", "Evals · Draft": "Evals",
         "History": "Scroll",   // LAB-2044: a shortcut set on View › Scroll reaches History   // LAB-2072: a shortcut set on Evals stays; LAB-2039/2049: shortcuts set under Machine or Work keep working
         "Sessions Column": "Toggle Sidebar", "Plan": "Toggle Plan Panel", "Files Tab": "File Browser", "Changes": "Review Changes",
         "Focus: Step On": "Focus: Terminal Only", "Sessions": "Focus Terminal",

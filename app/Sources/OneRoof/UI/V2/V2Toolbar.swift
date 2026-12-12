@@ -409,7 +409,7 @@ struct V2NewButton: View {
             Button("Work…") { controller.model.newWork() }   // LAB-2978: no agent pick; the work planner allocates
             Button("New Work Item…  ⌃⌘N") { NSApp.sendAction(#selector(AppDelegate.newWorkItem(_:)), to: nil, from: nil) }
             Divider()
-            Button("New System…") { NewSystemWindow.show(theme: controller.model.themes.centre) }   // 2.0.16 (E8): draft a system project
+            Button("New Use Case…") { NewSystemWindow.show(theme: controller.model.themes.centre) }   // LAB-3132 (was New System…)
         } label: {
             Text("+ New ▾").ui(11.5, .semibold)
         }
