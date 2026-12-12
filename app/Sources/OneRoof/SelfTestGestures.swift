@@ -376,6 +376,7 @@ enum SelfTestGestures {
         if q.sel.hasPrefix("zoom:") {
             let key = "zoom." + String(q.sel.dropFirst(5))
             guard let v = ChartZoomRegistry.shared.buttonView(for: key) else { log("  no zoom button for '\(token)'"); return nil }
+            w.contentView?.layoutSubtreeIfNeeded()
             let r = windowRect(w.convertToScreen(v.convert(v.bounds, to: nil)), w)
             return CGPoint(x: r.midX + q.off.x, y: r.midY + q.off.y)
         }
