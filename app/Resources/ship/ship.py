@@ -8,8 +8,11 @@
   roof ship package <project> [--target ID] [--out DIR] [--json]   build the package only (gates, content hash)
   roof ship deploy <project> [--target ID] [--what TEXT] [--dry-run] [--json]
   roof ship rollback [<project>] [--target ID] [--to ROLLOUT] [--dry-run] [--json]
-  roof ship status [--target ID] [--json]                 read the target's health now
-  roof ship history [--target ID] [--json]                its rollouts, newest first
+  roof ship status [--target ID] [--workspace NAME] [--json]    read the target's health now
+  roof ship history [--target ID] [--workspace NAME] [--json]   its rollouts, newest first
+  roof ship workspaces [--target ID] [--json]             an http-upload target's workspaces (name, what runs, versions)
+  roof ship workspaces create <name> [--target ID]        make a workspace on the workspace server
+  deploy, rollback, status and history take --workspace NAME for an http-upload target (default: its `workspace:`).
 
 Target selection is automatic: --target, else the project's default (`ship/targets.yaml` `default:` in the project, or
 `roof ship targets default`), else the only registered target that serves the project.
@@ -30,6 +33,26 @@ Rollback runs the target's rollback command with an earlier rollout's revision, 
 Command contract: commands run in the target's repo worktree; `{pr}`, `{what}`, `{revision}`, `{package_version}`,
 `{package_hash}` are filled in. The ship command's last JSON line names `revision`; the health command's last JSON
 line is `{"healthy": bool, "revision": "...", "package": {"version": ..., "hash": ...}, "playbooks": [...], "detail": "..."}`.
+Kind `http-upload` (a workspace server over HTTP: no PR, no image build, seconds):
+  The config names `api.base` (https://…/v1), `api.token_file` (a file holding a bearer token, mode 600; the token is
+  read at call time and never printed, logged or stored) and `workspace` (the default workspace). Deploy builds the
+  package (same gates; a gate still blocks), reads the workspace's health (already running this hash: nothing to do),
+  creates the workspace if it is missing, uploads the package, then polls health until it reports the hash (120 s,
+  `health_wait_seconds`). Rollback activates the workspace's earlier healthy revision. The lock is optional (`lock.file`).
+  The server's contract (JSON, `Authorization: Bearer <token>`, errors `{"error": "..."}`):
+    GET  {base}/workspaces                          {"workspaces": [{"name", "created_at", "current": {"revision",
+                                                     "package": {"id", "version", "hash"}} | null, "versions": N}]}
+    POST {base}/workspaces {"name"}                 201; 409 if it exists. Names: ^[a-z0-9][a-z0-9-]{1,38}$
+    GET  {base}/workspaces/{name}                   {"name", "current", "versions": [{"revision", "package",
+                                                     "uploaded_at", "active"}]}
+    PUT  {base}/workspaces/{name}/package           {"package": <package.json>, "files": {"<path>": "<base64>"}}: every
+                                                     file but package.json, 2 MB at most; the server recomputes the
+                                                     content hash (as content_hash below) and answers 422 on a mismatch;
+                                                     200 {"revision", "package", "active": true}
+    POST {base}/workspaces/{name}/activate {"revision"}   200 {"revision", "package"}
+    GET  {base}/workspaces/{name}/health            the health document above
+  A rollout on this kind carries `workspace`; rollback only looks at rollouts of the same workspace.
+
 State lives in ~/.config/oneroof/ship/ (targets.json, state/<target>.json, packages/, logs/). Secrets stay by reference:
 the package check refuses a file that looks like a key, and commands get no secret from One Roof.
 """
@@ -39,6 +62,7 @@ _sys.dont_write_bytecode = True
 _os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -50,6 +74,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -57,7 +84,10 @@ HERE = Path(__file__).resolve().parent
 ROOF_HOME = Path(os.environ.get("ROOF_HOME") or HERE.parents[2])        # <repo>/app/Resources/ship → <repo>
 CONFIG_DIR = Path(os.environ.get("ONEROOF_SHIP_HOME") or
                   Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "oneroof" / "ship")
-KINDS = {"gitops-argo": "Kubernetes + Argo CD through GitOps: package → PR in the app repo → merge → ship command → health"}
+KINDS = {"gitops-argo": "Kubernetes + Argo CD through GitOps: package → PR in the app repo → merge → ship command → health",
+         "http-upload": "A workspace server over HTTP: package → upload to a named workspace → health (no PR, no image build)"}
+WORKSPACE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,38}$")
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 PACKAGE_FORMAT = "oneroof-package/1"
 SECRET_PATTERNS = [re.compile(p) for p in (r"sk-[A-Za-z0-9_\-]{20,}", r"AKIA[0-9A-Z]{16}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
                                             r"ghp_[A-Za-z0-9]{30,}", r"xox[abp]-[A-Za-z0-9\-]{10,}", r"AIza[0-9A-Za-z_\-]{30,}")]
@@ -119,12 +149,16 @@ def version_key(v: str) -> tuple:
 
 # ---- the content hash (the engine computes the same) ------------------------------------------------------------------
 
+def package_files(folder: Path) -> list[Path]:
+    """The files the content hash covers (and an upload sends): every file but package.json, dotfiles, __pycache__."""
+    return sorted(p for p in Path(folder).rglob("*") if p.is_file() and p.name != "package.json"
+                  and "__pycache__" not in p.parts and not p.name.startswith("."))
+
+
 def content_hash(folder: Path) -> str:
     """sha256 over every file but package.json: `<relative path>\\0<sha256 of bytes>\\n` lines in path order."""
     h = hashlib.sha256()
-    files = sorted(p for p in Path(folder).rglob("*") if p.is_file() and p.name != "package.json"
-                   and "__pycache__" not in p.parts and not p.name.startswith("."))
-    for f in files:
+    for f in package_files(folder):
         rel = f.relative_to(folder).as_posix()
         h.update(f"{rel}\0{hashlib.sha256(f.read_bytes()).hexdigest()}\n".encode())
     return "sha256:" + h.hexdigest()
@@ -171,6 +205,22 @@ def validate_target(cfg: dict) -> None:
             a, b = k.split(".")
             if not (cfg.get(a) or {}).get(b):
                 problems.append(f"missing {k}")
+    if cfg.get("kind") == "http-upload":
+        api = cfg.get("api") or {}
+        if not api.get("base"):
+            problems.append("missing api.base")
+        elif not str(api["base"]).startswith(("https://", "http://")):
+            problems.append("api.base must be an http(s) URL")
+        if not api.get("token_file"):
+            problems.append("missing api.token_file")
+        else:
+            tf = expand(api["token_file"])
+            if not tf.is_file():
+                problems.append(f"api.token_file {tf} is not a file")
+            elif tf.stat().st_mode & 0o077:
+                print(f"roof ship: warning: {tf} is readable by others (chmod 600 it)", file=sys.stderr)
+        if cfg.get("workspace") and not WORKSPACE_NAME.match(str(cfg["workspace"])):
+            problems.append(f"workspace {cfg['workspace']!r} is not a valid name ({WORKSPACE_NAME.pattern})")
     if problems:
         raise ShipError(f"target config {cfg.get('_config', '?')}: " + "; ".join(problems))
 
@@ -551,6 +601,297 @@ def wait_health(cfg: dict, wt: Path, log: Path, version: str | None, hsh: str | 
     return h
 
 
+# ---- the http-upload kind: a workspace server over HTTP ---------------------------------------------------------------
+
+class ApiError(ShipError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+class WorkspaceAPI:
+    """A tiny client for the workspace server (urllib only). The bearer token is read from `api.token_file` at each call
+    and goes only into the Authorization header: never into a message, a log or the state."""
+
+    def __init__(self, cfg: dict, timeout: float = 60, retries: int = 3, backoff: float = 0.5):
+        api = cfg["api"]
+        self.base = str(api["base"]).rstrip("/")
+        self.token_file = expand(api["token_file"])
+        self.timeout, self.retries, self.backoff = timeout, retries, backoff
+
+    def _token(self) -> str:
+        try:
+            tok = self.token_file.read_text().strip()
+        except OSError as e:
+            raise ShipError(f"cannot read api.token_file {self.token_file} ({type(e).__name__})") from None
+        if not tok:
+            raise ShipError(f"api.token_file {self.token_file} is empty")
+        return tok
+
+    def call(self, method: str, path: str, body=None):
+        tok = self._token()
+        url = self.base + path
+        data = json.dumps(body).encode() if body is not None else None
+
+        def clean(text: str) -> str:
+            return str(text).replace(tok, "***")[:400]
+
+        last = ""
+        for attempt in range(max(1, self.retries)):
+            req = urllib.request.Request(url, data=data, method=method,
+                                         headers={"Authorization": f"Bearer {tok}", "Accept": "application/json",
+                                                  **({"Content-Type": "application/json"} if data is not None else {})})
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    raw = r.read()
+                    return json.loads(raw) if raw.strip() else {}
+            except urllib.error.HTTPError as e:
+                try:
+                    msg = json.loads(e.read() or b"{}").get("error") or e.reason
+                except (ValueError, AttributeError):
+                    msg = e.reason
+                if e.code < 500:
+                    if e.code in (401, 403):
+                        raise ApiError(e.code, f"the workspace server refused the token ({e.code}: {clean(msg)}); "
+                                               f"check api.token_file {self.token_file}") from None
+                    raise ApiError(e.code, f"{method} {path}: {e.code} {clean(msg)}") from None
+                last = f"{e.code} {clean(msg)}"
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                last = clean(getattr(e, "reason", None) or type(e).__name__)
+            if attempt < self.retries - 1:
+                time.sleep(self.backoff * (2 ** attempt))
+        raise ApiError(0, f"{method} {self.base}{path}: no answer after {max(1, self.retries)} tries ({last})")
+
+    @staticmethod
+    def q(name: str) -> str:
+        return urllib.parse.quote(name, safe="")
+
+    def workspaces(self) -> list[dict]:
+        return self.call("GET", "/workspaces").get("workspaces") or []
+
+    def workspace(self, name: str) -> dict | None:
+        try:
+            return self.call("GET", f"/workspaces/{self.q(name)}")
+        except ApiError as e:
+            if e.status == 404:
+                return None
+            raise
+
+    def create(self, name: str) -> dict:
+        return self.call("POST", "/workspaces", {"name": name})
+
+    def upload(self, name: str, pkg_doc: dict, files: dict) -> dict:
+        return self.call("PUT", f"/workspaces/{self.q(name)}/package", {"package": pkg_doc, "files": files})
+
+    def activate(self, name: str, revision) -> dict:
+        return self.call("POST", f"/workspaces/{self.q(name)}/activate", {"revision": revision})
+
+    def health(self, name: str) -> dict:
+        try:
+            doc = self.call("GET", f"/workspaces/{self.q(name)}/health")
+        except ApiError as e:
+            if e.status in (401, 403):
+                raise
+            doc = {"healthy": False, "detail": str(e)}
+        doc = dict(doc or {})
+        doc.setdefault("healthy", False)
+        doc["workspace"] = name
+        doc["read_at"] = now()
+        return doc
+
+
+def workspace_for(cfg: dict, explicit: str | None) -> str:
+    ws = explicit or cfg.get("workspace")
+    if not ws:
+        raise ShipError(f"target {cfg['id']}: name the workspace (--workspace NAME, or `workspace:` in its config)")
+    if not WORKSPACE_NAME.match(str(ws)):
+        raise ShipError(f"workspace {ws!r} is not a valid name ({WORKSPACE_NAME.pattern})")
+    return str(ws)
+
+
+def upload_files(pkg_dir: Path) -> dict:
+    files, total = {}, 0
+    for f in package_files(pkg_dir):
+        b = f.read_bytes()
+        total += len(b)
+        files[f.relative_to(pkg_dir).as_posix()] = base64.b64encode(b).decode()
+    if total > MAX_UPLOAD_BYTES:
+        raise ShipError(f"the package is {total} bytes; a workspace server takes {MAX_UPLOAD_BYTES} at most")
+    return files
+
+
+def new_rollout_id(st: dict, stamp: str) -> str:
+    """r-<stamp>, made unique: an upload takes seconds, so two rollouts can share a second."""
+    ids = {r.get("id") for r in st["rollouts"]}
+    rid, n = f"r-{stamp}", 2
+    while rid in ids:
+        rid, n = f"r-{stamp}-{n}", n + 1
+    return rid
+
+
+def http_log(log: Path, line: str) -> None:
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "a") as lf:
+        lf.write(f"{now()} {line}\n")
+
+
+def wait_http_health(api: WorkspaceAPI, cfg: dict, ws: str, log: Path, version: str | None, hsh: str | None) -> dict:
+    """wait_health for http-upload: poll the workspace's health until it reports the hash, healthy (cap 120 s)."""
+    cap = float(cfg.get("health_wait_seconds", 120))
+    every = float(cfg.get("health_poll_seconds", 2))
+    t0 = time.time()
+    while True:
+        h = api.health(ws)
+        http_log(log, f"health {ws}: healthy={h.get('healthy')} revision={h.get('revision')} "
+                      f"hash={(h.get('package') or {}).get('hash')}")
+        if health_matches(h, version, hsh) or time.time() - t0 + every > cap:
+            return h
+        say(f"· health: not yet ({(h.get('package') or {}).get('version')}, healthy={h.get('healthy')}); again in {every:g}s")
+        time.sleep(every)
+
+
+def cache_workspaces(tid: str, api: WorkspaceAPI, st: dict | None = None, timeout: float | None = None) -> dict:
+    """Best effort: the server's workspace list into state/<target>.json for the app's Ship › Targets view."""
+    st = st if st is not None else load_state(tid)
+    old = (api.timeout, api.retries)
+    if timeout is not None:
+        api.timeout, api.retries = timeout, 1
+    try:
+        st["workspaces"] = api.workspaces()
+        st["workspaces_error"] = None
+    except ShipError as e:
+        st["workspaces_error"] = str(e)
+    finally:
+        api.timeout, api.retries = old
+    st["workspaces_read_at"] = now()
+    return st
+
+
+def deploy_http(a, cfg: dict, tid: str, doc: dict, pkg_dir: Path, st: dict) -> int:
+    ws = workspace_for(cfg, a.workspace)
+    api = WorkspaceAPI(cfg)
+    if a.dry_run:
+        say(f"2 upload   would PUT the package ({len(package_files(pkg_dir))} file(s)) to {api.base}/workspaces/{ws}/package"
+            " (creating the workspace if it is missing)")
+        say(f"3 health   {api.base}/workspaces/{ws}/health  (expects {doc['version']} {doc['hash'][:19]})")
+        say(f"   lock    {(cfg.get('lock') or {}).get('file') or 'none'}")
+        if a.json:
+            print(json.dumps({"dry_run": True, "target": tid, "workspace": ws, "package": _pkg_summary(doc),
+                              "gates": doc["gates"]}, indent=1))
+        return 0
+    files = upload_files(pkg_dir)
+    archive = CONFIG_DIR / "packages" / doc["id"] / f"{doc['version']}-{doc['hash'][7:19]}"
+    if archive.exists():
+        shutil.rmtree(archive)
+    shutil.copytree(pkg_dir, archive)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    log = CONFIG_DIR / "logs" / tid / f"{stamp}-deploy.log"
+    lock = cfg.get("lock") or {}
+    with ShipLock(lock.get("file"), int(lock.get("wait_seconds", 3600))):
+        exists = api.workspace(ws) is not None
+        before = api.health(ws) if exists else {"healthy": False, "workspace": ws, "detail": "no such workspace yet",
+                                                 "read_at": now()}
+        say(f"· {ws} runs now: {(before.get('package') or {}).get('version') or before.get('detail') or '—'}"
+            f" at {before.get('revision') or '?'}")
+        if health_matches(before, doc["version"], doc["hash"]):
+            say(f"already running {doc['version']} {doc['hash'][:19]} in {ws}; nothing to do")
+            st["health"] = before
+            cache_workspaces(tid, api, st, timeout=5)
+            save_state(tid, st)
+            return 0
+        if not exists:
+            try:
+                api.create(ws)
+                say(f"2 create   workspace {ws}")
+            except ApiError as e:
+                if e.status != 409:
+                    raise
+            http_log(log, f"create {ws}")
+        rid = new_rollout_id(st, stamp)
+        rec = {"id": rid, "kind": "deploy", "at": now(), "project": doc["project"], "workspace": ws,
+               "package": _pkg_summary(doc), "gates": {k: v["status"] for k, v in doc["gates"].items()}, "pr": None,
+               "previous_revision": before.get("revision"),
+               "previous_package": {k: (before.get("package") or {}).get(k) for k in ("version", "hash")}, "log": str(log)}
+        try:
+            res = api.upload(ws, doc, files)
+        except ShipError as e:
+            http_log(log, f"upload {ws} failed: {e}")
+            rec["status"] = "ship-failed"
+            st["rollouts"].append(rec)
+            save_state(tid, st)
+            raise ShipError(f"the upload to {ws} failed: {e}") from None
+        rec["revision"] = res.get("revision")
+        http_log(log, f"upload {ws}: revision {rec['revision']} hash {(res.get('package') or {}).get('hash')}")
+        say(f"3 upload   {len(files)} file(s) → {ws} · revision {rec['revision']}")
+        h = wait_http_health(api, cfg, ws, log, doc["version"], doc["hash"])
+        rec["status"] = "healthy" if health_matches(h, doc["version"], doc["hash"]) else "unhealthy"
+        rec["revision"] = rec["revision"] or h.get("revision")
+        rec["health"] = h
+        st["rollouts"].append(rec)
+        st["health"] = h
+        cache_workspaces(tid, api, st, timeout=5)
+        save_state(tid, st)
+        say(f"4 health   {rec['status']}: running {(h.get('package') or {}).get('version')} "
+            f"{((h.get('package') or {}).get('hash') or '')[:19]} · {h.get('detail', '')}")
+        say(f"rollout {rid}: {doc['version']} in {ws} on {tid} is {rec['status']}")
+        if a.json:
+            print(json.dumps(rec, indent=1))
+        return 0 if rec["status"] == "healthy" else 1
+
+
+def rollback_http(a, cfg: dict, tid: str, st: dict) -> int:
+    ws = workspace_for(cfg, a.workspace)
+    api = WorkspaceAPI(cfg)
+    good = [r for r in st["rollouts"] if r.get("revision") is not None and r.get("status") == "healthy"
+            and r.get("workspace") == ws]
+    if not good:
+        raise ShipError(f"{tid} has no healthy rollout in workspace {ws} on record to roll back to")
+    if a.to:
+        to = next((r for r in good if r["id"] == a.to), None)
+        if not to:
+            raise ShipError(f"no healthy rollout {a.to} in {ws} on {tid}; healthy ones: {', '.join(r['id'] for r in good)}")
+    else:
+        cur = api.health(ws)
+        cur_rev = cur.get("revision") if cur.get("revision") is not None else good[-1]["revision"]
+        earlier = [r for r in good if str(r["revision"]) != str(cur_rev)]
+        if not earlier:
+            raise ShipError(f"{ws} on {tid} has no earlier healthy rollout than the one running ({cur_rev})")
+        to = earlier[-1]
+    pkg = to.get("package") or {}
+    say(f"rollback {tid}/{ws} → {to['id']} ({pkg.get('version')} {(pkg.get('hash') or '')[:19]}, revision {to['revision']})"
+        f"{' · dry run' if a.dry_run else ''}")
+    if a.dry_run:
+        say(f"   POST {api.base}/workspaces/{ws}/activate {{\"revision\": {json.dumps(to['revision'])}}}")
+        return 0
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    log = CONFIG_DIR / "logs" / tid / f"{stamp}-rollback.log"
+    lock = cfg.get("lock") or {}
+    with ShipLock(lock.get("file"), int(lock.get("wait_seconds", 3600))):
+        before = api.health(ws)
+        kind = "rollback" if not a.to else "move"
+        rec = {"id": new_rollout_id(st, stamp), "kind": kind, "at": now(), "workspace": ws, "to_rollout": to["id"], "package": pkg,
+               "revision": to["revision"], "previous_revision": before.get("revision"), "log": str(log)}
+        try:
+            api.activate(ws, to["revision"])
+            http_log(log, f"activate {ws} revision {to['revision']}")
+        except ShipError as e:
+            http_log(log, f"activate {ws} failed: {e}")
+            rec["status"] = "rollback-failed"
+            st["rollouts"].append(rec)
+            save_state(tid, st)
+            raise ShipError(f"activating revision {to['revision']} in {ws} failed: {e}") from None
+        h = wait_http_health(api, cfg, ws, log, pkg.get("version"), pkg.get("hash"))
+        rec["status"] = "healthy" if health_matches(h, pkg.get("version"), pkg.get("hash")) else "unhealthy"
+        rec["health"] = h
+        st["rollouts"].append(rec)
+        st["health"] = h
+        cache_workspaces(tid, api, st, timeout=5)
+        save_state(tid, st)
+        say(f"{kind} {rec['id']}: {ws} on {tid} runs {(h.get('package') or {}).get('version')} at {h.get('revision') or '?'}"
+            f" · {rec['status']}")
+        return 0 if rec["status"] == "healthy" else 1
+
+
 # ---- commands ----------------------------------------------------------------------------------------------------------
 
 def cmd_targets(a) -> int:
@@ -562,6 +903,8 @@ def cmd_targets(a) -> int:
         # kind, title and serves are cached here for the app's Ship › Targets view (it reads JSON only)
         reg["targets"][cfg["id"]] = {"config": cfg["_config"], "added_at": now(), "kind": cfg["kind"],
                                      "title": cfg.get("title") or cfg["id"], "serves": cfg["serves"]}
+        if cfg.get("workspace"):
+            reg["targets"][cfg["id"]]["workspace"] = cfg["workspace"]
         save_registry(reg)
         say(f"registered target {cfg['id']} ({cfg['kind']}) from {cfg['_config']}; serves {', '.join(cfg['serves'])}")
         return 0
@@ -595,6 +938,12 @@ def cmd_targets(a) -> int:
                      "last_rollout": last and {k: last.get(k) for k in ("id", "kind", "at", "status", "revision", "pr")} | {
                          "version": (last.get("package") or {}).get("version")},
                      "default_for": [p for p, t in reg.get("defaults", {}).items() if t == tid]})
+        if cfg.get("kind") == "http-upload" and not err:
+            # LAB-3082: the server's workspaces, best effort with a short timeout (cached for the app's view)
+            st = cache_workspaces(tid, WorkspaceAPI(cfg), st, timeout=5)
+            save_state(tid, st)
+            rows[-1].update(workspace=cfg.get("workspace"), workspaces=st.get("workspaces") or [],
+                            workspaces_error=st.get("workspaces_error"))
     if a.json:
         print(json.dumps({"kinds": KINDS, "targets": rows}, indent=1))
         return 0
@@ -608,6 +957,13 @@ def cmd_targets(a) -> int:
         if r["error"]:
             say(f"   ! {r['error']}")
         say(f"   running  {r['version'] or '—'}  {(r['hash'] or '')[:19]}  healthy={r['healthy']}  (read {r['health_read_at'] or 'never'})")
+        if "workspaces" in r:
+            if r["workspaces_error"]:
+                say(f"   workspaces  ! {r['workspaces_error']}")
+            for w in r["workspaces"]:
+                cur = w.get("current") or {}
+                say(f"   workspace {w.get('name')}{' (default)' if w.get('name') == r['workspace'] else ''}  "
+                    f"{(cur.get('package') or {}).get('version') or '—'}  rev {cur.get('revision') or '—'}  versions {w.get('versions')}")
         lr = r["last_rollout"]
         say(f"   last rollout  {lr['id']} {lr['kind']} {lr['version']} → {lr['status']} at {lr['at']}" if lr else "   last rollout  none")
     return 0
@@ -649,6 +1005,10 @@ def cmd_deploy(a) -> int:
         say("STOP: a gate holds the deploy:\n   " + "\n   ".join(blocks))
         return 1
     st = load_state(tid)
+    if cfg["kind"] == "http-upload":
+        return deploy_http(a, cfg, tid, doc, pkg_dir, st)
+    if getattr(a, "workspace", None):
+        raise ShipError(f"--workspace is for an http-upload target; {tid} is {cfg['kind']}")
     what = a.what or f"ship {doc['id']} {doc['version']} from One Roof"
     pkg_path = cfg["package"]["path"]
     if a.dry_run:
@@ -789,6 +1149,8 @@ def cmd_rollback(a) -> int:
         tid = next(iter(reg["targets"]))
     cfg = load_target(tid)
     st = load_state(tid)
+    if cfg["kind"] == "http-upload":
+        return rollback_http(a, cfg, tid, st)
     good = [r for r in st["rollouts"] if r.get("revision") and r.get("status") == "healthy"]
     if not good:
         raise ShipError(f"{tid} has no healthy rollout on record to roll back to")
@@ -823,16 +1185,21 @@ def cmd_status(a) -> int:
     out = {}
     for tid in tids:
         cfg = load_target(tid)
-        wt = ensure_worktree(cfg)
-        h = read_health(cfg, wt, CONFIG_DIR / "logs" / tid / f"{datetime.now().strftime('%Y%m%d')}-status.log")
         st = load_state(tid)
+        if cfg["kind"] == "http-upload":
+            api = WorkspaceAPI(cfg)
+            h = api.health(workspace_for(cfg, a.workspace))
+            cache_workspaces(tid, api, st, timeout=5)
+        else:
+            wt = ensure_worktree(cfg)
+            h = read_health(cfg, wt, CONFIG_DIR / "logs" / tid / f"{datetime.now().strftime('%Y%m%d')}-status.log")
         st["health"] = h
         save_state(tid, st)
         out[tid] = h
         if not a.json:
             p = h.get("package") or {}
-            say(f"{tid}: healthy={h.get('healthy')} · package {p.get('id')} {p.get('version')} {(p.get('hash') or '')[:19]} · "
-                f"revision {(h.get('revision') or '?')[:7]} · playbooks {', '.join(h.get('playbooks') or [])} · {h.get('detail', '')}")
+            say(f"{tid}{'/' + h['workspace'] if h.get('workspace') else ''}: healthy={h.get('healthy')} · package {p.get('id')} {p.get('version')} {(p.get('hash') or '')[:19]} · "
+                f"revision {str(h.get('revision') or '?')[:7]} · playbooks {', '.join(h.get('playbooks') or [])} · {h.get('detail', '')}")
     if a.json:
         print(json.dumps(out, indent=1))
     return 0 if all(h.get("healthy") for h in out.values()) else 1
@@ -841,7 +1208,8 @@ def cmd_status(a) -> int:
 def cmd_history(a) -> int:
     reg = registry()
     tids = [a.target] if a.target else sorted(reg["targets"])
-    allr = {tid: list(reversed(load_state(tid)["rollouts"])) for tid in tids}
+    ws = getattr(a, "workspace", None)
+    allr = {tid: [r for r in reversed(load_state(tid)["rollouts"]) if not ws or r.get("workspace") == ws] for tid in tids}
     if a.json:
         print(json.dumps(allr, indent=1))
         return 0
@@ -849,8 +1217,54 @@ def cmd_history(a) -> int:
         say(tid)
         for r in rs:
             p = r.get("package") or {}
-            say(f"   {r['id']}  {r['kind']:<9} {p.get('version') or '—':<8} {(p.get('hash') or '')[7:19]}  rev {(r.get('revision') or '?')[:7]}"
-                f"  {r.get('status')}  {r['at']}{'  PR #' + str(r['pr']) if r.get('pr') else ''}")
+            say(f"   {r['id']}  {r['kind']:<9} {p.get('version') or '—':<8} {(p.get('hash') or '')[7:19]}  rev {str(r.get('revision') or '?')[:7]}"
+                f"  {r.get('status')}  {r['at']}{'  PR #' + str(r['pr']) if r.get('pr') else ''}"
+                f"{'  in ' + r['workspace'] if r.get('workspace') else ''}")
+    return 0
+
+
+def cmd_workspaces(a) -> int:
+    reg = registry()
+    if a.target:
+        tid = a.target
+    else:
+        http = [t for t, e in sorted(reg["targets"].items()) if e.get("kind") == "http-upload"]
+        if len(http) != 1:
+            raise ShipError("name the target (--target): " + (f"{len(http)} http-upload targets are registered"
+                                                               if http else "no http-upload target is registered"))
+        tid = http[0]
+    cfg = load_target(tid)
+    if cfg["kind"] != "http-upload":
+        raise ShipError(f"{tid} is {cfg['kind']}; workspaces are for an http-upload target")
+    api = WorkspaceAPI(cfg)
+    st = load_state(tid)
+    if a.sub == "create":
+        if not a.name or not WORKSPACE_NAME.match(a.name):
+            raise ShipError(f"name the workspace: {WORKSPACE_NAME.pattern}")
+        try:
+            api.create(a.name)
+        except ApiError as e:
+            if e.status == 409:
+                raise ShipError(f"workspace {a.name} already exists on {tid}") from None
+            raise
+        say(f"created workspace {a.name} on {tid}")
+        cache_workspaces(tid, api, st)
+        save_state(tid, st)
+        return 0
+    rows = api.workspaces()
+    st["workspaces"], st["workspaces_error"], st["workspaces_read_at"] = rows, None, now()
+    save_state(tid, st)
+    if a.json:
+        print(json.dumps({"target": tid, "default": cfg.get("workspace"), "workspaces": rows}, indent=1))
+        return 0
+    if not rows:
+        say(f"{tid}: no workspaces yet (roof ship workspaces create <name> --target {tid})")
+    for w in rows:
+        cur = w.get("current") or {}
+        pkg = cur.get("package") or {}
+        say(f"{w.get('name')}{' (default)' if w.get('name') == cfg.get('workspace') else ''}  "
+            f"{pkg.get('id') or ''} {pkg.get('version') or '—'} {(pkg.get('hash') or '')[:19]}  rev {cur.get('revision') or '—'}"
+            f"  · {w.get('versions', 0)} version(s) · created {w.get('created_at') or '?'}")
     return 0
 
 
@@ -873,6 +1287,7 @@ def main(argv: list[str]) -> int:
         else:
             p.add_argument("--dry-run", action="store_true")
             p.add_argument("--what")
+            p.add_argument("--workspace")
     r = sp.add_parser("rollback")
     r.add_argument("project", nargs="?")
     r.add_argument("--target")
@@ -880,17 +1295,24 @@ def main(argv: list[str]) -> int:
     r.add_argument("--what")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--json", action="store_true")
+    r.add_argument("--workspace")
     for name in ("status", "history"):
         p = sp.add_parser(name)
         p.add_argument("--target")
+        p.add_argument("--workspace")
         p.add_argument("--json", action="store_true")
+    w = sp.add_parser("workspaces")
+    w.add_argument("sub", nargs="?", choices=["list", "create"], default="list")
+    w.add_argument("name", nargs="?")
+    w.add_argument("--target")
+    w.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if not a.cmd or a.cmd == "help":
         print(__doc__)
         return 0
     try:
         return {"targets": cmd_targets, "package": cmd_package, "deploy": cmd_deploy, "rollback": cmd_rollback,
-                "status": cmd_status, "history": cmd_history}[a.cmd](a)
+                "status": cmd_status, "history": cmd_history, "workspaces": cmd_workspaces}[a.cmd](a)
     except ShipError as e:
         print(f"roof ship: {e}", file=sys.stderr)
         return 2
