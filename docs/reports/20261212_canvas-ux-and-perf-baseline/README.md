@@ -170,3 +170,35 @@ Verified live via automated 70-check AppKit gesture journey (`verify-dev4-invent
 | **Factory › Designer** | `WorkbenchCanvas` | COMPACT AT 1440pt (`View ▾` menu)* | PASS | PASS (when full row) | PASS (`100%` centered) | PASS (`BUDGET` + `PATTERN` + custom `Frame ▾`) | PASS (`WorkbenchCanvas`) | PASS (inside `View ▾` at 1440pt)* | PASS (open + close verified) | **7/10** (*3 in `View ▾` at 1440pt) |
 
 > **One minor follow-up caught by the inventory (for `2.2.4-dev.5`):** On **Factory › Designer** at `1440 pt`, `WorkbenchToolbar`'s `ViewThatFits` collapses zoom + `Capabilities` into the `View ▾` overflow menu because `version` (`v1 · draft · serves regulatory_dockets`) carries `.fixedSize()` even when ~250 px of free space exists. Relaxing `.fixedSize()` on `version` in `WorkbenchToolbar` will keep the full inline zoom + `Capabilities` row visible at `1440 pt` on Factory › Designer too (matching all 6 other Build screens).
+
+---
+
+## 7. Progressive Measurements — `2.2.4-dev.5+251840de` (`LAB-3132` + `LAB-3133`)
+
+Measured 2026-12-12 15:09 PST on an isolated test copy of `2.2.4-dev.5+251840de` (`1440×900`, Acme 2015 fixture, identical `hitch` script). Also recorded **`2.2.4-dev.4+3fe0cad3` Lane 2 full PASS** across all 5 suites (`kit_tests` 47s, `swift_test` 1662s, `trials` 9s, `checks` 1s, `functional` 552s; `tested-trees/caab9c0ea290d95815015f1ba36f264f28dfe60e.json`).
+
+Delivered in `2.2.4-dev.5`:
+- **`LAB-3132` Use Cases Hub + `System` → `Use Case` terminology:** Left-rail `Projects` → `Use Cases` (above `BUILD`); primary `Use Cases` hub (Your Use Cases + Templates & Reference + 9-stage Build & Run pipeline jump cards) paired with `Projects & Admin` tab (full Linear `WorkView` intact); Build picker renamed `DESIGNING` → `USE CASE`; `+ New` → `New Use Case…`. Verified live on `1440×900` (`st-u1-usecases-hub.png`, `st-u2-intake-usecase-picker.png`).
+- **`LAB-3133` Session rename cursor visibility:** AppKit `InlineRenameField` + `SessionRenameDialog` with guaranteed firstResponder, select-all, and explicit `insertionPointColor` across sidebar inline rename and `NSAlert` dialogs.
+- **Note for `dev.6`:**
+  1. `WorkbenchToolbar`'s `ViewThatFits` still measures the untruncated ideal width of `model.version` (~1,220 pt > 1,118 pt at `1440 pt`), so Factory › Designer still folds `View ▾` (`67/70` inventory). Constraining `version`'s ideal width or folding `Present`/`Search` in Designer mode will bring live inventory to `70/70`.
+  2. Deduplicate `UseCasesHubView` local use cases via `resolvingSymlinksInPath()` so `/tmp/...` vs `/private/tmp/...` aliases never duplicate a row.
+
+### Screen-Open & Action Measurements (`dev.5`, `longest_ms` / `p99` / `stalls>50`)
+
+| Screen / Action | `dev.1` Baseline | `dev.4` | `dev.5` `longest_ms` | `dev.5` `p99` | `dev.5` `stalls>50` |
+|---|---:|---:|---:|---:|---:|
+| **Intake › Build** open | 697.6 ms | 388.8 ms | **319.8 ms** | 25.9 ms | 2 |
+| **Factory › Designer** open | 412.3 ms | 228.2 ms | **229.5 ms** | 10.7 ms | 2 |
+| **Agents › Build** open | 566.4 ms | 256.0 ms | **262.5 ms** | 19.3 ms | 3 |
+| **Evals › Build** open | 4,438.3 ms | 72.3 ms | **103.1 ms** | 49.1 ms | 5 |
+| **Train › Build** open | 1,293.2 ms | 245.7 ms | **247.7 ms** | 11.4 ms | 2 |
+| **Ship › Build** open | 641.7 ms | 72.4 ms | **348.3 ms** | 11.6 ms | 2 |
+| **Emulator › Map** open | 1,189.7 ms | 103.7 ms | **119.4 ms** | 12.7 ms | 2 |
+| **QA › Rig** open | 232.1 ms | 9.9 ms | **8.2 ms** | 11.8 ms | 0 |
+| Intake › Zoom in / Fit / 100% / Pinch | 19.2 / 110.8 / 26.8 / 46.1 ms | 26.8 / 79.0 / 35.1 / 46.1 ms | **16.1 / 59.0 / 35.7 / 22.7 ms** | 14.1 / 14.9 / 36.5 / 25.9 ms | 0 / 1 / 0 / 0 |
+| Factory › Zoom in / out / Pinch / Pan | 32.6 / 21.0 / 25.6 / 45.2 ms | 37.9 / 44.1 / 34.0 / 24.3 ms | **10.2 / 11.7 / 18.3 / 8.5 ms** | 11.0 / 11.0 / 17.9 / 14.8 ms | 0 / 0 / 0 / 0 |
+| Agents › Zoom in / Fit / Pinch | 19.9 / 23.0 / 26.0 ms | 25.4 / 21.4 / 20.1 ms | **20.6 / 27.7 / 15.6 ms** | 21.9 / 22.4 / 17.3 ms | 0 / 0 / 0 |
+| Evals › Zoom in / Fit / Pinch | 12.5 / 9.8 / 13.3 ms | 41.3 / 16.9 / 20.5 ms | **20.7 / 25.2 / 11.6 ms** | 21.1 / 14.0 / 15.8 ms | 0 / 0 / 0 |
+| Train › Zoom in / Fit / Pan | 7.2 / 0.1 / 14.8 ms | 24.8 / 33.2 / 12.5 ms | **17.6 / 23.1 / 6.1 ms** | 18.1 / 16.3 / 10.1 ms | 0 / 0 / 0 |
+| Emulator › Zoom in / Pinch / Pan | 30.8 / 48.5 / 24.4 ms | 38.9 / 39.2 / 27.5 ms | **58.0 / 38.1 / 20.7 ms** | 17.5 / 39.0 / 20.8 ms | 1 / 0 / 0 |
