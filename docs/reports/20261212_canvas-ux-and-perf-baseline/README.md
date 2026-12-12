@@ -119,3 +119,54 @@ Added unified Build toolbars (moved Emulator › System Map zoom into header), B
 | Factory › Pan | 45.2 ms | 21.6 ms | **23.0 ms** | 17.8 ms | 0 |
 | Emulator › Map Pan / Pinch | 24.4 / 48.5 ms | 47.0 / 36.7 ms | **20.1 / 37.5 ms** | 19.3 / 36.6 ms | 0 / 0 |
 | Intake › Fit | 110.8 ms | 75.7 ms | **77.8 ms** | 22.4 ms | 1 |
+
+
+---
+
+## 5. Progressive Measurements — `2.2.4-dev.4+3fe0cad3` (`LAB-3131`)
+
+Measured 2026-12-12 14:21 PST on an isolated test copy of `2.2.4-dev.4+3fe0cad3` (`1440×900`, Acme 2015 fixture, identical `hitch` script).
+
+Migrated **Intake › Build** (Contract board & Rehearse) and **Agents › Build** (Agent builder) onto `WorkbenchCanvas` so every Build screen shares one canvas engine with Figma marquee selection, multi-block group drag, draggable section & outer bounding boxes, mouse-wheel zoom, editable `%`, centered Fit/100%, Capabilities overlay + block chips, and collapsible right inspector.
+
+### Full Screen-Open Progression (`dev.1 → dev.2 → dev.3 → dev.4`, `longest_ms`)
+
+| Screen | `dev.1` Baseline | `dev.2` (Async + Opts) | `dev.3` (Toolbar/Caps/Boxes) | `dev.4` (All on `WorkbenchCanvas`) | Total Speedup (`dev.1 → dev.4`) |
+|---|---:|---:|---:|---:|---:|
+| **Evals › Build** | 4,438.3 ms | 81.9 ms | 98.7 ms | **72.3 ms** | **61.4× faster (−98.4%)** |
+| **QA › Rig** | 232.1 ms | 28.8 ms | 1.6 ms | **9.9 ms** | **23.4× faster (−95.7%)** |
+| **Emulator › Map** | 1,189.7 ms | 74.7 ms | 75.8 ms | **103.7 ms** | **11.5× faster (−91.3%)** |
+| **Ship › Build** | 641.7 ms | 75.2 ms | 323.5 ms | **72.4 ms** | **8.9× faster (−88.7%)** |
+| **Train › Build** | 1,293.2 ms | 253.2 ms | 229.2 ms | **245.7 ms** | **5.3× faster (−81.0%)** |
+| **Agents › Build** | 566.4 ms | 252.1 ms | 265.4 ms | **256.0 ms** | **2.2× faster (−54.8%)** |
+| **Factory › Designer** | 412.3 ms | 234.6 ms | 246.8 ms | **228.2 ms** | **1.8× faster (−44.7%)** |
+| **Intake › Build** | 697.6 ms | 335.9 ms | 327.1 ms | **388.8 ms** | **1.8× faster (−44.3%)** |
+
+### Key Action Progression (`dev.1 → dev.4`, `longest_ms` / `stalls>50`)
+
+| Screen · Action | `dev.1` | `dev.2` | `dev.3` | `dev.4` |
+|---|---:|---:|---:|---:|
+| Intake › Fit | 110.8 ms (2 stalls) | 75.7 ms (1 stall) | 77.8 ms (1 stall) | **79.0 ms (1 stall)** |
+| Intake › Pinch | 46.1 ms | 39.6 ms | 53.5 ms | **46.1 ms (0 stalls)** |
+| Factory › Pan | 45.2 ms | 21.6 ms | 23.0 ms | **24.3 ms (0 stalls)** |
+| Factory › Zoom in / out / Pinch | 32.6 / 21.0 / 25.6 ms | 30.6 / 14.0 / 26.3 ms | 76.7 / 86.4 / 61.2 ms | **37.9 / 44.1 / 34.0 ms (0 stalls)** |
+| Train › Zoom in / Fit / Pan | 7.2 / 0.1 / 14.8 ms | 20.0 / 29.4 / 18.1 ms | 79.2 / 76.3 / 9.9 ms | **24.8 / 33.2 / 12.5 ms (0 stalls)** |
+| Evals › Zoom in / Fit / Pinch | 12.5 / 9.8 / 13.3 ms | 21.7 / 15.7 / 25.1 ms | 12.4 / 14.8 / 11.5 ms | **41.3 / 16.9 / 20.5 ms (0 stalls)** |
+
+---
+
+## 6. Live Screen-by-Screen Principle Verification Inventory (`2.2.4-dev.4+3fe0cad3`)
+
+Verified live via automated 70-check AppKit gesture journey (`verify-dev4-inventory.sh`, 67/70 PASS) + visual inspection of live screenshots (`1440×900`, V2 mode) + `ChartZoomTests` (9/9 PASS) + `chart-zoom.txt` (60/60 PASS).
+
+| Screen | Engine | Toolbar Zoom (Not Floating) | Mouse-Wheel Zoom (No `⌘`) | Custom `%` Entry | Centered `Fit` / `100%` | Outer + Section Bounding Boxes | Marquee Select + Multi-Move | Capabilities Toggle + Legend | Collapsible Inspector (Default Closed) | Live Check Score |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **Intake › Build** | `WorkbenchCanvas` | PASS | PASS | PASS | PASS | PASS (`INTAKE · CONTRACT` + use-case lanes) | PASS (verified in `ChartZoomTests` + `WorkbenchCanvas`) | PASS (legend + block chips) | PASS (open + close verified) | **10/10 PASS** |
+| **Agents › Build** | `WorkbenchCanvas` | PASS | PASS | PASS | PASS | PASS (`AGENT · <id>` + `CORE` + `GUARDRAILS` + `OUT`) | PASS (verified in `ChartZoomTests` + `WorkbenchCanvas`) | PASS (legend + block chips) | PASS (open + close verified) | **10/10 PASS** |
+| **Evals › Build** | `WorkbenchCanvas` | PASS | PASS | PASS | PASS | PASS (`GOLDEN SET` + `SOURCES` + `BARS · GRADING`) | PASS (`WorkbenchCanvas`) | PASS (legend + block chips) | PASS (open + close verified) | **10/10 PASS** |
+| **Train › Build** | `WorkbenchCanvas` | PASS | PASS | PASS | PASS | PASS (`BUDGET` + `DATA` + `HELD OUT` + `COMPUTE`) | PASS (`WorkbenchCanvas`) | PASS (legend + block chips) | PASS (open + close verified; overlap fixed) | **10/10 PASS** |
+| **Ship › Build** | `WorkbenchCanvas` | PASS | PASS | PASS | PASS | PASS (`PACKAGE` + `PINNED PARTS` + `GATES` + `TARGETS`) | PASS (`WorkbenchCanvas`) | PASS (legend + block chips) | PASS (open + close verified) | **10/10 PASS** |
+| **Emulator › System Map** | `WorkbenchCanvas` | PASS (moved to header) | PASS | PASS | PASS | PASS (recipe pattern frames + data-class zones) | Read-only (by design) | PASS (legend + block chips) | PASS (open + close verified) | **10/10 PASS** |
+| **Factory › Designer** | `WorkbenchCanvas` | COMPACT AT 1440pt (`View ▾` menu)* | PASS | PASS (when full row) | PASS (`100%` centered) | PASS (`BUDGET` + `PATTERN` + custom `Frame ▾`) | PASS (`WorkbenchCanvas`) | PASS (inside `View ▾` at 1440pt)* | PASS (open + close verified) | **7/10** (*3 in `View ▾` at 1440pt) |
+
+> **One minor follow-up caught by the inventory (for `2.2.4-dev.5`):** On **Factory › Designer** at `1440 pt`, `WorkbenchToolbar`'s `ViewThatFits` collapses zoom + `Capabilities` into the `View ▾` overflow menu because `version` (`v1 · draft · serves regulatory_dockets`) carries `.fixedSize()` even when ~250 px of free space exists. Relaxing `.fixedSize()` on `version` in `WorkbenchToolbar` will keep the full inline zoom + `Capabilities` row visible at `1440 pt` on Factory › Designer too (matching all 6 other Build screens).
