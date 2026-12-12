@@ -9,8 +9,11 @@ fixture @DIR@/acme
 wait 1
 
 ## G1 · LAB-3097 Agents › Build: drag the palette's edge and the inspector's edge to widen them
+# ⌘2 = Build (each place remembers Check | Build; a test copy's defaults may hold Check from an earlier run)
 place agents
-wait 3
+wait 2
+key cmd+2
+wait 2
 snap g1-before
 scrollmark 180,400 width pw
 mdrag 301,450 401,450 16
@@ -28,13 +31,17 @@ scrollexpect 180,400 width >= 320
 
 ## G2 · LAB-3097 the other Build places share the widths, and narrow back with a drag
 place intake
-wait 3
+wait 2
+key cmd+2
+wait 2
 scrollexpect 180,400 width >= 320
 scrollmark 180,400 width pw2
 mdrag 401,450 281,450 16
 scrollexpect 180,400 width < @pw2
 place evals
-wait 3
+wait 2
+key cmd+2
+wait 2
 scrollexpect 180,400 width < @pw2
 snap g2-evals
 
@@ -125,6 +132,8 @@ wheel 700,500 -80 0 6
 scrollexpect 700,500 offset > @t0
 place agents
 wait 2
+key cmd+2
+wait 1.5
 scrollmark 180,500 offset a0
 wheel 180,500 -60 0 6
 scrollexpect 180,500 offset > @a0
@@ -170,15 +179,24 @@ mclick 398,112
 wait 2.5
 snap g14-ship-targets
 
-## G15 · scroll areas grow with the window
-frame 40 40 1700 1150
+## G15 · scroll areas follow the window's height (shrink, then grow back; works with the screen locked too)
+frame 40 40 1440 900
 wait 2
 place agents
 wait 2
-scrollexpect 180,600 height > 675
+key cmd+2
+wait 1.5
+scrollmark 180,500 height ah
 place tools
 wait 2
-scrollexpect 200,600 height > 544
+scrollmark 200,500 height th
+frame 40 40 1440 760
+wait 2
+scrollexpect 200,500 height < @th
+place agents
+wait 2
+scrollexpect 180,500 height < @ah
 frame 40 40 1440 900
 wait 2
+scrollexpect 180,500 height = @ah
 quit

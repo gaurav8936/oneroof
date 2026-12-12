@@ -12,5 +12,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT=${2:-$(mktemp -d "${TMPDIR:-/tmp}/oneroof-ui.XXXX")}
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 [ -f "$OUT/profile/sessions.sqlite" ] || bash "$HERE/make-profile.sh" "$OUT/profile" || exit 2
-bash "$HERE/run-app.sh" "$APP" "$HERE/journeys/ui-gestures.txt" "$OUT/ui" "$OUT/profile" 600
+# A TEST COPY, re-identified as oneroof-test makes it (io.github.gaurav8936.oneroof.perf), so nothing the run remembers
+# (a place's Check | Build, a column's width) lands in the owner's own preferences.
+COPY="$OUT/app/One Roof.app"; rm -rf "$OUT/app"; mkdir -p "$OUT/app"
+ditto "$APP" "$COPY" || exit 2
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier io.github.gaurav8936.oneroof.perf" "$COPY/Contents/Info.plist"
+codesign --force --deep -s - "$COPY" >/dev/null 2>&1
+trap '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$COPY" 2>/dev/null' EXIT
+bash "$HERE/run-app.sh" "$COPY" "$HERE/journeys/ui-gestures.txt" "$OUT/ui" "$OUT/profile" 600
 python3 "$HERE/functional.py" "$OUT/ui" ui
