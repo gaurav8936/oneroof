@@ -40,6 +40,12 @@ public final class ChartZoomRegistry {
         buttons[key] = WeakView(view)
     }
 
+    public func unregisterButton(key: String, view: NSView) {
+        if buttons[key]?.view === view {
+            buttons.removeValue(forKey: key)
+        }
+    }
+
     public func buttonView(for key: String) -> NSView? {
         guard let v = buttons[key]?.view, v.window != nil, !v.isHiddenOrHasHiddenAncestor else { return nil }
         return v
@@ -51,13 +57,20 @@ struct ZoomButtonAnchor: NSViewRepresentable {
     let key: String
     func makeNSView(context: Context) -> AnchorView {
         let v = AnchorView()
+        v.anchorKey = key
         ChartZoomRegistry.shared.registerButton(key: key, view: v)
         return v
     }
     func updateNSView(_ v: AnchorView, context: Context) {
+        v.anchorKey = key
         ChartZoomRegistry.shared.registerButton(key: key, view: v)
     }
+    static func dismantleNSView(_ v: AnchorView, coordinator: ()) {
+        let k = v.anchorKey
+        ChartZoomRegistry.shared.unregisterButton(key: k, view: v)
+    }
     final class AnchorView: NSView {
+        var anchorKey: String = ""
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

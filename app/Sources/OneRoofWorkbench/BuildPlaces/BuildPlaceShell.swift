@@ -229,6 +229,7 @@ struct BuildPlaceShell<Panel: View, Inspector: View, RunBar: View>: View {
                 Divider()
                 VStack(spacing: 0) {
                     BuildToolbar(model: workbench, showsFile: $showsFile, inspectorOpen: $inspectorOpen, interactive: !snapshot)
+                        .zIndex(2)
                     Divider()
                     if showsFile {
                         Scrolling(enabled: !snapshot) {

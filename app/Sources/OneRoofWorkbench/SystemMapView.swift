@@ -24,6 +24,7 @@ public struct SystemMapView: View {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     SystemMapHeader(model: model, interactive: !snapshot, inspectorOpen: $inspectorOpen)
+                        .zIndex(2)
                     Divider()
                     InFlightHeader(model: model.workbench)
                     Group {
