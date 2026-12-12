@@ -1,0 +1,211 @@
+# LAB-3121 · Chart zoom journeys: real AppKit events (mclick +, −, Fit, 100%; ⌘-scroll; pinch) on every major chart
+# surface, checking the live zoom percentage via zoomexpect / wbexpect.
+# Window 1440×900 at (40, 40). @DIR@ is the run's scratch folder.
+frame 40 40 1440 900
+wait 4
+fixture @DIR@/acme
+wait 1
+
+## Z1 · Agents › Architecture DAG (owner's primary example)
+place agents
+wait 2
+key cmd+1
+wait 1.5
+mclick 350,76
+wait 2.5
+wheel 700,500 -60 0 6
+wait 1
+zoommark agents.dag z0
+mclick zoom:agents.dag.in
+zoomexpect agents.dag > @z0
+zoommark agents.dag z1
+mclick zoom:agents.dag.out
+zoomexpect agents.dag < @z1
+zoommark agents.dag z2
+wheelcmd canvas:agents.dag -15 3
+zoomexpect agents.dag != @z2
+zoommark agents.dag z3
+pinch canvas:agents.dag 0.4 8
+zoomexpect agents.dag > @z3
+mclick zoom:agents.dag.fit
+mclick zoom:agents.dag.actual
+zoomexpect agents.dag = 100
+snap z1-agents-dag
+
+## Z2 · Agents › Build (agent builder canvas)
+place agents
+wait 1.5
+key cmd+2
+wait 2
+zoommark agents.builder z0
+mclick zoom:agents.builder.in
+zoomexpect agents.builder > @z0
+zoommark agents.builder z1
+mclick zoom:agents.builder.out
+zoomexpect agents.builder < @z1
+zoommark agents.builder z2
+wheelcmd canvas:agents.builder -15 3
+zoomexpect agents.builder != @z2
+zoommark agents.builder z3
+pinch canvas:agents.builder 0.4 8
+zoomexpect agents.builder > @z3
+mclick zoom:agents.builder.fit
+mclick zoom:agents.builder.actual
+zoomexpect agents.builder = 100
+snap z2-agents-builder
+
+## Z3 · Intake › Build (toolbar ZoomControls + fixed Fit button)
+place intake
+wait 1.5
+key cmd+2
+wait 2
+zoommark intake.board z0
+mclick zoom:intake.board.in
+zoomexpect intake.board > @z0
+zoommark intake.board z1
+mclick zoom:intake.board.out
+zoomexpect intake.board < @z1
+zoommark intake.board z2
+wheelcmd canvas:intake.board -15 3
+zoomexpect intake.board != @z2
+zoommark intake.board z3
+pinch canvas:intake.board 0.4 8
+zoomexpect intake.board > @z3
+mclick zoom:intake.board.fit
+mclick zoom:intake.board.actual
+zoomexpect intake.board = 100
+snap z3-intake-board
+
+## Z4 · Evals › Build (BuildToolbar ZoomControls)
+place evals
+wait 1.5
+key cmd+2
+wait 2
+zoommark build z0
+mclick zoom:build.in
+zoomexpect build > @z0
+zoommark build z1
+mclick zoom:build.out
+zoomexpect build < @z1
+zoommark build z2
+wheelcmd canvas:build -15 3
+zoomexpect build != @z2
+zoommark build z3
+pinch canvas:build 0.4 8
+zoomexpect build > @z3
+mclick zoom:build.actual
+zoomexpect build = 100
+snap z4-evals-build
+
+## Z5 · Trials › Rig workbench (unified ZoomControls + scroll/pinch)
+place trials
+wait 2
+mclick 182,111
+wait 2.5
+zoommark trials.rig z0
+mclick zoom:trials.rig.in
+zoomexpect trials.rig > @z0
+mclick zoom:trials.rig.in
+zoommark trials.rig z1
+mclick zoom:trials.rig.out
+zoomexpect trials.rig < @z1
+zoommark trials.rig z2
+wheelcmd canvas:trials.rig -15 3
+zoomexpect trials.rig != @z2
+zoommark trials.rig z3
+pinch canvas:trials.rig 0.4 8
+zoomexpect trials.rig > @z3
+mclick zoom:trials.rig.actual
+zoomexpect trials.rig = 100
+snap z5-trials-rig
+
+## Z6 · Trials › Suites graph (Bucket B)
+place trials
+wait 1.5
+mclick 359,111
+wait 2
+zoommark trials.suites z0
+mclick zoom:trials.suites.in
+zoomexpect trials.suites > @z0
+zoommark trials.suites z1
+wheelcmd canvas:trials.suites -15 3
+zoomexpect trials.suites != @z1
+zoommark trials.suites z2
+pinch canvas:trials.suites 0.4 8
+zoomexpect trials.suites > @z2
+mclick zoom:trials.suites.actual
+zoomexpect trials.suites = 100
+snap z6-trials-suites
+
+## Z7 · Trials › Faults canvas (Bucket B)
+place trials
+wait 1.5
+key cmd+1
+wait 1.5
+mclick 614,111
+wait 2.5
+zoommark trials.faults z0
+mclick zoom:trials.faults.in
+zoomexpect trials.faults > @z0
+zoommark trials.faults z1
+wheelcmd canvas:trials.faults -15 3
+zoomexpect trials.faults != @z1
+zoommark trials.faults z2
+pinch canvas:trials.faults 0.4 8
+zoomexpect trials.faults > @z2
+mclick zoom:trials.faults.actual
+zoomexpect trials.faults = 100
+snap z7-trials-faults
+
+## Z8 · Studio › Capability map (Bucket B)
+place agents
+wait 1.5
+key cmd+1
+wait 1.5
+mclick 670,75
+wait 2
+zoommark studio.capmap z0
+mclick zoom:studio.capmap.in
+zoomexpect studio.capmap > @z0
+zoommark studio.capmap z1
+wheelcmd canvas:studio.capmap -15 3
+zoomexpect studio.capmap != @z1
+zoommark studio.capmap z2
+pinch canvas:studio.capmap 0.4 8
+zoomexpect studio.capmap > @z2
+mclick zoom:studio.capmap.actual
+zoomexpect studio.capmap = 100
+snap z8-studio-capmap
+
+## Z9 · Factory › Designer (target reference)
+designer recipes/docket-change-to-action.yaml
+wait 2.5
+wbmark zoom z0
+pinch canvas:designer 0.4 8
+wbexpect zoom > @z0
+wbmark zoom z1
+key cmd+-
+wbexpect zoom < @z1
+wbmark zoom z2
+key cmd+=
+wbexpect zoom > @z2
+wbmark zoom z3
+wheelcmd canvas:designer -15 3
+wbexpect zoom != @z3
+snap z9-designer
+
+## Z10 · Restore Check mode on Build places
+place agents
+wait 1
+key cmd+1
+place intake
+wait 1
+key cmd+1
+place evals
+wait 1
+key cmd+1
+place factory
+wait 1
+key cmd+1
+wait 1
+quit

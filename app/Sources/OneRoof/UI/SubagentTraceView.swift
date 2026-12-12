@@ -1,5 +1,6 @@
 import SwiftUI
 import OneRoofCore
+import OneRoofWorkbench
 
 /// Subagents (⇧⌘A): sessions with subagents on the left; on the right the selected session's trace — the parent
 /// and each subagent as a timeline bar (depth with ├ └ │), and a detail card for the selected node: what it was asked,
@@ -117,6 +118,16 @@ struct SubagentTraceView: View {
                     .ui(13).foregroundStyle(t.text2.color).lineLimit(1)
                 Spacer()
                 Text("0 ——— \(Int(span / 60)) min").ui(12, mono: true).foregroundStyle(t.text3.color)
+                ZoomControls(
+                    zoomPercent: Int((14.0 / max(1, minutes) * 100).rounded()),
+                    id: "subagent.trace",
+                    style: .toolbar,
+                    tokens: t,
+                    onZoomOut: { minutes = min(60, max(1, minutes * 1.25)) },
+                    onZoomIn: { minutes = min(60, max(1, minutes / 1.25)) },
+                    onFit: { minutes = min(60, max(1, ceil(tick.timeIntervalSince(start) / 60))) },
+                    onActualSize: { minutes = 14 }
+                )
             }
             .padding(.horizontal, 26).frame(height: 60)
             Hairline()
@@ -158,6 +169,14 @@ struct SubagentTraceView: View {
                 }
             }
         }
+        .background(ScrollZoomCatcher(
+            id: "subagent.trace",
+            shouldConsumeScroll: { _, zoomKey in zoomKey },
+            onScroll: { delta, _, zoomKey in
+                if zoomKey { minutes = min(60, max(1, minutes * Foundation.exp(-Double(delta.height) * 0.01))) }
+            },
+            onMagnify: { m, _ in minutes = min(60, max(1, minutes / max(0.2, 1 + m))) }
+        ))
         .gesture(MagnificationGesture().onChanged { v in minutes = min(60, max(1, minutes / Double(v))) })
     }
 

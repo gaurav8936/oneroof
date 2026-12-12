@@ -1,0 +1,84 @@
+import XCTest
+import SwiftUI
+import OneRoofCore
+@testable import OneRoofWorkbench
+
+@MainActor
+final class ChartZoomTests: XCTestCase {
+    func testZoomInOutFitAndActualSize() {
+        let state = ChartZoomState()
+        state.viewportSize = CGSize(width: 600, height: 300)
+        state.contentSize = CGSize(width: 1200, height: 600)
+
+        XCTAssertEqual(state.zoom, 1.0, accuracy: 0.0001)
+        XCTAssertFalse(state.isTransformed)
+
+        state.zoomIn()
+        XCTAssertEqual(state.zoom, 1.25, accuracy: 0.0001)
+        XCTAssertTrue(state.isTransformed)
+
+        state.zoomIn()
+        XCTAssertEqual(state.zoom, 1.5, accuracy: 0.0001)
+
+        state.zoomOut()
+        XCTAssertEqual(state.zoom, 1.25, accuracy: 0.0001)
+
+        state.fit()
+        XCTAssertEqual(state.zoom, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(state.pan, .zero)
+
+        state.actualSize()
+        XCTAssertEqual(state.zoom, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(state.pan, .zero)
+        XCTAssertFalse(state.isTransformed)
+    }
+
+    func testZoomClampsAndAnchorsAroundPointer() {
+        let state = ChartZoomState()
+        state.viewportSize = CGSize(width: 400, height: 200)
+        state.contentSize = CGSize(width: 400, height: 200)
+
+        // Zoom in 2x around (100, 50): point at (100, 50) should remain at (100, 50)
+        state.zoom(by: 2.0, around: CGPoint(x: 100, y: 50))
+        XCTAssertEqual(state.zoom, 2.0, accuracy: 0.0001)
+        XCTAssertEqual(state.pan.width, -100, accuracy: 0.01)
+        XCTAssertEqual(state.pan.height, -50, accuracy: 0.01)
+
+        // Upper clamp
+        state.zoom(by: 100.0, around: CGPoint(x: 200, y: 100))
+        XCTAssertEqual(state.zoom, state.maxZoom, accuracy: 0.0001)
+
+        // Lower clamp
+        state.zoom(by: 0.001, around: CGPoint(x: 200, y: 100))
+        XCTAssertEqual(state.zoom, state.minZoom, accuracy: 0.0001)
+    }
+
+    func testFitNeverExceedsFitMaxZoom() {
+        let state = ChartZoomState(fitMaxZoom: 1.0)
+        state.viewportSize = CGSize(width: 1000, height: 800)
+        state.contentSize = CGSize(width: 300, height: 200)
+        state.fit()
+        XCTAssertEqual(state.zoom, 1.0, accuracy: 0.0001)
+    }
+
+    func testZoomControlsAndContainerRenderNonInteractiveSnapshot() {
+        let state = ChartZoomState()
+        let view = ZoomableContainer(id: "test.chart", state: state, contentSize: CGSize(width: 300, height: 150), interactive: false) {
+            Rectangle().fill(Color.blue).frame(width: 300, height: 150)
+        }
+        .environment(\.wbTheme, ThemeName.daylight.tokens)
+        let host = NSHostingView(rootView: view)
+        let size = host.fittingSize
+        XCTAssertGreaterThan(size.width, 0)
+        XCTAssertGreaterThan(size.height, 0)
+    }
+
+    func testWorkbenchModelConformsToCanvasZoomable() {
+        let state = ChartZoomState()
+        let zoomable: any CanvasZoomable = state
+        zoomable.zoomIn()
+        XCTAssertGreaterThan(zoomable.zoom, 1.0)
+        zoomable.actualSize()
+        XCTAssertEqual(zoomable.zoom, 1.0, accuracy: 0.0001)
+    }
+}

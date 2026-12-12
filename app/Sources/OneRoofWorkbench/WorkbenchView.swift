@@ -39,7 +39,7 @@ public struct WorkbenchView: View {
                     InFlightHeader(model: model)   // V2 F7 (nothing while designing)
                     Group {
                         if model.viewMode == .yaml { YAMLView(model: model, interactive: !snapshot) }
-                        else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
+                        else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model, id: "designer") }
                     }
                     .overlay { VersionsLayer(model: model, interactive: !snapshot) }   // V2 F9: compare, history, ⇧⌘K
                     .overlay(alignment: .bottomTrailing) { if model.showsCapabilities && model.viewMode == .graph { CapabilityLegendView(model: model) } }   // V2 F9 batch 3 (LAB-2638)
@@ -140,13 +140,9 @@ struct WorkbenchToolbar: View {
             } else {
                 if model.viewMode == .graph {
                     button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
-                    button("−") { withAnimation(WBMotion.snappy) { model.zoomOut() } }.keyboardShortcut("-", modifiers: .command)
-                        .accessibilityLabel("Zoom out").help("Zoom out (⌘−)")
-                    button("+") { withAnimation(WBMotion.snappy) { model.zoomIn() } }.keyboardShortcut("=", modifiers: .command)
-                        .accessibilityLabel("Zoom in").help("Zoom in (⌘=)")
-                    button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
+                    ZoomControls(model: model, id: "designer", style: .toolbar, interactive: interactive, showPercent: false, showActualSize: false, keyboardShortcuts: true)
                     if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
-                    button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
+                    button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }.accessibilityIdentifier("zoom.designer.actual")
                     button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)
                 }
             }

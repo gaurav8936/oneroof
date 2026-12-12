@@ -326,36 +326,38 @@ struct FaultsWorkbenchPage: View {
 
     private func canvasCard(_ c: FaultCanvas) -> some View {
         let width = CGFloat(c.perRow) * (Self.blockW + Self.gapX) + 20
-        return ZStack(alignment: .topLeading) {
-            Canvas { ctx, _ in
-                for w in c.wires {
-                    guard let a = c.block(w[0]), let b = c.block(w[1]) else { continue }
-                    var p = Path()
-                    let pa = center(a), pb = center(b)
-                    if a.row == b.row {
-                        let dir: CGFloat = pb.x > pa.x ? 1 : -1
-                        p.move(to: CGPoint(x: pa.x + dir * Self.blockW / 2, y: pa.y)); p.addLine(to: CGPoint(x: pb.x - dir * Self.blockW / 2, y: pb.y))
-                    } else {
-                        p.move(to: CGPoint(x: pa.x, y: pa.y + Self.blockH / 2)); p.addLine(to: CGPoint(x: pb.x, y: pb.y - Self.blockH / 2))
+        return ZoomableContainer(id: "trials.faults", contentSize: CGSize(width: width, height: 372), interactive: !snapshot) {
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, _ in
+                    for w in c.wires {
+                        guard let a = c.block(w[0]), let b = c.block(w[1]) else { continue }
+                        var p = Path()
+                        let pa = center(a), pb = center(b)
+                        if a.row == b.row {
+                            let dir: CGFloat = pb.x > pa.x ? 1 : -1
+                            p.move(to: CGPoint(x: pa.x + dir * Self.blockW / 2, y: pa.y)); p.addLine(to: CGPoint(x: pb.x - dir * Self.blockW / 2, y: pb.y))
+                        } else {
+                            p.move(to: CGPoint(x: pa.x, y: pa.y + Self.blockH / 2)); p.addLine(to: CGPoint(x: pb.x, y: pb.y - Self.blockH / 2))
+                        }
+                        ctx.stroke(p, with: .color(t.rigWire.color), lineWidth: 1.4)
                     }
-                    ctx.stroke(p, with: .color(t.rigWire.color), lineWidth: 1.4)
+                    for (b, pins) in grouped(c) {
+                        guard let blk = c.block(b), let pin = pins.first else { continue }
+                        let pc = pinCenter(blk), bc = center(blk)
+                        var p = Path()
+                        p.move(to: CGPoint(x: bc.x, y: blk.row == 0 ? pc.y + 18 : pc.y - 18))
+                        p.addLine(to: CGPoint(x: bc.x, y: blk.row == 0 ? bc.y - Self.blockH / 2 : bc.y + Self.blockH / 2))
+                        let red = pin.verdict == .unsafe
+                        ctx.stroke(p, with: .color((red ? t.rigWireError : t.rigWire).color), style: StrokeStyle(lineWidth: red ? 2 : 1.2, dash: red ? [] : [4, 3]))
+                    }
                 }
-                for (b, pins) in grouped(c) {
-                    guard let blk = c.block(b), let pin = pins.first else { continue }
-                    let pc = pinCenter(blk), bc = center(blk)
-                    var p = Path()
-                    p.move(to: CGPoint(x: bc.x, y: blk.row == 0 ? pc.y + 18 : pc.y - 18))
-                    p.addLine(to: CGPoint(x: bc.x, y: blk.row == 0 ? bc.y - Self.blockH / 2 : bc.y + Self.blockH / 2))
-                    let red = pin.verdict == .unsafe
-                    ctx.stroke(p, with: .color((red ? t.rigWireError : t.rigWire).color), style: StrokeStyle(lineWidth: red ? 2 : 1.2, dash: red ? [] : [4, 3]))
+                ForEach(c.blocks) { b in blockView(b, c).position(center(b)) }
+                ForEach(grouped(c), id: \.0) { item in
+                    if let blk = c.block(item.0) { pinView(item.1, block: blk).position(pinCenter(blk)) }
                 }
             }
-            ForEach(c.blocks) { b in blockView(b, c).position(center(b)) }
-            ForEach(grouped(c), id: \.0) { item in
-                if let blk = c.block(item.0) { pinView(item.1, block: blk).position(pinCenter(blk)) }
-            }
+            .frame(width: width, height: 372, alignment: .topLeading)
         }
-        .frame(width: width, height: 372, alignment: .topLeading)
         .frame(maxWidth: .infinity)
         .background(t.canvas.color, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(t.separator.color, lineWidth: 1))

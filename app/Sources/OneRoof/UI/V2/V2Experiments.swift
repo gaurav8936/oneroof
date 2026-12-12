@@ -425,37 +425,39 @@ struct FrontierChart: View {
             if pts.isEmpty {
                 Text("Nothing scored yet.").ui(12.5).foregroundStyle(t.text2.color)
             } else {
-                GeometryReader { g in
-                    let maxC = max(pts.map(\.1).max() ?? 0, 1e-9) * 1.1
-                    let w = g.size.width - 60, h = g.size.height - 30
-                    let at = { (c: Double, q: Double) -> CGPoint in CGPoint(x: 50 + w * CGFloat(c / maxC), y: 8 + h * CGFloat(1 - q)) }
-                    ZStack(alignment: .topLeading) {
-                        Path { p in p.move(to: CGPoint(x: 50, y: 8)); p.addLine(to: CGPoint(x: 50, y: 8 + h)); p.addLine(to: CGPoint(x: 50 + w, y: 8 + h)) }
-                            .stroke(t.separator.color, lineWidth: 1)
-                        Path { p in
-                            let f = pts.filter(\.3).sorted { $0.1 < $1.1 }
-                            for (i, x) in f.enumerated() { i == 0 ? p.move(to: at(x.1, x.2)) : p.addLine(to: at(x.1, x.2)) }
-                        }.stroke(t.accent.color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                        // LAB-3103: each name placed clear of the others (two models of about the same cost and pass rate
-                        // drew their names on top of each other).
-                        let names = pts.map { $0.0.split(separator: "/").last.map(String.init) ?? $0.0 }
-                        let spots = ChartLabels.place(pts.indices.map { i in
-                            let c = at(pts[i].1, pts[i].2)
-                            return (x: Double(c.x), y: Double(c.y), width: Double(names[i].count) * 6.4 + 2, height: 13)
-                        }, maxX: Double(g.size.width))
-                        ForEach(pts.indices, id: \.self) { i in
-                            let x = pts[i], c = at(x.1, x.2), w = CGFloat(names[i].count) * 6.4 + 2
-                            Circle().fill(x.3 ? t.accent.color : t.text3.color).frame(width: 9, height: 9).position(c)
-                            Text(names[i]).ui(10.5, mono: true).foregroundStyle(t.text.color)
-                                .fixedSize().position(x: CGFloat(spots[i].x) + w / 2, y: CGFloat(spots[i].y) + 6.5)
+                ZoomableContainer(id: "experiments.frontier", tokens: t) {
+                    GeometryReader { g in
+                        let maxC = max(pts.map(\.1).max() ?? 0, 1e-9) * 1.1
+                        let w = g.size.width - 60, h = g.size.height - 30
+                        let at = { (c: Double, q: Double) -> CGPoint in CGPoint(x: 50 + w * CGFloat(c / maxC), y: 8 + h * CGFloat(1 - q)) }
+                        ZStack(alignment: .topLeading) {
+                            Path { p in p.move(to: CGPoint(x: 50, y: 8)); p.addLine(to: CGPoint(x: 50, y: 8 + h)); p.addLine(to: CGPoint(x: 50 + w, y: 8 + h)) }
+                                .stroke(t.separator.color, lineWidth: 1)
+                            Path { p in
+                                let f = pts.filter(\.3).sorted { $0.1 < $1.1 }
+                                for (i, x) in f.enumerated() { i == 0 ? p.move(to: at(x.1, x.2)) : p.addLine(to: at(x.1, x.2)) }
+                            }.stroke(t.accent.color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                            // LAB-3103: each name placed clear of the others (two models of about the same cost and pass rate
+                            // drew their names on top of each other).
+                            let names = pts.map { $0.0.split(separator: "/").last.map(String.init) ?? $0.0 }
+                            let spots = ChartLabels.place(pts.indices.map { i in
+                                let c = at(pts[i].1, pts[i].2)
+                                return (x: Double(c.x), y: Double(c.y), width: Double(names[i].count) * 6.4 + 2, height: 13)
+                            }, maxX: Double(g.size.width))
+                            ForEach(pts.indices, id: \.self) { i in
+                                let x = pts[i], c = at(x.1, x.2), w = CGFloat(names[i].count) * 6.4 + 2
+                                Circle().fill(x.3 ? t.accent.color : t.text3.color).frame(width: 9, height: 9).position(c)
+                                Text(names[i]).ui(10.5, mono: true).foregroundStyle(t.text.color)
+                                    .fixedSize().position(x: CGFloat(spots[i].x) + w / 2, y: CGFloat(spots[i].y) + 6.5)
+                            }
+                            Text("100%").ui(10).foregroundStyle(t.text3.color).position(x: 26, y: 8)
+                            Text("0%").ui(10).foregroundStyle(t.text3.color).position(x: 26, y: 8 + h)
+                            Text("mean cost per call → \(expUSD(maxC))").ui(10).foregroundStyle(t.text3.color).fixedSize().position(x: 50 + w - 70, y: h + 22)
                         }
-                        Text("100%").ui(10).foregroundStyle(t.text3.color).position(x: 26, y: 8)
-                        Text("0%").ui(10).foregroundStyle(t.text3.color).position(x: 26, y: 8 + h)
-                        Text("mean cost per call → \(expUSD(maxC))").ui(10).foregroundStyle(t.text3.color).fixedSize().position(x: 50 + w - 70, y: h + 22)
                     }
+                    .frame(height: 220)
                 }
-                .frame(height: 220)
-                .accessibilityElement(children: .ignore)
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel("Frontier: " + pts.filter(\.3).map { "\($0.0) \(expPct($0.2)) at \(expUSD($0.1))" }.joined(separator: "; "))
                 Text("Up and to the left is better. A model on the dashed line is beaten by no other on both pass rate and cost.").ui(11.5).foregroundStyle(t.text3.color)
             }

@@ -136,7 +136,7 @@ struct TrialsRunsPage: View {
 
     private var mapCard: some View {
         TrialsCard(title: "WHERE SCENARIOS FAILED, ON THE MAP") {
-            if let wb = model.heatMap { TrialsCanvas(model: wb, snapshot: snapshot).frame(height: 400).clipShape(RoundedRectangle(cornerRadius: 9)) }
+            if let wb = model.heatMap { TrialsCanvas(model: wb, snapshot: snapshot, id: "trials.runs").frame(height: 400).clipShape(RoundedRectangle(cornerRadius: 9)) }
         }
     }
 

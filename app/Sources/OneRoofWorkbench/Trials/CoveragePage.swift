@@ -88,7 +88,7 @@ struct CoveragePage: View {
     private func mapCard(_ c: CoverageReport) -> some View {
         TrialsCard(title: model.t5.gapsOnly ? "THE SYSTEM MAP · GAPS ONLY" : "THE SYSTEM MAP · HEAT") {
             if let wb = model.t5.coverageMap {
-                TrialsCanvas(model: wb, snapshot: snapshot).frame(height: 560).clipShape(RoundedRectangle(cornerRadius: 9))
+                TrialsCanvas(model: wb, snapshot: snapshot, id: "trials.coverage").frame(height: 560).clipShape(RoundedRectangle(cornerRadius: 9))
             } else {
                 Text("The project's system map does not load.").wbFont(12).foregroundStyle(t.text2.color)
             }

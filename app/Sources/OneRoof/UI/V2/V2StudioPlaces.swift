@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import OneRoofCore
+import OneRoofWorkbench
 
 // 2.0.16 · E6 · the studio places in four levels (design reference § 7.3, § 8): Overview (the stage's question, one
 // picture of the stage for the open project, three questions), one tab per job, one item in full, and the capability
@@ -569,16 +570,18 @@ struct WorkInFlightBoard: View {
                         Spacer()
                         if let b = r.bottleneck { Text("bottleneck: \(b)").ui(11.5, .semibold).foregroundStyle(t.needsText.color) }
                     }
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 8) {
-                            ForEach(r.stages, id: \.stage) { st in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack { Text(st.stage.uppercased()).ui(10.5, .bold).foregroundStyle(t.text.color); Spacer(); Text("\(st.now)").ui(11, .bold).foregroundStyle(t.text.color) }
-                                    Spacer(minLength: 0)
-                                    Text(st.medianMinutes.map { String(format: "median %.0f min · n = %d", $0, st.n) } ?? "median — · n = \(st.n)").ui(10.5).foregroundStyle(t.text3.color)
+                    ZoomableContainer(id: "factory.inflight", tokens: t) {
+                        ScrollView(.horizontal) {
+                            HStack(alignment: .top, spacing: 8) {
+                                ForEach(r.stages, id: \.stage) { st in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack { Text(st.stage.uppercased()).ui(10.5, .bold).foregroundStyle(t.text.color); Spacer(); Text("\(st.now)").ui(11, .bold).foregroundStyle(t.text.color) }
+                                        Spacer(minLength: 0)
+                                        Text(st.medianMinutes.map { String(format: "median %.0f min · n = %d", $0, st.n) } ?? "median — · n = \(st.n)").ui(10.5).foregroundStyle(t.text3.color)
+                                    }
+                                    .padding(8).frame(width: 140, height: 70, alignment: .topLeading)
+                                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(st.isGate ? t.sticker(Pastel.named("peach") ?? Pastel.all[1]).fill.color : t.control.color.opacity(0.5)))
                                 }
-                                .padding(8).frame(width: 140, height: 70, alignment: .topLeading)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(st.isGate ? t.sticker(Pastel.named("peach") ?? Pastel.all[1]).fill.color : t.control.color.opacity(0.5)))
                             }
                         }
                     }

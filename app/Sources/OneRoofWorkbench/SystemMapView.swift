@@ -24,7 +24,10 @@ public struct SystemMapView: View {
                     Divider()
                     InFlightHeader(model: model.workbench)
                     Group {
-                        if snapshot { WorkbenchCanvas(model: model.workbench, interactive: false) } else { CanvasHost(model: model.workbench) }
+                        if snapshot { WorkbenchCanvas(model: model.workbench, interactive: false) } else { CanvasHost(model: model.workbench, id: "system.map") }
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        ZoomControls(model: model.workbench, id: "system.map", style: .overlay, interactive: !snapshot)
                     }
                     helpLine(t)
                 }

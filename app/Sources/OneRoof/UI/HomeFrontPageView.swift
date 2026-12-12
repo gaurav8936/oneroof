@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import OneRoofCore
+import OneRoofWorkbench
 
 /// LAB-2098 · Home's front page (owner-approved mockup 2026-11-01): masthead, ticker, lead + side stories written as
 /// findings, Decide now, and the overnight river. The rules live in OneRoofCore/HomeFrontPage.swift; this file gathers
@@ -399,44 +400,46 @@ struct RiverCanvas: View {
     @State private var hover: (mark: HomeFrontPage.Mark, point: CGPoint)?
 
     var body: some View {
-        GeometryReader { geo in
-            let w = max(1, geo.size.width - 12)
-            Canvas { ctx, size in
-                for (li, lane) in river.lanes.enumerated() {
-                    let y = Self.y(li, laneH)
-                    var line = Path(); line.move(to: CGPoint(x: 0, y: y)); line.addLine(to: CGPoint(x: w, y: y))
-                    ctx.stroke(line, with: .color(tokens.separator.color), lineWidth: 1)
-                    for m in lane.marks {
-                        let x = CGFloat(m.x) * w
-                        let r: CGFloat = m.tone == .bad ? 7 : m.count > 1 ? 6 : 5
-                        ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(colour(m.tone).color))
+        ZoomableContainer(id: "home.river", tokens: tokens) {
+            GeometryReader { geo in
+                let w = max(1, geo.size.width - 12)
+                Canvas { ctx, size in
+                    for (li, lane) in river.lanes.enumerated() {
+                        let y = Self.y(li, laneH)
+                        var line = Path(); line.move(to: CGPoint(x: 0, y: y)); line.addLine(to: CGPoint(x: w, y: y))
+                        ctx.stroke(line, with: .color(tokens.separator.color), lineWidth: 1)
+                        for m in lane.marks {
+                            let x = CGFloat(m.x) * w
+                            let r: CGFloat = m.tone == .bad ? 7 : m.count > 1 ? 6 : 5
+                            ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)), with: .color(colour(m.tone).color))
+                        }
+                    }
+                    let ty = CGFloat(river.lanes.count) * laneH + 12
+                    for tk in river.ticks {
+                        let anchor: UnitPoint = tk.x < 0.03 ? .leading : tk.x > 0.97 ? .trailing : .center
+                        ctx.draw(Text(tk.label).font(.system(size: 10.5, design: .monospaced)).foregroundColor(tokens.text2.color),
+                                 at: CGPoint(x: CGFloat(tk.x) * w, y: ty), anchor: anchor)
                     }
                 }
-                let ty = CGFloat(river.lanes.count) * laneH + 12
-                for tk in river.ticks {
-                    let anchor: UnitPoint = tk.x < 0.03 ? .leading : tk.x > 0.97 ? .trailing : .center
-                    ctx.draw(Text(tk.label).font(.system(size: 10.5, design: .monospaced)).foregroundColor(tokens.text2.color),
-                             at: CGPoint(x: CGFloat(tk.x) * w, y: ty), anchor: anchor)
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let p): hover = nearest(p, w)
+                    case .ended: hover = nil
+                    }
                 }
-            }
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let p): hover = nearest(p, w)
-                case .ended: hover = nil
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                if let h = hover {
-                    Text(label(h.mark))
-                        .font(.system(size: 11.5, weight: h.mark.tone == .bad ? .semibold : .regular))
-                        .foregroundStyle(h.mark.tone == .bad ? tokens.needsText.color : tokens.text.color)
-                        .lineLimit(1).fixedSize()
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(tokens.surface.color))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(tokens.separator.color))
-                        // Beside the dot, kept inside the strip near the right edge.
-                        .offset(x: min(h.point.x + 10, max(0, geo.size.width - 280)), y: max(0, h.point.y - 32))
-                        .allowsHitTesting(false)
+                .overlay(alignment: .topLeading) {
+                    if let h = hover {
+                        Text(label(h.mark))
+                            .font(.system(size: 11.5, weight: h.mark.tone == .bad ? .semibold : .regular))
+                            .foregroundStyle(h.mark.tone == .bad ? tokens.needsText.color : tokens.text.color)
+                            .lineLimit(1).fixedSize()
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(tokens.surface.color))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(tokens.separator.color))
+                            // Beside the dot, kept inside the strip near the right edge.
+                            .offset(x: min(h.point.x + 10, max(0, geo.size.width - 280)), y: max(0, h.point.y - 32))
+                            .allowsHitTesting(false)
+                    }
                 }
             }
         }

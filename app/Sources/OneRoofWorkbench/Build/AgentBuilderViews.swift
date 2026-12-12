@@ -396,15 +396,17 @@ struct AgentBuilderCanvas: View {
             wires.append(BoardWire(id: "compare>agent", from: r.rightMid, to: CGPoint(x: a.minX, y: a.midY - 4), style: .ghost, chip: "compare"))
             frames.append(BoardFrame(id: "modelslot", rect: CGRect(x: 30, y: 28, width: 190, height: 134), label: "MODEL SLOT · 2 MODELS", kind: .strip))
         }
-        return BoardCanvas(blocks: blocks, wires: wires, frames: frames, size: CGSize(width: 870, height: 400), interactive: interactive,
-                           tap: { id in if id.hasPrefix("slot:"), let s = AgentSlot(rawValue: String(id.dropFirst(5))) { model.selectedSlot = s } else if id == "slot:compare" { model.selectedSlot = .model } },
-                           drop: { payload, id in
-                               let s = id.hasPrefix("slot:") ? AgentSlot(rawValue: String(id.dropFirst(5))) : nil
-                               return model.drop(payload, on: s)
-                           })
-            .padding(.leading, 10)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Agent builder, \(b.agentId), six slots")
+        return ZoomableContainer(id: "agents.builder", contentSize: CGSize(width: 880, height: 400), interactive: interactive) {
+            BoardCanvas(blocks: blocks, wires: wires, frames: frames, size: CGSize(width: 870, height: 400), interactive: interactive,
+                        tap: { id in if id.hasPrefix("slot:"), let s = AgentSlot(rawValue: String(id.dropFirst(5))) { model.selectedSlot = s } else if id == "slot:compare" { model.selectedSlot = .model } },
+                        drop: { payload, id in
+                            let s = id.hasPrefix("slot:") ? AgentSlot(rawValue: String(id.dropFirst(5))) : nil
+                            return model.drop(payload, on: s)
+                        })
+                .padding(.leading, 10)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Agent builder, \(b.agentId), six slots")
     }
 }
 
