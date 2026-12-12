@@ -27,6 +27,7 @@ struct StudioPlacePage: View {
     var body: some View {
         if (place == .train || place == .ship) && buildPlaces.mode(place == .train ? "train" : "ship") == .build {
             BuildPlacePage(place: place == .train ? "train" : "ship")
+                .onAppear { buildPlaces.runCommand = { [weak model] cmd, title in model?.runInTerminal(cmd, title: title) } }   // LAB-3082
         } else if place == .factory && build.mode == .build {
             FactoryBuildPage()
                 .onAppear {

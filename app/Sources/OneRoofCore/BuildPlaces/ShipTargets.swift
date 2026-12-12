@@ -5,6 +5,29 @@ import Foundation
 // deploys to. `roof ship` (app/Resources/ship/ship.py) is the contract: it registers targets, builds packages, deploys,
 // rolls back and reads health, and keeps its state in ~/.config/oneroof/ship/. This file only reads that state, so the
 // Ship › Targets view shows each target's version, health and last rollout. The app never deploys by itself.
+// LAB-3082: kind `http-upload` publishes to a named workspace on a workspace server; `roof ship` caches the server's
+// workspaces in the target's state (`workspaces`, best effort), and this file decodes them.
+
+/// One workspace on an http-upload target's server, as `roof ship` last read it (GET /workspaces).
+public struct ShipTargetWorkspace: Equatable, Sendable, Identifiable {
+    public var name: String
+    public var createdAt: String?
+    public var revision: String?
+    public var packageId: String?
+    public var version: String?
+    public var hash: String?
+    public var versions: Int
+
+    public var id: String { name }
+    /// "1.1.0 · sha256:0123456789ab · rev2", or "empty" when nothing runs there yet.
+    public var running: String {
+        guard version != nil || revision != nil else { return "empty" }
+        var s = version ?? "—"
+        if let h = hash { s += " · \(h.prefix(19))" }
+        if let r = revision { s += " · \(r)" }
+        return s
+    }
+}
 
 public struct ShipTargetRollout: Equatable, Sendable, Identifiable {
     public var id: String
@@ -38,6 +61,10 @@ public struct ShipTargetRow: Equatable, Sendable, Identifiable {
     public var revision: String?
     public var playbooks: [String]
     public var rollouts: [ShipTargetRollout]
+    /// LAB-3082 · http-upload: the default workspace, the server's workspaces and why they could not be read.
+    public var workspace: String? = nil
+    public var workspaces: [ShipTargetWorkspace] = []
+    public var workspacesError: String? = nil
 
     public var lastRollout: ShipTargetRollout? { rollouts.first }
     public var healthWord: String { healthy == nil ? "not read" : healthy! ? "healthy" : "not healthy" }
@@ -46,7 +73,27 @@ public struct ShipTargetRow: Equatable, Sendable, Identifiable {
 public enum ShipTargets {
     public static let kinds: [String: String] = [
         "gitops-argo": "Kubernetes + Argo CD through GitOps: package → PR in the app repo → merge → ship command → health",
+        "http-upload": "A workspace server over HTTP: package → upload to a named workspace → health (no PR, no image build)",
     ]
+
+    /// The `workspaces` array (`roof ship targets --json`, or the target's state): GET /workspaces' shape.
+    public static func workspaces(_ v: JSONValue?) -> [ShipTargetWorkspace] {
+        (v?.array ?? []).compactMap { w in
+            guard let name = w["name"]?.string else { return nil }
+            let cur = w["current"]
+            return ShipTargetWorkspace(name: name, createdAt: w["created_at"]?.string, revision: cur?["revision"]?.string,
+                                       packageId: cur?["package"]?["id"]?.string, version: cur?["package"]?["version"]?.string,
+                                       hash: cur?["package"]?["hash"]?.string, versions: Int(w["versions"]?.double ?? 0))
+        }
+    }
+
+    /// The command that publishes a project to a target (and, for http-upload, a workspace), quoted for a shell.
+    public static func deployCommand(project: String, target: String, workspace: String? = nil) -> String {
+        func q(_ s: String) -> String { s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_./@".contains($0)) } ? s : "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        var c = "roof ship deploy \(q(project)) --target \(q(target))"
+        if let w = workspace { c += " --workspace \(q(w))" }
+        return c
+    }
 
     /// `ONEROOF_SHIP_HOME`, else `$XDG_CONFIG_HOME/oneroof/ship`, else `~/.config/oneroof/ship` (as `roof ship`).
     public static func home(env: [String: String] = ProcessInfo.processInfo.environment) -> String {
@@ -78,7 +125,9 @@ public enum ShipTargets {
                                  version: h?["package"]?["version"]?.string, hash: h?["package"]?["hash"]?.string,
                                  healthy: h?["healthy"]?.bool, healthDetail: h?["detail"]?.string, healthReadAt: h?["read_at"]?.string,
                                  revision: h?["revision"]?.string, playbooks: h?["playbooks"]?.array.compactMap(\.string) ?? [],
-                                 rollouts: Array(rollouts))
+                                 rollouts: Array(rollouts),
+                                 workspace: e["workspace"]?.string ?? h?["workspace"]?.string,
+                                 workspaces: workspaces(st?["workspaces"]), workspacesError: st?["workspaces_error"]?.string)
         }
     }
 

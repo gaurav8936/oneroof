@@ -1,17 +1,23 @@
 """roof ship, offline (LAB-3019): a gitops-argo target against a local bare repo, a fake `gh` and fake ship/rollback/health
 commands. Covers package build (hash, gates, version auto), automatic target selection, deploy (PR, ship, health),
-the ship lock, rollback, roll forward with --to, and a redeploy of an unchanged package.
+the ship lock, rollback, roll forward with --to, and a redeploy of an unchanged package. LAB-3082: an http-upload target
+against an in-memory workspace server (http.server in a thread) that verifies the content hash as the real one does.
 
     python3 app/Resources/ship/tests/test_ship.py
 """
+import base64
+import importlib.util
 import json
 import os
+import re
+import threading
 import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -206,6 +212,240 @@ class ShipTest(unittest.TestCase):
         self.lock.write_text("999999\n")                                 # a dead holder: taken over
         self.roof("deploy", str(self.project))
         self.assertEqual(self.health()["version"], "1.0.0")
+
+
+_spec = importlib.util.spec_from_file_location("ship_under_test", SHIP)
+ship = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ship)
+
+TOKEN = "tok-" + "Zq9" * 12     # what the fake server accepts
+
+
+class FakeWorkspaceServer:
+    """The workspace server's HTTP contract, in memory. Every package upload is a new revision and becomes active."""
+
+    def __init__(self):
+        self.workspaces: dict[str, dict] = {}
+        self.calls: list[tuple[str, str]] = []
+        self.fail_next: list[int] = []          # statuses to answer before handling the next requests
+        srv = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def send(self, code, doc):
+                b = json.dumps(doc).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def handle_any(self, method):
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n)) if n else None
+                path = self.path.split("/api/v1", 1)[1]
+                srv.calls.append((method, path))
+                if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                    return self.send(401, {"error": "bad token"})
+                if srv.fail_next:
+                    return self.send(srv.fail_next.pop(0), {"error": "try again"})
+                return self.send(*srv.route(method, path, body))
+
+            def do_GET(self):
+                self.handle_any("GET")
+
+            def do_POST(self):
+                self.handle_any("POST")
+
+            def do_PUT(self):
+                self.handle_any("PUT")
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.base = f"http://127.0.0.1:{self.httpd.server_address[1]}/api/v1"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    @staticmethod
+    def current(w):
+        act = next((v for v in w["versions"] if v["active"]), None)
+        return act and {"revision": act["revision"], "package": act["package"]}
+
+    def route(self, method, path, body):
+        if path == "/workspaces" and method == "GET":
+            return 200, {"workspaces": [{"name": n, "created_at": w["created_at"], "current": self.current(w),
+                                         "versions": len(w["versions"])} for n, w in sorted(self.workspaces.items())]}
+        if path == "/workspaces" and method == "POST":
+            name = body.get("name", "")
+            if not re.match(r"^[a-z0-9][a-z0-9-]{1,38}$", name):
+                return 400, {"error": "bad name"}
+            if name in self.workspaces:
+                return 409, {"error": "exists"}
+            self.workspaces[name] = {"created_at": "2026-12-11T00:00:00Z", "versions": [], "docs": {}}
+            return 201, {"name": name}
+        m = re.match(r"^/workspaces/([^/]+)(/package|/activate|/health)?$", path)
+        if not m or m.group(1) not in self.workspaces:
+            return 404, {"error": "no such workspace"}
+        name, sub = m.group(1), m.group(2)
+        w = self.workspaces[name]
+        if sub is None and method == "GET":
+            return 200, {"name": name, "current": self.current(w), "versions": [
+                {k: v[k] for k in ("revision", "package", "uploaded_at", "active")} for v in w["versions"]]}
+        if sub == "/package" and method == "PUT":
+            with tempfile.TemporaryDirectory() as tmp:
+                for rel, b64 in body["files"].items():
+                    f = Path(tmp) / rel
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_bytes(base64.b64decode(b64))
+                h = ship.content_hash(Path(tmp))
+            if h != body["package"].get("hash"):
+                return 422, {"error": f"hash mismatch: {h}"}
+            rev = f"rev{len(w['versions']) + 1}"
+            for v in w["versions"]:
+                v["active"] = False
+            pkg = {k: body["package"].get(k) for k in ("id", "version", "hash")}
+            w["versions"].append({"revision": rev, "package": pkg, "uploaded_at": "now", "active": True,
+                                  "playbooks": body["package"].get("playbooks", [])})
+            return 200, {"revision": rev, "package": pkg, "active": True}
+        if sub == "/activate" and method == "POST":
+            v = next((v for v in w["versions"] if v["revision"] == body.get("revision")), None)
+            if not v:
+                return 404, {"error": "no such revision"}
+            for x in w["versions"]:
+                x["active"] = x is v
+            return 200, {"revision": v["revision"], "package": v["package"]}
+        if sub == "/health" and method == "GET":
+            act = next((v for v in w["versions"] if v["active"]), None)
+            if not act:
+                return 200, {"healthy": False, "revision": None, "package": {}, "playbooks": [], "detail": "empty"}
+            return 200, {"healthy": True, "revision": act["revision"], "package": act["package"],
+                         "playbooks": act["playbooks"], "detail": "fake workspace server"}
+        return 405, {"error": "no"}
+
+
+class HttpUploadTest(ShipTest):
+    """LAB-3082 · kind http-upload."""
+
+    def setUp(self):
+        super().setUp()
+        self.server = FakeWorkspaceServer()
+        self.token_file = self.tmp / "lab.token"
+        self.token_file.write_text(TOKEN + "\n")
+        self.token_file.chmod(0o600)
+        self.target = self.tmp / "http-target.yaml"
+        self.target.write_text(json.dumps({
+            "id": "my-workspace-server", "kind": "http-upload", "title": "Workspace server · my workspace",
+            "serves": ["proposal-desk"], "engine": {"name": "engine", "pin": ">=0.8.0"},
+            "api": {"base": self.server.base, "token_file": str(self.token_file)},
+            "workspace": "my-redo", "health_poll_seconds": 0.2, "health_wait_seconds": 2}))
+
+    def tearDown(self):
+        self.server.stop()
+        super().tearDown()
+
+    def running(self, ws="my-redo"):
+        return self.server.current(self.server.workspaces[ws])
+
+    # the gitops-argo tests are not re-run here
+    test_package_hash_gates_and_selection = test_router_json_and_evidence = None
+    test_deploy_rollback_forward = test_lock_waits_for_a_live_holder_and_takes_a_stale_one = None
+
+    def test_http_deploy_redeploy_rollback_and_workspaces(self):
+        self.roof("targets", "add", str(self.target))
+        self.roof("deploy", str(self.project), "--dry-run")
+        self.assertEqual(self.server.workspaces, {})                       # dry run touches nothing
+        r = self.roof("deploy", str(self.project))
+        self.assertIn("2 create   workspace my-redo", r.stdout)
+        self.assertEqual(self.running()["package"]["version"], "1.0.0")
+        self.bump()
+        self.roof("deploy", str(self.project))
+        self.assertEqual(self.running()["package"]["version"], "1.1.0")
+        puts = sum(1 for c in self.server.calls if c[0] == "PUT")
+        r = self.roof("deploy", str(self.project))                         # same hash running: nothing to do
+        self.assertIn("already running 1.1.0", r.stdout)
+        self.assertEqual(sum(1 for c in self.server.calls if c[0] == "PUT"), puts)
+        hist = json.loads(self.roof("history", "--json").stdout)["my-workspace-server"]
+        self.assertEqual([(h["package"]["version"], h["workspace"], h["status"]) for h in hist],
+                         [("1.1.0", "my-redo", "healthy"), ("1.0.0", "my-redo", "healthy")])
+        self.assertEqual(hist[0]["revision"], "rev2")
+        self.roof("rollback")
+        self.assertEqual(self.running()["revision"], "rev1")                # activated the earlier revision
+        self.assertEqual(self.running()["package"]["version"], "1.0.0")
+        self.roof("rollback", "--to", hist[0]["id"])                         # forward again
+        self.assertEqual(self.running()["revision"], "rev2")
+        # another workspace: its own history; rollback there has nothing earlier
+        self.roof("deploy", str(self.project), "--workspace", "other-ws")
+        self.assertEqual(self.running("other-ws")["revision"], "rev1")
+        r = self.roof("rollback", "--workspace", "other-ws", ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no earlier healthy rollout", r.stderr)
+        st = json.loads(self.roof("status", "--json").stdout)["my-workspace-server"]
+        self.assertTrue(st["healthy"])
+        self.assertEqual(st["workspace"], "my-redo")
+        ws = json.loads(self.roof("workspaces", "--json").stdout)
+        self.assertEqual([w["name"] for w in ws["workspaces"]], ["my-redo", "other-ws"])
+        self.roof("workspaces", "create", "third-ws")
+        self.assertIn("third-ws", self.server.workspaces)
+        r = self.roof("workspaces", "create", "third-ws", ok=False)
+        self.assertIn("already exists", r.stderr)
+        listing = json.loads(self.roof("targets", "--json").stdout)["targets"][0]
+        self.assertEqual(listing["kind"], "http-upload")
+        self.assertEqual(sorted(w["name"] for w in listing["workspaces"]), ["my-redo", "other-ws", "third-ws"])
+        self.assertIsNone(listing["workspaces_error"])
+        # the token is nowhere in One Roof's files
+        for f in (self.tmp / "home").rglob("*"):
+            if f.is_file():
+                self.assertNotIn(TOKEN, f.read_text(errors="ignore"), f)
+
+    def test_http_gate_failure_blocks(self):
+        self.roof("targets", "add", str(self.target))
+        (self.project / "ship/package/templates/brightline-brand@1.0.0/leak.txt").write_text("key sk-" + "a" * 40)
+        r = self.roof("deploy", str(self.project), ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("a gate holds the deploy", r.stdout)
+        self.assertEqual(self.server.calls, [])
+
+    def test_http_wrong_token_is_a_clear_error_without_the_token(self):
+        self.roof("targets", "add", str(self.target))
+        bad = "wrong-" + "Kp7" * 10
+        self.token_file.write_text(bad)
+        r = self.roof("deploy", str(self.project), ok=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("refused the token (401", r.stderr)
+        for out in (r.stdout, r.stderr):
+            self.assertNotIn(bad, out)
+            self.assertNotIn(TOKEN, out)
+        listing = json.loads(self.roof("targets", "--json").stdout)["targets"][0]
+        self.assertIn("refused the token", listing["workspaces_error"])
+        for f in (self.tmp / "home").rglob("*"):
+            if f.is_file():
+                self.assertNotIn(bad, f.read_text(errors="ignore"), f)
+
+    def test_http_retries_a_5xx(self):
+        self.roof("targets", "add", str(self.target))
+        self.server.fail_next = [503, 502]
+        self.roof("deploy", str(self.project))
+        self.assertEqual(self.running()["package"]["version"], "1.0.0")
+
+    def test_http_target_config_checks(self):
+        cfg = json.loads(self.target.read_text())
+        bad = self.tmp / "bad.yaml"
+        bad.write_text(json.dumps({**cfg, "api": {"token_file": str(self.tmp / "missing.token")}}))
+        r = self.roof("targets", "add", str(bad), ok=False)
+        self.assertIn("missing api.base", r.stderr)
+        self.assertIn("is not a file", r.stderr)
+        self.token_file.chmod(0o644)
+        r = self.roof("targets", "add", str(self.target))
+        self.assertIn("readable by others", r.stderr)
+        no_ws = self.tmp / "no-ws.yaml"
+        no_ws.write_text(json.dumps({**cfg, "id": "no-ws", "workspace": None}))
+        self.roof("targets", "add", str(no_ws))
+        r = self.roof("deploy", str(self.project), "--target", "no-ws", ok=False)
+        self.assertIn("name the workspace", r.stderr)
 
 
 if __name__ == "__main__":
