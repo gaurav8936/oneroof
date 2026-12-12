@@ -221,7 +221,7 @@ supervises:
 - **Started and stopped** from Sessions › Residents; restarted on crash with backoff, and memory-guarded like
   holders (warn at 1 GB, stop at 2 GB, tunable per agent).
 - **Network:** bound to loopback only, token auth (OpenClaw's gateway token; Hermes' own). Never exposed on the LAN;
-  OpenClaw's history of exposed gateways is the reason.
+  In February 2026 researchers found more than 135,000 OpenClaw instances reachable from the internet (The Register, Bitdefender): that is the reason.
 - **Channels** (Telegram, WhatsApp …) are configured in the agent home and shown read-only in v1, with on/off
   switches in v2.
 - **One conversation, three doors:** an ACP session can attach to the resident's own session (OpenClaw:
@@ -302,13 +302,13 @@ suite and perf gates on every release.
 
 | Stage | When | What ships | Done when |
 |---|---|---|---|
-| **H0 · Foundation** | Dec, week 1 | Agent catalog (coding agents migrated, nothing lost), ACP holder in roofd, clean launch, agent homes, model gateway with caps | The spike's errand runs through roofd, not the probe; the functional suite passes unchanged for every coding agent |
-| **H1 · Hermes session** | Dec, week 2 | Hermes in Sessions (chat pane, its menus), approval broker + typed Inbox cards (Mac, iPhone, iPad), receipts, Trace spans + Cost | A real errand (e.g. draft and send one email to the owner) end to end: card, approval, receipt, cost in the ledger |
-| **H2 · Hermes everywhere** | Dec, week 3 | Agents rows + remote seats, memory viewer (read-only), curated skills in Tools, One Roof MCP server, Projects errands, `roof errand` | Each place in § 5's v1 list shows Hermes data; QA stories for injection, cap and timeout pass |
-| **H3 · Hermes always on** | Dec, week 4 | Resident Hermes gateway (keepalive, loopback, memory guard), its cron in Loops, the iPhone thread, Home strip + overnight digest | Hermes runs 72 h as a resident: no leaks over the guard, every scheduled write waited for approval, digest matches receipts |
-| **O1 · OpenClaw session** | Jan, week 1 | OpenClaw catalog row, `openclaw acp` sessions, its approval adapter, ClawHub blocked, curated skills only | Same errand as H1 on OpenClaw; a ClawHub install attempt is refused and logged |
-| **O2 · OpenClaw always on** | Jan, week 2 | Resident OpenClaw gateway on loopback with token, its cron in Loops, channels read-only, "one conversation, three doors" | A Telegram thread appears in One Roof and on the iPhone, with the same approvals |
-| **O3 · Both, together** | Jan, weeks 3–4 | Factory Operator role, Evals do-things set (Hermes vs OpenClaw), Experiments per step, Ship profile packages, Emulator replays, sandbox profiles (v2), memory forget | A release recipe ends with the Operator's post behind approval; both agents scored on the same errands |
+| **H0 · Foundation** | 14–16 Dec | Agent catalog (coding agents migrated, nothing lost), ACP holder in roofd, clean launch, agent homes, model gateway with caps | The spike's errand runs through roofd, not the probe; the functional suite passes unchanged for every coding agent |
+| **H1 · Hermes session** | 17–20 Dec | Hermes in Sessions (chat pane, its menus), approval broker + typed Inbox cards (Mac, iPhone, iPad), receipts, Trace spans + Cost | A real errand (e.g. draft and send one email to the owner) end to end: card, approval, receipt, cost in the ledger |
+| **H2 · Hermes everywhere** | 21–24 Dec | Agents rows + remote seats, memory viewer (read-only), curated skills in Tools, One Roof MCP server, Projects errands, `roof errand` | Each place in § 5's v1 list shows Hermes data; QA stories for injection, cap and timeout pass |
+| **H3 · Hermes always on** | 28–31 Dec | Resident Hermes gateway (keepalive, loopback, memory guard), its cron in Loops, the iPhone thread, Home strip + overnight digest | Hermes runs 72 h as a resident: no leaks over the guard, every scheduled write waited for approval, digest matches receipts |
+| **O1 · OpenClaw session** | 5–9 Jan | OpenClaw catalog row, `openclaw acp` sessions, its approval adapter, ClawHub blocked, curated skills only | Same errand as H1 on OpenClaw; a ClawHub install attempt is refused and logged |
+| **O2 · OpenClaw always on** | 12–16 Jan | Resident OpenClaw gateway on loopback with token, its cron in Loops, channels read-only, "one conversation, three doors" | A Telegram thread appears in One Roof and on the iPhone, with the same approvals |
+| **O3 · Both, together** | 19–30 Jan | Factory Operator role, Evals do-things set (Hermes vs OpenClaw), Experiments per step, Ship profile packages, Emulator replays, sandbox profiles (v2), memory forget | A release recipe ends with the Operator's post behind approval; both agents scored on the same errands |
 
 ## 7. What we will not do
 
