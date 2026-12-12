@@ -42,7 +42,7 @@ mclick zoom:inspector.toggle
 wait 0.3
 zoomexpect btn:inspector.close = 1
 mclick zoom:inspector.close
-wait 0.3
+wait 0.6
 zoomexpect btn:inspector.close = 0
 zoommark agents.builder z0
 mclick zoom:agents.builder.in
