@@ -45,7 +45,7 @@ public final class ChartZoomRegistry {
 }
 
 /// Non-hit-testing NSView anchor so self-test journeys can click the real SwiftUI button pixels via AppKit events.
-private struct ZoomButtonAnchor: NSViewRepresentable {
+struct ZoomButtonAnchor: NSViewRepresentable {
     let key: String
     func makeNSView(context: Context) -> AnchorView {
         let v = AnchorView()

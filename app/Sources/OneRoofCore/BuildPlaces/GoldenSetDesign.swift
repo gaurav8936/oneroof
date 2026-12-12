@@ -467,7 +467,21 @@ public struct GoldenSetDesign: Equatable, Sendable {
         }
         blocks.append(Block(id: Self.examBlockId, kind: .finish, typeRef: TypeRef(.finish, "exam"), label: "exam",
                             sub: examines.isEmpty ? "used by Ship" : "used by \(examines.joined(separator: ", "))"))
-        return Graph(blocks: blocks, wires: wires, settings: ["golden_set": .string(id), "version": .number(Double(version))])
+        // LAB-3130: section bounding boxes (Sources, Bars) + outer plot frame so the whole golden set drags as one box.
+        var frames: [GraphFrame] = []
+        let sourceIds = sources.map(Self.sourceBlockId)
+        if !sourceIds.isEmpty {
+            frames.append(GraphFrame(id: "lane:sources", kind: .lane, members: sourceIds, properties: ["title": "SOURCES"]))
+        }
+        let barIds = (judge != nil ? [Self.judgeBlockId] : []) + gates.map(\.0)
+        if !barIds.isEmpty {
+            frames.append(GraphFrame(id: "lane:bars", kind: .lane, members: barIds, properties: ["title": "BARS · GRADING", "short": "BARS"]))
+        }
+        if !blocks.isEmpty {
+            frames.append(GraphFrame(id: "budget", kind: .budget, members: blocks.map(\.id),
+                                     properties: ["title": .string("GOLDEN SET · \(id.uppercased()) V\(version)")]))
+        }
+        return Graph(blocks: blocks, wires: wires, frames: frames, settings: ["golden_set": .string(id), "version": .number(Double(version))])
     }
 
     /// Block states the canvas draws: a passing bar lit, a bar not proven waiting, a failing bar red.

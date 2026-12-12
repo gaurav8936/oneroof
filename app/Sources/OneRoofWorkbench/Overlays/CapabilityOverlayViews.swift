@@ -35,24 +35,47 @@ final class CapabilityCache: @unchecked Sendable {
     func store(_ m: [BlockID: [String]], for g: Graph) { lock.lock(); graph = g; map = m; lock.unlock() }
 }
 
-struct CapabilityToggle: View {
-    @Bindable var model: WorkbenchModel
+/// Shared Capabilities toolbar toggle button usable on any Build screen (LAB-3130).
+struct CapabilityToggleButton: View {
+    @Binding var isOn: Bool
+    var interactive = true
+    var action: (() -> Void)? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
-        if model.viewMode == .graph {
-            let on = model.showsCapabilities
-            Button { model.toggleCapabilities() } label: {
-                Text("Capabilities").wbFont(12.5, .medium).foregroundStyle((on ? t.accentText : t.text).color)
-                    .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background((on ? t.accent.color.opacity(0.14) : t.control.color), in: RoundedRectangle(cornerRadius: 7))
-                    .overlay(RoundedRectangle(cornerRadius: 7).stroke((on ? t.accent : t.separator).color, lineWidth: 1))
-            }
+        let chip = Text("Capabilities").wbFont(12.5, .medium).foregroundStyle((isOn ? t.accentText : t.text).color)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background((isOn ? t.accent.color.opacity(0.14) : t.control.color), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke((isOn ? t.accent : t.separator).color, lineWidth: 1))
+            .fixedSize()
+            .contentShape(Rectangle())
+        if interactive {
+            Button {
+                if let action { action() } else { isOn.toggle() }
+            } label: { chip }
             .buttonStyle(.plain)
+            .background(ZoomButtonAnchor(key: "zoom.capabilities.toggle"))
             .accessibilityLabel("Capabilities overlay")
-            .accessibilityValue(on ? "on" : "off")
+            .accessibilityValue(isOn ? "on" : "off")
             .accessibilityIdentifier("toolbar.capabilities")
-            .help("Show which of the blueprint's 85 capabilities each block exercises")
+            .help("Show which of the blueprint's 85 capabilities are exercised")
+        } else {
+            chip
+        }
+    }
+}
+
+struct CapabilityToggle: View {
+    @Bindable var model: WorkbenchModel
+    var interactive = true
+
+    var body: some View {
+        if model.viewMode == .graph {
+            CapabilityToggleButton(
+                isOn: Binding(get: { model.showsCapabilities }, set: { _ in model.toggleCapabilities() }),
+                interactive: interactive,
+                action: { model.toggleCapabilities() }
+            )
         }
     }
 }
@@ -82,10 +105,21 @@ struct CapabilityBlockChip: View {
 /// The legend: the blueprint's six stages as columns, each capability a tile, lit when exercised.
 struct CapabilityLegendView: View {
     @Bindable var model: WorkbenchModel
+    var interactive = true
+
+    var body: some View {
+        CapabilityLegendCard(coverage: model.legendCoverage, interactive: interactive)
+    }
+}
+
+/// Reusable 85-tile Blueprint Capabilities legend card for every Build screen (LAB-3130).
+struct CapabilityLegendCard: View {
+    let coverage: CapabilityCoverage
+    var interactive = true
     @Environment(\.wbTheme) private var t
 
     var body: some View {
-        let c = model.legendCoverage
+        let c = coverage
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("CAPABILITIES").wbFont(10.5, .bold).foregroundStyle(t.text2.color)
@@ -113,6 +147,7 @@ struct CapabilityLegendView: View {
         .padding(10)
         .background(t.surface.color.opacity(0.97), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(t.separator.color, lineWidth: 1))
+        .background { if interactive { ZoomButtonAnchor(key: "zoom.capabilities.legend") } }
         .padding(12)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Capability legend, \(c.count) of \(c.total) exercised")

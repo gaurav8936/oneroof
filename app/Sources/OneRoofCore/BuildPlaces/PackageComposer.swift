@@ -353,7 +353,15 @@ public struct PackageComposer: Equatable, Sendable {
         var vm = GraphWire(id: "w.check.customer", from: PortRef("gate.package", "pass"), to: PortRef("target.customer-vm", "in"))
         if blocked(.customerVM) != nil { vm.properties["chip"] = "after staging"; vm.properties["ghost"] = true }
         wires.append(vm)
-        let frames = [GraphFrame(id: "lane:pinned", kind: .lane, members: PinnedPart.Kind.allCases.map { "part.\($0.rawValue)" }, properties: ["title": "PINNED PARTS"])]
+        // LAB-3130: section bounding boxes (Pinned parts, Gates, Targets) + outer plot frame so the whole package drags as one box.
+        var gateIds = ["gate.exam", "gate.package"]
+        if let t = trials, t.applicable { gateIds.append("gate.trials") }
+        let frames = [
+            GraphFrame(id: "lane:pinned", kind: .lane, members: PinnedPart.Kind.allCases.map { "part.\($0.rawValue)" }, properties: ["title": "PINNED PARTS"]),
+            GraphFrame(id: "lane:gates", kind: .lane, members: gateIds, properties: ["title": "GATES · REAL MODE", "short": "GATES"]),
+            GraphFrame(id: "lane:targets", kind: .lane, members: Target.allCases.map { "target.\($0.rawValue)" }, properties: ["title": "TARGETS"]),
+            GraphFrame(id: "budget", kind: .budget, members: blocks.map(\.id), properties: ["title": .string("PACKAGE · \(name.uppercased()) \(version)")]),
+        ]
         return Graph(blocks: blocks, wires: wires, frames: frames, settings: ["package": .string(name), "version": .string(version)])
     }
 

@@ -39,6 +39,8 @@ struct ContractBoardLayout {
         }
         let height = max(y + 10, 470)
         size = CGSize(width: Self.laneX + Self.cardW + Self.targetW + 86, height: height)
+        // LAB-3130: outer plot bounding box wrapping the entire Intake contract board.
+        frames.append(BoardFrame(id: "outer:contract", rect: CGRect(x: 6, y: 12, width: size.width - 12, height: height - 18), label: "INTAKE · CONTRACT", kind: .strip))
         let mid = min(height / 2 - 40, 220)
         func state(_ id: String, selected: Bool = false) -> BlockState {
             if let m = marks { return m.current == id ? .selected : m.lit.contains(id) ? .lit : .dim }
@@ -119,6 +121,9 @@ public struct IntakeBuildView: View {
     @State private var boardZoom = ChartZoomState()
     /// LAB-3129 · Right inspector starts collapsed on live canvases; opens on toggle or when the user selects a card/lane.
     @State private var inspectorOpen = false
+    /// LAB-3130 · Blueprint Capabilities overlay on Intake Build.
+    @State private var showsCapabilities = false
+    @State private var projectCoverage: CapabilityCoverage?
     @Environment(\.wbTheme) private var t
 
     public init(model: IntakeBuildModel, interactive: Bool = true) { self.model = model; self.interactive = interactive }
@@ -220,6 +225,7 @@ public struct IntakeBuildView: View {
             } else {
                 BuildButton("Tidy layout") { withAnimation(WBMotion.snappy) { boardZoom.actualSize() } }
                 ZoomControls(model: boardZoom, id: "intake.board", style: .toolbar, interactive: interactive)
+                CapabilityToggleButton(isOn: $showsCapabilities, interactive: interactive)
                 Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
                     .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
             }
@@ -249,6 +255,20 @@ public struct IntakeBuildView: View {
                     content
                 } else {
                     content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if showsCapabilities {
+                    CapabilityLegendCard(coverage: projectCoverage ?? CapabilityOverlay.coverage(project: model.board.project.root), interactive: true)
+                }
+            }
+            .onChange(of: showsCapabilities) { _, on in
+                if on && projectCoverage == nil {
+                    let root = model.board.project.root
+                    Task.detached(priority: .userInitiated) {
+                        let cov = CapabilityOverlay.coverage(project: root)
+                        await MainActor.run { projectCoverage = cov }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

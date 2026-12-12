@@ -132,6 +132,7 @@ final class BuildPlacesCenter: ObservableObject {
             guard gen == generation, project.path == p, shownSet == set else { loadingKeys.remove(key); return }
             guard let d = loadedDesign else { golden = nil; builtFor["golden"] = p; builtSet = set; loadingKeys.remove(key); return }
             let model = GoldenSetBuilderModel(design: d, project: p, readOnly: ro, engine: EmulatorHub.shared.server(for: p)?.engine, dataTag: ro ? "example data" : nil)
+            model.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
             golden = model
             builtFor["golden"] = p
             builtSet = set
@@ -160,6 +161,7 @@ final class BuildPlacesCenter: ObservableObject {
             loadingKeys.remove(key)
             guard gen == generation, project.path == p else { return }
             if !ro { built.saveAsLive = SaveAsLiveModel(place: "Evals", projectRoot: p) }
+            built.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
             examRuns = built
             builtFor["runs"] = p
 
@@ -172,6 +174,7 @@ final class BuildPlacesCenter: ObservableObject {
             }.value
             loadingKeys.remove(key)
             guard gen == generation, project.path == p else { return }
+            built.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
             watch = built
             builtFor["watch"] = p
 
@@ -190,6 +193,7 @@ final class BuildPlacesCenter: ObservableObject {
             loadingKeys.remove(key)
             guard gen == generation, project.path == p else { return }
             if !ro { built.saveAsLive = SaveAsLiveModel(place: "Train", projectRoot: p) }
+            built.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
             pipeline = built
             builtFor["pipeline"] = p
 
@@ -222,6 +226,7 @@ final class BuildPlacesCenter: ObservableObject {
             }.value
             loadingKeys.remove(key)
             guard gen == generation, project.path == p else { return }
+            built.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
             composer = built
             builtFor["composer"] = p
 
