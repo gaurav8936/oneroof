@@ -48,11 +48,12 @@ final class BuildPlacesCenter: ObservableObject {
     }
 
     func mode(_ place: String) -> PlaceMode { modes[place] ?? .check }
+    func setMode(_ place: String, _ m: PlaceMode) {
+        modes[place] = m
+        UserDefaults.standard.set(m.rawValue, forKey: "place.mode.\(place)")
+    }
     func binding(_ place: String) -> Binding<PlaceMode> {
-        Binding(get: { self.mode(place) }, set: { m in
-            self.modes[place] = m
-            UserDefaults.standard.set(m.rawValue, forKey: "place.mode.\(place)")
-        })
+        Binding(get: { self.mode(place) }, set: { self.setMode(place, $0) })
     }
 
     var project: ProjectRef { ProjectCenter.shared.current }
@@ -91,6 +92,7 @@ final class BuildPlacesCenter: ObservableObject {
         case "evals":
             if tab == "Exam runs" { return "runs" }
             if tab == "Watch" { return "watch" }
+            if tab == "Models" { return "models" }
             return "golden"
         case "train":
             return tab == "Labelling queue" ? "labelling" : "pipeline"
@@ -116,7 +118,7 @@ final class BuildPlacesCenter: ObservableObject {
         let ro = project.readOnly
         guard !p.isEmpty else { return }
         let key = loadKey(place: place, tab: tab)
-        guard key != "targets" else { return }
+        guard key != "targets", key != "models" else { return }
         if loadingKeys.contains(key) { return }
         let gen = generation
 
@@ -364,6 +366,8 @@ struct BuildPlaceModeSwitch: View {
 /// A place in Build mode: the header, then the place's workbench.
 struct BuildPlacePage: View {
     let place: String
+    var model: AppModel? = nil
+    var win: WindowState? = nil
     @Environment(\.theme) private var t
     @ObservedObject var center = BuildPlacesCenter.shared
     @ObservedObject var projects = ProjectCenter.shared
@@ -372,7 +376,7 @@ struct BuildPlacePage: View {
     private var title: String { place == "evals" ? "Evals" : place == "train" ? "Train" : place == "ship" ? "Ship" : "Emulator" }
     private var tabs: [String] {
         switch place {
-        case "evals": return ["Golden set builder", "Exam runs", "Watch"]
+        case "evals": return ["Golden set builder", "Exam runs", "Watch", "Models"]
         case "train": return ["Pipeline", "Labelling queue"]
         case "ship": return ["Package composer", "Path", "Connectors", "Targets"]   // LAB-3019: Targets
         default: return ["System map", "Dataset", "Triggers"]
@@ -422,7 +426,9 @@ struct BuildPlacePage: View {
         let busy = center.isLoading(place: place, tab: tabBinding.wrappedValue)
         switch place {
         case "evals":
-            if center.evalsTab == "Exam runs" {
+            if center.evalsTab == "Models", let m = model, let w = win {
+                EvalsModelsView(model: m, win: w)
+            } else if center.evalsTab == "Exam runs" {
                 if let m = center.examRuns { ExamRunsView(model: m, theme: t.name) }
                 else if hasProject { loadingView }
                 else { empty("Open a project under Designing.") }

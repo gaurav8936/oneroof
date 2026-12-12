@@ -186,4 +186,17 @@ final class ChartZoomTests: XCTestCase {
         XCTAssertEqual(hAfter.y - hBefore.y, 24, accuracy: 8.0)
         XCTAssertEqual(mAfter.x - mBefore.x, hAfter.x - hBefore.x, accuracy: 8.0, "section blocks move together")
     }
+
+    @MainActor
+    func testFactoryDesignerToolbarFitsInlineAt1440() throws {
+        let wb = WorkbenchModel(graph: Graph(), title: "docket-change-to-action", kindTag: "SYSTEM CREW",
+                                version: "v1 · draft · serves regulatory_dockets")
+        wb.designer = true
+        let toolbar = WorkbenchToolbar(model: wb, interactive: true, compact: false, inspectorOpen: .constant(false))
+            .environment(\.wbTheme, ThemeName.daylight.tokens)
+        let host = NSHostingView(rootView: toolbar)
+        let available = 1440.0 - 70.0 - 220.0
+        XCTAssertLessThanOrEqual(host.fittingSize.width, available,
+            "Factory Designer full inline toolbar (\(host.fittingSize.width) pt) must fit within 1440 pt window (\(available) pt) so Zoom + Capabilities stay inline")
+    }
 }

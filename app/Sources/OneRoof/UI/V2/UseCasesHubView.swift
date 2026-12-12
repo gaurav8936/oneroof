@@ -59,10 +59,27 @@ struct UseCasesHubView: View {
     @State private var query = ""
     @State private var summaries: [String: UseCaseSummary] = [:]
 
+    /// Deduplicate symlink-aliased paths (e.g. /tmp/... vs /private/tmp/...) while preferring the active entry.
+    private var uniqueProjects: [ProjectRef] {
+        var seen: [String: Int] = [:]
+        var out: [ProjectRef] = []
+        let activeCanon = URL(fileURLWithPath: projects.currentPath).resolvingSymlinksInPath().standardizedFileURL.path
+        for p in projects.projects {
+            let canon = URL(fileURLWithPath: p.path).resolvingSymlinksInPath().standardizedFileURL.path
+            if let idx = seen[canon] {
+                if p.path == projects.currentPath || canon == activeCanon { out[idx] = p }
+            } else {
+                seen[canon] = out.count
+                out.append(p)
+            }
+        }
+        return out
+    }
+
     private var filtered: [ProjectRef] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return projects.projects }
-        return projects.projects.filter { p in
+        guard !q.isEmpty else { return uniqueProjects }
+        return uniqueProjects.filter { p in
             p.name.lowercased().contains(q)
                 || (summaries[p.path]?.purpose.lowercased().contains(q) ?? false)
                 || (summaries[p.path]?.archetypes.contains { $0.lowercased().contains(q) } ?? false)

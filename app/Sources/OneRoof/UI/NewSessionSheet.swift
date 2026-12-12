@@ -32,6 +32,10 @@ struct NewSessionSheet: View {
     /// The picked issues (LAB-518), shared with the issue picker panel (LAB-523): the first is the session's ticket.
     @StateObject private var selection = IssueSelection()
     @State private var mark: SeatMark = .claude1
+    /// LAB-3134: Model-First selection track (Closed-Weight Subscriptions vs Open-Weight Models vs Terminal).
+    @State private var modelTrack: SessionModelTrack = .closed
+    @State private var selectedOpenModel: String = OpenWeightFamily.all.first?.displayName ?? "GLM-5.3-Flash"
+    @State private var selectedHarness: AgentKind = .opencode
     @State private var modelName = ""
     @State private var hostedConnectionID = ""
     @State private var repo = Workspace.projectsRoot
@@ -68,11 +72,15 @@ struct NewSessionSheet: View {
     @StateObject private var sheetWindow = WindowRef()
 
     private let repos = [Workspace.projectsRoot] + Workspace.listRepos()
-    /// One card per agent account (LAB-1999: Codex2, Gemini3 … follow their agent's first card), then Terminal.
-    private var marks: [SeatMark] { Self.cards(model.settings.agentAccounts()) }
+    /// One card per agent account (LAB-1999: Codex2, … follow their agent's first card), then Terminal.
+    /// LAB-3134: Gemini is omitted unless enabled in Settings › Agents › Optional / legacy CLI agents (or explicitly active).
+    private var marks: [SeatMark] {
+        Self.cards(model.settings.agentAccounts(), includeGemini: model.settings.enableGeminiCLI || mark.mark == .gemini)
+    }
 
-    static func cards(_ accounts: [AgentAccount]) -> [SeatMark] {
-        let kinds: [AgentKind] = [.claude, .codex, .kimi, .gemini, .agy, .opencode, .goose]
+    static func cards(_ accounts: [AgentAccount], includeGemini: Bool = false) -> [SeatMark] {
+        var kinds: [AgentKind] = [.claude, .codex, .kimi, .agy, .opencode, .goose]
+        if includeGemini { kinds.insert(.gemini, at: 3) }
         return kinds.flatMap { k in accounts.filter { $0.agent == k }.map(\.seat) } + [.shell]
     }
     @State private var wsText = ""
@@ -112,26 +120,15 @@ struct NewSessionSheet: View {
             }
             Hairline()
             section {
-                HStack {
-                    Text("Agent and account").ui(12, .semibold).foregroundStyle(t.text.color)
-                    Spacer()
-                    if let s = suggestion, let m = suggestedMark {
-                        (Text("Suggested: ").foregroundColor(t.text2.color) + Text(name(m)).fontWeight(.semibold).foregroundColor(t.text.color)
-                         + Text(", " + s.reason).foregroundColor(t.text2.color))
-                            .ui(12).lineLimit(1)
-                        if mark != m {
-                            Button { select(m); if let md = s.model { modelName = md } } label: {
-                                Text("Use it").ui(12, .semibold).foregroundStyle(t.accentText.color)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 5), spacing: 10) {
-                    ForEach(marks, id: \.self) { agentCard($0) }
-                }
-                if agent(mark).isHosted {
-                    Text("Choose a saved connection; start at \(Workspace.projectsLabel) or in any repository. Hosted sessions use Manual approvals and the connection's exact model and ceilings; timed and recurring starts are disabled.")
-                        .ui(12).foregroundStyle(t.text2.color)
+                modelFirstHeader
+                modelTrackPicker
+                switch modelTrack {
+                case .closed:
+                    closedWeightSelector
+                case .openWeight:
+                    openWeightSelector
+                case .terminal:
+                    terminalBanner
                 }
                 if mark.mark == .gemini { geminiKeyBanner }
                 HStack(alignment: .top, spacing: 10) {
@@ -628,6 +625,400 @@ struct NewSessionSheet: View {
         .accessibilityElement(children: .combine)
     }
 
+    // MARK: Model-First selector (LAB-3134)
+
+    private var closedLabs: [AgentKind] {
+        var labs: [AgentKind] = [.claude, .codex, .agy]
+        if model.settings.enableGeminiCLI || mark.mark == .gemini { labs.append(.gemini) }
+        return labs
+    }
+
+    private func seats(for lab: AgentKind) -> [SeatMark] {
+        let all = marks.filter { $0.agent == lab }
+        return all.isEmpty ? [SeatMark(agent: lab, number: 1)] : all
+    }
+
+    private func preferredSeat(for lab: AgentKind) -> SeatMark {
+        let list = seats(for: lab)
+        if list.contains(mark) { return mark }
+        if let best = list.min(by: { (seat($0)?.worst ?? 0) < (seat($1)?.worst ?? 0) }), seat(best) != nil {
+            return best
+        }
+        let defAcc = model.settings.defaults(for: lab).account
+        if let defAcc, let match = list.first(where: { $0.accountID == defAcc }) { return match }
+        return list.first ?? SeatMark(agent: lab, number: 1)
+    }
+
+    private var activeOpenFamily: OpenWeightFamily {
+        OpenWeightFamily.all.first { $0.displayName == selectedOpenModel } ?? OpenWeightFamily.all[0]
+    }
+
+    private var modelFirstHeader: some View {
+        HStack(spacing: 10) {
+            Text("Model & billing").ui(12, .semibold).foregroundStyle(t.text.color)
+            Button {
+                close()
+                BuildPlacesCenter.shared.setMode("evals", .build)
+                BuildPlacesCenter.shared.evalsTab = "Models"
+                win.place = .evals
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chart.bar.doc.horizontal").font(.system(size: 10.5))
+                    Text("Compare models & cost in Evals ↗").ui(11.5, .semibold)
+                }
+                .foregroundStyle(t.accentText.color)
+            }
+            .buttonStyle(.plain)
+            .help("Open Evals › Models to compare verified open-weight models, provider prices, and lessons learned")
+            Spacer()
+            if let s = suggestion, let m = suggestedMark, model.settings.isAgentEnabled(m.agent) {
+                (Text("Suggested: ").foregroundColor(t.text2.color) + Text(name(m)).fontWeight(.semibold).foregroundColor(t.text.color)
+                 + Text(", " + s.reason).foregroundColor(t.text2.color))
+                    .ui(12).lineLimit(1)
+                if mark != m {
+                    Button { select(m); if let md = s.model { modelName = md } } label: {
+                        Text("Use it").ui(12, .semibold).foregroundStyle(t.accentText.color)
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var modelTrackPicker: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                ForEach([SessionModelTrack.closed, .openWeight], id: \.self) { track in
+                    let on = modelTrack == track
+                    Button { switchTrack(track) } label: {
+                        segment(track.rawValue, on: on, inset: 12)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.card.color))
+
+            Spacer()
+
+            let termOn = modelTrack == .terminal
+            Button { switchTrack(.terminal) } label: {
+                HStack(spacing: 5) {
+                    AgentBadge(SeatMark.shell, size: 16)
+                    Text("Terminal").ui(12, termOn ? .semibold : .medium)
+                }
+                .foregroundStyle(termOn ? t.text.color : t.text2.color)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(termOn ? t.accent.color.opacity(0.10) : t.surface.color))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(termOn ? t.accent.color : t.separator.color, lineWidth: termOn ? 1.5 : 1))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var closedWeightSelector: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: closedLabs.count), spacing: 10) {
+                ForEach(closedLabs, id: \.self) { lab in
+                    closedLabCard(lab)
+                }
+            }
+            let labSeats = seats(for: agent(mark))
+            if labSeats.count > 1 {
+                HStack(spacing: 8) {
+                    Text("Seat").ui(11.5, .semibold).foregroundStyle(t.text2.color)
+                    ForEach(labSeats, id: \.self) { s in
+                        let on = mark == s
+                        Button { select(s) } label: {
+                            HStack(spacing: 6) {
+                                AgentBadge(s, size: 16)
+                                Text(name(s)).ui(12, on ? .semibold : .medium).foregroundStyle(t.text.color)
+                                if let u = seat(s), let pct = u.fiveHour ?? u.sevenDay {
+                                    Text("\(Int(pct))%").ui(11, mono: true).foregroundStyle(t.text3.color)
+                                }
+                            }
+                            .padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 1.5 : 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                    Text("Subscription · $0 API")
+                        .ui(11, .semibold)
+                        .foregroundStyle(t.statusDone.color)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(t.statusDone.color.opacity(0.10)))
+                }
+            }
+        }
+    }
+
+    private func closedLabCard(_ lab: AgentKind) -> some View {
+        let on = agent(mark) == lab
+        let activeSeat = on ? mark : preferredSeat(for: lab)
+        let seatCount = seats(for: lab).count
+        let subtitle: String = {
+            switch lab {
+            case .claude: return "Opus · Sonnet · Haiku"
+            case .codex: return "GPT-5.x · OpenAI"
+            case .agy: return "Gemini · Multi-model"
+            case .gemini: return "Legacy CLI · API key"
+            default: return lab.displayName
+            }
+        }()
+        return Button { select(preferredSeat(for: lab)) } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 7) {
+                    AgentBadge(activeSeat, size: 22)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 5) {
+                            Text(lab.displayName).ui(13, .semibold).foregroundStyle(t.text.color).lineLimit(1)
+                            if seatCount > 1 {
+                                Text("\(seatCount) seats")
+                                    .ui(10, .semibold)
+                                    .foregroundStyle(t.text2.color)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(RoundedRectangle(cornerRadius: 4).fill(t.card.color))
+                            }
+                        }
+                        Text(subtitle).ui(10.5).foregroundStyle(t.text3.color).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                SeatGauge(mark: activeSeat, used: seat(activeSeat)?.worst, note: note(activeSeat), style: .card)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? t.accent.color.opacity(0.08) : t.surface.color))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(lab.displayName)\(on ? ", selected" : "")")
+    }
+
+    private var openWeightSelector: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(OpenWeightFamily.all) { fam in
+                    openWeightCard(fam)
+                }
+            }
+            openWeightRouteBar
+        }
+    }
+
+    private func openWeightCard(_ fam: OpenWeightFamily) -> some View {
+        let on = selectedOpenModel == fam.displayName
+        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { r in
+            model.settings.hostedConnections.contains { $0.provider == r.provider }
+        }
+        return Button { pickOpenWeightFamily(fam) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    Text(fam.displayName)
+                        .ui(12.5, .semibold)
+                        .foregroundStyle(t.text.color)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    Circle()
+                        .fill(ready ? t.statusDone.color : t.text3.color.opacity(0.35))
+                        .frame(width: 6, height: 6)
+                }
+                Text(fam.lab).ui(10.5).foregroundStyle(t.text3.color).lineLimit(1)
+                Text(fam.badgePrice)
+                    .ui(10.5, .medium, mono: true)
+                    .foregroundStyle(on ? t.accentText.color : t.text2.color)
+                    .lineLimit(1)
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? t.accent.color.opacity(0.08) : t.surface.color))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(fam.displayName)\(on ? ", selected" : "")")
+    }
+
+    private var openWeightRouteBar: some View {
+        let fam = activeOpenFamily
+        let usingSub = !agent(mark).isHosted && fam.hasSubscriptionCLI == agent(mark)
+        let activeConn = model.settings.hostedConnections.first { $0.id == hostedConnectionID }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("Route").ui(11.5, .semibold).foregroundStyle(t.text2.color)
+                if let sub = fam.hasSubscriptionCLI {
+                    let on = usingSub
+                    Button {
+                        select(preferredSeat(for: sub))
+                        modelTrack = .openWeight
+                        selectedOpenModel = fam.displayName
+                    } label: {
+                        HStack(spacing: 5) {
+                            AgentBadge(SeatMark(agent: sub, number: 1), size: 15)
+                            Text("\(sub.displayName) sub · $0 API").ui(11.5, on ? .semibold : .medium)
+                        }
+                        .foregroundStyle(on ? t.text.color : t.text2.color)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 1.5 : 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(fam.routes, id: \.id) { route in
+                    let hasKey = model.settings.hostedConnections.contains { $0.provider == route.provider }
+                    let on = agent(mark).isHosted && activeConn?.provider == route.provider && modelName == route.id
+                    Button { applyOpenRoute(route, harness: selectedHarness) } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(hasKey ? t.statusDone.color : t.text3.color.opacity(0.4)).frame(width: 6, height: 6)
+                            Text("\(route.provider.displayName) · $\(OpenWeightFamily.fmt(route.inputPerMillion))/M").ui(11.5, on ? .semibold : .medium)
+                        }
+                        .foregroundStyle(on ? t.text.color : t.text2.color)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 1.5 : 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 4)
+                if agent(mark).isHosted {
+                    Text("Harness").ui(11.5, .semibold).foregroundStyle(t.text2.color)
+                    ForEach([AgentKind.opencode, .goose], id: \.self) { h in
+                        let on = agent(mark) == h
+                        Button {
+                            selectedHarness = h
+                            let savedConn = hostedConnectionID
+                            let savedModel = modelName
+                            select(SeatMark(agent: h, number: 1))
+                            if !savedConn.isEmpty { hostedConnectionID = savedConn }
+                            if !savedModel.isEmpty { modelName = savedModel }
+                            modelTrack = .openWeight
+                        } label: {
+                            HStack(spacing: 4) {
+                                AgentBadge(SeatMark(agent: h, number: 1), size: 15)
+                                Text(h.displayName).ui(11.5, on ? .semibold : .medium)
+                            }
+                            .foregroundStyle(on ? t.text.color : t.text2.color)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 1.5 : 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if agent(mark).isHosted {
+                HStack(spacing: 8) {
+                    if let c = activeConn {
+                        Text("API · $\(Int(c.sessionBudgetUSD)) session / $\(Int(c.sharedBudgetUSD)) shared cap · Manual approvals")
+                            .ui(11.5).foregroundStyle(t.text2.color)
+                    } else {
+                        Text("No API connection saved for this provider yet. Add your OpenRouter, Together AI, or Fireworks key file in Settings › Seats & accounts.")
+                            .ui(11.5).foregroundStyle(t.needsText.color)
+                        Spacer()
+                        Button {
+                            close()
+                            NotificationCenter.default.post(name: .openAgentsSettings, object: nil)
+                        } label: {
+                            Text("Open Settings…").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.card.color.opacity(0.55)))
+    }
+
+    private var terminalBanner: some View {
+        HStack(spacing: 10) {
+            AgentBadge(SeatMark.shell, size: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Plain Terminal").ui(13, .semibold).foregroundStyle(t.text.color)
+                Text("Interactive login shell with no AI agent — kept alive across restarts by roofd.").ui(12).foregroundStyle(t.text2.color)
+            }
+            Spacer()
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(t.surface.color))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(t.accent.color, lineWidth: 1.5))
+    }
+
+    private func switchTrack(_ track: SessionModelTrack) {
+        modelTrack = track
+        switch track {
+        case .closed:
+            if !closedLabs.contains(agent(mark)) {
+                select(preferredSeat(for: .claude))
+            }
+        case .openWeight:
+            pickOpenWeightFamily(activeOpenFamily)
+        case .terminal:
+            select(.shell)
+        }
+    }
+
+    private func pickOpenWeightFamily(_ fam: OpenWeightFamily) {
+        selectedOpenModel = fam.displayName
+        modelTrack = .openWeight
+        if let sub = fam.hasSubscriptionCLI {
+            select(preferredSeat(for: sub))
+            modelTrack = .openWeight
+            return
+        }
+        // Prefer cheapest route that already has a saved HostedConnection; else cheapest verified route.
+        let bestConfigured = fam.routes.first { r in
+            model.settings.hostedConnections.contains { $0.provider == r.provider }
+        }
+        if let route = bestConfigured ?? fam.routes.first {
+            applyOpenRoute(route, harness: selectedHarness)
+        }
+    }
+
+    private func applyOpenRoute(_ route: HostedModel, harness: AgentKind) {
+        let h = harness.isHosted ? harness : .opencode
+        selectedHarness = h
+        select(SeatMark(agent: h, number: 1))
+        modelTrack = .openWeight
+        if let conn = model.settings.hostedConnections.first(where: { $0.provider == route.provider }) {
+            hostedConnectionID = conn.id
+        } else {
+            hostedConnectionID = ""
+        }
+        modelName = route.id
+        refreshOpening()
+    }
+
+    private func applyPreset(_ preset: NewSessionPreset) {
+        modelTrack = preset.track
+        switch preset.track {
+        case .closed:
+            if let a = preset.agent { select(preferredSeat(for: a)) }
+        case .openWeight:
+            if let name = preset.openModelName { selectedOpenModel = name }
+            if let h = preset.harness {
+                if h.isHosted {
+                    selectedHarness = h
+                    if let p = preset.provider, let fam = OpenWeightFamily.all.first(where: { $0.displayName == selectedOpenModel }),
+                       let route = fam.routes.first(where: { $0.provider == p }) {
+                        applyOpenRoute(route, harness: h)
+                    } else if let fam = OpenWeightFamily.all.first(where: { $0.displayName == selectedOpenModel }) {
+                        pickOpenWeightFamily(fam)
+                    }
+                } else {
+                    select(preferredSeat(for: h))
+                    if let mid = preset.modelID { modelName = mid }
+                    modelTrack = .openWeight
+                }
+            }
+        case .terminal:
+            select(.shell)
+        }
+    }
+
     // MARK: Agent cards (S09 §1.5)
 
     /// The card's name: Claude1 · Claude2 · Codex · Kimi …, and an added account's name (LAB-1999: "Codex2", or what
@@ -686,6 +1077,15 @@ struct NewSessionSheet: View {
     private func select(_ m: SeatMark) {
         mark = m
         let a = agent(m)
+        if m == .shell {
+            modelTrack = .terminal
+        } else if a.isHosted || a == .kimi {
+            modelTrack = .openWeight
+            if a == .kimi { selectedOpenModel = "Kimi K2.7 Code" }
+            if a.isHosted { selectedHarness = a }
+        } else {
+            modelTrack = .closed
+        }
         let d = model.settings.defaults(for: a)
         modelName = d.model
         args = d.args
@@ -885,6 +1285,10 @@ struct NewSessionSheet: View {
         let acc = model.settings.defaults(for: .claude).account
         let preferred = SeatMark(agent: .claude, account: acc)
         select(marks.contains(preferred) ? preferred : .claude1)
+        if let preset = model.pendingSessionPreset {
+            model.pendingSessionPreset = nil
+            applyPreset(preset)
+        }
         let env = ProcessInfo.processInfo.environment
         if let k = env["ONEROOF_SELFTEST_KIND"].flatMap(Kind.init(rawValue:)) { kind = k; kindTouched = true }
         if let k = env["ONEROOF_SELFTEST_TEAM"] { teamKey = k }
