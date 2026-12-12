@@ -88,7 +88,7 @@ struct ToolsCatalogTab: View {
                 }
             }
             .padding(14)
-            .frame(width: 340)
+            .resizableColumn(.toolsList, edge: .trailing)   // LAB-3098
             Rectangle().fill(t.separator.color).frame(width: 1)
             ScrollView {
                 if let tool = model.tool { ToolInspector(model: model, tool: tool).padding(20) }

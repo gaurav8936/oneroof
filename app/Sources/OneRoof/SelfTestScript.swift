@@ -445,6 +445,10 @@ enum SelfTestScript {
             NSApp.terminate(nil)
             return
         default:
+            // LAB-3094: real gestures (press-drag-release, two-finger scroll, pinch, key chords) and the checks on what they did.
+            if MainActor.assumeIsolated({ SelfTestGestures.step(cmd, arg, app: app, out: out, done: { d in
+                DispatchQueue.main.asyncAfter(deadline: .now() + d) { step(steps, i + 1, app: app, out: out) }
+            }) }) { return }
             // LAB-1595: the release harness's steps (checks, windows, gesture probes) live in SelfTestHarness.
             if SelfTestHarness.step(cmd, arg, app: app, out: out, done: { d in
                 DispatchQueue.main.asyncAfter(deadline: .now() + d) { step(steps, i + 1, app: app, out: out) }

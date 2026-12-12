@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import OneRoofWorkbench
 import OneRoofCore
 
 // LAB-3007 · The Experiments place (SANDBOX, ⌃⌘M): one step of a system, every request × every model, run by the
@@ -146,7 +147,7 @@ struct V2ExperimentsPage: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            list.frame(width: 280)
+            list.resizableColumn(.experimentsList, edge: .trailing)   // LAB-3099
             Rectangle().fill(t.separator.color).frame(width: 1)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -435,11 +436,18 @@ struct FrontierChart: View {
                             let f = pts.filter(\.3).sorted { $0.1 < $1.1 }
                             for (i, x) in f.enumerated() { i == 0 ? p.move(to: at(x.1, x.2)) : p.addLine(to: at(x.1, x.2)) }
                         }.stroke(t.accent.color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                        ForEach(pts, id: \.0) { x in
-                            let c = at(x.1, x.2)
+                        // LAB-3103: each name placed clear of the others (two models of about the same cost and pass rate
+                        // drew their names on top of each other).
+                        let names = pts.map { $0.0.split(separator: "/").last.map(String.init) ?? $0.0 }
+                        let spots = ChartLabels.place(pts.indices.map { i in
+                            let c = at(pts[i].1, pts[i].2)
+                            return (x: Double(c.x), y: Double(c.y), width: Double(names[i].count) * 6.4 + 2, height: 13)
+                        }, maxX: Double(g.size.width))
+                        ForEach(pts.indices, id: \.self) { i in
+                            let x = pts[i], c = at(x.1, x.2), w = CGFloat(names[i].count) * 6.4 + 2
                             Circle().fill(x.3 ? t.accent.color : t.text3.color).frame(width: 9, height: 9).position(c)
-                            Text(x.0.split(separator: "/").last.map(String.init) ?? x.0).ui(10.5, mono: true).foregroundStyle(t.text.color)
-                                .fixedSize().position(x: min(c.x + 6, g.size.width - 60), y: c.y - 11)
+                            Text(names[i]).ui(10.5, mono: true).foregroundStyle(t.text.color)
+                                .fixedSize().position(x: CGFloat(spots[i].x) + w / 2, y: CGFloat(spots[i].y) + 6.5)
                         }
                         Text("100%").ui(10).foregroundStyle(t.text3.color).position(x: 26, y: 8)
                         Text("0%").ui(10).foregroundStyle(t.text3.color).position(x: 26, y: 8 + h)

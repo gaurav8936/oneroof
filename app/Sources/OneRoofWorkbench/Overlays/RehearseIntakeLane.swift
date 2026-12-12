@@ -123,7 +123,7 @@ struct RehearseIntakeLayer: View {
                             Text("INTAKE").wbFont(9, .bold).foregroundStyle(t.text2.color).offset(x: 2, y: -15)
                         }
                         .scaleEffect(model.zoom, anchor: .topLeading)
-                        .crispZoom(model.zoom)
+                        .crispZoom(model.zoom, size: CGSize(width: item.rect.width, height: item.rect.height))
                         .frame(width: item.rect.width * model.zoom, height: item.rect.height * model.zoom, alignment: .topLeading)
                         .offset(x: item.rect.x * model.zoom + model.pan.width, y: item.rect.y * model.zoom + model.pan.height)
                         .help("\(item.id) · \(item.mode)")

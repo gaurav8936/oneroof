@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import OneRoofWorkbench
 import OneRoofCore
 
 // LAB-2110 · LAB-2106 · LAB-2342 (Inbox v4.0, 4k): the Decided tab — the one record of every answer, from sessions and
@@ -69,7 +70,7 @@ struct V2DecidedList: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            list.frame(width: V2InboxPage.listWidth).background(t.surface2.color)
+            list.background(t.surface2.color).resizableColumn(.inboxList, edge: .trailing)   // LAB-3100: the same column as the Inbox
             Rectangle().fill(t.separator.color).frame(width: 1)
             panel.padding(.horizontal, 24).padding(.vertical, 16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }

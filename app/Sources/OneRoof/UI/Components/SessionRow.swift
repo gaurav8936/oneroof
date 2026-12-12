@@ -71,14 +71,11 @@ struct SessionRow: View {
     var body: some View {
         Group {
             switch density {
-            case .full: full
-            case .compact: compact
-            case .rail: AgentBadge(row.mark, size: 32, status: row.status, ring: ring).padding(6)
+            case .full: full   // dims its own parts (LAB-3085: the stickers stay readable)
+            case .compact: compact.modifier(ExitedDim(on: dimmed, contrast: contrast))
+            case .rail: AgentBadge(row.mark, size: 32, status: row.status, ring: ring).padding(6).modifier(ExitedDim(on: dimmed, contrast: contrast))
             }
         }
-        // LAB-461: an exited session reads as stopped: no colour, faded, until it is pointed at or selected.
-        .saturation(dimmed ? 0 : 1)
-        .opacity(dimmed ? (contrast == .increased ? 0.8 : 0.55) : 1)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .hoverHighlight(radius: Radius.row, selected: selected)
@@ -104,8 +101,9 @@ struct SessionRow: View {
 
     private var full: some View {
         HStack(alignment: .top, spacing: 10) {
-            AgentBadge(row.mark, size: 30, status: row.status, ring: ring)
+            AgentBadge(row.mark, size: 30, status: row.status, ring: ring).modifier(ExitedDim(on: dimmed, contrast: contrast))
             VStack(alignment: .leading, spacing: 2) {
+                Group {
                 HStack(spacing: 6) {
                     if editing {
                         TextField("", text: $draft, onCommit: { editing = false; onRename?(draft) })
@@ -143,19 +141,25 @@ struct SessionRow: View {
                         .layoutPriority(1)
                         .help(row.branchHelp ?? "")
                 }
+                }
+                // LAB-461: an exited session reads as stopped: no colour, faded, until it is pointed at or selected.
+                .modifier(ExitedDim(on: dimmed, contrast: contrast))
                 // LAB-2491: stickers on their own line, twice the size and in bold colours, so they read at a glance.
                 if !row.stickers.isEmpty {
                     HStack(spacing: 5) {
-                        ForEach(row.stickers.prefix(3)) { StickerTag(sticker: $0, size: 13, bold: true).help($0.meaning) }
-                        if row.stickers.count > 3 { Text("+\(row.stickers.count - 3)").ui(12, .semibold).foregroundStyle(t.text2.color) }
+                        // LAB-3085 (owner 2026-12-11): 13 pt read oversized and soft; the row's own scale, crisp.
+                        ForEach(row.stickers.prefix(3)) { StickerTag(sticker: $0, size: StickerTag.rowSize, bold: true).help($0.meaning) }
+                        if row.stickers.count > 3 { Text("+\(row.stickers.count - 3)").ui(StickerTag.rowSize, .semibold).foregroundStyle(t.text2.color) }
                     }
                     .padding(.top, 2)
+                    .opacity(dimmed ? 0.8 : 1)   // LAB-3085: an exited row's stickers keep their colour, a little faded
                 }
                 if row.ticket != nil || row.workstream != nil {
                     HStack(spacing: 5) {
                         if let tk = row.ticket { RowChip(text: tk, strong: true) }
                         if let ws = row.workstream { RowChip(text: ws, strong: false) }
                     }
+                    .opacity(dimmed ? 0.8 : 1)
                 }
             }
         }
@@ -184,11 +188,23 @@ struct RowChip: View {
     let text: String
     let strong: Bool
     var body: some View {
+        // LAB-3085: the project code read hazy (accent text on a faint outline in the dark looks); body text on a light
+        // accent fill with a firm outline, so it is sharp and high-contrast in every look.
         Text(text).ui(10, strong ? .bold : .semibold, mono: true)
-            .foregroundStyle(strong ? t.text.color : t.accentText.color)
+            .foregroundStyle(strong ? t.text.color : t.text2.color)
             .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(Capsule().fill(strong ? t.text.color.opacity(0.08) : .clear))
-            .overlay { if !strong { Capsule().strokeBorder(t.accent.color.opacity(0.45), lineWidth: 1) } }
+            .background(Capsule().fill(strong ? t.text.color.opacity(0.08) : t.accent.color.opacity(t.isDark ? 0.18 : 0.10)))
+            .overlay { if !strong { Capsule().strokeBorder(t.accent.color.opacity(0.7), lineWidth: 1) } }
             .lineLimit(1).fixedSize()
+    }
+}
+
+/// LAB-461 · an exited session reads as stopped: no colour, faded (LAB-3085: 0.55 was too faint; the row's stickers and
+/// chips are left out of it, so they stay readable).
+struct ExitedDim: ViewModifier {
+    let on: Bool
+    let contrast: ColorSchemeContrast
+    func body(content: Content) -> some View {
+        content.saturation(on ? 0 : 1).opacity(on ? (contrast == .increased ? 0.85 : 0.7) : 1)
     }
 }

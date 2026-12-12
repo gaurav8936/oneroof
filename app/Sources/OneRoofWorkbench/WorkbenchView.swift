@@ -27,7 +27,7 @@ public struct WorkbenchView: View {
         let t = theme.tokens
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-                PaletteView(model: model, interactive: !snapshot).frame(width: 232)
+                PaletteView(model: model, interactive: !snapshot).resizableColumn(.designerPalette, edge: .trailing)   // LAB-3097
                 Divider()
                 VStack(spacing: 0) {
                     WorkbenchToolbar(model: model, interactive: !snapshot)
@@ -52,7 +52,7 @@ public struct WorkbenchView: View {
                     else if let f = model.inFlight { InFlightInspector(model: model, inFlight: f, scrolls: !snapshot) }   // V2 F7
                     else { InspectorView(model: model, scrolls: !snapshot, interactive: !snapshot) }
                 }
-                .frame(width: 300)
+                .resizableColumn(.designerInspector, edge: .leading)   // LAB-3097
             }
             if let rr = model.runReplay, model.isReplayingRun { RunReplayRunBar(model: model, replay: rr) }   // V2 F9 batch 1 (LAB-2649)
             else if let r = model.rehearse { RehearseRunBar(model: model, rehearse: r) }
@@ -136,7 +136,7 @@ struct WorkbenchToolbar: View {
                 .accessibilityLabel("Frame the selection")
             }
             if compact {
-                if model.viewMode == .graph { overflowMenu }
+                if model.viewMode == .graph { overflowMenu; compactKeys }
             } else {
                 if model.viewMode == .graph {
                     button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
@@ -155,6 +155,22 @@ struct WorkbenchToolbar: View {
             // V2 F4; in the Factory's Designer, Rehearse is a tab of the Build header instead (V2 F3, the toolbar is full).
             if !model.designer { RehearseToolbarButton(model: model, interactive: interactive) }
             graphYAML
+        }
+    }
+
+    /// LAB-3104 · the compact row's keys. A shortcut on an item inside a closed SwiftUI `Menu` never fires, so with the
+    /// row compact (the Designer at any usual window width) ⌘= / ⌘− / ⇧⌘L / ⌥⌘P did nothing. The same actions as hidden
+    /// buttons on the row keep the keys working; the menu items still show the keys.
+    @ViewBuilder private var compactKeys: some View {
+        if interactive {
+            ZStack {
+                Button("Zoom in") { withAnimation(WBMotion.snappy) { model.zoomIn() } }.keyboardShortcut("=", modifiers: .command)
+                Button("Zoom in") { withAnimation(WBMotion.snappy) { model.zoomIn() } }.keyboardShortcut("+", modifiers: .command)
+                Button("Zoom out") { withAnimation(WBMotion.snappy) { model.zoomOut() } }.keyboardShortcut("-", modifiers: .command)
+                Button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                Button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])
+            }
+            .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
         }
     }
 

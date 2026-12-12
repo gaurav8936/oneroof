@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import OneRoofWorkbench
 import OneRoofCore
 
 // LAB-2294 · 7h Library (definitions) (handover 09-7h.png, pages/7h-library): every loop with the same columns whoever made
@@ -48,7 +49,7 @@ struct LoopsLibrary: View {
                 HStack(alignment: .top, spacing: 16) {
                     table(shown, selected: sel?.id)
                     if let sel, width >= 860 {
-                        ScrollView { setupPanel(sel) }.frame(width: 340)
+                        ScrollView { setupPanel(sel) }.resizableColumn(.loopsPanel, edge: .leading)   // LAB-3101
                     }
                 }
             }

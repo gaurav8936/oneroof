@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Functional journeys result (LAB-1595): the self-test log of a run-app.sh run → functional.json.
 
-  functional.py <run dir>        exit 0 every check passed · 1 a check failed or the run did not finish
+  functional.py <run dir> [name]  exit 0 every check passed · 1 a check failed or the run did not finish
+                                 (writes <name>.json next to the run dir; default functional; LAB-3094: ui)
 
 Journeys are the "## <name>" headings of the run's script.txt; each step's CHECK lines and `snap` screenshots are
 filed under the journey it belongs to. A run that never reached its last step (crash, timeout) fails."""
 import json, pathlib, re, sys
 
 run = pathlib.Path(sys.argv[1])
+suite = sys.argv[2] if len(sys.argv) > 2 else 'functional'
 script = (run / 'script.txt').read_text().splitlines()
 logp = run / 'st-log.txt'
 log = logp.read_text().splitlines() if logp.exists() else []
@@ -50,9 +52,9 @@ if not finished: fails.append('the run did not reach its last step' + (' (timeou
 checks = [c for j in journeys for c in j['checks']]
 if not checks: fails.append('no checks ran')
 secs = (run / 'seconds.txt').read_text().strip() if (run / 'seconds.txt').exists() else '?'
-res = dict(suite='functional', ok=not fails, seconds=secs, journeys=journeys, checks=len(checks),
+res = dict(suite=suite, ok=not fails, seconds=secs, journeys=journeys, checks=len(checks),
            passed=sum(c['ok'] for c in checks), failed=sum(not c['ok'] for c in checks), finished=finished, fails=fails)
-(run.parent / 'functional.json').write_text(json.dumps(res, indent=1))
-print(f"functional: {res['passed']}/{res['checks']} checks passed in {len(journeys)} journeys, {secs} s" + ('' if res['ok'] else ' — FAIL'))
+(run.parent / f'{suite}.json').write_text(json.dumps(res, indent=1))
+print(f"{suite}: {res['passed']}/{res['checks']} checks passed in {len(journeys)} journeys, {secs} s" + ('' if res['ok'] else ' — FAIL'))
 for f in fails: print('  ✗ ' + f)
 sys.exit(0 if res['ok'] else 1)

@@ -119,6 +119,22 @@ suite_functional() {
   say "· functional: journeys across three windows"
   bash "$T/run-app.sh" "$APP" "$T/journeys/functional.txt" "$OUT/functional" "$PROFILE" 600
   python3 "$T/functional.py" "$OUT/functional" | tee -a "$LOG"
+  # LAB-3094 · the UI gesture journeys (resize, scroll, zoom, drag on every place, real events), counted with the
+  # functional journeys: their checks and fails join functional.json, so a broken gesture fails the run.
+  say "· functional: UI gesture journeys (journeys/ui-gestures.txt)"
+  bash "$T/run-app.sh" "$APP" "$T/journeys/ui-gestures.txt" "$OUT/ui" "$PROFILE" 600
+  python3 "$T/functional.py" "$OUT/ui" ui | tee -a "$LOG"
+  python3 - "$OUT" <<'PY'
+import json, pathlib, sys
+out = pathlib.Path(sys.argv[1]); f, u = out / 'functional.json', out / 'ui.json'
+if f.exists() and u.exists():
+    a, b = json.loads(f.read_text()), json.loads(u.read_text())
+    a['journeys'] += [dict(j, name='UI · ' + j['name']) for j in b['journeys']]
+    for k in ('checks', 'passed', 'failed'): a[k] += b[k]
+    a['fails'] += ['UI · ' + x for x in b['fails']]
+    a['ok'] = a['ok'] and b['ok']; a['finished'] = a['finished'] and b['finished']
+    f.write_text(json.dumps(a, indent=1))
+PY
 }
 # LAB-ONEROOF-TESTS · the functional test suite: eight categories (core, studio, emulator, emulator scenarios, recipes,
 # journeys, places render, package), one page. Reads the journeys' result from this run (run functional first).

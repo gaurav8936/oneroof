@@ -19,7 +19,14 @@ extension View {
     /// LAB-3086 · after a `scaleEffect` zoom, draw the view as vectors at its final size. A plain `scaleEffect` scales
     /// the 1× drawing, so canvas text and outlines went soft at any zoom but 100 % (worst on a 1× display).
     /// Always on (not only off 100 %), so a block keeps its identity as the zoom passes 100 %.
-    func crispZoom(_ zoom: Double) -> some View { drawingGroup() }
+    /// LAB-3102 · the offscreen drawing is the size of the view's frame, and `scaleEffect` does not change the frame: at
+    /// 2.2.2 every block past 100 % was cut to its 100 % box (half a block at 200 %). The frame is the zoomed size
+    /// (`size` × zoom) here, with a margin for the badges and pills that sit over a block's edges.
+    func crispZoom(_ zoom: Double, size: CGSize) -> some View {
+        let m = 24 * max(1, zoom)
+        return frame(width: size.width * zoom, height: size.height * zoom, alignment: .topLeading)
+            .padding(m).drawingGroup().padding(-m)
+    }
 }
 
 private struct WorkbenchThemeKey: EnvironmentKey { static let defaultValue = ThemeName.daylight.tokens }

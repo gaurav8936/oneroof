@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import OneRoofWorkbench
 import UniformTypeIdentifiers
 import OneRoofCore
 
@@ -159,8 +160,8 @@ struct V2InboxPage: View {
             if !model.runtimeOK && !loading && !SelfTest.isActive || ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_ROOFDDOWN"] == "1" { roofdBanner }
             HStack(spacing: 0) {
                 listColumn(secs, layout: layout, order: order, filter: f, counts: c)
-                    .frame(width: Self.listWidth)
                     .background(t.surface2.color)
+                    .resizableColumn(.inboxList, edge: .trailing)   // LAB-3100
                 Rectangle().fill(t.separator.color).frame(width: 1)
                 panelColumn(layout, order: order, filter: f, counts: c)
             }

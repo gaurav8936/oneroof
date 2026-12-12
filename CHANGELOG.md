@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.2.3 — Columns you can drag wider, zoom that keeps blocks whole, one usage card
+
+- **Drag a column's edge to resize it.** The palette and the inspector of every Build place (Agents, Intake, Evals, Train, Ship, Emulator) and of Factory › Designer, the Tools catalog, the Experiments list, the Inbox list and the Loops details panel were fixed widths; drag the line beside them (the pointer turns into ↔), double-click it for the usual width. Each width is kept (LAB-3097, LAB-3098, LAB-3099, LAB-3100, LAB-3101).
+- **Zoomed-in blocks are whole again.** In 2.2.2, a chart canvas zoomed past 100 % (pinch, ⌘-scroll, ⌘=) drew each block only inside its 100 % box, so at 200 % you saw a quarter of every block. Blocks now draw whole and stay sharp (LAB-3102).
+- **⌘= and ⌘− zoom the Designer at every window width.** At usual widths the Designer's toolbar folds zoom into View ▾, where the keys did nothing; ⇧⌘L (Tidy) and ⌥⌘P (Present) are back too (LAB-3104).
+- **One usage card.** Opening the rail's usage card now grows that card upward in place to every seat with its 5-hour and weekly windows; the places above get shorter and scroll. Before, a second "Agent use" card opened over the places and the numbers showed twice (LAB-3051).
+- **Crisper session rows.** Sticker pills (Important, Shipped) are 11 pt instead of 13 pt; project codes are drawn on a firm outline; an exited session's stickers stay readable instead of fading to grey (LAB-3085).
+- **Experiments: the frontier chart's model names no longer sit on each other** (LAB-3103).
+- **Ship › Targets: publish over HTTP and the Atlas admin.** A new `http-upload` target kind publishes a package to a named workspace; Ship › Targets gains the Atlas admin (workspace → target → lab template → deploy) and `roof ship atlas` (LAB-3082, LAB-3083, LAB-3096).
+- **Tests that perform the gestures.** A self-test gesture harness sends real press-drag-release, two-finger scroll, pinch and key-chord events and checks what they did; `journeys/ui-gestures.txt` (15 journeys) runs in the release gate's functional suite (LAB-3094).
+
 ## 2.2.2 — Evals opens again; charts zoom and frames move
 
 - **Evals no longer hangs.** With a project whose golden sets did not include the default `dockets` set, Evals › Golden set builder rebuilt its model on every redraw and the window spun at 100 % CPU. The builder now opens the project's first set when the chosen one is missing, and the set list is read once per project, not on every redraw.
