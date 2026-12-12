@@ -34,6 +34,7 @@ public struct WorkbenchView: View {
                 Divider()
                 VStack(spacing: 0) {
                     WorkbenchToolbar(model: model, interactive: !snapshot, inspectorOpen: $inspectorOpen)
+                        .zIndex(2)
                     Divider()
                     if model.isReplayingRun { RunReplayHeader(model: model, interactive: !snapshot) }   // V2 F9 batch 1 (LAB-2649)
                     else { RehearseHeader(model: model, interactive: !snapshot) }   // V2 F4 (nothing while designing)

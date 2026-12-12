@@ -43,6 +43,7 @@ struct WorkbenchCanvas: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .background(t.canvas.color)
             .clipped()
+            .contentShape(Rectangle())
             .coordinateSpace(name: Self.space)
             .modifier(CanvasDrops(model: model, enabled: interactive))
             .onAppear { model.viewport = geo.size }

@@ -111,8 +111,9 @@ struct BuildShell<Palette: View, Toolbar: View, Board: View, Help: View, Inspect
                         InspectorToggleButton(isOpen: inspectorBinding, interactive: interactive)
                     }
                     .padding(.horizontal, 16).frame(height: 46).background(t.canvas.color)
+                    .zIndex(2)
                     Divider()
-                    board.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading).background(t.canvas.color).clipped()
+                    board.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading).background(t.canvas.color).clipped().contentShape(Rectangle())
                     help.wbFont(12).foregroundStyle(t.text2.color).padding(.horizontal, 16).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading).background(t.canvas.color)
                 }
@@ -141,9 +142,9 @@ struct BuildTitle: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(name).wbFont(15, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1)
-            Text(tag).wbFont(10, .bold).foregroundStyle(t.accentText.color)
+            Text(tag).wbFont(10, .bold).foregroundStyle(t.accentText.color).fixedSize()
                 .padding(.horizontal, 6).padding(.vertical, 2).background(t.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-            Text(line).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
+            Text(line).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1).layoutPriority(-1)
         }
     }
 }
