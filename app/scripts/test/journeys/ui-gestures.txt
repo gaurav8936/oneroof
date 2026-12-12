@@ -23,7 +23,7 @@ scrollexpect 180,400 width >= 320
 mclick zoom:inspector.toggle
 wait 0.4
 scrollmark 1300,400 width iw
-mdrag 1139,450 1039,450 16
+mdrag 1140,450 1040,450 16
 scrollexpect 1300,400 width > @iw
 snap g1-after
 place tools

@@ -260,6 +260,9 @@ public struct IntakeBuildView: View {
                         CapabilityLegendView(model: model.workbench, interactive: interactive)
                     }
                 }
+                .onAppear {
+                    if interactive { DispatchQueue.main.async { model.workbench.fit() } }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .onChange(of: model.workbench.selection) { _, sel in
