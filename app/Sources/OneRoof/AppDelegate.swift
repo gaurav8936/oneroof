@@ -1,4 +1,5 @@
 import AppKit
+import OneRoofWorkbench
 import Combine
 import OneRoofCore
 
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ResizableColumn.store = Prefs.viewState   // LAB-3097: dragged column widths (a self-test's own suite in a test run)
         // LAB-2110: the old Action log › Rules entry points open Settings › Permissions, where the rules moved.
         NotificationCenter.default.addObserver(forName: .openPermissionRules, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
