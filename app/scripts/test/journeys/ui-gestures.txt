@@ -199,4 +199,19 @@ scrollexpect 180,500 height < @ah
 frame 40 40 1440 900
 wait 2
 scrollexpect 180,500 height = @ah
+
+## G16 · leave the places as they were found (⌘1 = Check), for whatever runs next with this test copy
+place agents
+wait 1.5
+key cmd+1
+place intake
+wait 1.5
+key cmd+1
+place evals
+wait 1.5
+key cmd+1
+place factory
+wait 1.5
+key cmd+1
+wait 1
 quit
