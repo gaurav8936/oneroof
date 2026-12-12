@@ -1,0 +1,8 @@
+version,script_runs,gate_runs,gate_minutes_each,perf_gate_result,functional_and_suite,mac_ci_full_runs,mac_ci_minutes,fleet_guard_at_start,owner_step,source
+2.1.7,4,2,"11 (killed), 52",FAIL (5 timings 6-45% over at load 50-90),pass 377/377 + 414/414,4,128,"REFUSED swap 16274 MB load5 77",override script (owner),release-chain-20261209-217*.log; release-2.1.7/ship-override.sh; Woodpecker repo 6
+2.1.8,2,2,"50, 23.5",FAIL x2 (open-machine 1782 ms / 1394 ms),pass 414/414,6,277,n/a,parked overnight then minor-path override,test-runs/2.1.8-gate-*; release-2.1.8/timing.tsv + minor/timing.tsv
+2.1.9,5,3,"? (run a), 47.5, 28.5",FAIL x3 (fling-history hitch),pass 414/414,6,301,"REFUSED swap 2730 MB load5 20.8",override,release-2.1.9*.log; test-runs/2.1.9-gate-*
+2.2.0,12,3,"51, 49, 47",FAIL x3 (resize / fling hitch),pass 446/446,7,332,"REFUSED swap 9814 MB load5 26.5",override + iPad parity override,release-2.2.0*.log; test-runs/2.2.0-gate-*
+2.2.1,4,1,32 (killed),not finished,not finished,3,81,"REFUSED swap 10663 MB load5 22.4",override + owner Pages merge script,release-2.2.1/run*.log
+2.2.2,2,0 (preamble 66 min),preamble build 30.5,preamble FAIL (P4 + P5),P4 functional FAIL,1,60,"REFUSED swap 10137 MB load5 12.2",override + owner Pages merge script,release-2.2.2/preamble/timing.tsv; release-2.2.2.run*.log
+2.2.3,4,3,"32 (killed), 53, 53",FAIL x2 (places stalls +95-120%),UI 30/34 then suite C7 3 fails then pass 481/481,0 (agent down LAB-3111),0,"REFUSED swap 12669 MB load5 38.7",owner admin merge (CI outage) + override,release-2.2.3*.log; release-2.2.3/finish-2.2.3.sh; test-runs/2.2.3-gate-*
