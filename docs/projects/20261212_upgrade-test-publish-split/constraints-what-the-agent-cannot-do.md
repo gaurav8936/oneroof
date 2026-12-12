@@ -41,4 +41,4 @@ Deliberately left out of that script and still owner-only: `gh pr merge --admin`
 
 The switches for One Roof, roofd and Terminal are on. Even so, `AXIsProcessTrusted()` and `CGPreflightPostEventAccess()` both returned **false** from the agent's shell. That shell runs under `/Applications/One Roof.app/Contents/MacOS/roofd`, but this roofd process started on 11 Dec at 08:22, before 2.2.3 replaced the binary at 23:24. macOS applies a new grant only to processes started after it, and this one is running old code.
 
-**Fix:** the reboot. After it, rerun the check (`swift /tmp/axcheck.swift`, or the gesture harness). If it is still false, remove `roofd` and `One Roof` with "−" in System Settings, add both again from /Applications/One Roof.app, and restart One Roof.
+**Fix:** the reboot. After it, rerun the check (`swift ~/Projects/labs/oneroof/scratchpad/axcheck.swift`, or the gesture harness). If it is still false, remove `roofd` and `One Roof` with "−" in System Settings, add both again from /Applications/One Roof.app, and restart One Roof.
