@@ -122,7 +122,10 @@ struct SessionsPanel: View {
         private var seatBars: some View {
             let seats = Dictionary(model.seats.map { ($0.seat, $0) }, uniquingKeysWith: { a, _ in a })
             return HStack(spacing: 8) {
-                ForEach(AgentMark.available([.claude1, .claude2, .codex, .kimi, .gemini]), id: \.self) { m in
+                let baseMarks: [AgentMark] = model.settings.enableGeminiCLI
+                    ? [.claude1, .claude2, .codex, .kimi, .gemini]
+                    : [.claude1, .claude2, .codex, .kimi]
+                ForEach(AgentMark.available(baseMarks), id: \.self) { m in
                     SeatGauge(mark: m, used: seats[seatName(m)]?.worst)
                         .help(seatHelp(seats[seatName(m)], m))
                 }

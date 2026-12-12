@@ -432,6 +432,7 @@ public struct ZoomableContainer<Content: View>: View {
     let interactive: Bool
     let showControls: Bool
     let controlsAlignment: Alignment
+    let initialFit: Bool
     let tokens: ThemeTokens?
     let content: Content
 
@@ -445,6 +446,7 @@ public struct ZoomableContainer<Content: View>: View {
         interactive: Bool = true,
         showControls: Bool = true,
         controlsAlignment: Alignment = .topTrailing,
+        initialFit: Bool = false,
         tokens: ThemeTokens? = nil,
         @ViewBuilder content: () -> Content
     ) {
@@ -455,11 +457,27 @@ public struct ZoomableContainer<Content: View>: View {
         self.interactive = interactive
         self.showControls = showControls
         self.controlsAlignment = controlsAlignment
+        self.initialFit = initialFit
         self.tokens = tokens
         self.content = content()
     }
 
     private var model: ChartZoomState { externalState ?? ownedState }
+
+    private func applyInitialLayout(_ s: ChartZoomState) {
+        guard fixedContentSize != nil, !s.userInteracted else { return }
+        if initialFit, s.viewportSize.width > 0, s.viewportSize.height > 0,
+           s.contentSize.width > 0, s.contentSize.height > 0 {
+            let pad: CGFloat = 24
+            let sx = max(0.1, (s.viewportSize.width - pad) / s.contentSize.width)
+            let sy = max(0.1, (s.viewportSize.height - pad) / s.contentSize.height)
+            let target = min(1.0, max(s.minZoom, min(Double(sx), Double(sy))))
+            s.zoom = target
+            s.pan = s.centeredPan(for: target)
+        } else {
+            s.pan = s.centeredPan(for: s.zoom)
+        }
+    }
 
     public var body: some View {
         let s = model
@@ -487,22 +505,16 @@ public struct ZoomableContainer<Content: View>: View {
                     .onAppear {
                         s.viewportSize = geo.size
                         s.contentSize = fixedContentSize ?? geo.size
-                        if fixedContentSize != nil && !s.userInteracted {
-                            s.pan = s.centeredPan(for: s.zoom)
-                        }
+                        applyInitialLayout(s)
                     }
                     .onChange(of: geo.size) { _, newSize in
                         s.viewportSize = newSize
                         if fixedContentSize == nil { s.contentSize = newSize }
-                        if fixedContentSize != nil && !s.userInteracted {
-                            s.pan = s.centeredPan(for: s.zoom)
-                        }
+                        applyInitialLayout(s)
                     }
                     .onChange(of: fixedContentSize) { _, newContent in
                         s.contentSize = newContent ?? s.viewportSize
-                        if newContent != nil && !s.userInteracted {
-                            s.pan = s.centeredPan(for: s.zoom)
-                        }
+                        applyInitialLayout(s)
                     }
             }
         }

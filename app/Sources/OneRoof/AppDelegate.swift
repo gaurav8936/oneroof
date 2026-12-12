@@ -46,6 +46,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.v2Panes.firstIndex(of: "Permissions") ?? 9) } else { self.showSettings(nil) }
             }
         }
+        // LAB-3134: `Evals › Models` opens New Session pre-filled with a chosen model + provider + harness.
+        NotificationCenter.default.addObserver(forName: .openNewSessionSheet, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.main.newSession()
+            }
+        }
+        NotificationCenter.default.addObserver(forName: .openAgentsSettings, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.v2Panes.firstIndex(of: "Seats & accounts") ?? 1) } else { self.showSettings(nil) }
+            }
+        }
         holdWatchActivity(true)
         _ = TrialsCenter.shared   // Trials T4c: the Build places' impact panels open the Impact tab through it
         napBag = model.$items.combineLatest(model.$schedules).receive(on: DispatchQueue.main).sink { [weak self] items, schedules in

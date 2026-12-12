@@ -127,9 +127,11 @@ struct WorkbenchToolbar: View {
             Text(model.title).wbFont(15, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1).fixedSize(horizontal: !compact && !model.designer, vertical: false)
             Text(model.kindTag).wbFont(10, .bold).foregroundStyle(t.accentText.color).fixedSize()
                 .padding(.horizontal, 6).padding(.vertical, 2).background(t.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-            Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
-                .fixedSize(horizontal: !compact && !model.designer, vertical: false)
-                .layoutPriority(-1)
+            if !model.designer || compact {
+                Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
+                    .fixedSize(horizontal: !compact, vertical: false)
+                    .layoutPriority(-1)
+            }
             Spacer(minLength: 4)
             if model.viewMode == .graph && !interactive {
                 Text("Frame ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color).fixedSize()
@@ -153,10 +155,14 @@ struct WorkbenchToolbar: View {
                     button(model.designer ? "Tidy" : "Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
                     ZoomControls(model: model, id: "designer", style: .toolbar, interactive: interactive, showPercent: true, showActualSize: true, keyboardShortcuts: true)
                     if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
-                    button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)
+                    if !model.designer { button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option]) }
+                    else if interactive {
+                        Button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])
+                            .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+                    }
                 }
             }
-            VersionsToolbarItems(model: model, interactive: interactive, showsSearch: !compact)   // V2 F9
+            VersionsToolbarItems(model: model, interactive: interactive, showsSearch: !compact && !model.designer)   // V2 F9
             if !compact { CapabilityToggle(model: model, interactive: interactive) }   // V2 F9 batch 3 (LAB-2638)
             // V2 F4; in the Factory's Designer, Rehearse is a tab of the Build header instead (V2 F3, the toolbar is full).
             if !model.designer { RehearseToolbarButton(model: model, interactive: interactive) }

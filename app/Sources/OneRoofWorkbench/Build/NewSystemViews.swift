@@ -10,7 +10,7 @@ public enum NewSystemTab: String, CaseIterable, Sendable {
     case start, shape, agents, recipes
     public var title: String {
         switch self {
-        case .start: return "Start a system"
+        case .start: return "Start a use case"
         case .shape: return "Shape language"
         case .agents: return "Agent types"
         case .recipes: return "Recipe types"
@@ -115,18 +115,18 @@ struct NewSystemQuestions: View {
     var body: some View {
         Scrolling(enabled: interactive) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("NEW SYSTEM · STEP 1 OF 2").wbFont(11, .bold).kerning(0.6).foregroundStyle(t.text2.color)
-                Text("Answer six questions. The studio draws a first system you then edit with blocks.")
+                Text("NEW USE CASE · STEP 1 OF 2").wbFont(11, .bold).kerning(0.6).foregroundStyle(t.text2.color)
+                Text("Answer six questions. The studio draws a first use case you then edit with blocks.")
                     .wbFont(24, .bold).foregroundStyle(t.text.color).fixedSize(horizontal: false, vertical: true)
-                Text("Plain answers are enough. Each one adds or changes blocks on the right as you type; nothing is saved until you create the project.")
+                Text("Plain answers are enough. Each one adds or changes blocks on the right as you type; nothing is saved until you create the use case.")
                     .wbFont(13).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
-                    field("Name of the system", text: Binding(get: { model.answers.name }, set: { model.answers.name = $0 }), value: model.answers.name, placeholder: "e.g. Rule desk")
+                    field("Name of the use case", text: Binding(get: { model.answers.name }, set: { model.answers.name = $0 }), value: model.answers.name, placeholder: "e.g. Rule desk")
                     field("Customer", text: Binding(get: { model.answers.customer }, set: { model.answers.customer = $0 }), value: model.answers.customer, placeholder: "optional")
                 }
                 ForEach(NewSystemQuestion.all) { q in question(q) }
                 HStack(spacing: 10) {
-                    BuildButton("Create project", primary: true, enabled: model.canCreate) { model.create(model.answers) }
+                    BuildButton("Create use case", primary: true, enabled: model.canCreate) { model.create(model.answers) }
                         .accessibilityIdentifier("newsystem.create")
                     BuildButton("Start from Acme 2015 instead") { model.startFromReference() }
                         .accessibilityIdentifier("newsystem.reference")
@@ -191,6 +191,7 @@ struct NewSystemDraft: View {
     @ObservedObject var model: NewSystemModel
     var interactive: Bool
     @Environment(\.wbTheme) private var t
+    @State private var zoom = ChartZoomState()
 
     static let block = CGSize(width: 136, height: 58)
     static let cell = CGSize(width: 168, height: 104)
@@ -216,13 +217,14 @@ struct NewSystemDraft: View {
                         .background(t.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
                         .accessibilityIdentifier("newsystem.archetype")
                     Spacer()
+                    ZoomControls(model: zoom, id: "newsystem.graph", style: .toolbar, interactive: interactive, showPercent: true, showActualSize: true)
                     Text("EXAMPLE DATA").wbFont(10.5, .bold).kerning(0.4).foregroundStyle(t.mockInk.color)
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(t.mockInk.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
                         .help("The first draft runs on the archetype's stand-in samples and recordings until you add your own.")
                 }
                 let size = Self.size(p)
-                ZoomableContainer(id: "newsystem.graph", contentSize: size, interactive: interactive) {
+                ZoomableContainer(id: "newsystem.graph", state: zoom, contentSize: size, interactive: interactive, showControls: false, initialFit: true) {
                     ZStack(alignment: .topLeading) {
                         NewSystemWires(plan: p, selected: model.selected).frame(width: size.width, height: size.height)
                         BoardCanvas(blocks: p.blocks.map { b in

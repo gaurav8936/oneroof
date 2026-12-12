@@ -86,6 +86,8 @@ final class AppModel: ObservableObject {
     @Published var seats: [SeatUsage] = []
     /// LAB-1998: which agents are set up on this Mac (for the bottom bar); refreshed with the seats, at most every 10 min.
     @Published var dockFacts: DockSeats.Facts?
+    /// LAB-3134: optional pre-selected model/provider/harness when opening New Session from `Evals › Models`.
+    var pendingSessionPreset: NewSessionPreset?
     private var antigravityQuotaAt = Date.distantPast
     private var antigravityQuota: SeatUsage?
     private var dockFactsAt = Date.distantPast
@@ -881,9 +883,10 @@ final class AppModel: ObservableObject {
         let usage = Set(seats.map(\.seat))
         guard let f = dockFacts else {
             return DockSeats.order.map { SeatMark($0) }.filter { m in DockSeats.usageName(m).map(usage.contains) ?? false || m == .claude1 }
-                .filter { !settings.dockHidden.contains($0.rawValue) }
+                .filter { settings.isAgentEnabled($0.agent) && !settings.dockHidden.contains($0.rawValue) }
         }
         return DockSeats.shown(f, hidden: settings.dockHidden, usageSeats: usage)
+            .filter { settings.isAgentEnabled($0.agent) }
     }
 
     /// Router suggestion for a step, with the policy read in place from the agentic-engineering folder.
