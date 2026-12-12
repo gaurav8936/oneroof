@@ -62,6 +62,13 @@ zoomexpect agents.builder > @z3
 mclick zoom:agents.builder.fit
 mclick zoom:agents.builder.actual
 zoomexpect agents.builder = 100
+zoomexpect btn:capabilities.legend = 0
+mclick zoom:capabilities.toggle
+wait 0.4
+zoomexpect btn:capabilities.legend = 1
+mclick zoom:capabilities.toggle
+wait 0.3
+zoomexpect btn:capabilities.legend = 0
 snap z2-agents-builder
 
 ## Z3 · Intake › Build (toolbar ZoomControls + collapsible inspector + mouse-wheel zoom)
@@ -88,6 +95,13 @@ zoomexpect intake.board > @z3
 mclick zoom:intake.board.fit
 mclick zoom:intake.board.actual
 zoomexpect intake.board = 100
+zoomexpect btn:capabilities.legend = 0
+mclick zoom:capabilities.toggle
+wait 0.4
+zoomexpect btn:capabilities.legend = 1
+mclick zoom:capabilities.toggle
+wait 0.3
+zoomexpect btn:capabilities.legend = 0
 snap z3-intake-board
 
 ## Z4 · Evals › Build (BuildToolbar ZoomControls + collapsible inspector + mouse-wheel zoom)
@@ -113,6 +127,13 @@ pinch canvas:build 0.4 8
 zoomexpect build > @z3
 mclick zoom:build.actual
 zoomexpect build = 100
+zoomexpect btn:capabilities.legend = 0
+mclick zoom:capabilities.toggle
+wait 0.4
+zoomexpect btn:capabilities.legend = 1
+mclick zoom:capabilities.toggle
+wait 0.3
+zoomexpect btn:capabilities.legend = 0
 snap z4-evals-build
 
 ## Z5 · Trials › Rig workbench (unified ZoomControls + scroll/pinch)

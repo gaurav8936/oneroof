@@ -45,7 +45,7 @@ public struct WorkbenchView: View {
                         else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model, id: "designer") }
                     }
                     .overlay { VersionsLayer(model: model, interactive: !snapshot) }   // V2 F9: compare, history, ⇧⌘K
-                    .overlay(alignment: .bottomTrailing) { if model.showsCapabilities && model.viewMode == .graph { CapabilityLegendView(model: model) } }   // V2 F9 batch 3 (LAB-2638)
+                    .overlay(alignment: .bottomTrailing) { if model.showsCapabilities && model.viewMode == .graph { CapabilityLegendView(model: model, interactive: !snapshot) } }   // V2 F9 batch 3 (LAB-2638)
                     .overlay(alignment: .bottomLeading) { if model.showsFieldZones && model.viewMode == .graph { FieldZoneLegend(model: model) } }   // LAB-2802 (polish)
                     if model.viewMode == .graph { if model.isRehearsing { RehearseSummaryCard(model: model) } else if model.isInFlight { InFlightHelpLine(model: model) } else { helpLine } }
                 }
@@ -154,7 +154,7 @@ struct WorkbenchToolbar: View {
                 }
             }
             VersionsToolbarItems(model: model, interactive: interactive, showsSearch: !compact)   // V2 F9
-            if !compact { CapabilityToggle(model: model) }   // V2 F9 batch 3 (LAB-2638)
+            if !compact { CapabilityToggle(model: model, interactive: interactive) }   // V2 F9 batch 3 (LAB-2638)
             // V2 F4; in the Factory's Designer, Rehearse is a tab of the Build header instead (V2 F3, the toolbar is full).
             if !model.designer { RehearseToolbarButton(model: model, interactive: interactive) }
             graphYAML

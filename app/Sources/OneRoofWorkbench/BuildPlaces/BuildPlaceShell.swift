@@ -135,6 +135,7 @@ struct BuildToolbar: View {
             Spacer(minLength: 8)
             button("Tidy layout") { model.tidy() }
             ZoomControls(model: model, id: "build", style: .toolbar, interactive: interactive, showPercent: true, keyboardShortcuts: true)
+            CapabilityToggle(model: model, interactive: interactive)
             HStack(spacing: 0) {
                 ForEach([false, true], id: \.self) { file in
                     let on = showsFile == file
@@ -238,6 +239,11 @@ struct BuildPlaceShell<Panel: View, Inspector: View, RunBar: View>: View {
                     } else {
                         Group {
                             if snapshot { WorkbenchCanvas(model: workbench, interactive: false) } else { CanvasHost(model: workbench, id: "build") }
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            if workbench.showsCapabilities {
+                                CapabilityLegendView(model: workbench, interactive: !snapshot)
+                            }
                         }
                         .frame(minHeight: 300)
                         panel

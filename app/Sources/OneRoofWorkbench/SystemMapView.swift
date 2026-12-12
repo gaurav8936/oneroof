@@ -29,8 +29,10 @@ public struct SystemMapView: View {
                     Group {
                         if snapshot { WorkbenchCanvas(model: model.workbench, interactive: false) } else { CanvasHost(model: model.workbench, id: "system.map") }
                     }
-                    .overlay(alignment: .topTrailing) {
-                        ZoomControls(model: model.workbench, id: "system.map", style: .overlay, interactive: !snapshot)
+                    .overlay(alignment: .bottomTrailing) {
+                        if model.workbench.showsCapabilities {
+                            CapabilityLegendView(model: model.workbench, interactive: !snapshot)
+                        }
                     }
                     helpLine(t)
                 }
@@ -119,11 +121,13 @@ struct SystemMapHeader: View {
             Text(model.workbench.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
             Spacer(minLength: 8)
             segment(["All mocks", "Mixed"], selected: model.isAllMocks ? 0 : 1) { i in if i == 0 { model.allMocks() } }
-            toggle("Show case tokens", on: model.showsTokens) { model.setShowsTokens(!model.showsTokens) }
-            toggle("Data boundary", on: model.showsBoundary) { model.setShowsBoundary(!model.showsBoundary) }
+            toggle("Tokens", on: model.showsTokens) { model.setShowsTokens(!model.showsTokens) }
+            toggle("Boundary", on: model.showsBoundary) { model.setShowsBoundary(!model.showsBoundary) }
             toggle(model.collapsed.isEmpty ? "Collapse all" : "Expand all", on: false) {
                 if model.collapsed.isEmpty { model.collapseAll() } else { model.expandAll() }
             }
+            ZoomControls(model: model.workbench, id: "system.map", style: .toolbar, interactive: interactive, showPercent: true, keyboardShortcuts: true)
+            CapabilityToggle(model: model.workbench, interactive: interactive)
             if let inspectorOpen {
                 InspectorToggleButton(isOpen: inspectorOpen, interactive: interactive)
             }

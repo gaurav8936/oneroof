@@ -63,3 +63,34 @@ Measured on an isolated test copy (`1440×900`, Acme 2015 fixture, `hitch start/
 | **Ship › Build** | `WorkbenchCanvas` / `BuildPlaceShell` | Yes (toolbar) | ⌘-scroll only | No | `Fit` yes · `100%` **top-left bug** | Partial (`PINNED PARTS`) | Yes | **No** | No (open by default) |
 | **Emulator › Map** | `WorkbenchCanvas` / `SystemMapView` | Floating inside | ⌘-scroll only | No | `Fit` yes · `100%` **top-left bug** | Yes (Recipe patterns) | Read-only | **No** | No (open by default) |
 | **QA › Overview / Rig** | `WorkbenchCanvas` / `RigCanvas` | Floating inside | ⌘-scroll only | No | Mixed | Partial | No (Rig single-block only) | **No** | No |
+
+
+---
+
+## 3. Progressive Measurements — `2.2.4-dev.2+02d7db12` (`LAB-3129`)
+
+Measured 2026-12-12 12:28 PST on an isolated test copy of `2.2.4-dev.2+02d7db12` (`1440×900`, Acme 2015 fixture, identical `hitch` script).
+
+### Screen Open / Switch Latencies (`dev.1` → `dev.2`)
+
+| Screen | `dev.1` `longest_ms` | `dev.2` `longest_ms` | Delta | `dev.1` → `dev.2` `hitch_ms_per_s` |
+|---|---:|---:|---:|---:|
+| **Evals › Build** (`GoldenSetBuilder`) | 4,438.3 ms | **81.9 ms** | **−98.2% (54.2× faster)** | 527.4 → **32.7** |
+| **Emulator › Build** (`SystemMap`) | 1,189.7 ms | **74.7 ms** | **−93.7% (15.9× faster)** | 240.6 → **21.5** |
+| **Ship › Build** (`PackageComposer`) | 641.7 ms | **75.2 ms** | **−88.3% (8.5× faster)** | 211.2 → **17.4** |
+| **QA › Rig** (`RigWorkbench`) | 232.1 ms | **28.8 ms** | **−87.6% (8.1× faster)** | 69.6 → **4.6** |
+| **Train › Build** (`TrainingPipeline`) | 1,293.2 ms | **253.2 ms** | **−80.4% (5.1× faster)** | 249.4 → **47.9** |
+| **Agents › Build** (`AgentBuilder`) | 566.4 ms | **252.1 ms** | **−55.5% (2.2× faster)** | 178.8 → **51.1** |
+| **Intake › Build** (`ContractBoard`) | 697.6 ms | **335.9 ms** | **−51.8% (2.1× faster)** | 175.5 → **68.7** |
+| **Factory › Build** (`Designer`) | 412.3 ms | **234.6 ms** | **−43.1% (1.8× faster)** | 174.9 → **82.2** |
+| **QA › Overview** (`TrialsOverview`) | 341.4 ms | 358.8 ms | +5.1% (untouched) | 115.0 → 91.1 |
+
+### Key Action Latencies (`dev.1` → `dev.2`)
+
+| Screen · Action | `dev.1` `p99` / `longest` | `dev.2` `p99` / `longest` | Delta (`longest`) |
+|---|---:|---:|---:|
+| Intake › Fit | 67.9 / 110.8 ms | **29.1 / 75.7 ms** | **−31.7%** (`p99` −57.1%) |
+| Intake › Pinch | 22.1 / 46.1 ms | **30.8 / 39.6 ms** | **−14.1%** |
+| Factory › Pan | 14.3 / 45.2 ms | **15.9 / 21.6 ms** | **−52.2%** (`hitch/s` 21.0 → 5.0) |
+| Factory › Zoom out | 17.4 / 21.0 ms | **19.7 / 14.0 ms** | **−33.3%** (`hitch/s` 20.9 → 2.3) |
+| Emulator › Map Pinch (34 blocks) | 53.5 / 48.5 ms | **38.8 / 36.7 ms** | **−24.3%** (`stalls>50` = 0) |

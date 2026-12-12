@@ -220,6 +220,9 @@ public struct AgentsBuildView: View {
     @State private var boardZoom = ChartZoomState()
     /// LAB-3129 · Right inspector starts collapsed on live canvases; opens on toggle or when the user selects a slot.
     @State private var inspectorOpen = false
+    /// LAB-3130 · Blueprint Capabilities overlay on Agents Build.
+    @State private var showsCapabilities = false
+    @State private var projectCoverage: CapabilityCoverage?
     @Environment(\.wbTheme) private var t
 
     public init(model: AgentBuilderModel, interactive: Bool = true) { self.model = model; self.interactive = interactive }
@@ -244,7 +247,9 @@ public struct AgentsBuildView: View {
                                 enabled: model.previousVersion != nil || model.comparingVersion != nil) {
                         model.compareWithVersion(model.comparingVersion != nil ? nil : model.previousVersion)
                     }
+                    BuildButton("Tidy layout") { withAnimation(WBMotion.snappy) { boardZoom.fit() } }
                     ZoomControls(model: boardZoom, id: "agents.builder", style: .toolbar, interactive: interactive)
+                    CapabilityToggleButton(isOn: $showsCapabilities, interactive: interactive)
                     Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
                         .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
                 }
@@ -252,6 +257,20 @@ public struct AgentsBuildView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     TypeChips(model: model, interactive: interactive)
                     AgentBuilderCanvas(model: model, zoomState: boardZoom, interactive: interactive, onUserSelect: { inspectorOpen = true })
+                        .overlay(alignment: .bottomTrailing) {
+                            if showsCapabilities {
+                                CapabilityLegendCard(coverage: projectCoverage ?? CapabilityOverlay.coverage(project: model.builder.project.root), interactive: interactive)
+                            }
+                        }
+                }
+                .onChange(of: showsCapabilities) { _, on in
+                    if on && projectCoverage == nil {
+                        let root = model.builder.project.root
+                        Task.detached(priority: .userInitiated) {
+                            let cov = CapabilityOverlay.coverage(project: root)
+                            await MainActor.run { projectCoverage = cov }
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } help: {
@@ -394,7 +413,13 @@ struct AgentBuilderCanvas: View {
             let style: BoardWire.Style = st.chip == "missing" || (st.problem != nil && s != .exam) ? .error : (s == .model ? .selected : .normal)
             wires.append(BoardWire(id: "\(s.rawValue)>agent", from: left ? from : to, to: left ? to : from, style: style, chip: st.chip))
         }
-        var frames: [BoardFrame] = [BoardFrame(id: "out", rect: a.insetBy(dx: -45, dy: -55), label: "OUT · " + (b.type?.gives.map { $0.rawValue.uppercased() }.joined(separator: ", ") ?? "—"), kind: .out)]
+        var frames: [BoardFrame] = [
+            // LAB-3130: outer bounding box + left/right section frames so Agents Build matches every other Build canvas.
+            BoardFrame(id: "outer:agent", rect: CGRect(x: 12, y: 12, width: 846, height: 378), label: "AGENT · \(b.agentId.uppercased())", kind: .strip),
+            BoardFrame(id: "section:core", rect: CGRect(x: 26, y: 24, width: 198, height: 360), label: "MODEL · HARNESS · PROMPT", kind: .lane),
+            BoardFrame(id: "section:guardrails", rect: CGRect(x: 646, y: 24, width: 198, height: 360), label: "CONTEXT · PERMISSIONS · EXAM", kind: .lane),
+            BoardFrame(id: "out", rect: a.insetBy(dx: -45, dy: -55), label: "OUT · " + (b.type?.gives.map { $0.rawValue.uppercased() }.joined(separator: ", ") ?? "—"), kind: .out),
+        ]
         if let c = model.compare {
             let r = CGRect(x: 40, y: 104, width: 170, height: 50)
             blocks.append(BoardBlock(id: "slot:compare", kind: c.candidate.kind == "closed" ? .lm : .small, label: c.candidate.model, sub: "side by side · not picked",

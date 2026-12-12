@@ -127,4 +127,20 @@ final class ChartZoomTests: XCTestCase {
         zoomable.actualSize()
         XCTAssertEqual(zoomable.zoom, 1.0, accuracy: 0.0001)
     }
+
+    func testEvalsAndShipHaveOuterAndSectionBoundingBoxes() throws {
+        let ref = WorkbenchSnapshotTests.reference
+        let golden = try XCTUnwrap(GoldenSetDesign.load(project: ref, set: "dockets"))
+        let gg = golden.graph()
+        XCTAssertTrue(gg.frames.contains { $0.id == "budget" && $0.kind == .budget && $0.members.count == gg.blocks.count })
+        XCTAssertTrue(gg.frames.contains { $0.id == "lane:sources" })
+        XCTAssertTrue(gg.frames.contains { $0.id == "lane:bars" })
+
+        let composer = PackageComposer.load(project: ref, evidence: [])
+        let cg = composer.graph()
+        XCTAssertTrue(cg.frames.contains { $0.id == "budget" && $0.kind == .budget && $0.members.count == cg.blocks.count })
+        XCTAssertTrue(cg.frames.contains { $0.id == "lane:pinned" })
+        XCTAssertTrue(cg.frames.contains { $0.id == "lane:gates" })
+        XCTAssertTrue(cg.frames.contains { $0.id == "lane:targets" })
+    }
 }
