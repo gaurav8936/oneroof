@@ -9,9 +9,9 @@ final class RailPlacesTests: XCTestCase {
                                         .intake, .tools, .factory, .agents, .evals, .train,
                                         .loops, .trace, .machine, .ship,
                                         .emulator, .trials, .experiments, .learn])
-        XCTAssertEqual(Place.allCases.map(\.title), ["Home", "Inbox", "Sessions", "Projects",
+        XCTAssertEqual(Place.allCases.map(\.title), ["Home", "Inbox", "Sessions", "Use Cases",
                                                      "Intake", "Tools", "Factory", "Agents", "Evals", "Train",
-                                                     "Loops", "Trace", "Resources", "Ship", "Emulator", "QA", "Experiments", "Learn"])   // LAB-3007: Trials → QA, + Experiments
+                                                     "Loops", "Trace", "Resources", "Ship", "Emulator", "QA", "Experiments", "Learn"])   // LAB-3007: Trials → QA; LAB-3132: Projects → Use Cases
         XCTAssertEqual(PlaceGroup.allCases, [.work, .build, .run, .sandbox, .foot])
         XCTAssertEqual(PlaceGroup.allCases.map { $0.places.count }, [4, 6, 4, 4, 0], "2.2.0 (LAB-2982): Tools joins BUILD; LAB-3007: Experiments joins SANDBOX")
         XCTAssertEqual(PlaceGroup.run.places.last, .ship)

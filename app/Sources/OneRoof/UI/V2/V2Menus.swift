@@ -10,7 +10,7 @@ extension AppDelegate {
     var isV2Window: Bool { main?.isV2 == true }
 
     static let v2Renames: [String: String] = [
-        "Overview": "Home", "Decisions": "Inbox", "Work: Projects and Roadmap": "Projects",   // LAB-2039/2049: Resources keeps its name
+        "Overview": "Home", "Decisions": "Inbox", "Work: Projects and Roadmap": "Use Cases",   // LAB-2039/2049/3132: Resources keeps its name
         "Toggle Sidebar": "Sessions Column", "Toggle Plan Panel": "Plan", "File Browser": "Files Tab", "Review Changes": "Changes",
         "Focus: Terminal Only": "Focus: Step On", "Focus Terminal": "Sessions",
     ]

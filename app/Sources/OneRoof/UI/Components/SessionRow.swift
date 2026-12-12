@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import OneRoofCore
 
@@ -106,9 +107,21 @@ struct SessionRow: View {
                 Group {
                 HStack(spacing: 6) {
                     if editing {
-                        TextField("", text: $draft, onCommit: { editing = false; onRename?(draft) })
-                            .textFieldStyle(.plain).ui(TypeScale.row, .semibold)
-                            .onExitCommand { editing = false }
+                        InlineRenameField(
+                            text: $draft,
+                            textColor: NSColor(t.text.color),
+                            caretColor: NSColor(t.accent.color),
+                            onCommit: { val in
+                                editing = false
+                                let trimmed = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !trimmed.isEmpty { onRename?(trimmed) }
+                            },
+                            onCancel: { editing = false }
+                        )
+                        .frame(height: 22)
+                        .padding(.horizontal, 5)
+                        .background(t.surface.color, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(t.accent.color, lineWidth: 1.5))
                     } else {
                         if let e = row.icon { Text(e).ui(12) }
                         Text(row.name).ui(TypeScale.row, .semibold).foregroundStyle(t.text.color).lineLimit(1)
@@ -206,5 +219,127 @@ struct ExitedDim: ViewModifier {
     let contrast: ColorSchemeContrast
     func body(content: Content) -> some View {
         content.saturation(on ? 0 : 1).opacity(on ? (contrast == .increased ? 0.85 : 0.7) : 1)
+    }
+}
+
+/// LAB-3133 · High-contrast inline session rename field: automatically focuses, selects text, and forces a visible
+/// insertion caret (`insertionPointColor`) in both light and dark sidebar themes.
+struct InlineRenameField: NSViewRepresentable {
+    @Binding var text: String
+    let textColor: NSColor
+    let caretColor: NSColor
+    let onCommit: (String) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> RenameNSTextField {
+        let f = RenameNSTextField(string: text)
+        f.caretColor = caretColor
+        f.isBordered = false
+        f.drawsBackground = false
+        f.focusRingType = .none
+        f.font = NSFont.systemFont(ofSize: TypeScale.row, weight: .semibold)
+        f.textColor = textColor
+        f.lineBreakMode = .byTruncatingTail
+        f.usesSingleLineMode = true
+        f.delegate = context.coordinator
+        DispatchQueue.main.async {
+            guard let w = f.window else { return }
+            w.makeFirstResponder(f)
+            if let editor = f.currentEditor() as? NSTextView {
+                editor.insertionPointColor = caretColor
+                editor.selectAll(nil)
+            }
+        }
+        return f
+    }
+
+    func updateNSView(_ f: RenameNSTextField, context: Context) {
+        f.caretColor = caretColor
+        f.textColor = textColor
+        if f.currentEditor() == nil, f.stringValue != text {
+            f.stringValue = text
+        }
+        if let editor = f.currentEditor() as? NSTextView {
+            editor.insertionPointColor = caretColor
+        }
+    }
+
+    final class RenameNSTextField: NSTextField {
+        var caretColor: NSColor = .controlAccentColor
+        override func becomeFirstResponder() -> Bool {
+            let ok = super.becomeFirstResponder()
+            if ok, let editor = currentEditor() as? NSTextView {
+                editor.insertionPointColor = caretColor
+            }
+            return ok
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: InlineRenameField
+        var finished = false
+        init(_ parent: InlineRenameField) { self.parent = parent }
+
+        func controlTextDidChange(_ obj: Notification) {
+            if let f = obj.object as? NSTextField {
+                parent.text = f.stringValue
+                if let editor = f.currentEditor() as? NSTextView {
+                    editor.insertionPointColor = parent.caretColor
+                }
+            }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            textView.insertionPointColor = parent.caretColor
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                finished = true
+                parent.onCommit(control.stringValue)
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                finished = true
+                parent.onCancel()
+                return true
+            }
+            return false
+        }
+
+        func controlTextDidEndEditing(_ obj: Notification) {
+            guard !finished, let f = obj.object as? NSTextField else { return }
+            finished = true
+            parent.onCommit(f.stringValue)
+        }
+    }
+}
+
+/// LAB-3133 · Shared modal Rename session dialog with guaranteed first-responder focus and high-contrast insertion caret.
+enum SessionRenameDialog {
+    @MainActor
+    static func run(currentName: String) -> String? {
+        let a = NSAlert()
+        a.messageText = "Rename session"
+        let f = InlineRenameField.RenameNSTextField(string: currentName)
+        f.caretColor = .controlAccentColor
+        f.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        f.isBezeled = true
+        f.bezelStyle = .roundedBezel
+        f.isEditable = true
+        f.isSelectable = true
+        a.accessoryView = f
+        a.addButton(withTitle: "Rename")
+        a.addButton(withTitle: "Cancel")
+        a.layout()
+        a.window.initialFirstResponder = f
+        DispatchQueue.main.async {
+            a.window.makeFirstResponder(f)
+            if let editor = f.currentEditor() as? NSTextView {
+                editor.insertionPointColor = .controlAccentColor
+                editor.selectAll(nil)
+            }
+        }
+        guard a.runModal() == .alertFirstButtonReturn else { return nil }
+        return f.stringValue
     }
 }

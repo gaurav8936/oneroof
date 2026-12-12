@@ -123,12 +123,14 @@ struct WorkbenchToolbar: View {
     static let overflowItems = ["Tidy layout", "Zoom in", "Zoom out", "Fit", "Selection", "100%", "Present", "Capabilities", "Search"]
 
     private func row(compact: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text(model.title).wbFont(15, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1).fixedSize(horizontal: !compact, vertical: false)
+        HStack(spacing: 8) {
+            Text(model.title).wbFont(15, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1).fixedSize(horizontal: !compact && !model.designer, vertical: false)
             Text(model.kindTag).wbFont(10, .bold).foregroundStyle(t.accentText.color).fixedSize()
                 .padding(.horizontal, 6).padding(.vertical, 2).background(t.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-            Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1).fixedSize(horizontal: !compact, vertical: false)
-            Spacer(minLength: 8)
+            Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
+                .fixedSize(horizontal: !compact && !model.designer, vertical: false)
+                .layoutPriority(-1)
+            Spacer(minLength: 4)
             if model.viewMode == .graph && !interactive {
                 Text("Frame ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color).fixedSize()
             }
@@ -148,7 +150,7 @@ struct WorkbenchToolbar: View {
                 if model.viewMode == .graph { overflowMenu; compactKeys }
             } else {
                 if model.viewMode == .graph {
-                    button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                    button(model.designer ? "Tidy" : "Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
                     ZoomControls(model: model, id: "designer", style: .toolbar, interactive: interactive, showPercent: true, showActualSize: true, keyboardShortcuts: true)
                     if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
                     button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)

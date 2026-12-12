@@ -59,28 +59,28 @@ struct StudioHeaderBar: View {
     }
 }
 
-/// DESIGNING: the open system project (the reference opens read-only).
+/// USE CASE: the open use case (a templateable business process folder; the reference opens read-only).
 struct DesigningPicker: View {
     @Environment(\.theme) private var t
     @ObservedObject var projects = ProjectCenter.shared
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("DESIGNING").ui(10.5, .bold).tracking(0.6).foregroundStyle(t.text3.color)
+            Text("USE CASE").ui(10.5, .bold).tracking(0.6).foregroundStyle(t.text3.color)
             Menu {
                 ForEach(projects.projects) { p in
                     Button(p.label) { projects.open(p.id) }
                 }
                 Divider()
-                Button("Open a project folder…") { projects.chooseFolder() }
-                if projects.current.readOnly { Button("Copy to a new project…") { projects.copyCurrentToNewProject() } }
+                Button("Open a use case folder…") { projects.chooseFolder() }
+                if projects.current.readOnly { Button("Duplicate as new use case…") { projects.copyCurrentToNewProject() } }
             } label: {
                 Text(projects.current.label).ui(12, .semibold).foregroundStyle(t.text.color).lineLimit(1)
             }
             .menuStyle(.borderlessButton).fixedSize()
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).stroke(t.border.color, lineWidth: 1))
-            .help("The system you are designing: a folder of files. \(projects.current.path)")
+            .help("The use case you are building (a templateable business process). \(projects.current.path)")
         }
     }
 }

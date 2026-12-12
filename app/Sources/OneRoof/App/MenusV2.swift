@@ -57,7 +57,7 @@ struct MenuSpecV2 {
         v += place("Inbox", "place.needsYou", K.needsYou, .needsYou)
         v += [i("Action Log", "inbox.actionLog")]                                                                                      // ★ LAB-2047
         v += place("Sessions", "place.sessions", K.focusTerminal, .sessions)
-        v += place("Projects", "place.work", K.work, .work)
+        v += place("Use Cases", "place.work", K.work, .work)
         v += [i("Board", "work.board", K.board)]
         // LAB-2452: BUILD (Intake, Factory, Agents, Evals, Train), then RUN (Loops, Trace, Resources, Ship), then Learn.
         v += place("Intake (Planned)", "place.intake", nil, .intake)                                                                 // ★ LAB-2452
