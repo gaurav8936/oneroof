@@ -58,15 +58,46 @@ public struct PlaceBuildHeader<Trailing: View>: View {
     }
 }
 
-/// Palette | toolbar + board + help | inspector, and the run bar (§ 4.1).
+/// Palette | toolbar + board + help | collapsible inspector, and the run bar (§ 4.1).
 struct BuildShell<Palette: View, Toolbar: View, Board: View, Help: View, Inspector: View, RunBar: View>: View {
-    @ViewBuilder var palette: Palette
-    @ViewBuilder var toolbar: Toolbar
-    @ViewBuilder var board: Board
-    @ViewBuilder var help: Help
-    @ViewBuilder var inspector: Inspector
-    @ViewBuilder var runBar: RunBar
+    var interactive: Bool
+    var externalInspectorOpen: Binding<Bool>?
+    @State private var ownedInspectorOpen = false
+    let palette: Palette
+    let toolbar: Toolbar
+    let board: Board
+    let help: Help
+    let inspector: Inspector
+    let runBar: RunBar
     @Environment(\.wbTheme) private var t
+
+    init(
+        interactive: Bool = true,
+        inspectorOpen: Binding<Bool>? = nil,
+        @ViewBuilder palette: () -> Palette,
+        @ViewBuilder toolbar: () -> Toolbar,
+        @ViewBuilder board: () -> Board,
+        @ViewBuilder help: () -> Help,
+        @ViewBuilder inspector: () -> Inspector,
+        @ViewBuilder runBar: () -> RunBar
+    ) {
+        self.interactive = interactive
+        self.externalInspectorOpen = inspectorOpen
+        self.palette = palette()
+        self.toolbar = toolbar()
+        self.board = board()
+        self.help = help()
+        self.inspector = inspector()
+        self.runBar = runBar()
+    }
+
+    private var inspectorBinding: Binding<Bool> {
+        externalInspectorOpen ?? $ownedInspectorOpen
+    }
+
+    private var showsInspector: Bool {
+        !interactive || inspectorBinding.wrappedValue
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -75,15 +106,25 @@ struct BuildShell<Palette: View, Toolbar: View, Board: View, Help: View, Inspect
                     .resizableColumn(.buildPalette, edge: .trailing)   // LAB-3097
                 Divider()
                 VStack(spacing: 0) {
-                    toolbar.padding(.horizontal, 16).frame(height: 46).background(t.canvas.color)
+                    HStack(spacing: 10) {
+                        toolbar
+                        InspectorToggleButton(isOpen: inspectorBinding, interactive: interactive)
+                    }
+                    .padding(.horizontal, 16).frame(height: 46).background(t.canvas.color)
                     Divider()
                     board.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading).background(t.canvas.color).clipped()
                     help.wbFont(12).foregroundStyle(t.text2.color).padding(.horizontal, 16).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading).background(t.canvas.color)
                 }
-                Divider()
-                inspector.frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped().background(t.surface.color)
+                if showsInspector {
+                    Divider()
+                    VStack(spacing: 0) {
+                        InspectorCollapseBar(interactive: interactive) { inspectorBinding.wrappedValue = false }
+                        inspector.frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
+                    }
+                    .background(t.surface.color)
                     .resizableColumn(.buildInspector, edge: .leading)   // LAB-3097
+                }
             }
             runBar
         }

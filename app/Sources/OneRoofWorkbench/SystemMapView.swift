@@ -11,16 +11,19 @@ public struct SystemMapView: View {
     @Bindable var model: SystemMapModel
     let theme: ThemeName
     var snapshot = false
+    /// LAB-3129 · Right inspector starts collapsed on live canvases so the system map gets full width; opens on toggle or selection.
+    @State private var inspectorOpen = false
 
     public init(model: SystemMapModel, theme: ThemeName = .daylight) { self.model = model; self.theme = theme }
     init(model: SystemMapModel, theme: ThemeName, snapshot: Bool) { self.model = model; self.theme = theme; self.snapshot = snapshot }
 
     public var body: some View {
         let t = theme.tokens
+        let showInspector = snapshot || inspectorOpen
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    SystemMapHeader(model: model)
+                    SystemMapHeader(model: model, interactive: !snapshot, inspectorOpen: $inspectorOpen)
                     Divider()
                     InFlightHeader(model: model.workbench)
                     Group {
@@ -48,19 +51,25 @@ public struct SystemMapView: View {
                     }
                     .frame(width: 880)
                     .clipped()
-                } else {
+                } else if showInspector {
                     Divider()
-                    Group {
-                        if let f = model.workbench.inFlight, !f.waiting.isEmpty, model.workbench.selection == .none {
-                            InFlightInspector(model: model.workbench, inFlight: f, scrolls: !snapshot)
-                        } else {
-                            SystemMapInspector(model: model, scrolls: !snapshot)
+                    VStack(spacing: 0) {
+                        InspectorCollapseBar(title: "ENDPOINT", interactive: !snapshot) { inspectorOpen = false }
+                        Group {
+                            if let f = model.workbench.inFlight, !f.waiting.isEmpty, model.workbench.selection == .none {
+                                InFlightInspector(model: model.workbench, inFlight: f, scrolls: !snapshot)
+                            } else {
+                                SystemMapInspector(model: model, scrolls: !snapshot)
+                            }
                         }
                     }
-                    .frame(width: 300)
+                    .resizableColumn(.buildInspector, edge: .leading)
                 }
             }
             runBar(t)
+        }
+        .onChange(of: model.workbench.selection) { _, sel in
+            if !snapshot && sel != .none { inspectorOpen = true }
         }
         .background { if !snapshot { WorkbenchShortcuts(model: model.workbench) } }
         .background(t.window.color)
@@ -98,6 +107,8 @@ public struct SystemMapView: View {
 
 struct SystemMapHeader: View {
     @Bindable var model: SystemMapModel
+    var interactive = true
+    var inspectorOpen: Binding<Bool>? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -112,6 +123,9 @@ struct SystemMapHeader: View {
             toggle("Data boundary", on: model.showsBoundary) { model.setShowsBoundary(!model.showsBoundary) }
             toggle(model.collapsed.isEmpty ? "Collapse all" : "Expand all", on: false) {
                 if model.collapsed.isEmpty { model.collapseAll() } else { model.expandAll() }
+            }
+            if let inspectorOpen {
+                InspectorToggleButton(isOpen: inspectorOpen, interactive: interactive)
             }
         }
         .padding(.horizontal, 16).frame(height: 46)

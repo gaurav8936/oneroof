@@ -32,11 +32,18 @@ mclick zoom:agents.dag.actual
 zoomexpect agents.dag = 100
 snap z1-agents-dag
 
-## Z2 · Agents › Build (agent builder canvas)
+## Z2 · Agents › Build (agent builder canvas + toolbar zoom + collapsible inspector + mouse-wheel zoom)
 place agents
 wait 1.5
 key cmd+2
 wait 2
+zoomexpect btn:inspector.close = 0
+mclick zoom:inspector.toggle
+wait 0.3
+zoomexpect btn:inspector.close = 1
+mclick zoom:inspector.close
+wait 0.3
+zoomexpect btn:inspector.close = 0
 zoommark agents.builder z0
 mclick zoom:agents.builder.in
 zoomexpect agents.builder > @z0
@@ -46,6 +53,9 @@ zoomexpect agents.builder < @z1
 zoommark agents.builder z2
 wheelcmd canvas:agents.builder -15 3
 zoomexpect agents.builder != @z2
+zoommark agents.builder zm
+wheelmouse canvas:agents.builder 4 3
+zoomexpect agents.builder > @zm
 zoommark agents.builder z3
 pinch canvas:agents.builder 0.4 8
 zoomexpect agents.builder > @z3
@@ -54,11 +64,12 @@ mclick zoom:agents.builder.actual
 zoomexpect agents.builder = 100
 snap z2-agents-builder
 
-## Z3 · Intake › Build (toolbar ZoomControls + fixed Fit button)
+## Z3 · Intake › Build (toolbar ZoomControls + collapsible inspector + mouse-wheel zoom)
 place intake
 wait 1.5
 key cmd+2
 wait 2
+zoomexpect btn:inspector.close = 0
 zoommark intake.board z0
 mclick zoom:intake.board.in
 zoomexpect intake.board > @z0
@@ -68,6 +79,9 @@ zoomexpect intake.board < @z1
 zoommark intake.board z2
 wheelcmd canvas:intake.board -15 3
 zoomexpect intake.board != @z2
+zoommark intake.board zm
+wheelmouse canvas:intake.board 4 3
+zoomexpect intake.board > @zm
 zoommark intake.board z3
 pinch canvas:intake.board 0.4 8
 zoomexpect intake.board > @z3
@@ -76,11 +90,12 @@ mclick zoom:intake.board.actual
 zoomexpect intake.board = 100
 snap z3-intake-board
 
-## Z4 · Evals › Build (BuildToolbar ZoomControls)
+## Z4 · Evals › Build (BuildToolbar ZoomControls + collapsible inspector + mouse-wheel zoom)
 place evals
 wait 1.5
 key cmd+2
 wait 2
+zoomexpect btn:inspector.close = 0
 zoommark build z0
 mclick zoom:build.in
 zoomexpect build > @z0
@@ -90,6 +105,9 @@ zoomexpect build < @z1
 zoommark build z2
 wheelcmd canvas:build -15 3
 zoomexpect build != @z2
+zoommark build zm
+wheelmouse canvas:build 4 3
+zoomexpect build > @zm
 zoommark build z3
 pinch canvas:build 0.4 8
 zoomexpect build > @z3
@@ -177,9 +195,10 @@ mclick zoom:studio.capmap.actual
 zoomexpect studio.capmap = 100
 snap z8-studio-capmap
 
-## Z9 · Factory › Designer (target reference)
+## Z9 · Factory › Designer (target reference + collapsible inspector + mouse-wheel zoom)
 designer recipes/docket-change-to-action.yaml
 wait 2.5
+zoomexpect btn:inspector.close = 0
 wbmark zoom z0
 pinch canvas:designer 0.4 8
 wbexpect zoom > @z0
@@ -192,6 +211,9 @@ wbexpect zoom > @z2
 wbmark zoom z3
 wheelcmd canvas:designer -15 3
 wbexpect zoom != @z3
+wbmark zoom zm
+wheelmouse canvas:designer 4 3
+wbexpect zoom > @zm
 snap z9-designer
 
 ## Z10 · Restore Check mode on Build places

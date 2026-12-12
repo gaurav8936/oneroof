@@ -122,6 +122,7 @@ struct BuildPlacePalette: View {
 struct BuildToolbar: View {
     @Bindable var model: WorkbenchModel
     @Binding var showsFile: Bool
+    var inspectorOpen: Binding<Bool>? = nil
     var interactive = true
     @Environment(\.wbTheme) private var t
 
@@ -146,6 +147,9 @@ struct BuildToolbar: View {
             }
             .padding(2)
             .background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
+            if let inspectorOpen {
+                InspectorToggleButton(isOpen: inspectorOpen, interactive: interactive)
+            }
         }
         .padding(.horizontal, 16).frame(height: 46)
         .background(t.canvas.color)
@@ -207,18 +211,23 @@ struct BuildPlaceShell<Panel: View, Inspector: View, RunBar: View>: View {
     let help: String
     var message: String?
     var snapshot = false
+    @State private var inspectorOpen = false
     @ViewBuilder var panel: Panel
     @ViewBuilder var inspector: Inspector
     @ViewBuilder var runBar: RunBar
     @Environment(\.wbTheme) private var t
 
+    private var showsInspector: Bool { snapshot || inspectorOpen }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                BuildPlacePalette(sections: palette, interactive: !snapshot).frame(width: 232).frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
+                BuildPlacePalette(sections: palette, interactive: !snapshot)
+                    .frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
+                    .resizableColumn(.buildPalette, edge: .trailing)
                 Divider()
                 VStack(spacing: 0) {
-                    BuildToolbar(model: workbench, showsFile: $showsFile, interactive: !snapshot)
+                    BuildToolbar(model: workbench, showsFile: $showsFile, inspectorOpen: $inspectorOpen, interactive: !snapshot)
                     Divider()
                     if showsFile {
                         Scrolling(enabled: !snapshot) {
@@ -244,10 +253,20 @@ struct BuildPlaceShell<Panel: View, Inspector: View, RunBar: View>: View {
                 }
                 .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                Divider()
-                inspector.frame(width: 300).frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
+                if showsInspector {
+                    Divider()
+                    VStack(spacing: 0) {
+                        InspectorCollapseBar(interactive: !snapshot) { inspectorOpen = false }
+                        inspector.frame(minHeight: 0, maxHeight: .infinity, alignment: .top).clipped()
+                    }
+                    .background(t.surface.color)
+                    .resizableColumn(.buildInspector, edge: .leading)
+                }
             }
             runBar
+        }
+        .onChange(of: workbench.selection) { _, sel in
+            if !snapshot && sel != .none { inspectorOpen = true }
         }
         .background { if !snapshot { WorkbenchShortcuts(model: workbench) } }
         .background(t.window.color)
