@@ -117,6 +117,8 @@ struct BuildShell<Palette: View, Toolbar: View, Board: View, Help: View, Inspect
                     help.wbFont(12).foregroundStyle(t.text2.color).padding(.horizontal, 16).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading).background(t.canvas.color)
                 }
+                .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 if showsInspector {
                     Divider()
                     VStack(spacing: 0) {
@@ -161,7 +163,7 @@ struct BuildButton: View {
     }
     var body: some View {
         Button(action: action) {
-            Text(title).wbFont(12.5, .medium).foregroundStyle((primary ? t.onAccent : t.text).color.opacity(enabled ? 1 : 0.45))
+            Text(title).wbFont(12.5, .medium).foregroundStyle((primary ? t.onAccent : t.text).color.opacity(enabled ? 1 : 0.45)).fixedSize()
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background((primary ? t.accent : t.control).color, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(t.separator.color, lineWidth: primary ? 0 : 1))

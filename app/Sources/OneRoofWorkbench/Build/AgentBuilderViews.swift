@@ -340,23 +340,23 @@ public struct AgentsBuildView: View {
             BuildShell(interactive: interactive, inspectorOpen: $inspectorOpen) {
                 palette
             } toolbar: {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     BuildTitle(name: model.builder.agentId, tag: (model.builder.type?.name ?? "AGENT").uppercased(), line: model.builder.versionLine)
-                    Spacer()
+                    Spacer(minLength: 4)
                     if interactive {
                         Menu {
                             ForEach(model.agents, id: \.self) { a in Button(a) { model.open(a) } }
-                        } label: { Text("Open another agent ▾").wbFont(12.5, .medium) }.menuStyle(.borderlessButton).fixedSize()
+                        } label: { Text("Agent ▾").wbFont(12.5, .medium) }.menuStyle(.borderlessButton).fixedSize()
                     }
                     // LAB-2735: the prompt against an earlier version (instructions_history), in the Instructions slot.
-                    BuildButton(model.comparingVersion != nil ? "Stop comparing" : "Compare with v\(model.previousVersion ?? max(1, model.builder.version - 1))",
+                    BuildButton(model.comparingVersion != nil ? "Stop diff" : "Diff v\(model.previousVersion ?? max(1, model.builder.version - 1))",
                                 enabled: model.previousVersion != nil || model.comparingVersion != nil) {
                         model.compareWithVersion(model.comparingVersion != nil ? nil : model.previousVersion)
                     }
-                    BuildButton("Tidy layout") { model.workbench.tidy() }
+                    BuildButton("Tidy") { model.workbench.tidy() }
                     ZoomControls(model: model.workbench, id: "agents.builder", style: .toolbar, interactive: interactive, keyboardShortcuts: true)
                     CapabilityToggle(model: model.workbench, interactive: interactive)
-                    Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
+                    Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color).fixedSize()
                         .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
                 }
             } board: {

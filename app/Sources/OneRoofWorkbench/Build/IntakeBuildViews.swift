@@ -228,13 +228,13 @@ public struct IntakeBuildView: View {
                 BuildButton("Tidy layout") { model.workbench.tidy() }
                 ZoomControls(model: model.workbench, id: "intake.board", style: .toolbar, interactive: interactive, keyboardShortcuts: true)
                 CapabilityToggle(model: model.workbench, interactive: interactive)
-                Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
+                Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color).fixedSize()
                     .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
             } else {
                 BuildButton("Tidy layout") { withAnimation(WBMotion.snappy) { boardZoom.actualSize() } }
                 ZoomControls(model: boardZoom, id: "intake.board", style: .toolbar, interactive: interactive)
                 CapabilityToggleButton(isOn: $showsCapabilities, interactive: interactive)
-                Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
+                Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color).fixedSize()
                     .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
             }
         }
