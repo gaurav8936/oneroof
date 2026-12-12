@@ -374,6 +374,9 @@ public struct AgentsBuildView: View {
                             CapabilityLegendView(model: model.workbench, interactive: interactive)
                         }
                     }
+                    .onAppear {
+                        if interactive { DispatchQueue.main.async { model.workbench.fit() } }
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("Agent builder, \(model.builder.agentId), six slots")
