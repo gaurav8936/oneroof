@@ -28,3 +28,17 @@ Owner, 2026-12-12: full authority for the agent to run the upgrade, test and pub
 - **One Mac.** The Mac CI agent, the build, the gate and the owner's work all share this machine. Fleet-guard caps parallel lanes. A second Mac CI runner is LAB-3115.
 - **Apple notarization time** is outside our control (5–30 min). The upgrade lane skips it. Only publish waits for it.
 - **Reboots** stop background agents and the local Veylan stack. After a reboot: `start.sh` for Veylan, `oneroof-install.sh --check` for One Roof.
+
+## Why some shell scripts were blocked (2026-12-12)
+
+Claude Code runs in auto mode. A safety classifier checks each command before it runs and blocks anything that looks like it handles secrets, bypasses protections, or acts outside this Mac. Blocked this week: reading the local Langfuse keys, scripts that load key files into the local Veylan stack, and clearing another session's deploy lock. These were classifier blocks, not script failures.
+
+The agent may not change its own permission settings. The owner can: `bash ~/Projects/_common/scratchpad/authorize-agent.sh` shows 5 owner-approved rules one at a time (One Roof lanes, stale locks, local Veylan stack, local Langfuse keys, LangSmith reads) and adds the ones the owner accepts to `~/.claude/settings.json` → `autoMode.allow`. It backs the file up first. Restart Claude Code afterwards.
+
+Deliberately left out of that script and still owner-only: `gh pr merge --admin`, creating AWS secrets, pushing Veylan code.
+
+## Accessibility check (2026-12-12)
+
+The switches for One Roof, roofd and Terminal are on. Even so, `AXIsProcessTrusted()` and `CGPreflightPostEventAccess()` both returned **false** from the agent's shell. That shell runs under `/Applications/One Roof.app/Contents/MacOS/roofd`, but this roofd process started on 11 Dec at 08:22, before 2.2.3 replaced the binary at 23:24. macOS applies a new grant only to processes started after it, and this one is running old code.
+
+**Fix:** the reboot. After it, rerun the check (`swift /tmp/axcheck.swift`, or the gesture harness). If it is still false, remove `roofd` and `One Roof` with "−" in System Settings, add both again from /Applications/One Roof.app, and restart One Roof.
