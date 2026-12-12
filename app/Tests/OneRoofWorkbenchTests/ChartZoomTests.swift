@@ -143,4 +143,47 @@ final class ChartZoomTests: XCTestCase {
         XCTAssertTrue(cg.frames.contains { $0.id == "lane:gates" })
         XCTAssertTrue(cg.frames.contains { $0.id == "lane:targets" })
     }
+
+    func testIntakeAndAgentsRunOnWorkbenchCanvasWithMarqueeGroupDragAndBoundingBoxes() throws {
+        let ref = WorkbenchSnapshotTests.reference
+
+        // Intake › Build on WorkbenchCanvas
+        let intake = try IntakeBuildModel(project: ref, readOnly: true)
+        let iwb = intake.workbench
+        XCTAssertTrue(iwb.graph.frames.contains { $0.id == "budget" && $0.kind == .budget && $0.members.count == iwb.graph.blocks.count })
+        XCTAssertGreaterThanOrEqual(iwb.graph.frames.filter { $0.id.hasPrefix("lane:") }.count, 2)
+        // Marquee select multiple blocks and move them together
+        let ib = iwb.scene.bounds
+        iwb.select(in: CanvasRect(x: ib.x - 10, y: ib.y - 10, width: ib.width + 20, height: ib.height + 20), extend: false)
+        XCTAssertGreaterThan(iwb.selection.blockIds.count, 4, "marquee selects all blocks inside Intake contract board")
+        let reqBefore = try XCTUnwrap(iwb.layout.positions["request"])
+        let gateBefore = try XCTUnwrap(iwb.layout.positions["gate"])
+        iwb.moveFrame("budget", dx: 48, dy: 32)
+        let reqAfter = try XCTUnwrap(iwb.layout.positions["request"])
+        let gateAfter = try XCTUnwrap(iwb.layout.positions["gate"])
+        XCTAssertEqual(reqAfter.x - reqBefore.x, 48, accuracy: 8.0)
+        XCTAssertEqual(gateAfter.y - gateBefore.y, 32, accuracy: 8.0)
+        XCTAssertEqual(reqAfter.x - reqBefore.x, gateAfter.x - gateBefore.x, accuracy: 8.0, "whole plot moves together")
+
+        // Agents › Build on WorkbenchCanvas
+        let sp = try SystemProject.load(ref, readOnly: true)
+        let firstAgent = try XCTUnwrap(AgentBuilder.agents(sp).first)
+        let agents = AgentBuilderModel(builder: try AgentBuilder(project: sp, agent: firstAgent))
+        let awb = agents.workbench
+        XCTAssertTrue(awb.graph.frames.contains { $0.id == "budget" && $0.kind == .budget && $0.members.count == awb.graph.blocks.count })
+        XCTAssertTrue(awb.graph.frames.contains { $0.id == "lane:core" })
+        XCTAssertTrue(awb.graph.frames.contains { $0.id == "lane:guardrails" })
+        // Marquee select left-hand core slots and drag as a group
+        let coreBounds = try XCTUnwrap(awb.scene.frames["lane:core"])
+        awb.select(in: coreBounds, extend: false)
+        XCTAssertEqual(awb.selection.blockIds.count, 3, "marquee selects all 3 core slots together")
+        let mBefore = try XCTUnwrap(awb.layout.positions["slot:model"])
+        let hBefore = try XCTUnwrap(awb.layout.positions["slot:harness"])
+        awb.moveFrame("lane:core", dx: 32, dy: 24)
+        let mAfter = try XCTUnwrap(awb.layout.positions["slot:model"])
+        let hAfter = try XCTUnwrap(awb.layout.positions["slot:harness"])
+        XCTAssertEqual(mAfter.x - mBefore.x, 32, accuracy: 8.0)
+        XCTAssertEqual(hAfter.y - hBefore.y, 24, accuracy: 8.0)
+        XCTAssertEqual(mAfter.x - mBefore.x, hAfter.x - hBefore.x, accuracy: 8.0, "section blocks move together")
+    }
 }

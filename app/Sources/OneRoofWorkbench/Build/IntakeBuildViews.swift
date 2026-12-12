@@ -208,6 +208,8 @@ public struct IntakeBuildView: View {
 
     // MARK: Toolbar
 
+    private var usesWorkbenchCanvas: Bool { model.tab == .board || model.tab == .rehearse }
+
     private var toolbar: some View {
         HStack(spacing: 10) {
             switch model.tab {
@@ -218,10 +220,16 @@ public struct IntakeBuildView: View {
             }
             Spacer()
             if model.tab == .rehearse {
-                ZoomControls(model: boardZoom, id: "intake.board", style: .toolbar, interactive: interactive)
-                BuildButton("◀ Step") { model.step(-1) }
-                BuildButton("Step ▶") { model.step(1) }
-                BuildButton("Run all", primary: true) { model.runAll() }
+                ZoomControls(model: model.workbench, id: "intake.board", style: .toolbar, interactive: interactive, keyboardShortcuts: true)
+                BuildButton("◀ Step") { model.step(-1); model.applyRehearsalOverlay() }
+                BuildButton("Step ▶") { model.step(1); model.applyRehearsalOverlay() }
+                BuildButton("Run all", primary: true) { model.runAll(); model.applyRehearsalOverlay() }
+            } else if model.tab == .board {
+                BuildButton("Tidy layout") { model.workbench.tidy() }
+                ZoomControls(model: model.workbench, id: "intake.board", style: .toolbar, interactive: interactive, keyboardShortcuts: true)
+                CapabilityToggle(model: model.workbench, interactive: interactive)
+                Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
+                    .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
             } else {
                 BuildButton("Tidy layout") { withAnimation(WBMotion.snappy) { boardZoom.actualSize() } }
                 ZoomControls(model: boardZoom, id: "intake.board", style: .toolbar, interactive: interactive)
@@ -235,47 +243,77 @@ public struct IntakeBuildView: View {
     // MARK: Board area
 
     @ViewBuilder private var boardArea: some View {
-        let boardContentSize: CGSize? = (model.tab == .board || model.tab == .rehearse)
-            ? ContractBoardLayout.boardSize(model.board)
-            : nil
-        let content = Group {
-            switch model.tab {
-            case .board: ContractBoardCanvas(model: model, interactive: interactive, onUserSelect: { inspectorOpen = true })
-            case .gate: GateStripCanvas(model: model, interactive: interactive)
-            case .examples: ExampleLanesView(model: model, interactive: interactive)
-            case .rehearse: VStack(alignment: .leading, spacing: 0) {
-                RehearseChips(model: model, interactive: interactive)
-                ContractBoardCanvas(model: model, interactive: interactive, rehearsing: true, onUserSelect: { inspectorOpen = true })
-            }
-            }
-        }
-        if interactive {
-            ZoomableContainer(id: "intake.board", state: boardZoom, contentSize: boardContentSize, fillHeight: true, interactive: true, showControls: false) {
-                if boardContentSize != nil {
-                    content
-                } else {
-                    content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        if usesWorkbenchCanvas {
+            VStack(alignment: .leading, spacing: 0) {
+                if model.tab == .rehearse {
+                    RehearseChips(model: model, interactive: interactive)
                 }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if showsCapabilities {
-                    CapabilityLegendCard(coverage: projectCoverage ?? CapabilityOverlay.coverage(project: model.board.project.root), interactive: true)
-                }
-            }
-            .onChange(of: showsCapabilities) { _, on in
-                if on && projectCoverage == nil {
-                    let root = model.board.project.root
-                    Task.detached(priority: .userInitiated) {
-                        let cov = CapabilityOverlay.coverage(project: root)
-                        await MainActor.run { projectCoverage = cov }
+                Group {
+                    if interactive {
+                        CanvasHost(model: model.workbench, id: "intake.board")
+                    } else {
+                        WorkbenchCanvas(model: model.workbench, interactive: false)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if model.workbench.showsCapabilities {
+                        CapabilityLegendView(model: model.workbench, interactive: interactive)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .clipped()
-            .contentShape(Rectangle())
+            .onChange(of: model.workbench.selection) { _, sel in
+                guard interactive else { return }
+                switch sel {
+                case .block(let id):
+                    if id.hasPrefix("card:") || id.hasPrefix("target:") {
+                        let cid = String(id.split(separator: ":", maxSplits: 1)[1])
+                        model.select(card: cid)
+                        inspectorOpen = true
+                    }
+                case .frame(let id):
+                    if id.hasPrefix("lane:") {
+                        model.select(lane: String(id.dropFirst("lane:".count)))
+                        inspectorOpen = true
+                    }
+                default: break
+                }
+            }
+            .onChange(of: model.tab) { _, _ in model.applyRehearsalOverlay() }
+            .onChange(of: model.rehearseSample) { _, _ in model.applyRehearsalOverlay() }
+            .onChange(of: model.rehearseStep) { _, _ in model.applyRehearsalOverlay() }
         } else {
-            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            let content = Group {
+                switch model.tab {
+                case .gate: GateStripCanvas(model: model, interactive: interactive)
+                case .examples: ExampleLanesView(model: model, interactive: interactive)
+                default: EmptyView()
+                }
+            }
+            if interactive {
+                ZoomableContainer(id: "intake.board", state: boardZoom, fillHeight: true, interactive: true, showControls: false) {
+                    content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if showsCapabilities {
+                        CapabilityLegendCard(coverage: projectCoverage ?? CapabilityOverlay.coverage(project: model.board.project.root), interactive: true)
+                    }
+                }
+                .onChange(of: showsCapabilities) { _, on in
+                    if on && projectCoverage == nil {
+                        let root = model.board.project.root
+                        Task.detached(priority: .userInitiated) {
+                            let cov = CapabilityOverlay.coverage(project: root)
+                            await MainActor.run { projectCoverage = cov }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
+                .contentShape(Rectangle())
+            } else {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
         }
     }
 
@@ -284,7 +322,7 @@ public struct IntakeBuildView: View {
             Text(m).foregroundStyle((model.messageIsRefusal ? t.needsText : t.text2).color).lineLimit(2)
         } else {
             switch model.tab {
-            case .board: Text("Each lane is a use case. Intents are cards inside it; the wire out of a card says where its requests go. A lock card catches requests that must never be routed to a crew, whatever the model thinks.")
+            case .board: Text("Drag on empty canvas to box-select blocks; drag a lane or outer frame to move a section together. Click a card or lane to inspect.")
             case .gate: Text("Drag a check onto another to take its place; the samples re-run. Built-in checks are moved or set to note, never removed.")
             case .examples: Text("Drag an example between Yes, Near miss and No; it is re-scored against the board at once.")
             case .rehearse: Text("One sample across the board: the request, the input gate, the recogniser, then each intent's own wire.")

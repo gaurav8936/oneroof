@@ -45,10 +45,15 @@ public final class AgentBuilderModel {
     @ObservationIgnored var history: [AgentBuilder] = []
     /// Trials T3e: Save draft / Save as live with the hold (the app sets it for a system project; nil keeps Save).
     public var saveAsLive: SaveAsLiveModel?
+    /// LAB-3131 · Live WorkbenchCanvas model for Agents › Build (Figma marquee select, multi-block group drag, draggable section & outer frames).
+    public private(set) var workbench: WorkbenchModel
+
+    public static let lockReason = "Drop blocks from the palette or edit slots in the inspector; drag blocks, selections or frames freely to arrange."
 
     public init(builder: AgentBuilder) {
         self.builder = builder
         modelCheck = builder.modelCheck(builder.model)
+        workbench = WorkbenchModel(graph: Graph(), title: builder.agentId, kindTag: (builder.type?.name ?? "AGENT").uppercased(), version: builder.versionLine, savedTo: "", palette: [])
         refresh()
     }
 
@@ -70,6 +75,111 @@ public final class AgentBuilderModel {
         }
         slots = out
         if let c = builder.comparing { compare = builder.compare(c) } else { compare = nil }
+        rebuildWorkbench(keeping: workbench)
+    }
+
+    // MARK: WorkbenchCanvas projection (LAB-3131)
+
+    public func rebuildWorkbench(keeping old: WorkbenchModel?) {
+        let b = builder
+        var blocks: [Block] = []
+        var wires: [GraphWire] = []
+        var positions: [BlockID: GraphPoint] = [:]
+        var states: [BlockID: BlockState] = [:]
+
+        let agentBlock = Block(
+            id: "agent",
+            kind: .lm,
+            typeRef: TypeRef(.role, b.agentId, inputs: ["model", "harness", "instructions"], outputs: ["context", "permissions", "exam"], agent: b.agentId,
+                             inputDecls: ["model": PortDecl(.any), "harness": PortDecl(.any), "instructions": PortDecl(.any)],
+                             outputDecls: ["context": PortDecl(.any), "permissions": PortDecl(.any), "exam": PortDecl(.any)]),
+            label: b.agentId,
+            sub: "\((b.type?.name ?? "agent").lowercased()) · v\(b.version)",
+            properties: ["model": .string(b.model)]
+        )
+        blocks.append(agentBlock)
+        positions["agent"] = GraphPoint(x: 340, y: 180)
+        states["agent"] = .selected
+
+        let slotPos: [AgentSlot: GraphPoint] = [
+            .model: GraphPoint(x: 40, y: 40),
+            .harness: GraphPoint(x: 40, y: 180),
+            .instructions: GraphPoint(x: 40, y: 320),
+            .context: GraphPoint(x: 640, y: 40),
+            .permissions: GraphPoint(x: 640, y: 180),
+            .exam: GraphPoint(x: 640, y: 320),
+        ]
+        for s in AgentSlot.allCases {
+            guard let pt = slotPos[s], let st = slots[s] else { continue }
+            let left = pt.x < 340
+            let bid = "slot:\(s.rawValue)"
+            let kind: BlockKind = s == .model ? (b.info(b.model).kind == "closed" ? .lm : .small) : s == .harness ? .code : s == .permissions ? .write : .data
+            let tag: RunTag? = s == .model && b.agent["emulator"]?["mock"] != nil ? .mock : nil
+            let ladderSub = s == .model && !b.fallbackLadder.isEmpty ? " → " + b.fallbackLadder.joined(separator: " → ") : ""
+            let tr = left
+                ? TypeRef(.data, bid, outputs: ["out"], outputDecls: ["out": PortDecl(.any)])
+                : TypeRef(.data, bid, inputs: ["in"], inputDecls: ["in": PortDecl(.any)])
+            blocks.append(Block(id: bid, kind: kind, typeRef: tr, label: s.title, sub: st.value + ladderSub, tag: tag))
+            positions[bid] = pt
+            if st.problem != nil && s != .harness {
+                states[bid] = .error
+            } else if !st.filled {
+                states[bid] = .dim
+            }
+            var w = left
+                ? GraphWire(id: "w.\(s.rawValue).agent", from: PortRef(bid, "out"), to: PortRef("agent", s.rawValue))
+                : GraphWire(id: "w.agent.\(s.rawValue)", from: PortRef("agent", s.rawValue), to: PortRef(bid, "in"))
+            if let chip = st.chip { w.properties["chip"] = .string(chip) }
+            wires.append(w)
+        }
+
+        var coreMembers = ["slot:model", "slot:harness", "slot:instructions"]
+        if let c = compare {
+            let cid = "slot:compare"
+            blocks.append(Block(id: cid, kind: c.candidate.kind == "closed" ? .lm : .small,
+                                typeRef: TypeRef(.data, cid, outputs: ["out"], outputDecls: ["out": PortDecl(.any)]),
+                                label: c.candidate.model, sub: "side by side · not picked"))
+            positions[cid] = GraphPoint(x: 40, y: 110)
+            states[cid] = c.candidateCheck.passes ? .wait : .error
+            var cw = GraphWire(id: "w.compare.agent", from: PortRef(cid, "out"), to: PortRef("agent", "model"))
+            cw.properties["chip"] = "compare"
+            cw.properties["ghost"] = true
+            wires.append(cw)
+            coreMembers.append(cid)
+        }
+
+        let outLabel = "OUT · " + (b.type?.gives.map { $0.rawValue.uppercased() }.joined(separator: ", ") ?? "—")
+        let frames: [GraphFrame] = [
+            GraphFrame(id: "lane:core", kind: .lane, members: coreMembers, properties: ["title": "MODEL · HARNESS · PROMPT", "short": "CORE"]),
+            GraphFrame(id: "lane:guardrails", kind: .lane, members: ["slot:context", "slot:permissions", "slot:exam"], properties: ["title": "CONTEXT · PERMISSIONS · EXAM", "short": "GUARDRAILS"]),
+            GraphFrame(id: "pattern:out", kind: .pattern, members: ["agent"], properties: ["title": .string(outLabel)]),
+            GraphFrame(id: "budget", kind: .budget, members: blocks.map(\.id), properties: ["title": .string("AGENT · \(b.agentId.uppercased())")]),
+        ]
+
+        let g = Graph(blocks: blocks, wires: wires, frames: frames, settings: ["agent": .string(b.agentId)])
+        var layout = GraphLayout(positions: positions)
+        if let old, !old.graph.blocks.isEmpty, old.title == b.agentId {
+            let pruned = old.layout.pruned(to: g)
+            for (k, v) in pruned.positions { layout.positions[k] = v }
+        }
+        let wb = WorkbenchModel(graph: g, layout: layout, title: b.agentId, kindTag: (b.type?.name ?? "AGENT").uppercased(),
+                                version: b.versionLine, savedTo: "", palette: [])
+        wb.checks = []
+        wb.editor.structureLock = Self.lockReason
+        wb.states = states
+        let root = b.project.root
+        wb.legendProvider = { CapabilityOverlay.coverage(project: root) }
+        if let old, !old.graph.blocks.isEmpty, old.title == b.agentId {
+            wb.viewport = old.viewport; wb.zoom = old.zoom; wb.pan = old.pan
+            wb.showsCapabilities = old.showsCapabilities
+            wb.capabilityLegend = old.capabilityLegend
+            if case .block(let bl) = old.selection, g.block(bl) != nil { wb.selection = .block(bl) }
+            if case .blocks(let bs) = old.selection { wb.selection = .of(bs.filter { g.block($0) != nil }) }
+            if case .frame(let f) = old.selection, g.frame(f) != nil { wb.selection = .frame(f) }
+        } else {
+            wb.fit()
+        }
+        workbench = wb
     }
 
     @discardableResult
@@ -217,12 +327,8 @@ public final class AgentBuilderModel {
 public struct AgentsBuildView: View {
     @Bindable var model: AgentBuilderModel
     var interactive: Bool
-    @State private var boardZoom = ChartZoomState()
     /// LAB-3129 · Right inspector starts collapsed on live canvases; opens on toggle or when the user selects a slot.
     @State private var inspectorOpen = false
-    /// LAB-3130 · Blueprint Capabilities overlay on Agents Build.
-    @State private var showsCapabilities = false
-    @State private var projectCoverage: CapabilityCoverage?
     @Environment(\.wbTheme) private var t
 
     public init(model: AgentBuilderModel, interactive: Bool = true) { self.model = model; self.interactive = interactive }
@@ -247,28 +353,40 @@ public struct AgentsBuildView: View {
                                 enabled: model.previousVersion != nil || model.comparingVersion != nil) {
                         model.compareWithVersion(model.comparingVersion != nil ? nil : model.previousVersion)
                     }
-                    BuildButton("Tidy layout") { withAnimation(WBMotion.snappy) { boardZoom.fit() } }
-                    ZoomControls(model: boardZoom, id: "agents.builder", style: .toolbar, interactive: interactive)
-                    CapabilityToggleButton(isOn: $showsCapabilities, interactive: interactive)
+                    BuildButton("Tidy layout") { model.workbench.tidy() }
+                    ZoomControls(model: model.workbench, id: "agents.builder", style: .toolbar, interactive: interactive, keyboardShortcuts: true)
+                    CapabilityToggle(model: model.workbench, interactive: interactive)
                     Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
                         .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
                 }
             } board: {
                 VStack(alignment: .leading, spacing: 0) {
                     TypeChips(model: model, interactive: interactive)
-                    AgentBuilderCanvas(model: model, zoomState: boardZoom, interactive: interactive, onUserSelect: { inspectorOpen = true })
-                        .overlay(alignment: .bottomTrailing) {
-                            if showsCapabilities {
-                                CapabilityLegendCard(coverage: projectCoverage ?? CapabilityOverlay.coverage(project: model.builder.project.root), interactive: interactive)
-                            }
+                    Group {
+                        if interactive {
+                            CanvasHost(model: model.workbench, id: "agents.builder")
+                        } else {
+                            WorkbenchCanvas(model: model.workbench, interactive: false)
                         }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if model.workbench.showsCapabilities {
+                            CapabilityLegendView(model: model.workbench, interactive: interactive)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Agent builder, \(model.builder.agentId), six slots")
                 }
-                .onChange(of: showsCapabilities) { _, on in
-                    if on && projectCoverage == nil {
-                        let root = model.builder.project.root
-                        Task.detached(priority: .userInitiated) {
-                            let cov = CapabilityOverlay.coverage(project: root)
-                            await MainActor.run { projectCoverage = cov }
+                .onChange(of: model.workbench.selection) { _, sel in
+                    guard interactive else { return }
+                    if case .block(let id) = sel {
+                        if id.hasPrefix("slot:"), let s = AgentSlot(rawValue: String(id.dropFirst(5))) {
+                            model.selectedSlot = s
+                            inspectorOpen = true
+                        } else if id == "slot:compare" {
+                            model.selectedSlot = .model
+                            inspectorOpen = true
                         }
                     }
                 }
@@ -320,7 +438,10 @@ public struct AgentsBuildView: View {
                 BuildPaletteRow(id: "perm.case", kind: .code, label: "Writes to its case", sub: "only", payload: "perm:case-only", dark: true),
                 BuildPaletteRow(id: "perm.classes", kind: .code, label: "Data classes", sub: b.dataClasses.joined(separator: " · "), payload: "perm:classes", dark: true),
             ]),
-        ], interactive: interactive) { row in model.drop(row.payload) }
+        ], interactive: interactive) { row in
+            model.drop(row.payload)
+            inspectorOpen = true
+        }
     }
 
     @ViewBuilder private var runBar: some View {
