@@ -39,6 +39,10 @@ public final class IntakeBuildModel {
     public private(set) var replay: IntakeReplayResult
     /// The replay before the last gate change ("re-ran 12 samples: same outcomes, 3 ms less per request").
     public private(set) var gateRerun: String?
+    /// LAB-3131 · Live WorkbenchCanvas model for Contract board & Rehearse (Figma marquee select, multi-block group drag, draggable section & outer frames).
+    public private(set) var workbench: WorkbenchModel
+
+    public static let lockReason = "Use the palette and inspector to edit the intake contract; drag blocks, selections or frames freely to arrange."
 
     public var tab: IntakeBuildTab = .board
     public var selectedCard: String?
@@ -72,11 +76,14 @@ public final class IntakeBuildModel {
         self.board = board
         self.runner = runner
         let s = InputGateStrip(json: board.project.inputGate)
+        let r = IntakeReplay.run(board.edited, strip: s, runner: runner)
         strip = s; savedStrip = s
-        replay = IntakeReplay.run(board.edited, strip: s, runner: runner)
+        replay = r
         selectedCard = board.cards.first { !$0.isLock }?.id
         selectedCheck = s.checks.first { !$0.isBuiltIn }?.id ?? s.checks.first?.id
-        rehearseSample = replay.outcomes.first { $0.splits }?.id ?? replay.outcomes.first?.id
+        rehearseSample = r.outcomes.first { $0.splits }?.id ?? r.outcomes.first?.id
+        workbench = WorkbenchModel(graph: Graph(), title: "intake/contract", kindTag: "CONTRACT", version: board.summaryLine, savedTo: "", palette: [])
+        rebuildWorkbench(keeping: nil)
     }
 
     public convenience init(project root: String, readOnly: Bool = false) throws {
@@ -86,7 +93,195 @@ public final class IntakeBuildModel {
     public var isDirty: Bool { !board.dirty.isEmpty || strip != savedStrip }
     public var gateChanged: Bool { strip != savedStrip }
 
-    func rerun() { replay = IntakeReplay.run(board.edited, strip: strip, runner: runner) }
+    func rerun() {
+        replay = IntakeReplay.run(board.edited, strip: strip, runner: runner)
+        rebuildWorkbench(keeping: workbench)
+    }
+
+    // MARK: WorkbenchCanvas projection (LAB-3131)
+
+    /// Rebuilds the shared `WorkbenchModel` from `board` + `strip`, preserving user layout & view transform.
+    public func rebuildWorkbench(keeping old: WorkbenchModel?) {
+        let (g, initialLayout, states) = Self.makeContractGraph(board: board, strip: strip)
+        var layout = initialLayout
+        if let old, !old.graph.blocks.isEmpty {
+            let pruned = old.layout.pruned(to: g)
+            for (k, v) in pruned.positions { layout.positions[k] = v }
+        }
+        let wb = WorkbenchModel(graph: g, layout: layout, title: "intake/contract", kindTag: "CONTRACT",
+                                version: board.summaryLine, savedTo: "", palette: [])
+        wb.checks = []
+        wb.editor.structureLock = Self.lockReason
+        wb.states = states
+        let root = board.project.root
+        wb.legendProvider = { CapabilityOverlay.coverage(project: root) }
+        if let old, !old.graph.blocks.isEmpty {
+            wb.viewport = old.viewport; wb.zoom = old.zoom; wb.pan = old.pan
+            wb.showsCapabilities = old.showsCapabilities
+            wb.capabilityLegend = old.capabilityLegend
+            if case .block(let b) = old.selection, g.block(b) != nil { wb.selection = .block(b) }
+            if case .blocks(let bs) = old.selection { wb.selection = .of(bs.filter { g.block($0) != nil }) }
+            if case .frame(let f) = old.selection, g.frame(f) != nil { wb.selection = .frame(f) }
+        } else {
+            wb.fit()
+        }
+        wb.onBlocksDropped = { [weak self, weak wb] dropped in
+            guard let self, let wb, dropped.count == 1, let (bid, pt) = dropped.first, bid.hasPrefix("card:") else { return false }
+            let cardId = String(bid.dropFirst(5))
+            let currentLane = self.board.card(cardId)?.useCase
+            let cp = CanvasPoint(pt.x + 80, pt.y + 28)
+            for f in wb.graph.frames where f.id.hasPrefix("lane:") {
+                let laneId = String(f.id.dropFirst(5))
+                if laneId != currentLane, let r = wb.scene.frames[f.id], r.contains(cp) {
+                    return self.drop("card:\(cardId)", on: "lane:\(laneId)")
+                }
+            }
+            return false
+        }
+        workbench = wb
+        applyRehearsalOverlay()
+    }
+
+    /// Applies (or clears) rehearsal highlighting + token pills on `workbench` when on the Rehearse tab.
+    public func applyRehearsalOverlay() {
+        guard tab == .rehearse else {
+            let (_, _, baseStates) = Self.makeContractGraph(board: board, strip: strip)
+            workbench.states = baseStates
+            workbench.tokens = [:]
+            return
+        }
+        let marks = rehearsalMarks()
+        let token = replay.outcomes.first { $0.id == rehearseSample }?.sample.token
+        var st: [BlockID: BlockState] = [:]
+        var toks: [BlockID: String] = [:]
+        for b in workbench.graph.blocks {
+            if marks.current == b.id {
+                st[b.id] = .selected
+                if let token { toks[b.id] = token }
+            } else if marks.lit.contains(b.id) {
+                st[b.id] = .lit
+            } else {
+                st[b.id] = .dim
+            }
+        }
+        workbench.states = st
+        workbench.tokens = toks
+    }
+
+    private static func makeContractGraph(board b: IntakeBoard, strip: InputGateStrip) -> (Graph, GraphLayout, [BlockID: BlockState]) {
+        var blocks: [Block] = []
+        var wires: [GraphWire] = []
+        var frames: [GraphFrame] = []
+        var positions: [BlockID: GraphPoint] = [:]
+        var states: [BlockID: BlockState] = [:]
+
+        let lanes = b.lanes
+        let laneX: Double = 560, targetX: Double = 810, rowH: Double = 84
+        var y: Double = 40
+        var laneRows: [(IntakeLane, Double, [BlockID])] = []
+        for l in lanes {
+            let startY = y
+            var members: [BlockID] = []
+            for (idx, cid) in l.cards.enumerated() {
+                guard let c = b.card(cid) else { continue }
+                let cy = startY + Double(idx) * rowH
+                let cardId = "card:\(c.id)", targetId = "target:\(c.id)"
+                let ex = c.examples[.yes]?.count ?? 0
+                let cardBlock = Block(
+                    id: cardId,
+                    kind: c.isLock ? .gate : .lm,
+                    typeRef: TypeRef(c.isLock ? .gate : .role, c.id, inputs: ["in"], outputs: ["out"],
+                                     inputDecls: ["in": PortDecl(.any)], outputDecls: ["out": PortDecl(.any)]),
+                    label: c.id,
+                    sub: c.isLock ? "locked · never routes" : "\(ex) example\(ex == 1 ? "" : "s")"
+                )
+                let (tKind, tLabel, tSub): (BlockKind, String, String) = {
+                    switch c.target {
+                    case .recipe(let rr): return (.data, rr.isEmpty ? "no recipe" : rr, "recipe")
+                    case .person(let who): return (.person, who ?? "a person", "decides")
+                    case .refuse: return (.code, "refuse", "with the reason")
+                    }
+                }()
+                let targetBlock = Block(
+                    id: targetId,
+                    kind: tKind,
+                    typeRef: TypeRef(tKind == .data ? .data : tKind == .person ? .gate : .role, targetId, inputs: ["in"],
+                                     inputDecls: ["in": PortDecl(.any)]),
+                    label: tLabel,
+                    sub: tSub
+                )
+                blocks.append(cardBlock)
+                blocks.append(targetBlock)
+                positions[cardId] = GraphPoint(x: laneX, y: cy)
+                positions[targetId] = GraphPoint(x: targetX, y: cy)
+                members.append(cardId); members.append(targetId)
+                if !l.enabled {
+                    states[cardId] = .dim
+                    states[targetId] = .dim
+                }
+                let need = b.needed(c)
+                let chip = c.isLock ? "always" : (l.enabled ? "≥ " + String(format: "%.2f", need) : "off")
+                var cw = GraphWire(id: "w.\(cardId).\(targetId)", from: PortRef(cardId, "out"), to: PortRef(targetId, "in"))
+                cw.properties["chip"] = .string(chip)
+                if !l.enabled { cw.properties["ghost"] = true }
+                wires.append(cw)
+                wires.append(GraphWire(id: "w.rec.\(cardId)", from: PortRef("recogniser", "out"), to: PortRef(cardId, "in")))
+            }
+            let h = Double(max(1, l.cards.count)) * rowH
+            laneRows.append((l, startY, members))
+            y += h + 36
+        }
+
+        let mid = max(80, min(y / 2 - 40, 240))
+        let mocked = b.edited.agents.contains { $0["type"]?.string == "intent-recogniser" && $0["emulator"]?["mock"] != nil }
+        let recSub: String = {
+            if let a = b.edited.agents.first(where: { $0["type"]?.string == "intent-recogniser" }) {
+                return "rules + " + (a["model"]?.string ?? "a small model")
+            }
+            return "keyword and pattern rules"
+        }()
+
+        let leadBlocks: [Block] = [
+            Block(id: "request", kind: .data, typeRef: TypeRef(.data, "request", outputs: ["out"], outputDecls: ["out": PortDecl(.any)]),
+                  label: "request", sub: "email · upload · webhook"),
+            Block(id: "gate", kind: .code, typeRef: TypeRef(.role, "input-gate", inputs: ["in"], outputs: ["clean", "blocked"],
+                  inputDecls: ["in": PortDecl(.any)], outputDecls: ["clean": PortDecl(.any), "blocked": PortDecl(.any)]),
+                  label: "input gate", sub: "\(strip.checks.count) checks"),
+            Block(id: "recogniser", kind: .small, typeRef: TypeRef(.role, "intent-recogniser", inputs: ["in"], outputs: ["out"], agent: "intent-recogniser",
+                  inputDecls: ["in": PortDecl(.any)], outputDecls: ["out": PortDecl(.any)]),
+                  label: "intent recogniser", sub: recSub, tag: mocked ? .mock : nil),
+            Block(id: "refuse", kind: .code, typeRef: TypeRef(.role, "refuse", inputs: ["in"], inputDecls: ["in": PortDecl(.any)]),
+                  label: "refuse", sub: "with the reason"),
+        ]
+        blocks = leadBlocks + blocks
+        positions["request"] = GraphPoint(x: 20, y: mid)
+        positions["gate"] = GraphPoint(x: 200, y: mid)
+        positions["recogniser"] = GraphPoint(x: 380, y: mid)
+        positions["refuse"] = GraphPoint(x: 380, y: mid + 150)
+
+        var wGateRec = GraphWire(id: "w.gate.rec", from: PortRef("gate", "clean"), to: PortRef("recogniser", "in"))
+        wGateRec.properties["chip"] = "clean"
+        var wGateRef = GraphWire(id: "w.gate.ref", from: PortRef("gate", "blocked"), to: PortRef("refuse", "in"))
+        wGateRef.properties["chip"] = "blocked"
+        wires = [
+            GraphWire(id: "w.req.gate", from: PortRef("request", "out"), to: PortRef("gate", "in")),
+            wGateRec,
+            wGateRef,
+        ] + wires
+
+        for (l, _, members) in laneRows where !members.isEmpty {
+            let title = l.title.replacingOccurrences(of: "Restricted: ", with: "")
+            let label = (l.restricted ? "RESTRICTED · " : "") + title.uppercased()
+            frames.append(GraphFrame(id: "lane:\(l.id)", kind: .lane, members: members, properties: ["title": .string(label)]))
+        }
+        if !blocks.isEmpty {
+            frames.append(GraphFrame(id: "budget", kind: .budget, members: blocks.map(\.id), properties: ["title": "INTAKE · CONTRACT"]))
+        }
+
+        let g = Graph(blocks: blocks, wires: wires, frames: frames, settings: ["intake": "contract"])
+        let l = GraphLayout(positions: positions)
+        return (g, l, states)
+    }
 
     /// Run a board edit; a refusal becomes the message and changes nothing.
     @discardableResult

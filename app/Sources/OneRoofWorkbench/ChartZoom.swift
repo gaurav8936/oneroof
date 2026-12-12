@@ -27,7 +27,9 @@ public final class ChartZoomRegistry {
     private var buttons: [String: WeakView] = [:]
 
     public func record(id: String, percent: Int) {
-        percents[id] = percent
+        if percents[id] != percent {
+            percents[id] = percent
+        }
     }
 
     public func percent(for id: String) -> Int? {
@@ -253,7 +255,8 @@ public struct ZoomControls: View {
     }
 
     public var body: some View {
-        let _ = { if interactive { Task { @MainActor in ChartZoomRegistry.shared.record(id: id, percent: zoomPercent) } } }()
+        let pct = zoomPercent
+        let _ = { if interactive { ChartZoomRegistry.shared.record(id: id, percent: pct) } }()
         Group {
             switch style {
             case .toolbar:

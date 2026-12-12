@@ -94,3 +94,28 @@ Measured 2026-12-12 12:28 PST on an isolated test copy of `2.2.4-dev.2+02d7db12`
 | Factory › Pan | 14.3 / 45.2 ms | **15.9 / 21.6 ms** | **−52.2%** (`hitch/s` 21.0 → 5.0) |
 | Factory › Zoom out | 17.4 / 21.0 ms | **19.7 / 14.0 ms** | **−33.3%** (`hitch/s` 20.9 → 2.3) |
 | Emulator › Map Pinch (34 blocks) | 53.5 / 48.5 ms | **38.8 / 36.7 ms** | **−24.3%** (`stalls>50` = 0) |
+
+
+---
+
+## 4. Progressive Measurements — `2.2.4-dev.3+ec3f261f` (`LAB-3130`)
+
+Measured 2026-12-12 13:01 PST on an isolated test copy of `2.2.4-dev.3+ec3f261f` (`1440×900`, Acme 2015 fixture, identical `hitch` script).
+
+Added unified Build toolbars (moved Emulator › System Map zoom into header), Blueprint Capabilities overlay + 85-tile legend on every Build screen, and outer + section bounding boxes on Evals, Ship, Intake, and Agents (60/60 gesture checks PASS).
+
+| Screen / Action | `dev.1` `longest_ms` | `dev.2` `longest_ms` | `dev.3` `longest_ms` | `dev.3` `p99` | `dev.3` `stalls>50` |
+|---|---:|---:|---:|---:|---:|
+| **Evals › Build** open | 4,438.3 ms | 81.9 ms | **98.7 ms** | 60.1 ms | 6 |
+| **Emulator › Map** open | 1,189.7 ms | 74.7 ms | **75.8 ms** | 14.5 ms | 2 |
+| **Train › Build** open | 1,293.2 ms | 253.2 ms | **229.2 ms** | 11.0 ms | 2 |
+| **Ship › Build** open | 641.7 ms | 75.2 ms | **323.5 ms** | 13.8 ms | 2 |
+| **Agents › Build** open | 566.4 ms | 252.1 ms | **265.4 ms** | 43.6 ms | 4 |
+| **Intake › Build** open | 697.6 ms | 335.9 ms | **327.1 ms** | 41.7 ms | 2 |
+| **Factory › Designer** open | 412.3 ms | 234.6 ms | **246.8 ms** | 17.4 ms | 2 |
+| **QA › Rig** open | 232.1 ms | 28.8 ms | **1.6 ms** | 10.1 ms | 0 |
+| Evals › Zoom / Fit / Pinch | 12.5 / 9.8 / 13.3 ms | 21.7 / 15.7 / 25.1 ms | **12.4 / 14.8 / 11.5 ms** | 14.8 / 13.4 / 17.2 ms | 0 / 0 / 0 |
+| Agents › Fit | 23.0 ms | 25.3 ms | **14.8 ms** | 16.3 ms | 0 |
+| Factory › Pan | 45.2 ms | 21.6 ms | **23.0 ms** | 17.8 ms | 0 |
+| Emulator › Map Pan / Pinch | 24.4 / 48.5 ms | 47.0 / 36.7 ms | **20.1 / 37.5 ms** | 19.3 / 36.6 ms | 0 / 0 |
+| Intake › Fit | 110.8 ms | 75.7 ms | **77.8 ms** | 22.4 ms | 1 |
