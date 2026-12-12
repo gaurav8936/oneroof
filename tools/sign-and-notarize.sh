@@ -2,6 +2,7 @@
 # oneroof · sign One Roof.app with a Developer ID, notarize it with Apple and staple the ticket.
 #
 #   tools/sign-and-notarize.sh "<path>/One Roof.app"                       sign + notarize + staple
+#   tools/sign-and-notarize.sh "<path>/One Roof.app" --sign-only           Developer ID sign + hardened runtime, no notary (LAB-3118 local upgrade)
 #   tools/sign-and-notarize.sh "<path>/One Roof.app" --runtime-test        ad-hoc sign WITH the hardened runtime (no Apple
 #                                                                         account needed): checks the app still works
 # Needs, once (see app/README.md › Signing):
@@ -14,10 +15,15 @@
 #   ONEROOF_NOTARY_PROFILE a notarytool keychain profile, made with:
 #                          xcrun notarytool store-credentials oneroof-notary --apple-id <id> --team-id <TEAMID>
 set -euo pipefail
-APP="${1:?usage: sign-and-notarize.sh <app> [--runtime-test]}"; MODE="${2:-}"
+APP="${1:?usage: sign-and-notarize.sh <app> [--sign-only|--runtime-test]}"; MODE="${2:-}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ENT="$ROOT/app/Resources/OneRoof.entitlements"
 [ -d "$APP" ] || { echo "no app at $APP" >&2; exit 2; }
+
+case "$MODE" in
+  ""|--sign-only|--runtime-test) ;;
+  *) echo "sign-and-notarize: unknown option $MODE" >&2; exit 2 ;;
+esac
 
 if [ "$MODE" = "--runtime-test" ]; then ID="-"; else ID="${ONEROOF_SIGN_IDENTITY:?set ONEROOF_SIGN_IDENTITY}"; fi
 TS=(--timestamp); [ "$ID" = "-" ] && TS=(--timestamp=none)
@@ -31,6 +37,7 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 codesign -dv "$APP" 2>&1 | grep -E "flags|Authority|TeamIdentifier" || true
 
 [ "$MODE" = "--runtime-test" ] && { echo "sign-and-notarize: ad-hoc + hardened runtime applied (not notarized)"; exit 0; }
+[ "$MODE" = "--sign-only" ] && { echo "sign-and-notarize: Developer ID signed + hardened runtime (notarization skipped for local upgrade)"; exit 0; }
 
 if [ -n "${ONEROOF_NOTARY_KEY:-}" ] && [ -f "${ONEROOF_NOTARY_KEY}" ]; then
   NOTARY=(--key "$ONEROOF_NOTARY_KEY" --key-id "${ONEROOF_NOTARY_KEY_ID:?set ONEROOF_NOTARY_KEY_ID}" --issuer "${ONEROOF_NOTARY_ISSUER:?set ONEROOF_NOTARY_ISSUER}")

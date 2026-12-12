@@ -55,8 +55,45 @@ def mac_state(number):
     return next((w.get('state', '') for w in p.get('workflows') or [] if w.get('name') == 'test-mac'), '')
 
 
+def local_tested_tree_pass(tree, tested_dirs=None):
+    """LAB-3115 / LAB-3119: check if Lane 2 already recorded a PASS for this exact tree on this Mac."""
+    if not tree:
+        return ''
+    if tested_dirs is None:
+        homes = {os.path.expanduser('~')}
+        try:
+            real_home = subprocess.check_output(
+                ['dscl', '.', '-read', f'/Users/{os.environ.get("USER", "")}', 'NFSHomeDirectory'],
+                text=True, stderr=subprocess.DEVNULL
+            ).split()[-1]
+            homes.add(real_home)
+        except (OSError, subprocess.CalledProcessError, IndexError):
+            pass
+        tested_dirs = []
+        for h in sorted(homes):
+            tested_dirs.append(os.path.join(h, 'Projects', 'oneroof', 'oneroof-data', 'tested-trees'))
+            tested_dirs.append(os.path.join(h, 'Projects', 'labs', 'labs-data', 'oneroof', 'tested-trees'))
+    for d in tested_dirs:
+        p = os.path.join(d, f'{tree}.json')
+        if os.path.isfile(p):
+            try:
+                j = json.load(open(p))
+                if j.get('status') == 'PASS' and j.get('tree') == tree:
+                    return f"tree {tree[:12]} already passed Lane 2 ({j.get('version', '?')} on {j.get('finished_at', '?')})"
+            except (OSError, ValueError):
+                pass
+    return ''
+
+
+def current_tree(sha):
+    try:
+        return subprocess.check_output(['git', 'rev-parse', f'{sha}^{{tree}}'], text=True, stderr=subprocess.DEVNULL).strip()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return ''
+
+
 def same_tree_commits(sha):
-    """This commit plus any parent with the identical tree (needs the parents in the clone; skipped if not)."""
+    """This commit plus any parent or recent local commit with the identical tree (handles shallow/merge clones)."""
     out = [sha]
     try:
         tree = subprocess.check_output(['git', 'rev-parse', f'{sha}^{{tree}}'], text=True, stderr=subprocess.DEVNULL).strip()
@@ -66,12 +103,18 @@ def same_tree_commits(sha):
             t = subprocess.check_output(['git', 'rev-parse', f'{p}^{{tree}}'], text=True, stderr=subprocess.DEVNULL).strip()
             if t == tree:
                 out.append(p)
+        # LAB-3115: also inspect recent commits reachable from refs (covers develop/main merge commits).
+        for line in subprocess.check_output(['git', 'log', '--all', '-n', '30', '--format=%H %T'],
+                                            text=True, stderr=subprocess.DEVNULL).splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == tree and parts[0] not in out:
+                out.append(parts[0])
     except (subprocess.CalledProcessError, FileNotFoundError):
         pass
     return out
 
 
-def decide(env, pipelines=None, state=None, sleep=time.sleep, wait_s=None):
+def decide(env, pipelines=None, state=None, sleep=time.sleep, wait_s=None, tested_dirs=None):
     """Return the skip reason, or '' to run the suite. pipelines/state are injectable for --self-test."""
     event = env.get('CI_PIPELINE_EVENT', '')
     if event not in ('push', 'pull_request'):
@@ -85,6 +128,10 @@ def decide(env, pipelines=None, state=None, sleep=time.sleep, wait_s=None):
     sha, me = env.get('CI_COMMIT_SHA', ''), int(env.get('CI_PIPELINE_NUMBER') or 0)
     if not sha:
         return ''
+    tree = env.get('_TREE', '') or current_tree(sha)
+    lane2_skip = local_tested_tree_pass(tree, tested_dirs=tested_dirs)
+    if lane2_skip:
+        return lane2_skip
     shas = set(env.get('_SAME_TREE', '').split()) or set(same_tree_commits(sha))
     pipelines = pipelines or (lambda: get('pipelines?perPage=50'))
     state = state or mac_state
@@ -135,8 +182,18 @@ def self_test():
     assert 'pipeline #9' in decide(merged, lambda: [dict(number=9, event='push', branch='lift/x', commit='def')], lambda n: 'success')
     def boom():
         raise OSError('down')
-    assert decide(code, boom) == ''
-    print('mac-scope self-test: 16 checks passed')
+    assert decide(code, boom, tested_dirs=[]) == ''
+    # LAB-3115 / LAB-3119: local Lane 2 tested-trees PASS skips CI
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        tsha = '1234567890abcdef1234567890abcdef12345678'
+        json.dump(dict(status='PASS', tree=tsha, version='2.2.4-dev.1', finished_at='2026-12-12T10:00:00Z'),
+                  open(os.path.join(td, f'{tsha}.json'), 'w'))
+        assert 'Lane 2' in decide(dict(code, _TREE=tsha), none, tested_dirs=[td])
+        json.dump(dict(status='FAIL', tree=tsha, version='2.2.4-dev.1', finished_at='2026-12-12T10:00:00Z'),
+                  open(os.path.join(td, f'{tsha}.json'), 'w'))
+        assert decide(dict(code, _TREE=tsha), none, tested_dirs=[td]) == ''
+    print('mac-scope self-test: 18 checks passed')
 
 
 if __name__ == '__main__':
