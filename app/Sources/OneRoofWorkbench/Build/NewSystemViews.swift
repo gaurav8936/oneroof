@@ -222,15 +222,17 @@ struct NewSystemDraft: View {
                         .help("The first draft runs on the archetype's stand-in samples and recordings until you add your own.")
                 }
                 let size = Self.size(p)
-                ZStack(alignment: .topLeading) {
-                    NewSystemWires(plan: p, selected: model.selected).frame(width: size.width, height: size.height)
-                    BoardCanvas(blocks: p.blocks.map { b in
-                        BoardBlock(id: b.id, kind: b.kind, label: b.label, sub: b.sub, rect: Self.rect(b),
-                                   state: model.selected == b.id ? .selected : .normal, ghost: b.ghost, tag: b.tag,
-                                   dark: b.kind == .write && !b.ghost)
-                    }, wires: [], size: size, interactive: interactive, tap: { model.select($0) })
+                ZoomableContainer(id: "newsystem.graph", contentSize: size, interactive: interactive) {
+                    ZStack(alignment: .topLeading) {
+                        NewSystemWires(plan: p, selected: model.selected).frame(width: size.width, height: size.height)
+                        BoardCanvas(blocks: p.blocks.map { b in
+                            BoardBlock(id: b.id, kind: b.kind, label: b.label, sub: b.sub, rect: Self.rect(b),
+                                       state: model.selected == b.id ? .selected : .normal, ghost: b.ghost, tag: b.tag,
+                                       dark: b.kind == .write && !b.ghost)
+                        }, wires: [], size: size, interactive: interactive, tap: { model.select($0) })
+                    }
+                    .frame(width: size.width, height: size.height, alignment: .topLeading)
                 }
-                .frame(width: size.width, height: size.height, alignment: .topLeading)
                 if let b = model.selectedBlock { why(b) }
                 if let r = model.rehearsal { rehearsed(r) }
                 cards(p)

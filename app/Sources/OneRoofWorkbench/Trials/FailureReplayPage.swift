@@ -21,7 +21,7 @@ struct FailureReplayPage: View {
                         topBar(r)
                         Divider()
                         legend(r)
-                        if let wb = model.replayCanvas { TrialsCanvas(model: wb, snapshot: snapshot).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                        if let wb = model.replayCanvas { TrialsCanvas(model: wb, snapshot: snapshot, id: "trials.replay").frame(maxWidth: .infinity, maxHeight: .infinity) }
                         HStack(alignment: .top, spacing: 14) { sawCard(r); probesCard(r) }
                             .padding(16)
                             .frame(height: 230)

@@ -190,7 +190,7 @@ struct ImpactPage: View {
     private var travelCard: some View {
         TrialsCard(title: "WHERE THE CHANGE TRAVELLED, BEFORE AND AFTER") {
             if let tr = model.preview?.travel, !tr.nodes.isEmpty {
-                ImpactTravelView(travel: tr)
+                ImpactTravelView(travel: tr, interactive: !snapshot)
             } else {
                 Text("No scenario crosses this change, so there is nowhere to draw it travelling.").wbFont(12).foregroundStyle(t.text2.color)
             }
@@ -299,34 +299,38 @@ struct ImpactPage: View {
 /// Four columns (change → blocks → where cases end → scenarios), fixed positions, curved wires drawn behind the nodes.
 struct ImpactTravelView: View {
     let travel: ImpactTravel
+    var interactive: Bool = true
     @Environment(\.wbTheme) private var t
     static let nodeW: CGFloat = 170, nodeH: CGFloat = 52, rowH: CGFloat = 78, colGap: CGFloat = 44
 
     var body: some View {
         let rows = (0...3).map { travel.column($0).count }.max() ?? 1
         let height = CGFloat(max(rows, 1)) * Self.rowH + 16
+        let width = 4 * Self.nodeW + 3 * Self.colGap + 16
         let pos = positions(height: height)
-        ZStack(alignment: .topLeading) {
-            Canvas { ctx, _ in
-                for e in travel.edges {
-                    guard let a = pos[e.from], let b = pos[e.to] else { continue }
-                    let from = CGPoint(x: a.x + Self.nodeW, y: a.y + Self.nodeH / 2), to = CGPoint(x: b.x, y: b.y + Self.nodeH / 2)
-                    var path = Path()
-                    path.move(to: from)
-                    let mid = (from.x + to.x) / 2
-                    path.addCurve(to: to, control1: CGPoint(x: mid, y: from.y), control2: CGPoint(x: mid, y: to.y))
-                    let colour = tone(e.verdict) ?? t.separatorStrong
-                    ctx.stroke(path, with: .color(colour.color), style: StrokeStyle(lineWidth: e.verdict == nil ? 1.2 : 2, dash: e.dashed ? [4, 4] : []))
-                    var arrow = Path()
-                    arrow.move(to: CGPoint(x: to.x - 7, y: to.y - 4)); arrow.addLine(to: to); arrow.addLine(to: CGPoint(x: to.x - 7, y: to.y + 4))
-                    ctx.stroke(arrow, with: .color(colour.color), lineWidth: 1.5)
+        ZoomableContainer(id: "trials.impact", contentSize: CGSize(width: width, height: height), interactive: interactive) {
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, _ in
+                    for e in travel.edges {
+                        guard let a = pos[e.from], let b = pos[e.to] else { continue }
+                        let from = CGPoint(x: a.x + Self.nodeW, y: a.y + Self.nodeH / 2), to = CGPoint(x: b.x, y: b.y + Self.nodeH / 2)
+                        var path = Path()
+                        path.move(to: from)
+                        let mid = (from.x + to.x) / 2
+                        path.addCurve(to: to, control1: CGPoint(x: mid, y: from.y), control2: CGPoint(x: mid, y: to.y))
+                        let colour = tone(e.verdict) ?? t.separatorStrong
+                        ctx.stroke(path, with: .color(colour.color), style: StrokeStyle(lineWidth: e.verdict == nil ? 1.2 : 2, dash: e.dashed ? [4, 4] : []))
+                        var arrow = Path()
+                        arrow.move(to: CGPoint(x: to.x - 7, y: to.y - 4)); arrow.addLine(to: to); arrow.addLine(to: CGPoint(x: to.x - 7, y: to.y + 4))
+                        ctx.stroke(arrow, with: .color(colour.color), lineWidth: 1.5)
+                    }
+                }
+                ForEach(travel.nodes) { n in
+                    node(n).frame(width: Self.nodeW, height: Self.nodeH).offset(x: pos[n.id]?.x ?? 0, y: pos[n.id]?.y ?? 0)
                 }
             }
-            ForEach(travel.nodes) { n in
-                node(n).frame(width: Self.nodeW, height: Self.nodeH).offset(x: pos[n.id]?.x ?? 0, y: pos[n.id]?.y ?? 0)
-            }
+            .frame(width: width, height: height, alignment: .topLeading)
         }
-        .frame(width: 4 * Self.nodeW + 3 * Self.colGap + 16, height: height, alignment: .topLeading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(8)
         .background(t.window.color.opacity(0.6), in: RoundedRectangle(cornerRadius: 9))

@@ -455,10 +455,12 @@ struct LiveWireLayer: View {
 /// has no scroll-wheel modifier for an arbitrary view).
 public struct CanvasHost: View {
     @Bindable var model: WorkbenchModel
-    public init(model: WorkbenchModel) { self.model = model }
+    public var id: String?
+    public init(model: WorkbenchModel, id: String? = nil) { self.model = model; self.id = id }
     public var body: some View {
         WorkbenchCanvas(model: model)
             .background(ScrollZoomCatcher(
+                id: id,
                 onScroll: { delta, at, zoomKey in
                     if zoomKey { model.zoom(by: Foundation.exp(Double(delta.height) * 0.01), around: at) } else { model.pan(by: delta) }
                 },
@@ -466,35 +468,63 @@ public struct CanvasHost: View {
     }
 }
 
-struct ScrollZoomCatcher: NSViewRepresentable {
-    var onScroll: (CGSize, CGPoint, Bool) -> Void
-    var onMagnify: (Double, CGPoint) -> Void
+public struct ScrollZoomCatcher: NSViewRepresentable {
+    public var id: String?
+    public var shouldConsumeScroll: ((CGSize, Bool) -> Bool)?
+    public var onScroll: (CGSize, CGPoint, Bool) -> Void
+    public var onMagnify: (Double, CGPoint) -> Void
 
-    func makeNSView(context: Context) -> CatcherView {
-        let v = CatcherView(); v.onScroll = onScroll; v.onMagnify = onMagnify; return v
+    public init(
+        id: String? = nil,
+        shouldConsumeScroll: ((CGSize, Bool) -> Bool)? = nil,
+        onScroll: @escaping (CGSize, CGPoint, Bool) -> Void,
+        onMagnify: @escaping (Double, CGPoint) -> Void
+    ) {
+        self.id = id
+        self.shouldConsumeScroll = shouldConsumeScroll
+        self.onScroll = onScroll
+        self.onMagnify = onMagnify
     }
-    func updateNSView(_ v: CatcherView, context: Context) { v.onScroll = onScroll; v.onMagnify = onMagnify }
 
-    final class CatcherView: NSView {
-        var onScroll: ((CGSize, CGPoint, Bool) -> Void)?
-        var onMagnify: ((Double, CGPoint) -> Void)?
+    public func makeNSView(context: Context) -> CatcherView {
+        let v = CatcherView()
+        v.identifier = id.map { NSUserInterfaceItemIdentifier($0) }
+        v.shouldConsumeScroll = shouldConsumeScroll
+        v.onScroll = onScroll
+        v.onMagnify = onMagnify
+        return v
+    }
+    public func updateNSView(_ v: CatcherView, context: Context) {
+        v.identifier = id.map { NSUserInterfaceItemIdentifier($0) }
+        v.shouldConsumeScroll = shouldConsumeScroll
+        v.onScroll = onScroll
+        v.onMagnify = onMagnify
+    }
+
+    public final class CatcherView: NSView {
+        public var shouldConsumeScroll: ((CGSize, Bool) -> Bool)?
+        public var onScroll: ((CGSize, CGPoint, Bool) -> Void)?
+        public var onMagnify: ((Double, CGPoint) -> Void)?
         private var monitor: Any?
-        override var isFlipped: Bool { true }
+        public override var isFlipped: Bool { true }
         /// Clicks pass through to the SwiftUI layers; only scroll and magnify events are taken, by a local monitor.
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        public override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        override func viewDidMoveToWindow() {
+        public override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] e in
-                guard let self, e.window === self.window else { return e }
+                guard let self, e.window === self.window, !self.isHiddenOrHasHiddenAncestor else { return e }
                 let p = self.convert(e.locationInWindow, from: nil)
                 guard self.bounds.contains(p) else { return e }
                 switch e.type {
                 case .scrollWheel:
                     let k = e.hasPreciseScrollingDeltas ? 1.0 : 10.0
-                    self.onScroll?(CGSize(width: e.scrollingDeltaX * k, height: e.scrollingDeltaY * k), p, e.modifierFlags.contains(.command))
+                    let delta = CGSize(width: e.scrollingDeltaX * k, height: e.scrollingDeltaY * k)
+                    let zoomKey = e.modifierFlags.contains(.command)
+                    if let check = self.shouldConsumeScroll, !check(delta, zoomKey) { return e }
+                    self.onScroll?(delta, p, zoomKey)
                 case .magnify:
                     self.onMagnify?(e.magnification, p)
                 default: return e

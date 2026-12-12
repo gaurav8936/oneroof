@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import OneRoofCore
+import OneRoofWorkbench
 
 // LAB-2966–2973 · Agent design in the studio. Agents › Architecture shows a system's roles (orchestrator, planner,
 // workers, adjudicators, people), each with its contract, budget and stop rule, and the live DAG. Factory › Agent run
@@ -387,7 +388,7 @@ struct ADDagGraph: View {
     var body: some View {
         let rows = levels.map(\.count).max() ?? 1
         return GeometryReader { g in graph(width: g.size.width) }
-            .frame(height: CGFloat(rows) * (Self.h + Self.rowGap) + 8)
+            .frame(height: CGFloat(rows) * (Self.h + Self.rowGap) + 46)
     }
 
     func graph(width avail: CGFloat) -> some View {
@@ -404,7 +405,7 @@ struct ADDagGraph: View {
                 pos[id] = CGPoint(x: CGFloat(ci) * (w + Self.colGap) + w / 2, y: top + CGFloat(ri) * (Self.h + Self.rowGap) + Self.h / 2)
             }
         }
-        return ScrollView(.horizontal) {
+        return ZoomableContainer(id: "agents.dag", contentSize: CGSize(width: width, height: height + 40), tokens: t) {
             ZStack(alignment: .topLeading) {
                 Path { path in
                     for n in plan.nodes {
@@ -427,7 +428,8 @@ struct ADDagGraph: View {
                 }
             }
             .frame(width: width, height: height, alignment: .topLeading)
-            .padding(.vertical, 4)
+            .padding(.top, 36)
+            .padding(.bottom, 4)
         }
     }
 }
@@ -493,26 +495,28 @@ private struct ADRunTimeline: View {
                 Text(String(format: "wall %.1f s · serial %.1f s · %@", report.result.wallSeconds, report.result.serialSeconds, LatencyModel.label))
                     .ui(10.5).foregroundStyle(t.text3.color)
             }
-            GeometryReader { g in
-                let lane = g.size.width - 150
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(a.enumerated()), id: \.offset) { _, x in
-                        HStack(spacing: 6) {
-                            Text(x.node + (x.part.map { "·" + $0 } ?? "") + (x.attempt > 1 ? " #\(x.attempt)" : ""))
-                                .ui(10, mono: true).foregroundStyle(t.text2.color).frame(width: 144, alignment: .trailing).lineLimit(1)
-                            ZStack(alignment: .leading) {
-                                Color.clear.frame(width: lane, height: 10)
-                                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                                    .fill(x.issues.isEmpty ? (x.outcome.tier == .l1 ? t.diffAddText.color.opacity(0.7) : t.accent.color.opacity(x.outcome.tier == .l3 ? 1 : 0.6)) : t.diffDelText.color)
-                                    .frame(width: max(2, lane * CGFloat(x.outcome.seconds / span)), height: 10)
-                                    .offset(x: lane * CGFloat(x.start / span))
+            ZoomableContainer(id: "factory.timeline", tokens: t) {
+                GeometryReader { g in
+                    let lane = g.size.width - 150
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(a.enumerated()), id: \.offset) { _, x in
+                            HStack(spacing: 6) {
+                                Text(x.node + (x.part.map { "·" + $0 } ?? "") + (x.attempt > 1 ? " #\(x.attempt)" : ""))
+                                    .ui(10, mono: true).foregroundStyle(t.text2.color).frame(width: 144, alignment: .trailing).lineLimit(1)
+                                ZStack(alignment: .leading) {
+                                    Color.clear.frame(width: lane, height: 10)
+                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                        .fill(x.issues.isEmpty ? (x.outcome.tier == .l1 ? t.diffAddText.color.opacity(0.7) : t.accent.color.opacity(x.outcome.tier == .l3 ? 1 : 0.6)) : t.diffDelText.color)
+                                        .frame(width: max(2, lane * CGFloat(x.outcome.seconds / span)), height: 10)
+                                        .offset(x: lane * CGFloat(x.start / span))
+                                }
                             }
+                            .frame(height: 12)
                         }
-                        .frame(height: 12)
                     }
                 }
+                .frame(height: CGFloat(a.count) * 14 + 4)
             }
-            .frame(height: CGFloat(a.count) * 14 + 4)
             HStack(spacing: 12) {
                 legend(t.diffAddText.color.opacity(0.7), "L1 code or cache")
                 legend(t.accent.color.opacity(0.6), "L2 cheap model")

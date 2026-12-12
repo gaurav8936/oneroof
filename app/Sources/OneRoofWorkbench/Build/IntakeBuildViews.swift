@@ -107,6 +107,7 @@ struct ContractBoardLayout {
 public struct IntakeBuildView: View {
     @Bindable var model: IntakeBuildModel
     var interactive: Bool
+    @State private var boardZoom = ChartZoomState()
     @Environment(\.wbTheme) private var t
 
     public init(model: IntakeBuildModel, interactive: Bool = true) { self.model = model; self.interactive = interactive }
@@ -198,12 +199,13 @@ public struct IntakeBuildView: View {
             }
             Spacer()
             if model.tab == .rehearse {
+                ZoomControls(model: boardZoom, id: "intake.board", style: .toolbar, interactive: interactive)
                 BuildButton("◀ Step") { model.step(-1) }
                 BuildButton("Step ▶") { model.step(1) }
                 BuildButton("Run all", primary: true) { model.runAll() }
             } else {
-                BuildButton("Tidy layout") {}
-                BuildButton("Fit") {}
+                BuildButton("Tidy layout") { withAnimation(WBMotion.snappy) { boardZoom.actualSize() } }
+                ZoomControls(model: boardZoom, id: "intake.board", style: .toolbar, interactive: interactive)
                 Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
                     .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
             }
@@ -224,7 +226,16 @@ public struct IntakeBuildView: View {
             }
             }
         }
-        if interactive { ScrollView([.horizontal, .vertical]) { content } } else { content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+        if interactive {
+            ZoomableContainer(id: "intake.board", state: boardZoom, interactive: true, showControls: false) {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
+            .contentShape(Rectangle())
+        } else {
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
     }
 
     @ViewBuilder private var help: some View {

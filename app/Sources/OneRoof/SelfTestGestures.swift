@@ -44,7 +44,7 @@ import OneRoofWorkbench
 @MainActor
 enum SelfTestGestures {
     static let verbs: Set<String> = ["axdump", "hit", "mdrag", "mclick", "wheel", "wheelcmd", "pinch", "key", "axexpect", "axmark",
-                                     "scrollexpect", "scrollmark", "designer", "wbexpect", "wbmark", "focusapp", "stickercheck", "fixture", "blockcheck"]
+                                     "scrollexpect", "scrollmark", "designer", "wbexpect", "wbmark", "zoomexpect", "zoommark", "focusapp", "stickercheck", "fixture", "blockcheck"]
 
     /// Handles a gesture step; false when `cmd` is not one. `done(delay)` continues the script.
     static func step(_ cmd: String, _ arg: String, app: AppDelegate, out: String, done: @escaping (Double) -> Void) -> Bool {
@@ -197,16 +197,33 @@ enum SelfTestGestures {
                 log("  CHECK \(ok ? "PASS" : "FAIL") canvas \(p[0]) \(p[1]) \(raw) (got \(got))")
             }
             done(0.1)
+        case "zoomexpect", "zoommark":
+            guard p.count >= (cmd == "zoomexpect" ? 3 : 2) else { log("  CHECK FAIL bad \(cmd) line '\(arg)'"); done(0.1); return true }
+            let got = ChartZoomRegistry.shared.percent(for: p[0]).map(String.init) ?? "none"
+            if cmd == "zoommark" { SelfTestHarness.marks[p[1]] = got; log("  mark \(p[1]) = \(got)") } else {
+                let raw = p[2...].joined(separator: " ")
+                let want = raw.hasPrefix("@") ? (SelfTestHarness.marks[String(raw.dropFirst())] ?? raw) : raw
+                let ok = SelfTestHarness.compare(got, p[1], want)
+                log("  CHECK \(ok ? "PASS" : "FAIL") zoom \(p[0]) \(p[1]) \(raw) (got \(got))")
+            }
+            done(0.1)
         default: return false
         }
         return true
     }
 
     /// The visible canvas's frame in window points (its scroll-and-pinch catcher has the canvas's frame).
-    static func canvasFrame(_ w: NSWindow) -> CGRect? {
+    /// When `id` is set, matches the catcher whose `identifier` equals `id` (LAB-3121).
+    static func canvasFrame(_ w: NSWindow, id: String? = nil) -> CGRect? {
         var found: NSView?
         func walk(_ v: NSView) {
-            if found == nil, String(describing: type(of: v)).contains("CatcherView"), !v.isHiddenOrHasHiddenAncestor, v.bounds.width > 50 { found = v }
+            if found == nil, String(describing: type(of: v)).contains("CatcherView"), !v.isHiddenOrHasHiddenAncestor {
+                if let id {
+                    if v.identifier?.rawValue == id && v.bounds.width > 30 { found = v }
+                } else if v.bounds.width > 50 {
+                    found = v
+                }
+            }
             v.subviews.forEach(walk)
         }
         if let root = w.contentView { walk(root) }
@@ -341,9 +358,19 @@ enum SelfTestGestures {
 
     static func point(_ token: String, in w: NSWindow, log: (String) -> Void) -> CGPoint? {
         let q = parse(token)
-        if q.sel.hasPrefix("blk:") || q.sel == "canvas" {   // a Designer block (its top-left + 24,16 on screen) or the canvas centre
+        if q.sel.hasPrefix("zoom:") {
+            let key = "zoom." + String(q.sel.dropFirst(5))
+            guard let v = ChartZoomRegistry.shared.buttonView(for: key) else { log("  no zoom button for '\(token)'"); return nil }
+            let r = windowRect(w.convertToScreen(v.convert(v.bounds, to: nil)), w)
+            return CGPoint(x: r.midX + q.off.x, y: r.midY + q.off.y)
+        }
+        if q.sel == "canvas" || q.sel.hasPrefix("canvas:") {
+            let cid = q.sel.hasPrefix("canvas:") ? String(q.sel.dropFirst(7)) : nil
+            guard let c = canvasFrame(w, id: cid) else { log("  no canvas for '\(token)'"); return nil }
+            return CGPoint(x: c.midX + q.off.x, y: c.midY + q.off.y)
+        }
+        if q.sel.hasPrefix("blk:") {   // a Designer block (its top-left + 24,16 on screen)
             guard let m = FactoryBuildCenter.shared.designer, let c = canvasFrame(w) else { log("  no canvas for '\(token)'"); return nil }
-            if q.sel == "canvas" { return CGPoint(x: c.midX + q.off.x, y: c.midY + q.off.y) }
             guard let g = m.layout.positions[String(q.sel.dropFirst(4))] else { log("  no block '\(token)'"); return nil }
             return CGPoint(x: c.minX + g.x * m.zoom + m.pan.width + 24 + q.off.x, y: c.minY + g.y * m.zoom + m.pan.height + 16 + q.off.y)
         }

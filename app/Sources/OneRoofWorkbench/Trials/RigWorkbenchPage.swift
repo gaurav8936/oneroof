@@ -192,41 +192,45 @@ struct RigCanvas: View {
             } isTargeted: { dropTargeted = $0 }
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: w * scale, height: h * scale, alignment: .topLeading)
-            Group {
-                if model.zoom != nil && interactive {
-                    ScrollView([.horizontal, .vertical]) { board }
-                } else {
-                    board.frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            VStack(spacing: 0) {
+                HStack {
+                    Spacer()
+                    ZoomControls(
+                        zoomPercent: Int((scale * 100).rounded()),
+                        id: "trials.rig",
+                        style: .overlay,
+                        interactive: interactive,
+                        onZoomOut: { model.zoomOut(from: fit) },
+                        onZoomIn: { model.zoomIn(from: fit) },
+                        onFit: { model.zoomToFit() },
+                        onActualSize: { model.actualSize() }
+                    )
+                }
+                Group {
+                    if model.zoom != nil && interactive {
+                        ScrollView([.horizontal, .vertical]) { board }
+                    } else {
+                        board.frame(width: geo.size.width, height: max(120, geo.size.height - 44), alignment: .topLeading)
+                    }
+                }
+                .clipped()
+                .background {
+                    if interactive {
+                        ScrollZoomCatcher(
+                            id: "trials.rig",
+                            shouldConsumeScroll: { _, zoomKey in zoomKey },
+                            onScroll: { delta, _, zoomKey in
+                                if zoomKey { model.zoom(by: Foundation.exp(Double(delta.height) * 0.01), from: fit) }
+                            },
+                            onMagnify: { m, _ in model.zoom(by: 1 + m, from: fit) }
+                        )
+                    }
                 }
             }
-            .overlay(alignment: .topTrailing) { zoomBar(fit) }
             .overlay { if dropTargeted { RoundedRectangle(cornerRadius: 12).stroke(t.accent.color, lineWidth: 2).allowsHitTesting(false) } }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Rig canvas")
-    }
-
-    /// LAB-2758 · − · Fit · + (the zoom; at a fixed zoom the canvas scrolls both ways).
-    private func zoomBar(_ fit: Double) -> some View {
-        HStack(spacing: 2) {
-            zoomButton("−", "Zoom out") { model.zoomOut(from: fit) }
-            Button { model.zoomToFit() } label: {
-                Text(model.zoomLabel(fit: fit)).wbFont(11, .semibold, mono: true).foregroundStyle(t.text.color).padding(.horizontal, 6)
-            }
-            .buttonStyle(.plain).disabled(!interactive)
-            .accessibilityLabel("Fit the rig in the view").accessibilityIdentifier("rig.zoom.fit")
-            zoomButton("+", "Zoom in") { model.zoomIn(from: fit) }
-        }
-        .padding(3)
-        .background(t.window.color, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(t.separator.color, lineWidth: 1))
-        .padding(8)
-    }
-
-    private func zoomButton(_ s: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(s).wbFont(13, .semibold).foregroundStyle(t.text.color).frame(width: 22, height: 20) }
-            .buttonStyle(.plain).disabled(!interactive)
-            .accessibilityLabel(label).accessibilityIdentifier(label == "Zoom in" ? "rig.zoom.in" : "rig.zoom.out")
     }
 
     private func dots(_ w: Double, _ h: Double) -> some View {

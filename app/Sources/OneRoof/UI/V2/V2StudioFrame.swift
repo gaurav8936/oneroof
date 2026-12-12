@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import OneRoofCore
+import OneRoofWorkbench
 
 // 2.0.16 · E3 / E6 · the frame every studio place uses (design reference § 7.2, § 7.3): a header row with the place's
 // tabs and, on the right, Designing (the project) and Running on (the target); then the four levels: the stage's
@@ -360,24 +361,26 @@ struct CapMap: View {
             }
             CoverageBar(count: c)
             HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Self.layers, id: \.self) { layer in
-                        let row = caps.filter { $0.layer == layer }
-                        if !row.isEmpty {
-                            HStack(alignment: .top, spacing: 10) {
-                                Text(layer.uppercased()).ui(10.5, .bold).tracking(0.6).foregroundStyle(t.text2.color).frame(width: 120, alignment: .leading)
-                                    .padding(.top, 8)
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], alignment: .leading, spacing: 8) {
-                                    ForEach(row) { cap in tile(cap, snap: snap, emu: emu) }
+                ZoomableContainer(id: "studio.capmap", tokens: t) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Self.layers, id: \.self) { layer in
+                            let row = caps.filter { $0.layer == layer }
+                            if !row.isEmpty {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Text(layer.uppercased()).ui(10.5, .bold).tracking(0.6).foregroundStyle(t.text2.color).frame(width: 120, alignment: .leading)
+                                        .padding(.top, 8)
+                                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], alignment: .leading, spacing: 8) {
+                                        ForEach(row) { cap in tile(cap, snap: snap, emu: emu) }
+                                    }
                                 }
+                                .padding(12)
+                                Rectangle().fill(t.separator.color).frame(height: 1)
                             }
-                            .padding(12)
-                            Rectangle().fill(t.separator.color).frame(height: 1)
                         }
                     }
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.surface.color))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(t.border.color, lineWidth: 1))
                 }
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(t.surface.color))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(t.border.color, lineWidth: 1))
                 detail(caps.first { $0.id == (selected ?? caps.first?.id) }, snap: snap, emu: emu)
                     .frame(width: 320)
             }

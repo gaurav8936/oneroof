@@ -133,14 +133,7 @@ struct BuildToolbar: View {
             Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
             Spacer(minLength: 8)
             button("Tidy layout") { model.tidy() }
-            button("−") { withAnimation(WBMotion.snappy) { model.zoomOut() } }.keyboardShortcut("-", modifiers: .command)
-                .accessibilityLabel("Zoom out").help("Zoom out (⌘−)")
-            Text("\(Int((model.zoom * 100).rounded())) %").wbFont(11, mono: true).foregroundStyle(t.text3.color).fixedSize()
-                .accessibilityHidden(true)
-            button("+") { withAnimation(WBMotion.snappy) { model.zoomIn() } }.keyboardShortcut("=", modifiers: .command)
-                .accessibilityLabel("Zoom in").help("Zoom in (⌘=)")
-            button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
-            button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
+            ZoomControls(model: model, id: "build", style: .toolbar, interactive: interactive, showPercent: true, keyboardShortcuts: true)
             HStack(spacing: 0) {
                 ForEach([false, true], id: \.self) { file in
                     let on = showsFile == file
@@ -235,7 +228,7 @@ struct BuildPlaceShell<Panel: View, Inspector: View, RunBar: View>: View {
                         .background(t.canvas.color)
                     } else {
                         Group {
-                            if snapshot { WorkbenchCanvas(model: workbench, interactive: false) } else { CanvasHost(model: workbench) }
+                            if snapshot { WorkbenchCanvas(model: workbench, interactive: false) } else { CanvasHost(model: workbench, id: "build") }
                         }
                         .frame(minHeight: 300)
                         panel
