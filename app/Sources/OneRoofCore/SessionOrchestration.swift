@@ -1,0 +1,391 @@
+import Foundation
+
+/// LAB-3139 · State machine for One Roof's closed-loop adversarial review orchestrator.
+/// Mirrors OpenAI Agents SDK bounded review-guardrail loops natively over `roofd` sessions.
+public enum ReviewLoopPhase: String, Codable, Equatable, Sendable {
+    case inactive
+    case awaitingDeliverable
+    case reviewing
+    case fixing
+    case passed
+    case needsDecision
+    case paused
+
+    public var label: String {
+        switch self {
+        case .inactive: return "Off"
+        case .awaitingDeliverable: return "Awaiting deliverable"
+        case .reviewing: return "Adversarial review"
+        case .fixing: return "Addressing findings"
+        case .passed: return "Verified ✓"
+        case .needsDecision: return "Needs decision"
+        case .paused: return "Paused"
+        }
+    }
+
+    public var isTerminal: Bool {
+        self == .inactive || self == .passed || self == .needsDecision
+    }
+}
+
+public enum ReviewVerdictKind: String, Codable, Equatable, Sendable {
+    case pending
+    case pass
+    case findings
+    case error
+}
+
+public struct ReviewRoundRecord: Codable, Equatable, Identifiable, Sendable {
+    public var id: Int { round }
+    public var round: Int
+    public var reviewerAgent: AgentKind
+    public var reviewerSessionId: String?
+    public var verdict: ReviewVerdictKind
+    public var summary: String
+    public var details: String
+    public var diffFingerprint: String
+    public var startedAt: Date
+    public var finishedAt: Date?
+
+    public init(
+        round: Int,
+        reviewerAgent: AgentKind,
+        reviewerSessionId: String? = nil,
+        verdict: ReviewVerdictKind = .pending,
+        summary: String = "",
+        details: String = "",
+        diffFingerprint: String = "",
+        startedAt: Date = Date(),
+        finishedAt: Date? = nil
+    ) {
+        self.round = round
+        self.reviewerAgent = reviewerAgent
+        self.reviewerSessionId = reviewerSessionId
+        self.verdict = verdict
+        self.summary = summary
+        self.details = details
+        self.diffFingerprint = diffFingerprint
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+    }
+}
+
+/// One authorized helper coding agent/model in a session's Agents-as-Tools delegation pool.
+public struct DelegationSlot: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var agent: AgentKind
+    public var model: String?
+    public var label: String
+    public var roleHint: String
+    public var meteredAPI: Bool
+
+    public init(
+        id: String,
+        agent: AgentKind,
+        model: String? = nil,
+        label: String,
+        roleHint: String,
+        meteredAPI: Bool
+    ) {
+        self.id = id
+        self.agent = agent
+        self.model = model
+        self.label = label
+        self.roleHint = roleHint
+        self.meteredAPI = meteredAPI
+    }
+}
+
+/// LAB-3139 · Persisted per-session orchestration state (Auto-Routing, Multi-Model Delegation, Closed-Loop Adversarial Review).
+public struct SessionOrchestration: Codable, Equatable, Sendable {
+    public var autoRouted: Bool
+    public var routingReason: String?
+    public var maxSubagents: Int
+    public var allowMeteredSubagents: Bool
+    public var delegationRoster: [DelegationSlot]
+    public var adversarialReviewEnabled: Bool
+    public var reviewerAgent: AgentKind?
+    public var reviewerModel: String?
+    public var maxReviewRounds: Int
+    public var reviewPhase: ReviewLoopPhase
+    public var currentRound: Int
+    public var activeReviewerSessionId: String?
+    public var activeVerdictPath: String?
+    public var initialCommit: String?
+    public var lastReviewedFingerprint: String?
+    public var rounds: [ReviewRoundRecord]
+
+    public init(
+        autoRouted: Bool = false,
+        routingReason: String? = nil,
+        maxSubagents: Int = 0,
+        allowMeteredSubagents: Bool = false,
+        delegationRoster: [DelegationSlot] = [],
+        adversarialReviewEnabled: Bool = false,
+        reviewerAgent: AgentKind? = nil,
+        reviewerModel: String? = nil,
+        maxReviewRounds: Int = 3,
+        reviewPhase: ReviewLoopPhase = .inactive,
+        currentRound: Int = 0,
+        activeReviewerSessionId: String? = nil,
+        activeVerdictPath: String? = nil,
+        initialCommit: String? = nil,
+        lastReviewedFingerprint: String? = nil,
+        rounds: [ReviewRoundRecord] = []
+    ) {
+        self.autoRouted = autoRouted
+        self.routingReason = routingReason
+        self.maxSubagents = maxSubagents
+        self.allowMeteredSubagents = allowMeteredSubagents
+        self.delegationRoster = delegationRoster
+        self.adversarialReviewEnabled = adversarialReviewEnabled
+        self.reviewerAgent = reviewerAgent
+        self.reviewerModel = reviewerModel
+        self.maxReviewRounds = max(1, min(5, maxReviewRounds))
+        self.reviewPhase = adversarialReviewEnabled ? (reviewPhase == .inactive ? .awaitingDeliverable : reviewPhase) : .inactive
+        self.currentRound = currentRound
+        self.activeReviewerSessionId = activeReviewerSessionId
+        self.activeVerdictPath = activeVerdictPath
+        self.initialCommit = initialCommit
+        self.lastReviewedFingerprint = lastReviewedFingerprint
+        self.rounds = rounds
+    }
+
+    public var statusLine: String {
+        guard adversarialReviewEnabled else {
+            return maxSubagents > 0 ? "Delegation up to \(maxSubagents)" : ""
+        }
+        let who = reviewerAgent?.displayName ?? "Reviewer"
+        switch reviewPhase {
+        case .inactive: return ""
+        case .awaitingDeliverable: return "Review loop armed · \(who) (0/\(maxReviewRounds))"
+        case .reviewing: return "Adversarial review · \(who) (round \(currentRound)/\(maxReviewRounds))"
+        case .fixing: return "Fixing findings · round \(currentRound)/\(maxReviewRounds)"
+        case .passed: return "Verified ✓ by \(who) (round \(currentRound)/\(maxReviewRounds))"
+        case .needsDecision: return "Needs decision · \(who) findings after \(currentRound)/\(maxReviewRounds) rounds"
+        case .paused: return "Review loop paused (round \(currentRound)/\(maxReviewRounds))"
+        }
+    }
+}
+
+/// Pure, unit-testable planning, roster construction, prompt generation, and verdict parsing for `SessionOrchestration`.
+public enum OrchestrationPlanner {
+
+    /// Pick a cross-family adversarial reviewer for `coder`, respecting live quota, routing policy, and Gemini opt-in.
+    public static func pickAdversarialReviewer(
+        coder: AgentKind,
+        policy: RoutingPolicy,
+        usage: [SeatUsage],
+        settings: AppSettings,
+        claudeSeats: [String] = AccountResolver.claudeAccounts()
+    ) -> RouteSuggestion {
+        let suggestion = Router.suggest(
+            kind: "review",
+            budget: "normal",
+            usage: usage,
+            policy: policy,
+            avoid: coder,
+            claudeSeats: claudeSeats
+        )
+        if settings.isAgentEnabled(suggestion.agent), suggestion.agent.vendorFamily != coder.vendorFamily {
+            return suggestion
+        }
+        // Fallback across enabled subscription seats in a different vendor family.
+        let fallbacks: [AgentKind] = [.codex, .claude, .agy, .kimi]
+            .filter { settings.isAgentEnabled($0) && $0.vendorFamily != coder.vendorFamily }
+        let pick = fallbacks.first ?? (coder == .claude ? .codex : .claude)
+        return RouteSuggestion(agent: pick, account: pick == .claude ? claudeSeats.first : nil, model: nil,
+                               reason: "cross-family adversarial reviewer for \(coder.displayName)")
+    }
+
+    /// Build the bounded Agents-as-Tools delegation roster for a Lead session.
+    /// Subscription seats come first ($0 API); metered open-weight API models are included ONLY when `allowMeteredAPI == true`.
+    public static func buildDelegationRoster(
+        lead: AgentKind,
+        maxSubagents: Int,
+        allowMeteredAPI: Bool,
+        settings: AppSettings,
+        usage: [SeatUsage]
+    ) -> [DelegationSlot] {
+        guard maxSubagents > 0 else { return [] }
+        let bySeat = Dictionary(usage.map { ($0.seat, $0) }, uniquingKeysWith: { a, _ in a })
+
+        func headroomNote(_ agent: AgentKind) -> String {
+            let seatKey = agent == .claude ? (settings.defaults(for: .claude).account ?? "Claude1") : agent.displayName
+            if let u = bySeat[seatKey], let pct = u.fiveHour ?? u.sevenDay {
+                return "\(Int(pct.rounded()))% used"
+            }
+            return "flat sub"
+        }
+
+        var slots: [DelegationSlot] = []
+        let subscriptionSpecs: [(AgentKind, String)] = [
+            (.claude, "architecture, complex multi-file edits & verification"),
+            (.codex, "isolated code slices, tests & diff review"),
+            (.agy, "codebase research, UI verification & browser/workspace checks"),
+            (.kimi, "parallel file refactors & long-context scanning"),
+        ]
+
+        // Prefer non-lead vendors first so the Lead gains true cross-model diversity, then allow Lead's own family for parallel slices.
+        let ordered = subscriptionSpecs.filter { $0.0 != lead } + subscriptionSpecs.filter { $0.0 == lead }
+        for (agent, hint) in ordered where settings.isAgentEnabled(agent) {
+            if slots.count >= maxSubagents { break }
+            slots.append(DelegationSlot(
+                id: "sub-\(agent.rawValue)",
+                agent: agent,
+                model: nil,
+                label: "\(agent.displayName) (\(headroomNote(agent)))",
+                roleHint: hint,
+                meteredAPI: false
+            ))
+        }
+
+        if allowMeteredAPI, slots.count < maxSubagents, !settings.hostedConnections.isEmpty {
+            let connByProvider = Dictionary(settings.hostedConnections.map { ($0.provider, $0) }, uniquingKeysWith: { a, _ in a })
+            let verifiedCheap = HostedModel.verified
+                .filter { connByProvider[$0.provider] != nil }
+                .sorted { $0.inputPerMillion < $1.inputPerMillion }
+            var addedModels: Set<String> = []
+            for hm in verifiedCheap {
+                if slots.count >= maxSubagents { break }
+                if addedModels.contains(hm.displayName) { continue }
+                addedModels.insert(hm.displayName)
+                let cap = Int(connByProvider[hm.provider]?.sessionBudgetUSD ?? 1)
+                slots.append(DelegationSlot(
+                    id: "api-\(hm.provider.rawValue)-\(hm.displayName)",
+                    agent: .opencode,
+                    model: hm.id,
+                    label: "OpenCode · \(hm.displayName) ($\(cap) cap)",
+                    roleHint: "low-cost bulk edits & parallel checks via \(hm.provider.displayName)",
+                    meteredAPI: true
+                ))
+            }
+        }
+
+        return Array(slots.prefix(maxSubagents))
+    }
+
+    /// Generates the concise Agents-as-Tools delegation instructions appended to the Lead session's opening prompt.
+    public static func delegationPromptBlock(for orch: SessionOrchestration) -> String {
+        var lines: [String] = []
+        if orch.maxSubagents > 0, !orch.delegationRoster.isEmpty {
+            let billing = orch.allowMeteredSubagents
+                ? "Subscription seats + opted-in metered open-weight API models (respect per-session $ cap)."
+                : "Subscription seats ONLY ($0 API; do NOT call metered API endpoints)."
+            lines.append("Orchestration & Delegation (Agents-as-Tools, max \(orch.maxSubagents) helper models):")
+            lines.append("- You are the Lead Planner accountable for the end-to-end deliverable.")
+            lines.append("- When work cleanly splits into parallel slices or specialist checks, delegate via `run-agent` / `roof session` in isolated git worktrees (never edit the same files concurrently).")
+            lines.append("- Billing guard: \(billing)")
+            lines.append("- Authorized helper roster:")
+            for slot in orch.delegationRoster {
+                let modelTag = slot.model.map { " [\($0)]" } ?? ""
+                lines.append("  * \(slot.label)\(modelTag) — \(slot.roleHint)")
+            }
+        }
+        if orch.adversarialReviewEnabled, let rev = orch.reviewerAgent {
+            lines.append("Adversarial Review Loop (automated by One Roof, up to \(orch.maxReviewRounds) rounds):")
+            lines.append("- When you finish with a diff, One Roof will automatically trigger a read-only cross-family adversarial review by \(rev.displayName).")
+            lines.append("- If findings come back, fix them cleanly with evidence and tests; One Roof will re-verify until PASS or round \(orch.maxReviewRounds). Never push or merge automatically.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Deterministic read-only adversarial review prompt for Round N.
+    public static func reviewerPrompt(
+        coderName: String,
+        coderAgent: AgentKind,
+        repoPath: String,
+        objective: String,
+        doneWhen: String,
+        round: Int,
+        maxRounds: Int,
+        verdictPath: String,
+        diffSummary: String
+    ) -> String {
+        let doneLine = doneWhen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "(none specified — verify correctness, regressions, edge cases, and tests)"
+            : doneWhen
+        return """
+        ADVERSARIAL REVIEW — ROUND \(round) OF \(maxRounds) (READ-ONLY)
+
+        You are an independent, adversarial QA & code reviewer checking the work of \(coderAgent.displayName) ("\(coderName)").
+        Target repository: \(repoPath)
+        Task objective: \(objective)
+        Done when: \(doneLine)
+
+        Current diff summary:
+        \(diffSummary.isEmpty ? "(inspect `git status` and `git diff` directly in \(repoPath))" : diffSummary)
+
+        Rules:
+        1. READ-ONLY: Do NOT modify source files, do NOT commit, and do NOT push.
+        2. Assume there is a real bug, missing edge case, broken invariant, missing/removed test, or scope leak until proven otherwise by reading the diff and running relevant checks.
+        3. Cite exact `file:line` evidence for every finding. Do NOT nitpick style unless it causes a real bug or violates explicit repo rules.
+        4. Write your final structured verdict to the EXACT file path below (create parent folders if needed):
+           \(verdictPath)
+
+        Required format of \(verdictPath):
+        - Line 1 MUST be either `VERDICT: PASS` or `VERDICT: FINDINGS`
+        - Line 2: `SUMMARY: <one concise sentence>`
+        - If `VERDICT: FINDINGS`: list numbered actionable items with `file:line`, what is wrong, and the concrete check that proves it fixed.
+        - If `VERDICT: PASS`: list the exact checks/files you verified.
+        """
+    }
+
+    /// Parse a reviewer's `verdict.md` file deterministically.
+    public static func parseVerdict(_ raw: String) -> (kind: ReviewVerdictKind, summary: String, body: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return (.error, "Empty verdict file", "") }
+        let lines = trimmed.components(separatedBy: .newlines)
+        var kind: ReviewVerdictKind = .findings
+        var foundVerdict = false
+        var summary = ""
+        for line in lines.prefix(12) {
+            let cleaned = line
+                .replacingOccurrences(of: "*", with: "")
+                .replacingOccurrences(of: "#", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            let upper = cleaned.uppercased()
+            if !foundVerdict, upper.hasPrefix("VERDICT:") {
+                let val = upper.dropFirst("VERDICT:".count).trimmingCharacters(in: .whitespaces)
+                if val.hasPrefix("PASS") || val.hasPrefix("APPROVED") || val.hasPrefix("OK") {
+                    kind = .pass
+                    foundVerdict = true
+                } else if val.hasPrefix("FINDING") || val.hasPrefix("FAIL") || val.hasPrefix("REJECT") || val.hasPrefix("CHANGES") {
+                    kind = .findings
+                    foundVerdict = true
+                }
+            } else if summary.isEmpty, upper.hasPrefix("SUMMARY:") {
+                summary = String(cleaned.dropFirst("SUMMARY:".count)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        if !foundVerdict {
+            let upperAll = trimmed.uppercased()
+            if upperAll.contains("VERDICT: PASS") { kind = .pass }
+            else if upperAll.contains("VERDICT: FINDINGS") { kind = .findings }
+            else { kind = .error }
+        }
+        if summary.isEmpty {
+            summary = kind == .pass ? "Adversarial review passed" : (kind == .findings ? "Findings reported by adversarial reviewer" : "Could not parse VERDICT line")
+        }
+        return (kind, summary, trimmed)
+    }
+
+    /// Structured feedback message sent automatically into the live primary coding agent when a review returns FINDINGS.
+    public static func coderFixPrompt(
+        round: Int,
+        maxRounds: Int,
+        reviewerAgent: AgentKind,
+        verdictBody: String
+    ) -> String {
+        let clipped = verdictBody.count > 4000 ? String(verdictBody.prefix(4000)) + "\n… (truncated; see review verdict file)" : verdictBody
+        return """
+        [One Roof Orchestrator · Adversarial Review Round \(round)/\(maxRounds) — FINDINGS from \(reviewerAgent.displayName)]
+
+        The independent cross-family adversarial review found issues to address before sign-off:
+
+        \(clipped)
+
+        Please address each valid finding with concrete fixes and verification tests (if a finding is a false positive, explain briefly with file:line evidence). When you finish, One Roof will automatically run Round \(round + 1)/\(maxRounds) to verify. Do not push or merge.
+        """
+    }
+}

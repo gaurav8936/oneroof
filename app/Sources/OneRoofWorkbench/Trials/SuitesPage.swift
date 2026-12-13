@@ -28,7 +28,7 @@ public struct SuitesPage: View {
                     }
                     columns
                     Text("WHEN SUITES RUN, AND WHAT THEY HOLD BACK").wbFont(11, .bold).foregroundStyle(t.text2.color)
-                    SuitesGraph(model: model)
+                    SuitesGraph(model: model, interactive: !snapshot)
                     if !model.problems.isEmpty {
                         ForEach(model.problems, id: \.self) { Text("X10 · \($0)").wbFont(11.5).foregroundStyle(t.diffDelText.color) }
                     }
@@ -237,6 +237,7 @@ public struct SuitesPage: View {
 /// Triggers → sets → what they hold back, from the file (one block per trigger used, per set, per hold).
 struct SuitesGraph: View {
     let model: SuitesPageModel
+    var interactive: Bool = true
     @Environment(\.wbTheme) private var t
 
     static let box = CGSize(width: 150, height: 50)
@@ -256,45 +257,48 @@ struct SuitesGraph: View {
     var body: some View {
         let pos = positions
         let rows = max(model.triggerNodes.count, model.sets.count, model.holdNodes.count + 1)
-        ZStack(alignment: .topLeading) {
-            Canvas { ctx, _ in
-                for e in model.edges {
-                    guard let a = pos[e.from], let b = pos[e.to] else { continue }
-                    let from = CGPoint(x: a.x + Self.box.width, y: a.y + Self.box.height / 2), to = CGPoint(x: b.x, y: b.y + Self.box.height / 2)
-                    var path = Path()
-                    path.move(to: from)
-                    path.addCurve(to: to, control1: CGPoint(x: from.x + 40, y: from.y), control2: CGPoint(x: to.x - 40, y: to.y))
-                    ctx.stroke(path, with: .color(t.text3.color), lineWidth: 1.2)
-                    var arrow = Path()
-                    arrow.move(to: to); arrow.addLine(to: CGPoint(x: to.x - 7, y: to.y - 4)); arrow.addLine(to: CGPoint(x: to.x - 7, y: to.y + 4)); arrow.closeSubpath()
-                    ctx.fill(arrow, with: .color(t.text3.color))
+        let graphSize = CGSize(width: Self.columnX[2] + Self.box.width + 20, height: CGFloat(rows) * Self.rowH)
+        ZoomableContainer(id: "trials.suites", contentSize: graphSize, interactive: interactive) {
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, _ in
+                    for e in model.edges {
+                        guard let a = pos[e.from], let b = pos[e.to] else { continue }
+                        let from = CGPoint(x: a.x + Self.box.width, y: a.y + Self.box.height / 2), to = CGPoint(x: b.x, y: b.y + Self.box.height / 2)
+                        var path = Path()
+                        path.move(to: from)
+                        path.addCurve(to: to, control1: CGPoint(x: from.x + 40, y: from.y), control2: CGPoint(x: to.x - 40, y: to.y))
+                        ctx.stroke(path, with: .color(t.text3.color), lineWidth: 1.2)
+                        var arrow = Path()
+                        arrow.move(to: to); arrow.addLine(to: CGPoint(x: to.x - 7, y: to.y - 4)); arrow.addLine(to: CGPoint(x: to.x - 7, y: to.y + 4)); arrow.closeSubpath()
+                        ctx.fill(arrow, with: .color(t.text3.color))
+                    }
+                }
+                .frame(width: graphSize.width, height: graphSize.height)
+                ForEach(Array(model.edges.enumerated()), id: \.offset) { _, e in
+                    if let l = e.label, let a = pos[e.from], let b = pos[e.to] {
+                        Text(l).wbFont(10, .semibold).foregroundStyle(t.text.color)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .background(t.window.color, in: RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(t.separator.color, lineWidth: 1))
+                            .fixedSize()
+                            .offset(x: (a.x + Self.box.width + b.x) / 2 - 24, y: (a.y + b.y) / 2 + Self.box.height / 2 - 9)
+                    }
+                }
+                ForEach(model.triggerNodes, id: \.self) { tr in
+                    node(tr.title, tr.sub, kind: .trigger).offset(x: pos["trigger:\(tr.rawValue)"]!.x, y: pos["trigger:\(tr.rawValue)"]!.y)
+                }
+                ForEach(model.sets) { s in
+                    node("\(s.name) · \(model.members[s.id]?.count ?? 0)", s.modeText, kind: model.selected == s.id ? .selectedSet : .set)
+                        .offset(x: pos["set:\(s.id)"]!.x, y: pos["set:\(s.id)"]!.y)
+                }
+                ForEach(model.holdNodes, id: \.self) { h in
+                    node(h.title, h == .saveAsLive ? "per place" : h == .promote ? "in Ship" : "red when broken", kind: h == .badge ? .badge : .hold)
+                        .offset(x: pos["hold:\(h.rawValue)"]!.x, y: pos["hold:\(h.rawValue)"]!.y)
                 }
             }
-            .frame(width: Self.columnX[2] + Self.box.width + 20, height: CGFloat(rows) * Self.rowH)
-            ForEach(Array(model.edges.enumerated()), id: \.offset) { _, e in
-                if let l = e.label, let a = pos[e.from], let b = pos[e.to] {
-                    Text(l).wbFont(10, .semibold).foregroundStyle(t.text.color)
-                        .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(t.window.color, in: RoundedRectangle(cornerRadius: 4))
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(t.separator.color, lineWidth: 1))
-                        .fixedSize()
-                        .offset(x: (a.x + Self.box.width + b.x) / 2 - 24, y: (a.y + b.y) / 2 + Self.box.height / 2 - 9)
-                }
-            }
-            ForEach(model.triggerNodes, id: \.self) { tr in
-                node(tr.title, tr.sub, kind: .trigger).offset(x: pos["trigger:\(tr.rawValue)"]!.x, y: pos["trigger:\(tr.rawValue)"]!.y)
-            }
-            ForEach(model.sets) { s in
-                node("\(s.name) · \(model.members[s.id]?.count ?? 0)", s.modeText, kind: model.selected == s.id ? .selectedSet : .set)
-                    .offset(x: pos["set:\(s.id)"]!.x, y: pos["set:\(s.id)"]!.y)
-            }
-            ForEach(model.holdNodes, id: \.self) { h in
-                node(h.title, h == .saveAsLive ? "per place" : h == .promote ? "in Ship" : "red when broken", kind: h == .badge ? .badge : .hold)
-                    .offset(x: pos["hold:\(h.rawValue)"]!.x, y: pos["hold:\(h.rawValue)"]!.y)
-            }
+            .frame(width: graphSize.width, height: graphSize.height, alignment: .topLeading)
         }
-        .frame(width: Self.columnX[2] + Self.box.width + 20, height: CGFloat(rows) * Self.rowH, alignment: .topLeading)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(model.edges.map { "\($0.from) to \($0.to)" + ($0.label.map { ", \($0)" } ?? "") }.joined(separator: "; "))
     }
 

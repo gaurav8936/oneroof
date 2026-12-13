@@ -43,8 +43,8 @@ import OneRoofWorkbench
 /// Points may also be `blk:<block id>` (a Designer block, its top-left + 24,16) or `canvas` (the canvas's centre).
 @MainActor
 enum SelfTestGestures {
-    static let verbs: Set<String> = ["axdump", "hit", "mdrag", "mclick", "wheel", "wheelcmd", "pinch", "key", "axexpect", "axmark",
-                                     "scrollexpect", "scrollmark", "designer", "wbexpect", "wbmark", "focusapp", "stickercheck", "fixture", "blockcheck"]
+    static let verbs: Set<String> = ["axdump", "hit", "mdrag", "mclick", "wheel", "wheelcmd", "wheelmouse", "pinch", "key", "axexpect", "axmark",
+                                     "scrollexpect", "scrollmark", "designer", "wbexpect", "wbmark", "zoomexpect", "zoommark", "focusapp", "stickercheck", "fixture", "blockcheck"]
 
     /// Handles a gesture step; false when `cmd` is not one. `done(delay)` continues the script.
     static func step(_ cmd: String, _ arg: String, app: AppDelegate, out: String, done: @escaping (Double) -> Void) -> Bool {
@@ -98,6 +98,15 @@ enum SelfTestGestures {
             if let e = scroll(at, w, dy: 0, dx: 0, phase: 4, command: cmd == "wheelcmd") { evs.append(e) }   // … ended
             if let e = evs.first { log("  wheel event: window \(e.window?.windowNumber ?? -1) (main \(w.windowNumber)) at \(Int(e.locationInWindow.x)),\(Int(e.locationInWindow.y)) dy \(e.scrollingDeltaY) precise \(e.hasPreciseScrollingDeltas) phase \(e.phase.rawValue)") }
             post(evs, every: 1.0 / 60) { log("  scrolled at \(fmt(at)) \(n)×(\(dy),\(dx))\(cmd == "wheelcmd" ? " with ⌘" : "")"); done(0.8) }
+        case "wheelmouse":   // LAB-3129: physical mouse-wheel scroll (non-continuous, no gesture phases, no ⌘) -> zooms around pointer
+            guard p.count >= 2, let at = point(p[0], in: w, log: log), let dy = Double(p[1]) else { log("  bad wheelmouse '\(arg)'"); done(0.2); return true }
+            let n = max(1, Int(p.count > 2 ? p[2] : "4") ?? 4)
+            var evs: [NSEvent] = []
+            for _ in 0..<n {
+                if let e = mouseWheel(at, w, dy: dy) { evs.append(e) }
+            }
+            if let e = evs.first { log("  wheelmouse event: dy \(e.scrollingDeltaY) precise \(e.hasPreciseScrollingDeltas) phase \(e.phase.rawValue)") }
+            post(evs, every: 1.0 / 60) { log("  mouse-wheeled at \(fmt(at)) \(n)×(\(dy))"); done(0.8) }
         case "pinch":
             guard p.count >= 2, let at = point(p[0], in: w, log: log), let total = Double(p[1]) else { log("  bad pinch '\(arg)'"); done(0.2); return true }
             let n = p.count > 2 ? max(1, Int(p[2]) ?? 8) : 8
@@ -197,16 +206,39 @@ enum SelfTestGestures {
                 log("  CHECK \(ok ? "PASS" : "FAIL") canvas \(p[0]) \(p[1]) \(raw) (got \(got))")
             }
             done(0.1)
+        case "zoomexpect", "zoommark":
+            guard p.count >= (cmd == "zoomexpect" ? 3 : 2) else { log("  CHECK FAIL bad \(cmd) line '\(arg)'"); done(0.1); return true }
+            let got: String
+            if p[0].hasPrefix("btn:") {
+                let key = "zoom." + String(p[0].dropFirst(4))
+                got = ChartZoomRegistry.shared.buttonView(for: key) != nil ? "1" : "0"
+            } else {
+                got = ChartZoomRegistry.shared.percent(for: p[0]).map(String.init) ?? "none"
+            }
+            if cmd == "zoommark" { SelfTestHarness.marks[p[1]] = got; log("  mark \(p[1]) = \(got)") } else {
+                let raw = p[2...].joined(separator: " ")
+                let want = raw.hasPrefix("@") ? (SelfTestHarness.marks[String(raw.dropFirst())] ?? raw) : raw
+                let ok = SelfTestHarness.compare(got, p[1], want)
+                log("  CHECK \(ok ? "PASS" : "FAIL") zoom \(p[0]) \(p[1]) \(raw) (got \(got))")
+            }
+            done(0.1)
         default: return false
         }
         return true
     }
 
     /// The visible canvas's frame in window points (its scroll-and-pinch catcher has the canvas's frame).
-    static func canvasFrame(_ w: NSWindow) -> CGRect? {
+    /// When `id` is set, matches the catcher whose `identifier` equals `id` (LAB-3121).
+    static func canvasFrame(_ w: NSWindow, id: String? = nil) -> CGRect? {
         var found: NSView?
         func walk(_ v: NSView) {
-            if found == nil, String(describing: type(of: v)).contains("CatcherView"), !v.isHiddenOrHasHiddenAncestor, v.bounds.width > 50 { found = v }
+            if found == nil, String(describing: type(of: v)).contains("CatcherView"), !v.isHiddenOrHasHiddenAncestor {
+                if let id {
+                    if v.identifier?.rawValue == id && v.bounds.width > 30 { found = v }
+                } else if v.bounds.width > 50 {
+                    found = v
+                }
+            }
             v.subviews.forEach(walk)
         }
         if let root = w.contentView { walk(root) }
@@ -341,9 +373,20 @@ enum SelfTestGestures {
 
     static func point(_ token: String, in w: NSWindow, log: (String) -> Void) -> CGPoint? {
         let q = parse(token)
-        if q.sel.hasPrefix("blk:") || q.sel == "canvas" {   // a Designer block (its top-left + 24,16 on screen) or the canvas centre
+        if q.sel.hasPrefix("zoom:") {
+            let key = "zoom." + String(q.sel.dropFirst(5))
+            guard let v = ChartZoomRegistry.shared.buttonView(for: key) else { log("  no zoom button for '\(token)'"); return nil }
+            w.contentView?.layoutSubtreeIfNeeded()
+            let r = windowRect(w.convertToScreen(v.convert(v.bounds, to: nil)), w)
+            return CGPoint(x: r.midX + q.off.x, y: r.midY + q.off.y)
+        }
+        if q.sel == "canvas" || q.sel.hasPrefix("canvas:") {
+            let cid = q.sel.hasPrefix("canvas:") ? String(q.sel.dropFirst(7)) : nil
+            guard let c = canvasFrame(w, id: cid) else { log("  no canvas for '\(token)'"); return nil }
+            return CGPoint(x: c.midX + q.off.x, y: c.midY + q.off.y)
+        }
+        if q.sel.hasPrefix("blk:") {   // a Designer block (its top-left + 24,16 on screen)
             guard let m = FactoryBuildCenter.shared.designer, let c = canvasFrame(w) else { log("  no canvas for '\(token)'"); return nil }
-            if q.sel == "canvas" { return CGPoint(x: c.midX + q.off.x, y: c.midY + q.off.y) }
             guard let g = m.layout.positions[String(q.sel.dropFirst(4))] else { log("  no block '\(token)'"); return nil }
             return CGPoint(x: c.minX + g.x * m.zoom + m.pan.width + 24 + q.off.x, y: c.minY + g.y * m.zoom + m.pan.height + 16 + q.off.y)
         }
@@ -489,6 +532,18 @@ enum SelfTestGestures {
         cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(w.windowNumber))
         cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(w.windowNumber))
         if command { cg.flags = .maskCommand }
+        return attach(NSEvent(cgEvent: cg), to: w, at: p)
+    }
+
+    /// A physical mouse-wheel scroll (line units, non-continuous, no trackpad phase, no ⌘; LAB-3129).
+    static func mouseWheel(_ p: CGPoint, _ w: NSWindow, dy: Double) -> NSEvent? {
+        guard let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(dy.rounded()), wheel2: 0, wheel3: 0) else { return nil }
+        cg.location = globalPoint(p, w)
+        cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
+        cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: 0)
+        cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: 0)
+        cg.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(w.windowNumber))
+        cg.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(w.windowNumber))
         return attach(NSEvent(cgEvent: cg), to: w, at: p)
     }
 

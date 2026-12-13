@@ -22,7 +22,9 @@ final class FactoryBuildCenter: ObservableObject {
     @Published private(set) var library: FactoryLibraryModel?
     @Published var showingTypes = false
     @Published var error: String?
+    @Published private(set) var loadingLibrary = false
     private var libraryPath: String?
+    private var libraryGen = 0
     /// V2 F7: how a gate answered on the In flight canvas reaches the app (`AppModel.answerGate`), set by the place page.
     var answerGate: ((_ runId: String, _ gate: String, _ answer: String) -> Void)?
     /// V2 F7: shows the Factory place (a system-map double-click from another place); set by the window.
@@ -33,20 +35,30 @@ final class FactoryBuildCenter: ObservableObject {
     var project: ProjectRef { ProjectCenter.shared.current }
     var themeName: ThemeName { NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .midnight : .daylight }
 
-    /// The Library for the open project (rebuilt when the project changes or after a save).
-    func libraryModel() -> FactoryLibraryModel? {
+    /// Loads the Library off `@MainActor` so opening Factory › Build never freezes the UI (LAB-3129).
+    func ensureLibraryLoaded() async {
         let p = project.path
-        guard !p.isEmpty else { return nil }
-        if libraryPath != p || library == nil { reloadLibrary() }
-        return library
+        let ro = project.readOnly
+        guard !p.isEmpty else { library = nil; libraryPath = nil; return }
+        if libraryPath == p, library != nil { return }
+        if loadingLibrary { return }
+        loadingLibrary = true
+        libraryGen += 1
+        let gen = libraryGen
+        let built: FactoryLibraryModel = await Task.detached(priority: .userInitiated) {
+            let builders = RecipesV2.load().recipes.filter { $0.kind == .builder }.compactMap { try? RecipeCodec().graph(from: Data($0.json.utf8)) }
+            return FactoryLibraryModel(project: p, builders: builders, example: ro)
+        }.value
+        loadingLibrary = false
+        guard gen == libraryGen, project.path == p else { return }
+        library = built
+        libraryPath = p
     }
 
     func reloadLibrary() {
-        let p = project.path
-        guard !p.isEmpty else { library = nil; return }
-        let builders = RecipesV2.load().recipes.filter { $0.kind == .builder }.compactMap { try? RecipeCodec().graph(from: Data($0.json.utf8)) }
-        library = FactoryLibraryModel(project: p, builders: builders, example: project.readOnly)
-        libraryPath = p
+        library = nil
+        libraryPath = nil
+        Task { await ensureLibraryLoaded() }
     }
 
     func open(_ card: LibraryCard) {
@@ -70,11 +82,17 @@ final class FactoryBuildCenter: ObservableObject {
     @discardableResult
     func attach(_ m: WorkbenchModel) -> WorkbenchModel {
         m.versions.openHit = { [weak self] hit in self?.openHit(hit) }
-        // V2 F9 batch 3 (LAB-2638): the run bar's projected $ a case and p50, from the emulator's record and Trials' newest run.
+        // V2 F9 batch 3 (LAB-2638) / LAB-3129: hydrate projected $ a case and p50 off `@MainActor` so Designer opens cleanly.
         if let root = m.projectPath, let recipe = m.graph.settings["recipe"]?.string {
-            let engine = EmulatorHub.shared.server(for: root)?.engine
-            let store = (try? SystemProject.load(root)).map { RunStore(project: $0) }
-            m.projection = CostProjection.load(project: root, recipe: recipe, graph: m.graph, engine: engine, store: store)
+            let graph = m.graph
+            Task { [weak m] in
+                let proj: CostProjection? = await Task.detached(priority: .utility) {
+                    let engine = EmulatorHub.shared.server(for: root)?.engine
+                    let store = (try? SystemProject.load(root)).map { RunStore(project: $0) }
+                    return CostProjection.load(project: root, recipe: recipe, graph: graph, engine: engine, store: store)
+                }.value
+                m?.projection = proj
+            }
         }
         // Trials T3e: Save draft / Save as live, held by the project's must-pass trial sets; a saved draft opens back.
         if let h = m.attachSaveAsLive() {
@@ -217,6 +235,7 @@ struct FactoryBuildPage: View {
             }
             .frame(width: 1240, height: 860)
         }
+        .task(id: projects.currentPath) { await center.ensureLibraryLoaded() }
         .onChange(of: projects.currentPath) { _, _ in center.designer = nil; center.tab = .library; center.reloadLibrary() }
         .onChange(of: center.tab) { _, tb in center.select(tb) }
         // The overlay's own "Designing" (or the run bar's Rehearse) moves the tab with it.
@@ -251,8 +270,14 @@ struct FactoryBuildPage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         default:
-            if let lib = center.libraryModel() {
+            if let lib = center.library {
                 FactoryLibraryView(model: lib, open: { center.open($0) }, newRecipe: { center.newRecipe(nil) }, startFromType: { center.showingTypes = true })
+            } else if !projects.current.path.isEmpty {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Loading Factory…").ui(13).foregroundStyle(t.text2.color)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Text("No project is open. Choose one under Designing.").ui(14).foregroundStyle(t.text2.color)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

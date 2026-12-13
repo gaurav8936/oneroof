@@ -18,6 +18,15 @@ struct ContractBoardLayout {
 
     static let laneX: CGFloat = 494, cardW: CGFloat = 172, targetW: CGFloat = 168, rowH: CGFloat = 64, blockH: CGFloat = 54
 
+    static func boardSize(_ b: IntakeBoard) -> CGSize {
+        var y: CGFloat = 30
+        for l in b.lanes {
+            let h = CGFloat(max(1, l.cards.count)) * Self.rowH + 22
+            y += h + 18
+        }
+        return CGSize(width: Self.laneX + Self.cardW + Self.targetW + 86, height: max(y + 10, 470))
+    }
+
     init(_ b: IntakeBoard, selectedCard: String?, selectedLane: String?, marks: (lit: Set<String>, current: String?, wires: Set<String>)? = nil,
          token: String? = nil) {
         let lanes = b.lanes
@@ -30,6 +39,8 @@ struct ContractBoardLayout {
         }
         let height = max(y + 10, 470)
         size = CGSize(width: Self.laneX + Self.cardW + Self.targetW + 86, height: height)
+        // LAB-3130: outer plot bounding box wrapping the entire Intake contract board.
+        frames.append(BoardFrame(id: "outer:contract", rect: CGRect(x: 6, y: 12, width: size.width - 12, height: height - 18), label: "INTAKE · CONTRACT", kind: .strip))
         let mid = min(height / 2 - 40, 220)
         func state(_ id: String, selected: Bool = false) -> BlockState {
             if let m = marks { return m.current == id ? .selected : m.lit.contains(id) ? .lit : .dim }
@@ -107,12 +118,18 @@ struct ContractBoardLayout {
 public struct IntakeBuildView: View {
     @Bindable var model: IntakeBuildModel
     var interactive: Bool
+    @State private var boardZoom = ChartZoomState()
+    /// LAB-3129 · Right inspector starts collapsed on live canvases; opens on toggle or when the user selects a card/lane.
+    @State private var inspectorOpen = false
+    /// LAB-3130 · Blueprint Capabilities overlay on Intake Build.
+    @State private var showsCapabilities = false
+    @State private var projectCoverage: CapabilityCoverage?
     @Environment(\.wbTheme) private var t
 
     public init(model: IntakeBuildModel, interactive: Bool = true) { self.model = model; self.interactive = interactive }
 
     public var body: some View {
-        BuildShell {
+        BuildShell(interactive: interactive, inspectorOpen: $inspectorOpen) {
             palette
         } toolbar: {
             toolbar
@@ -167,26 +184,31 @@ public struct IntakeBuildView: View {
 
     private func tapPalette(_ r: BuildPaletteRow) {
         switch r.payload {
-        case "intake.custom": model.tab = .gate; model.addDraftCheck()
-        case let p where p.hasPrefix("gate:"): model.tab = .gate; model.selectedCheck = String(p.dropFirst(5))
+        case "intake.custom": model.tab = .gate; model.addDraftCheck(); inspectorOpen = true
+        case let p where p.hasPrefix("gate:"): model.tab = .gate; model.selectedCheck = String(p.dropFirst(5)); inspectorOpen = true
         case "intake.lock", "intake.person", "intake.refuse":
             if let c = model.selectedCard { model.drop(r.payload, on: "card:\(c)") } else { model.message = "Select a card first, or drag onto one" }
         // LAB-2735: new intents and use cases are made on the board; the controls are edited in place in the lane.
         case "intake.intent":
             let lane = model.selectedLane ?? model.selected?.useCase ?? model.board.lanes.first { !$0.restricted }?.id
             model.creating = .intent(lane: lane)
+            inspectorOpen = true
             model.message = "New intent: name it and pick its lane; it routes to the lane's recipe"
         case "intake.usecase":
             model.creating = .useCase
+            inspectorOpen = true
             model.message = "New use case: a lane of its own, routed to a recipe or restricted"
         default:
             let lane = model.selectedLane ?? model.selected?.useCase ?? model.board.lanes.first?.id
             if let lane { model.drop(r.payload, on: "lane:\(lane)") }
+            inspectorOpen = true
             model.message = "\(IntakeControlItem(payload: r.payload)?.title ?? "Control"): edit it in place in the lane's inspector (controls only tighten)"
         }
     }
 
     // MARK: Toolbar
+
+    private var usesWorkbenchCanvas: Bool { model.tab == .board || model.tab == .rehearse }
 
     private var toolbar: some View {
         HStack(spacing: 10) {
@@ -198,13 +220,21 @@ public struct IntakeBuildView: View {
             }
             Spacer()
             if model.tab == .rehearse {
-                BuildButton("◀ Step") { model.step(-1) }
-                BuildButton("Step ▶") { model.step(1) }
-                BuildButton("Run all", primary: true) { model.runAll() }
+                ZoomControls(model: model.workbench, id: "intake.board", style: .toolbar, interactive: interactive, keyboardShortcuts: true)
+                BuildButton("◀ Step") { model.step(-1); model.applyRehearsalOverlay() }
+                BuildButton("Step ▶") { model.step(1); model.applyRehearsalOverlay() }
+                BuildButton("Run all", primary: true) { model.runAll(); model.applyRehearsalOverlay() }
+            } else if model.tab == .board {
+                BuildButton("Tidy layout") { model.workbench.tidy() }
+                ZoomControls(model: model.workbench, id: "intake.board", style: .toolbar, interactive: interactive, keyboardShortcuts: true)
+                CapabilityToggle(model: model.workbench, interactive: interactive)
+                Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color).fixedSize()
+                    .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
             } else {
-                BuildButton("Tidy layout") {}
-                BuildButton("Fit") {}
-                Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color)
+                BuildButton("Tidy layout") { withAnimation(WBMotion.snappy) { boardZoom.actualSize() } }
+                ZoomControls(model: boardZoom, id: "intake.board", style: .toolbar, interactive: interactive)
+                CapabilityToggleButton(isOn: $showsCapabilities, interactive: interactive)
+                Text("Graph | YAML").wbFont(12, .semibold).foregroundStyle(t.text.color).fixedSize()
                     .padding(.horizontal, 10).padding(.vertical, 5).background(t.control.color, in: RoundedRectangle(cornerRadius: 7))
             }
         }
@@ -213,18 +243,81 @@ public struct IntakeBuildView: View {
     // MARK: Board area
 
     @ViewBuilder private var boardArea: some View {
-        let content = Group {
-            switch model.tab {
-            case .board: ContractBoardCanvas(model: model, interactive: interactive)
-            case .gate: GateStripCanvas(model: model, interactive: interactive)
-            case .examples: ExampleLanesView(model: model, interactive: interactive)
-            case .rehearse: VStack(alignment: .leading, spacing: 0) {
-                RehearseChips(model: model, interactive: interactive)
-                ContractBoardCanvas(model: model, interactive: interactive, rehearsing: true)
+        if usesWorkbenchCanvas {
+            VStack(alignment: .leading, spacing: 0) {
+                if model.tab == .rehearse {
+                    RehearseChips(model: model, interactive: interactive)
+                }
+                Group {
+                    if interactive {
+                        CanvasHost(model: model.workbench, id: "intake.board")
+                    } else {
+                        WorkbenchCanvas(model: model.workbench, interactive: false)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if model.workbench.showsCapabilities {
+                        CapabilityLegendView(model: model.workbench, interactive: interactive)
+                    }
+                }
+                .onAppear {
+                    if interactive { DispatchQueue.main.async { model.workbench.fit() } }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .onChange(of: model.workbench.selection) { _, sel in
+                guard interactive else { return }
+                switch sel {
+                case .block(let id):
+                    if id.hasPrefix("card:") || id.hasPrefix("target:") {
+                        let cid = String(id.split(separator: ":", maxSplits: 1)[1])
+                        model.select(card: cid)
+                        inspectorOpen = true
+                    }
+                case .frame(let id):
+                    if id.hasPrefix("lane:") {
+                        model.select(lane: String(id.dropFirst("lane:".count)))
+                        inspectorOpen = true
+                    }
+                default: break
+                }
+            }
+            .onChange(of: model.tab) { _, _ in model.applyRehearsalOverlay() }
+            .onChange(of: model.rehearseSample) { _, _ in model.applyRehearsalOverlay() }
+            .onChange(of: model.rehearseStep) { _, _ in model.applyRehearsalOverlay() }
+        } else {
+            let content = Group {
+                switch model.tab {
+                case .gate: GateStripCanvas(model: model, interactive: interactive)
+                case .examples: ExampleLanesView(model: model, interactive: interactive)
+                default: EmptyView()
+                }
+            }
+            if interactive {
+                ZoomableContainer(id: "intake.board", state: boardZoom, fillHeight: true, interactive: true, showControls: false) {
+                    content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if showsCapabilities {
+                        CapabilityLegendCard(coverage: projectCoverage ?? CapabilityOverlay.coverage(project: model.board.project.root), interactive: true)
+                    }
+                }
+                .onChange(of: showsCapabilities) { _, on in
+                    if on && projectCoverage == nil {
+                        let root = model.board.project.root
+                        Task.detached(priority: .userInitiated) {
+                            let cov = CapabilityOverlay.coverage(project: root)
+                            await MainActor.run { projectCoverage = cov }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
+                .contentShape(Rectangle())
+            } else {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        if interactive { ScrollView([.horizontal, .vertical]) { content } } else { content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
     }
 
     @ViewBuilder private var help: some View {
@@ -232,7 +325,7 @@ public struct IntakeBuildView: View {
             Text(m).foregroundStyle((model.messageIsRefusal ? t.needsText : t.text2).color).lineLimit(2)
         } else {
             switch model.tab {
-            case .board: Text("Each lane is a use case. Intents are cards inside it; the wire out of a card says where its requests go. A lock card catches requests that must never be routed to a crew, whatever the model thinks.")
+            case .board: Text("Drag on empty canvas to box-select blocks; drag a lane or outer frame to move a section together. Click a card or lane to inspect.")
             case .gate: Text("Drag a check onto another to take its place; the samples re-run. Built-in checks are moved or set to note, never removed.")
             case .examples: Text("Drag an example between Yes, Near miss and No; it is re-scored against the board at once.")
             case .rehearse: Text("One sample across the board: the request, the input gate, the recogniser, then each intent's own wire.")
@@ -306,6 +399,7 @@ struct ContractBoardCanvas: View {
     @Bindable var model: IntakeBuildModel
     var interactive: Bool
     var rehearsing = false
+    var onUserSelect: (() -> Void)? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -315,9 +409,15 @@ struct ContractBoardCanvas: View {
         ZStack(alignment: .topLeading) {
             BoardCanvas(blocks: l.blocks, wires: l.wires, frames: l.frames, size: l.size, interactive: interactive && !rehearsing,
                         tap: { id in
-                            if id.hasPrefix("card:") || id.hasPrefix("target:") { model.select(card: String(id.split(separator: ":", maxSplits: 1)[1])) }
+                            if id.hasPrefix("card:") || id.hasPrefix("target:") {
+                                model.select(card: String(id.split(separator: ":", maxSplits: 1)[1]))
+                                onUserSelect?()
+                            }
                         },
-                        tapFrame: { id in model.select(lane: String(id.dropFirst("lane:".count))) },
+                        tapFrame: { id in
+                            model.select(lane: String(id.dropFirst("lane:".count)))
+                            onUserSelect?()
+                        },
                         drop: { payload, id in model.drop(payload, on: id) },
                         drag: { id in id.hasPrefix("card:") ? id : nil },          // LAB-2735: a card drags to another lane
                         dropFrame: { payload, id in model.drop(payload, on: id) })

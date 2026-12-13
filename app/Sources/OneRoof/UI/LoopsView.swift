@@ -1035,7 +1035,7 @@ struct LoopEditor: View {
                     field("Agent") {
                         HStack(spacing: 8) {
                             FieldMenu(title: draft.loop.agent.displayName, expand: false) {
-                                ForEach(AgentKind.allCases.filter(\.isAgent)) { a in Button(a.displayName) { draft.loop.agent = a } }
+                                ForEach(AgentKind.allCases.filter { $0.isAgent && (settings.isAgentEnabled($0) || draft.loop.agent == $0) }) { a in Button(a.displayName) { draft.loop.agent = a } }
                             }
                             TextField("model (optional)", text: Binding(get: { draft.loop.model ?? "" },
                                                                          set: { draft.loop.model = $0.isEmpty ? nil : $0 }))

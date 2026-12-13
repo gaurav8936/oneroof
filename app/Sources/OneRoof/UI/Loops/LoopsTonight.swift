@@ -145,7 +145,7 @@ struct LoopScheduleSessionCard: View {
     @State private var done: String?
     @State private var repos: [String] = []
 
-    private var agents: [AgentKind] { AgentKind.allCases.filter { $0.isAgent && !$0.isHosted } }
+    private var agents: [AgentKind] { AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) } }
 
     var body: some View {
         LoopCard(padding: 18) {

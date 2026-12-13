@@ -83,7 +83,7 @@ public enum DockSeats {
     public static func facts(settings: AppSettings, home: String = NSHomeDirectory()) -> Facts {
         let fm = FileManager.default
         var installed: Set<AgentKind> = []
-        for k in AgentKind.allCases where k.isAgent && !k.isHosted && AccountResolver.installed(k.cliName, home: home) { installed.insert(k) }
+        for k in AgentKind.allCases where k.isAgent && !k.isHosted && settings.isAgentEnabled(k) && AccountResolver.installed(k.cliName, home: home) { installed.insert(k) }
         var hosted: Set<AgentKind> = []
         if let r = settings.hostedRuntime, !settings.hostedConnections.isEmpty {
             for k in [AgentKind.opencode, .goose] {

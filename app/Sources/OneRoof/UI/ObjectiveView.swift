@@ -257,7 +257,7 @@ struct StepCard: View {
             HStack(spacing: 10) {
                 if editable {
                     Picker("", selection: Binding(get: { step.agentKind }, set: { var s = step; s.agent = $0.rawValue; if $0 != .claude { s.account = nil }; model.updateStep(objective, s) })) {
-                        ForEach(AgentKind.allCases.filter(\.isAgent)) { Text($0.displayName).tag($0) }
+                        ForEach(AgentKind.allCases.filter { $0.isAgent && (model.settings.isAgentEnabled($0) || step.agentKind == $0) }) { Text($0.displayName).tag($0) }
                     }.labelsHidden().fixedSize()
                     if step.agentKind == .claude {
                         Picker("", selection: Binding(get: { step.account ?? "Claude1" }, set: { var s = step; s.account = $0; model.updateStep(objective, s) })) {

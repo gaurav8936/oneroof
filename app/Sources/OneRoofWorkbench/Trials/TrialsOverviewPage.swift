@@ -90,7 +90,7 @@ struct TrialsOverviewPage: View {
     private func mapCard(_ o: TrialsOverview) -> some View {
         TrialsCard(title: "THE SYSTEM MAP · LAST RUN, BY BLOCK", trailing: "Run #\(o.run.number) ▸") {
             if let wb = model.heatMap {
-                TrialsCanvas(model: wb, snapshot: snapshot)
+                TrialsCanvas(model: wb, snapshot: snapshot, id: "trials.overview")
                     .frame(height: 470)
                     .clipShape(RoundedRectangle(cornerRadius: 9))
             } else {

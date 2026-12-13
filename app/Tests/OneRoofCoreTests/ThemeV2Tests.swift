@@ -187,13 +187,13 @@ final class ContrastPassTests: XCTestCase {
 final class PlaceNamesTests: XCTestCase {
     func test_LAB2039_LAB2049_placeTitles() {
         XCTAssertEqual(Place.machine.title, "Resources")
-        XCTAssertEqual(Place.work.title, "Projects")
+        XCTAssertEqual(Place.work.title, "Use Cases")
         XCTAssertFalse(Place.allCases.map(\.title).contains("Machine"))
         XCTAssertFalse(Place.allCases.map(\.title).contains("Work"))
     }
 }
 
-/// LAB-2039 · LAB-2049 · LAB-2072: shortcuts the owner set under the old place names keep working.
+/// LAB-2039 · LAB-2049 · LAB-2072 · LAB-3132: shortcuts the owner set under the old place names keep working.
 final class PlaceRenameShortcutTests: XCTestCase {
     func test_LAB2039_machineShortcutReachesResources() {
         XCTAssertEqual(MenuRenames.carry(["Machine": "⌘J"])["Resources"], "⌘J")
@@ -201,6 +201,8 @@ final class PlaceRenameShortcutTests: XCTestCase {
     func test_LAB2049_workShortcutReachesProjects() {
         XCTAssertEqual(MenuRenames.carry(["Work": "⌘J"])["Projects"], "⌘J")
         XCTAssertEqual(MenuRenames.carry(["Work: Projects and Roadmap": "⌘J"])["Projects"], "⌘J", "through the chain")
+        XCTAssertEqual(MenuRenames.carry(["Projects": "⌘J"])["Use Cases"], "⌘J", "LAB-3132: Projects → Use Cases")
+        XCTAssertEqual(MenuRenames.carry(["Work: Projects and Roadmap": "⌘J"])["Use Cases"], "⌘J", "LAB-3132: full chain")
     }
     func test_LAB2072_evalsShortcutReachesDraftTitle() {
         XCTAssertEqual(MenuRenames.carry(["Evals": "⌘J"])[EvalsDraft.menuTitle], "⌘J")

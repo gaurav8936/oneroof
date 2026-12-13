@@ -203,6 +203,8 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     /// Stable reference only; credentials belong to the supervised launcher.
     public var hostedConnectionID: String?
     public var hostedLaunch: HostedPreparedLaunch?
+    /// LAB-3139: per-session Auto-Routing, Multi-Model Delegation Roster, and Closed-Loop Adversarial Review state.
+    public var orchestration: SessionOrchestration?
     /// An emoji shown instead of the agent logo.
     public var icon: String?
     /// Row colour from `Sticker.palette`, e.g. "blue".
@@ -322,7 +324,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         case id, name, agent, account, repoPath, workstream, objective, openingMessage, tags, notes, lifecycle,
              createdAt, launchedAt, startInRepo, openingSent, agentArgs, model, icon, color, pinned, ticket, ticketId, ticketTeam,
              moreTickets, reviewedTickets, pendingMessages, lastRepo, writtenFiles, parentSessionId,
-             conversationId, conversationPath, archived, permissionMode, permissionFlags, hostedConnectionID, hostedLaunch
+             conversationId, conversationPath, archived, permissionMode, permissionFlags, hostedConnectionID, hostedLaunch, orchestration
         // Renamed in LAB-15 (herdr → runtime); the stored keys stay, so old rows load unchanged.
         case runtimeId = "herdrAgent", runtimeGroup = "herdrWorkspace"
     }
@@ -351,6 +353,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         model = try c.decodeIfPresent(String.self, forKey: .model)
         hostedConnectionID = try c.decodeIfPresent(String.self, forKey: .hostedConnectionID)
         hostedLaunch = try c.decodeIfPresent(HostedPreparedLaunch.self, forKey: .hostedLaunch)
+        orchestration = try c.decodeIfPresent(SessionOrchestration.self, forKey: .orchestration)
         icon = try c.decodeIfPresent(String.self, forKey: .icon)
         color = try c.decodeIfPresent(String.self, forKey: .color)
         pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false

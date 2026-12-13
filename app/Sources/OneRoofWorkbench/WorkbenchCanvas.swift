@@ -43,6 +43,7 @@ struct WorkbenchCanvas: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .background(t.canvas.color)
             .clipped()
+            .contentShape(Rectangle())
             .coordinateSpace(name: Self.space)
             .modifier(CanvasDrops(model: model, enabled: interactive))
             .onAppear { model.viewport = geo.size }
@@ -209,7 +210,7 @@ struct FrameLabel: View {
 
 // MARK: - Layers drawn in one Canvas each
 
-/// The dot grid, in screen space (sharp at every zoom).
+/// The dot grid, in screen space (sharp at every zoom; uses rect batching instead of per-dot ellipses, LAB-3129).
 struct GridLayer: View {
     let zoom: Double
     let pan: CGSize
@@ -217,15 +218,25 @@ struct GridLayer: View {
     var body: some View {
         Canvas { ctx, size in
             var step = 16 * zoom
-            while step < 10 { step *= 2 }
+            while step < 14 { step *= 2 }
             let x0 = pan.width.truncatingRemainder(dividingBy: step), y0 = pan.height.truncatingRemainder(dividingBy: step)
-            var p = Path()
-            var y = y0 < 0 ? y0 + step : y0
+            let startX = x0 < 0 ? x0 + step : x0
+            let startY = y0 < 0 ? y0 + step : y0
+            let cols = max(0, Int((size.width - startX) / step) + 1)
+            let rows = max(0, Int((size.height - startY) / step) + 1)
+            var rects: [CGRect] = []
+            rects.reserveCapacity(cols * rows)
+            var y = startY
             while y < size.height {
-                var x = x0 < 0 ? x0 + step : x0
-                while x < size.width { p.addEllipse(in: CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5)); x += step }
+                var x = startX
+                while x < size.width {
+                    rects.append(CGRect(x: x - 0.75, y: y - 0.75, width: 1.5, height: 1.5))
+                    x += step
+                }
                 y += step
             }
+            var p = Path()
+            p.addRects(rects)
             ctx.fill(p, with: .color(dot.color))
         }
         .allowsHitTesting(false)
@@ -455,46 +466,84 @@ struct LiveWireLayer: View {
 /// has no scroll-wheel modifier for an arbitrary view).
 public struct CanvasHost: View {
     @Bindable var model: WorkbenchModel
-    public init(model: WorkbenchModel) { self.model = model }
+    public var id: String?
+    public init(model: WorkbenchModel, id: String? = nil) { self.model = model; self.id = id }
     public var body: some View {
         WorkbenchCanvas(model: model)
             .background(ScrollZoomCatcher(
+                id: id,
                 onScroll: { delta, at, zoomKey in
-                    if zoomKey { model.zoom(by: Foundation.exp(Double(delta.height) * 0.01), around: at) } else { model.pan(by: delta) }
+                    if zoomKey {
+                        let clamped = max(-35.0, min(35.0, Double(delta.height)))
+                        model.zoom(by: Foundation.exp(clamped * 0.008), around: at)
+                    } else {
+                        model.pan(by: delta)
+                    }
                 },
                 onMagnify: { m, at in model.zoom(by: 1 + m, around: at) }))
     }
 }
 
-struct ScrollZoomCatcher: NSViewRepresentable {
-    var onScroll: (CGSize, CGPoint, Bool) -> Void
-    var onMagnify: (Double, CGPoint) -> Void
+public struct ScrollZoomCatcher: NSViewRepresentable {
+    public var id: String?
+    public var shouldConsumeScroll: ((CGSize, Bool) -> Bool)?
+    public var onScroll: (CGSize, CGPoint, Bool) -> Void
+    public var onMagnify: (Double, CGPoint) -> Void
 
-    func makeNSView(context: Context) -> CatcherView {
-        let v = CatcherView(); v.onScroll = onScroll; v.onMagnify = onMagnify; return v
+    public init(
+        id: String? = nil,
+        shouldConsumeScroll: ((CGSize, Bool) -> Bool)? = nil,
+        onScroll: @escaping (CGSize, CGPoint, Bool) -> Void,
+        onMagnify: @escaping (Double, CGPoint) -> Void
+    ) {
+        self.id = id
+        self.shouldConsumeScroll = shouldConsumeScroll
+        self.onScroll = onScroll
+        self.onMagnify = onMagnify
     }
-    func updateNSView(_ v: CatcherView, context: Context) { v.onScroll = onScroll; v.onMagnify = onMagnify }
 
-    final class CatcherView: NSView {
-        var onScroll: ((CGSize, CGPoint, Bool) -> Void)?
-        var onMagnify: ((Double, CGPoint) -> Void)?
+    public func makeNSView(context: Context) -> CatcherView {
+        let v = CatcherView()
+        v.identifier = id.map { NSUserInterfaceItemIdentifier($0) }
+        v.shouldConsumeScroll = shouldConsumeScroll
+        v.onScroll = onScroll
+        v.onMagnify = onMagnify
+        return v
+    }
+    public func updateNSView(_ v: CatcherView, context: Context) {
+        v.identifier = id.map { NSUserInterfaceItemIdentifier($0) }
+        v.shouldConsumeScroll = shouldConsumeScroll
+        v.onScroll = onScroll
+        v.onMagnify = onMagnify
+    }
+
+    public final class CatcherView: NSView {
+        public var shouldConsumeScroll: ((CGSize, Bool) -> Bool)?
+        public var onScroll: ((CGSize, CGPoint, Bool) -> Void)?
+        public var onMagnify: ((Double, CGPoint) -> Void)?
         private var monitor: Any?
-        override var isFlipped: Bool { true }
+        public override var isFlipped: Bool { true }
         /// Clicks pass through to the SwiftUI layers; only scroll and magnify events are taken, by a local monitor.
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        public override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        override func viewDidMoveToWindow() {
+        public override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] e in
-                guard let self, e.window === self.window else { return e }
+                guard let self, e.window === self.window, !self.isHiddenOrHasHiddenAncestor else { return e }
                 let p = self.convert(e.locationInWindow, from: nil)
                 guard self.bounds.contains(p) else { return e }
                 switch e.type {
                 case .scrollWheel:
                     let k = e.hasPreciseScrollingDeltas ? 1.0 : 10.0
-                    self.onScroll?(CGSize(width: e.scrollingDeltaX * k, height: e.scrollingDeltaY * k), p, e.modifierFlags.contains(.command))
+                    let delta = CGSize(width: e.scrollingDeltaX * k, height: e.scrollingDeltaY * k)
+                    // LAB-3129: physical mouse wheels (raw or smooth-scroll without trackpad gesture phases) zoom
+                    // directly around the pointer; trackpad two-finger swipes pan, and ⌘/⌥-scroll or pinch zooms.
+                    let isMouseWheel = !e.hasPreciseScrollingDeltas || (e.phase.isEmpty && e.momentumPhase.isEmpty)
+                    let zoomKey = isMouseWheel || e.modifierFlags.contains(.command) || e.modifierFlags.contains(.option)
+                    if let check = self.shouldConsumeScroll, !check(delta, zoomKey) { return e }
+                    self.onScroll?(delta, p, zoomKey)
                 case .magnify:
                     self.onMagnify?(e.magnification, p)
                 default: return e

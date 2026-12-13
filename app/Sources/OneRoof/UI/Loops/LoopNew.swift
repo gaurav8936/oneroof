@@ -569,7 +569,7 @@ struct LoopAgentModel: View {
     var body: some View {
         HStack(spacing: 8) {
             FieldMenu(title: loop.agent.displayName, expand: false) {
-                ForEach(AgentKind.allCases.filter(\.isAgent)) { a in Button(a.displayName) { loop.agent = a } }
+                ForEach(AgentKind.allCases.filter { $0.isAgent && ($0 != .gemini || loop.agent == .gemini) }) { a in Button(a.displayName) { loop.agent = a } }
             }
             TextField("model (optional)", text: Binding(get: { loop.model ?? "" }, set: { loop.model = $0.isEmpty ? nil : $0 }))
                 .textFieldStyle(.roundedBorder)

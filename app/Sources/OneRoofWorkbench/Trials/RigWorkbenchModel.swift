@@ -180,13 +180,22 @@ public final class RigWorkbenchModel {
 
     /// nil = fit the whole rig in the view (the default); otherwise a fixed scale and the canvas scrolls.
     public var zoom: Double?
-    public static let zoomSteps: [Double] = [0.5, 0.67, 0.8, 1.0, 1.25, 1.5, 2.0]
+    public static let zoomSteps: [Double] = [0.25, 0.33, 0.5, 0.67, 0.8, 1.0, 1.25, 1.5, 2.0]
 
     /// The scale the canvas draws at, given the scale that fits.
     public func scale(fit: Double) -> Double { zoom ?? fit }
     public func zoomIn(from fit: Double) { let z = scale(fit: fit); zoom = Self.zoomSteps.first { $0 > z + 0.001 } ?? Self.zoomSteps.last }
     public func zoomOut(from fit: Double) { let z = scale(fit: fit); zoom = Self.zoomSteps.last { $0 < z - 0.001 } ?? Self.zoomSteps.first }
     public func zoomToFit() { zoom = nil }
+    public func actualSize() { zoom = 1.0 }
+    public func setZoom(_ value: Double) {
+        let lo = Self.zoomSteps.first ?? 0.25, hi = Self.zoomSteps.last ?? 2.0
+        zoom = min(hi, max(lo, value))
+    }
+    public func zoom(by factor: Double, from fit: Double) {
+        let lo = Self.zoomSteps.first ?? 0.25, hi = Self.zoomSteps.last ?? 2.0
+        zoom = min(hi, max(lo, scale(fit: fit) * factor))
+    }
     /// "Fit" or "125 %".
     public func zoomLabel(fit: Double) -> String { zoom == nil ? "Fit · \(Int((fit * 100).rounded())) %" : "\(Int((zoom! * 100).rounded())) %" }
 

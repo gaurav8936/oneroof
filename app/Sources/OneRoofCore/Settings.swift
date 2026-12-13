@@ -119,6 +119,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var accounts: [AgentAccount]
     /// LAB-1999: account ids the owner removed from One Roof (their folders stay on disk).
     public var removedAccounts: [String]
+    /// LAB-3134: Gemini CLI is off by default (Antigravity replaces it for Google models); turn on in Settings if needed.
+    public var enableGeminiCLI: Bool
     /// The look, or nil when the panels were customised one by one.
     public var look: Look? {
         get { Look(rawValue: lookName) }
@@ -138,6 +140,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         dockHidden = []
         accounts = []
         removedAccounts = []
+        enableGeminiCLI = false
         stepReview = false
         alwaysShowComposer = false
         terminalApprovalCard = false
@@ -239,6 +242,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         dockHidden = (try? c.decodeIfPresent([String].self, forKey: .dockHidden)) ?? []
         accounts = (try? c.decodeIfPresent([AgentAccount].self, forKey: .accounts)) ?? []
         removedAccounts = (try? c.decodeIfPresent([String].self, forKey: .removedAccounts)) ?? []
+        enableGeminiCLI = (try? c.decodeIfPresent(Bool.self, forKey: .enableGeminiCLI)) ?? false
         permissionDefaultsVersion = (try? c.decodeIfPresent(Int.self, forKey: .permissionDefaultsVersion)) ?? 0
         // LAB-1935 (owner 10-31): Antigravity moves to Full once, even where Auto was saved; a later choice stays.
         if permissionDefaultsVersion < 1 {
@@ -260,6 +264,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         localModelPath = try c.decodeIfPresent(String.self, forKey: .localModelPath) ?? fresh.localModelPath
         localModelAutoStart = try c.decodeIfPresent(Bool.self, forKey: .localModelAutoStart) ?? fresh.localModelAutoStart
         setupDone = try c.decodeIfPresent(Bool.self, forKey: .setupDone) ?? fresh.setupDone
+    }
+
+    /// LAB-3134: whether `kind` should appear in active coding-agent pickers, dock, and settings.
+    public func isAgentEnabled(_ kind: AgentKind) -> Bool {
+        kind == .gemini ? enableGeminiCLI : true
     }
 
     /// The projects folder in use (env `ONEROOF_PROJECTS` → `projectsPath` → ~/Projects or home).

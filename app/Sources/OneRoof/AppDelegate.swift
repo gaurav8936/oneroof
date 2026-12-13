@@ -46,6 +46,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.v2Panes.firstIndex(of: "Permissions") ?? 9) } else { self.showSettings(nil) }
             }
         }
+        // LAB-3134: `Evals › Models` opens New Session pre-filled with a chosen model + provider + harness.
+        NotificationCenter.default.addObserver(forName: .openNewSessionSheet, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.main.newSession()
+            }
+        }
+        NotificationCenter.default.addObserver(forName: .openAgentsSettings, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isV2Window { self.main.v2ShowSettings(pane: SettingsView.v2Panes.firstIndex(of: "Seats & accounts") ?? 1) } else { self.showSettings(nil) }
+            }
+        }
         holdWatchActivity(true)
         _ = TrialsCenter.shared   // Trials T4c: the Build places' impact panels open the Impact tab through it
         napBag = model.$items.combineLatest(model.$schedules).receive(on: DispatchQueue.main).sink { [weak self] items, schedules in
@@ -286,15 +298,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.openInViewer(u.path)
     }
     @objc func togglePinSelected(_ sender: Any?) { if let i = model.selected { model.togglePin(i) } }
-    @objc func renameSelected(_ sender: Any?) {
+    @MainActor @objc func renameSelected(_ sender: Any?) {
         guard let i = model.selected else { return }
-        let a = NSAlert()
-        a.messageText = "Rename session"
-        let f = NSTextField(string: i.session.name)
-        f.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
-        a.accessoryView = f
-        a.addButton(withTitle: "Rename"); a.addButton(withTitle: "Cancel")
-        if a.runModal() == .alertFirstButtonReturn { model.rename(i, f.stringValue) }
+        if let name = SessionRenameDialog.run(currentName: i.session.name) { model.rename(i, name) }
     }
     @objc func attachIssueToSelected(_ sender: Any?) { if let i = model.selected { main.attachIssue(i) } }
     @objc func scheduleTonight(_ sender: Any?) { if let i = model.selected { model.schedule(i, hour: 2, minute: 0, nightly: false) } }
@@ -422,7 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             add(d.headline, "Decision · " + (m.item(d.sessionId)?.session.name ?? ""), "hand.raised", "Decision") { m.centre = .decisions }
         }
         add("Board", "Kanban of every session", "rectangle.split.3x1", "View") { m.boardMode = true }
-        add("Projects", "Teams, projects, roadmap, tickets", "list.bullet.rectangle", "View") { m.workMode = true }
+        add("Use Cases", "Use cases, templates, projects & roadmap", "square.grid.2x2", "View") { m.workMode = true }
         add("Learn", isV2Window ? "Radio, Writing, All cards" : "Skills, Help, your Learn folders", "graduationcap", "View") { m.learnMode = true }
         add("Foundations", "Startup check, skills, hooks, memory", "checkmark.shield", "View") { [weak self] in self?.showFoundations(nil) }
         add("Settings", "Themes, agents, accounts, foundations", "gearshape", "View") { [weak self] in self?.showSettings(nil) }

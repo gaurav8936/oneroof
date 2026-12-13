@@ -321,12 +321,9 @@ enum WorkbenchA11y {
         return m.speech.order.filter { shown.contains($0) } + m.scene.wireOrder + m.graph.frames.filter { m.scene.frames[$0.id] != nil }.map(\.id)
     }
 
-    /// The scene's blocks in reading order (topological, ghosts after).
+    /// The scene's blocks in reading order (topological, ghosts after) — cached on `WorkbenchModel` (LAB-3129).
     static func blocksInReadingOrder(_ m: WorkbenchModel) -> [CanvasScene.PlacedBlock] {
-        m.scene.blocks.sorted { a, b in
-            let ia = m.speech.index(a.block.id) ?? Int.max, ib = m.speech.index(b.block.id) ?? Int.max
-            return ia != ib ? ia < ib : a.block.id < b.block.id
-        }
+        m.readingOrderBlocks
     }
 
     /// An announcement (§ 14), when the app is running; tests read `WorkbenchModel.announcements` instead.

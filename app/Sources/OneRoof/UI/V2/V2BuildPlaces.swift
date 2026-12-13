@@ -35,7 +35,11 @@ final class BuildPlacesCenter: ObservableObject {
     @Published private(set) var watch: WatchModel?
     /// LAB-3082: runs a command in a terminal the owner sees (Ship › Targets › "Publish here"); set by the app.
     var runCommand: ((String, String) -> Void)?
+    /// Non-blocking async loading state (LAB-3129): prevents heavy disk/emulator work from freezing View.body.
+    @Published private(set) var loadingKeys: Set<String> = []
     private var builtFor: [String: String] = [:]
+    private var builtSet: String?
+    private var generation = 0
 
     init() {
         for p in ["evals", "train", "ship", "emulator"] {
@@ -44,26 +48,15 @@ final class BuildPlacesCenter: ObservableObject {
     }
 
     func mode(_ place: String) -> PlaceMode { modes[place] ?? .check }
+    func setMode(_ place: String, _ m: PlaceMode) {
+        modes[place] = m
+        UserDefaults.standard.set(m.rawValue, forKey: "place.mode.\(place)")
+    }
     func binding(_ place: String) -> Binding<PlaceMode> {
-        Binding(get: { self.mode(place) }, set: { m in
-            self.modes[place] = m
-            UserDefaults.standard.set(m.rawValue, forKey: "place.mode.\(place)")
-        })
+        Binding(get: { self.mode(place) }, set: { self.setMode(place, $0) })
     }
 
     var project: ProjectRef { ProjectCenter.shared.current }
-
-    private var engine: EmulatorEngine? {
-        EmulatorCenter.shared.ensureStarted()
-        return EmulatorHub.shared.server(for: project.path)?.engine
-    }
-
-    /// A place's model is rebuilt when the project changes (or on demand).
-    private func fresh(_ key: String) -> Bool {
-        let p = project.path
-        defer { builtFor[key] = p }
-        return builtFor[key] != p
-    }
 
     /// The project's golden sets (`evals/sets/*.yaml`), read once per project, not on every redraw.
     private var setsFor: (path: String, sets: [String])?
@@ -80,41 +73,6 @@ final class BuildPlacesCenter: ObservableObject {
     /// The set the builder shows: the chosen one when this project has it, else its first set.
     var shownSet: String? { sets.contains(evalsSet) ? evalsSet : sets.first }
 
-    func goldenModel() -> GoldenSetBuilderModel? {
-        guard !project.path.isEmpty, let set = shownSet else { return nil }
-        // Rebuilt only when the project or the chosen set changes. (Comparing with the loaded design's id rebuilt it on
-        // every redraw when the set file names a different id or is missing, and the window hung in a redraw loop.)
-        if golden == nil || fresh("golden") || builtSet != set {
-            golden = GoldenSetBuilderModel(project: project.path, set: set, readOnly: project.readOnly, engine: engine)
-            builtFor["golden"] = project.path
-            builtSet = set
-        }
-        return golden
-    }
-    private var builtSet: String?
-
-    func examRunsModel() -> ExamRunsModel? {
-        guard !project.path.isEmpty else { return nil }
-        if examRuns == nil || fresh("runs") {
-            examRuns = ExamRunsModel(plan: ExamRunPlan.load(project: project.path), project: project.path, readOnly: project.readOnly, engine: engine)
-            if !project.readOnly { examRuns?.saveAsLive = SaveAsLiveModel(place: "Evals", projectRoot: project.path) }   // Trials T3e
-        }
-        return examRuns
-    }
-
-    func pipelineModel() -> TrainingPipelineModel? {
-        guard !project.path.isEmpty else { return nil }
-        if pipeline == nil || fresh("pipeline") {
-            // V2 F9 batch 1 (LAB-2634): label next is the labelling queue's next batch (reviewers' corrections first).
-            let label = engine.map { LabellingQueue.labelNext(project: project.path, cases: $0.call("GET", "/cases")["cases"]?.array ?? [],
-                                                              work: $0.call("GET", "/record/work")["work"]?.array ?? []) } ?? 0
-            pipeline = TrainingPipelineModel(pipeline: TrainingPipeline.load(project: project.path, labelNext: label), project: project.path, readOnly: project.readOnly,
-                                             engine: engine, dataTag: project.readOnly ? "example data" : nil)
-            if !project.readOnly { pipeline?.saveAsLive = SaveAsLiveModel(place: "Train", projectRoot: project.path) }   // Trials T3e
-        }
-        return pipeline
-    }
-
     /// The exams the open target has run, labelled by their mode: the emulator's are mock (D18); a connected runtime's
     /// say their own mode.
     func evidence() -> [ExamEvidence] {
@@ -129,118 +87,257 @@ final class BuildPlacesCenter: ObservableObject {
         }
     }
 
-    func composerModel() -> PackageComposerModel? {
-        guard !project.path.isEmpty else { return nil }
-        if composer == nil || fresh("composer") {
-            composer = PackageComposerModel(composer: PackageComposer.load(project: project.path, evidence: evidence()), project: project.path,
-                                            readOnly: project.readOnly, dataTag: project.readOnly ? "example data" : nil)
+    private func loadKey(place: String, tab: String) -> String {
+        switch place {
+        case "evals":
+            if tab == "Exam runs" { return "runs" }
+            if tab == "Watch" { return "watch" }
+            if tab == "Models" { return "models" }
+            return "golden"
+        case "train":
+            return tab == "Labelling queue" ? "labelling" : "pipeline"
+        case "ship":
+            if tab == "Path" { return "path" }
+            if tab == "Connectors" { return "connectors" }
+            if tab == "Targets" { return "targets" }
+            return "composer"
+        default:
+            if tab == "Dataset" { return "dataset" }
+            if tab == "Triggers" { return "triggers" }
+            return "map"
         }
-        return composer
     }
 
-    /// LAB-2689: the system map through F3's host, so a double-click opens the Factory Designer at the block.
-    func mapModel() -> SystemMapModel? {
-        if map == nil || fresh("map") {
-            FactoryBuildCenter.shared.showFactory = { (NSApp.keyWindow?.windowController as? MainWindowController)?.v2Open(.factory) }
-            map = FactoryBuildCenter.shared.systemMap()
-        }
-        return map
+    func isLoading(place: String, tab: String) -> Bool {
+        loadingKeys.contains(loadKey(place: place, tab: tab))
     }
 
-    /// V2 F9 batch 1 (LAB-2634): the labelling queue over the open project's emulator record; a change re-counts
-    /// Train's label-next block (the pipeline is rebuilt with the new count).
-    func labellingModel() -> LabellingQueueModel? {
-        guard !project.path.isEmpty else { return nil }
-        if labelling == nil || fresh("labelling") {
-            let e = engine
-            let read: () -> (cases: [JSONValue], work: [JSONValue]) = {
-                (e?.call("GET", "/cases")["cases"]?.array ?? [], e?.call("GET", "/record/work")["work"]?.array ?? [])
+    /// Loads the active Build place/tab model asynchronously off `@MainActor` (LAB-3129).
+    func ensureLoaded(place: String, tab: String) async {
+        let p = project.path
+        let ro = project.readOnly
+        guard !p.isEmpty else { return }
+        let key = loadKey(place: place, tab: tab)
+        guard key != "targets", key != "models" else { return }
+        if loadingKeys.contains(key) { return }
+        let gen = generation
+
+        switch key {
+        case "golden":
+            guard let set = shownSet else { return }
+            if golden != nil && builtFor["golden"] == p && builtSet == set { return }
+            loadingKeys.insert(key)
+            // Phase 1: load golden set design immediately off-main-thread (~15ms) so canvas renders without a 4s freeze.
+            let loadedDesign: GoldenSetDesign? = await Task.detached(priority: .userInitiated) {
+                GoldenSetDesign.load(project: p, set: set)
+            }.value
+            guard gen == generation, project.path == p, shownSet == set else { loadingKeys.remove(key); return }
+            guard let d = loadedDesign else { golden = nil; builtFor["golden"] = p; builtSet = set; loadingKeys.remove(key); return }
+            let model = GoldenSetBuilderModel(design: d, project: p, readOnly: ro, engine: EmulatorHub.shared.server(for: p)?.engine, dataTag: ro ? "example data" : nil)
+            model.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
+            golden = model
+            builtFor["golden"] = p
+            builtSet = set
+            loadingKeys.remove(key)
+            // Phase 2: start emulator + run live bar measurement in background without blocking the UI.
+            Task { [weak self, weak model] in
+                let eng = await EmulatorCenter.shared.ensureStartedAsync()
+                guard let eng, let self, let model, self.generation == gen, self.golden === model else { return }
+                let measured = await Task.detached(priority: .utility) {
+                    var copy = d
+                    copy.measure(engine: eng, project: p)
+                    return copy
+                }.value
+                guard self.generation == gen, self.golden === model else { return }
+                model.engine = eng
+                model.applyMeasured(measured)
             }
-            let r = read()
-            let m = LabellingQueueModel(project: project.path, readOnly: project.readOnly, cases: r.cases, work: r.work)
-            m.readRecord = read
-            if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Train", projectRoot: project.path) }   // Trials T3e
-            m.onFed = { [weak self] _ in self?.pipeline = nil; self?.builtFor["pipeline"] = nil }
-            labelling = m
-        }
-        return labelling
-    }
 
-    /// V2 F9 batch 1 (LAB-2650): the dataset board on the open project's manifest.
-    func datasetModel() -> DatasetBoardModel? {
-        guard !project.path.isEmpty else { return nil }
-        if dataset == nil || fresh("dataset") {
-            let m = DatasetBoardModel(project: project.path, readOnly: project.readOnly)
-            m.chooseFiles = {
+        case "runs":
+            if examRuns != nil && builtFor["runs"] == p { return }
+            loadingKeys.insert(key)
+            let eng = await EmulatorCenter.shared.ensureStartedAsync()
+            let built: ExamRunsModel = await Task.detached(priority: .userInitiated) {
+                ExamRunsModel(plan: ExamRunPlan.load(project: p), project: p, readOnly: ro, engine: eng)
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            if !ro { built.saveAsLive = SaveAsLiveModel(place: "Evals", projectRoot: p) }
+            built.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
+            examRuns = built
+            builtFor["runs"] = p
+
+        case "watch":
+            if watch != nil && builtFor["watch"] == p { return }
+            loadingKeys.insert(key)
+            let eng = await EmulatorCenter.shared.ensureStartedAsync()
+            let built: WatchModel = await Task.detached(priority: .userInitiated) {
+                WatchModel(project: p, readOnly: ro, engine: eng)
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            built.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
+            watch = built
+            builtFor["watch"] = p
+
+        case "pipeline":
+            if pipeline != nil && builtFor["pipeline"] == p { return }
+            loadingKeys.insert(key)
+            let eng = await EmulatorCenter.shared.ensureStartedAsync()
+            let built: TrainingPipelineModel = await Task.detached(priority: .userInitiated) {
+                let label = eng.map {
+                    LabellingQueue.labelNext(project: p, cases: $0.call("GET", "/cases")["cases"]?.array ?? [],
+                                             work: $0.call("GET", "/record/work")["work"]?.array ?? [])
+                } ?? 0
+                return TrainingPipelineModel(pipeline: TrainingPipeline.load(project: p, labelNext: label), project: p, readOnly: ro,
+                                             engine: eng, dataTag: ro ? "example data" : nil)
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            if !ro { built.saveAsLive = SaveAsLiveModel(place: "Train", projectRoot: p) }
+            built.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
+            pipeline = built
+            builtFor["pipeline"] = p
+
+        case "labelling":
+            if labelling != nil && builtFor["labelling"] == p { return }
+            loadingKeys.insert(key)
+            let eng = await EmulatorCenter.shared.ensureStartedAsync()
+            let read: () -> (cases: [JSONValue], work: [JSONValue]) = {
+                (eng?.call("GET", "/cases")["cases"]?.array ?? [], eng?.call("GET", "/record/work")["work"]?.array ?? [])
+            }
+            let built: LabellingQueueModel = await Task.detached(priority: .userInitiated) {
+                let r = read()
+                return LabellingQueueModel(project: p, readOnly: ro, cases: r.cases, work: r.work)
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            built.readRecord = read
+            if !ro { built.saveAsLive = SaveAsLiveModel(place: "Train", projectRoot: p) }
+            built.onFed = { [weak self] _ in self?.pipeline = nil; self?.builtFor["pipeline"] = nil }
+            labelling = built
+            builtFor["labelling"] = p
+
+        case "composer":
+            if composer != nil && builtFor["composer"] == p { return }
+            loadingKeys.insert(key)
+            let ev = evidence()
+            let built: PackageComposerModel = await Task.detached(priority: .userInitiated) {
+                PackageComposerModel(composer: PackageComposer.load(project: p, evidence: ev), project: p,
+                                     readOnly: ro, dataTag: ro ? "example data" : nil)
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            built.workbench.legendProvider = { CapabilityOverlay.coverage(project: p) }
+            composer = built
+            builtFor["composer"] = p
+
+        case "path":
+            if path != nil && builtFor["path"] == p { return }
+            loadingKeys.insert(key)
+            let loadedPath: PromotionPath = await Task.detached(priority: .userInitiated) {
+                PromotionPath.load(project: p, readOnly: ro)
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            let m = PromotionPathModel(path: loadedPath, project: p,
+                                       composer: { [weak self] in PackageComposer.load(project: p, evidence: self?.evidence() ?? []) })
+            if !ro { m.saveAsLive = SaveAsLiveModel(place: "Ship", projectRoot: p) }
+            path = m
+            builtFor["path"] = p
+
+        case "connectors":
+            if connectors != nil && builtFor["connectors"] == p {
+                refreshConnectorRecords()
+                return
+            }
+            loadingKeys.insert(key)
+            let built: ConnectorsModel = await Task.detached(priority: .userInitiated) {
+                ConnectorsModel(project: p, readOnly: ro)
+            }.value
+            let eng = await EmulatorCenter.shared.ensureStartedAsync()
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            if !ro { built.saveAsLive = SaveAsLiveModel(place: "Ship", projectRoot: p) }
+            connectors = built
+            builtFor["connectors"] = p
+            if let eng { applyConnectorRecords(eng, to: built) }
+
+        case "map":
+            if map != nil && builtFor["map"] == p { return }
+            loadingKeys.insert(key)
+            let eng = await EmulatorCenter.shared.ensureStartedAsync()
+            let built: SystemMapModel? = await Task.detached(priority: .userInitiated) {
+                guard let sp = try? SystemProject.load(p, readOnly: ro) else { return nil }
+                return try? SystemMapModel(project: sp, engine: eng)
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            if let built {
+                FactoryBuildCenter.shared.showFactory = { (NSApp.keyWindow?.windowController as? MainWindowController)?.v2Open(.factory) }
+                FactoryBuildCenter.shared.host(built)
+            }
+            map = built
+            builtFor["map"] = p
+
+        case "dataset":
+            if dataset != nil && builtFor["dataset"] == p { return }
+            loadingKeys.insert(key)
+            let built: DatasetBoardModel = await Task.detached(priority: .userInitiated) {
+                DatasetBoardModel(project: p, readOnly: ro)
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            built.chooseFiles = {
                 let panel = NSOpenPanel()
                 panel.allowsMultipleSelection = true; panel.canChooseDirectories = false
                 return panel.runModal() == .OK ? panel.urls : []
             }
-            // The emulator's state is the person's: a new sample is read after its own Reset (Emulator › Check), never wiped here.
-            dataset = m
-        }
-        return dataset
-    }
+            dataset = built
+            builtFor["dataset"] = p
 
-    /// V2 F9 batch 2 (LAB-2635): the promotion path, its gates read through the package composer with the open target's
-    /// exam evidence (so the trials gate holds here exactly as it does on the composer).
-    func pathModel() -> PromotionPathModel? {
-        guard !project.path.isEmpty else { return nil }
-        if path == nil || fresh("path") {
-            let p = project.path
-            let m = PromotionPathModel(path: PromotionPath.load(project: p, readOnly: project.readOnly), project: p,
-                                       composer: { [weak self] in PackageComposer.load(project: p, evidence: self?.evidence() ?? []) })
-            if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Ship", projectRoot: p) }   // Trials T3e
-            path = m
-        }
-        return path
-    }
-
-    /// V2 F9 batch 2 (LAB-2643): connectors over the project's write blocks; the stand-ins' last writes show what each
-    /// connector would send.
-    func connectorsModel() -> ConnectorsModel? {
-        guard !project.path.isEmpty else { return nil }
-        if connectors == nil || fresh("connectors") {
-            let m = ConnectorsModel(project: project.path, readOnly: project.readOnly)
-            if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Ship", projectRoot: project.path) }   // Trials T3e
-            connectors = m
-        }
-        if let e = engine, let m = connectors {
-            var last: [String: StandInWrite] = [:]
-            for w in e.standInRecords {
-                let recipe = m.design.writes.first { $0.block == w.block && $0.system == w.system }?.recipe ?? ""
-                last["\(recipe)/\(w.block)"] = w
-            }
-            m.recorded = last
-        }
-        return connectors
-    }
-
-    /// V2 F9 batch 2 (LAB-2637): the trigger palette, firing into the open project's in-process emulator.
-    func triggersModel() -> TriggersModel? {
-        guard !project.path.isEmpty else { return nil }
-        if triggers == nil || fresh("triggers") {
-            let m = TriggersModel(project: project.path, readOnly: project.readOnly, engine: engine)
-            // LAB-2788: the launchd job runs the oneroof-harness beside the app binary (written, never installed here).
-            // Beside the app first, then the usual install places (the release bundle does not carry the CLI yet).
+        case "triggers":
+            if triggers != nil && builtFor["triggers"] == p { return }
+            loadingKeys.insert(key)
+            let eng = await EmulatorCenter.shared.ensureStartedAsync()
             let beside = (Bundle.main.executablePath.map { ($0 as NSString).deletingLastPathComponent } ?? "") + "/oneroof-harness"
             let home = NSHomeDirectory()
-            m.harnessExecutable = [beside, home + "/.local/bin/oneroof-harness", "/opt/homebrew/bin/oneroof-harness", "/usr/local/bin/oneroof-harness"]
-                .first { FileManager.default.isExecutableFile(atPath: $0) }
-            if !project.readOnly { m.saveAsLive = SaveAsLiveModel(place: "Emulator", projectRoot: project.path) }   // Trials T3e
-            triggers = m
+            let built: TriggersModel = await Task.detached(priority: .userInitiated) {
+                let m = TriggersModel(project: p, readOnly: ro, engine: eng)
+                m.harnessExecutable = [beside, home + "/.local/bin/oneroof-harness", "/opt/homebrew/bin/oneroof-harness", "/usr/local/bin/oneroof-harness"]
+                    .first { FileManager.default.isExecutableFile(atPath: $0) }
+                return m
+            }.value
+            loadingKeys.remove(key)
+            guard gen == generation, project.path == p else { return }
+            if !ro { built.saveAsLive = SaveAsLiveModel(place: "Emulator", projectRoot: p) }
+            triggers = built
+            builtFor["triggers"] = p
+
+        default:
+            break
         }
-        return triggers
     }
 
-    /// V2 F9 batch 3 (LAB-2644): the Watch workbench, on the open project's in-process emulator.
-    func watchModel() -> WatchModel? {
-        guard !project.path.isEmpty else { return nil }
-        if watch == nil || fresh("watch") { watch = WatchModel(project: project.path, readOnly: project.readOnly, engine: engine) }
-        return watch
+    private func refreshConnectorRecords() {
+        guard let m = connectors, let e = EmulatorHub.shared.server(for: project.path)?.engine else { return }
+        applyConnectorRecords(e, to: m)
     }
 
-    func reset() { watch = nil; golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; path = nil; connectors = nil; triggers = nil; builtFor = [:]; setsFor = nil; builtSet = nil }
+    private func applyConnectorRecords(_ e: EmulatorEngine, to m: ConnectorsModel) {
+        var last: [String: StandInWrite] = [:]
+        for w in e.standInRecords {
+            let recipe = m.design.writes.first { $0.block == w.block && $0.system == w.system }?.recipe ?? ""
+            last["\(recipe)/\(w.block)"] = w
+        }
+        m.recorded = last
+    }
+
+    func reset() {
+        generation += 1
+        loadingKeys.removeAll()
+        watch = nil; golden = nil; examRuns = nil; pipeline = nil; composer = nil; map = nil; labelling = nil; dataset = nil; path = nil; connectors = nil; triggers = nil; builtFor = [:]; setsFor = nil; builtSet = nil
+    }
 }
 
 /// Hidden ⌘1 / ⌘2 for a place with Check and Build.
@@ -269,6 +366,8 @@ struct BuildPlaceModeSwitch: View {
 /// A place in Build mode: the header, then the place's workbench.
 struct BuildPlacePage: View {
     let place: String
+    var model: AppModel? = nil
+    var win: WindowState? = nil
     @Environment(\.theme) private var t
     @ObservedObject var center = BuildPlacesCenter.shared
     @ObservedObject var projects = ProjectCenter.shared
@@ -277,7 +376,7 @@ struct BuildPlacePage: View {
     private var title: String { place == "evals" ? "Evals" : place == "train" ? "Train" : place == "ship" ? "Ship" : "Emulator" }
     private var tabs: [String] {
         switch place {
-        case "evals": return ["Golden set builder", "Exam runs", "Watch"]
+        case "evals": return ["Golden set builder", "Exam runs", "Watch", "Models"]
         case "train": return ["Pipeline", "Labelling queue"]
         case "ship": return ["Package composer", "Path", "Connectors", "Targets"]   // LAB-3019: Targets
         default: return ["System map", "Dataset", "Triggers"]
@@ -293,6 +392,10 @@ struct BuildPlacePage: View {
         case "ship": return $center.shipTab
         default: return .constant(tabs[0])
         }
+    }
+
+    private var loadToken: String {
+        "\(place)|\(tabBinding.wrappedValue)|\(projects.currentPath)|\(place == "evals" ? center.evalsSet : "")"
     }
 
     var body: some View {
@@ -312,32 +415,81 @@ struct BuildPlacePage: View {
         .workbenchTheme(t)
         .background(t.window.color)
         .background(BuildPlaceShortcuts(place: place))
-        .onAppear { EmulatorCenter.shared.ensureStarted() }
+        .task(id: loadToken) { await center.ensureLoaded(place: place, tab: tabBinding.wrappedValue) }
         .onChange(of: projects.currentPath) { _, _ in center.reset() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title), Build")
     }
 
     @ViewBuilder private var content: some View {
+        let hasProject = !projects.current.path.isEmpty
+        let busy = center.isLoading(place: place, tab: tabBinding.wrappedValue)
         switch place {
         case "evals":
-            if center.evalsTab == "Exam runs", let m = center.examRunsModel() { ExamRunsView(model: m, theme: t.name) }
-            else if center.evalsTab == "Watch", let m = center.watchModel() { WatchView(model: m, theme: t.name).id(ObjectIdentifier(m)) }   // V2 F9 batch 3
-            else if let m = center.goldenModel() { GoldenSetBuilderView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
-            else { empty("This project has no golden set in evals/sets/.") }
+            if center.evalsTab == "Models", let m = model, let w = win {
+                EvalsModelsView(model: m, win: w)
+            } else if center.evalsTab == "Exam runs" {
+                if let m = center.examRuns { ExamRunsView(model: m, theme: t.name) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            } else if center.evalsTab == "Watch" {
+                if let m = center.watch { WatchView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            } else {
+                if let m = center.golden { GoldenSetBuilderView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if busy || (hasProject && center.shownSet != nil) { loadingView }
+                else { empty("This project has no golden set in evals/sets/.") }
+            }
         case "train":
-            if center.trainTab == "Labelling queue", let m = center.labellingModel() { LabellingQueueView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
-            else if let m = center.pipelineModel() { TrainingPipelineView(model: m, theme: t.name).id(ObjectIdentifier(m)) } else { empty("Open a project under Designing.") }
+            if center.trainTab == "Labelling queue" {
+                if let m = center.labelling { LabellingQueueView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            } else {
+                if let m = center.pipeline { TrainingPipelineView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            }
         case "ship":
-            if center.shipTab == "Path", let m = center.pathModel() { PromotionPathView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
-            else if center.shipTab == "Connectors", let m = center.connectorsModel() { ConnectorsView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
-            else if center.shipTab == "Targets" { ShipTargetsView(project: projects.current.path, theme: t.name, publish: center.runCommand).id(projects.current.path) }
-            else if let m = center.composerModel() { PackageComposerView(model: m, theme: t.name) } else { empty("Open a project under Designing.") }
+            if center.shipTab == "Path" {
+                if let m = center.path { PromotionPathView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            } else if center.shipTab == "Connectors" {
+                if let m = center.connectors { ConnectorsView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            } else if center.shipTab == "Targets" {
+                ShipTargetsView(project: projects.current.path, theme: t.name, publish: center.runCommand).id(projects.current.path)
+            } else {
+                if let m = center.composer { PackageComposerView(model: m, theme: t.name) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            }
         default:
-            if center.emulatorTab == "Dataset", let m = center.datasetModel() { DatasetBoardView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
-            else if center.emulatorTab == "Triggers", let m = center.triggersModel() { TriggersView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
-            else if let m = center.mapModel() { SystemMapView(model: m, theme: t.name).id(ObjectIdentifier(m)) } else { empty("Start the emulator to see the system map.") }
+            if center.emulatorTab == "Dataset" {
+                if let m = center.dataset { DatasetBoardView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            } else if center.emulatorTab == "Triggers" {
+                if let m = center.triggers { TriggersView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if hasProject { loadingView }
+                else { empty("Open a project under Designing.") }
+            } else {
+                if let m = center.map { SystemMapView(model: m, theme: t.name).id(ObjectIdentifier(m)) }
+                else if busy || hasProject { loadingView }
+                else { empty("Start the emulator to see the system map.") }
+            }
         }
+    }
+
+    private var loadingView: some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small)
+            Text("Loading \(title)…").ui(13).foregroundStyle(t.text2.color)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func empty(_ s: String) -> some View {

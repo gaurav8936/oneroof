@@ -14,9 +14,25 @@ struct EvalsPlace: View {
     @ObservedObject var buildPlaces = BuildPlacesCenter.shared
 
     var body: some View {
-        if buildPlaces.mode("evals") == .build { BuildPlacePage(place: "evals") } else {
+        if buildPlaces.mode("evals") == .build { BuildPlacePage(place: "evals", model: model, win: win) } else {
             VStack(spacing: 0) {
-                HStack { BuildPlaceModeSwitch(place: "evals"); Spacer() }.padding(.horizontal, 24).padding(.top, 8)
+                HStack(spacing: 10) {
+                    BuildPlaceModeSwitch(place: "evals")
+                    Spacer()
+                    Button {
+                        buildPlaces.setMode("evals", .build)
+                        buildPlaces.evalsTab = "Models"
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "cpu").font(.system(size: 11))
+                            Text("Models & Cost").font(.system(size: 12, weight: .semibold))
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor.opacity(0.10)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Compare closed-weight subscriptions and verified open-weight coding models")
+                }.padding(.horizontal, 24).padding(.top, 8)
                 if model.settings.evalsRedesign { EvalsViewV2(model: model, win: win) } else { EvalsView(model: model, win: win) }
             }
         }

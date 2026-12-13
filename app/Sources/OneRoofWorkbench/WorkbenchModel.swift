@@ -65,6 +65,8 @@ public final class WorkbenchModel: CanvasProblemsSource {
     public private(set) var layout: GraphLayout
     public private(set) var scene: CanvasScene
     public private(set) var speech: GraphSpeech
+    /// Cached reading-order blocks (recomputed only when scene or speech changes, never per pan/zoom frame; LAB-3129).
+    public private(set) var readingOrderBlocks: [CanvasScene.PlacedBlock] = []
     public private(set) var undoSteps = 0
 
     public var selection: WorkbenchSelection = .none
@@ -198,8 +200,11 @@ public final class WorkbenchModel: CanvasProblemsSource {
         if graph.frames.contains(where: { placed.frames[$0.id] == nil }) { placed.frames = FrameMembership.fitted(graph, placed) }
         editor = GraphEditor(graph: graph, layout: placed, undoManager: undoManager)
         self.graph = graph; self.layout = placed
-        scene = CanvasScene.build(graph, placed)
-        speech = GraphSpeech(graph)
+        let builtScene = CanvasScene.build(graph, placed)
+        let builtSpeech = GraphSpeech(graph)
+        scene = builtScene
+        speech = builtSpeech
+        readingOrderBlocks = Self.sortReadingOrder(builtScene.blocks, speech: builtSpeech)
         self.title = title; self.kindTag = kindTag; self.version = version; self.savedTo = savedTo; self.palette = palette
         editor.onChange = { [weak self] in self?.refresh() }
         problems = CanvasChecks.run(graph, checkContext, checks: checks)
@@ -208,16 +213,24 @@ public final class WorkbenchModel: CanvasProblemsSource {
     /// The editor's undo stack: the window hands it to the Edit menu (`WorkbenchUndoBridge`).
     public var undoManager: UndoManager { editor.undoManager }
 
+    private static func sortReadingOrder(_ blocks: [CanvasScene.PlacedBlock], speech: GraphSpeech) -> [CanvasScene.PlacedBlock] {
+        blocks.sorted { a, b in
+            let ia = speech.index(a.block.id) ?? Int.max, ib = speech.index(b.block.id) ?? Int.max
+            return ia != ib ? ia < ib : a.block.id < b.block.id
+        }
+    }
+
     /// The scene from the graph as drawn: collapsed frames stand in for their members (D61).
     func rebuildScene() {
         let (g, l) = FrameCollapse.display(graph, layout, collapsed: collapsed)
         scene = CanvasScene.build(g, l)
+        readingOrderBlocks = Self.sortReadingOrder(scene.blocks, speech: speech)
     }
 
     func refresh() {
         graph = editor.graph; layout = editor.layout
-        rebuildScene()
         speech = GraphSpeech(graph)
+        rebuildScene()
         undoSteps = editor.undoDepth
         let live = Set((graph.blocks + graph.ghosts + layout.ghosts).map(\.id))
         switch selection {
@@ -329,16 +342,30 @@ public final class WorkbenchModel: CanvasProblemsSource {
     /// One step in (or out), keeping the centre of the view still.
     public func zoomIn() { step(Self.zoomSteps.first { $0 > zoom + 0.001 } ?? Self.maxZoom) }
     public func zoomOut() { step(Self.zoomSteps.last { $0 < zoom - 0.001 } ?? Self.minZoom) }
+    /// Jump to an explicit magnification (e.g. from the editable % field), keeping viewport centre stationary.
+    public func setZoom(_ value: Double) {
+        let clamped = min(Self.maxZoom, max(Self.minZoom, value))
+        step(clamped)
+    }
     private func step(_ z: Double) {
         let c = CGPoint(x: viewport.width / 2, y: viewport.height / 2)
-        zoom(by: z / zoom, around: c)
+        zoom(by: z / max(0.01, zoom), around: c)
     }
 
-    /// 100 %, keeping the graph's top-left corner in view.
+    /// 100 %, centred in the viewport when it fits (LAB-3129: never jumps to top-left on wide monitors).
     public func actualSize() {
         let b = scene.bounds
         zoom = 1
-        pan = CGSize(width: 32 - b.x, height: 32 - b.y)
+        guard b.width > 0, b.height > 0, viewport.width > 1, viewport.height > 1 else {
+            pan = CGSize(width: 32 - b.x, height: 32 - b.y)
+            return
+        }
+        let cx = (Double(viewport.width) - b.width) / 2
+        let cy = (Double(viewport.height) - b.height) / 2
+        pan = CGSize(
+            width: (b.width <= Double(viewport.width) - 48 ? cx : 32) - b.x,
+            height: (b.height <= Double(viewport.height) - 48 ? cy : 32) - b.y
+        )
     }
 
     /// The selection's box: its blocks, a wire's two ends, or a frame.
