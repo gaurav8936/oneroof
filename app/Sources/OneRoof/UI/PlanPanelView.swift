@@ -317,7 +317,7 @@ struct PlanDetail: View {
                 TextField("CODE-…", text: $workstream).textFieldStyle(.plain).ui(12.5, mono: true)
                     .onSubmit(commit)
                 // Pick from Linear (LAB-236) when it is connected; typing a code still works.
-                if model.linear.hasKey {
+                if model.hasAnyLinearKey {
                     Menu {
                         Button("No project") { workstream = ""; commit() }
                         ForEach(model.workstreams.filter { !["completed", "canceled"].contains($0.state) }) { w in
@@ -507,14 +507,19 @@ struct PlanDetail: View {
 
     /// Read the session's own text (and up to 3,000 terminal lines), then look each key up in Linear (at most 12).
     private func findMentions(_ it: BoardItem) async {
-        guard model.linear.hasKey else { return }
-        let s = it.session, runtime = model.runtime, linear = model.linear
+        guard model.hasAnyLinearKey else { return }
+        let s = it.session, runtime = model.runtime, clients = model.allLinearClients
         let teams = Set(model.linearTeams.map(\.key))
         let found: [(issue: LinearIssue, team: String, project: String?)] = await Task.detached {
             let terminal = it.liveAgent.flatMap { try? runtime.read(pane: $0, lines: 3000) }
             let keys = IssueMentions.keys(in: IssueMentions.texts(s, terminal: terminal), team: IssueMentions.team(of: s),
                                           teams: teams, excluding: s.allTickets.map(\.key))
-            return keys.prefix(12).compactMap { k in (try? linear.issue(key: k)) ?? nil }
+            return keys.prefix(12).compactMap { k in
+                for c in clients {
+                    if let r = (try? c.issue(key: k)) ?? nil { return r }
+                }
+                return nil
+            }
         }.value
         mentioned = found
     }
@@ -754,10 +759,11 @@ struct TicketBox: View {
         let loaded = issue.id.flatMap { id in model.issues.values.joined().first { $0.id == id } }
         if let loaded { quality = IssueQuality.assess(loaded) }
         guard let id = issue.id else { return }
+        let team = issue.team
         DispatchQueue.global(qos: .userInitiated).async {
-            if let r = try? model.linear.issueState(id) { DispatchQueue.main.async { state = r.name; url = r.url } }
+            if let r = model.linearIssueState(id, team: team) { DispatchQueue.main.async { state = r.name; url = r.url } }
             // Not in a loaded project list: read it once for its description and Type.
-            if loaded == nil, let r = (try? model.linear.issue(key: key)) ?? nil {
+            if loaded == nil, let r = model.linearIssue(key: key) {
                 let q = IssueQuality.assess(r.issue)
                 DispatchQueue.main.async { quality = q }
             }

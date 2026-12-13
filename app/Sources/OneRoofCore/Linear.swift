@@ -17,11 +17,17 @@ public struct LinearWorkstream: Identifiable, Equatable, Sendable {
     public var statusName: String = ""
     /// LAB-2307: open tickets In Review, waiting for the owner's check (a count on the row, never a status; 50 = 50+).
     public var toCheck: Int = 0
+    /// Workspace identifier when multiple Linear workspaces are connected (empty or "primary" for the primary workspace).
+    public var workspaceId: String = ""
+    /// Human-readable Linear organization / workspace name.
+    public var workspaceName: String = ""
 
     public init(id: String, name: String, state: String, url: String, team: String, milestones: [LinearMilestone],
-                statusName: String = "", toCheck: Int = 0, teams: [String] = []) {
+                statusName: String = "", toCheck: Int = 0, teams: [String] = [],
+                workspaceId: String = "", workspaceName: String = "") {
         self.id = id; self.name = name; self.state = state; self.url = url; self.team = team; self.milestones = milestones
         self.statusName = statusName; self.toCheck = toCheck; self.teams = teams.isEmpty ? (team.isEmpty ? [] : [team]) : teams
+        self.workspaceId = workspaceId; self.workspaceName = workspaceName
     }
 
     /// LAB-2364: true when the project is attached to `key` (home team or any other), so New session lists it there.
@@ -83,7 +89,14 @@ public struct LinearTeamRef: Identifiable, Equatable, Hashable, Sendable {
     public var id: String
     public var key: String
     public var name: String
-    public init(id: String, key: String, name: String) { self.id = id; self.key = key; self.name = name }
+    public var workspaceId: String
+    public var workspaceName: String
+    public init(id: String, key: String, name: String, workspaceId: String = "", workspaceName: String = "") {
+        self.id = id; self.key = key; self.name = name; self.workspaceId = workspaceId; self.workspaceName = workspaceName
+    }
+
+    /// Scoped key for folding/hiding when multiple workspaces are connected.
+    public var scopedKey: String { workspaceId.isEmpty || workspaceId == LinearWorkspaceStore.primaryId ? key : "\(workspaceId)::\(key)" }
 }
 
 public struct LinearTeam: Equatable, Sendable {
@@ -123,18 +136,30 @@ public final class LinearClient: @unchecked Sendable {
 
     /// LAB-2102: how this workspace's state and label names map to One Roof's (Settings › Linear).
     public let mapping: LinearMapping
+    /// Workspace identifier (defaults to primary) and optional display name.
+    public let workspaceId: String
+    public let workspaceName: String
 
-    public init(key: String? = LinearClient.findKey(), mapping: LinearMapping = .standard) { self.key = key; self.mapping = mapping }
+    public init(key: String? = LinearClient.findKey(), mapping: LinearMapping = .standard,
+                workspaceId: String = LinearWorkspaceStore.primaryId, workspaceName: String = "") {
+        self.key = key; self.mapping = mapping; self.workspaceId = workspaceId; self.workspaceName = workspaceName
+    }
 
-    public convenience init(keyPath: String) {
-        self.init(key: (try? String(contentsOfFile: keyPath, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines))
+    public convenience init(keyPath: String, workspaceId: String = LinearWorkspaceStore.primaryId, workspaceName: String = "") {
+        self.init(key: LinearWorkspaceStore.readKey(from: keyPath), workspaceId: workspaceId, workspaceName: workspaceName)
     }
 
     /// The same connection with another mapping (a new client, so a fetch already running keeps its own).
     public func with(mapping: LinearMapping) -> LinearClient {
-        let c = LinearClient(key: key, mapping: mapping)
+        let c = LinearClient(key: key, mapping: mapping, workspaceId: workspaceId, workspaceName: workspaceName)
         c.transport = transport
         return c
+    }
+
+    /// The workspace / organization name for this key (lightweight query).
+    public func organizationName() throws -> String {
+        let d = try gql("query { organization { name } }")
+        return (d["organization"] as? [String: Any])?["name"] as? String ?? ""
     }
 
     /// LAB-2102 · Settings › Linear › Test connection: who the key belongs to, the workspace, and how many teams it sees.
@@ -266,7 +291,8 @@ public final class LinearClient: @unchecked Sendable {
                 out.append(LinearWorkstream(id: n["id"] as? String ?? "", name: n["name"] as? String ?? "",
                                             state: status?["type"] as? String ?? n["state"] as? String ?? "",
                                             url: n["url"] as? String ?? "", team: team, milestones: ms,
-                                            statusName: status?["name"] as? String ?? "", toCheck: toCheck, teams: teamKeys))
+                                            statusName: status?["name"] as? String ?? "", toCheck: toCheck, teams: teamKeys,
+                                            workspaceId: workspaceId, workspaceName: workspaceName))
             }
             let info = p["pageInfo"] as? [String: Any] ?? [:]
             after = (info["hasNextPage"] as? Bool ?? false) ? info["endCursor"] as? String : nil
@@ -347,7 +373,8 @@ public final class LinearClient: @unchecked Sendable {
     public func teams() throws -> [LinearTeamRef] {
         let d = try gql("query { teams(first: 100) { nodes { id key name } } }")
         return ((d["teams"] as? [String: Any])?["nodes"] as? [[String: Any]] ?? []).map {
-            LinearTeamRef(id: $0["id"] as? String ?? "", key: $0["key"] as? String ?? "", name: $0["name"] as? String ?? "")
+            LinearTeamRef(id: $0["id"] as? String ?? "", key: $0["key"] as? String ?? "", name: $0["name"] as? String ?? "",
+                          workspaceId: workspaceId, workspaceName: workspaceName)
         }.sorted { $0.key < $1.key }
     }
 
@@ -370,7 +397,8 @@ public final class LinearClient: @unchecked Sendable {
             }
         }
         return LinearWorkstream(id: pid, name: n["name"] as? String ?? name, state: n["state"] as? String ?? "planned",
-                                url: n["url"] as? String ?? "", team: team.key, milestones: ms)
+                                url: n["url"] as? String ?? "", team: team.key, milestones: ms,
+                                workspaceId: workspaceId, workspaceName: workspaceName)
     }
 
     /// Create a ticket in a project (or, with no project, in the team only). Old WS- projects keep their

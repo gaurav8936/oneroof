@@ -19,7 +19,8 @@ struct AttachIssueSheet: View {
     @State private var error: String?
 
     private var live: BoardItem { model.item(item.id) ?? item }
-    private var linked: Bool { model.linear.hasKey }
+    private var linked: Bool { model.hasAnyLinearKey }
+    private var multiLinearWorkspaces: Bool { model.connectedLinearWorkspaces.count > 1 }
     private var openProjects: [LinearWorkstream] { model.workstreams.filter { !["completed", "canceled"].contains($0.state) } }
     private var project: LinearWorkstream? { model.workstreams.first { $0.id == wsId } }
     private var openIssues: [LinearIssue] {
@@ -45,7 +46,10 @@ struct AttachIssueSheet: View {
             } else {
                 field("Project") {
                     FieldMenu(title: project.map { "\($0.wsId ?? "") · \($0.title)" } ?? (model.linearLoading ? "Loading projects…" : "Pick a project")) {
-                        ForEach(openProjects) { w in Button(NewSessionSheet.short("\(w.wsId ?? "") · \(w.title)")) { pickProject(w) } }
+                        ForEach(openProjects) { w in
+                            let ws = multiLinearWorkspaces && !w.workspaceName.isEmpty ? " [\(w.workspaceName)]" : ""
+                            Button(NewSessionSheet.short("\(w.wsId ?? "") · \(w.title)\(ws)")) { pickProject(w) }
+                        }
                     }
                 }
                 field("Issue") {
