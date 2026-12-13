@@ -69,10 +69,17 @@ def local_tested_tree_pass(tree, tested_dirs=None):
             homes.add(real_home)
         except (OSError, subprocess.CalledProcessError, IndexError):
             pass
+        import glob
         tested_dirs = []
+        env_dir = os.environ.get('ONEROOF_TESTED_TREES_DIR', '').strip()
+        if env_dir:
+            tested_dirs.append(env_dir)
+        env_data = os.environ.get('ONEROOF_DATA', '').strip()
+        if env_data:
+            tested_dirs.append(os.path.join(env_data, 'tested-trees'))
         for h in sorted(homes):
             tested_dirs.append(os.path.join(h, 'Projects', 'oneroof', 'oneroof-data', 'tested-trees'))
-            tested_dirs.append(os.path.join(h, 'Projects', 'labs', 'labs-data', 'oneroof', 'tested-trees'))
+            tested_dirs.extend(sorted(glob.glob(os.path.join(h, 'Projects', '*', '*-data', 'oneroof', 'tested-trees'))))
     for d in tested_dirs:
         p = os.path.join(d, f'{tree}.json')
         if os.path.isfile(p):
