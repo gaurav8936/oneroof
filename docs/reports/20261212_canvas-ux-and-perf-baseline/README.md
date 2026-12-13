@@ -202,3 +202,39 @@ Delivered in `2.2.4-dev.5`:
 | Evals › Zoom in / Fit / Pinch | 12.5 / 9.8 / 13.3 ms | 41.3 / 16.9 / 20.5 ms | **20.7 / 25.2 / 11.6 ms** | 21.1 / 14.0 / 15.8 ms | 0 / 0 / 0 |
 | Train › Zoom in / Fit / Pan | 7.2 / 0.1 / 14.8 ms | 24.8 / 33.2 / 12.5 ms | **17.6 / 23.1 / 6.1 ms** | 18.1 / 16.3 / 10.1 ms | 0 / 0 / 0 |
 | Emulator › Zoom in / Pinch / Pan | 30.8 / 48.5 / 24.4 ms | 38.9 / 39.2 / 27.5 ms | **58.0 / 38.1 / 20.7 ms** | 17.5 / 39.0 / 20.8 ms | 1 / 0 / 0 |
+
+---
+
+## 8. Progressive Measurements & `70/70 PASS` Inventory — `2.2.4-dev.6+19be9103` (`LAB-3134`)
+
+Measured 2026-12-12 16:00 PST on an isolated test copy of `2.2.4-dev.6+19be9103` (`1440×900`, Acme 2015 fixture, identical `hitch` script).
+
+### Live Screen-by-Screen Principle Inventory: **`70/70 PASS`** (All 7 Build Screens `10/10`)
+- **Factory › Designer** moved from `7/10` → **`10/10 PASS`** at `1440 pt`: `Tidy · - 100% + · Fit · 100% · Compare ▾ · Capabilities · Graph | YAML · Inspector` all render inline with zero `View ▾` folding (`testFactoryDesignerToolbarFitsInlineAt1440` added).
+- **All 7 Build screens** (`Intake`, `Agents`, `Factory`, `Evals`, `Train`, `Ship`, `Emulator`) now pass `10/10` = **`70/70 PASS`** live!
+
+### Delivered in `2.2.4-dev.6+19be9103`
+- **Model-First New Session (`LAB-3134`):** Top track switcher (`Closed-Weight (Subscriptions)` vs `Open-Weight Models` + `Terminal`), multi-seat pill bar grouped inside each closed-weight lab, 7 verified open-weight models up front (`GLM-5.3-Flash`, `DeepSeek V4.1 Flash`, `Qwen3-Coder-Next`, `gpt-oss-120b`, `MiniMax M3`, `Devstral 2`, `Kimi K2.7 Code`) with auto-selected route/harness (`OpenCode` / `Goose` / `Kimi`) and direct link to `Evals › Models`.
+- **`Evals › Models` Tab:** Side-by-side closed-weight + verified open-weight provider matrix, $/M cost comparison, empirical provider rejections (Together HTTP 400 on Qwen3/Kimi), and 1-click `"Use in session →"` handoff back into New Session.
+- **Gemini CLI off-by-default:** Removed `GM` from bottom dock, rail `USAGE`, New Session, Board, Loops, Objective, and Settings by default; preserved decode-safe history + Settings opt-in (`Enable Gemini CLI (legacy)`).
+- **New Use Case auto-Fit:** `ZoomableContainer(initialFit: true)` fits the First Draft graph cleanly on open (zero right-edge cutoff) with zoom controls in the `First draft` header bar.
+- **Opaque left-rail `USAGE` overlay + open-weight dock chips:** Expanding `USAGE` draws a solid opaque card upward over a dimmed rail without shifting or compressing any rail icon; `OC` and `GS` display their active open-weight model (`GLM-5.3-Flash`) in both the bottom dock and `USAGE` drawer.
+- **Use Cases Hub symlink dedup:** Canonicalized paths via `resolvingSymlinksInPath()` (`acme` count `2 → 1`).
+
+### Screen-Open & Action Measurements (`dev.6`, `longest_ms` / `p99` / `stalls>50`)
+
+| Screen / Action | `dev.1` Baseline | `dev.5` | `dev.6` `longest_ms` | `dev.6` `p99` | `dev.6` `stalls>50` |
+|---|---:|---:|---:|---:|---:|
+| **Intake › Build** open | 697.6 ms | 319.8 ms | **328.3 ms** | 19.1 ms | 2 |
+| **Factory › Designer** open | 412.3 ms | 229.5 ms | **218.7 ms** | 10.4 ms | 2 |
+| **Agents › Build** open | 566.4 ms | 262.5 ms | **277.3 ms** | 12.2 ms | 3 |
+| **Evals › Build** open | 4,438.3 ms | 103.1 ms | **107.4 ms** | 52.0 ms | 5 |
+| **Train › Build** open | 1,293.2 ms | 247.7 ms | **261.5 ms** | 13.4 ms | 1 |
+| **Ship › Build** open | 641.7 ms | 348.3 ms | **331.5 ms** | 13.5 ms | 2 |
+| **Emulator › Map** open | 1,189.7 ms | 119.4 ms | **105.1 ms** | 13.5 ms | 2 |
+| **QA › Rig** open | 232.1 ms | 8.2 ms | **5.6 ms** | 10.2 ms | 0 |
+| Factory › Zoom in / out / Pinch / Pan | 32.6 / 21.0 / 25.6 / 45.2 ms | 10.2 / 11.7 / 18.3 / 8.5 ms | **16.6 / 10.6 / 16.3 / 10.8 ms** | 16.6 / 11.1 / 18.2 / 13.5 ms | 0 / 0 / 0 / 0 |
+| Intake › Zoom in / Fit / 100% / Pinch | 19.2 / 110.8 / 26.8 / 46.1 ms | 16.1 / 59.0 / 35.7 / 22.7 ms | **15.3 / 67.0 / 33.9 / 20.5 ms** | 13.9 / 24.0 / 34.1 / 23.8 ms | 0 / 1 / 0 / 0 |
+| Agents › Zoom in / Fit / Pinch | 19.9 / 23.0 / 26.0 ms | 20.6 / 27.7 / 15.6 ms | **21.6 / 22.2 / 17.6 ms** | 24.9 / 27.0 / 20.4 ms | 0 / 0 / 0 |
+| Evals › Zoom in / Fit / Pinch | 12.5 / 9.8 / 13.3 ms | 20.7 / 25.2 / 11.6 ms | **28.9 / 16.3 / 11.0 ms** | 23.4 / 18.6 / 16.4 ms | 0 / 0 / 0 |
+| Train › Zoom in / Fit / Pan | 7.2 / 0.1 / 14.8 ms | 17.6 / 23.1 / 6.1 ms | **19.9 / 21.8 / 8.8 ms** | 17.2 / 19.5 / 13.1 ms | 0 / 0 / 0 |
