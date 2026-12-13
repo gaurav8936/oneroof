@@ -22,6 +22,8 @@ struct V2SessionTabs: View {
     enum Tab { case terminal, files, changes, subagents, viewer }
     /// Whether the focused pane of this window shows its Table view (LAB-1286; the terminal area says when it changes).
     @State private var tableOn = false
+    /// LAB-3139: popover showing the session's Orchestrator / Adversarial Review Loop state & rounds.
+    @State private var showOrchestratorPopover = false
     private var current: Tab {
         switch win.centre {
         case .editor: return .files
@@ -101,6 +103,10 @@ struct V2SessionTabs: View {
             }
             .buttonStyle(.plain).help(item == nil ? "New terminal" : "New terminal for this session, as a tab (⌘T opens one on its own)").accessibilityLabel("New terminal")
             Spacer(minLength: level >= 3 ? 0 : 8)
+            if let item, let orch = item.session.orchestration,
+               orch.adversarialReviewEnabled || orch.maxSubagents > 0 || orch.autoRouted {
+                orchestratorPill(item: item, orch: orch, compact: level >= 2)
+            }
             if level < 3 {
                 HStack(spacing: 6) {
                     // LAB-1271: buttons, not loose shortcut text; the keys are in the tooltips and the View menu.
@@ -118,6 +124,144 @@ struct V2SessionTabs: View {
         }
     }
 
+
+    // MARK: Orchestrator & Adversarial Review Loop pill + popover (LAB-3139)
+
+    private func orchestratorPill(item: BoardItem, orch: SessionOrchestration, compact: Bool) -> some View {
+        let tint: Color = {
+            switch orch.reviewPhase {
+            case .passed: return t.statusDone.color
+            case .needsDecision: return t.needsText.color
+            case .reviewing, .fixing: return t.accentText.color
+            default: return t.text2.color
+            }
+        }()
+        let shortText: String = {
+            if !orch.adversarialReviewEnabled { return "Pool ≤\(orch.maxSubagents)" }
+            switch orch.reviewPhase {
+            case .passed: return "Verified ✓"
+            case .reviewing: return "Review \(orch.currentRound)/\(orch.maxReviewRounds)"
+            case .fixing: return "Fixing \(orch.currentRound)/\(orch.maxReviewRounds)"
+            case .needsDecision: return "Review findings"
+            case .paused: return "Review paused"
+            default: return "QA \(orch.reviewerAgent?.badge ?? "RV")"
+            }
+        }()
+        return Button { showOrchestratorPopover.toggle() } label: {
+            HStack(spacing: 5) {
+                Image(systemName: orch.reviewPhase == .passed ? "checkmark.shield.fill" : "shield.lefthalf.filled")
+                    .font(.system(size: 11, weight: .semibold))
+                if !compact {
+                    Text(shortText).ui(11, .semibold).lineLimit(1)
+                }
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8).frame(height: 22)
+            .background(Capsule().fill(tint.opacity(0.12)))
+            .overlay(Capsule().strokeBorder(tint.opacity(0.45), lineWidth: 1))
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .help(orch.statusLine.isEmpty ? "Session orchestration & adversarial review loop" : orch.statusLine)
+        .popover(isPresented: $showOrchestratorPopover, arrowEdge: .bottom) {
+            orchestratorPopover(item: item, orch: orch)
+        }
+    }
+
+    private func orchestratorPopover(item: BoardItem, orch: SessionOrchestration) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Session Orchestrator").ui(14, .semibold).foregroundStyle(t.text.color)
+                Spacer()
+                Text(orch.reviewPhase.label)
+                    .ui(11, .semibold)
+                    .foregroundStyle(orch.reviewPhase == .passed ? t.statusDone.color : orch.reviewPhase == .needsDecision ? t.needsText.color : t.accentText.color)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(t.card.color))
+            }
+            if let why = orch.routingReason, !why.isEmpty {
+                Text("Auto-routed: \(why)").ui(11.5).foregroundStyle(t.text2.color)
+            }
+            if orch.maxSubagents > 0 {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("DELEGATION POOL (UP TO \(orch.maxSubagents) · \(orch.allowMeteredSubagents ? "SUBS + METERED API" : "SUBSCRIPTIONS ONLY"))")
+                        .ui(10, .semibold).foregroundStyle(t.text3.color)
+                    ForEach(orch.delegationRoster) { slot in
+                        HStack(spacing: 6) {
+                            AgentBadge(SeatMark(agent: slot.agent, number: 1), size: 14)
+                            Text(slot.label).ui(11.5, .medium).foregroundStyle(t.text.color)
+                            Spacer()
+                            Text(slot.meteredAPI ? "API cap" : "$0 API").ui(10.5).foregroundStyle(t.text3.color)
+                        }
+                    }
+                }
+            }
+            if orch.adversarialReviewEnabled {
+                Divider()
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("ADVERSARIAL REVIEW LOOP (\(orch.currentRound)/\(orch.maxReviewRounds))")
+                            .ui(10, .semibold).foregroundStyle(t.text3.color)
+                        Spacer()
+                        if let rev = orch.reviewerAgent {
+                            Text("Reviewer: \(rev.displayName)").ui(11, .medium).foregroundStyle(t.text2.color)
+                        }
+                    }
+                    if orch.rounds.isEmpty {
+                        Text("Armed: as soon as \(item.session.agent.displayName) finishes a turn with a diff, One Roof automatically launches \(orch.reviewerAgent?.displayName ?? "a cross-family reviewer") and loops until PASS or round \(orch.maxReviewRounds).")
+                            .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        ForEach(orch.rounds) { r in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text("Round \(r.round) · \(r.reviewerAgent.displayName)").ui(11.5, .semibold).foregroundStyle(t.text.color)
+                                    Text(r.verdict.rawValue.uppercased())
+                                        .ui(10, .bold)
+                                        .foregroundStyle(r.verdict == .pass ? t.statusDone.color : r.verdict == .findings ? t.needsText.color : t.text3.color)
+                                    Spacer()
+                                    if let rid = r.reviewerSessionId, let revItem = model.item(rid) {
+                                        Button("Open") {
+                                            showOrchestratorPopover = false
+                                            win.selectedId = revItem.id
+                                            model.show(.workspace, in: win)
+                                        }
+                                        .buttonStyle(.plain).ui(11, .semibold).foregroundStyle(t.accentText.color)
+                                    }
+                                }
+                                Text(r.summary).ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(t.card.color))
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        Button("Run review now") {
+                            model.triggerAdversarialReviewNow(item)
+                        }
+                        .disabled(orch.reviewPhase == .reviewing)
+                        if orch.reviewPhase == .needsDecision {
+                            Button("Send findings to coder") {
+                                model.sendLatestReviewFindingsToCoder(item)
+                            }
+                        }
+                        if !orch.reviewPhase.isTerminal {
+                            Button(orch.reviewPhase == .paused ? "Resume" : "Pause") {
+                                model.togglePauseAdversarialReview(item)
+                            }
+                        }
+                        Spacer()
+                        Button("Stop") {
+                            model.stopAdversarialReview(item)
+                            showOrchestratorPopover = false
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 390)
+    }
 
     private func button(_ title: String, _ symbol: String, icon: Bool, _ sel: Selector, _ help: String, on: Bool = false) -> some View {
         Button { NSApp.sendAction(sel, to: nil, from: nil) } label: {
