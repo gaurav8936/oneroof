@@ -61,6 +61,7 @@ public enum PermissionMode: String, Codable, CaseIterable, Identifiable, Sendabl
         case (.auto, .agy): return "Works on its own in the CLI's auto mode."
         case (.auto, .opencode), (.auto, .goose): return "Requires a configured guarded launcher; unattended approval is unavailable here."
         case (.auto, .shell): return ""
+        case (.plan, .hermes), (.auto, .hermes), (.full, .hermes): return "Every action with consequences is a card in the Inbox; this setting does not change that."
         case (.full, .codex): return "Never asks and runs without the sandbox. Every edit and command goes ahead."
         case (.full, .opencode), (.full, .goose): return "Requires a configured guarded launcher; unattended approval is unavailable here."
         case (.full, .shell): return ""
@@ -89,6 +90,7 @@ public enum PermissionMode: String, Codable, CaseIterable, Identifiable, Sendabl
         case (.kimi, .full): return ["--auto"]
         case (.gemini, .full): return ["--approval-mode", "yolo"]
         case (.opencode, _), (.goose, _): return [] // supervised launcher owns approval mode
+        case (.hermes, _): return [] // One Roof's ACP host owns approvals: every consequence is a card
         case (.shell, _): return []
         }
     }
@@ -103,7 +105,7 @@ public enum PermissionMode: String, Codable, CaseIterable, Identifiable, Sendabl
         case .kimi: return ["-y", "--yolo", "--auto", "--plan"]
         case .gemini: return ["--approval-mode", "-y", "--yolo"]
         case .agy: return ["--mode", "--dangerously-skip-permissions"]
-        case .opencode, .goose: return []
+        case .opencode, .goose, .hermes: return []
         case .shell: return []
         }
     }

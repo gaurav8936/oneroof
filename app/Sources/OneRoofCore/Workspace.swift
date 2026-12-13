@@ -264,7 +264,7 @@ public enum AccountResolver {
         case .kimi:
             guard let k = env["KIMI_CODE_HOME"], !k.isEmpty else { return nil }
             return numbered(k, agent: .kimi, home: h)
-        case .agy, .opencode, .goose, .shell:
+        case .agy, .opencode, .goose, .hermes, .shell:
             return nil
         }
     }

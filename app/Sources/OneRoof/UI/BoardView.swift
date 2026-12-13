@@ -107,6 +107,7 @@ struct BoardView: View {
         case .antigravity: return "Antigravity"
         case .opencode: return "OpenCode"
         case .goose: return "Goose"
+        case .hermes: return "Hermes"
         case .shell: return "Shells"
         }
     }

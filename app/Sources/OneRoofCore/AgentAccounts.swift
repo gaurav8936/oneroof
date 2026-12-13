@@ -90,7 +90,7 @@ public enum AgentAccounts {
         case (.kimi, 1): return home + "/.kimi-code"
         case (.kimi, _): return home + "/.kimi-code-\(n)"
         case (.agy, _): return home + "/.gemini"
-        case (.opencode, _), (.goose, _), (.shell, _): return home   // one account, in the CLI's own folders
+        case (.opencode, _), (.goose, _), (.hermes, _), (.shell, _): return home   // one account, in the CLI's own folders
         }
     }
 

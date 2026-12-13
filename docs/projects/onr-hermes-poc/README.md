@@ -1,6 +1,6 @@
 # ONR-HERMES-POC · Hermes POC: a do-things agent as a real One Roof session
 
-**Status:** PLANNED (M0 kickoff 2026-12-13) · **Date:** 2026-12-13 · **Project:** ONR-HERMES-POC · **Owner:** Gaurav Narasimhan · **Linear:** [ONR: Hermes POC](https://linear.app/gaurav8936/project/onr-hermes-poc-3990de0a9eed)
+**Status:** PLANNED (M0 kickoff 2026-12-13) · **Date:** 2026-12-13 · **Project:** ONR-HERMES-POC · **Owner:** Gaurav Narasimhan · **Linear:** project "ONR: Hermes POC"
 
 > **One line:** Take the Hermes spike that passed on 13 Dec (a probe script stood in for One Roof) and make it real:
 > roofd launches Hermes, every action asks in the Inbox, Shell is gated, and cost shows in Cost, all on the owner's Mac.
@@ -29,7 +29,7 @@ One Roof itself and shows it to the owner in an installed build.
 
 | Milestone | Target | What | Exit check | Linear |
 |---|---|---|---|---|
-| M0 · Kickoff | 13 Dec | This folder, tickets, first update | Docs on `ganarasi/live`, update posted | ONR-13 |
+| M0 · Kickoff | 13 Dec | This folder, tickets, first update | Docs on the live branch, update posted | ONR-13 |
 | M1 · Hermes launches from roofd | 15 Dec | ACP client in roofd, clean launch, profile home, small toolset; capped gateway | Handshake + one prompt from roofd; env test green; gateway refuses over-cap and off-list | ONR-14, ONR-15 |
 | M2 · Every action asks | 16 Dec | Permission → Inbox card; Shell gated by One Roof. **Shell cards for coding sessions too:** a blocked `! bash <script>` hand-off becomes a one-tap card, and the session carries on by itself | Tests (a)–(d) on ONR-16 green; ONR-20 done-when incl. off = unchanged and four timings recorded | ONR-16, ONR-20 |
 | M3 · Errand demo | 17 Dec | Spike errand from the UI, cost + receipts | Two recorded runs in STATUS, functional suite green, in the batched Mac release | ONR-17 |
