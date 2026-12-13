@@ -1,7 +1,8 @@
 # Session Orchestrator, Multi-Model Delegation & Closed-Loop Adversarial Review (`LAB-3139`)
 
-Date: 2026-12-12  
-Target: One Roof `2.2.4-dev.7` (`LAB-ONEROOF-v2.2.4`)
+**Status:** Shipped (One Roof 2.2.4) · **Date:** 2026-12-12 · **Workstream:** LAB-ONEROOF-v2.2.4
+
+> **One line:** One Roof mirrors OpenAI Agents SDK primitives (Lead Orchestrator, Agents-as-Tools multi-model delegation with a subscription-first billing guard, and a bounded cross-family adversarial review loop) natively over `roofd`.
 
 ---
 
