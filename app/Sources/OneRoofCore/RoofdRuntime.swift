@@ -382,9 +382,12 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
     }
 
     /// Type the text, then press Enter separately, so a TUI sees a submit and not a newline inside a paste.
+    /// ONR-19: Codex gets one bracketed paste, and Enter waits until the CLI has taken in the text (longer for long text).
     public func submit(_ id: RuntimeID, text: String) throws {
-        try call("input", ["id": id, "text": text])
-        usleep(150_000)
+        let agent = ((try? call("info", ["id": id]))?["agent"] as? String).flatMap(AgentKind.init(rawValue:))
+        let bytes = agent.map { AgentTyping.payload(text, agent: $0) } ?? Array(text.utf8)
+        try call("input", ["id": id, "bytes_b64": Data(bytes).base64EncodedString()])
+        usleep(useconds_t(AgentTyping.enterDelay(bytes: bytes.count) * 1_000_000))
         try call("input", ["id": id, "text": "\r"])
     }
 

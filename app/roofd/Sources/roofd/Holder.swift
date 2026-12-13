@@ -748,16 +748,19 @@ final class Holder {
         switch openingState {
         case "pending":
             if engine.ready, engine.status == .idle, agent != nil,
-               !kind.isHosted || StatusEngine.hostedInputVisible(screen, agent: kind) {
+               !kind.isHosted || StatusEngine.hostedInputVisible(screen, agent: kind),
+               AgentTyping.inputVisible(screen, agent: kind) {
                 if idleSince == nil { idleSince = now }
             } else {
                 idleSince = nil
             }
             guard let since = idleSince, now.timeIntervalSince(since) >= OpeningGate.settle(kind) else { return }
-            queueInput(Array(text.utf8))
-            Holder.trace("opening", Array(text.utf8))
+            let bytes = AgentTyping.payload(text, agent: kind)
+            queueInput(bytes)
+            Holder.trace("opening", bytes)
             flushInput()
-            enterAt = now.addingTimeInterval(0.15)   // Enter separately: a submit, not a newline inside a paste
+            // Enter separately, once the CLI has taken in the text: a submit, not a newline inside a paste (ONR-19).
+            enterAt = now.addingTimeInterval(AgentTyping.enterDelay(bytes: bytes.count))
             engine.input(at: now)
             openingSentAt = now
             openingTries += 1
@@ -765,7 +768,17 @@ final class Holder {
         case "sent":
             if engine.status.started { openingState = "done"; return }
             guard let at = openingSentAt, now.timeIntervalSince(at) >= 45 else { return }
-            if !kind.isHosted && openingTries < 2 { openingState = "pending"; idleSince = now } else { openingState = "failed" }
+            guard !kind.isHosted && openingTries < 2 else { openingState = "failed"; return }
+            openingTries += 1
+            if AgentTyping.textStillInInput(screen, text: text) {
+                // ONR-19: the text arrived but did not submit: press Enter only, never type it a second time.
+                enterAt = now
+                openingSentAt = now
+                Holder.trace("opening-enter-retry", [0x0D])
+            } else {
+                openingTries -= 1   // the retype below counts the try itself
+                openingState = "pending"; idleSince = now
+            }
         default:
             return
         }

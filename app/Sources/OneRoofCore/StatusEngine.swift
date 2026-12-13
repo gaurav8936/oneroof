@@ -134,7 +134,8 @@ public struct StatusEngine: Sendable {
         // Ready: the CLI has drawn its screen and gone quiet (its input box is waiting), or a hook said so. Output
         // before that is the CLI starting up, not a turn.
         if !ready, let since = agentSince, o.now.timeIntervalSince(since) >= 1, o.lastOutput != nil, quietFor >= 1,
-           !prompt, !spinner, !kind.isHosted || Self.hostedInputVisible(o.screen, agent: kind) {
+           !prompt, !spinner, !kind.isHosted || Self.hostedInputVisible(o.screen, agent: kind),
+           AgentTyping.inputVisible(o.screen, agent: kind) {   // ONR-19: not while Codex updates itself
             ready = true
             readyAt = o.now
             status = .idle
