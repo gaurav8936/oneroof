@@ -1,12 +1,13 @@
-# Agents that do things in One Roof: the conceptual design (Hermes Agent, then OpenClaw)
+# Agents that do things in One Roof: the conceptual design (the Operator, built in stages)
 
-**Status:** PROPOSED (owner direction 2026-12-12: Hermes in December, OpenClaw next, both in the plan) · **Date:** 2026-12-12 · **Workstream:** LAB-AGENT-FRAMEWORKS (LAB-3125)
+**Status:** PROPOSED (owner direction 2026-12-12: start from the end state; built in stages, Hermes as the first engine, OpenClaw the second; owner calls in § 8 settled 2026-12-12) · **Date:** 2026-12-12 · **Workstream:** LAB-AGENT-FRAMEWORKS (LAB-3125)
 
 > **One line:** One Roof becomes the place where you run agents that act in the world, not only agents that write
 > code. Hermes Agent and OpenClaw run on this Mac as first-class citizens of every place in One Roof: they talk to
 > it over ACP, every real-world action they take waits in the Inbox, they spend from a capped key they never see,
 > they leave a receipt for everything, and their memory, skills and schedules sit in plain view next to everything
-> else. Hermes Agent ships in December. OpenClaw follows in January on the same foundation.
+> else. It is built in six stages, each starting only when the one before passes its done-when (§ 6). Hermes
+> Agent is the first engine (Stages 0–1 in December); OpenClaw joins as the second engine in Stage 4.
 
 Companion files:
 - `docs/projects/lab-agent-frameworks/`: the landscape (`01_landscape.md`), the seams in the code
@@ -14,6 +15,31 @@ Companion files:
 - Decision record: `docs/decisions/20261212_01_host-do-things-agents-over-acp.md`.
 
 ---
+
+## 0. Where this ends up
+
+**The end state:** One Roof's own agent, the **Operator**, that does real work for you: it triages and answers
+email, books and changes travel, follows up, and runs on a schedule. Around it sits a **control plane** a company
+can trust:
+
+| Control | What it means |
+|---|---|
+| Scoped identity | Each task gets only the accounts and scopes it needs, through connectors, never your whole browser session |
+| Policy | Rules per kind of action (Send, Spend, Account, Files, Shell); unknown kinds always ask |
+| Approvals | Typed cards on Mac, iPhone and iPad; timeouts deny; no "allow always" from a phone |
+| Budgets | A capped model key held by One Roof; daily cap per profile (default $2/day) |
+| Receipts and audit | A receipt for every external action, exportable |
+| Memory you control | The agent's memory and skills in plain view, editable and forgettable |
+| Enterprise layer (Stage 5) | Single sign-on, role-based policy packs, audit export, team seats |
+
+**Engines, hands and seats.** The engine plans and acts: Hermes Agent first, OpenClaw second, and the Claude Agent
+SDK as an option; engines are swappable behind the same plane. The hands are how it touches the world: APIs and MCP
+connectors first, browser hands only where a site has no API. Seats are cloud agents One Roof can't host (Meta Muse,
+OpenAI dots, Instinct): they appear as remote seats with plan, cost and a link.
+
+**Why not just Claude in Chrome?** A browser extension that reads Gmail is a pair of hands inside your own logged-in
+browser: one agent, your full session, approvals inside one tab. One Roof is the control plane around many agents.
+Inside it, a browser agent becomes one kind of hand among several, used only where there is no API.
 
 ## 1. Why One Roof, and why now
 
@@ -39,7 +65,7 @@ owns the four things an agent should never own on its own:
 
 ## 2. The two agents
 
-| | Hermes Agent (December) | OpenClaw (January) |
+| | Hermes Agent (first engine, Stages 0–3) | OpenClaw (second engine, Stage 4) |
 |---|---|---|
 | Maker, licence | Nous Research, MIT | Community (ex-Clawdbot/Moltbot); `openclaw/agent-skills` is MIT, core licence to confirm |
 | Runtime | Python (own pinned 3.14), Node for tools | Node |
@@ -48,7 +74,7 @@ owns the four things an agent should never own on its own:
 | Channels | 16+ (Telegram, Discord, Slack, WhatsApp, Signal, Matrix, email …) | 10+ (Telegram, WhatsApp, Discord, Slack, Signal, iMessage, Teams …) |
 | Skills | agentskills.io SKILL.md | AgentSkills SKILL.md; **ClawHub marketplace (malware history)** |
 | Memory | `HERMES_HOME/memories`, `SOUL.md`, `state.db` | Per-agent memory in its state folder |
-| Approvals | `approvals.mode manual`; dangerous commands → ACP permission requests (allow once / session / always / deny; 300 s timeout → deny) | Approval flow through the Gateway and ACP (to map in the January spike) |
+| Approvals | `approvals.mode manual`; dangerous commands → ACP permission requests (allow once / session / always / deny; 300 s timeout → deny) | Approval flow through the Gateway and ACP (to map in the Stage 4 spike) |
 | Why this order | MIT, no incident, already in our kit (skills sync to `~/.hermes`, guard stand-in, runbook) | Bigger following and more channels, but a supply-chain risk we must wall off first |
 
 Measured on this Mac on 2026-12-12 (spike, LAB-3127):
@@ -295,20 +321,20 @@ The point of the design: Hermes and OpenClaw aren't a new tab. Every place gains
 | **Notifications** | Spend and Send waiting, cap reached, a resident restarted or stopped |
 | **Settings › Agents** | Install and update (on request), profiles, cap per profile, approval policy per kind, channels, skills, sandbox (v2) |
 
-## 6. The plan: Hermes in December, OpenClaw in January
+## 6. The plan: six stages
 
 Releases follow the One Roof rules: Mac changes batched into one release, Upgrade ≠ Test ≠ Publish, the functional
-suite and perf gates on every release.
+suite and perf gates on every release. **Each stage starts only when the one before passes its done-when.** Only
+Stages 0 and 1 carry dates (December, on Hermes); later stages are dated when they start.
 
 | Stage | When | What ships | Done when |
 |---|---|---|---|
-| **H0 · Foundation** | 14–16 Dec | Agent catalog (coding agents migrated, nothing lost), ACP holder in roofd, clean launch, agent homes, model gateway with caps | The spike's errand runs through roofd, not the probe; the functional suite passes unchanged for every coding agent |
-| **H1 · Hermes session** | 17–20 Dec | Hermes in Sessions (chat pane, its menus), approval broker + typed Inbox cards (Mac, iPhone, iPad), receipts, Trace spans + Cost | A real errand (e.g. draft and send one email to the owner) end to end: card, approval, receipt, cost in the ledger |
-| **H2 · Hermes everywhere** | 21–24 Dec | Agents rows + remote seats, memory viewer (read-only), curated skills in Tools, One Roof MCP server, Projects errands, `roof errand` | Each place in § 5's v1 list shows Hermes data; QA stories for injection, cap and timeout pass |
-| **H3 · Hermes always on** | 28–31 Dec | Resident Hermes gateway (keepalive, loopback, memory guard), its cron in Loops, the iPhone thread, Home strip + overnight digest | Hermes runs 72 h as a resident: no leaks over the guard, every scheduled write waited for approval, digest matches receipts |
-| **O1 · OpenClaw session** | 5–9 Jan | OpenClaw catalog row, `openclaw acp` sessions, its approval adapter, ClawHub blocked, curated skills only | Same errand as H1 on OpenClaw; a ClawHub install attempt is refused and logged |
-| **O2 · OpenClaw always on** | 12–16 Jan | Resident OpenClaw gateway on loopback with token, its cron in Loops, channels read-only, "one conversation, three doors" | A Telegram thread appears in One Roof and on the iPhone, with the same approvals |
-| **O3 · Both, together** | 19–30 Jan | Factory Operator role, Evals do-things set (Hermes vs OpenClaw), Experiments per step, Ship profile packages, Emulator replays, sandbox profiles (v2), memory forget | A release recipe ends with the Operator's post behind approval; both agents scored on the same errands |
+| **0 · Control plane** | 14–16 Dec | Agent catalog (coding agents migrated, nothing lost), ACP holder in roofd, clean launch, agent homes, capped model gateway, receipts | The spike's errand runs through roofd, not the probe; the functional suite passes unchanged for every coding agent |
+| **1 · Email** | 17–24 Dec | Hermes in Sessions (chat pane, its menus), approval broker + typed Inbox cards (Mac, iPhone, iPad), an email connector, Trace spans + Cost, Agents rows + remote seats, memory viewer (read-only), One Roof MCP server, `roof errand` | A week of one inbox triaged, replies drafted, zero sends without a Send card; QA stories for injection, cap and timeout pass |
+| **2 · Travel** | After Stage 1 | Search, hold, then book on a Spend card under a cap; browser hands only where there is no API; Projects errands | A real trip booked inside its budget, with a receipt |
+| **3 · Always on** | After Stage 2 | Resident Hermes gateway (keepalive, loopback, memory guard), its cron in Loops, the iPhone thread, Home strip + morning brief | 72 h as a resident: no leaks over the guard, every scheduled write waited for approval, brief matches receipts |
+| **4 · Second engine** | After Stage 3 | OpenClaw catalog row, `openclaw acp` sessions, its approval adapter, ClawHub blocked, curated skills only; Evals do-things set (Hermes vs OpenClaw), Experiments per step | The same errands pass on both engines with no change to policy; a ClawHub install attempt is refused and logged |
+| **5 · Enterprise** | After Stage 4 | Single sign-on, role-based policy packs, audit export, team seats, Factory Operator role, Ship profile packages, Emulator replays, sandbox profiles, memory forget | A second person runs the Operator under a shared policy |
 
 ## 7. What we will not do
 
@@ -324,9 +350,9 @@ suite and perf gates on every release.
 
 | Risk | Mitigation | Owner of the call |
 |---|---|---|
-| Hermes' 2.1 GB, 6-minute install | One-time, in Settings › Agents, with progress; offer `--skip-browser` / `--skip-computer-use` equivalents | Owner: browser and computer use on by default? |
+| Hermes' 2.1 GB, 6-minute install | One-time, in Settings › Agents, with progress; offer `--skip-browser` / `--skip-computer-use` equivalents | Settled (owner, 2026-12-12): browser and computer use **on by default**; the policy still decides when browser hands are used |
 | Approval classification misses a consequence | Unknown kinds default to **ask**; QA fault stories; receipts make misses visible | Agent |
-| OpenClaw core licence | Confirm before shipping O1 | Agent |
+| OpenClaw core licence | Confirm before Stage 4 | Agent |
 | ACP v1 → v2 changes (`tool_call_update` only, typed permission subjects) | Accept both shapes in the holder; the probe already logs raw frames | Agent |
-| Cost of always-on residents | Daily caps per profile; residents sleep when idle (agent's own heartbeat settings) | Owner: default daily cap (proposed $2/day per profile) |
+| Cost of always-on residents | Daily caps per profile; residents sleep when idle (agent's own heartbeat settings) | Settled (owner, 2026-12-12): **$2/day per profile** by default |
 | Two daemons per agent (gateway + ACP) | Attach ACP to the resident's session (§ 4.10), so there is only one brain per profile | Agent |

@@ -1,6 +1,6 @@
 # Host agents that do things over ACP, Hermes first, OpenClaw next
 
-**Status:** ACCEPTED (owner, 2026-12-12: "Agreed to all"; Hermes in December, OpenClaw next) · **Date:** 2026-12-12 · **Workstream:** LAB-AGENT-FRAMEWORKS (LAB-3125)
+**Status:** ACCEPTED (owner, 2026-12-12: "Agreed to all"; Hermes in December, OpenClaw next) · **Order and dates superseded by** `20261212_02_operator-built-in-stages.md` (same day) · **Date:** 2026-12-12 · **Workstream:** LAB-AGENT-FRAMEWORKS (LAB-3125)
 
 > **One line:** One Roof hosts general-purpose agents as ACP clients in roofd, with a clean environment, a capped
 > model gateway, typed approvals in the Inbox and receipts. Hermes Agent ships in December, OpenClaw in January,

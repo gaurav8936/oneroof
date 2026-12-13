@@ -33,7 +33,7 @@ is the natural place to supervise them.
 | P1 · Seams + architecture | Where they plug into One Roof today; the design; the ADR | `02_seams.md`, `05_architecture.md`, ADR in `docs/decisions/` | LAB-3124, LAB-3125 |
 | P2 · Ideation | Capability catalogue, ranked by impact × effort × safety; owner picks v1 | `03_ideation.md` | LAB-3126 |
 | P3 · Spike | One agent as a supervised, sandboxed One Roof session; measured | `04_spike.md` | LAB-3127 |
-| P4 · Build v1 | The picked capabilities, in the functional suite | code + tests | (opened after P2) |
+| P4 · Build in stages | Stage 0 Control plane · 1 Email · 2 Travel · 3 Always on · 4 Second engine (OpenClaw) · 5 Enterprise; each starts when the one before passes (design § 6, ADR `20261212_02`) | code + tests | LAB-3145, LAB-3146, LAB-3141–3144 |
 | P5 · Docs + release | Help page, architecture doc, release (batched Mac release rule) | `docs/help/`, `docs/architecture/` | LAB-3128 |
 
 ## Ground rules
