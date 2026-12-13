@@ -1,6 +1,10 @@
 # One Roof: split "upgrade my Mac" from "test" and "publish"
 
-Owner request, 2026-12-12. Follows the release cycle-time RCA (`docs/reports/20261211_release-cycle-time-rca/`), opportunities 1, 2, 3 and 7.
+**Status:** Shipped (One Roof 2.2.4) · **Date:** 2026-12-12 · **Project:** LAB-ONEROOF-v2.2.4
+
+> **One line:** Splits One Roof shipping into three independent lanes (local `<15 min` dev upgrade, background full tree gate, owner-triggered public publish) codified as two simple skills: `oneroof-dev-release` and `oneroof-prod-release` (auto Minor/Major).
+
+Owner request, 2026-12-12. Follows the release cycle-time RCA (`docs/reports/20261211_release-cycle-time-rca/`), opportunities 1, 2, 3 and 7. **Proven end-to-end across `2.2.4-dev.1` → `2.2.4-dev.7` → public `2.2.4` (7/7 verified 2026-12-13).**
 
 ## BLUF
 
@@ -36,16 +40,17 @@ Not every upgrade becomes a public release. Several upgrades can roll up into on
 - Takes one or more installed dev versions, bumps to the public number (e.g. 2.2.4), runs the existing lift → develop → main path, notarizes, creates the GitHub release, updates both download pages, sends notifications.
 - The Mac already runs that tree, so publish ends with `oneroof-install.sh --check` only (it may reinstall the notarized copy of the same tree, which is a no-op for the owner).
 
-## Scripts to build (none exists yet)
+## Scripts & Skills (Shipped 2026-12-12 / 2026-12-13)
 
-| Script | Lane | Notes |
+| Artifact | Lane | Notes |
 |---|---|---|
-| `_common/scripts/release/oneroof-upgrade.sh` | 1 | warm build tree per branch, sign (no notary), smoke, `oneroof-install.sh --local`, timing record |
-| `oneroof-install.sh --local <app>` | 1 | codesign + Team ID check instead of spctl |
-| `oneroof-test-tree.sh <tree>` (or a Woodpecker trigger) | 2 | runs the Mac suite for an installed tree, records PASS per tree |
-| `oneroof-publish.sh <version>` | 3 | wraps today's `oneroof-release-fast.sh` / `oneroof-build-and-release.sh`, refuses a tree without a lane-2 PASS, owner-triggered |
-
-`oneroof-build-and-release.sh` keeps working unchanged until `oneroof-publish.sh` replaces it.
+| `_common/scripts/release/oneroof-upgrade.sh` | 1 | warm build tree per branch, sign (`--sign-only`), smoke, `oneroof-install.sh --local`, timing record |
+| `_common/scripts/release/oneroof-install.sh --local <app>` | 1 | `codesign` + Team ID check instead of `spctl` |
+| `_common/scripts/release/oneroof-test-tree.sh` | 2 | runs the Mac suite for an installed tree in the background, records `PASS`/`FAIL` in `tested-trees/<tree>.json` |
+| `_common/scripts/release/oneroof-publish.sh <version>` | 3 | wraps `oneroof-release-fast.sh`, refuses a tree without Lane 2 PASS, owner-triggered (`--owner-confirmed`) |
+| `_common/skills/oneroof-dev-release/SKILL.md` | 1 + 2 | owner-facing **"dev release"** skill (local `<15 min` + background Stage 2) |
+| `_common/skills/oneroof-prod-release/SKILL.md` | 3 | owner-facing **"prod release"** skill — auto-classifies Minor vs Major (`oneroof-classify-release.sh`), prints declared type before running, proves 7/7 |
+| `_common/docs/runbooks/20261213_01_one-roof-dev-and-prod-releases.md` | All | canonical runbook linked from `READ-FIRST.md` §9 with bare-`"release"` disambiguation rule |
 
 ## First dry run: zoom on every chart (2.2.4-dev)
 
