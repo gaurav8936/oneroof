@@ -1073,6 +1073,7 @@ final class AppModel: ObservableObject {
         case .failure(let refusal): lastError = refusal.description; return
         case .success(var sp):
             sp.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)   // LAB-2311
+            if settings.shellCards, s.agent.isAgent { sp.env[AskPolicy.shellCardsEnv] = "1" }   // ONR-20
             spec = sp
         }
         lastError = nil

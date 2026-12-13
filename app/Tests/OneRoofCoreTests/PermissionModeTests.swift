@@ -140,7 +140,8 @@ final class PermissionModeTests: XCTestCase {
         XCTAssertEqual(PermissionMode.full.args(for: .opencode), [])
         XCTAssertEqual(PermissionMode.full.label, "Full")
         // Every Full flag is one the app recognises as setting a mode, so a session's own copy is never doubled.
-        for a in AgentKind.allCases where a.isAgent && !a.isHosted {
+        // A kind whose process owns the terminal (hosted, Hermes) has no CLI flags: its host owns approvals.
+        for a in AgentKind.allCases where a.isAgent && !a.ownsTerminal {
             XCTAssertTrue(PermissionMode.hasExplicit(PermissionMode.full.args(for: a), agent: a), a.rawValue)
         }
         XCTAssertEqual(PermissionMode.detect(["--dangerously-skip-permissions"], agent: .agy), .full)

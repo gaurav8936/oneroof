@@ -330,7 +330,7 @@ public enum StatusPalette {
 /// The agent mark: a monogram squircle in the agent's colour. The two Claude accounts get their own
 /// colours so they tell apart at a glance. Same colours in every theme.
 public enum AgentMark: String, CaseIterable, Sendable {
-    case claude1, claude2, codex, kimi, gemini, antigravity, opencode, goose, shell
+    case claude1, claude2, codex, kimi, gemini, antigravity, opencode, goose, hermes, shell
 
     /// `marks` without Claude2 when this Mac has no second Claude account (~/.claude-2).
     public static func available(_ marks: [AgentMark], home: String = NSHomeDirectory()) -> [AgentMark] {
@@ -347,6 +347,7 @@ public enum AgentMark: String, CaseIterable, Sendable {
         case .antigravity: return "AG"
         case .opencode: return "OC"
         case .goose: return "GS"
+        case .hermes: return "HM"
         case .shell: return ">_"
         }
     }
@@ -361,6 +362,7 @@ public enum AgentMark: String, CaseIterable, Sendable {
         case .antigravity: return RGB(0xFF375F)
         case .opencode: return RGB(0x00A6A6)
         case .goose: return RGB(0xD4A017)
+        case .hermes: return RGB(0x7D7AFF)
         case .shell: return RGB(0xC7C7CC)
         }
     }
@@ -381,6 +383,7 @@ public enum AgentMark: String, CaseIterable, Sendable {
         case .agy: self = .antigravity
         case .opencode: self = .opencode
         case .goose: self = .goose
+        case .hermes: self = .hermes
         case .shell: self = .shell
         }
     }

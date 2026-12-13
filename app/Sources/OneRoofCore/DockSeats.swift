@@ -41,6 +41,7 @@ public enum DockSeats {
         case .antigravity: return .agy
         case .opencode: return .opencode
         case .goose: return .goose
+        case .hermes: return .hermes
         case .shell: return .shell
         }
     }

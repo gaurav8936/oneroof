@@ -31,6 +31,8 @@ final class EngineHub {
         var question: String?
         /// LAB-2046: a loop round (History leaves its moments out, LAB-1933).
         var isLoop = false
+        /// ONR-16 / ONR-20: typed cards waiting in roofd, oldest first.
+        var asks: [AskRequest] = []
     }
 
     private let q = DispatchQueue(label: "oneroof.engines", qos: .utility)
@@ -132,6 +134,12 @@ final class EngineHub {
                 else if old == .needsYou, let open = openDecision[s.id] { closeDecision(open, answeredInTerminal: true, session: s); changed = true }
                 if s.status == .done, old != nil, s.agent.isAgent { buildFinished(s, now: now); changed = true }
             }
+            // ONR-16 / ONR-20: a card answered elsewhere (the phone) leaves; the next waiting card takes its place.
+            if let open = openDecision[s.id], let seq = decisions.first(where: { $0.id == open })?.cardSeq,
+               !s.asks.contains(where: { $0.seq == seq }) {
+                closeDecision(open, answeredInTerminal: true, session: s); changed = true
+            }
+            if openDecision[s.id] == nil, s.status == .needsYou, !s.asks.isEmpty { buildDecision(s, now: now); changed = true }
             // LAB-1827: a finished turn stays in Needs you until you reply (here or in the terminal: it works again),
             // close the session or set it aside. Looking at it (Ready → Idle) does not remove it.
             if [.running, .exited, .doNotUse].contains(s.status), let open = openDecision[s.id],
@@ -289,6 +297,15 @@ final class EngineHub {
 
     private func buildDecision(_ s: Live, now: Date) {
         guard openDecision[s.id] == nil else { return }
+        if let a = s.asks.first {
+            // ONR-16 / ONR-20: a typed card from roofd: nothing is read off the screen.
+            prompts[s.id] = nil
+            let d = Decision.card(a, sessionId: s.id, agent: s.agent, repo: s.repoPath, now: now)
+            decisions.append(d)
+            openDecision[s.id] = d.id
+            store?.save(d, sessionName: s.name)
+            return
+        }
         let t = text(s, lines: 120)
         if let q = s.question {
             // LAB-1606: no prompt on screen, a question at the end of the turn: answered with a reply, never a key.
@@ -357,6 +374,19 @@ final class EngineHub {
     func answer(_ d: Decision, _ a: Answer, reply: String? = nil, choice: DecisionChoice? = nil, pane: String?) {
         q.async { [weak self] in
             guard let self, let pane else { return }
+            if let seq = d.cardSeq {
+                // ONR-16 / ONR-20: a card is answered through roofd (never keystrokes), once: Allow once or Deny.
+                let allow = a.isAllow
+                guard (try? (self.runtime as? RoofdRuntime)?.askDone(pane, seq: seq, allow: allow, by: "mac")) != nil else { return }
+                if let i = self.decisions.firstIndex(where: { $0.id == d.id }) {
+                    self.decisions[i].answer = allow ? .allowOnce : .deny
+                    self.decisions[i].answeredAt = Date()
+                }
+                self.store?.answer(decision: d.id, allow ? .allowOnce : .deny, reply: nil, chosen: nil)
+                self.openDecision[d.sessionId] = nil
+                self.publishAll()
+                return
+            }
             // LAB-1606: a question at the end of a turn is answered with a reply; LAB-1607: a question menu's own choice.
             let keys = d.isMenu && a == .deny && choice == nil ? AnswerKeys.cancelMenu
                 : d.isQuestion || d.isFinished ? AnswerKeys.reply(reply)

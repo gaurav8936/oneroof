@@ -20,7 +20,8 @@ extension AppModel {
                                   repoPath: i.session.repoPath, launchDirectory: i.session.launchDirectory, ticket: i.session.ticket,
                                   launchedAt: i.session.launchedAt, lastActive: lastActiveDate(i), added: st?.added, removed: st?.removed, plan: plan,
                                   visible: inView.contains(i.id),
-                                  question: lastSnapshotSessions[i.liveAgent ?? ""]?.question, isLoop: SessionScope.isLoop(i.session))
+                                  question: lastSnapshotSessions[i.liveAgent ?? ""]?.question, isLoop: SessionScope.isLoop(i.session),
+                                  asks: lastSnapshotSessions[i.liveAgent ?? ""]?.asks ?? [])
         }
         engines.modelAllowed = settings.captionsModel
         engines.tick(live)

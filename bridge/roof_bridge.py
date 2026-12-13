@@ -81,9 +81,9 @@ KEYS = {
 # (OneRoofCore AgentAccounts.swift, Theme.swift, PermissionMode.swift, Stickers.swift; Board.swift for the groups).
 KINDS = ["claude", "codex", "kimi", "gemini", "agy", "opencode", "goose"]
 NAMES = {"claude": "Claude", "codex": "Codex", "kimi": "Kimi", "gemini": "Gemini", "agy": "Antigravity",
-         "opencode": "OpenCode", "goose": "Goose", "shell": "Terminal"}
+         "opencode": "OpenCode", "goose": "Goose", "hermes": "Hermes", "shell": "Terminal"}
 SINGLE = {"agy", "opencode", "goose"}   # one account only
-MONO = {"codex": "CX", "kimi": "KM", "gemini": "GM", "agy": "AG", "opencode": "OC", "goose": "GS", "shell": ">_"}
+MONO = {"codex": "CX", "kimi": "KM", "gemini": "GM", "agy": "AG", "opencode": "OC", "goose": "GS", "hermes": "HM", "shell": ">_"}
 MONO_N = {"claude": "C", "codex": "X", "gemini": "G", "kimi": "K"}
 FILL = {"claude1": "#FF9F0A", "claude2": "#FFD60A", "codex": "#30D158", "kimi": "#BF5AF2", "gemini": "#0A84FF",
         "agy": "#FF375F", "opencode": "#00A6A6", "goose": "#D4A017", "shell": "#C7C7CC"}
@@ -1085,10 +1085,26 @@ def _question_text(above):
     return re.sub(r"^[▶›>❯●]\s*", "", near[0])[:300] if near else ""
 
 
+def card_question(card):
+    """ONR-16 / ONR-20: a typed card from roofd's ask queue, in the same shape as a screen menu. Allow once or Deny only
+    (never "always", never from a lock screen); the answer goes back through roofd askDone, not keystrokes."""
+    kind = card.get("kind") or "Unknown"
+    head = "%s card · %s" % (kind, card.get("title") or "")
+    why = (card.get("why") or "").strip()
+    detail = (card.get("detail") or "").strip()
+    text = head + ("\n" + why if why else "") + ("\n\n" + detail[:1500] if detail else "")
+    return {"text": text, "card": {"seq": card.get("seq"), "kind": kind, "source": card.get("source") or ""},
+            "risky": kind in ("Shell", "Spend", "Account", "Unknown"),
+            "choices": [{"label": "Allow once", "text": "1", "safe": kind in ("Files", "Send")},
+                        {"label": "Deny", "text": "2", "safe": True}]}
+
+
 def question(sid):
     info = _live_info(sid)
     if not info:
         raise RoofdError("session not running")
+    if info.get("asks"):
+        return card_question(info["asks"][0])
     text = roofd("read", {"id": sid, "lines": 60}).get("text", "")
     out = parse_question(text, info.get("agent"))
     if not out["text"]:
@@ -3673,6 +3689,13 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and action == "input":
                 b = self.body()
                 text = b.get("text") or ""
+                # ONR-16 / ONR-20: picking 1 (Allow once) or 2 (Deny) on a card answers it through roofd.
+                asks = (_live_info(sid) or {}).get("asks") or []
+                if asks and b.get("answer") and text.strip() in ("1", "2"):
+                    seq = asks[0].get("seq")
+                    roofd("askDone", {"id": sid, "seq": seq, "answer": "allow_once" if text.strip() == "1" else "deny", "by": "iphone"})
+                    self.audit("answer", sid, "card %s: %s" % (seq, "allow once" if text.strip() == "1" else "deny"))
+                    return 200, {"ok": True}
                 key = b.get("key")
                 if key:
                     if key not in KEYS:
