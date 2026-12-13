@@ -31,7 +31,7 @@ One Roof itself and shows it to the owner in an installed build.
 |---|---|---|---|---|
 | M0 · Kickoff | 13 Dec | This folder, tickets, first update | Docs on `ganarasi/live`, update posted | ONR-13 |
 | M1 · Hermes launches from roofd | 15 Dec | ACP client in roofd, clean launch, profile home, small toolset; capped gateway | Handshake + one prompt from roofd; env test green; gateway refuses over-cap and off-list | ONR-14, ONR-15 |
-| M2 · Every action asks | 16 Dec | Permission → Inbox card; Shell gated by One Roof | Tests (a)–(d) on ONR-16 green | ONR-16 |
+| M2 · Every action asks | 16 Dec | Permission → Inbox card; Shell gated by One Roof. **Shell cards for coding sessions too:** a blocked `! bash <script>` hand-off becomes a one-tap card, and the session carries on by itself | Tests (a)–(d) on ONR-16 green; ONR-20 done-when incl. off = unchanged and four timings recorded | ONR-16, ONR-20 |
 | M3 · Errand demo | 17 Dec | Spike errand from the UI, cost + receipts | Two recorded runs in STATUS, functional suite green, in the batched Mac release | ONR-17 |
 | M4 · Owner demo + go/no-go | 18 Dec | Owner runs it; note for Stage 1 | `02_go-no-go.md` committed, owner's call on ONR-18 | ONR-18 |
 
@@ -49,6 +49,7 @@ Out of scope:
 
 - Spike setup stays: isolated `HERMES_HOME`, locked config (`approvals.mode manual`, no update checks, no lazy installs, no hub sync), no marketplace skills.
 - Measure, don't guess: every time, RSS, token and $ number goes in STATUS.
+- **Optional and not in the way** (owner 13 Dec): every new behaviour is a switch, and off means today's behaviour unchanged. Ordinary tool calls never go through cards; the card path is timed (switch off vs on, request to card, Allow to run).
 - One Roof release rules: Mac fixes batched into one release, Upgrade ≠ Test ≠ Publish, release fast path.
 
 ## Documents

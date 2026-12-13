@@ -15,6 +15,7 @@
 | Capped model gateway | ✗ spike stand-in only (`cap_proxy.py`) | ONR-15 |
 | Inbox approval cards + Shell gate | ✗ policy flag only; Shell **not** gated | ONR-16 |
 | Errand from the UI, cost + receipts | ✗ | ONR-17 |
+| Shell cards for coding sessions (replace `! bash` hand-offs), switchable, timed | ✗ | ONR-20 |
 | Owner demo + go/no-go | ✗ | ONR-18 |
 
 ## Baseline numbers (from the spike, 12–13 Dec)
@@ -31,6 +32,7 @@
 ## Log
 
 - **2026-12-13:** Project created by the owner under One Roof. Kickoff (ONR-13): this folder, milestones M0–M4, tickets ONR-14 to ONR-18, first project update.
+- **2026-12-13:** Owner: blocked `! bash` hand-offs from any session should be one-tap Shell cards, optional, with no slowdown on the normal path → ONR-20 (M2).
 
 ## Next
 
