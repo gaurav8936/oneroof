@@ -837,7 +837,8 @@ struct NewSessionSheet: View {
                 }
                 if maxSubagents > 0 {
                     HStack(spacing: 6) {
-                        Text("Pool:").ui(11, .medium).foregroundStyle(t.text3.color)
+                        Text("Suggested helpers:").ui(11, .medium).foregroundStyle(t.text3.color)
+                            .help("Written into the lead's opening message as the helpers it may use. One Roof does not enforce the cap; the session's orchestrator popover shows the helpers it really launched.")
                         ForEach(roster) { slot in
                             HStack(spacing: 4) {
                                 AgentBadge(SeatMark(agent: slot.agent, number: 1), size: 13)
@@ -1015,9 +1016,8 @@ struct NewSessionSheet: View {
 
     private func openWeightCard(_ fam: OpenWeightFamily) -> some View {
         let on = selectedOpenModel == fam.displayName
-        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { r in
-            model.settings.hostedConnections.contains { $0.provider == r.provider }
-        }
+        // ONR-19: green only when a route can really start now (a saved connection with today's prices), not just saved.
+        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { HostedRoutePicker.isLaunchable($0, in: model.settings.hostedConnections) }
         return Button { pickOpenWeightFamily(fam) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
@@ -1072,7 +1072,7 @@ struct NewSessionSheet: View {
                     .buttonStyle(.plain)
                 }
                 ForEach(fam.routes, id: \.id) { route in
-                    let hasKey = model.settings.hostedConnections.contains { $0.provider == route.provider }
+                    let hasKey = HostedRoutePicker.isLaunchable(route, in: model.settings.hostedConnections)
                     let on = agent(mark).isHosted && activeConn?.provider == route.provider && modelName == route.id
                     Button { applyOpenRoute(route, harness: selectedHarness) } label: {
                         HStack(spacing: 5) {
@@ -1115,7 +1115,18 @@ struct NewSessionSheet: View {
             }
             if agent(mark).isHosted {
                 HStack(spacing: 8) {
-                    if let c = activeConn {
+                    if let c = activeConn, let why = hostedBlock {
+                        // ONR-19: say on the route why Start is greyed (most often: prices not checked today).
+                        Text("\(c.name): \(why)").ui(11.5).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button {
+                            close()
+                            NotificationCenter.default.post(name: .openAgentsSettings, object: nil)
+                        } label: {
+                            Text("Re-check in Settings…").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                        }
+                        .buttonStyle(.plain)
+                    } else if let c = activeConn {
                         Text("API · $\(Int(c.sessionBudgetUSD)) session / $\(Int(c.sharedBudgetUSD)) shared cap · Manual approvals")
                             .ui(11.5).foregroundStyle(t.text2.color)
                     } else {
@@ -1179,11 +1190,8 @@ struct NewSessionSheet: View {
             modelTrack = .openWeight
             return
         }
-        // Prefer cheapest route that already has a saved HostedConnection; else cheapest verified route.
-        let bestConfigured = fam.routes.first { r in
-            model.settings.hostedConnections.contains { $0.provider == r.provider }
-        }
-        if let route = bestConfigured ?? fam.routes.first {
+        // ONR-19: cheapest launchable route first, then cheapest with a saved connection, then cheapest verified.
+        if let route = HostedRoutePicker.best(fam.routes, in: model.settings.hostedConnections) {
             applyOpenRoute(route, harness: selectedHarness)
         }
     }
@@ -1193,7 +1201,7 @@ struct NewSessionSheet: View {
         selectedHarness = h
         select(SeatMark(agent: h, number: 1))
         modelTrack = .openWeight
-        if let conn = model.settings.hostedConnections.first(where: { $0.provider == route.provider }) {
+        if let conn = HostedRoutePicker.connection(for: route, in: model.settings.hostedConnections) {
             hostedConnectionID = conn.id
         } else {
             hostedConnectionID = ""

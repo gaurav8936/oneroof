@@ -184,8 +184,14 @@ struct V2SessionTabs: View {
             }
             if orch.maxSubagents > 0 {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("DELEGATION POOL (UP TO \(orch.maxSubagents) · \(orch.allowMeteredSubagents ? "SUBS + METERED API" : "SUBSCRIPTIONS ONLY"))")
+                    // ONR-19: the roster is a suggestion written into the lead's opening message; One Roof does not
+                    // enforce the cap, so say so and show the helper sessions that were really launched.
+                    Text("SUGGESTED HELPERS (UP TO \(orch.maxSubagents) · \(orch.allowMeteredSubagents ? "SUBS + METERED API" : "SUBSCRIPTIONS ONLY"))")
                         .ui(10, .semibold).foregroundStyle(t.text3.color)
+                    let launched = model.items.filter { $0.session.parentSessionId == item.id && $0.session.agent.isAgent && !$0.session.tags.contains("review") }
+                    Text(launched.isEmpty ? "Launched by the lead: none yet · the cap is advice in the prompt, not enforced"
+                         : "Launched by the lead: \(launched.count) · \(launched.map { $0.session.agent.displayName }.joined(separator: ", "))")
+                        .ui(11).foregroundStyle(launched.count > orch.maxSubagents ? t.needsText.color : t.text2.color)
                     ForEach(orch.delegationRoster) { slot in
                         HStack(spacing: 6) {
                             AgentBadge(SeatMark(agent: slot.agent, number: 1), size: 14)

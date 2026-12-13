@@ -28,18 +28,20 @@ extension AppModel {
     // MARK: Manual controls (Session banner)
 
     func triggerAdversarialReviewNow(_ item: BoardItem) {
-        guard let orch = item.session.orchestration, orch.adversarialReviewEnabled else { return }
-        guard orch.reviewPhase != .reviewing else { return }
+        // ONR-19: the same round cap as the automatic path; a round past maxReviewRounds is never created.
+        guard let orch = item.session.orchestration, orch.canStartReviewRound else { return }
         let repo = resolvedReviewRepo(for: item)
         let sessionId = item.id
         guard !Self.reviewDiffChecksInFlight.contains(sessionId) else { return }
         Self.reviewDiffChecksInFlight.insert(sessionId)
-        let baseCommit = orch.initialCommit
+        let baseCommit = orch.baselineHead ?? orch.initialCommit
+        let keys = ReviewDiff.commitKeys(ticket: item.session.ticket, workstream: item.session.workstream)
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snap = Self.inspectGitDiff(repoPath: repo, initialCommit: baseCommit)
+            let snap = Self.inspectGitDiff(repoPath: repo, base: baseCommit, keys: keys)
             DispatchQueue.main.async {
                 Self.reviewDiffChecksInFlight.remove(sessionId)
-                guard let self, let fresh = self.item(sessionId) else { return }
+                guard let self, let fresh = self.item(sessionId),
+                      fresh.session.orchestration?.canStartReviewRound == true else { return }
                 let fp = snap.fingerprint.isEmpty ? "manual-\(Int(Date().timeIntervalSince1970))" : snap.fingerprint
                 self.startAdversarialReviewRound(for: fresh, fingerprint: fp, diffSummary: snap.summary)
             }
@@ -88,36 +90,55 @@ extension AppModel {
     // MARK: Automatic loop transitions
 
     private func maybeTriggerAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
-        guard item.session.openingSent,
-              item.session.pendingMessages.isEmpty,
-              item.status == .done,
-              orch.currentRound < orch.maxReviewRounds else { return }
-
         let sessionId = item.id
         guard !Self.reviewDiffChecksInFlight.contains(sessionId) else { return }
         let repo = resolvedReviewRepo(for: item)
         guard !repo.isEmpty else { return }
+        // ONR-19: record what the repo looked like before the coder's work (once per review repo), so files that were
+        // already dirty or untracked never count as a deliverable.
+        let keys = ReviewDiff.commitKeys(ticket: item.session.ticket, workstream: item.session.workstream)
+        if orch.baselineRepo != repo, orch.currentRound == 0 {
+            Self.reviewDiffChecksInFlight.insert(sessionId)
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let snap = Self.inspectGitDiff(repoPath: repo, base: orch.initialCommit, keys: keys)
+                DispatchQueue.main.async {
+                    Self.reviewDiffChecksInFlight.remove(sessionId)
+                    guard let self, let fresh = self.item(sessionId) else { return }
+                    self.update(fresh) { s in
+                        s.orchestration?.baselineRepo = repo
+                        s.orchestration?.baselineFingerprint = snap.fingerprint
+                        s.orchestration?.baselineHead = snap.head.isEmpty ? nil : snap.head
+                    }
+                }
+            }
+            return
+        }
+        guard item.session.openingSent,
+              item.session.pendingMessages.isEmpty,
+              item.status == .done,
+              orch.canStartReviewRound else { return }
 
         Self.reviewDiffChecksInFlight.insert(sessionId)
-        let baseCommit = orch.initialCommit
+        let baseCommit = orch.baselineHead ?? orch.initialCommit
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snap = Self.inspectGitDiff(repoPath: repo, initialCommit: baseCommit)
+            let snap = Self.inspectGitDiff(repoPath: repo, base: baseCommit, keys: keys)
             DispatchQueue.main.async {
                 Self.reviewDiffChecksInFlight.remove(sessionId)
                 guard let self, let fresh = self.item(sessionId),
                       let latestOrch = fresh.session.orchestration,
                       latestOrch.adversarialReviewEnabled,
                       latestOrch.reviewPhase == .awaitingDeliverable || latestOrch.reviewPhase == .fixing else { return }
-                guard snap.hasChanges,
-                      !snap.fingerprint.isEmpty,
-                      snap.fingerprint != latestOrch.lastReviewedFingerprint else { return }
+                guard latestOrch.canStartReviewRound,
+                      ReviewDiff.isNewDeliverable(current: snap.fingerprint,
+                                                  baseline: latestOrch.baselineRepo == repo ? latestOrch.baselineFingerprint : nil,
+                                                  lastReviewed: latestOrch.lastReviewedFingerprint) else { return }
                 self.startAdversarialReviewRound(for: fresh, fingerprint: snap.fingerprint, diffSummary: snap.summary)
             }
         }
     }
 
     private func startAdversarialReviewRound(for item: BoardItem, fingerprint: String, diffSummary: String) {
-        guard var orch = item.session.orchestration else { return }
+        guard var orch = item.session.orchestration, orch.canStartReviewRound else { return }
         let nextRound = orch.currentRound + 1
         let reviewerAgent = orch.reviewerAgent
             ?? OrchestrationPlanner.pickAdversarialReviewer(
@@ -187,7 +208,10 @@ extension AppModel {
         orch.rounds.append(record)
 
         update(item) { $0.orchestration = orch }
-        createPlanned(revSession, launchNow: true)
+        // ONR-19: the reviewer lives in its coder's window (not whichever window is in front) and never takes the
+        // selection away from what the owner is looking at.
+        placeInWorkspace(revSession.id, of: item)
+        createPlanned(revSession, launchNow: true, select: false)
     }
 
     private func pollActiveAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
@@ -217,7 +241,11 @@ extension AppModel {
             return
         }
 
+        // ONR-19: consume only a completed verdict, and never let a malformed one end the loop while the reviewer runs.
+        let modified = (try? FileManager.default.attributesOfItem(atPath: verdictPath))?[.modificationDate] as? Date
+        guard OrchestrationPlanner.verdictReady(reviewerFinished: reviewerFinished, modifiedAt: modified) else { return }
         let parsed = OrchestrationPlanner.parseVerdict(raw)
+        if parsed.kind == .error, !reviewerFinished { return }
         let revAgent = orch.reviewerAgent ?? .codex
         let roundNum = orch.currentRound
 
@@ -280,12 +308,13 @@ extension AppModel {
     // MARK: Lightweight Git Diff Fingerprint (runs off main thread)
 
     private struct GitDiffSnapshot {
+        var head: String = ""
         let hasChanges: Bool
         let fingerprint: String
         let summary: String
     }
 
-    private static func inspectGitDiff(repoPath: String, initialCommit: String? = nil) -> GitDiffSnapshot {
+    private static func inspectGitDiff(repoPath: String, base initialCommit: String? = nil, keys: [String] = []) -> GitDiffSnapshot {
         let fm = FileManager.default
         guard fm.fileExists(atPath: (repoPath as NSString).appendingPathComponent(".git")) else {
             return GitDiffSnapshot(hasChanges: false, fingerprint: "", summary: "")
@@ -309,10 +338,17 @@ extension AppModel {
         let dirty = !status.isEmpty
         let base = initialCommit ?? ""
         let headMoved = !head.isEmpty && !base.isEmpty && head != base
-        let commitLog = headMoved ? git(["log", "--oneline", "\(base)..\(head)"]) : ""
+        let fullLog = headMoved ? git(["log", "--format=%h %s", "\(base)..\(head)"]) : ""
+        // ONR-19: only this session's own commits are its deliverable; another session's commit on a shared branch is not.
+        let own = ReviewDiff.ownCommits(fullLog.split(separator: "\n").map(String.init), keys: keys)
+        let commitLog = own.joined(separator: "\n")
         let hasChanges = dirty || headMoved
-        let rawKey = "\(head)|\(status)|\(stat)|\(cachedStat)"
-        let fp = String(rawKey.hashValue)
+        // ONR-19: a content digest (full patch + untracked file hashes), stable across launches; `hashValue` was
+        // reseeded every launch and `--stat` missed same-count edits.
+        let patch = head.isEmpty ? "" : git(["diff", "HEAD", "--binary"])
+        let untrackedPaths = git(["ls-files", "--others", "--exclude-standard"]).split(separator: "\n").map(String.init)
+        let untrackedHashes = untrackedPaths.isEmpty ? [] : gitHashObjects(repoPath: repoPath, paths: untrackedPaths)
+        let fp = ReviewDiff.fingerprint(head: commitLog, trackedPatch: patch, untracked: untrackedHashes)
         var parts: [String] = []
         if !head.isEmpty { parts.append("HEAD: \(head)" + (headMoved ? " (moved from \(base))" : "")) }
         if !commitLog.isEmpty { parts.append("new commits:\n\(commitLog)") }
@@ -322,7 +358,26 @@ extension AppModel {
         }
         if !stat.isEmpty { parts.append("unstaged diff --stat:\n\(stat)") }
         if !cachedStat.isEmpty { parts.append("staged diff --stat:\n\(cachedStat)") }
-        return GitDiffSnapshot(hasChanges: hasChanges, fingerprint: fp, summary: parts.joined(separator: "\n\n"))
+        let others = fullLog.split(separator: "\n").count - own.count
+        if others > 0 { parts.append("(\(others) commit(s) by other sessions since the baseline are not part of this review)") }
+        return GitDiffSnapshot(head: head, hasChanges: hasChanges, fingerprint: fp, summary: parts.joined(separator: "\n\n"))
+    }
+
+    /// `<blob hash> <path>` for each untracked file, in one `git hash-object --stdin-paths` call.
+    private static func gitHashObjects(repoPath: String, paths: [String]) -> [String] {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.arguments = ["-C", repoPath, "hash-object", "--stdin-paths"]
+        let input = Pipe(), output = Pipe()
+        p.standardInput = input; p.standardOutput = output; p.standardError = Pipe()
+        do { try p.run() } catch { return paths }
+        input.fileHandleForWriting.write(Data(paths.joined(separator: "\n").utf8 + [0x0a]))
+        try? input.fileHandleForWriting.close()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        let hashes = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+        guard p.terminationStatus == 0, hashes.count == paths.count else { return paths }
+        return zip(hashes, paths).map { "\($0) \($1)" }
     }
 
     static func currentGitHead(repoPath: String) -> String? {

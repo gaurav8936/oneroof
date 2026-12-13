@@ -124,6 +124,14 @@ extension AppModel {
         WorkspaceStore.shared.assign(session: sessionId, to: id)
     }
 
+    /// ONR-19: put a child session (a reviewer) in the same window as its parent, open or closed.
+    func placeInWorkspace(_ sessionId: String, of parent: BoardItem) {
+        guard sessionWorkspace[sessionId] == nil else { return }
+        let id = workspaceId(of: parent)
+        sessionWorkspace[sessionId] = id
+        WorkspaceStore.shared.assign(session: sessionId, to: id)
+    }
+
     /// The open window a session belongs to; nil while that window is closed.
     func window(of sessionId: String) -> WindowState? { item(sessionId).flatMap { window(workspaceId(of: $0)) } }
 
