@@ -1,10 +1,11 @@
 import SwiftUI
 import OneRoofCore
 
-/// LAB-3134 · Top-level billing/model track in New Session.
+/// LAB-3134 + LAB-3139 · Top-level routing/model track in New Session.
 enum SessionModelTrack: String, CaseIterable {
-    case closed = "Closed-Weight (Subscriptions)"
-    case openWeight = "Open-Weight Models"
+    case auto = "Auto (Best Fit)"
+    case closed = "Closed-Weight"
+    case openWeight = "Open-Weight"
     case terminal = "Terminal"
 }
 

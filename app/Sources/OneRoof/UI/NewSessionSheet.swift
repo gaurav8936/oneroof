@@ -32,10 +32,17 @@ struct NewSessionSheet: View {
     /// The picked issues (LAB-518), shared with the issue picker panel (LAB-523): the first is the session's ticket.
     @StateObject private var selection = IssueSelection()
     @State private var mark: SeatMark = .claude1
-    /// LAB-3134: Model-First selection track (Closed-Weight Subscriptions vs Open-Weight Models vs Terminal).
-    @State private var modelTrack: SessionModelTrack = .closed
+    /// LAB-3134 + LAB-3139: Routing & Model-First selection track (`Auto (Best Fit)` | `Closed-Weight` | `Open-Weight` | `Terminal`).
+    @State private var modelTrack: SessionModelTrack = .auto
     @State private var selectedOpenModel: String = OpenWeightFamily.all.first?.displayName ?? "GLM-5.3-Flash"
     @State private var selectedHarness: AgentKind = .opencode
+    /// LAB-3139: Multi-model subagent delegation cap (0 = solo, 2 / 3 / 5 helper models) + billing guard (subscription seats by default).
+    @State private var maxSubagents: Int = 3
+    @State private var allowMeteredSubagents: Bool = false
+    /// LAB-3139: Closed-loop adversarial review orchestrator (coder -> cross-family reviewer -> fix -> re-verify).
+    @State private var adversarialReview: Bool = true
+    @State private var reviewerOverride: AgentKind? = nil
+    @State private var maxReviewRounds: Int = 3
     @State private var modelName = ""
     @State private var hostedConnectionID = ""
     @State private var repo = Workspace.projectsRoot
@@ -123,6 +130,8 @@ struct NewSessionSheet: View {
                 modelFirstHeader
                 modelTrackPicker
                 switch modelTrack {
+                case .auto:
+                    autoRoutingSelector
                 case .closed:
                     closedWeightSelector
                 case .openWeight:
@@ -130,10 +139,13 @@ struct NewSessionSheet: View {
                 case .terminal:
                     terminalBanner
                 }
+                if modelTrack != .terminal {
+                    adversarialReviewStrip
+                }
                 if mark.mark == .gemini { geminiKeyBanner }
                 HStack(alignment: .top, spacing: 10) {
                     if agent(mark).isHosted { labelled("Hosted connection · model") { hostedMenu } }
-                    else if mark != .shell { labelled("Model") { modelMenu } }
+                    else if mark != .shell && modelTrack != .auto { labelled("Model") { modelMenu } }
                     labelled("Repo") { repoMenu }
                     if !agent(mark).isHosted { labelled("Start in") { startIn } }
                     if kind == .session && !linked {
@@ -687,10 +699,10 @@ struct NewSessionSheet: View {
     private var modelTrackPicker: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
-                ForEach([SessionModelTrack.closed, .openWeight], id: \.self) { track in
+                ForEach([SessionModelTrack.auto, .closed, .openWeight], id: \.self) { track in
                     let on = modelTrack == track
                     Button { switchTrack(track) } label: {
-                        segment(track.rawValue, on: on, inset: 12)
+                        segment(track.rawValue, on: on, inset: 11)
                     }
                     .buttonStyle(.plain)
                 }
@@ -713,6 +725,183 @@ struct NewSessionSheet: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    // MARK: Auto (Best Fit) + Multi-Model Delegation + Adversarial Review Loop (LAB-3139)
+
+    private var activeAutoRoute: RouteSuggestion {
+        if let s = suggestion, model.settings.isAgentEnabled(s.agent) { return s }
+        return model.route(kind: kind == .defect ? "code" : "code", budget: "normal")
+    }
+
+    private var resolvedLeadAgent: AgentKind {
+        modelTrack == .auto ? activeAutoRoute.agent : agent(mark)
+    }
+
+    private var activeDelegationRoster: [DelegationSlot] {
+        let cap = modelTrack == .auto ? maxSubagents : 0
+        return OrchestrationPlanner.buildDelegationRoster(
+            lead: resolvedLeadAgent,
+            maxSubagents: cap,
+            allowMeteredAPI: allowMeteredSubagents,
+            settings: model.settings,
+            usage: model.seats
+        )
+    }
+
+    private var activeReviewerSuggestion: (agent: AgentKind, model: String?) {
+        if let ov = reviewerOverride, model.settings.isAgentEnabled(ov) {
+            return (ov, nil)
+        }
+        let s = OrchestrationPlanner.pickAdversarialReviewer(
+            coder: resolvedLeadAgent,
+            policy: model.routingPolicy(),
+            usage: model.seats,
+            settings: model.settings
+        )
+        return (s.agent, s.model)
+    }
+
+    private var autoRoutingSelector: some View {
+        let route = activeAutoRoute
+        let leadSeat = SeatMark(agent: route.agent, account: route.account)
+        let roster = activeDelegationRoster
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                AgentBadge(leadSeat, size: 26)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Lead planner:").ui(11.5, .medium).foregroundStyle(t.text2.color)
+                        Text(name(leadSeat)).ui(13, .semibold).foregroundStyle(t.text.color)
+                        if let m = route.model, !m.isEmpty {
+                            Text(m).ui(11, .medium, mono: true).foregroundStyle(t.accentText.color)
+                                .padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(t.accent.color.opacity(0.12)))
+                        }
+                        Text("Subscription · $0 API")
+                            .ui(10.5, .semibold)
+                            .foregroundStyle(t.statusDone.color)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(t.statusDone.color.opacity(0.10)))
+                    }
+                    Text(route.reason).ui(11.5).foregroundStyle(t.text2.color).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button { switchTrack(.closed) } label: {
+                    Text("Pick manually…").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(11)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.surface.color))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(t.accent.color.opacity(0.55), lineWidth: 1.2))
+
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 8) {
+                    Text("Subagent delegation").ui(11.5, .semibold).foregroundStyle(t.text2.color)
+                    ForEach([0, 2, 3, 5], id: \.self) { cap in
+                        let on = maxSubagents == cap
+                        Button { maxSubagents = cap } label: {
+                            Text(cap == 0 ? "Solo (0)" : "Up to \(cap)")
+                                .ui(11.5, on ? .semibold : .medium)
+                                .foregroundStyle(on ? t.text.color : t.text2.color)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? t.accent.color.opacity(0.12) : t.surface.color))
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 1.5 : 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 4)
+                    if maxSubagents > 0 {
+                        Toggle(isOn: $allowMeteredSubagents) {
+                            Text("Include metered API ($ cap)").ui(11.5, .medium).foregroundStyle(t.text2.color)
+                        }
+                        .toggleStyle(.checkbox)
+                        .help("Off by default: delegates only across your flat subscription seats ($0 API). Turn on to also allow configured open-weight API models under their per-session USD ceiling.")
+                    }
+                }
+                if maxSubagents > 0 {
+                    HStack(spacing: 6) {
+                        Text("Pool:").ui(11, .medium).foregroundStyle(t.text3.color)
+                        ForEach(roster) { slot in
+                            HStack(spacing: 4) {
+                                AgentBadge(SeatMark(agent: slot.agent, number: 1), size: 13)
+                                Text(slot.label).ui(10.5, .medium).foregroundStyle(t.text2.color).lineLimit(1)
+                            }
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(t.surface.color))
+                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(t.separator.color, lineWidth: 0.7))
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.card.color.opacity(0.55)))
+        }
+    }
+
+    private var adversarialReviewStrip: some View {
+        let rev = activeReviewerSuggestion
+        let enabledReviewers = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
+        return HStack(spacing: 10) {
+            Toggle(isOn: $adversarialReview) {
+                HStack(spacing: 5) {
+                    Image(systemName: "shield.lefthalf.filled.badge.checkmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(adversarialReview ? t.accentText.color : t.text3.color)
+                    Text("Adversarial review loop").ui(12, .semibold).foregroundStyle(t.text.color)
+                }
+            }
+            .toggleStyle(.checkbox)
+
+            if adversarialReview {
+                Menu {
+                    Button("Auto · different family (\(OrchestrationPlanner.pickAdversarialReviewer(coder: resolvedLeadAgent, policy: model.routingPolicy(), usage: model.seats, settings: model.settings).agent.displayName))") {
+                        reviewerOverride = nil
+                    }
+                    Divider()
+                    ForEach(enabledReviewers, id: \.self) { a in
+                        Button(a.displayName) { reviewerOverride = a }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        AgentBadge(SeatMark(agent: rev.agent, number: 1), size: 15)
+                        Text(reviewerOverride == nil ? "Auto · \(rev.agent.displayName)" : rev.agent.displayName)
+                            .ui(11.5, .semibold).foregroundStyle(t.text.color)
+                        Text("▾").ui(10).foregroundStyle(t.text3.color)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(t.surface.color))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(t.separator.color))
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+
+                Menu {
+                    ForEach([1, 2, 3, 5], id: \.self) { r in
+                        Button("Up to \(r) round\(r == 1 ? "" : "s")") { maxReviewRounds = r }
+                    }
+                } label: {
+                    Text("≤ \(maxReviewRounds) rounds ▾")
+                        .ui(11.5, .medium).foregroundStyle(t.text2.color)
+                        .padding(.horizontal, 7).padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(t.surface.color))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(t.separator.color))
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+
+                Spacer(minLength: 4)
+                Text("Deliver → Review → Fix → Re-verify")
+                    .ui(11).foregroundStyle(t.text3.color).lineLimit(1)
+            } else {
+                Spacer(minLength: 4)
+                Text("Off · run coder solo without automated cross-family QA")
+                    .ui(11).foregroundStyle(t.text3.color).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(adversarialReview ? t.accent.color.opacity(0.06) : t.card.color.opacity(0.4)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(adversarialReview ? t.accent.color.opacity(0.35) : t.separator.color.opacity(0.6), lineWidth: 1))
     }
 
     private var closedWeightSelector: some View {
@@ -950,6 +1139,12 @@ struct NewSessionSheet: View {
     private func switchTrack(_ track: SessionModelTrack) {
         modelTrack = track
         switch track {
+        case .auto:
+            let route = activeAutoRoute
+            let s = SeatMark(agent: route.agent, account: route.account)
+            mark = marks.contains(s) ? s : preferredSeat(for: route.agent)
+            modelName = route.model ?? model.settings.defaults(for: route.agent).model
+            refreshOpening()
         case .closed:
             if !closedLabs.contains(agent(mark)) {
                 select(preferredSeat(for: .claude))
@@ -995,6 +1190,8 @@ struct NewSessionSheet: View {
     private func applyPreset(_ preset: NewSessionPreset) {
         modelTrack = preset.track
         switch preset.track {
+        case .auto:
+            switchTrack(.auto)
         case .closed:
             if let a = preset.agent { select(preferredSeat(for: a)) }
         case .openWeight:
@@ -1288,6 +1485,8 @@ struct NewSessionSheet: View {
         if let preset = model.pendingSessionPreset {
             model.pendingSessionPreset = nil
             applyPreset(preset)
+        } else if !SelfTest.isActive {
+            switchTrack(.auto)
         }
         let env = ProcessInfo.processInfo.environment
         if let k = env["ONEROOF_SELFTEST_KIND"].flatMap(Kind.init(rawValue:)) { kind = k; kindTouched = true }
@@ -1321,7 +1520,13 @@ struct NewSessionSheet: View {
             model.suggestAgent(for: v) { r, _ in
                 suggestion = r
                 let m = SeatMark(agent: r.agent, account: r.account)
-                withAnimation(Motion.base) { suggestedMark = m }
+                withAnimation(Motion.base) {
+                    suggestedMark = m
+                    if modelTrack == .auto, model.settings.isAgentEnabled(r.agent) {
+                        mark = marks.contains(m) ? m : preferredSeat(for: r.agent)
+                        if let md = r.model { modelName = md }
+                    }
+                }
             }
         }
         debounce = work
@@ -1393,7 +1598,29 @@ struct NewSessionSheet: View {
             return
         }
         func makeSession(ticket: LinearIssue?, w: LinearWorkstream?) {
-            let a = agent(mark)
+            let effectiveMark: SeatMark = {
+                if modelTrack == .auto {
+                    let r = activeAutoRoute
+                    let routed = SeatMark(agent: r.agent, account: r.account)
+                    return marks.contains(routed) ? routed : preferredSeat(for: r.agent)
+                }
+                return mark
+            }()
+            let a = agent(effectiveMark)
+            // LAB-3139: build SessionOrchestration (Auto-Routing, Delegation Roster, Closed-Loop Adversarial Review).
+            let orch: SessionOrchestration? = a.isAgent ? SessionOrchestration(
+                autoRouted: modelTrack == .auto,
+                routingReason: modelTrack == .auto ? activeAutoRoute.reason : nil,
+                maxSubagents: modelTrack == .auto ? maxSubagents : 0,
+                allowMeteredSubagents: allowMeteredSubagents,
+                delegationRoster: activeDelegationRoster,
+                adversarialReviewEnabled: adversarialReview,
+                reviewerAgent: adversarialReview ? activeReviewerSuggestion.agent : nil,
+                reviewerModel: adversarialReview ? activeReviewerSuggestion.model : nil,
+                maxReviewRounds: maxReviewRounds,
+                reviewPhase: adversarialReview ? .awaitingDeliverable : .inactive,
+                initialCommit: adversarialReview ? AppModel.currentGitHead(repoPath: repo) : nil
+            ) : nil
             // LAB-248: a new issue's real key replaces the placeholder (the template is rebuilt unless edited).
             let several = ticket != nil && ticket?.id == useTicket?.id && !moreTickets.isEmpty
             if several {
@@ -1407,19 +1634,27 @@ struct NewSessionSheet: View {
                     opening = opening.replacingOccurrences(of: Intake.newIssueKey, with: tk.identifier)
                 }
             }
+            var finalOpening = opening
+            if let orch {
+                let block = OrchestrationPlanner.delegationPromptBlock(for: orch)
+                if !block.isEmpty && !finalOpening.contains("Orchestration & Delegation") && !finalOpening.contains("Adversarial Review Loop") {
+                    finalOpening = finalOpening.isEmpty ? block : finalOpening + "\n\n" + block
+                }
+            }
             let sessionName = several ? Intake.sessionName(keys: pickedIssues.map(\.identifier), title: typed)
                 : ticket.map { Intake.sessionName(key: $0.identifier, title: title) } ?? title
             var s = Session(name: sessionName, agent: a,
-                            account: a == .claude || mark.number > 1 ? mark.accountID : (AccountResolver.choices(for: a).first),
+                            account: a == .claude || effectiveMark.number > 1 ? effectiveMark.accountID : (AccountResolver.choices(for: a).first),
                             repoPath: repo,
                             workstream: w?.wsId ?? (wsText.trimmingCharacters(in: .whitespaces).isEmpty ? Workspace.workstream(in: title) : wsText.trimmingCharacters(in: .whitespaces).uppercased()),
-                            objective: doneWhen, openingMessage: a.isAgent ? ImageAttachments.openingMessage(opening, images: images) : "",
+                            objective: doneWhen, openingMessage: a.isAgent ? ImageAttachments.openingMessage(finalOpening, images: images) : "",
                             lifecycle: forcePlanned || when == .onDemand ? .planned : .next,
                             startInRepo: startInRepo,
                             agentArgs: a.isAgent ? (resumeId.isEmpty ? [] : ["--resume", resumeId]) + Session.parseArgs(args) : [],
-                            model: modelName.trimmingCharacters(in: .whitespaces).isEmpty ? nil : modelName,
+                            model: modelName.trimmingCharacters(in: .whitespaces).isEmpty ? (modelTrack == .auto ? activeAutoRoute.model : nil) : modelName,
                             ticket: ticket?.identifier, ticketId: ticket?.id,
                             ticketTeam: ticket == nil ? w?.team : (w?.team ?? (teamKey.isEmpty ? nil : teamKey)))
+            s.orchestration = orch
             if a.isHosted { s.hostedConnectionID = hostedConnectionID; s.model = modelName; s.startInRepo = true; s.agentArgs = []; s.permissionMode = .manual }
             else if a.isAgent {   // LAB-1600; LAB-1935: the owner's own flags for that mode come along
                 let m = permMode ?? model.settings.permissionMode(for: a)
