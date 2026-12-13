@@ -238,3 +238,30 @@ Measured 2026-12-12 16:00 PST on an isolated test copy of `2.2.4-dev.6+19be9103`
 | Agents › Zoom in / Fit / Pinch | 19.9 / 23.0 / 26.0 ms | 20.6 / 27.7 / 15.6 ms | **21.6 / 22.2 / 17.6 ms** | 24.9 / 27.0 / 20.4 ms | 0 / 0 / 0 |
 | Evals › Zoom in / Fit / Pinch | 12.5 / 9.8 / 13.3 ms | 20.7 / 25.2 / 11.6 ms | **28.9 / 16.3 / 11.0 ms** | 23.4 / 18.6 / 16.4 ms | 0 / 0 / 0 |
 | Train › Zoom in / Fit / Pan | 7.2 / 0.1 / 14.8 ms | 17.6 / 23.1 / 6.1 ms | **19.9 / 21.8 / 8.8 ms** | 17.2 / 19.5 / 13.1 ms | 0 / 0 / 0 |
+
+---
+
+## 9. Progressive Measurements & `70/70 PASS` — `2.2.4-dev.7+3f86437c` (`LAB-3139`)
+
+Measured 2026-12-12 17:32 PST on an isolated test copy of `2.2.4-dev.7+3f86437c` (`1440×900`, Acme 2015 fixture).
+
+### Live Verification Summary
+- **Screen-by-Screen Principle Inventory:** **`70/70 PASS`** across all 7 Build screens (`10/10` on Intake, Agents, Factory, Evals, Train, Ship, Emulator).
+- **Smoke tests:** `43/43` unit tests (including `5/5` `SessionOrchestrationTests`) + `60/60` `chart-zoom.txt` gesture checks PASS.
+- **Delivered in `2.2.4-dev.7` (`LAB-3139`):**
+  - `New Session` **`Auto (Best Fit)`** routing track preserving the full *Where Are We / Team / Project / Issue / Done when* flow.
+  - **Lead Planner + Agents-as-Tools Multi-Model Delegation Pool** (`Solo / 2 / 3 / 5` models) with subscription-first billing guard (`$0 API` default; opt-in checkbox for metered open-weight API models).
+  - **Closed-Loop Cross-Family Adversarial Review Orchestrator** (`AppModel+ReviewOrchestrator.swift`): automatically detects dirty tree or new local commits on coder turn-complete, launches a read-only cross-family reviewer writing `verdict.md`, loops findings back into the live coder up to `maxReviewRounds` (default 3), and halts cleanly on `VERDICT: PASS` or `Needs decision` (visible in the session tab bar pill + popover; never auto-pushes/merges).
+  - Updated `G11` in `ui-gestures.txt` to assert our non-compressing opaque `USAGE` overlay (`height = @rh`).
+  - Architecture research doc: [20261212_session-orchestrator-and-adversarial-review.md](../../architecture/20261212_session-orchestrator-and-adversarial-review.md).
+
+| Screen | `dev.1` Baseline | `dev.6` | `dev.7` `longest_ms` | `dev.7` `stalls>50` |
+|---|---:|---:|---:|---:|
+| **Evals › Build** open | 4,438.3 ms | 107.4 ms | **96.2 ms** | 4 |
+| **Emulator › Map** open | 1,189.7 ms | 105.1 ms | **81.1 ms** | 2 |
+| **QA › Rig** open | 232.1 ms | 5.6 ms | **0.4 ms** | 0 |
+| **Factory › Designer** open | 412.3 ms | 218.7 ms | **229.0 ms** | 2 |
+| **Train › Build** open | 1,293.2 ms | 261.5 ms | **258.1 ms** | 2 |
+| **Agents › Build** open | 566.4 ms | 277.3 ms | **274.7 ms** | 3 |
+| **Ship › Build** open | 641.7 ms | 331.5 ms | **315.4 ms** | 2 |
+| **Intake › Build** open | 697.6 ms | 328.3 ms | **347.3 ms** | 2 |
