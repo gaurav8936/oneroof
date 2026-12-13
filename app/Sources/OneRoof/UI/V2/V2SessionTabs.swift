@@ -188,7 +188,7 @@ struct V2SessionTabs: View {
                     // enforce the cap, so say so and show the helper sessions that were really launched.
                     Text("SUGGESTED HELPERS (UP TO \(orch.maxSubagents) · \(orch.allowMeteredSubagents ? "SUBS + METERED API" : "SUBSCRIPTIONS ONLY"))")
                         .ui(10, .semibold).foregroundStyle(t.text3.color)
-                    let launched = model.items.filter { $0.session.parentSessionId == item.id && $0.session.agent.isAgent && !$0.session.tags.contains("review") }
+                    let launched = model.sessionItems.filter { $0.session.parentSessionId == item.id && $0.session.agent.isAgent && !$0.session.tags.contains("review") }
                     Text(launched.isEmpty ? "Launched by the lead: none yet · the cap is advice in the prompt, not enforced"
                          : "Launched by the lead: \(launched.count) · \(launched.map { $0.session.agent.displayName }.joined(separator: ", "))")
                         .ui(11).foregroundStyle(launched.count > orch.maxSubagents ? t.needsText.color : t.text2.color)
