@@ -57,6 +57,7 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 rsync -a --delete --exclude '.DS_Store' ../agentic_engineering/ "$APP/Contents/Resources/agentic_engineering/"
 rsync -a --delete --exclude '.DS_Store' Resources/agent-routing/ "$APP/Contents/Resources/agent-routing/"
 # ONR-HERMES-POC: the ACP host a Hermes session runs (`roof hermes`; standard-library Python).
+mkdir -p "$APP/Contents/Resources/acp_host"
 rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' ../tools/acp_host/ "$APP/Contents/Resources/acp_host/acp_host/"
 cp ../tools/acp_host/host.py "$APP/Contents/Resources/acp_host/host.py"
 # LAB-2494: the reference system project (Acme 2015) the emulator runs and Build places open read-only.
