@@ -24,7 +24,7 @@ enum CentreView: String, CaseIterable, Codable {
         case .board: return "Board"
         case .decisions: return "Decisions"
         case .subagents: return "Subagents"
-        case .work: return "Projects"   // LAB-2049
+        case .work: return "Use Cases"   // LAB-3132 (was Projects ← Work)
         case .learn: return "Learn"
         case .objective: return "Objective"
         case .editor: return "Editor"

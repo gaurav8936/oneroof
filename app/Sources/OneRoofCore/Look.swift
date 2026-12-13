@@ -112,12 +112,13 @@ public enum Place: String, CaseIterable, Identifiable, Codable, Sendable {
     public init?(rawValue: String) {
         if rawValue == "history" { self = .trace; return }
         if rawValue == "qa" { self = .trials; return }   // LAB-3007: Trials is shown as QA; the stored name stays "trials", "qa" is its alias
+        if rawValue == "usecases" || rawValue == "projects" { self = .work; return }   // LAB-3132: Use Cases (stored name stays "work")
         guard let p = Place.allCases.first(where: { $0.rawValue == rawValue }) else { return nil }
         self = p
     }
 
     public var title: String {
-        switch self { case .home: return "Home"; case .needsYou: return "Inbox"; case .sessions: return "Sessions"; case .work: return "Projects"   // LAB-2049 (was Work); Resources: LAB-2039 (was Machine)
+        switch self { case .home: return "Home"; case .needsYou: return "Inbox"; case .sessions: return "Sessions"; case .work: return "Use Cases"   // LAB-3132 (was Projects ← Work); Resources: LAB-2039 (was Machine)
         case .intake: return "Intake"; case .tools: return "Tools"; case .agents: return "Agents"; case .factory: return "Factory"; case .loops: return "Loops"; case .trace: return "Trace"
         case .machine: return "Resources"; case .evals: return "Evals"; case .train: return "Train"; case .ship: return "Ship"; case .emulator: return "Emulator"; case .trials: return "QA"; case .experiments: return "Experiments"; case .learn: return "Learn" }   // LAB-3007: Trials → QA (raw value kept)
     }

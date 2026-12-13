@@ -86,6 +86,8 @@ final class AppModel: ObservableObject {
     @Published var seats: [SeatUsage] = []
     /// LAB-1998: which agents are set up on this Mac (for the bottom bar); refreshed with the seats, at most every 10 min.
     @Published var dockFacts: DockSeats.Facts?
+    /// LAB-3134: optional pre-selected model/provider/harness when opening New Session from `Evals › Models`.
+    var pendingSessionPreset: NewSessionPreset?
     private var antigravityQuotaAt = Date.distantPast
     private var antigravityQuota: SeatUsage?
     private var dockFactsAt = Date.distantPast
@@ -282,7 +284,7 @@ final class AppModel: ObservableObject {
             ticks += 1
             // LAB-1323: with no window on screen (hidden, minimised or covered), poll every 3 s instead of every second.
             if ticks % 3 == 0 || Self.anyWindowOnScreen { self?.queue.async { self?.poll() } }
-            if ticks % 3 == 0 { self?.tickObjectives(); self?.tickFactory(); self?.deliverPendingMessages(); self?.applyIssueRequests() }
+            if ticks % 3 == 0 { self?.tickObjectives(); self?.tickFactory(); self?.deliverPendingMessages(); self?.applyIssueRequests(); self?.tickAdversarialReviewLoops() }
             if ticks % 30 == 1 { self?.refreshSeats() }
             if ticks % 10 == 2 { self?.refreshRepoStats() }
             if ticks % 30 == 5 { self?.tickSchedules() }
@@ -881,9 +883,10 @@ final class AppModel: ObservableObject {
         let usage = Set(seats.map(\.seat))
         guard let f = dockFacts else {
             return DockSeats.order.map { SeatMark($0) }.filter { m in DockSeats.usageName(m).map(usage.contains) ?? false || m == .claude1 }
-                .filter { !settings.dockHidden.contains($0.rawValue) }
+                .filter { settings.isAgentEnabled($0.agent) && !settings.dockHidden.contains($0.rawValue) }
         }
         return DockSeats.shown(f, hidden: settings.dockHidden, usageSeats: usage)
+            .filter { settings.isAgentEnabled($0.agent) }
     }
 
     /// Router suggestion for a step, with the policy read in place from the agentic-engineering folder.

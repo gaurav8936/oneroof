@@ -220,7 +220,7 @@ struct EfficacyPage: View {
 
     private func cost(_ e: EfficacyReport) -> some View {
         TrialsCard(title: "COST AGAINST RIGHT OUTCOME") {
-            CostChart(points: e.cost).frame(height: 190)
+            CostChart(points: e.cost, interactive: !snapshot).frame(height: 190)
             Text(e.cost.contains { $0.standIn }
                  ? "Real and mixed points come from the newest stored runs in those modes. Points marked stand-in ran on stand-in slots (command slots, the CPU matcher): their dollars are stand-in costs, not prices."
                  : "The all-mock point is this run (recordings cost nothing). Real and mixed points come from the newest stored runs in those modes; a hollow point has none yet.")
@@ -309,41 +309,44 @@ struct IntervalBar: View {
 /// Right outcome (y) against cost a case (x): the run's own point solid, placeholders hollow.
 struct CostChart: View {
     let points: [EfficacyCostPoint]
+    var interactive: Bool = true
     @Environment(\.wbTheme) private var t
 
     var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width - 46, h = geo.size.height - 26
-            // Trials T7g: the axis fits the real points (stand-in dollars are small), never below a tenth of a cent.
-            let maxUSD = max(0.001, (points.map(\.usd).max() ?? 0) * 1.3)
-            let rates = points.filter { !$0.placeholder }.compactMap(\.rightOutcome.rate)
-            let floor = min(0.85, (rates.min() ?? 1) - 0.05)
-            let px = { (u: Double) in 40 + CGFloat(u / maxUSD) * w }
-            let py = { (r: Double) in 6 + CGFloat(1 - (r - floor) / (1 - floor)) * h }
-            ZStack(alignment: .topLeading) {
-                Path { p in p.move(to: CGPoint(x: 40, y: 6)); p.addLine(to: CGPoint(x: 40, y: 6 + h)); p.addLine(to: CGPoint(x: 40 + w, y: 6 + h)) }
-                    .stroke(t.separatorStrong.color, lineWidth: 1)
-                Text("100%").wbFont(10).foregroundStyle(t.text3.color).offset(x: 0, y: 0)
-                Text(Efficacy.pct(floor)).wbFont(10).foregroundStyle(t.text3.color).offset(x: 0, y: h - 2)
-                Text("$0").wbFont(10).foregroundStyle(t.text3.color).offset(x: 36, y: h + 10)
-                Text(String(format: maxUSD < 0.1 ? "$%.4f a case" : "$%.2f a case", maxUSD)).wbFont(10).foregroundStyle(t.text3.color).offset(x: 40 + w - 70, y: h + 10)
-                ForEach(Array(points.enumerated()), id: \.offset) { i, p in
-                    if p.placeholder {
-                        let y = 6 + h * 0.35 + CGFloat(i) * 22
-                        Circle().stroke(t.text3.color, style: StrokeStyle(lineWidth: 1.2, dash: [2, 2])).frame(width: 12, height: 12)
-                            .offset(x: 40 + w * (0.35 + 0.25 * CGFloat(i)) - 6, y: y - 6)
-                        Text("\(p.label) · not run yet").wbFont(10.5).foregroundStyle(t.text3.color).offset(x: 40 + w * (0.35 + 0.25 * CGFloat(i)) + 10, y: y - 7)
-                    } else if let r = p.rightOutcome.rate {
-                        Circle().fill(t.text2.color).frame(width: 13, height: 13).offset(x: px(p.usd) - 6.5, y: py(r) - 6.5)
-                        // Labels stack by order so points at the same rate never print over each other.
-                        let ly = min(h - 4, py(r) - 7 + CGFloat(i) * 16)
-                        Text("\(p.label) · \(p.rightOutcome.k)/\(p.rightOutcome.n)" + String(format: " · $%.4f", p.usd)).wbFont(11, .semibold).foregroundStyle(t.text.color)
-                            .offset(x: min(px(p.usd) + 10, 40 + w - 230), y: ly)
+        ZoomableContainer(id: "trials.efficacy", interactive: interactive) {
+            GeometryReader { geo in
+                let w = geo.size.width - 46, h = geo.size.height - 26
+                // Trials T7g: the axis fits the real points (stand-in dollars are small), never below a tenth of a cent.
+                let maxUSD = max(0.001, (points.map(\.usd).max() ?? 0) * 1.3)
+                let rates = points.filter { !$0.placeholder }.compactMap(\.rightOutcome.rate)
+                let floor = min(0.85, (rates.min() ?? 1) - 0.05)
+                let px = { (u: Double) in 40 + CGFloat(u / maxUSD) * w }
+                let py = { (r: Double) in 6 + CGFloat(1 - (r - floor) / (1 - floor)) * h }
+                ZStack(alignment: .topLeading) {
+                    Path { p in p.move(to: CGPoint(x: 40, y: 6)); p.addLine(to: CGPoint(x: 40, y: 6 + h)); p.addLine(to: CGPoint(x: 40 + w, y: 6 + h)) }
+                        .stroke(t.separatorStrong.color, lineWidth: 1)
+                    Text("100%").wbFont(10).foregroundStyle(t.text3.color).offset(x: 0, y: 0)
+                    Text(Efficacy.pct(floor)).wbFont(10).foregroundStyle(t.text3.color).offset(x: 0, y: h - 2)
+                    Text("$0").wbFont(10).foregroundStyle(t.text3.color).offset(x: 36, y: h + 10)
+                    Text(String(format: maxUSD < 0.1 ? "$%.4f a case" : "$%.2f a case", maxUSD)).wbFont(10).foregroundStyle(t.text3.color).offset(x: 40 + w - 70, y: h + 10)
+                    ForEach(Array(points.enumerated()), id: \.offset) { i, p in
+                        if p.placeholder {
+                            let y = 6 + h * 0.35 + CGFloat(i) * 22
+                            Circle().stroke(t.text3.color, style: StrokeStyle(lineWidth: 1.2, dash: [2, 2])).frame(width: 12, height: 12)
+                                .offset(x: 40 + w * (0.35 + 0.25 * CGFloat(i)) - 6, y: y - 6)
+                            Text("\(p.label) · not run yet").wbFont(10.5).foregroundStyle(t.text3.color).offset(x: 40 + w * (0.35 + 0.25 * CGFloat(i)) + 10, y: y - 7)
+                        } else if let r = p.rightOutcome.rate {
+                            Circle().fill(t.text2.color).frame(width: 13, height: 13).offset(x: px(p.usd) - 6.5, y: py(r) - 6.5)
+                            // Labels stack by order so points at the same rate never print over each other.
+                            let ly = min(h - 4, py(r) - 7 + CGFloat(i) * 16)
+                            Text("\(p.label) · \(p.rightOutcome.k)/\(p.rightOutcome.n)" + String(format: " · $%.4f", p.usd)).wbFont(11, .semibold).foregroundStyle(t.text.color)
+                                .offset(x: min(px(p.usd) + 10, 40 + w - 230), y: ly)
+                        }
                     }
                 }
             }
         }
-        .accessibilityElement()
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(points.map { "\($0.label) \($0.placeholder ? "not run yet" : $0.rightOutcome.line + String(format: ", $%.4f a case", $0.usd))" }.joined(separator: ", "))
     }
 }

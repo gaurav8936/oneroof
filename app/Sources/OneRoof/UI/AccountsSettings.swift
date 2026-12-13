@@ -17,7 +17,7 @@ struct AccountsSettings: View {
         Section("Accounts") {
             Text("An agent can have more than one account where its CLI keeps its whole home, sign-in included, in a folder you choose. Each account is a seat of its own in New session and the bottom bar.")
                 .font(.caption).foregroundStyle(.secondary)
-            ForEach(AgentAccounts.kinds) { k in
+            ForEach(AgentAccounts.kinds.filter { model.settings.isAgentEnabled($0) }) { k in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(k.displayName).font(.system(size: 13, weight: .semibold))

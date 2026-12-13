@@ -10,6 +10,8 @@ public struct WorkbenchView: View {
     let theme: ThemeName
     /// Snapshots render without the AppKit event catcher (ImageRenderer cannot draw an NSView).
     var snapshot = false
+    /// LAB-3129 · Right inspector starts collapsed on live canvases so the diagram gets full width; opens on toggle or selection.
+    @State private var inspectorOpen = false
 
     public init(model: WorkbenchModel, theme: ThemeName = .daylight) { self.model = model; self.theme = theme }
     init(model: WorkbenchModel, theme: ThemeName, snapshot: Bool) { self.model = model; self.theme = theme; self.snapshot = snapshot }
@@ -25,12 +27,14 @@ public struct WorkbenchView: View {
 
     private var workbench: some View {
         let t = theme.tokens
+        let showInspector = snapshot || inspectorOpen
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 PaletteView(model: model, interactive: !snapshot).resizableColumn(.designerPalette, edge: .trailing)   // LAB-3097
                 Divider()
                 VStack(spacing: 0) {
-                    WorkbenchToolbar(model: model, interactive: !snapshot)
+                    WorkbenchToolbar(model: model, interactive: !snapshot, inspectorOpen: $inspectorOpen)
+                        .zIndex(2)
                     Divider()
                     if model.isReplayingRun { RunReplayHeader(model: model, interactive: !snapshot) }   // V2 F9 batch 1 (LAB-2649)
                     else { RehearseHeader(model: model, interactive: !snapshot) }   // V2 F4 (nothing while designing)
@@ -39,25 +43,33 @@ public struct WorkbenchView: View {
                     InFlightHeader(model: model)   // V2 F7 (nothing while designing)
                     Group {
                         if model.viewMode == .yaml { YAMLView(model: model, interactive: !snapshot) }
-                        else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
+                        else if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model, id: "designer") }
                     }
                     .overlay { VersionsLayer(model: model, interactive: !snapshot) }   // V2 F9: compare, history, ⇧⌘K
-                    .overlay(alignment: .bottomTrailing) { if model.showsCapabilities && model.viewMode == .graph { CapabilityLegendView(model: model) } }   // V2 F9 batch 3 (LAB-2638)
+                    .overlay(alignment: .bottomTrailing) { if model.showsCapabilities && model.viewMode == .graph { CapabilityLegendView(model: model, interactive: !snapshot) } }   // V2 F9 batch 3 (LAB-2638)
                     .overlay(alignment: .bottomLeading) { if model.showsFieldZones && model.viewMode == .graph { FieldZoneLegend(model: model) } }   // LAB-2802 (polish)
                     if model.viewMode == .graph { if model.isRehearsing { RehearseSummaryCard(model: model) } else if model.isInFlight { InFlightHelpLine(model: model) } else { helpLine } }
                 }
-                Divider()
-                Group {
-                    if let r = model.rehearse { RehearseInspector(model: model, rehearse: r, scrolls: !snapshot) }
-                    else if let f = model.inFlight { InFlightInspector(model: model, inFlight: f, scrolls: !snapshot) }   // V2 F7
-                    else { InspectorView(model: model, scrolls: !snapshot, interactive: !snapshot) }
+                if showInspector {
+                    Divider()
+                    VStack(spacing: 0) {
+                        InspectorCollapseBar(interactive: !snapshot) { inspectorOpen = false }
+                        Group {
+                            if let r = model.rehearse { RehearseInspector(model: model, rehearse: r, scrolls: !snapshot) }
+                            else if let f = model.inFlight { InFlightInspector(model: model, inFlight: f, scrolls: !snapshot) }   // V2 F7
+                            else { InspectorView(model: model, scrolls: !snapshot, interactive: !snapshot) }
+                        }
+                    }
+                    .resizableColumn(.designerInspector, edge: .leading)   // LAB-3097
                 }
-                .resizableColumn(.designerInspector, edge: .leading)   // LAB-3097
             }
             if let rr = model.runReplay, model.isReplayingRun { RunReplayRunBar(model: model, replay: rr) }   // V2 F9 batch 1 (LAB-2649)
             else if let r = model.rehearse { RehearseRunBar(model: model, rehearse: r) }
             else if let f = model.inFlight { InFlightRunBar(model: model, inFlight: f) }   // V2 F7
             else { RunBarView(model: model) }
+        }
+        .onChange(of: model.selection) { _, sel in
+            if !snapshot && sel != .none { inspectorOpen = true }
         }
         .background { if !snapshot { WorkbenchShortcuts(model: model); ClipboardShortcuts(model: model) } }   // + ⌘C / ⌘V (F9 batch 4, LAB-2654)
         .background(t.window.color)
@@ -92,6 +104,7 @@ struct WorkbenchToolbar: View {
     /// LAB-2797 · nil: the full row when it fits the toolbar's width, else the compact row (its view toggles in one
     /// "View ▾" overflow menu). true / false force one (tests measure both).
     var compact: Bool? = nil
+    var inspectorOpen: Binding<Bool>? = nil
     @Environment(\.wbTheme) private var t
 
     var body: some View {
@@ -110,16 +123,16 @@ struct WorkbenchToolbar: View {
     static let overflowItems = ["Tidy layout", "Zoom in", "Zoom out", "Fit", "Selection", "100%", "Present", "Capabilities", "Search"]
 
     private func row(compact: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text(model.title).wbFont(15, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1).fixedSize(horizontal: !compact, vertical: false)
+        HStack(spacing: 8) {
+            Text(model.title).wbFont(15, .semibold, mono: true).foregroundStyle(t.text.color).lineLimit(1).fixedSize(horizontal: !compact && !model.designer, vertical: false)
             Text(model.kindTag).wbFont(10, .bold).foregroundStyle(t.accentText.color).fixedSize()
                 .padding(.horizontal, 6).padding(.vertical, 2).background(t.accent.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-            Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1).fixedSize(horizontal: !compact, vertical: false)
-            Spacer(minLength: 8)
-            if !model.designer && !compact {
-                Text("\(Int((model.zoom * 100).rounded())) %").wbFont(11, mono: true).foregroundStyle(t.text3.color).fixedSize()
-                    .accessibilityLabel("Zoom \(Int((model.zoom * 100).rounded())) percent")
+            if !model.designer || compact {
+                Text(model.version).wbFont(12).foregroundStyle(t.text2.color).lineLimit(1)
+                    .fixedSize(horizontal: !compact, vertical: false)
+                    .layoutPriority(-1)
             }
+            Spacer(minLength: 4)
             if model.viewMode == .graph && !interactive {
                 Text("Frame ▾").wbFont(12.5, .medium).foregroundStyle(t.text.color).fixedSize()
             }
@@ -139,22 +152,24 @@ struct WorkbenchToolbar: View {
                 if model.viewMode == .graph { overflowMenu; compactKeys }
             } else {
                 if model.viewMode == .graph {
-                    button("Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
-                    button("−") { withAnimation(WBMotion.snappy) { model.zoomOut() } }.keyboardShortcut("-", modifiers: .command)
-                        .accessibilityLabel("Zoom out").help("Zoom out (⌘−)")
-                    button("+") { withAnimation(WBMotion.snappy) { model.zoomIn() } }.keyboardShortcut("=", modifiers: .command)
-                        .accessibilityLabel("Zoom in").help("Zoom in (⌘=)")
-                    button("Fit") { withAnimation(WBMotion.snappy) { model.fit() } }
+                    button(model.designer ? "Tidy" : "Tidy layout") { model.tidy() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                    ZoomControls(model: model, id: "designer", style: .toolbar, interactive: interactive, showPercent: true, showActualSize: true, keyboardShortcuts: true)
                     if !model.designer { button("Selection") { withAnimation(WBMotion.snappy) { model.zoomToSelection() } }.disabled(model.selection == .none) }
-                    button("100%") { withAnimation(WBMotion.snappy) { model.actualSize() } }
-                    button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])   // V2 F9 batch 4 (LAB-2656)
+                    if !model.designer { button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option]) }
+                    else if interactive {
+                        Button("Present") { model.startPresentation() }.keyboardShortcut("p", modifiers: [.command, .option])
+                            .opacity(0).frame(width: 0, height: 0).accessibilityHidden(true)
+                    }
                 }
             }
-            VersionsToolbarItems(model: model, interactive: interactive, showsSearch: !compact)   // V2 F9
-            if !compact { CapabilityToggle(model: model) }   // V2 F9 batch 3 (LAB-2638)
+            VersionsToolbarItems(model: model, interactive: interactive, showsSearch: !compact && !model.designer)   // V2 F9
+            if !compact { CapabilityToggle(model: model, interactive: interactive) }   // V2 F9 batch 3 (LAB-2638)
             // V2 F4; in the Factory's Designer, Rehearse is a tab of the Build header instead (V2 F3, the toolbar is full).
             if !model.designer { RehearseToolbarButton(model: model, interactive: interactive) }
             graphYAML
+            if let inspectorOpen {
+                InspectorToggleButton(isOpen: inspectorOpen, interactive: interactive)
+            }
         }
     }
 

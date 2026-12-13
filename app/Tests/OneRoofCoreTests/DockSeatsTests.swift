@@ -62,7 +62,12 @@ final class DockSeatsTests: XCTestCase {
         let d = try JSONEncoder().encode(AppSettings())
         var j = try JSONSerialization.jsonObject(with: d) as! [String: Any]
         j.removeValue(forKey: "dockHidden")
+        j.removeValue(forKey: "enableGeminiCLI")
         let back = try JSONDecoder().decode(AppSettings.self, from: JSONSerialization.data(withJSONObject: j))
         XCTAssertEqual(back.dockHidden, [])
+        XCTAssertFalse(back.enableGeminiCLI)
+        XCTAssertFalse(back.isAgentEnabled(.gemini))
+        XCTAssertTrue(back.isAgentEnabled(.claude))
+        XCTAssertTrue(back.isAgentEnabled(.agy))
     }
 }

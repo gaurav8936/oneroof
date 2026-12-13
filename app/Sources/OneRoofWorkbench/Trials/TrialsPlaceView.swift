@@ -213,12 +213,18 @@ struct TrialsButton: View {
     }
 }
 
-/// The map card's canvas: a still picture in snapshots, the live canvas in the app.
+/// The map card's canvas: a still picture in snapshots, the live canvas in the app, with −/+ / Fit / 100% overlay.
 struct TrialsCanvas: View {
     let model: WorkbenchModel
     var snapshot: Bool
+    var id: String = "trials.map"
     var body: some View {
-        if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model) }
+        Group {
+            if snapshot { WorkbenchCanvas(model: model, interactive: false) } else { CanvasHost(model: model, id: id) }
+        }
+        .overlay(alignment: .topTrailing) {
+            ZoomControls(model: model, id: id, style: .overlay, interactive: !snapshot)
+        }
     }
 }
 

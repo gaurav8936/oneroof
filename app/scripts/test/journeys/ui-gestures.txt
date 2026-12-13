@@ -19,8 +19,11 @@ scrollmark 180,400 width pw
 mdrag 301,450 401,450 16
 scrollexpect 180,400 width > @pw
 scrollexpect 180,400 width >= 320
+# LAB-3129: inspector starts collapsed by default; open it before testing its divider drag
+mclick zoom:inspector.toggle
+wait 0.4
 scrollmark 1300,400 width iw
-mdrag 1139,450 1039,450 16
+mdrag 1140,450 1040,450 16
 scrollexpect 1300,400 width > @iw
 snap g1-after
 place tools
@@ -138,7 +141,7 @@ scrollmark 180,500 offset a0
 wheel 180,500 -60 0 6
 scrollexpect 180,500 offset > @a0
 
-## G11 · LAB-3051 the rail's usage card grows in place: one card, the places above get shorter
+## G11 · LAB-3134 the rail's usage card expands as an opaque overlay: the places above keep their exact height
 place sessions
 wait 2
 focusstep 2
@@ -150,7 +153,7 @@ scrollmark 35,200 height rh
 railcard open
 wait 1
 expect railcard = open
-scrollexpect 35,200 height < @rh
+scrollexpect 35,200 height = @rh
 snap g11-card-open
 railcard close
 wait 1

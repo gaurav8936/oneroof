@@ -59,7 +59,9 @@ struct BoardView: View {
     private var columns: [Column] {
         switch grouping {
         case "agent":
-            let marks: [AgentMark] = [.claude1, .claude2, .codex, .kimi, .gemini, .antigravity, .shell]
+            let marks: [AgentMark] = model.settings.enableGeminiCLI
+                ? [.claude1, .claude2, .codex, .kimi, .gemini, .antigravity, .shell]
+                : [.claude1, .claude2, .codex, .kimi, .antigravity, .shell]
             let alwaysShown = AgentMark.available([.claude1, .claude2, .codex])
             let seats = Dictionary(model.seats.map { ($0.seat, $0.worst) }, uniquingKeysWith: { a, _ in a })
             return marks.map { m in

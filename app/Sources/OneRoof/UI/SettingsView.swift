@@ -389,7 +389,8 @@ struct SettingsView: View {
             AccountsSettings(model: model)   // LAB-1999: more accounts per agent
             // LAB-1998: the bottom bar shows every agent set up on this Mac; switch one off to take it out.
             Section("Bottom bar") {
-                let shown = model.dockFacts.map { DockSeats.setUp($0, usageSeats: Set(model.seats.map(\.seat))) } ?? model.dockMarks
+                let shown = (model.dockFacts.map { DockSeats.setUp($0, usageSeats: Set(model.seats.map(\.seat))) } ?? model.dockMarks)
+                    .filter { model.settings.isAgentEnabled($0.agent) }
                 ForEach(shown, id: \.self) { m in
                     Toggle(isOn: Binding(
                         get: { !model.settings.dockHidden.contains(m.rawValue) },
@@ -410,7 +411,7 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             HostedSettingsView(model: model)
-            ForEach(AgentKind.allCases.filter { $0.isAgent && !$0.isHosted }) { agent in
+            ForEach(AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }) { agent in
                 Section(agent.displayName) {
                     if !AccountResolver.choices(for: agent).isEmpty {
                         Picker("Account", selection: binding(agent, \.account)) {
@@ -429,6 +430,12 @@ struct SettingsView: View {
                     }
                 }
             }
+            Section("Optional / legacy CLI agents") {
+                Toggle("Enable Gemini CLI (legacy)", isOn: $model.settings.enableGeminiCLI)
+                    .onChange(of: model.settings.enableGeminiCLI) { _, _ in model.refreshSeats(facts: true) }
+                Text("Off by default — Antigravity handles Google models. Turn this on only if you explicitly want raw gemini CLI sessions with a GEMINI_API_KEY.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }
@@ -439,7 +446,7 @@ struct SettingsView: View {
         Form {
             Text("How much each agent may do without asking. Auto lets routine work run; Full never asks. A new profile starts every agent in Manual (asks before it acts); pick Auto or Full here. Every new session starts in its agent's mode; the New session sheet can change it for one session, and arguments that set a mode win. Type your own flags to replace a mode's flags; Reset puts the standard ones back. Loops and objective steps keep their own setting; the objective planner uses Claude's mode.")
                 .font(.caption).foregroundStyle(.secondary)
-            ForEach(AgentKind.allCases.filter(\.isAgent)) { agent in
+            ForEach(AgentKind.allCases.filter { $0.isAgent && model.settings.isAgentEnabled($0) }) { agent in
                 Section(agent.displayName) {
                     Picker("Mode", selection: Binding(
                         get: { model.settings.permissionMode(for: agent) },
