@@ -12,7 +12,9 @@
 Companion files:
 - `docs/projects/lab-agent-frameworks/`: the landscape (`01_landscape.md`), the seams in the code
   (`02_seams.md`), the ranked ideas (`03_ideation.md`) and the spike notes.
-- Decision record: `docs/decisions/20261212_01_host-do-things-agents-over-acp.md`.
+- Decision records: `docs/decisions/20261212_01_host-do-things-agents-over-acp.md` (how) and
+  `docs/decisions/20261212_02_operator-built-in-stages.md` (stages, browser on, $2/day).
+- Spike results: `docs/projects/lab-agent-frameworks/04_spike.md`.
 
 ---
 
@@ -33,7 +35,9 @@ can trust:
 | Enterprise layer (Stage 5) | Single sign-on, role-based policy packs, audit export, team seats |
 
 **Engines, hands and seats.** The engine plans and acts: Hermes Agent first, OpenClaw second, and the Claude Agent
-SDK as an option; engines are swappable behind the same plane. The hands are how it touches the world: APIs and MCP
+SDK as an option; engines are swappable behind the same plane. **Kimi Hosted Agents** (Moonshot, 20+ official
+plugins with end-user OAuth and a token vault, announced 13 Dec) is under evaluation as a hosted engine or a source of
+ready-made hands (LAB-3158). The hands are how it touches the world: APIs and MCP
 connectors first, browser hands only where a site has no API. Seats are cloud agents One Roof can't host (Meta Muse,
 OpenAI dots, Instinct): they appear as remote seats with plan, cost and a link.
 
@@ -355,4 +359,6 @@ Stages 0 and 1 carry dates (December, on Hermes); later stages are dated when th
 | OpenClaw core licence | Confirm before Stage 4 | Agent |
 | ACP v1 → v2 changes (`tool_call_update` only, typed permission subjects) | Accept both shapes in the holder; the probe already logs raw frames | Agent |
 | Cost of always-on residents | Daily caps per profile; residents sleep when idle (agent's own heartbeat settings) | Settled (owner, 2026-12-12): **$2/day per profile** by default |
+| **Shell not gated by the agent** (spike, 13 Dec: Hermes ran `date` and `curl` with no permission request under `approvals.mode manual`) | One Roof gates Shell itself: drop the terminal toolset from the ACP profile or route every command to a Shell card (LAB-3145) | Agent |
+| ~13–17k prompt tokens per call from 57 default plugins (spike) | Explicit small toolset per profile (`platform_toolsets.acp`) | Agent |
 | Two daemons per agent (gateway + ACP) | Attach ACP to the resident's session (§ 4.10), so there is only one brain per profile | Agent |
