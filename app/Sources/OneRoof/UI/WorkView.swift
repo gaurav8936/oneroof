@@ -14,6 +14,7 @@ struct WorkView: View {
     /// The chosen status chips (ProjectStatus raw values); never saved = the default, "" = no chip (every status).
     @AppStorage("projects.statuses", store: Prefs.viewState) private var statusesRaw = ProjectStatus.encode(ProjectStatus.defaultSet)
     @AppStorage("projects.foldedTeams", store: Prefs.viewState) private var foldedRaw = ""
+    @AppStorage("projects.workspace", store: Prefs.viewState) private var workspaceFilter = ""
     @State private var showIntake = false
     @State private var intakeWorkstream: String?
     @FocusState private var filterFocused: Bool
@@ -23,11 +24,19 @@ struct WorkView: View {
     var t: ThemeTokens { model.themes.centre.tokens }
     var statuses: Set<ProjectStatus> { ProjectStatus.decode(statusesRaw) }
     var folded: Set<String> { ProjectList.decodeTeams(foldedRaw) }
+    var workspaceChips: [(id: String, name: String, count: Int)] {
+        let m = model.linearMapping
+        return ProjectList.workspaceCounts(m.visible(model.workstreams), query: query)
+    }
+
     var result: ProjectList.Result {
         // LAB-2102: teams hidden in Settings › Linear are left out.
         let m = model.linearMapping
-        return ProjectList.groups(projects: m.visible(model.workstreams), teams: model.linearTeams.filter { !m.hiddenTeams.contains($0.key) },
-                                  statuses: statuses, query: query, folded: folded)
+        let activeWs = workspaceChips.contains(where: { $0.id == workspaceFilter }) ? workspaceFilter : ""
+        return ProjectList.groups(projects: m.visible(model.workstreams),
+                                  teams: model.linearTeams.filter { !m.isTeamHidden($0.key, workspaceId: $0.workspaceId) },
+                                  statuses: statuses, query: query, folded: folded,
+                                  workspaceId: activeWs.isEmpty ? nil : activeWs)
     }
 
     var current: LinearWorkstream? { model.workstreams.first { $0.id == (selected ?? SelfTest.workSelect) } }
@@ -86,11 +95,12 @@ struct WorkView: View {
             .background(RoundedRectangle(cornerRadius: Radius.field).fill(t.surface.color))
             .overlay(RoundedRectangle(cornerRadius: Radius.field)
                 .stroke(filterFocused ? t.accent.color : t.border.color, lineWidth: filterFocused ? 2 : 1))
+            if workspaceChips.count > 1 { workspaceRow }
             chips(r)
             HStack(spacing: 10) {
-                if !ProjectList.isDefault(statuses: statuses, query: query) {
+                if !ProjectList.isDefault(statuses: statuses, query: query) || !workspaceFilter.isEmpty {
                     RoofButton("Reset", .plain) { reset() }
-                        .help("Back to In Progress, no filter text")
+                        .help("Back to In Progress, all workspaces, no filter text")
                 }
                 Spacer()
                 Button { reloadAll() } label: { Image(systemName: "arrow.clockwise") }
@@ -99,7 +109,7 @@ struct WorkView: View {
                 Button { model.workMode = false } label: { Image(systemName: "terminal") }
                     .buttonStyle(.borderless).help("Back to terminals").accessibilityLabel("Back to terminals")
             }
-            if model.linear.hasKey { freshness }
+            if model.hasAnyLinearKey { freshness }
             if model.linearLoading && model.workstreams.isEmpty {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
@@ -107,13 +117,13 @@ struct WorkView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            if model.linear.hasKey, let e = model.linearError {   // LAB-2168
+            if model.hasAnyLinearKey, let e = model.linearError {   // LAB-2168
                 VStack(alignment: .leading, spacing: 6) {
                     Text(e).font(.system(size: 11)).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
                     RoofButton("Try again", .secondary) { reloadAll() }
                 }
             }
-            if !model.linear.hasKey {
+            if !model.hasAnyLinearKey {
                 // LAB-2102: a fresh profile shows nothing but this: One Roof ships no tracker data.
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Projects shows your own Linear workspace. Nothing is bundled: connect Linear to see your teams, projects and tickets.")
@@ -125,6 +135,21 @@ struct WorkView: View {
             list(r)
         }
         .padding(12)
+    }
+
+    private var workspaceRow: some View {
+        let ws = workspaceChips
+        let total = ws.reduce(0) { $0 + $1.count }
+        let allOn = workspaceFilter.isEmpty || !ws.contains(where: { $0.id == workspaceFilter })
+        return FlowLayout(spacing: 6) {
+            RoofButton("All workspaces \(total)", allOn ? .primary : .secondary) { workspaceFilter = "" }
+                .help("Show projects from every connected Linear workspace")
+            ForEach(ws, id: \.id) { item in
+                let on = workspaceFilter == item.id
+                RoofButton("\(item.name) \(item.count)", on ? .primary : .secondary) { workspaceFilter = on ? "" : item.id }
+                    .help("Filter to \(item.name)")
+            }
+        }
     }
 
     /// LAB-2050: one chip per status, All sessions style (RoofButton primary when on); several can be on; each shows its
@@ -152,7 +177,7 @@ struct WorkView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(r.groups) { g in
-                        teamHeader(g, shown: r.groups.map(\.key))
+                        teamHeader(g, shown: r.groups.map(\.foldKey))
                         if !g.folded { ForEach(g.projects) { w in row(w).id(w.id) } }
                     }
                     if r.isEmpty && !model.workstreams.isEmpty {
@@ -185,13 +210,20 @@ struct WorkView: View {
     private func teamHeader(_ g: ProjectGroup, shown: [String]) -> some View {
         Button {
             let all = NSEvent.modifierFlags.contains(.option)   // ⌥-click folds or unfolds every team
-            foldedRaw = ProjectList.encodeTeams(ProjectList.toggleFold(g.key, folded: folded, all: all, shown: shown))
+            foldedRaw = ProjectList.encodeTeams(ProjectList.toggleFold(g.foldKey, folded: folded, all: all, shown: shown))
         } label: {
             HStack(spacing: 6) {
                 Text(g.folded ? "▸" : "▾").font(.system(size: 14, weight: .bold)).foregroundStyle(t.secondaryText.color).frame(width: 14)
                 (Text(g.key).font(.system(size: 11.5, weight: .heavy, design: .monospaced))
                     + Text(g.name != g.key ? " · \(g.name)" : "").font(.system(size: 12, weight: .semibold)))
                     .foregroundStyle(t.text.color).lineLimit(1)
+                if !g.workspaceName.isEmpty {
+                    Text(g.workspaceName).font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(t.secondaryText.color)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Capsule().fill(t.surface.color))
+                        .fixedSize()
+                }
                 Spacer(minLength: 6)
                 Text("\(g.projects.count)").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(t.secondaryText.color)
             }
@@ -294,7 +326,7 @@ struct WorkView: View {
 
     private func reset() {
         let r = ProjectList.reset()
-        statusesRaw = ProjectStatus.encode(r.statuses); query = r.query
+        statusesRaw = ProjectStatus.encode(r.statuses); query = r.query; workspaceFilter = ""
     }
 
     private func move(_ delta: Int, _ r: ProjectList.Result, _ proxy: ScrollViewProxy) -> KeyPress.Result {
@@ -306,9 +338,10 @@ struct WorkView: View {
 
     /// ← folds the selected project's team, → unfolds it.
     private func fold(_ on: Bool, _ r: ProjectList.Result) -> KeyPress.Result {
-        guard let team = current?.team else { return .ignored }
+        guard let w = current else { return .ignored }
+        let foldKey = w.workspaceId.isEmpty || w.workspaceId == LinearWorkspaceStore.primaryId ? w.team : "\(w.workspaceId)::\(w.team)"
         var f = folded
-        if on { f.insert(team) } else { f.remove(team) }
+        if on { f.insert(foldKey) } else { f.remove(foldKey) }
         foldedRaw = ProjectList.encodeTeams(f)
         return .handled
     }
@@ -384,6 +417,12 @@ struct WorkstreamDetail: View {
                 Text(w.stateLabel).font(.system(size: 10, weight: .bold, design: .rounded))
                     .foregroundStyle(Pastel.named(w.status.pastel)!.inkColor(scheme)).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(Pastel.named(w.status.pastel)!.fillColor(scheme)))
+                if model.connectedLinearWorkspaces.count > 1 && !w.workspaceName.isEmpty {
+                    Text(w.workspaceName).font(.system(size: 10, weight: .semibold, design: .rounded))
+                        .foregroundStyle(t.secondaryText.color)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(t.surface.color))
+                }
                 Spacer()
                 Button(action: newItem) { Label("New item here", systemImage: "plus") }.controlSize(.small)
             }
@@ -464,7 +503,7 @@ struct WorkstreamDetail: View {
             Spacer(minLength: 6)
             Menu {
                 ForEach(LinearMapping.canonicalStates, id: \.self) { st in
-                    Button(model.linearMapping.stateName(st)) { model.moveTicket(id: i.id, team: w.team, to: st) }
+                    Button(model.linearMapping.stateName(st)) { model.moveTicket(id: i.id, team: w.team, workspaceId: w.workspaceId.isEmpty ? nil : w.workspaceId, to: st) }
                 }
             } label: {
                 Text(i.state).font(.system(size: 9.5, weight: .bold, design: .rounded))

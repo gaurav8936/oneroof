@@ -755,6 +755,10 @@ class EngineDirectTest(ShipTest):
         self.assertEqual(st["package"]["version"], "1.1.0")
         out = json.loads(self.roof("smoke", "--dataset", "r07", "--json").stdout)
         self.assertEqual(out["status"], "succeeded")
+        # bare smoke without --dataset/--text defaults cleanly to r07 for proposal-desk instead of posting empty text
+        bare = json.loads(self.roof("smoke", "--json").stdout)
+        self.assertEqual(bare["status"], "succeeded")
+        self.assertEqual(self.engine.runs[bare["run_id"]]["body"].get("dataset_id"), "r07")
         run = self.engine.runs[out["run_id"]]["body"]
         self.assertEqual((run["routing"], run["workspace"]["id"]), ("package", "oneroof-local-desk"))
         self.assertEqual(run["workspace"]["hash"], st["package"]["hash"])

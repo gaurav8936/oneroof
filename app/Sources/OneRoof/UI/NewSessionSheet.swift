@@ -26,6 +26,7 @@ struct NewSessionSheet: View {
     @State private var text = ""
     @State private var wsId = ""
     @State private var teamKey = ""
+    @State private var teamWorkspaceId = ""
     @State private var projectCode = ""
     @State private var milestonesText = ""
     @State private var textForIssue = ""
@@ -282,13 +283,15 @@ struct NewSessionSheet: View {
     }
 
     /// Linear is connected: Team and Project come from it (LAB-236/237).
-    private var linked: Bool { model.linear.hasKey }
+    private var linked: Bool { model.hasAnyLinearKey }
+    private var multiLinearWorkspaces: Bool { model.connectedLinearWorkspaces.count > 1 }
     private var needsTeam: Bool { kind != .session && useTicket == nil }
 
     /// Open projects, in the picked team (LAB-237), best match for the text first.
     private var openWorkstreams: [LinearWorkstream] {
         Intake.rankWorkstreams(text, model.workstreams.filter {
-            !["completed", "canceled"].contains($0.state) && (teamKey.isEmpty || $0.inTeam(teamKey))  // LAB-2364
+            let wsMatch = teamWorkspaceId.isEmpty || $0.workspaceId.isEmpty || $0.workspaceId == teamWorkspaceId
+            return !["completed", "canceled"].contains($0.state) && (teamKey.isEmpty || ($0.inTeam(teamKey) && wsMatch))  // LAB-2364
                 && (!projectsActiveOnly || ActiveFilter.project($0.state) || $0.id == wsId)
         })
     }
@@ -302,15 +305,23 @@ struct NewSessionSheet: View {
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(warn ? t.needsText.color : .clear, lineWidth: 1))
     }
 
-    private var currentTeam: LinearTeamRef? { model.linearTeams.first { $0.key == teamKey } }
+    private var currentTeam: LinearTeamRef? {
+        if !teamWorkspaceId.isEmpty, let exact = model.linearTeams.first(where: { $0.key == teamKey && $0.workspaceId == teamWorkspaceId }) {
+            return exact
+        }
+        return model.linearTeams.first { $0.key == teamKey }
+    }
     /// The team the opening message anchors the agent in (LAB-491): the project's team, else the picked one.
     private var openingTeam: String? { currentWorkstream.flatMap { $0.team.isEmpty ? nil : $0.team } ?? (teamKey.isEmpty ? nil : teamKey) }
 
     /// Team first (LAB-237): a ticket or project always has one; a plain session may have none.
     private var teamPicker: some View {
         SearchPicker(prompt: "Search teams",
-                     rows: model.linearTeams.map { tm in .init(id: tm.key, title: "\(tm.key) · \(tm.name)") { pickTeam(tm.key) } },
-                     top: kind == .session ? [.init(id: "∅team", title: "No team") { pickTeam("") }] : []) {
+                     rows: model.linearTeams.map { tm in
+                         .init(id: tm.id.isEmpty ? tm.scopedKey : tm.id,
+                               title: "\(tm.key) · \(tm.name)" + (multiLinearWorkspaces && !tm.workspaceName.isEmpty ? " (\(tm.workspaceName))" : "")) { pickTeam(tm.key, workspaceId: tm.workspaceId) }
+                     },
+                     top: kind == .session ? [.init(id: "∅team", title: "No team") { pickTeam("", workspaceId: "") }] : []) {
             pickerLabel("Team", currentTeam.map { "\($0.key) · \($0.name)" }
                         ?? (model.linearLoading ? "Loading teams…" : kind == .session ? "No team" : "Pick a team"),
                         warn: needsTeam && teamKey.isEmpty)
@@ -321,7 +332,10 @@ struct NewSessionSheet: View {
 
     private var workstreamPicker: some View {
         SearchPicker(prompt: "Search projects",
-                     rows: openWorkstreams.map { w in .init(id: w.id, title: Self.short("\(w.wsId ?? "") · \(w.title)")) { pickWorkstream(w) } },
+                     rows: openWorkstreams.map { w in
+                         .init(id: w.id,
+                               title: Self.short("\(w.wsId ?? "") · \(w.title)" + (multiLinearWorkspaces && !w.workspaceName.isEmpty ? " [\(w.workspaceName)]" : ""))) { pickWorkstream(w) }
+                     },
                      top: linked ? [.init(id: "∅project", title: "No project") {
                          wsId = ""; selection.issues = []; if kind == .workstream { kind = .session }; refreshOpening() }] : [],
                      bottom: linked ? [.init(id: "+project", title: "New project…") {
@@ -429,7 +443,7 @@ struct NewSessionSheet: View {
         if wsId != w.id { selection.issues = []; IssuePickerPanel.close() }
         if kind == .workstream { kind = .session }
         wsId = w.id; model.loadIssues(w)
-        if !w.team.isEmpty { teamKey = w.team }
+        if !w.team.isEmpty { teamKey = w.team; teamWorkspaceId = w.workspaceId }
         refreshOpening()
         if !SelfTest.isActive {
             Prefs.defaults.set(w.id, forKey: "newWork.lastWorkstream")
@@ -437,9 +451,10 @@ struct NewSessionSheet: View {
         }
     }
 
-    private func pickTeam(_ key: String) {
+    private func pickTeam(_ key: String, workspaceId: String = "") {
         teamKey = key
-        if let w = currentWorkstream, !key.isEmpty, w.team != key { wsId = "" }
+        teamWorkspaceId = workspaceId
+        if let w = currentWorkstream, !key.isEmpty, w.team != key || (!workspaceId.isEmpty && !w.workspaceId.isEmpty && w.workspaceId != workspaceId) { wsId = "" }
         refreshOpening()
         if !SelfTest.isActive { Prefs.defaults.set(key, forKey: "newWork.lastTeam") }
     }
@@ -1673,7 +1688,8 @@ struct NewSessionSheet: View {
             busy = true
             let w = currentWorkstream
             let type: WorkKind = kind == .defect ? .defect : ticketType
-            model.createTicket(kind: type, title: title, details: doneWhen, in: w, team: teamKey, milestone: nil, planSession: false,
+            model.createTicket(kind: type, title: title, details: doneWhen, in: w, team: teamKey,
+                               workspaceId: teamWorkspaceId.isEmpty ? nil : teamWorkspaceId, milestone: nil, planSession: false,
                                images: images) { r in
                 busy = false
                 switch r {

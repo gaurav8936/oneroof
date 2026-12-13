@@ -117,6 +117,14 @@ final class AppModel: ObservableObject {
     var linear = LinearClient(mapping: LinearMapping.load())
     /// LAB-2102: Settings › Linear's mapping (state and label names, hidden teams); published so Projects redraws.
     @Published var linearMapping: LinearMapping = LinearMapping.load()
+    /// Additional configured Linear workspaces (`~/.config/oneroof/linear-workspaces.json`).
+    @Published var linearWorkspaces: [LinearWorkspaceConfig] = SelfTest.isActive ? [] : LinearWorkspaceStore.load()
+    /// Resolved organization names by workspace id ("primary" or extra workspace id).
+    @Published var linearWorkspaceNames: [String: String] = [:]
+    /// Connected clients for additional enabled Linear workspaces, keyed by workspace id.
+    var extraLinearClients: [String: LinearClient] = SelfTest.isActive
+        ? [:]
+        : LinearHub.clients(from: LinearWorkspaceStore.load(), mapping: LinearMapping.load())
     var teams: [String: LinearTeam] = [:]
     /// Linear teams for the pickers (LAB-237).
     @Published var linearTeams: [LinearTeamRef] = []

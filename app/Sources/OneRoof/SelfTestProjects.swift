@@ -35,6 +35,8 @@ enum SelfTestProjects {
             return (200, try JSONSerialization.data(withJSONObject: ["data": data]))
         }
         m.linear = c
+        m.linearWorkspaces = []
+        m.extraLinearClients = [:]
         // A planned session on LAB-ONEROOF-BUGS / LAB-2040, so the project's live-session count and (before LAB-2051) its
         // Sessions block have something to show.
         let name = "Projects page hierarchy"
