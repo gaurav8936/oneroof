@@ -56,7 +56,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.17.1"
+VERSION = "0.17.2"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -696,7 +696,9 @@ def board():
         number = account_number(agent, account)
         last = (r or {}).get("active") or launched or _iso(d.get("createdAt")) or 0
         started = launched or (r or {}).get("created") or base.get("created")
-        old = group == "exited" and not pinned and now - (launched or last or 0) > 86400
+        # ONR-39 (owner 12-14): the phone mirrors what runs on this Mac now. Every exited row (not pinned) is counted, not
+        # sent, in the main list; the Exited filter still lists them. Was: only exited rows over a day old.
+        old = group == "exited" and not pinned
         cap = caps.get(d.get("id")) if d else None
         if group == "exited":
             caption = "Exited"
