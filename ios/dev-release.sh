@@ -54,6 +54,12 @@ ATS="$(plutil -extract NSAppTransportSecurity json -o - "$PL" 2>/dev/null || ech
 
 if [ "$UPLOAD" = 0 ]; then say "dry run: archive at $ARCHIVE"; exit 0; fi
 
+# Manual signing with the local Apple Distribution certificate + App Store profiles (the API key's role has no
+# cloud-managed certificates). asc-profiles.py installs them; exit 3 = the owner must make them once (it says how).
+if ! python3 "$REPO/ios/asc-profiles.py" | tee -a "$LOG"; then
+  say "✗ App Store profiles missing (see above). One-off fallback for THIS build: open \"$ARCHIVE\" → Distribute App → App Store Connect → Upload"
+  exit 3
+fi
 cat >"$W/ExportOptions.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -61,6 +67,13 @@ cat >"$W/ExportOptions.plist" <<'EOF'
   <key>method</key><string>app-store-connect</string>
   <key>teamID</key><string>NP93NS36XB</string>
   <key>destination</key><string>upload</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Apple Distribution</string>
+  <key>provisioningProfiles</key><dict>
+    <key>io.github.gaurav8936.oneroof.ios</key><string>One Roof App Store app</string>
+    <key>io.github.gaurav8936.oneroof.ios.notify</key><string>One Roof App Store notify</string>
+    <key>io.github.gaurav8936.oneroof.ios.widgets</key><string>One Roof App Store widgets</string>
+  </dict>
   <key>manageAppVersionAndBuildNumber</key><false/>
   <key>testFlightInternalTestingOnly</key><false/>
 </dict></plist>
