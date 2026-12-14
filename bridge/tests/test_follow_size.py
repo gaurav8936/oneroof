@@ -70,6 +70,9 @@ class PhoneWS:
     def resize(self, c, r):
         self.q.put({"type": "resize", "cols": c, "rows": r})
 
+    def take(self):
+        self.q.put({"type": "take"})
+
     def leave(self):
         self.q.put(None)
 
@@ -162,6 +165,20 @@ class BuiltInHolder(unittest.TestCase):
         ws.leave()
         t.join(5)
         self.assertTrue(wait(lambda: self.size() == (100, 30)), "the phone left: the Mac's size")
+
+    def test_phone_takes_the_size_without_typing(self):
+        """0.17.1 · ONR-29: a session much wider than the phone: the phone takes its size on open, no keypress."""
+        ws = PhoneWS()
+        t = run_terminal(ws, self.sid, 40, 20, follow=True)
+        self.assertTrue(wait(lambda: ws.sizes()))
+        ws.take()
+        self.assertTrue(wait(lambda: self.size() == (40, 20)), self.size())
+        self.assertTrue(wait(lambda: (40, 20, True) in ws.sizes()), ws.sizes())
+        self.mac.send(sa.INPUT, b"y")           # the Mac types: its size comes back
+        self.assertTrue(wait(lambda: self.size() == (100, 30)), self.size())
+        ws.leave()
+        t.join(5)
+        self.assertTrue(wait(lambda: self.size() == (100, 30)))
 
     def test_old_phone_keeps_todays_behaviour(self):
         """iPhone 1.1 (no follow): its size counts while no terminal is attached, as before 0.10.1."""

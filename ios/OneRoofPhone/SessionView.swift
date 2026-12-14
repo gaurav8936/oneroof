@@ -31,6 +31,10 @@ struct SessionView: View {
     @State private var showSnippets = false            // LAB-2781
     @State private var context: SessionContext?        // LAB-2665
     @State private var jump: JumpTarget?               // LAB-2684: the turn picked on the rail
+    @AppStorage("terminalAutocorrect") private var autocorrect = true   // ONR-34
+    @State private var runRequest: RunRequest?         // ONR-31: a command picked off the screen
+    @State private var runChoices: [String] = []       // ONR-33: the key bar's Run (commands on the screen)
+    @State private var showRunPicker = false
 
     private let keys: [(String, String?, [UInt8])] = [   // label, bridge key, bytes for the live terminal
         ("1", nil, [0x31]), ("2", nil, [0x32]), ("3", nil, [0x33]), ("⏎", "enter", [0x0D]), ("Esc", "esc", [0x1B]),
@@ -130,8 +134,7 @@ struct SessionView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { openViewer() } label: { Image(systemName: "globe") }
-                    .accessibilityLabel("Viewer")
+                // ONR-36: the bar had 5 buttons and iOS dropped the last ones (Quit among them); the Viewer is in •••.
                 if !session.exited {
                     AttachButton(sessionId: session.id, attach: attach)
                     Button { confirmClose = true } label: { Image(systemName: "power") }
@@ -142,6 +145,7 @@ struct SessionView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Section {
+                        Button { openViewer() } label: { Label("Viewer", systemImage: "globe") }
                         Button { live?.hideKeyboard(); showSnippets = true } label: { Label("Snippets", systemImage: "text.badge.plus") }
                         Button { openSelect() } label: { Label("Select text", systemImage: "selection.pin.in.out") }
                         Button { live?.hideKeyboard(); jump = JumpTarget(id: map.milestones.last?.id ?? "") } label: {
@@ -171,11 +175,19 @@ struct SessionView: View {
                         } label: { Label("Zoom", systemImage: "magnifyingglass") }
                     }
                     if !isLive { Toggle(isOn: $follow) { Label("Follow output", systemImage: "arrow.down.to.line") } }
+                    if isLive {
+                        Toggle(isOn: $autocorrect) { Label("Autocorrect", systemImage: "textformat.abc.dottedunderline") }
+                    }
                     Section {
                         if !session.exited {
                             Button { act { try await $0.interrupt(session.id) } } label: { Label("Interrupt (Ctrl-C)", systemImage: "stop.circle") }
                         }
                         Button { exit() } label: { Label("Leave session view", systemImage: "rectangle.portrait.and.arrow.right") }
+                        if !session.exited {   // ONR-36: an explicit way to end the session (no more typing /exit)
+                            Button(role: .destructive) { live?.hideKeyboard(); confirmClose = true } label: {
+                                Label("Quit session", systemImage: "power")
+                            }
+                        }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -198,6 +210,17 @@ struct SessionView: View {
             }
         }
         .sheet(item: $viewer) { SessionViewerSheet(session: session, initialURL: $0.url) }
+        .sheet(item: $runRequest) { RunSheet(request: $0) }
+        // ONR-33: Run on the key bar: the newest commands on the screen, one tap each, or pick text yourself.
+        .confirmationDialog("Run a command from the screen", isPresented: $showRunPicker, titleVisibility: .visible) {
+            ForEach(runChoices, id: \.self) { c in
+                Button(c.count > 60 ? String(c.prefix(57)) + "…" : c) { runRequest = RunRequest(command: c, session: session) }
+            }
+            Button("Select text…") { openSelect() }
+        } message: {
+            Text("It runs in a new terminal in \(session.place ?? session.cwd), after one look at it.")
+        }
+        .onChange(of: autocorrect) { _, on in live?.setAutocorrect(on && !session.shell) }
         .sheet(isPresented: $showSnippets) {
             SnippetsSheet { s in
                 if isLive, let live { live.sendText(s, submit: true) } else { act { try await $0.send(session.id, text: s, submit: true) } }
@@ -266,6 +289,18 @@ struct SessionView: View {
         let terminal = LiveTerminalModel(client: c, sessionId: session.id, fontSize: fontSize)
         terminal.onOpenViewer = { openViewer($0) }
         terminal.onSelectText = { openSelect() }
+        terminal.onRunCommand = { runRequest = RunRequest(command: $0, session: session) }
+        terminal.onRunPicker = { [weak terminal] in
+            guard let terminal else { return }
+            let cmds = CleanCommand.detect(in: TerminalText.snapshot(terminal.view.getTerminal()))
+            if cmds.isEmpty { openSelect(); return }
+            terminal.hideKeyboard()
+            runChoices = Array(cmds.reversed().prefix(5))
+            showRunPicker = true
+        }
+        terminal.onQuit = { confirmClose = true }
+        terminal.onSnippets = { showSnippets = true }
+        terminal.setAutocorrect(autocorrect && !session.shell)   // ONR-34: a plain shell keeps raw typing
         live = terminal
     }
 

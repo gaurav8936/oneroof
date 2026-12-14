@@ -56,7 +56,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.17.0"
+VERSION = "0.17.1"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -3286,11 +3286,18 @@ class Follow:
     def input(self, data, scroll=False):
         """The phone's bytes. Typed bytes (not scroll) take the size first."""
         self._wait()
-        if not scroll and self.mode in ("holder", "emulate") and not self.yours:
+        if not scroll:
+            self.take()
+        self.to_holder(frame(2, data))
+
+    def take(self):
+        """0.17.1 · ONR-29: the phone takes the size without typing (it opened a session far wider than its screen,
+        whose text would be too small to read). Same as a keypress for the size; the Mac's next keypress gives it back."""
+        self._wait()
+        if self.mode in ("holder", "emulate") and not self.yours:
             self.yours = True
             self.taken += 1
             self._resize(self.phone)
-        self.to_holder(frame(2, data))
 
     def _wait(self):
         if not self.ready.wait(5) and self.mode is None:
@@ -3393,6 +3400,8 @@ def terminal(ws, sid, cols, rows, follow=False):
                 c, r = int(j.get("cols", 0)), int(j.get("rows", 0))
                 if 0 < c < 1000 and 0 < r < 1000:
                     f.resize(c, r)
+            elif j.get("type") == "take":    # 0.17.1 · ONR-29
+                f.take()
     except (EOFError, OSError):
         pass
     finally:
