@@ -1,0 +1,21 @@
+#!/bin/bash
+# libtool wrapper for the libghostty build (2026-12-14). Xcode 27's libtool drops zig-built archive members that are not
+# 8-byte aligned ("ignoring archive member 'zig_macos.o' - 64-bit mach-o not 8-byte aligned"), which leaves libghostty
+# without its own code and the app fails to link (_ghostty_app_new undefined). For `libtool -static -o OUT in.a …`,
+# unpack every input archive into loose .o files first (no archive alignment involved), then call the real libtool.
+# Any other use passes straight through.
+REAL=/usr/bin/libtool
+[ "${1:-}" = "-static" ] && [ "${2:-}" = "-o" ] || exec "$REAL" "$@"
+out="$3"; shift 3
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+objs=(); n=0
+for in in "$@"; do
+  n=$((n+1))
+  case "$in" in
+    *.a) case "$in" in /*) abs="$in" ;; *) abs="$PWD/$in" ;; esac   # zig passes ./.zig-cache/… (relative)
+         d="$tmp/a$n"; mkdir -p "$d"; (cd "$d" && /usr/bin/ar -x "$abs") || exit 1; chmod -R u+rw "$d"   # zig members carry mode 000
+         for o in "$d"/*; do [ -f "$o" ] || continue; case "$(basename "$o")" in __.SYMDEF*) continue ;; esac; mv "$o" "$d/$n-$(basename "$o")"; objs+=("$d/$n-$(basename "$o")"); done ;;
+    *) objs+=("$in") ;;
+  esac
+done
+exec "$REAL" -static -o "$out" "${objs[@]}"
