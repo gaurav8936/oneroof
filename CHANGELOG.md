@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.5 — Open-weight sessions that start, Hermes errands, and several Linear workspaces
+
+- **Open-weight models start reliably from New Session.** The picker only offers models that are ready (no stale price or missing key), an agent's first message now starts by itself once the agent is ready (Codex readiness, bracketed paste), and the orchestrator popover counts helper sessions correctly (ONR-19).
+- **Adversarial review loop fixes.** The review baseline, content fingerprint and round handling no longer re-review unchanged work (ONR-19).
+- **Hermes as a One Roof session (preview).** Hermes runs errands as a normal session behind a capped model gateway, with typed Inbox cards for its permission requests and Shell cards in place of hand-off scripts (ONR-14, ONR-15, ONR-16, ONR-20).
+- **Several Linear workspaces.** Settings › Linear, Projects and New Session work across more than one Linear workspace (VLN-103).
+
 ## 2.2.4 — Unified Build canvases, Use Cases Hub, Model-First sessions, and orchestrated adversarial review
 
 - **Unified zoom, bounding boxes, and Figma marquee selection on every Build canvas.** Intake › Build and Agents › Build now run on `WorkbenchCanvas` alongside Factory, Evals, Train, Ship, and Emulator (`70/70` live Build screen principle inventory PASS): plain mouse-wheel zoom without ⌘, editable `%`, centered Fit/100%, draggable outer and section frames, marquee multi-select and group move, inline Factory › Designer toolbar at 1440 pt, Blueprint Capabilities overlay + legend everywhere, and right inspectors collapsed by default (LAB-3121, LAB-3129, LAB-3130, LAB-3131).
