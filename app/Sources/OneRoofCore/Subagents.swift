@@ -259,8 +259,15 @@ public enum ClaudeTranscript {
             while let o = cur, let p = b.tasks[o], guardN < 32 { d += 1; cur = p.owner; guardN += 1 }
             return d
         }
-        let ordered = b.taskOrder.enumerated().compactMap { i, id in b.tasks[id].map { (i, $0) } }
-            .sorted { $0.1.started != $1.1.started ? $0.1.started < $1.1.started : $0.0 < $1.0 }.map(\.1)
+        // Typed parts: Xcode 27.2's type checker times out on the one-line chain (new laptop build, 2026-12-14).
+        let indexed: [(Int, TaskInfo)] = b.taskOrder.enumerated().compactMap { (i: Int, id: String) -> (Int, TaskInfo)? in
+            guard let t = b.tasks[id] else { return nil }
+            return (i, t)
+        }
+        let ordered: [TaskInfo] = indexed.sorted { (a: (Int, TaskInfo), z: (Int, TaskInfo)) -> Bool in
+            if a.1.started != z.1.started { return a.1.started < z.1.started }
+            return a.0 < z.0
+        }.map { $0.1 }
         return ordered.map { t in
             Subagent(id: t.id, parentId: t.owner, sessionId: sessionId, name: t.name, model: t.model, asked: t.asked,
                      tokens: t.tokens, started: t.started, ended: t.ended, status: t.ended == nil ? .running : .done,

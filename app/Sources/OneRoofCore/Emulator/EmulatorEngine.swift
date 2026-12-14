@@ -781,10 +781,15 @@ public final class EmulatorEngine: @unchecked Sendable {
     func trace(_ c: JSONValue) -> JSONValue {
         var steps = c["intake_trace"]?.array ?? []
         for s in c["steps"]?.array ?? [] {
-            steps.append(.object(["step": s["role"] ?? .null, "block_id": s["block_id"] ?? s["role"] ?? .null, "kind": s["kind"] ?? .null, "input": s["input"] ?? .null,
-                                  "output": s["output"] ?? .string(s["output_summary"]?.string ?? ""), "mode": s["mode"] ?? .string("real"),
-                                  "decided_by": s["decided_by"] ?? .null, "ms": s["ms"] ?? .number(0), "result": s["result"] ?? .null,
-                                  "recorded_from": s["recorded_from"] ?? .null]))
+            // Typed parts: Xcode 27.2's type checker times out on the single literal (new laptop build, 2026-12-14).
+            let blockId: JSONValue = s["block_id"] ?? s["role"] ?? .null
+            let output: JSONValue = s["output"] ?? .string(s["output_summary"]?.string ?? "")
+            var step: [String: JSONValue] = [:]
+            step["step"] = s["role"] ?? .null; step["block_id"] = blockId; step["kind"] = s["kind"] ?? .null
+            step["input"] = s["input"] ?? .null; step["output"] = output; step["mode"] = s["mode"] ?? .string("real")
+            step["decided_by"] = s["decided_by"] ?? .null; step["ms"] = s["ms"] ?? .number(0); step["result"] = s["result"] ?? .null
+            step["recorded_from"] = s["recorded_from"] ?? .null
+            steps.append(.object(step))
         }
         // Every hop the case took ({id, from, to, when}), including gate answers (LAB-2537, gap 1).
         return .object(["case_id": c["id"] ?? .null, "state": c["state"] ?? .null, "steps": .array(steps),
