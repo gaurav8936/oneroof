@@ -35,6 +35,9 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     var onRunPicker: (() -> Void)?
     var onQuit: (() -> Void)?
     var onSnippets: (() -> Void)?
+    /// ONR-32: a drag toward earlier output on a full-screen agent opens the conversation on the phone (native,
+    /// no round trips). Returns false when there is nothing to read yet: the drag then scrolls the Mac as before.
+    var onReadEarlier: (() -> Bool)?
     /// ONR-28 / ONR-29: what the watchdog and the size take did this open (for the owner's QA and tests).
     private(set) var blankReattaches = 0
     private(set) var tookSizeOnOpen = false
@@ -107,6 +110,11 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     // frame, and after the finger lifts the release velocity keeps feeding ticks and decays, like iOS scrolling.
 
     private var pending: CGFloat = 0          // wheel ticks owed (+ = earlier output)
+    // ONR-32 (measured 14 Dec: ~21 redraws/s from Claude for ~115 ticks/s, plus 40–170 ms Wi-Fi per step): on Claude
+    // and Codex a drag no longer scrolls the Mac; pulling down 24 pt opens the conversation on the phone instead.
+    private enum ReadPhase { case off, watching, opened }
+    private var readPhase: ReadPhase = .off
+    private var readPull: CGFloat = 0
     private var momentum: CGFloat = 0         // points per second after the finger lifts
     private var lastPoint: CGPoint = .zero
     private var link: CADisplayLink?
@@ -135,13 +143,32 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         case .began:
             momentum = 0
             pending = 0
-            startLink()
+            readPull = 0
+            readPhase = onReadEarlier == nil ? .off : .watching
+            if readPhase == .off { startLink() }
         case .changed:
-            pending += g.translation(in: view).y / tickDistance
+            let dy = g.translation(in: view).y
             g.setTranslation(.zero, in: view)
+            switch readPhase {
+            case .opened:
+                return
+            case .watching:
+                readPull += dy
+                guard readPull > 24 else { return }          // a pull up at the live bottom has nothing later to show
+                if onReadEarlier?() == true {
+                    readPhase = .opened
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    return
+                }
+                readPhase = .off                             // nothing to read yet: scroll the Mac as before
+                pending += readPull / tickDistance
+                startLink()
+            case .off:
+                pending += dy / tickDistance
+            }
         case .ended:
             let v = g.velocity(in: view).y
-            momentum = abs(v) > 200 ? max(-4000, min(4000, v)) : 0
+            momentum = readPhase == .off && abs(v) > 200 ? max(-4000, min(4000, v)) : 0
         default:
             momentum = 0
         }

@@ -35,6 +35,7 @@ struct SessionView: View {
     @State private var runRequest: RunRequest?         // ONR-31: a command picked off the screen
     @State private var runChoices: [String] = []       // ONR-33: the key bar's Run (commands on the screen)
     @State private var showRunPicker = false
+    @State private var reading: JumpTarget?            // ONR-32: the conversation opened by a drag, at its newest end
 
     private let keys: [(String, String?, [UInt8])] = [   // label, bridge key, bytes for the live terminal
         ("1", nil, [0x31]), ("2", nil, [0x32]), ("3", nil, [0x33]), ("⏎", "enter", [0x0D]), ("Esc", "esc", [0x1B]),
@@ -230,6 +231,7 @@ struct SessionView: View {
         .navigationDestination(isPresented: $showChanges) { ChangesView(session: session) }
         .navigationDestination(isPresented: $showFiles) { FilesList(session: session) }
         .navigationDestination(item: $jump) { j in ConversationView(session: session, start: j.id) { ask($0) } }
+        .navigationDestination(item: $reading) { j in ConversationView(session: session, start: j.id, atNewest: true) { ask($0) } }
         .task(id: session.id) {
             if let c = model.client(for: session) { await map.poll(client: c, sessionId: session.id) }
         }
@@ -301,6 +303,13 @@ struct SessionView: View {
         }
         terminal.onQuit = { confirmClose = true }
         terminal.onSnippets = { showSnippets = true }
+        // ONR-32: Claude and Codex have a conversation record on the Mac; reading it on the phone scrolls natively.
+        terminal.onReadEarlier = ["claude", "codex"].contains(session.agent ?? "") ? { [weak terminal] in
+            guard let last = map.milestones.last else { return false }
+            terminal?.hideKeyboard()
+            reading = JumpTarget(id: last.id)
+            return true
+        } : nil
         terminal.setAutocorrect(autocorrect && !session.shell)   // ONR-34: a plain shell keeps raw typing
         live = terminal
     }

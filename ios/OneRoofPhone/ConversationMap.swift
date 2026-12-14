@@ -254,6 +254,8 @@ struct ConversationView: View {
     @Environment(\.dismiss) private var dismiss
     let session: RemoteSession
     let start: String
+    /// ONR-32: opened by a drag on the live terminal: show the newest end (bottom of the latest turn), read upwards.
+    var atNewest = false
     let onAsk: (String) -> Void
     @AppStorage("compactConversation") private var compact = true
     @AppStorage("terminalTextSize") private var fontSize: Double = 13
@@ -288,6 +290,7 @@ struct ConversationView: View {
                         .onAppear { Task { await loadLater() } }
                     }
                     if let error { Text(error).font(.caption).foregroundStyle(.orange) }
+                    Color.clear.frame(height: 1).id("newest-end")
                 }
                 .padding(12)
             }
@@ -295,7 +298,9 @@ struct ConversationView: View {
             .onChange(of: turns.count) {
                 guard !scrolledTo, turns.contains(where: { $0.id == start }) else { return }
                 scrolledTo = true
-                DispatchQueue.main.async { proxy.scrollTo(start, anchor: .top) }
+                DispatchQueue.main.async {
+                    if atNewest { proxy.scrollTo("newest-end", anchor: .bottom) } else { proxy.scrollTo(start, anchor: .top) }
+                }
             }
         }
         .navigationTitle(session.displayName)
