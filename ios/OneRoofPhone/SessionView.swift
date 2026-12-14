@@ -303,8 +303,9 @@ struct SessionView: View {
         }
         terminal.onQuit = { confirmClose = true }
         terminal.onSnippets = { showSnippets = true }
-        // ONR-32: Claude and Codex have a conversation record on the Mac; reading it on the phone scrolls natively.
-        terminal.onReadEarlier = ["claude", "codex"].contains(session.agent ?? "") ? { [weak terminal] in
+        // ONR-32: agents with a conversation record on the Mac; reading it on the phone scrolls natively.
+        // ONR-38: Antigravity (agy) and Gemini CLI too (helper 0.18.0 reads their records).
+        terminal.onReadEarlier = ["claude", "codex", "agy", "gemini"].contains(session.agent ?? "") ? { [weak terminal] in
             guard let last = map.milestones.last else { return false }
             terminal?.hideKeyboard()
             reading = JumpTarget(id: last.id)

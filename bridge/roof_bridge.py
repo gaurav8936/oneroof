@@ -56,7 +56,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.17.2"
+VERSION = "0.18.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -2524,6 +2524,11 @@ def find_transcript(sid):
         if best is None and loose and lb:
             best = lb
         return agent, best[1] if best else None, launched
+    if agent in ("agy", "gemini"):   # ONR-38
+        cwd = os.path.realpath(os.path.expanduser(d.get("repoPath") or _info_cwd(info) or ""))
+        if not cwd or not launched:
+            return agent, None, launched
+        return agent, (_agy_record if agent == "agy" else _gemini_record)(cwd, launched, number, loose), launched
     return agent, None, launched
 
 
@@ -2561,12 +2566,357 @@ def _codex_meta(path):
         return None
 
 
+# ── ONR-38 · Antigravity and Gemini CLI conversations (the phone's pull-down reading, the rail) ──────────────────────
+# Antigravity keeps one SQLite file per conversation (~/.gemini/antigravity-cli/conversations/<id>.db), each step a
+# protobuf: type 14 your prompt (19.2), 15 the agent's turn (20.1 reply, 20.7 tool calls: 1 id · 2 name · 3 args JSON),
+# 132 a tool's result (5.4.1 the call id), 23 a compaction, 17 an error; metadata 1.1 = when (epoch s); status 3 done,
+# 2 running. Gemini CLI writes ~/.gemini/tmp/<project>/chats/session-*.jsonl (messages, "$set" rewrites). Neither
+# grows by appending lines the way Claude/Codex do, so each is parsed whole when it changes and refs carry their text.
+AGY_DIR = os.path.join(HOME, ".gemini", "antigravity-cli")
+
+
+def _pb_varint(b, i):
+    r = sh = 0
+    while True:
+        c = b[i]
+        i += 1
+        r |= (c & 0x7F) << sh
+        sh += 7
+        if c < 0x80:
+            return r, i
+
+
+def _pb_fields(b):
+    """One level of a protobuf message: [(field, value)] — ints for varints, bytes for everything length-delimited."""
+    out, i = [], 0
+    while i < len(b):
+        k, i = _pb_varint(b, i)
+        f, t = k >> 3, k & 7
+        if t == 0:
+            v, i = _pb_varint(b, i)
+        elif t == 1:
+            v, i = b[i:i + 8], i + 8
+        elif t == 5:
+            v, i = b[i:i + 4], i + 4
+        elif t == 2:
+            n, i = _pb_varint(b, i)
+            v, i = b[i:i + n], i + n
+        else:
+            raise ValueError("wire type %d" % t)
+        out.append((f, v))
+    return out
+
+
+def _pb_all(b, *path):
+    """Every value at path (the last field may repeat)."""
+    for f in path[:-1]:
+        b = next((v for g, v in _pb_fields(b) if g == f and isinstance(v, bytes)), None)
+        if b is None:
+            return []
+    return [v for g, v in _pb_fields(b) if g == path[-1]]
+
+
+def _pb_str(b, *path):
+    v = next(iter(_pb_all(b, *path)), b"")
+    return v.decode("utf-8", "replace") if isinstance(v, bytes) else ""
+
+
+def _pb_longest_text(b, skip=(), depth=0):
+    """The longest readable string anywhere in a message (a tool's output, whatever tool it was), skipping fields."""
+    best = ""
+    try:
+        fs = _pb_fields(b)
+    except (ValueError, IndexError):
+        return best
+    for f, v in fs:
+        if f in skip or not isinstance(v, bytes) or not v:
+            continue
+        try:
+            t = v.decode("utf-8")
+            if len(t) > len(best) and sum(c.isprintable() or c in "\n\t" for c in t[:400]) >= 0.95 * min(len(t), 400):
+                best = t
+        except UnicodeDecodeError:
+            pass
+        if depth < 6:
+            sub = _pb_longest_text(v, (), depth + 1)
+            if len(sub) > len(best):
+                best = sub
+    return best
+
+
+def _agy_tool(name, a):
+    """An Antigravity tool call → (step kind, landmark or None, title, detail text)."""
+    a = a if isinstance(a, dict) else {}
+    path = a.get("Path") or a.get("AbsolutePath") or a.get("TargetFile") or ""
+    if name == "run_command":
+        cmd = a.get("CommandLine") or ""
+        return _command_kind(cmd) + ("$ " + cmd,)
+    if name in ("edit_file", "replace_file_content", "multi_replace_file_content"):
+        edits = a.get("Edits") or [{"Target": a.get("Target") or "", "Replacement": a.get("Replacement") or ""}]
+        out = [path]
+        for e in edits if isinstance(edits, list) else []:
+            e = e if isinstance(e, dict) else {}
+            out += list(difflib.unified_diff(str(e.get("Target") or e.get("TargetContent") or "").split("\n"),
+                                             str(e.get("Replacement") or e.get("ReplacementContent") or "").split("\n"),
+                                             "a/" + os.path.basename(path), "b/" + os.path.basename(path), lineterm="", n=2))
+        return "edit", None, os.path.basename(path) or name, "\n".join(out)
+    if name in ("write_file", "write_to_file"):
+        body = str(a.get("Content") or a.get("CodeContent") or "")
+        return "edit", None, os.path.basename(path) or name, "%s\n%s" % (path, "\n".join("+" + l for l in body.split("\n")))
+    text = json.dumps(a, indent=1, ensure_ascii=False)
+    if name in ("read_file", "view_file", "list_dir", "grep_search", "find_by_name", "view_file_outline"):
+        return "read", None, _short(os.path.basename(path) or a.get("Query") or a.get("Pattern") or name, 70), text
+    if name in ("search_web", "read_url_content") or name.endswith("navigate_page") or name.endswith("new_page"):
+        return "web", None, _short(a.get("query") or a.get("Url") or a.get("url") or name, 70), text
+    if name in ("invoke_subagent", "manage_subagents", "define_subagent"):
+        return "agent", None, _short(a.get("Role") or a.get("TypeName") or a.get("Action") or name, 70), text
+    if name == "update_steps":
+        steps = a.get("steps") or []
+        return "plan", None, "Plan · %d steps" % len(steps) if isinstance(steps, list) else "Plan", text
+    if name == "ask_question":
+        qs = a.get("questions") or [{}]
+        q = qs[0] if isinstance(qs, list) and qs and isinstance(qs[0], dict) else {}
+        return "question", "question", _short(q.get("question") or q.get("Question") or "Question", 90), text
+    return "tool", None, _short(a.get("toolSummary") or name.replace("mcp_", "").replace("_", " "), 70), text
+
+
+def build_agy_timeline(path):
+    tl = Timeline("agy")
+    db = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2)
+    try:
+        rows = db.execute("select idx, step_type, status, metadata, step_payload from steps order by idx").fetchall()
+    finally:
+        db.close()
+    calls = {}
+    for idx, ty, status, meta, p in rows:
+        try:
+            at = next((v for v in _pb_all(meta or b"", 1, 1) if isinstance(v, int)), None)
+            p = p or b""
+            if ty == 14:
+                text = (_pb_str(p, 19, 2) or _pb_str(p, 19, 3, 1)).strip()   # newer CLI: 19.2; older: 19.3.1
+                tl._at(at)
+                if text and not text.startswith(SKIP_PROMPT):
+                    tl.milestone("prompt", _first_line(text, 90) or "Prompt", at, ("t", text))
+            elif ty == 15:
+                tl._at(at)
+                reply = _pb_str(p, 20, 1).strip()
+                if reply:
+                    tl.step("reply", _first_line(reply, 90), at, True, ("t", reply))
+                for c in _pb_all(p, 20, 7):
+                    cid, name = _pb_str(c, 1), _pb_str(c, 2)
+                    try:
+                        args = json.loads(_pb_str(c, 3) or "{}")
+                    except ValueError:
+                        args = {}
+                    kind, landmark, title, text = _agy_tool(name, args)
+                    st = tl.step(kind, title, at, None, ("t", text), landmark)
+                    if cid:
+                        calls[cid] = (st, text)
+            elif ty == 132:
+                cid = _pb_str(p, 5, 4, 1)
+                hit = calls.pop(cid, None)
+                if hit:
+                    st, text = hit
+                    st["ok"] = None if status == 2 else status == 3
+                    out = _pb_longest_text(p, skip=(5,))
+                    if out:
+                        tl.refs[st["id"]] = ("t", "%s\n\n── result%s ──\n%s" % (text, "" if st["ok"] is not False else " (error)",
+                                                                              _cap(out)))
+            elif ty == 23:
+                tl._at(at)
+                tl.milestone("compact", "Conversation compacted", at)
+            elif ty == 17:
+                err = _pb_str(p, 24, 3, 1).strip()
+                if err:
+                    tl.step("reply", "⚠ " + _first_line(err, 88), at, False, ("t", err))
+        except (ValueError, IndexError, UnicodeDecodeError):   # one odd step must not wedge the map
+            continue
+    return tl
+
+
+GEMINI_SKIP = SKIP_PROMPT + ("<session_context>", "This is the Gemini CLI.")
+
+
+def _gemini_text(c):
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "\n".join(x.get("text") or "" for x in c if isinstance(x, dict))
+    return ""
+
+
+def _gemini_tool(tc):
+    name, a = tc.get("name") or "", tc.get("args") if isinstance(tc.get("args"), dict) else {}
+    fp = a.get("file_path") or a.get("absolute_path") or a.get("path") or ""
+    text = "$ " + (a.get("command") or "") if name == "run_shell_command" else json.dumps(a, indent=1, ensure_ascii=False)
+    if name == "run_shell_command":
+        kind, landmark, title = _command_kind(a.get("command") or "")
+    elif name in ("replace", "write_file", "edit"):
+        kind, landmark, title = "edit", None, os.path.basename(fp) or name
+    elif name in ("read_file", "read_many_files", "glob", "search_file_content", "list_directory", "grep"):
+        kind, landmark, title = "read", None, _short(os.path.basename(fp) or a.get("pattern") or name, 70)
+    elif name in ("google_web_search", "web_fetch"):
+        kind, landmark, title = "web", None, _short(a.get("query") or a.get("prompt") or name, 70)
+    else:
+        kind, landmark, title = "tool", None, _short(tc.get("displayName") or name, 70)
+    res = tc.get("resultDisplay") if isinstance(tc.get("resultDisplay"), str) else ""
+    if not res:
+        for r in tc.get("result") or []:
+            out = ((r or {}).get("functionResponse") or {}).get("response") or {}
+            res += str(out.get("output") or out.get("error") or "")
+    if res:
+        text += "\n\n── result ──\n" + _cap(res)
+    st = tc.get("status")
+    ok = None if st in (None, "executing", "scheduled", "validating", "awaiting_approval") else st == "success"
+    return kind, landmark, title, text, ok
+
+
+def build_gemini_timeline(path):
+    msgs = {}
+    with open(path, "rb") as f:
+        for line in f:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict):
+                continue
+            st = o.get("$set") if isinstance(o.get("$set"), dict) else None
+            if st is not None and isinstance(st.get("messages"), list):
+                msgs = {m.get("id") or str(i): m for i, m in enumerate(st["messages"]) if isinstance(m, dict)}
+            elif o.get("type") in ("user", "gemini", "error") and o.get("id"):
+                msgs[o["id"]] = o
+    tl = Timeline("gemini")
+    for m in msgs.values():
+        at = _ts(m.get("timestamp"))
+        tl._at(at)
+        text = _gemini_text(m.get("content")).strip()
+        if m.get("type") == "user":
+            if text and not text.startswith(GEMINI_SKIP):
+                tl.milestone("prompt", _first_line(text, 90) or "Prompt", at, ("t", text))
+        elif m.get("type") == "error":
+            if text:
+                tl.step("reply", "⚠ " + _first_line(text, 88), at, False, ("t", text))
+        else:
+            if text:
+                tl.step("reply", _first_line(text, 90), at, True, ("t", text))
+            for tc in m.get("toolCalls") or []:
+                if isinstance(tc, dict):
+                    kind, landmark, title, detail, ok = _gemini_tool(tc)
+                    tl.step(kind, title, at, ok, ("t", detail), landmark)
+    return tl
+
+
+def timeline_any(path, agent):
+    """The parse for any agent: Claude/Codex grow line by line (timeline_for); Antigravity and Gemini are re-read
+    whole when the file (or Antigravity's write-ahead log) changes."""
+    if agent not in ("agy", "gemini"):
+        return timeline_for(path, "codex" if agent == "codex" else "claude")
+    sig = []
+    for q in (path, path + "-wal"):
+        try:
+            st = os.stat(q)
+            sig.append((st.st_mtime_ns, st.st_size, st.st_ino))
+        except OSError:
+            sig.append(None)
+    with _tl_lock:
+        tl = _tl_cache.get(path)
+        if tl is not None and tl.agent == agent and getattr(tl, "sig", None) == sig:
+            _tl_cache.pop(path, None)
+            _tl_cache[path] = tl
+            return tl
+    tl = (build_agy_timeline if agent == "agy" else build_gemini_timeline)(path)
+    tl.sig = sig
+    with _tl_lock:
+        _tl_cache.pop(path, None)
+        _tl_cache[path] = tl
+        while len(_tl_cache) > 12:
+            _tl_cache.pop(next(iter(_tl_cache)))
+    return tl
+
+
+def _agy_record(cwd, launched, number=1, loose=False):
+    """The Antigravity conversation a session started at `launched` in `cwd` is writing: the conversation file created
+    closest after the launch whose workspace is cwd (or not known yet); else, for a resumed one, the folder's last
+    conversation if it was written since the launch."""
+    folder = os.path.join(AGY_DIR, "conversations")
+    try:
+        with open(os.path.join(AGY_DIR, "cache", "conversation_metadata.json")) as f:
+            meta = (json.load(f) or {}).get("conversations") or {}
+    except (OSError, ValueError):
+        meta = {}
+
+    def where(cid):
+        uris = (((meta.get(cid) or {}).get("summary") or {}).get("WorkspaceURIs")) or []
+        return [os.path.realpath(urlparse(u).path) for u in uris if isinstance(u, str)]
+
+    best = None
+    for f in _listdir(folder):
+        if not f.endswith(".db"):
+            continue
+        q = os.path.join(folder, f)
+        ws = where(f[:-3])
+        if ws and cwd not in ws:
+            continue
+        try:
+            dt = _birth(q) - launched
+        except OSError:
+            continue
+        if -30 <= dt <= 900 and (best is None or dt < best[0]):
+            best = (dt, q)
+    if best:
+        return best[1]
+    try:
+        with open(os.path.join(AGY_DIR, "cache", "last_conversations.json")) as f:
+            cid = (json.load(f) or {}).get(cwd)
+        q = os.path.join(folder, "%s.db" % cid)
+        if cid and max(os.path.getmtime(q), os.path.getmtime(q + "-wal") if os.path.exists(q + "-wal") else 0) >= launched - 30:
+            return q
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def _gemini_record(cwd, launched, number=1, loose=False):
+    """The Gemini CLI chat file for a session: ~/.gemini/tmp/<project name or sha256(cwd)>/chats/session-*.jsonl,
+    created closest after the launch (the account's GEMINI_CLI_HOME first)."""
+    homes = [os.path.join(HOME, ACCOUNT_ENV["gemini"][1] % number) if number >= 2 else HOME, HOME]
+    best = None
+    for h in dict.fromkeys(homes):
+        g = os.path.join(h, ".gemini")
+        names = [hashlib.sha256(cwd.encode()).hexdigest()]
+        try:
+            with open(os.path.join(g, "projects.json")) as f:
+                n = ((json.load(f) or {}).get("projects") or {}).get(cwd)
+            if n:
+                names.insert(0, n)
+        except (OSError, ValueError, AttributeError):
+            pass
+        for n in names:
+            folder = os.path.join(g, "tmp", n, "chats")
+            for f in _listdir(folder):
+                if not (f.startswith("session-") and f.endswith(".jsonl")):
+                    continue
+                q = os.path.join(folder, f)
+                try:
+                    dt = _birth(q) - launched
+                except OSError:
+                    continue
+                if -30 <= dt <= 900 and (best is None or dt < best[0]):
+                    best = (dt, q)
+            if best is None and loose:
+                nb = _newest_since([folder], launched, lambda f: f.startswith("session-") and f.endswith(".jsonl"))
+                if nb:
+                    best = (0, nb[1])
+    return best[1] if best else None
+
+
 def timeline(sid, since=None):
     agent, path, launched = find_transcript(sid)
     if not path:
         return {"agent": agent, "started": launched, "elapsed": 0, "turns": 0, "steps": 0, "milestones": [],
                 "last": None}
-    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    tl = timeline_any(path, agent)
     with _tl_lock:
         return json.loads(json.dumps(tl.view(since, launched)))   # a snapshot: the parse may grow under us
 
@@ -2610,6 +2960,8 @@ def tool_input_text(name, inp):
 def _ref_text(path, ref):
     """The full text behind a timeline ref: a prompt, a reply, a tool call with its result, a Codex item."""
     text = ""
+    if ref and ref[0] == "t":   # ONR-38: the text itself
+        return _cap(ref[1])
     if ref:
         o = _line_at(path, ref[1])
         if ref[0] == "c-prompt":
@@ -2650,7 +3002,7 @@ def step_detail(sid, step_id):
     agent, path, _ = find_transcript(sid)
     if not path:
         raise KeyError(step_id)
-    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    tl = timeline_any(path, agent)
     with _tl_lock:
         ref = tl.refs.get(step_id)
         found = None
@@ -2674,7 +3026,7 @@ def conversation(sid, mid, around=2, compact=True):
     agent, path, launched = find_transcript(sid)
     if not path:
         return {"agent": agent, "milestones": [], "total": 0}
-    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    tl = timeline_any(path, agent)
     with _tl_lock:
         total = len(tl.milestones)
         m = re.match(r"^m(\d+)", mid or "")
