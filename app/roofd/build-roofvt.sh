@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Build RoofVT (roofd's headless terminal, Zig over Ghostty's ghostty-vt, T14 §3b) and wrap it as
+# libtool goes through scripts/toolshim/libtool (Xcode 27 drops misaligned zig archive members; 2026-12-14).
 # Vendor/RoofVT.xcframework: one static archive (RoofVT + simdutf, highway, utfcpp) with RoofVT.h and a module map.
 # Uses the same pinned Ghostty source and zig as scripts/build-ghosttykit.sh.
 #
@@ -28,7 +29,7 @@ esac
 "$ZIG" build --release=fast
 OUT="$APP/build/RoofVT"
 rm -rf "$OUT" && mkdir -p "$OUT/include"
-libtool -static -o "$OUT/libroofvt.a" zig-out/lib/libroofvt.a zig-out/lib/libsimdutf.a zig-out/lib/libhighway.a zig-out/lib/libutfcpp.a 2>/dev/null
+"$APP/scripts/toolshim/libtool" -static -o "$OUT/libroofvt.a" zig-out/lib/libroofvt.a zig-out/lib/libsimdutf.a zig-out/lib/libhighway.a zig-out/lib/libutfcpp.a 2>/dev/null
 cp include/RoofVT.h "$OUT/include/"
 cat > "$OUT/include/module.modulemap" <<'MAP'
 module RoofVT {

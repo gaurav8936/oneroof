@@ -28,6 +28,8 @@ if [ ! -d "$DIR/.git" ]; then
   git clone --depth 1 --branch "$TAG" https://github.com/ghostty-org/ghostty.git "$DIR"
 fi
 xcrun -sdk macosx metal --version >/dev/null 2>&1 || { echo "Metal Toolchain missing: xcodebuild -downloadComponent MetalToolchain"; exit 1; }
+# Xcode 27 libtool drops misaligned zig archive members: use the unpacking wrapper (scripts/toolshim/libtool).
+export PATH="$PWD/scripts/toolshim:$PATH"   # cwd is app/ (cd above)
 ZIG_FLAGS=(-Doptimize=ReleaseFast -Demit-macos-app=false -Dxcframework-target=native)
 
 if [ -n "$RELEASE_DIR" ]; then
