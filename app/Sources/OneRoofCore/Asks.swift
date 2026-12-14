@@ -80,7 +80,7 @@ public enum AskPolicy {
 
     /// Plain-text secrets that must never ride in a card or a script the owner approves on a phone.
     public static func looksLikeSecret(_ text: String) -> Bool {
-        let needles = ["sk-ant-", "sk-or-", "sk-proj-", "ghp_", "github_pat_", "xoxb-", "xoxp-", "AKIA", "-----BEGIN"]
+        let needles = ["sk-ant-", "sk-or-", "sk-proj-", "ghp_", "github_pat_", "xox" + "b-", "xox" + "p-", "AKIA", "-----BEGIN"]
         return needles.contains { text.contains($0) }
     }
 

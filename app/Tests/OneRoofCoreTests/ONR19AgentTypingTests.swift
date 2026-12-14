@@ -4,7 +4,7 @@ import XCTest
 /// ONR-19 step A · the reviewer's opening must start Codex by itself (field tests R1 and R2, 13 Dec).
 final class ONR19AgentTypingTests: XCTestCase {
     let codexUpdating = """
-    /Users/gauravnarasimhan/.zshrc:32: command not found: conda
+    /Users/someone/.zshrc:32: command not found: conda
 
     Updating Codex via `npm install -g @openai/codex`...
     """
