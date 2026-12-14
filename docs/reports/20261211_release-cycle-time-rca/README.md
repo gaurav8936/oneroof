@@ -123,7 +123,7 @@ Savings are per release, against the median of 146 min (214 min since 2.1.0). "E
 
 **Local (this Mac only), target under 15 min, any time the owner asks:**
 
-1. Build the app incrementally from `ganarasi/live` in a kept build tree (est. 3–8 min warm; measure it first).
+1. Build the app incrementally from the live branch in a kept build tree (est. 3–8 min warm; measure it first).
 2. Sign it with the same Developer ID identity as releases (`tools/sign-and-notarize.sh` without the notary step). About 1 min.
 3. Smoke: unit tests for touched modules plus the smoke journey (est. 3–5 min). Skip perf.
 4. Install with a local mode of `oneroof-install.sh`: check `codesign --verify --deep --strict` and the Team ID instead of `spctl --assess`. Keep the "quit the old app, replace, launch, prove it runs" steps. About 1 min.

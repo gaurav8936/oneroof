@@ -7,12 +7,12 @@
 > so; allowed once, the file appeared. Two runs cost about $0.34 at a deliberately high price list. One gap:
 > **shell commands ran without asking**, so One Roof must gate Shell itself.
 
-Raw material (not in git): `~/Projects/labs/labs-data/agent-frameworks/spike/` (probe, proxy, JSONL logs, ledgers).
+Raw material (not in git): the local data folder `agent-frameworks/spike/` (probe, proxy, JSONL logs, ledgers).
 
 ## Setup (isolated, nothing global)
 
-- `git clone --depth 1 NousResearch/hermes-agent` (commit 405e2a59) into `labs-data/agent-frameworks/hermes-agent`.
-- Own home and runtime: `HERMES_HOME` and `HERMES_RUNTIME_DIR` under `labs-data/agent-frameworks/hermes-home`,
+- `git clone --depth 1 NousResearch/hermes-agent` (commit 405e2a59) into the local data folder (`agent-frameworks/hermes-agent`).
+- Own home and runtime: `HERMES_HOME` and `HERMES_RUNTIME_DIR` under the local data folder (`agent-frameworks/hermes-home`),
   started through the repo's `scripts/run-in-hermes-env`. No install script, no rc-file edits, no `~/.hermes`.
 - First bootstrap: **386 s, 2.1 GB**, with its own Python 3.14, Node, uv, Chromium and computer-use driver.
 - Locked config: `updates.check false`, `model_catalog.enabled false`, `security.allow_lazy_installs false`,

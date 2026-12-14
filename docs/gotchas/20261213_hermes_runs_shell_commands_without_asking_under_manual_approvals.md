@@ -5,7 +5,7 @@
 > **One line:** over ACP, Hermes asks before file edits but runs `terminal` commands it does not class as dangerous
 > (`date`, `curl …`) with no `session/request_permission`, so a host cannot rely on the agent to gate Shell.
 
-- **Symptom:** spike run 6 (`labs-data/agent-frameworks/spike/run6-fw-allow.jsonl`): `terminal: date` and
+- **Symptom:** spike run 6 (the spike data folder (`agent-frameworks/spike/run6-fw-allow.jsonl`, not in git)): `terminal: date` and
   `terminal: curl https://api.open-meteo.com/…` ran, then only `write_file` raised a permission request. The client
   had advertised `terminal: false`; Hermes uses its own terminal tool.
 - **Cause:** Hermes' approvals cover edits and a "dangerous command" list; ordinary commands, including network

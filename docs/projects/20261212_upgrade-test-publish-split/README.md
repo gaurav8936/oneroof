@@ -14,7 +14,7 @@ The new model splits that into **three separate lanes**. Each starts on its own 
 
 | Lane | What it does | Who starts it | When | Target time |
 |---|---|---|---|---|
-| **1 · Upgrade** | Build from `ganarasi/live`, sign with the same Developer ID, smoke test, install to /Applications, prove it runs. No notarization, no CI wait, no gate, no public anything. | The agent, whenever a fix is ready | Any time (the "batch to 17:00" rule is for *public* releases) | **under 15 min** from change to running on this Mac |
+| **1 · Upgrade** | Build from the live branch, sign with the same Developer ID, smoke test, install to /Applications, prove it runs. No notarization, no CI wait, no gate, no public anything. | The agent, whenever a fix is ready | Any time (the "batch to 17:00" rule is for *public* releases) | **under 15 min** from change to running on this Mac |
 | **2 · Test** | The full Mac CI suite + perf gate on the same source tree, in the background. Results attach to that tree. | Automatic after an upgrade (or nightly) | Off the critical path | ~50 min, nobody waits for it |
 | **3 · Publish** | Lift → develop → main, notarize, GitHub release, GitHub Pages + zibajoon.com/oneroof download links, release notes, announcements. | **Only when the owner says "publish X"** | Chosen releases only, not every upgrade | Unattended once started |
 
