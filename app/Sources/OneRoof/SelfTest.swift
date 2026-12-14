@@ -728,6 +728,8 @@ enum SelfTest {
     static func seedDemo(_ model: AppModel) {
         // Demo screenshots never read the author's Linear: Work shows its "Connect Linear" state.
         model.linear = LinearClient(key: nil)
+        model.linearWorkspaces = []
+        model.extraLinearClients = [:]
         let r = Workspace.projectsRoot
         let second = AccountResolver.claudeAccounts().last ?? "Claude1"
         let demo: [Session] = [

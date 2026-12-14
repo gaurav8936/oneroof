@@ -67,12 +67,18 @@ public struct ProjectGroup: Equatable, Sendable, Identifiable {
     public var name: String
     public var projects: [LinearWorkstream]
     public var folded: Bool
-    public var id: String { key }
+    public var workspaceId: String = ""
+    public var workspaceName: String = ""
+    public var id: String { workspaceId.isEmpty || workspaceId == LinearWorkspaceStore.primaryId ? key : "\(workspaceId)::\(key)" }
+    /// Fold storage key: bare key for single/primary workspace, scoped for additional workspaces.
+    public var foldKey: String { id }
     /// "LAB · Labs" (the key alone when Linear's name is the key or missing).
     public var heading: String { name.isEmpty || name == key ? key : "\(key) · \(name)" }
     /// VoiceOver: "LAB, Labs, 14 projects, expanded".
     public var accessibilityLabel: String {
-        ([key] + (name.isEmpty || name == key ? [] : [name]) + [ProjectList.count(projects.count), folded ? "folded" : "expanded"])
+        ([key] + (name.isEmpty || name == key ? [] : [name])
+         + (workspaceName.isEmpty ? [] : [workspaceName])
+         + [ProjectList.count(projects.count), folded ? "folded" : "expanded"])
             .joined(separator: ", ")
     }
 }
@@ -107,22 +113,96 @@ public enum ProjectList {
         return out
     }
 
+    /// Projects per workspace after the text filter (only useful when more than one workspace is connected).
+    public static func workspaceCounts(_ projects: [LinearWorkstream], query: String) -> [(id: String, name: String, count: Int)] {
+        var order: [String] = []
+        var names: [String: String] = [:]
+        var counts: [String: Int] = [:]
+        for w in projects {
+            let wid = w.workspaceId.isEmpty ? LinearWorkspaceStore.primaryId : w.workspaceId
+            if names[wid] == nil {
+                order.append(wid)
+                names[wid] = w.workspaceName.isEmpty ? (wid == LinearWorkspaceStore.primaryId ? "Primary" : wid) : w.workspaceName
+            }
+            if matches(w, query: query) { counts[wid, default: 0] += 1 }
+        }
+        return order.sorted { a, b in
+            if a == LinearWorkspaceStore.primaryId { return true }
+            if b == LinearWorkspaceStore.primaryId { return false }
+            return (names[a] ?? a).localizedCaseInsensitiveCompare(names[b] ?? b) == .orderedAscending
+        }.map { (id: $0, name: names[$0] ?? $0, count: counts[$0] ?? 0) }
+    }
+
     /// Teams alphabetical by key; inside a team, projects by title. No chip chosen = every status. A team with no
     /// matching project is left out and counted in `hiddenTeams` (teams from `teams` and from the projects both count).
+    /// When projects/teams span multiple workspaces, teams are grouped per workspace so duplicate keys never collide.
     public static func groups(projects: [LinearWorkstream], teams: [LinearTeamRef], statuses: Set<ProjectStatus>,
-                              query: String, folded: Set<String>) -> Result {
-        let names = Dictionary(teams.map { ($0.key, $0.name) }, uniquingKeysWith: { a, _ in a })
-        let keys = Set(teams.map(\.key)).union(projects.map(\.team)).sorted()
-        let shown = projects.filter { matches($0, query: query) && (statuses.isEmpty || statuses.contains($0.status)) }
+                              query: String, folded: Set<String>, workspaceId: String? = nil) -> Result {
+        let wsFilter = workspaceId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scopedProjects: [LinearWorkstream]
+        let scopedTeams: [LinearTeamRef]
+        if let wsFilter, !wsFilter.isEmpty {
+            scopedProjects = projects.filter { ($0.workspaceId.isEmpty ? LinearWorkspaceStore.primaryId : $0.workspaceId) == wsFilter }
+            scopedTeams = teams.filter { ($0.workspaceId.isEmpty ? LinearWorkspaceStore.primaryId : $0.workspaceId) == wsFilter }
+        } else {
+            scopedProjects = projects
+            scopedTeams = teams
+        }
+
+        let distinctWorkspaces = Set(scopedProjects.map { $0.workspaceId.isEmpty ? LinearWorkspaceStore.primaryId : $0.workspaceId })
+            .union(scopedTeams.map { $0.workspaceId.isEmpty ? LinearWorkspaceStore.primaryId : $0.workspaceId })
+        let multiWorkspace = distinctWorkspaces.count > 1
+
+        struct TeamSlot: Hashable {
+            var workspaceId: String
+            var key: String
+        }
+
+        var slotNames: [TeamSlot: String] = [:]
+        var slotWsNames: [TeamSlot: String] = [:]
+        var slots = Set<TeamSlot>()
+
+        for tm in scopedTeams {
+            let wid = multiWorkspace ? (tm.workspaceId.isEmpty ? LinearWorkspaceStore.primaryId : tm.workspaceId) : ""
+            let slot = TeamSlot(workspaceId: wid, key: tm.key)
+            slots.insert(slot)
+            if slotNames[slot] == nil { slotNames[slot] = tm.name }
+            if !tm.workspaceName.isEmpty { slotWsNames[slot] = tm.workspaceName }
+        }
+        for w in scopedProjects {
+            let wid = multiWorkspace ? (w.workspaceId.isEmpty ? LinearWorkspaceStore.primaryId : w.workspaceId) : ""
+            let slot = TeamSlot(workspaceId: wid, key: w.team)
+            slots.insert(slot)
+            if !w.workspaceName.isEmpty { slotWsNames[slot] = w.workspaceName }
+        }
+
+        let sortedSlots = slots.sorted { a, b in
+            if multiWorkspace && a.workspaceId != b.workspaceId {
+                if a.workspaceId == LinearWorkspaceStore.primaryId { return true }
+                if b.workspaceId == LinearWorkspaceStore.primaryId { return false }
+                let na = slotWsNames[a] ?? a.workspaceId
+                let nb = slotWsNames[b] ?? b.workspaceId
+                if na != nb { return na.localizedCaseInsensitiveCompare(nb) == .orderedAscending }
+            }
+            return a.key < b.key
+        }
+
+        let shown = scopedProjects.filter { matches($0, query: query) && (statuses.isEmpty || statuses.contains($0.status)) }
         var groups: [ProjectGroup] = []
         var hidden = 0
-        for k in keys {
-            let rows = shown.filter { $0.team == k }
-                .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        for slot in sortedSlots {
+            let rows = shown.filter { w in
+                let wid = multiWorkspace ? (w.workspaceId.isEmpty ? LinearWorkspaceStore.primaryId : w.workspaceId) : ""
+                return w.team == slot.key && wid == slot.workspaceId
+            }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
             if rows.isEmpty { hidden += 1; continue }
-            groups.append(ProjectGroup(key: k, name: k.isEmpty ? "No team" : names[k] ?? k, projects: rows, folded: folded.contains(k)))
+            let foldKey = slot.workspaceId.isEmpty || slot.workspaceId == LinearWorkspaceStore.primaryId ? slot.key : "\(slot.workspaceId)::\(slot.key)"
+            groups.append(ProjectGroup(key: slot.key, name: slot.key.isEmpty ? "No team" : (slotNames[slot] ?? slot.key),
+                                       projects: rows, folded: folded.contains(foldKey),
+                                       workspaceId: slot.workspaceId,
+                                       workspaceName: multiWorkspace ? (slotWsNames[slot] ?? "") : ""))
         }
-        return Result(groups: groups, hiddenTeams: hidden, counts: counts(projects, query: query))
+        return Result(groups: groups, hiddenTeams: hidden, counts: counts(scopedProjects, query: query))
     }
 
     /// Whether the filter differs from the default (Active, no text): then Reset shows.

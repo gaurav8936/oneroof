@@ -140,7 +140,7 @@ enum Daemon {
 
     /// LAB-2925: every method `handle` answers (each has a schema in ApiSchemas; RoofdTests checks both ways).
     static let methods = ["hello", "upgrade", "create", "list", "scheduler", "info", "read", "input", "signal", "close",
-                          "seen", "issueDone", "openDone"]
+                          "seen", "issueDone", "openDone", "askDone"]
 
     static func handle(_ method: String, _ p: [String: Any]) throws -> [String: Any] {
         switch method {
@@ -184,7 +184,7 @@ enum Daemon {
             }
             let c = Scheduler.config()
             return ["enabled": c?.enabled ?? false, "store": c?.store ?? ""]
-        case "info", "read", "input", "signal", "close", "seen", "issueDone", "openDone":
+        case "info", "read", "input", "signal", "close", "seen", "issueDone", "openDone", "askDone":
             guard let id = p["id"] as? String, Paths.validId(id) else { throw RoofdError("bad id") }
             var r = p
             r["op"] = method

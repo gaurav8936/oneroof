@@ -59,7 +59,8 @@ final class AutoApproveTests: XCTestCase {
         XCTAssertFalse(old.autoApprove)
         XCTAssertEqual(AgentKind.claude.autoApproveArgs, ["--permission-mode", "auto"])
         XCTAssertEqual(AgentKind.shell.autoApproveArgs, [])
-        XCTAssertTrue(AgentKind.allCases.filter { $0.isAgent && !$0.isHosted }.allSatisfy { !$0.autoApproveArgs.isEmpty })
+        XCTAssertTrue(AgentKind.allCases.filter { $0.isAgent && !$0.ownsTerminal }.allSatisfy { !$0.autoApproveArgs.isEmpty })
+        XCTAssertTrue(AgentKind.hermes.autoApproveArgs.isEmpty, "Hermes never auto-approves: its host turns every consequence into a card")
         XCTAssertTrue(AgentKind.allCases.filter(\.isHosted).allSatisfy { $0.autoApproveArgs.isEmpty })
     }
 }

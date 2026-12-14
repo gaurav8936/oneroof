@@ -1349,7 +1349,16 @@ def cmd_smoke(a) -> int:
     if not act:
         raise ShipError(f"nothing is deployed in {ws} on {tid}")
     api = EngineAPI(cfg)
-    body = {"dataset_id": a.dataset} if a.dataset else {"request": {"text": a.text or "", "meta": {"source": "oneroof-smoke"}}}
+    dataset = a.dataset
+    text = (a.text or "").strip()
+    if not dataset and not text:
+        if cfg.get("smoke_dataset"):
+            dataset = cfg["smoke_dataset"]
+        elif act.get("id") == "proposal-desk" or "proposal-desk" in (cfg.get("serves") or []):
+            dataset = "r07"
+        else:
+            raise ShipError("smoke requires --dataset <id> or --text <prompt>")
+    body = {"dataset_id": dataset} if dataset else {"request": {"text": text, "meta": {"source": "oneroof-smoke"}}}
     r = api.call("POST", "/runs", {**body, "routing": "package", "workspace": {"id": engine_wid(ws), "hash": act["hash"]}})
     rid = r.get("run_id")
     note(a, f"run {rid} in {ws} ({act.get('version')}) on {tid}: {r.get('status')}")

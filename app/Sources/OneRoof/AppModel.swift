@@ -117,6 +117,14 @@ final class AppModel: ObservableObject {
     var linear = LinearClient(mapping: LinearMapping.load())
     /// LAB-2102: Settings › Linear's mapping (state and label names, hidden teams); published so Projects redraws.
     @Published var linearMapping: LinearMapping = LinearMapping.load()
+    /// Additional configured Linear workspaces (`~/.config/oneroof/linear-workspaces.json`).
+    @Published var linearWorkspaces: [LinearWorkspaceConfig] = SelfTest.isActive ? [] : LinearWorkspaceStore.load()
+    /// Resolved organization names by workspace id ("primary" or extra workspace id).
+    @Published var linearWorkspaceNames: [String: String] = [:]
+    /// Connected clients for additional enabled Linear workspaces, keyed by workspace id.
+    var extraLinearClients: [String: LinearClient] = SelfTest.isActive
+        ? [:]
+        : LinearHub.clients(from: LinearWorkspaceStore.load(), mapping: LinearMapping.load())
     var teams: [String: LinearTeam] = [:]
     /// Linear teams for the pickers (LAB-237).
     @Published var linearTeams: [LinearTeamRef] = []
@@ -1020,7 +1028,7 @@ final class AppModel: ObservableObject {
     /// A new session, in `window` (the window that asked for it) or the window in front (LAB-705).
     /// LAB-1600: a new agent session takes its agent's permission mode from Settings › Permissions (Manual for a new profile, LAB-2169),
     /// unless it was given one (New session sheet, objective step) or its own arguments already set one.
-    func createPlanned(_ s: Session, launchNow: Bool, in window: WindowState? = nil) {
+    func createPlanned(_ s: Session, launchNow: Bool, in window: WindowState? = nil, select: Bool = true) {
         var s = s
         if s.agent.isAgent, s.permissionMode == nil, !PermissionMode.hasExplicit(s.agentArgs, agent: s.agent) {
             s.permissionMode = settings.permissionMode(for: s.agent)
@@ -1028,7 +1036,7 @@ final class AppModel: ObservableObject {
         }
         assign(s.id, to: window)
         save(s)
-        (self.window(of: s.id) ?? active).selectedId = s.id
+        if select { (self.window(of: s.id) ?? active).selectedId = s.id }
         if launchNow, let item = item(s.id) { launch(item) }
     }
 
@@ -1065,6 +1073,7 @@ final class AppModel: ObservableObject {
         case .failure(let refusal): lastError = refusal.description; return
         case .success(var sp):
             sp.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)   // LAB-2311
+            if settings.shellCards, s.agent.isAgent { sp.env[AskPolicy.shellCardsEnv] = "1" }   // ONR-20
             spec = sp
         }
         lastError = nil

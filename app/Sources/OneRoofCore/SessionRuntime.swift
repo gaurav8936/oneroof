@@ -71,6 +71,8 @@ public struct RuntimeSessionState: Sendable, Equatable {
     public var parent: RuntimeID?
     /// LAB-2926: web addresses a program in the session opened (`BROWSER=roof-open`), waiting for its Viewer.
     public var openRequests: [OpenRequest] = []
+    /// ONR-16 / ONR-20: typed cards waiting for the owner (`roofd ask`), oldest first.
+    public var asks: [AskRequest] = []
 
     public init(id: RuntimeID, isAgent: Bool, agentName: String? = nil, status: RuntimeStatus = .unknown, ready: Bool = false,
                 title: String? = nil, cwd: String? = nil, pane: String, groupId: String? = nil, seq: Int? = nil,

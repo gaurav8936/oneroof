@@ -88,6 +88,7 @@ public enum AgentRegistry {
                            : "flat subscription: no usage reading yet on this Mac"
         case .kimi, .gemini: return "flat subscription: its usage is not reported to One Roof, so quota is unknown"
         case .opencode, .goose: return "pay per token through a hosted connection"
+        case .hermes: return "pay per token through One Roof's capped gateway ($2 a day by default)"
         case .shell: return "free"
         }
     }

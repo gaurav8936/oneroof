@@ -29,10 +29,30 @@ if CommandLine.arguments.contains("--check") {
     exit(Foundations.overall(results) == .fail ? 1 : 0)
 }
 
-// `OneRoof --linear`: list workstreams and the first one's tickets (connection check).
+// `OneRoof --linear`: list workstreams and the first one's tickets across all connected workspaces (connection check).
 if CommandLine.arguments.contains("--linear") {
-    let c = LinearClient()
+    let mapping = LinearMapping.load()
+    let primary = LinearClient(mapping: mapping)
+    let extras = LinearHub.clients(from: LinearWorkspaceStore.load(), mapping: mapping)
+    let allClients = ([primary] + LinearWorkspaceStore.load().compactMap { extras[$0.id] }).filter(\.hasKey)
     do {
+        if allClients.count > 1 {
+            let res = LinearHub.fetchAll(clients: allClients)
+            print("\(allClients.count) workspaces: " + allClients.map { c in
+                res.workspaceNames[c.workspaceId] ?? (c.workspaceName.isEmpty ? c.workspaceId : c.workspaceName)
+            }.joined(separator: " · "))
+            print("\(res.teams.count) teams: " + res.teams.map { "\($0.key) \($0.name) (\($0.workspaceName))" }.joined(separator: " · "))
+            print("\(res.workstreams.count) projects")
+            for wid in allClients.map(\.workspaceId) {
+                let wsName = res.workspaceNames[wid] ?? wid
+                let list = res.workstreams.filter { $0.workspaceId == wid }
+                print("  [\(wsName)] \(list.count) projects")
+                for w in list.prefix(5) { print("    \(w.team) \(w.stateLabel.padding(toLength: 11, withPad: " ", startingAt: 0)) \(w.wsId ?? "-")  \(w.name)  [\(w.milestones.count) milestones]") }
+            }
+            if !res.errors.isEmpty { print("errors: " + res.errors.joined(separator: "; ")) }
+            exit(res.workstreams.isEmpty && !res.errors.isEmpty ? 1 : 0)
+        }
+        let c = primary
         let ws = try c.workstreams()
         let teams = try c.teams()
         print("\(teams.count) teams: " + teams.map { "\($0.key) \($0.name)" }.joined(separator: " · "))

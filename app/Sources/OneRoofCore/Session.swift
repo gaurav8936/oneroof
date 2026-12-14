@@ -3,6 +3,9 @@ import Foundation
 /// The CLI agents One Roof can start. `cliName` is the command that starts it.
 public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case claude, codex, gemini, agy, kimi, opencode, goose
+    /// ONR-HERMES-POC: Hermes Agent, a do-things agent spoken to over ACP by One Roof's host (tools/acp_host): no
+    /// terminal of its own, every consequence an Inbox card, model calls through a capped gateway.
+    case hermes
     /// A plain shell, no agent: One Roof as an ordinary terminal (kept by roofd like any session).
     case shell
 
@@ -10,6 +13,9 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var isAgent: Bool { self != .shell }
     public var isHosted: Bool { self == .opencode || self == .goose }
+    /// The process roofd starts owns the session's terminal for its whole life (a supervisor or host, not a CLI in a
+    /// shell): roofd treats this kind as the foreground agent while that process lives.
+    public var ownsTerminal: Bool { isHosted || self == .hermes }
 
     /// The least dangerous mode in which each CLI works without asking per command (objective steps only):
     /// Claude's classifier-gated auto mode, Codex approving for you inside its sandbox, Kimi asking only when needed;
@@ -21,7 +27,7 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimi: return ["--yolo"]
         case .gemini: return ["--approval-mode", "yolo"]
         case .agy: return ["--dangerously-skip-permissions"]
-        case .opencode, .goose: return []
+        case .opencode, .goose, .hermes: return []
         case .shell: return []
         }
     }
@@ -46,6 +52,7 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimi: return "Kimi"
         case .opencode: return "OpenCode"
         case .goose: return "Goose"
+        case .hermes: return "Hermes"
         case .shell: return "Terminal"
         }
     }
@@ -64,6 +71,7 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .kimi: return "KM"
         case .opencode: return "OC"
         case .goose: return "GS"
+        case .hermes: return "HM"
         case .shell: return ">_"
         }
     }
@@ -76,6 +84,7 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
         if n.contains("codex") { self = .codex; return }
         if n.contains("gemini") { self = .gemini; return }
         if n.contains("kimi") { self = .kimi; return }
+        if n.contains("hermes") { self = .hermes; return }
         return nil
     }
 }

@@ -446,6 +446,11 @@ struct SettingsView: View {
         Form {
             Text("How much each agent may do without asking. Auto lets routine work run; Full never asks. A new profile starts every agent in Manual (asks before it acts); pick Auto or Full here. Every new session starts in its agent's mode; the New session sheet can change it for one session, and arguments that set a mode win. Type your own flags to replace a mode's flags; Reset puts the standard ones back. Loops and objective steps keep their own setting; the objective planner uses Claude's mode.")
                 .font(.caption).foregroundStyle(.secondary)
+            Section("Shell cards") {
+                Toggle("Let sessions hand me commands as Inbox cards", isOn: $model.settings.shellCards)
+                Text("On: when an agent needs a command only you may run, it can send it with `roof ask --script` as a Shell card (Mac, iPhone, iPad): the exact script, why, Allow once or Deny. One Roof runs it once, as you, if it is unchanged, and the agent carries on. Off: nothing changes; agents hand you the command as text. Applies to sessions started after you change it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             ForEach(AgentKind.allCases.filter { $0.isAgent && model.settings.isAgentEnabled($0) }) { agent in
                 Section(agent.displayName) {
                     Picker("Mode", selection: Binding(
@@ -454,7 +459,7 @@ struct SettingsView: View {
                         ForEach(PermissionMode.allCases) { m in Text(m.label(for: agent)).tag(m) }
                     }
                     .pickerStyle(.segmented)
-                    .disabled(agent.isHosted)
+                    .disabled(agent.ownsTerminal)
                     .accessibilityLabel("\(agent.displayName) permission mode")
                     let m = model.settings.permissionMode(for: agent)
                     // LAB-1935: the flags are the owner's to change; empty = the mode's standard flags (shown as the hint).

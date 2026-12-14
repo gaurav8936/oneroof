@@ -73,6 +73,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var tintRows: Bool
     /// Show a menu-bar extra with what needs you.
     public var menuBarExtra: Bool
+    /// ONR-20 (owner 13 Dec): Shell cards. On: a session may hand you a script as an Inbox card (`roof ask --script`)
+    /// that One Roof runs once after Allow. Off (default): `roof ask --script` is refused and nothing else changes.
+    public var shellCards: Bool
     /// Ask the on-device model for captions and reasons; off = the heuristic captions only.
     public var captionsModel: Bool
     /// Let roofd start Tonight / Nightly / loop sessions on time with the app open or closed (roofd Scheduler, LAB-23);
@@ -149,6 +152,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         scheduledRuns = false
         tintRows = true
         menuBarExtra = true
+        shellCards = false
         followSystemAppearance = false
         shortcuts = [:]
         globalHotkey = ""
@@ -222,6 +226,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         globalHotkey = try c.decodeIfPresent(String.self, forKey: .globalHotkey) ?? fresh.globalHotkey
         tintRows = try c.decodeIfPresent(Bool.self, forKey: .tintRows) ?? fresh.tintRows
         menuBarExtra = try c.decodeIfPresent(Bool.self, forKey: .menuBarExtra) ?? fresh.menuBarExtra
+        shellCards = try c.decodeIfPresent(Bool.self, forKey: .shellCards) ?? fresh.shellCards
         captionsModel = try c.decodeIfPresent(Bool.self, forKey: .captionsModel) ?? fresh.captionsModel
         scheduledRuns = try c.decodeIfPresent(Bool.self, forKey: .scheduledRuns) ?? fresh.scheduledRuns
         stepReview = try c.decodeIfPresent(Bool.self, forKey: .stepReview) ?? fresh.stepReview

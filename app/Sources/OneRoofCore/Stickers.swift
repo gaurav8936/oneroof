@@ -194,6 +194,7 @@ public extension AgentKind {
         case .agy: return Pastel.named("lavender")!
         case .opencode: return Pastel.named("mint")!
         case .goose: return Pastel.named("peach")!
+        case .hermes: return Pastel.named("lavender")!
         case .shell: return Pastel.named("stone")!
         }
     }
@@ -207,6 +208,7 @@ public extension AgentKind {
         case .agy: return "atom"
         case .opencode: return "chevron.left.forwardslash.chevron.right"
         case .goose: return "bird.fill"
+        case .hermes: return "paperplane.fill"
         case .shell: return "terminal.fill"
         }
     }

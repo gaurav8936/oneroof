@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// LAB-3139 · State machine for One Roof's closed-loop adversarial review orchestrator.
 /// Mirrors OpenAI Agents SDK bounded review-guardrail loops natively over `roofd` sessions.
@@ -113,6 +114,12 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var activeVerdictPath: String?
     public var initialCommit: String?
     public var lastReviewedFingerprint: String?
+    /// ONR-19: the review repo's content fingerprint before the coder worked, so pre-existing dirt never counts as a
+    /// deliverable. Recorded at launch (git repo) or at the first tick once the session's work repo is known.
+    public var baselineRepo: String?
+    public var baselineFingerprint: String?
+    /// ONR-19: HEAD when the baseline was taken; commits after it count only when they are this session's own.
+    public var baselineHead: String?
     public var rounds: [ReviewRoundRecord]
 
     public init(
@@ -131,6 +138,9 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         activeVerdictPath: String? = nil,
         initialCommit: String? = nil,
         lastReviewedFingerprint: String? = nil,
+        baselineRepo: String? = nil,
+        baselineFingerprint: String? = nil,
+        baselineHead: String? = nil,
         rounds: [ReviewRoundRecord] = []
     ) {
         self.autoRouted = autoRouted
@@ -148,7 +158,15 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         self.activeVerdictPath = activeVerdictPath
         self.initialCommit = initialCommit
         self.lastReviewedFingerprint = lastReviewedFingerprint
+        self.baselineRepo = baselineRepo
+        self.baselineFingerprint = baselineFingerprint
+        self.baselineHead = baselineHead
         self.rounds = rounds
+    }
+
+    /// ONR-19: one gate for every entry point (automatic and "Run review now"): never past `maxReviewRounds`.
+    public var canStartReviewRound: Bool {
+        adversarialReviewEnabled && reviewPhase != .reviewing && currentRound < maxReviewRounds
     }
 
     public var statusLine: String {
@@ -331,43 +349,39 @@ public enum OrchestrationPlanner {
         """
     }
 
-    /// Parse a reviewer's `verdict.md` file deterministically.
+    /// Parse a reviewer's `verdict.md` file deterministically (ONR-19: strict). The first non-empty line must be exactly
+    /// `VERDICT: PASS` or `VERDICT: FINDINGS` and the next non-empty line must start with `SUMMARY:` (markdown `*`/`#`
+    /// decoration is ignored). Anything else (`VERDICT: PASSING`, a PASS quoted in prose, a half-written file) is `.error`,
+    /// which never marks a session passed.
     public static func parseVerdict(_ raw: String) -> (kind: ReviewVerdictKind, summary: String, body: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return (.error, "Empty verdict file", "") }
-        let lines = trimmed.components(separatedBy: .newlines)
-        var kind: ReviewVerdictKind = .findings
-        var foundVerdict = false
-        var summary = ""
-        for line in lines.prefix(12) {
-            let cleaned = line
-                .replacingOccurrences(of: "*", with: "")
-                .replacingOccurrences(of: "#", with: "")
+        func clean(_ line: String) -> String {
+            line.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "#", with: "")
                 .trimmingCharacters(in: .whitespaces)
-            let upper = cleaned.uppercased()
-            if !foundVerdict, upper.hasPrefix("VERDICT:") {
-                let val = upper.dropFirst("VERDICT:".count).trimmingCharacters(in: .whitespaces)
-                if val.hasPrefix("PASS") || val.hasPrefix("APPROVED") || val.hasPrefix("OK") {
-                    kind = .pass
-                    foundVerdict = true
-                } else if val.hasPrefix("FINDING") || val.hasPrefix("FAIL") || val.hasPrefix("REJECT") || val.hasPrefix("CHANGES") {
-                    kind = .findings
-                    foundVerdict = true
-                }
-            } else if summary.isEmpty, upper.hasPrefix("SUMMARY:") {
-                summary = String(cleaned.dropFirst("SUMMARY:".count)).trimmingCharacters(in: .whitespaces)
-            }
         }
-        if !foundVerdict {
-            let upperAll = trimmed.uppercased()
-            if upperAll.contains("VERDICT: PASS") { kind = .pass }
-            else if upperAll.contains("VERDICT: FINDINGS") { kind = .findings }
-            else { kind = .error }
+        let lines = trimmed.components(separatedBy: .newlines).map(clean).filter { !$0.isEmpty }
+        let head = lines.first.map { $0.uppercased().replacingOccurrences(of: "VERDICT: ", with: "VERDICT:") } ?? ""
+        let kind: ReviewVerdictKind
+        switch head {
+        case "VERDICT:PASS": kind = .pass
+        case "VERDICT:FINDINGS": kind = .findings
+        default: return (.error, "Malformed verdict: the first line must be exactly VERDICT: PASS or VERDICT: FINDINGS", trimmed)
         }
-        if summary.isEmpty {
-            summary = kind == .pass ? "Adversarial review passed" : (kind == .findings ? "Findings reported by adversarial reviewer" : "Could not parse VERDICT line")
+        guard lines.count >= 2, lines[1].uppercased().hasPrefix("SUMMARY:") else {
+            return (.error, "Malformed verdict: SUMMARY: must follow the VERDICT line", trimmed)
         }
+        var summary = String(lines[1].dropFirst("SUMMARY:".count)).trimmingCharacters(in: .whitespaces)
+        if summary.isEmpty { summary = kind == .pass ? "Adversarial review passed" : "Findings reported by adversarial reviewer" }
         return (kind, summary, trimmed)
+    }
+
+    /// ONR-19: consume a verdict only once it is complete: the reviewer session has finished its turn, or the file has
+    /// not changed for `settle` seconds (a reviewer that stays open after writing it).
+    public static func verdictReady(reviewerFinished: Bool, modifiedAt: Date?, now: Date = Date(), settle: TimeInterval = 10) -> Bool {
+        if reviewerFinished { return true }
+        guard let m = modifiedAt else { return false }
+        return now.timeIntervalSince(m) >= settle
     }
 
     /// Structured feedback message sent automatically into the live primary coding agent when a review returns FINDINGS.
@@ -387,5 +401,49 @@ public enum OrchestrationPlanner {
 
         Please address each valid finding with concrete fixes and verification tests (if a finding is a false positive, explain briefly with file:line evidence). When you finish, One Roof will automatically run Round \(round + 1)/\(maxRounds) to verify. Do not push or merge.
         """
+    }
+}
+
+/// ONR-19 · Content fingerprint of a repo's working state, stable across app launches (SHA-256, never `hashValue`).
+/// It covers the session's own commits since the baseline, the full tracked patch against HEAD (staged + unstaged)
+/// and each untracked file's content hash, so a fix with identical `--stat` counts still reads as new, an unchanged
+/// tree reads as the same after a restart, and another session's commit in a shared checkout reads as nothing new.
+public enum ReviewDiff {
+    /// `head` is the list of this session's own commits since the baseline (see `ownCommits`), one per line.
+    public static func fingerprint(head: String, trackedPatch: String, untracked: [String]) -> String {
+        var h = SHA256()
+        h.update(data: Data("head:\(head)\n".utf8))
+        h.update(data: Data("patch:\(trackedPatch.utf8.count)\n".utf8))
+        h.update(data: Data(trackedPatch.utf8))
+        for line in untracked.sorted() { h.update(data: Data("\nuntracked:\(line)".utf8)) }
+        return h.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The commits (`<sha> <subject>` lines) that belong to this session: their subject names one of its keys (its
+    /// ticket key, e.g. `ONR-19`, or its workstream tag, e.g. `[lab-oneroof-bugs]`). Another session's commit on a
+    /// shared branch moves HEAD but is not this coder's deliverable. No keys = no commit can be attributed.
+    public static func ownCommits(_ log: [String], keys: [String]) -> [String] {
+        let ks = keys.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        guard !ks.isEmpty else { return [] }
+        return log.filter { line in
+            let subject = line.split(separator: " ", maxSplits: 1).dropFirst().first.map { String($0).lowercased() } ?? ""
+            return ks.contains { subject.contains($0) }
+        }
+    }
+
+    /// The keys a session's commits carry: its ticket key and its workstream code as a `[tag]`.
+    public static func commitKeys(ticket: String?, workstream: String?) -> [String] {
+        var keys: [String] = []
+        if let t = ticket, !t.isEmpty { keys.append(t) }
+        if let w = workstream, !w.isEmpty { keys.append("[\(w.lowercased())]") }
+        return keys
+    }
+
+    /// The coder produced something new to review: the tree differs from the pre-work baseline and from the last
+    /// reviewed state. With no baseline (a session saved before ONR-19) any non-empty fingerprint counts, as before.
+    public static func isNewDeliverable(current: String, baseline: String?, lastReviewed: String?) -> Bool {
+        guard !current.isEmpty else { return false }
+        if let b = baseline, current == b { return false }
+        return current != lastReviewed
     }
 }

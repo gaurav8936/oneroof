@@ -120,6 +120,11 @@ final class Holder {
     /// LAB-2926: addresses `roof-open` asked to show in this session's Viewer, until the app claims them.
     var openQueue: [[String: Any]] = []
     var openAnswered: Set<Int> = []
+    /// ONR-16 / ONR-20: typed cards (`roofd ask`) waiting for the owner, and their answers until the asker reads them.
+    /// A Shell card's script runs on a background queue, so its result is written under `askLock`.
+    var askQueue: [AskRequest] = []
+    var askResults: [Int: [String: Any]] = [:]
+    let askLock = NSLock()
     /// Process group leader of the agent last seen in the foreground (kept while it lives).
     var agentLeader: pid_t = 0
     var contentChangedAt: Date?
@@ -687,7 +692,7 @@ final class Holder {
             if fg == nil { agentLeader = 0 }
         }
         // The supervisor owns the outer PTY; the native hosted agent owns an inner PTY.
-        if let kind = spec.kind, kind.isHosted, exitedAt == nil, pid > 0, kill(pid, 0) == 0 { fg = kind }
+        if let kind = spec.kind, kind.ownsTerminal, exitedAt == nil, pid > 0, kill(pid, 0) == 0 { fg = kind }
         if fg != agent, !programRecords.isEmpty {
             // LAB-2922: the program in the foreground changed (it exited): its working/blocked records end.
             programRecords.dropTransient()
@@ -743,16 +748,19 @@ final class Holder {
         switch openingState {
         case "pending":
             if engine.ready, engine.status == .idle, agent != nil,
-               !kind.isHosted || StatusEngine.hostedInputVisible(screen, agent: kind) {
+               !kind.isHosted || StatusEngine.hostedInputVisible(screen, agent: kind),
+               AgentTyping.inputVisible(screen, agent: kind) {
                 if idleSince == nil { idleSince = now }
             } else {
                 idleSince = nil
             }
             guard let since = idleSince, now.timeIntervalSince(since) >= OpeningGate.settle(kind) else { return }
-            queueInput(Array(text.utf8))
-            Holder.trace("opening", Array(text.utf8))
+            let bytes = AgentTyping.payload(text, agent: kind)
+            queueInput(bytes)
+            Holder.trace("opening", bytes)
             flushInput()
-            enterAt = now.addingTimeInterval(0.15)   // Enter separately: a submit, not a newline inside a paste
+            // Enter separately, once the CLI has taken in the text: a submit, not a newline inside a paste (ONR-19).
+            enterAt = now.addingTimeInterval(AgentTyping.enterDelay(bytes: bytes.count))
             engine.input(at: now)
             openingSentAt = now
             openingTries += 1
@@ -760,7 +768,17 @@ final class Holder {
         case "sent":
             if engine.status.started { openingState = "done"; return }
             guard let at = openingSentAt, now.timeIntervalSince(at) >= 45 else { return }
-            if !kind.isHosted && openingTries < 2 { openingState = "pending"; idleSince = now } else { openingState = "failed" }
+            guard !kind.isHosted && openingTries < 2 else { openingState = "failed"; return }
+            openingTries += 1
+            if AgentTyping.textStillInInput(screen, text: text) {
+                // ONR-19: the text arrived but did not submit: press Enter only, never type it a second time.
+                enterAt = now
+                openingSentAt = now
+                Holder.trace("opening-enter-retry", [0x0D])
+            } else {
+                openingTries -= 1   // the retype below counts the try itself
+                openingState = "pending"; idleSince = now
+            }
         default:
             return
         }
@@ -799,7 +817,10 @@ final class Holder {
             "footprint": Int(footprint), "memoryWarning": watchdog.warned,
             "issues": issueQueue,
             "open": openQueue,
+            "asks": askQueue.map(\.json),   // ONR-16 / ONR-20
         ]
+        // A card waiting for the owner is Needs you, whatever the screen says (the program is blocked on it).
+        if exitedAt == nil, !askQueue.isEmpty { out["status"] = RuntimeStatus.blocked.rawValue }
         if let p = programRecords.effective { out["program"] = p.json }   // LAB-2922
         // LAB-2920: the session that started this one with `roof session run` (its agent may drive it).
         if let parent = spec.env["ONEROOF_PARENT"], Paths.validId(parent) { out["parent"] = parent }
@@ -810,6 +831,69 @@ final class Holder {
             out["signal"] = exitSignal as Any
         }
         return out
+    }
+
+    /// ONR-20: run an allowed Shell card's script as the owner, once, in the session's folder, if it is the script the
+    /// owner saw (same SHA-256). Output (64 KB at most) and exit code go back to the asker; a receipt records it.
+    private func runCardScript(_ a: AskRequest, script: String) {
+        let sessionId = spec.id, cwd = spec.cwd
+        var env: [String: String] = [:]
+        for k in ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SHELL", "PATH", "ONEROOF_SESSION", "ONEROOF_ROOFD", "ONEROOF_ROOFD_BIN"] {
+            if let v = spec.env[k] ?? ProcessInfo.processInfo.environment[k] { env[k] = v }
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var result: [String: Any] = ["answer": "allow_once", "by": "owner"]
+            let data = FileManager.default.contents(atPath: script) ?? Data()
+            if AskPolicy.sha256(data) != a.sha256 {
+                result["ran"] = false
+                result["refused"] = "the script changed after the card was made; nothing ran"
+            } else {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/bin/bash")
+                p.arguments = [script]
+                p.currentDirectoryURL = URL(fileURLWithPath: cwd)
+                p.environment = env
+                let pipe = Pipe()
+                p.standardOutput = pipe; p.standardError = pipe
+                p.standardInput = FileHandle.nullDevice
+                let t0 = Date()
+                var out = Data()
+                do {
+                    try p.run()
+                    let timer = DispatchWorkItem { if p.isRunning { p.terminate() } }
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 1800, execute: timer)
+                    out = pipe.fileHandleForReading.readDataToEndOfFile()
+                    p.waitUntilExit()
+                    timer.cancel()
+                    result["ran"] = true
+                    result["code"] = Int(p.terminationStatus)
+                } catch {
+                    result["ran"] = false
+                    result["refused"] = "could not start the script: \(error)"
+                }
+                if out.count > 65_536 { out = out.suffix(65_536) }
+                result["output"] = String(decoding: out, as: UTF8.self)
+                result["ms"] = Int(Date().timeIntervalSince(t0) * 1000)
+            }
+            Holder.receipt(["event": "ran", "session": sessionId, "seq": a.seq, "script": script, "sha256": a.sha256 as Any,
+                            "ran": result["ran"] as Any, "code": result["code"] as Any, "ms": result["ms"] as Any])
+            guard let self else { return }
+            self.askLock.lock(); self.askResults[a.seq] = result; self.askLock.unlock()
+        }
+    }
+
+    /// ONR-16 / ONR-20: one JSON line per card event in ~/Library/Application Support/One Roof/receipts/<date>.jsonl.
+    static func receipt(_ row: [String: Any]) {
+        let dir = NSHomeDirectory() + "/Library/Application Support/One Roof/receipts"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+        let path = dir + "/" + f.string(from: Date()) + ".jsonl"
+        var r = row.filter { !($0.value is NSNull) }
+        r["ts"] = Date().timeIntervalSince1970
+        guard var line = try? JSONSerialization.data(withJSONObject: r, options: [.sortedKeys]) else { return }
+        line.append(0x0A)
+        if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(line); try? h.close() }
+        else { FileManager.default.createFile(atPath: path, contents: line, attributes: [.posixPermissions: 0o600]) }
     }
 
     private func control(_ j: [String: Any]) -> [String: Any] {
@@ -879,6 +963,46 @@ final class Holder {
             openQueue.removeAll { ($0["seq"] as? Int) == n }
             if j["op"] as? String == "openDone" { openAnswered.insert(n) }
             if openAnswered.count > 50, let oldest = openAnswered.min() { openAnswered.remove(oldest) }
+            return [:]
+        case "ask":
+            // ONR-16 / ONR-20: a typed card from inside this session (`roofd ask`: the Hermes host, or any agent).
+            guard exitedAt == nil else { return ["error": "session exited"] }
+            guard askQueue.count < AskPolicy.maxQueue else { return ["error": "too many cards waiting in this session"] }
+            issueSeq += 1
+            switch AskPolicy.validate(j, seq: issueSeq, shellCardsOn: spec.env[AskPolicy.shellCardsEnv] == "1") {
+            case .failure(let r): return ["error": r.reason]
+            case .success(let a):
+                askQueue.append(a)
+                Holder.receipt(["event": "asked", "session": spec.id, "seq": a.seq, "kind": a.kind.rawValue, "title": a.title,
+                                "source": a.source, "sha256": a.sha256 as Any])
+                return ["seq": a.seq]
+            }
+        case "askStatus":
+            guard let n = j["seq"] as? Int else { return ["error": "no seq"] }
+            askLock.lock(); defer { askLock.unlock() }
+            if let r = askResults[n], r["running"] == nil { askResults[n] = nil; return ["done": true].merging(r) { a, _ in a } }
+            if askResults[n] != nil { return ["done": false, "running": true] }
+            return askQueue.contains { $0.seq == n } ? ["done": false] : ["done": true, "answer": "gone"]
+        case "askDone", "askCancel":
+            guard let n = j["seq"] as? Int else { return ["error": "no seq"] }
+            guard let i = askQueue.firstIndex(where: { $0.seq == n }) else { return ["error": "no such card"] }
+            let a = askQueue.remove(at: i)
+            let cancel = j["op"] as? String == "askCancel"
+            let answer = cancel ? "cancelled" : (j["answer"] as? String == "allow_once" ? "allow_once" : "deny")
+            let by = String((j["by"] as? String ?? (cancel ? "asker" : "owner")).prefix(20))
+            Holder.receipt(["event": "answered", "session": spec.id, "seq": n, "kind": a.kind.rawValue, "title": a.title,
+                            "answer": answer, "by": by])
+            askLock.lock()
+            if answer == "allow_once", let script = a.script {
+                askResults[n] = ["running": true]
+                askLock.unlock()
+                runCardScript(a, script: script)
+            } else {
+                askResults[n] = ["answer": answer, "by": by]
+                askLock.unlock()
+            }
+            if askResults.count > 50, let oldest = askResults.keys.min() { askLock.lock(); askResults[oldest] = nil; askLock.unlock() }
+            evaluateStatus()
             return [:]
         case "issueStatus":
             guard let n = j["seq"] as? Int else { return ["error": "no seq"] }

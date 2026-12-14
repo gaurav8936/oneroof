@@ -127,9 +127,18 @@ public struct LinearMapping: Codable, Equatable, Sendable {
         if !shown { hiddenTeams.append(key); hiddenTeams.sort() }
     }
 
+    /// Whether a team is hidden by this mapping (supports both bare `KEY` and workspace-scoped `wsId::KEY`).
+    public func isTeamHidden(_ teamKey: String, workspaceId: String = "") -> Bool {
+        if hiddenTeams.contains(teamKey) { return true }
+        if !workspaceId.isEmpty && workspaceId != LinearWorkspaceStore.primaryId {
+            return hiddenTeams.contains("\(workspaceId)::\(teamKey)")
+        }
+        return false
+    }
+
     /// Projects of the teams Projects shows.
     public func visible(_ projects: [LinearWorkstream]) -> [LinearWorkstream] {
-        hiddenTeams.isEmpty ? projects : projects.filter { !hiddenTeams.contains($0.team) }
+        hiddenTeams.isEmpty ? projects : projects.filter { !isTeamHidden($0.team, workspaceId: $0.workspaceId) }
     }
 
     // MARK: Check against a team
