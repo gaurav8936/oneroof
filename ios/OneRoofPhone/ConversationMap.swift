@@ -38,6 +38,14 @@ final class MapModel {
         return "\(dur) · \(t.turns ?? milestones.count) turns"
     }
 
+    /// ONR-35: one even slot per turn (top = first, bottom = latest), so every turn can be picked with a finger; the
+    /// time is in the preview instead. Placing them by time piled busy minutes into one spot.
+    func slots() -> [Double] {
+        let n = milestones.count
+        guard n > 0 else { return [] }
+        return n == 1 ? [1] : (0..<n).map { Double($0) / Double(n - 1) }
+    }
+
     /// Where each milestone sits between the session's start (0) and now (1).
     func positions(now: Double = Date().timeIntervalSince1970) -> [Double] {
         guard let t = timeline, !milestones.isEmpty else { return [] }
@@ -84,16 +92,20 @@ final class MapModel {
 }
 
 /// The right-edge timeline: a tick per turn and a dot for now. Drag along it for a preview; let go to jump there.
+/// ONR-35 (owner 14 Dec: "the navigation is not very clear"): evenly spaced turns, a "N turns" pill on top that says
+/// what it is, a drag (not a touch) starts the preview, a tap opens the conversation at the latest turn, and the
+/// terminal keeps clear of it (SessionView).
 struct ProgressRail: View {
     var map: MapModel
     let status: Color
     let onJump: (String) -> Void
     @State private var scrubbing: Int?
+    static let width: CGFloat = 16
 
     var body: some View {
         GeometryReader { g in
             let h = g.size.height
-            let ticks = map.positions()
+            let ticks = map.slots()
             ZStack(alignment: .topTrailing) {
                 // the rail itself, 4 pt, at the far right
                 ZStack(alignment: .top) {
@@ -115,7 +127,7 @@ struct ProgressRail: View {
                 if let i = scrubbing, i < map.milestones.count {
                     let m = map.milestones[i]
                     PreviewBubble(milestone: m, index: i + 1, total: map.milestones.count)
-                        .frame(width: min(250, g.size.width * 0.7))
+                        .frame(width: min(250, g.size.width * 0.75))
                         .offset(x: -22, y: max(0, min(h - 96, h * CGFloat(ticks[i]) - 40)))
                         .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .trailing)))
                         .allowsHitTesting(false)
@@ -124,20 +136,39 @@ struct ProgressRail: View {
             .frame(width: g.size.width, height: h, alignment: .topTrailing)
         }
         .frame(width: 280)
-        .padding(.vertical, 6)
-        // Only the right-edge strip takes touches; the rest of the 280 pt is room for the bubble.
+        .padding(.top, map.milestones.isEmpty ? 6 : 30)
+        .padding(.bottom, 6)
+        // The "N turns" pill: says what the rail is; a tap opens the conversation at the latest turn.
+        .overlay(alignment: .topTrailing) {
+            if !map.milestones.isEmpty {
+                Button { if let last = map.milestones.last { onJump(last.id) } } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "text.bubble").font(.system(size: 9, weight: .semibold))
+                        Text("\(map.milestones.count)").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    }
+                    .padding(.horizontal, 5).padding(.vertical, 3)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .foregroundStyle(Look.current.terminalFG.opacity(0.85))
+                }
+                .accessibilityLabel("\(map.milestones.count) turns: open the conversation")
+            }
+        }
+        // Only the right-edge strip takes touches; the rest of the 280 pt is room for the bubble. A drag scrubs
+        // (6 pt before it starts, so a tap or a scroll near the edge never jumps); a tap opens the latest turn.
         .overlay(alignment: .trailing) {
             GeometryReader { g in
                 Color.clear.contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0)
+                    .gesture(DragGesture(minimumDistance: 6)
                         .onChanged { v in pick(y: v.location.y, height: g.size.height) }
                         .onEnded { _ in
                             if let i = scrubbing, i < map.milestones.count { onJump(map.milestones[i].id) }
                             withAnimation(.easeOut(duration: 0.15)) { scrubbing = nil }
                         })
+                    .onTapGesture { if let last = map.milestones.last { onJump(last.id) } }
             }
-            .frame(width: 30)
-            .padding(.vertical, 6)
+            .frame(width: 22)
+            .padding(.top, map.milestones.isEmpty ? 6 : 30)
+            .padding(.bottom, 6)
         }
         .accessibilityElement()
         .accessibilityLabel(map.elapsedText() ?? "Conversation")
@@ -148,7 +179,7 @@ struct ProgressRail: View {
 
     /// The turn nearest the finger; a light tick each time it changes.
     private func pick(y: CGFloat, height: CGFloat) {
-        let ticks = map.positions()
+        let ticks = map.slots()
         guard !ticks.isEmpty, height > 0 else { return }
         let f = Double(max(0, min(1, y / height)))
         let i = ticks.enumerated().min { abs($0.element - f) < abs($1.element - f) }?.offset ?? 0
@@ -177,6 +208,7 @@ struct PreviewBubble: View {
                 .font(.callout).lineLimit(3)
             Text("\(milestone.steps.count) steps" + (milestone.seconds.map { $0 >= 60 ? " · \(Int($0) / 60) m" : "" } ?? ""))
                 .font(.caption2).foregroundStyle(.secondary)
+            Text("Let go to read this turn").font(.caption2.weight(.medium)).foregroundStyle(.teal)   // ONR-35
         }
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))

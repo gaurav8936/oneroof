@@ -69,6 +69,7 @@ struct SessionView: View {
             if let live, isLive {
                 QuestionCard(session: session)
                 LiveTerminalView(model: live)
+                    .padding(.trailing, map.milestones.isEmpty ? 0 : ProgressRail.width)   // ONR-35: text never under the rail
                     .background(Color(uiColor: LiveTerminalModel.background))
                     .overlay(alignment: .trailing) {
                         // LAB-2684: drag the rail for a preview; let go to read that turn.
