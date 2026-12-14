@@ -1,6 +1,6 @@
 # One Roof Build Canvases: UX Consistency Audit & Performance Baseline (2.2.4-dev.1)
 
-**Status:** ACTIVE · **Date:** 2026-12-12 · **Workstream:** LAB-ONEROOF-v2.2.4
+**Status:** SHIPPED (One Roof 2.2.4) · **Date:** 2026-12-12 · **Workstream:** LAB-ONEROOF-v2.2.4
 
 > **One line:** Measured every Build/QA canvas screen on `2.2.4-dev.1+da200d53`: opening screens freezes the main thread for 0.4–4.4 seconds (synchronous disk/emulator loading inside `View.body`), and UX diverges across two separate canvas engines (`WorkbenchCanvas` vs `BoardCanvas`) and three separate shells.
 
@@ -265,3 +265,20 @@ Measured 2026-12-12 17:32 PST on an isolated test copy of `2.2.4-dev.7+3f86437c`
 | **Agents › Build** open | 566.4 ms | 277.3 ms | **274.7 ms** | 3 |
 | **Ship › Build** open | 641.7 ms | 331.5 ms | **315.4 ms** | 2 |
 | **Intake › Build** open | 697.6 ms | 328.3 ms | **347.3 ms** | 2 |
+
+---
+
+## 10. Final Public Release Proof — One Roof `2.2.4` (build `109`)
+
+Shipped **2026-12-13** and verified **7/7** across every public and local surface (`oneroof-release-verify.sh` PASS):
+
+- **Full release gate (candidate tree `b0b17b864eeb`):**
+  - `tools/release-check.sh` + bundle scan (`6,985` files, `238` Learn cards): **PASS**
+  - `functional` (18 journeys across 3 windows): **`409/409` PASS**
+  - `ui` (`ui-gestures.txt`, 15 journeys including updated `G11`): **`35/35` PASS**
+  - `suite` (`C1–C8`, full Swift test classes + every place in both looks): **`481/481` PASS (`0` failed)**
+- **Interleaved A/B perf vs `2.2.3` (`scratchpad/release-2.2.4/ab-t1`, `ab-t1-hm`):**
+  - **44/46** gestures faster or equal on `2.2.4` (`open-work −17%`, `fling-work −74%`, `open-sessions −20%`, `open-machine −13%`, `open-learn −28%`, `open-evals −11%`, `resize-shrink −27%`).
+  - 4-round targeted rerun on `history,machine`: `fling-history` cleared (`+14%` / `+5 ms`), `open/reopen/fling-machine` faster (`−2%` to `−7%`), `flingup-machine` identical bimodal distribution on both (`2.2.3`: `[4, 83, 9, 94]` vs `2.2.4`: `[86, 90, 5, 102]`, 1s `ResourceMonitor` tick).
+  - Perf baseline stored at `scratchpad/perf/baseline-2.2.4.json`.
+- **Public surfaces (all 7/7 ✓):** `main == develop` (PR `#481`, `#483`, `#482`, `#484`, `#485` — Linux + Mac Woodpecker CI green), signed & Apple-notarized GitHub Release `v2.2.4` (Latest, HTTP `200`), GitHub Pages (`gaurav8936.github.io/oneroof`), `zibajoon.com/oneroof` (Kargo freight `jolly-mite`), and `/Applications/One Roof.app` running `2.2.4` on this Mac.

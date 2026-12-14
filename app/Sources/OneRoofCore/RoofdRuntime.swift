@@ -214,6 +214,7 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
             st.program = (s["program"] as? [String: Any]).flatMap(ProgramStatusRecord.init(json:))   // LAB-2922
             st.parent = (s["parent"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-2920
             st.openRequests = (s["open"] as? [[String: Any]] ?? []).compactMap(OpenRequest.init(json:))   // LAB-2926
+            st.asks = (s["asks"] as? [[String: Any]] ?? []).compactMap(AskRequest.init(json:))   // ONR-16 / ONR-20
             return st
         } else {
             // LAB-2922: a plain shell has no status, unless the program in it reports one (OSC 7501: a build, a deploy).
@@ -227,6 +228,7 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
             st.program = program
             st.parent = (s["parent"] as? String).flatMap { $0.isEmpty ? nil : $0 }   // LAB-2920
             st.openRequests = (s["open"] as? [[String: Any]] ?? []).compactMap(OpenRequest.init(json:))   // LAB-2926
+            st.asks = (s["asks"] as? [[String: Any]] ?? []).compactMap(AskRequest.init(json:))   // ONR-16 / ONR-20
             return st
         }
     }
@@ -366,6 +368,11 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
     /// Answer an agent's issue request (LAB-518): roofd drops it from the session's list and the waiting
     /// `roofd issue` prints the result.
     /// LAB-2926: the app showed a `roof-open` address; `roof-open` stops waiting.
+    /// ONR-16 / ONR-20: the owner's answer to a card (allow_once or deny); `by` is where it was answered.
+    public func askDone(_ id: RuntimeID, seq: Int, allow: Bool, by: String = "mac") throws {
+        try call("askDone", ["id": id, "seq": seq, "answer": allow ? "allow_once" : "deny", "by": by])
+    }
+
     public func openDone(_ id: RuntimeID, seq: Int) throws {
         try call("openDone", ["id": id, "seq": seq])
     }
@@ -375,9 +382,12 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
     }
 
     /// Type the text, then press Enter separately, so a TUI sees a submit and not a newline inside a paste.
+    /// ONR-19: Codex gets one bracketed paste, and Enter waits until the CLI has taken in the text (longer for long text).
     public func submit(_ id: RuntimeID, text: String) throws {
-        try call("input", ["id": id, "text": text])
-        usleep(150_000)
+        let agent = ((try? call("info", ["id": id]))?["agent"] as? String).flatMap(AgentKind.init(rawValue:))
+        let bytes = agent.map { AgentTyping.payload(text, agent: $0) } ?? Array(text.utf8)
+        try call("input", ["id": id, "bytes_b64": Data(bytes).base64EncodedString()])
+        usleep(useconds_t(AgentTyping.enterDelay(bytes: bytes.count) * 1_000_000))
         try call("input", ["id": id, "text": "\r"])
     }
 

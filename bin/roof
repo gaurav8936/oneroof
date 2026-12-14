@@ -24,6 +24,8 @@
 #   roof session <command> [--json]  drive One Roof sessions: ls/info/capture/send/run/kill/wait (`roof session help`)
 #   roof api list|describe <name>|call <method> [JSON]  roofd describes itself: every method's schema and an example
 #   roof events [--session S] [--kind K] [--since SEC] [--json]  follow what happens in sessions (status, ports, exits)
+#   roof ask --title T [--why W] [--kind K] [--script F | --detail D] [--json]  a card in the owner's Inbox; waits (ONR-20)
+#   roof hermes [--profile NAME] [--cwd DIR]   Hermes Agent as a supervised One Roof session (ONR-HERMES-POC)
 set -euo pipefail
 ROOF_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../lib/common.sh
@@ -329,6 +331,26 @@ case "${1:-help}" in
     if [ -n "$bin" ]; then exec "$bin" "$@"; fi
     command -v swift >/dev/null 2>&1 || { echo "roof new-system: no oneroof-new-system build and no swift to build one (set ONEROOF_NEW_SYSTEM_BIN)" >&2; exit 2; }
     exec swift run --package-path "$ROOF_HOME/app" oneroof-new-system "$@" ;;
+  ask) shift
+    # ONR-16 / ONR-20 · a typed card in the owner's Inbox (Mac, iPhone, iPad) from inside a One Roof session: Allow once
+    # or Deny, never "always". With --script, One Roof runs the script after Allow if it is unchanged (Shell cards must be
+    # on: Settings › Shell cards). Exit: 0 allowed (or the script's code) · 3 denied · 4 no answer · 5 refused.
+    #   roof ask --title "Merge PR #12 as admin" --why "the checks are green" --script scratchpad/merge.sh
+    bin="${ROOFD_BIN:-${ONEROOF_ROOFD_BIN:-}}"
+    [ -z "$bin" ] && [ -x "/Applications/One Roof.app/Contents/MacOS/roofd" ] && bin="/Applications/One Roof.app/Contents/MacOS/roofd"
+    [ -n "$bin" ] || { echo "roof ask: no roofd found (run it inside a One Roof session)" >&2; exit 5; }
+    exec "$bin" ask "$@" ;;
+  hermes) shift
+    # ONR-HERMES-POC · Hermes Agent as a supervised One Roof session: clean launch, no terminal tool, every consequence
+    # an Inbox card, model calls through a capped gateway. `roof hermes [--profile NAME] [--cwd DIR]`.
+    host="$ROOF_HOME/tools/acp_host/host.py"
+    [ -f "$host" ] || host="/Applications/One Roof.app/Contents/Resources/acp_host/host.py"
+    [ -f "$host" ] || { echo "roof hermes: the One Roof ACP host is missing" >&2; exit 2; }
+    py=/usr/bin/python3; [ -x /opt/homebrew/bin/python3 ] && py=/opt/homebrew/bin/python3
+    profile=default; cwd="$PWD"
+    while [ $# -gt 0 ]; do case "$1" in --profile) profile="$2"; shift 2 ;; --cwd) cwd="$2"; shift 2 ;; *) echo "roof hermes: unknown option $1" >&2; exit 2 ;; esac; done
+    case "$cwd" in "$HOME/Projects"|"$HOME/Projects/"*) ;; *) cwd="$HOME/Projects" ;; esac   # rule zero
+    exec "$0" session run --label "Hermes" --kind hermes --cwd "$cwd" -- "$py" "$host" --profile "$profile" ;;
   session|api|events) verb="$1"; shift
     # LAB-2920 · agents drive One Roof sessions (after Rex's `rex` CLI): roofd's `ctl` commands. Inside a session the
     # holder sets ONEROOF_ROOFD_BIN; else ROOFD_BIN, the newest roofd build in this checkout, then the installed app's.

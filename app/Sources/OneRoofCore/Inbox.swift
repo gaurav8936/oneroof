@@ -240,7 +240,8 @@ public enum Inbox {
             if let c = d.choices, !c.isEmpty { return choiceButtons(c) }
             var out = [InboxButton(action: .allowOnce, title: "Allow once ↩", primary: true, enabled: d.agent != .opencode,
                                    help: d.agent == .opencode ? "Allow once: pick this one in the agent's own terminal" : "Allow once")]
-            if !d.pattern.hasPrefix("ask:") && d.agent != .opencode {
+            // ONR-16 / ONR-20: a card is answered once; it never becomes an "always" rule.
+            if !d.pattern.hasPrefix("ask:") && !d.isCard && d.agent != .opencode {
                 out.append(InboxButton(action: .always, title: "Always allow this", primary: false, enabled: true,
                                        help: "Always allow \(d.pattern) in \(repo ?? d.repo)"))
             }

@@ -118,7 +118,7 @@ enum SessionCtl {
 
     static func start(_ rest: [String], json: Bool) throws -> String {
         guard let dash = rest.firstIndex(of: "--"), dash + 1 < rest.count else {
-            throw Failure(code: .usage, message: "run [--label L] [--cwd D] -- <argv>")
+            throw Failure(code: .usage, message: "run [--label L] [--cwd D] [--kind hermes] -- <argv>")
         }
         let opts = Array(rest[..<dash]), argv = Array(rest[(dash + 1)...])
         let env0 = ProcessInfo.processInfo.environment
@@ -135,7 +135,13 @@ enum SessionCtl {
         var env = env0.filter { !$0.key.hasPrefix("ONEROOF_") }
         if let caller { env["ONEROOF_PARENT"] = caller }
         if env["TERM"] == nil || env["TERM"] == "dumb" { env["TERM"] = "xterm-256color" }
-        let info = try call("create", ["id": id, "label": label, "cwd": cwd, "argv": argv, "env": env, "cols": 120, "rows": 40])
+        var params: [String: Any] = ["id": id, "label": label, "cwd": cwd, "argv": argv, "env": env, "cols": 120, "rows": 40]
+        // ONR-HERMES-POC: `--kind hermes` starts a session whose own process owns the terminal (`roof hermes`).
+        if let k = value(opts, "--kind") {
+            guard let kind = AgentKind(rawValue: k), kind.ownsTerminal else { throw Failure(code: .usage, message: "--kind takes hermes") }
+            params["kind"] = kind.rawValue
+        }
+        let info = try call("create", params)
         return json ? emit(info, json: true) : id
     }
 

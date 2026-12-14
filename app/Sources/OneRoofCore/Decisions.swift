@@ -192,7 +192,7 @@ public enum DecisionMatcher {
         let all = TerminalText.lines(text)
         let base = max(0, all.count - 80)
         let lines = Array(all[base...]).map(TerminalText.unboxed)
-        let order: [AgentKind] = agent.map { a in a.isHosted ? [a] : [a] + [.claude, .codex, .kimi, .gemini, .agy].filter { $0 != a } }
+        let order: [AgentKind] = agent.map { a in a.ownsTerminal ? [a] : [a] + [.claude, .codex, .kimi, .gemini, .agy].filter { $0 != a } }
             ?? [.claude, .codex, .kimi, .gemini, .agy]
         for k in order {
             if var m = matcher(k)(lines) { m.startLine += base; return m }
@@ -209,7 +209,7 @@ public enum DecisionMatcher {
         case .agy: return antigravity
         case .opencode: return opencode
         case .goose: return goose
-        case .shell: return { _ in nil }
+        case .hermes, .shell: return { _ in nil }   // Hermes asks with typed cards, never on screen
         }
     }
 
@@ -1034,7 +1034,7 @@ public struct AnswerKeys: Equatable, Sendable {
         case .kimi: return ("1", "2", "3")
         case .gemini: return ("1", "2", escape)
         case .agy: return ("y", "a", "n")
-        case .opencode, .goose: return ("", nil, "")
+        case .opencode, .goose, .hermes: return ("", nil, "")
         case .shell: return ("y", nil, "n")
         }
     }

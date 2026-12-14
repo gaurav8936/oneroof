@@ -26,6 +26,7 @@ struct NewSessionSheet: View {
     @State private var text = ""
     @State private var wsId = ""
     @State private var teamKey = ""
+    @State private var teamWorkspaceId = ""
     @State private var projectCode = ""
     @State private var milestonesText = ""
     @State private var textForIssue = ""
@@ -282,13 +283,15 @@ struct NewSessionSheet: View {
     }
 
     /// Linear is connected: Team and Project come from it (LAB-236/237).
-    private var linked: Bool { model.linear.hasKey }
+    private var linked: Bool { model.hasAnyLinearKey }
+    private var multiLinearWorkspaces: Bool { model.connectedLinearWorkspaces.count > 1 }
     private var needsTeam: Bool { kind != .session && useTicket == nil }
 
     /// Open projects, in the picked team (LAB-237), best match for the text first.
     private var openWorkstreams: [LinearWorkstream] {
         Intake.rankWorkstreams(text, model.workstreams.filter {
-            !["completed", "canceled"].contains($0.state) && (teamKey.isEmpty || $0.inTeam(teamKey))  // LAB-2364
+            let wsMatch = teamWorkspaceId.isEmpty || $0.workspaceId.isEmpty || $0.workspaceId == teamWorkspaceId
+            return !["completed", "canceled"].contains($0.state) && (teamKey.isEmpty || ($0.inTeam(teamKey) && wsMatch))  // LAB-2364
                 && (!projectsActiveOnly || ActiveFilter.project($0.state) || $0.id == wsId)
         })
     }
@@ -302,15 +305,23 @@ struct NewSessionSheet: View {
         .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(warn ? t.needsText.color : .clear, lineWidth: 1))
     }
 
-    private var currentTeam: LinearTeamRef? { model.linearTeams.first { $0.key == teamKey } }
+    private var currentTeam: LinearTeamRef? {
+        if !teamWorkspaceId.isEmpty, let exact = model.linearTeams.first(where: { $0.key == teamKey && $0.workspaceId == teamWorkspaceId }) {
+            return exact
+        }
+        return model.linearTeams.first { $0.key == teamKey }
+    }
     /// The team the opening message anchors the agent in (LAB-491): the project's team, else the picked one.
     private var openingTeam: String? { currentWorkstream.flatMap { $0.team.isEmpty ? nil : $0.team } ?? (teamKey.isEmpty ? nil : teamKey) }
 
     /// Team first (LAB-237): a ticket or project always has one; a plain session may have none.
     private var teamPicker: some View {
         SearchPicker(prompt: "Search teams",
-                     rows: model.linearTeams.map { tm in .init(id: tm.key, title: "\(tm.key) · \(tm.name)") { pickTeam(tm.key) } },
-                     top: kind == .session ? [.init(id: "∅team", title: "No team") { pickTeam("") }] : []) {
+                     rows: model.linearTeams.map { tm in
+                         .init(id: tm.id.isEmpty ? tm.scopedKey : tm.id,
+                               title: "\(tm.key) · \(tm.name)" + (multiLinearWorkspaces && !tm.workspaceName.isEmpty ? " (\(tm.workspaceName))" : "")) { pickTeam(tm.key, workspaceId: tm.workspaceId) }
+                     },
+                     top: kind == .session ? [.init(id: "∅team", title: "No team") { pickTeam("", workspaceId: "") }] : []) {
             pickerLabel("Team", currentTeam.map { "\($0.key) · \($0.name)" }
                         ?? (model.linearLoading ? "Loading teams…" : kind == .session ? "No team" : "Pick a team"),
                         warn: needsTeam && teamKey.isEmpty)
@@ -321,7 +332,10 @@ struct NewSessionSheet: View {
 
     private var workstreamPicker: some View {
         SearchPicker(prompt: "Search projects",
-                     rows: openWorkstreams.map { w in .init(id: w.id, title: Self.short("\(w.wsId ?? "") · \(w.title)")) { pickWorkstream(w) } },
+                     rows: openWorkstreams.map { w in
+                         .init(id: w.id,
+                               title: Self.short("\(w.wsId ?? "") · \(w.title)" + (multiLinearWorkspaces && !w.workspaceName.isEmpty ? " [\(w.workspaceName)]" : ""))) { pickWorkstream(w) }
+                     },
                      top: linked ? [.init(id: "∅project", title: "No project") {
                          wsId = ""; selection.issues = []; if kind == .workstream { kind = .session }; refreshOpening() }] : [],
                      bottom: linked ? [.init(id: "+project", title: "New project…") {
@@ -429,7 +443,7 @@ struct NewSessionSheet: View {
         if wsId != w.id { selection.issues = []; IssuePickerPanel.close() }
         if kind == .workstream { kind = .session }
         wsId = w.id; model.loadIssues(w)
-        if !w.team.isEmpty { teamKey = w.team }
+        if !w.team.isEmpty { teamKey = w.team; teamWorkspaceId = w.workspaceId }
         refreshOpening()
         if !SelfTest.isActive {
             Prefs.defaults.set(w.id, forKey: "newWork.lastWorkstream")
@@ -437,9 +451,10 @@ struct NewSessionSheet: View {
         }
     }
 
-    private func pickTeam(_ key: String) {
+    private func pickTeam(_ key: String, workspaceId: String = "") {
         teamKey = key
-        if let w = currentWorkstream, !key.isEmpty, w.team != key { wsId = "" }
+        teamWorkspaceId = workspaceId
+        if let w = currentWorkstream, !key.isEmpty, w.team != key || (!workspaceId.isEmpty && !w.workspaceId.isEmpty && w.workspaceId != workspaceId) { wsId = "" }
         refreshOpening()
         if !SelfTest.isActive { Prefs.defaults.set(key, forKey: "newWork.lastTeam") }
     }
@@ -822,7 +837,8 @@ struct NewSessionSheet: View {
                 }
                 if maxSubagents > 0 {
                     HStack(spacing: 6) {
-                        Text("Pool:").ui(11, .medium).foregroundStyle(t.text3.color)
+                        Text("Suggested helpers:").ui(11, .medium).foregroundStyle(t.text3.color)
+                            .help("Written into the lead's opening message as the helpers it may use. One Roof does not enforce the cap; the session's orchestrator popover shows the helpers it really launched.")
                         ForEach(roster) { slot in
                             HStack(spacing: 4) {
                                 AgentBadge(SeatMark(agent: slot.agent, number: 1), size: 13)
@@ -1000,9 +1016,8 @@ struct NewSessionSheet: View {
 
     private func openWeightCard(_ fam: OpenWeightFamily) -> some View {
         let on = selectedOpenModel == fam.displayName
-        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { r in
-            model.settings.hostedConnections.contains { $0.provider == r.provider }
-        }
+        // ONR-19: green only when a route can really start now (a saved connection with today's prices), not just saved.
+        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { HostedRoutePicker.isLaunchable($0, in: model.settings.hostedConnections) }
         return Button { pickOpenWeightFamily(fam) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
@@ -1057,7 +1072,7 @@ struct NewSessionSheet: View {
                     .buttonStyle(.plain)
                 }
                 ForEach(fam.routes, id: \.id) { route in
-                    let hasKey = model.settings.hostedConnections.contains { $0.provider == route.provider }
+                    let hasKey = HostedRoutePicker.isLaunchable(route, in: model.settings.hostedConnections)
                     let on = agent(mark).isHosted && activeConn?.provider == route.provider && modelName == route.id
                     Button { applyOpenRoute(route, harness: selectedHarness) } label: {
                         HStack(spacing: 5) {
@@ -1100,7 +1115,18 @@ struct NewSessionSheet: View {
             }
             if agent(mark).isHosted {
                 HStack(spacing: 8) {
-                    if let c = activeConn {
+                    if let c = activeConn, let why = hostedBlock {
+                        // ONR-19: say on the route why Start is greyed (most often: prices not checked today).
+                        Text("\(c.name): \(why)").ui(11.5).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button {
+                            close()
+                            NotificationCenter.default.post(name: .openAgentsSettings, object: nil)
+                        } label: {
+                            Text("Re-check in Settings…").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                        }
+                        .buttonStyle(.plain)
+                    } else if let c = activeConn {
                         Text("API · $\(Int(c.sessionBudgetUSD)) session / $\(Int(c.sharedBudgetUSD)) shared cap · Manual approvals")
                             .ui(11.5).foregroundStyle(t.text2.color)
                     } else {
@@ -1164,11 +1190,8 @@ struct NewSessionSheet: View {
             modelTrack = .openWeight
             return
         }
-        // Prefer cheapest route that already has a saved HostedConnection; else cheapest verified route.
-        let bestConfigured = fam.routes.first { r in
-            model.settings.hostedConnections.contains { $0.provider == r.provider }
-        }
-        if let route = bestConfigured ?? fam.routes.first {
+        // ONR-19: cheapest launchable route first, then cheapest with a saved connection, then cheapest verified.
+        if let route = HostedRoutePicker.best(fam.routes, in: model.settings.hostedConnections) {
             applyOpenRoute(route, harness: selectedHarness)
         }
     }
@@ -1178,7 +1201,7 @@ struct NewSessionSheet: View {
         selectedHarness = h
         select(SeatMark(agent: h, number: 1))
         modelTrack = .openWeight
-        if let conn = model.settings.hostedConnections.first(where: { $0.provider == route.provider }) {
+        if let conn = HostedRoutePicker.connection(for: route, in: model.settings.hostedConnections) {
             hostedConnectionID = conn.id
         } else {
             hostedConnectionID = ""
@@ -1673,7 +1696,8 @@ struct NewSessionSheet: View {
             busy = true
             let w = currentWorkstream
             let type: WorkKind = kind == .defect ? .defect : ticketType
-            model.createTicket(kind: type, title: title, details: doneWhen, in: w, team: teamKey, milestone: nil, planSession: false,
+            model.createTicket(kind: type, title: title, details: doneWhen, in: w, team: teamKey,
+                               workspaceId: teamWorkspaceId.isEmpty ? nil : teamWorkspaceId, milestone: nil, planSession: false,
                                images: images) { r in
                 busy = false
                 switch r {

@@ -3,20 +3,152 @@ import OneRoofCore
 
 /// Work: workstreams and tickets from Linear, the intake filter, and sessions planned from tickets.
 extension AppModel {
+    /// All active connected Linear clients: primary (when keyed) followed by enabled additional workspaces.
+    var allLinearClients: [LinearClient] {
+        var out: [LinearClient] = []
+        if linear.hasKey { out.append(linear) }
+        for cfg in linearWorkspaces where cfg.enabled {
+            if let c = extraLinearClients[cfg.id], c.hasKey { out.append(c) }
+        }
+        return out
+    }
+
+    /// True when either the primary Linear key or at least one additional workspace key is connected.
+    var hasAnyLinearKey: Bool { !allLinearClients.isEmpty }
+
+    /// Connected workspace ids + display names (in order: primary first, then additional workspaces).
+    var connectedLinearWorkspaces: [(id: String, name: String)] {
+        allLinearClients.map { c in
+            let fallback = c.workspaceId == LinearWorkspaceStore.primaryId ? "Primary" : c.workspaceId
+            let resolved = linearWorkspaceNames[c.workspaceId] ?? (c.workspaceName.isEmpty ? fallback : c.workspaceName)
+            return (id: c.workspaceId, name: resolved)
+        }
+    }
+
+    /// Resolve the LinearClient responsible for a workspace id (falls back to primary).
+    func linearClient(forWorkspace workspaceId: String?) -> LinearClient {
+        guard let wid = workspaceId, !wid.isEmpty, wid != LinearWorkspaceStore.primaryId else {
+            return linear.hasKey ? linear : (allLinearClients.first ?? linear)
+        }
+        return extraLinearClients[wid] ?? (linear.hasKey ? linear : (allLinearClients.first ?? linear))
+    }
+
+    /// Resolve the LinearClient responsible for a team key (and optional workspace id).
+    func linearClient(forTeam key: String, workspaceId: String? = nil) -> LinearClient {
+        if let wid = workspaceId, !wid.isEmpty {
+            return linearClient(forWorkspace: wid)
+        }
+        if let tm = linearTeams.first(where: { $0.key == key }), !tm.workspaceId.isEmpty {
+            return linearClient(forWorkspace: tm.workspaceId)
+        }
+        return linear.hasKey ? linear : (allLinearClients.first ?? linear)
+    }
+
+    /// Look up an issue state across connected Linear workspaces (tries matching team's workspace first).
+    func linearIssueState(_ id: String, team: String? = nil) -> (name: String, type: String, url: String)? {
+        var ordered: [LinearClient] = []
+        if let team, !team.isEmpty { ordered.append(linearClient(forTeam: team)) }
+        for c in allLinearClients where !ordered.contains(where: { $0.workspaceId == c.workspaceId }) { ordered.append(c) }
+        for c in ordered {
+            if let r = try? c.issueState(id), !r.name.isEmpty { return r }
+        }
+        return nil
+    }
+
+    /// Look up an issue by key across connected Linear workspaces (tries matching team's workspace first).
+    func linearIssue(key: String) -> (issue: LinearIssue, team: String, project: String?)? {
+        let prefix = key.split(separator: "-").first.map(String.init)
+        var ordered: [LinearClient] = []
+        if let prefix, !prefix.isEmpty { ordered.append(linearClient(forTeam: prefix)) }
+        for c in allLinearClients where !ordered.contains(where: { $0.workspaceId == c.workspaceId }) { ordered.append(c) }
+        for c in ordered {
+            if let r = try? c.issue(key: key) { return r }
+        }
+        return nil
+    }
+
+    /// Rebuild additional workspace clients from `linearWorkspaces` and `linearMapping`.
+    func rebuildExtraLinearClients() {
+        extraLinearClients = SelfTest.isActive ? [:] : LinearHub.clients(from: linearWorkspaces, mapping: linearMapping)
+        teams = [:]
+    }
+
+    /// Add a new Linear workspace (either pasting an API key or pointing to an existing key file path), save config, and reload.
+    @discardableResult
+    func addLinearWorkspace(name: String, apiKey: String? = nil, existingKeyPath: String? = nil,
+                            save: Bool = !SelfTest.isActive) throws -> LinearWorkspaceConfig {
+        let id = "ws-" + UUID().uuidString.prefix(8).lowercased()
+        let keyPath: String
+        if let rawKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty {
+            if save {
+                keyPath = try LinearWorkspaceStore.saveKey(rawKey, id: id)
+            } else {
+                keyPath = existingKeyPath ?? ""
+            }
+        } else if let existing = existingKeyPath?.trimmingCharacters(in: .whitespacesAndNewlines), !existing.isEmpty {
+            guard LinearWorkspaceStore.readKey(from: existing) != nil else {
+                throw LinearClient.Failure.api("could not read a Linear API key from \(existing)")
+            }
+            keyPath = existing
+        } else {
+            throw LinearClient.Failure.api("enter a Linear API key or a key file path")
+        }
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cfg = LinearWorkspaceConfig(id: id, name: cleanName.isEmpty ? "Linear workspace" : cleanName, keyPath: keyPath, enabled: true)
+        linearWorkspaces.append(cfg)
+        if save { try LinearWorkspaceStore.save(linearWorkspaces) }
+        if !save, let rawKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty {
+            extraLinearClients[cfg.id] = LinearClient(key: rawKey, mapping: linearMapping, workspaceId: cfg.id, workspaceName: cfg.name)
+        } else {
+            rebuildExtraLinearClients()
+        }
+        linearError = nil
+        workstreamsFetchedAt = nil
+        if hasAnyLinearKey { loadWorkstreams(force: true) }
+        return cfg
+    }
+
+    func updateLinearWorkspace(_ updated: LinearWorkspaceConfig, save: Bool = !SelfTest.isActive) throws {
+        guard let idx = linearWorkspaces.firstIndex(where: { $0.id == updated.id }) else { return }
+        linearWorkspaces[idx] = updated
+        if save { try LinearWorkspaceStore.save(linearWorkspaces) }
+        rebuildExtraLinearClients()
+        linearError = nil
+        workstreamsFetchedAt = nil
+        if hasAnyLinearKey { loadWorkstreams(force: true) } else { workstreams = []; linearTeams = [] }
+    }
+
+    func removeLinearWorkspace(id: String, save: Bool = !SelfTest.isActive) throws {
+        guard let idx = linearWorkspaces.firstIndex(where: { $0.id == id }) else { return }
+        let removed = linearWorkspaces.remove(at: idx)
+        if save {
+            LinearWorkspaceStore.removeKeyIfManaged(removed.keyPath)
+            try LinearWorkspaceStore.save(linearWorkspaces)
+        }
+        extraLinearClients.removeValue(forKey: id)
+        linearWorkspaceNames.removeValue(forKey: id)
+        teams = [:]
+        workstreamsFetchedAt = nil
+        if hasAnyLinearKey { loadWorkstreams(force: true) } else { workstreams = []; linearTeams = [] }
+    }
+
     /// LAB-2102: use a new Linear mapping now (Projects re-reads with it); saved to its file unless in a self-test.
     func applyLinearMapping(_ m: LinearMapping, save: Bool = !SelfTest.isActive) throws {
         if save { try m.save() }
         linearMapping = m
         linear = linear.with(mapping: m)
+        extraLinearClients = extraLinearClients.mapValues { $0.with(mapping: m) }
         loadWorkstreams(force: true)
     }
 
     /// LAB-2102: a key saved in Settings › Linear or Setup: connect with it now, keeping the mapping.
     func reconnectLinear() {
         linear = LinearClient(mapping: linearMapping)
+        if !SelfTest.isActive { linearWorkspaces = LinearWorkspaceStore.load() }
+        rebuildExtraLinearClients()
         linearError = nil
         workstreamsFetchedAt = nil
-        if linear.hasKey { loadWorkstreams(force: true) }
+        if hasAnyLinearKey { loadWorkstreams(force: true) }
     }
 
     /// The projects from Linear: fetched when not loaded yet, when `force`, or when the copy is older than `maxAge`
@@ -24,23 +156,23 @@ extension AppModel {
     /// had this since LAB-546). Also refreshed when a window comes to the front and when the New session sheet opens.
     func loadWorkstreams(force: Bool = false, maxAge: TimeInterval = 30) {
         // LAB-2168: no key, no fetch: a fresh profile shows only the Connect Linear card, never a "no key" error.
-        guard linear.hasKey else { if linearError != nil { linearError = nil }; return }
+        guard hasAnyLinearKey else { if linearError != nil { linearError = nil }; return }
         guard LinearClient.isStale(loaded: !workstreams.isEmpty, fetchedAt: workstreamsFetchedAt, force: force, maxAge: maxAge),
               !linearLoading else { return }
+        let clients = allLinearClients
         linearLoading = true
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
-            do {
-                let ws = try self.linear.workstreams()
-                let teams = (try? self.linear.teams()) ?? []
-                DispatchQueue.main.async {
+            let result = LinearHub.fetchAll(clients: clients)
+            DispatchQueue.main.async {
+                self.linearLoading = false
+                if !result.workstreams.isEmpty || result.errors.isEmpty {
                     self.workstreamsFetchedAt = Date()
-                    if self.workstreams != ws { self.workstreams = ws }
-                    self.linearError = nil; self.linearLoading = false
-                    if !teams.isEmpty, teams != self.linearTeams { self.linearTeams = teams }
+                    if self.workstreams != result.workstreams { self.workstreams = result.workstreams }
                 }
-            } catch {
-                DispatchQueue.main.async { self.linearError = "\(error)"; self.linearLoading = false }
+                if !result.teams.isEmpty, result.teams != self.linearTeams { self.linearTeams = result.teams }
+                for (wid, name) in result.workspaceNames { self.linearWorkspaceNames[wid] = name }
+                self.linearError = result.errors.isEmpty ? nil : result.errors.joined(separator: " · ")
             }
         }
     }
@@ -52,10 +184,11 @@ extension AppModel {
         guard LinearClient.isStale(loaded: issues[w.id] != nil, fetchedAt: issuesFetchedAt[w.id], force: force, maxAge: maxAge) else { return }
         guard !issuesLoading.contains(w.id) else { return }
         issuesLoading.insert(w.id)
+        let client = linearClient(forWorkspace: w.workspaceId)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             do {
-                let list = try self.linear.issues(project: w.id)
+                let list = try client.issues(project: w.id)
                 DispatchQueue.main.async {
                     self.issuesLoading.remove(w.id)
                     self.issuesFetchedAt[w.id] = Date()
@@ -72,10 +205,12 @@ extension AppModel {
         if let w = workstreams.first(where: { $0.id == projectId }) { loadIssues(w, force: force, maxAge: maxAge) }
     }
 
-    func team(_ key: String) throws -> LinearTeam {
-        if let t = teams[key] { return t }
-        let t = try linear.team(key: key)
-        DispatchQueue.main.async { self.teams[key] = t }
+    func team(_ key: String, workspaceId: String? = nil) throws -> LinearTeam {
+        let client = linearClient(forTeam: key, workspaceId: workspaceId)
+        let cacheKey = "\(client.workspaceId)::\(key)"
+        if let t = teams[cacheKey] { return t }
+        let t = try client.team(key: key)
+        DispatchQueue.main.async { self.teams[cacheKey] = t }
         return t
     }
 
@@ -97,7 +232,8 @@ extension AppModel {
                         objective: issue.shortTitle + (issue.description.isEmpty ? "" : "\n\n" + String(issue.description.prefix(600))),
                         // LAB-638: the same opening as the New session sheet (Where Are We, focus, the issue).
                         openingMessage: Intake.sessionOpening(OpeningFocus(
-                            team: w.team, teamName: linearTeams.first { $0.key == w.team }?.name, project: w.wsId, projectTitle: w.title,
+                            team: w.team, teamName: linearTeams.first { $0.key == w.team && ($0.workspaceId == w.workspaceId || w.workspaceId.isEmpty) }?.name,
+                            project: w.wsId, projectTitle: w.title,
                             issues: [PickedIssue(key: issue.identifier, title: issue.shortTitle, state: issue.state, url: issue.url.isEmpty ? nil : issue.url)])),
                         lifecycle: .next, model: d.model.isEmpty ? nil : d.model,
                         ticket: issue.identifier, ticketId: issue.id, ticketTeam: w.team)
@@ -109,19 +245,21 @@ extension AppModel {
     /// Create a ticket after the intake filter; calls back on the main thread. The team is the project's, or, with no
     /// project, the one picked (LAB-237: a ticket always has a team; the project is optional).
     func createTicket(kind: WorkKind, title: String, details: String, in w: LinearWorkstream?, team teamKey: String? = nil,
-                      milestone: String?, planSession: Bool, images: [String] = [],
+                      workspaceId: String? = nil, milestone: String?, planSession: Bool, images: [String] = [],
                       done: @escaping (Result<LinearIssue, Error>) -> Void) {
+        let wid = workspaceId ?? (w?.workspaceId.isEmpty == false ? w?.workspaceId : nil)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             do {
                 guard let key = (teamKey?.isEmpty == false ? teamKey : nil) ?? w?.team, !key.isEmpty else {
                     throw LinearClient.Failure.api("pick a team first")
                 }
-                let t = try self.team(key)
+                let client = self.linearClient(forTeam: key, workspaceId: wid)
+                let t = try self.team(key, workspaceId: client.workspaceId)
                 // LAB-462: pasted images go up to Linear and into the description (a failed upload keeps its path).
-                let description = ImageAttachments.issueDescription(details, images: self.linear.uploadImages(images))
-                let issue = try self.linear.createIssue(team: t, workstream: w, milestone: milestone, title: title,
-                                                       description: description, type: kind.rawValue)
+                let description = ImageAttachments.issueDescription(details, images: client.uploadImages(images))
+                let issue = try client.createIssue(team: t, workstream: w, milestone: milestone, title: title,
+                                                   description: description, type: kind.rawValue)
                 DispatchQueue.main.async {
                     if let w {
                         self.issues[w.id, default: []].append(issue)
@@ -138,10 +276,11 @@ extension AppModel {
     /// Create a Linear project (code · title, milestones) from One Roof (LAB-238); calls back on the main thread.
     func createProject(team: LinearTeamRef, code: String, title: String, summary: String, milestones: [String],
                        done: @escaping (Result<LinearWorkstream, Error>) -> Void) {
+        let client = linearClient(forTeam: team.key, workspaceId: team.workspaceId.isEmpty ? nil : team.workspaceId)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             do {
-                let p = try self.linear.createProject(team: team, code: code, title: title, summary: summary, milestones: milestones)
+                let p = try client.createProject(team: team, code: code, title: title, summary: summary, milestones: milestones)
                 DispatchQueue.main.async {
                     self.workstreams.append(p)
                     self.workstreams.sort { $0.name < $1.name }
@@ -182,28 +321,30 @@ extension AppModel {
     }
 
     /// Move any ticket (from the Work view) to a named state.
-    func moveTicket(id: String, team key: String, to state: String) {
+    func moveTicket(id: String, team key: String, workspaceId: String? = nil, to state: String) {
         var s = Session(name: "", repoPath: Workspace.projectsRoot)
         s.ticketId = id; s.ticketTeam = key
-        moveTicket(of: s, to: state)
+        moveTicket(of: s, workspaceId: workspaceId, to: state)
     }
 
     /// Move the session's ticket to a named state, optionally with a comment; refreshes the cached tickets.
-    func moveTicket(of session: Session, to state: String, comment: String? = nil, done: ((String?) -> Void)? = nil) {
+    func moveTicket(of session: Session, workspaceId: String? = nil, to state: String, comment: String? = nil, done: ((String?) -> Void)? = nil) {
         guard let id = session.ticketId, let key = session.ticketTeam else { return }
+        let wid = workspaceId ?? workstreams.first { $0.wsId == session.workstream }?.workspaceId
+        let client = linearClient(forTeam: key, workspaceId: wid)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             var err: String?
             do {
-                let t = try self.team(key)
-                if let comment { try self.linear.comment(issue: id, body: comment) }
-                try self.linear.setState(issue: id, team: t, named: state)
+                let t = try self.team(key, workspaceId: client.workspaceId)
+                if let comment { try client.comment(issue: id, body: comment) }
+                try client.setState(issue: id, team: t, named: state)
             } catch { err = "\(error)" }
             DispatchQueue.main.async {
                 for (pid, list) in self.issues {
                     if let i = list.firstIndex(where: { $0.id == id }) {
-                        self.issues[pid]?[i].state = self.linear.mapping.stateName(state)   // LAB-2102: the team's own name
-                        self.issues[pid]?[i].stateType = LinearMapping.stateType[self.linear.mapping.canonical(forTeamState: state) ?? state] ?? "started"
+                        self.issues[pid]?[i].state = client.mapping.stateName(state)   // LAB-2102: the team's own name
+                        self.issues[pid]?[i].stateType = LinearMapping.stateType[client.mapping.canonical(forTeamState: state) ?? state] ?? "started"
                     }
                 }
                 if let err { self.lastError = err }
@@ -244,10 +385,11 @@ extension AppModel {
         return lines.joined(separator: "\n\n")
     }
 
-    func ticketStarted(id: String, team key: String) {
+    func ticketStarted(id: String, team key: String, workspaceId: String? = nil) {
+        let client = linearClient(forTeam: key, workspaceId: workspaceId)
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let self, let t = try? self.team(key) else { return }
-            try? self.linear.setState(issue: id, team: t, type: "started")
+            guard let self, let t = try? self.team(key, workspaceId: client.workspaceId) else { return }
+            try? client.setState(issue: id, team: t, type: "started")
         }
     }
 }
@@ -281,7 +423,7 @@ extension AppModel {
     /// new commits in the workspace repos; an issue whose key is in a commit subject moves to QA once, with the
     /// commit in the comment. Issues already Done or Canceled are only marked, never moved back.
     func tickCommitWatch(now: Date = Date()) {
-        guard !SelfTest.isActive, !commitWatchBusy, linear.hasKey else { return }
+        guard !SelfTest.isActive, !commitWatchBusy, hasAnyLinearKey else { return }
         let watched = items.filter { CommitWatch.watches($0.session, now: now) }
         guard let since = watched.compactMap(\.session.launchedAt).min() else { return }
         commitWatchBusy = true

@@ -17,6 +17,13 @@ struct LinearSettings: View {
     @State private var problems: [String]?
     /// Where the key comes from, worked out off the main thread when the pane opens or a key is saved.
     @State private var keySource = ""
+    // Additional Linear workspaces
+    @State private var newWorkspaceName = ""
+    @State private var newWorkspaceKey = ""
+    @State private var newWorkspaceKeyPath = ""
+    @State private var addWorkspaceError: String?
+    @State private var workspaceTesting: Set<String> = []
+    @State private var workspaceTestLines: [String: (text: String, ok: Bool)] = [:]
 
     private func readKeySource() {
         let hasKey = model.linear.hasKey
@@ -33,6 +40,7 @@ struct LinearSettings: View {
     var body: some View {
         Form {
             connect
+            additionalWorkspaces
             recommended
             mapping
         }
@@ -40,16 +48,18 @@ struct LinearSettings: View {
         .onAppear {
             if !loadedDraft { draft = model.linearMapping; loadedDraft = true }
             readKeySource()
-            if model.linear.hasKey && model.linearTeams.isEmpty { model.loadWorkstreams() }
+            if model.hasAnyLinearKey && model.linearTeams.isEmpty { model.loadWorkstreams() }
         }
     }
 
     // MARK: Connect
 
     private var connect: some View {
-        Section("Connect") {
+        Section("Primary workspace") {
             LabeledContent("Status") {
-                Text(model.linear.hasKey ? "Connected" + (keySource.isEmpty ? "" : " · " + keySource) : "Not connected")
+                let wsName = model.linearWorkspaceNames[LinearWorkspaceStore.primaryId]
+                let prefix = model.linear.hasKey ? ("Connected" + (wsName.map { " (\($0))" } ?? "")) : "Not connected"
+                Text(model.linear.hasKey ? prefix + (keySource.isEmpty ? "" : " · " + keySource) : "Not connected")
                     .foregroundStyle(model.linear.hasKey ? Color.primary : Color.secondary)
                     .textSelection(.enabled)
             }
@@ -73,6 +83,69 @@ struct LinearSettings: View {
         }
     }
 
+    // MARK: Additional workspaces
+
+    private var additionalWorkspaces: some View {
+        Section("Additional workspaces") {
+            Text("Connect extra Linear workspaces (for example, a work workspace alongside your personal one). Their teams and projects appear together in Projects and New Session, with a workspace filter.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
+            ForEach(model.linearWorkspaces) { ws in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Toggle(isOn: Binding(get: { ws.enabled }, set: { on in
+                            var copy = ws; copy.enabled = on
+                            try? model.updateLinearWorkspace(copy)
+                        })) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(model.linearWorkspaceNames[ws.id] ?? ws.name).font(.body.weight(.medium))
+                                Text((ws.keyPath as NSString).abbreviatingWithTildeInPath)
+                                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
+                        }
+                        Spacer()
+                        if workspaceTesting.contains(ws.id) {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Test") { testWorkspace(ws) }
+                                .disabled(!ws.enabled)
+                        }
+                        Button("Remove", role: .destructive) { removeWorkspace(ws) }
+                    }
+                    if let line = workspaceTestLines[ws.id] {
+                        Text(line.text).font(.caption).foregroundStyle(line.ok ? Color.secondary : Color.red)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Add a workspace").font(.callout.weight(.semibold))
+                TextField("Workspace name (optional — detected from Linear)", text: $newWorkspaceName)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("Linear API key (lin_api_…)", text: $newWorkspaceKey)
+                    .textFieldStyle(.roundedBorder)
+                HStack(spacing: 8) {
+                    TextField("Or existing key file path (~/.config/…)", text: $newWorkspaceKeyPath)
+                        .textFieldStyle(.roundedBorder)
+                    Button("Choose file…") { chooseKeyFile() }
+                }
+                HStack(spacing: 10) {
+                    Button("Add & test workspace") { addWorkspace() }
+                        .disabled(newWorkspaceKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  && newWorkspaceKeyPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if let err = addWorkspaceError {
+                        Text(err).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Text("Saved in \((LinearWorkspaceStore.configPath as NSString).abbreviatingWithTildeInPath) (mode 0600). Pasted keys are stored under ~/.config/oneroof/linear-workspaces/; existing key files are read in place and never copied.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 4)
+        }
+    }
+
     // MARK: Recommended setup
 
     private var recommended: some View {
@@ -89,7 +162,8 @@ struct LinearSettings: View {
     // MARK: Mapping
 
     private var mapping: some View {
-        Group {
+        let multiWs = model.connectedLinearWorkspaces.count > 1
+        return Group {
             Section("Ticket statuses · your names") {
                 Text("One Roof moves tickets between these six. If a state is called something else in your teams, type its name; leave it as is when it matches.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -115,12 +189,20 @@ struct LinearSettings: View {
             }
             Section("Teams on Projects") {
                 if model.linearTeams.isEmpty {
-                    Text(model.linear.hasKey ? "Reading your teams from Linear…" : "Connect Linear to list your teams.")
+                    Text(model.hasAnyLinearKey ? "Reading your teams from Linear…" : "Connect Linear to list your teams.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     ForEach(model.linearTeams) { team in
-                        Toggle(isOn: Binding(get: { !draft.hiddenTeams.contains(team.key) }, set: { draft.setTeam(team.key, shown: $0) })) {
-                            Text(team.key).font(.system(.body, design: .monospaced)) + Text(team.name != team.key ? "  " + team.name : "")
+                        let scopeKey = team.scopedKey
+                        Toggle(isOn: Binding(get: { !draft.isTeamHidden(team.key, workspaceId: team.workspaceId) },
+                                             set: { draft.setTeam(scopeKey, shown: $0) })) {
+                            HStack(spacing: 6) {
+                                Text(team.key).font(.system(.body, design: .monospaced))
+                                + Text(team.name != team.key ? "  " + team.name : "")
+                                if multiWs && !team.workspaceName.isEmpty {
+                                    Text(team.workspaceName).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                         }
                         .accessibilityLabel("Show team \(team.key) \(team.name) on Projects")
                     }
@@ -131,7 +213,7 @@ struct LinearSettings: View {
                     Button("Save mapping") { save() }.disabled(draft == model.linearMapping)
                     Button("Use the recommended names") { draft = .standard }.disabled(draft.isStandard)
                     Spacer()
-                    Button("Check against Linear") { check() }.disabled(!model.linear.hasKey || model.linearTeams.isEmpty || checking)
+                    Button("Check against Linear") { check() }.disabled(!model.hasAnyLinearKey || model.linearTeams.isEmpty || checking)
                     if checking { ProgressView().controlSize(.small) }
                 }
                 if let l = saveLine { Text(l.text).font(.caption).foregroundStyle(l.ok ? Color.secondary : Color.red) }
@@ -173,15 +255,77 @@ struct LinearSettings: View {
         let c = model.linear
         DispatchQueue.global(qos: .userInitiated).async {
             let line: (String, Bool)
+            var orgName: String?
             do {
                 let r = try c.testConnection()
+                orgName = r.workspace
                 line = ("Connected as \(r.user) · workspace \(r.workspace) · \(r.teams) team\(r.teams == 1 ? "" : "s")", true)
             } catch { line = ("\(error)", false) }
             DispatchQueue.main.async {
                 testing = false; testLine = line
+                if let orgName, !orgName.isEmpty { model.linearWorkspaceNames[LinearWorkspaceStore.primaryId] = orgName }
                 if line.1 { model.loadWorkstreams(force: true) }
             }
         }
+    }
+
+    private func chooseKeyFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a file containing your Linear API key"
+        if panel.runModal() == .OK, let url = panel.url {
+            newWorkspaceKeyPath = (url.path as NSString).abbreviatingWithTildeInPath
+        }
+    }
+
+    private func addWorkspace() {
+        addWorkspaceError = nil
+        let name = newWorkspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = newWorkspaceKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = newWorkspaceKeyPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let cfg = try model.addLinearWorkspace(name: name, apiKey: key.isEmpty ? nil : key, existingKeyPath: path.isEmpty ? nil : path)
+            newWorkspaceName = ""; newWorkspaceKey = ""; newWorkspaceKeyPath = ""
+            testWorkspace(cfg, updateNameIfDefault: name.isEmpty)
+        } catch {
+            addWorkspaceError = "\(error)"
+        }
+    }
+
+    private func testWorkspace(_ ws: LinearWorkspaceConfig, updateNameIfDefault: Bool = false) {
+        workspaceTesting.insert(ws.id)
+        workspaceTestLines[ws.id] = nil
+        let c = model.linearClient(forWorkspace: ws.id)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let line: (String, Bool)
+            var orgName: String?
+            do {
+                let r = try c.testConnection()
+                orgName = r.workspace
+                line = ("Connected as \(r.user) · workspace \(r.workspace) · \(r.teams) team\(r.teams == 1 ? "" : "s")", true)
+            } catch {
+                line = ("\(error)", false)
+            }
+            DispatchQueue.main.async {
+                workspaceTesting.remove(ws.id)
+                workspaceTestLines[ws.id] = line
+                if let orgName, !orgName.isEmpty {
+                    model.linearWorkspaceNames[ws.id] = orgName
+                    if updateNameIfDefault, var current = model.linearWorkspaces.first(where: { $0.id == ws.id }), current.name == "Linear workspace" {
+                        current.name = orgName
+                        try? model.updateLinearWorkspace(current)
+                    }
+                }
+                if line.1 { model.loadWorkstreams(force: true) }
+            }
+        }
+    }
+
+    private func removeWorkspace(_ ws: LinearWorkspaceConfig) {
+        workspaceTestLines.removeValue(forKey: ws.id)
+        try? model.removeLinearWorkspace(id: ws.id)
     }
 
     private func save() {
@@ -191,14 +335,17 @@ struct LinearSettings: View {
 
     private func check() {
         checking = true; problems = nil
-        let c = model.linear.with(mapping: draft), keys = model.linearTeams.prefix(30).map(\.key)
+        let teamsToCheck = Array(model.linearTeams.prefix(30))
+        let clientsByWs: [String: LinearClient] = Dictionary(uniqueKeysWithValues: model.allLinearClients.map { ($0.workspaceId, $0.with(mapping: draft)) })
+        let fallback = model.linear.with(mapping: draft)
         DispatchQueue.global(qos: .userInitiated).async {
             var out: [String] = []
-            for k in keys {
+            for tm in teamsToCheck {
+                let c = clientsByWs[tm.workspaceId] ?? fallback
                 do {
-                    let t = try c.team(key: k)
-                    out += draft.problems(teamKey: k, states: t.states, labels: Array(t.labels.keys))
-                } catch { out.append("\(k): \(error)") }
+                    let t = try c.team(key: tm.key)
+                    out += draft.problems(teamKey: tm.key, states: t.states, labels: Array(t.labels.keys))
+                } catch { out.append("\(tm.key): \(error)") }
             }
             DispatchQueue.main.async { checking = false; problems = out }
         }

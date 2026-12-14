@@ -124,6 +124,8 @@ case "ctl":
     SessionCtl.main(Array(args.dropFirst()))
 case "open":
     OpenURL.run(Array(args.dropFirst()))
+case "ask":
+    AskCommand.run(Array(args.dropFirst()))
 case "attach":
     guard args.count > 1 else { fail("attach <id>") }
     exit(Attach.run(args[1]))

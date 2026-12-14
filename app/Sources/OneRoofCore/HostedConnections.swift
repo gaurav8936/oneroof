@@ -477,3 +477,37 @@ public extension HostedPreparedLaunch {
         return expected.allSatisfy { (profile[$0.key] as? Double) == $0.value }
     }
 }
+
+/// ONR-19 · Which saved connection can start an open-weight route right now. A connection counts as ready only when
+/// it passes `configurationErrors` for that route's model (today's price check included), never just because one is saved.
+public enum HostedRoutePicker {
+    /// A launchable connection for the route's provider, else any saved one for that provider (so the sheet can say why).
+    public static func connection(for route: HostedModel, in connections: [HostedConnection], now: Date = Date()) -> HostedConnection? {
+        let mine = connections.filter { $0.provider == route.provider }
+        return mine.first { errors(route, $0, now).isEmpty } ?? mine.first
+    }
+
+    public static func isLaunchable(_ route: HostedModel, in connections: [HostedConnection], now: Date = Date()) -> Bool {
+        blockReason(route, in: connections, now: now) == nil
+    }
+
+    /// nil when the route can start now; otherwise the first reason it can't.
+    public static func blockReason(_ route: HostedModel, in connections: [HostedConnection], now: Date = Date()) -> String? {
+        guard let c = connection(for: route, in: connections, now: now) else {
+            return "No saved \(route.provider.displayName) connection. Add one in Settings › Seats & accounts."
+        }
+        return errors(route, c, now).first
+    }
+
+    /// The route a family defaults to: the cheapest launchable one, else the cheapest with a saved connection, else the cheapest.
+    public static func best(_ routes: [HostedModel], in connections: [HostedConnection], now: Date = Date()) -> HostedModel? {
+        let sorted = routes.sorted { $0.inputPerMillion < $1.inputPerMillion }
+        return sorted.first { isLaunchable($0, in: connections, now: now) }
+            ?? sorted.first { r in connections.contains { $0.provider == r.provider } }
+            ?? sorted.first
+    }
+
+    private static func errors(_ route: HostedModel, _ c: HostedConnection, _ now: Date) -> [String] {
+        (c.choosing(model: route.id) ?? c).configurationErrors(now: now)
+    }
+}

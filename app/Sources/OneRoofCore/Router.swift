@@ -265,7 +265,7 @@ public extension AgentKind {
         case .codex: return "openai"
         case .gemini, .agy: return "google"
         case .kimi: return "moonshot"
-        case .opencode, .goose: return "hosted"
+        case .opencode, .goose, .hermes: return "hosted"
         case .shell: return "shell"
         }
     }
