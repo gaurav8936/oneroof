@@ -19,7 +19,19 @@ bash ~/Projects/labs/oneroof/bridge/install.sh     # the owner runs it (classifi
 curl -s localhost:3972/health                      # {"ok": true, "name": "roof-bridge", "version": "0.3.0"}
 ```
 
-## Build and upload a new iPhone version
+## Dev release: one command to TestFlight (ONR-37, 14 Dec)
+
+```sh
+bash ~/Projects/labs/oneroof/ios/dev-release.sh   # committed ganarasi/live → archive → upload → waits for TestFlight
+```
+
+Builds from `git archive ganarasi/live` (never dirty files) with a fresh build number (not committed), signs with the
+local Apple Distribution certificate and the three App Store profiles (`ios/asc-profiles.py`; gotcha
+`20261214_iphone_upload_fails_cloud_signing_permission_on_a_new_mac.md`), uploads with the API key and polls
+App Store Connect until the build is VALID, then DMs the owner. Log and history: `~/.local/state/oneroof-ios/`.
+The App Store release (notes, screenshots, submit for review) is a separate, later prod step.
+
+## Build and upload a new iPhone version (by hand, older way)
 
 1. In `ios/project.yml`, raise `MARKETING_VERSION` and set `CURRENT_PROJECT_VERSION` to `$(date +%Y%m%d%H%M)`, then run `xcodegen`.
 2. Archive:
