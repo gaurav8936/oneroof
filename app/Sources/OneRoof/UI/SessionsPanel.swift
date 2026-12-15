@@ -170,7 +170,8 @@ struct SessionsPanel: View {
             SessionRow(row: model.rowData(item, now: now), density: .full, selected: win.selectedId == item.id, ring: t.sidebar,
                        onRename: { model.rename(item, $0) }, onClose: closeAction(item),
                        closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
-                .modifier(RunTerminalIndent(isRun: item.session.parentSessionId != nil, colour: t.text2.color))
+                .modifier(RunTerminalIndent(isRun: item.session.parentSessionId.flatMap { model.item($0) } != nil,   // ONR-55: only under a listed parent
+                                   colour: t.text2.color))
                 .onTapGesture { win.selectedId = item.id; model.show(.workspace, in: win) }
                 .contextMenu { SessionContextMenu(model: model, item: item, win: win, editStickers: { popoverFor = item.id }) }
                 .popover(isPresented: Binding(get: { popoverFor == item.id }, set: { if !$0 { popoverFor = nil } }), arrowEdge: .trailing) {

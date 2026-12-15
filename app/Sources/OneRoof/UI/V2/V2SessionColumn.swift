@@ -359,7 +359,8 @@ private struct V2SessionList: View {
         return SessionRow(row: model.rowData(item, now: now), density: .full, selected: sel, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
                    closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
-            .modifier(RunTerminalIndent(isRun: item.session.parentSessionId != nil, colour: t.text2.color))
+            .modifier(RunTerminalIndent(isRun: item.session.parentSessionId.flatMap { model.item($0) } != nil,   // ONR-55: only under a listed parent
+                                   colour: t.text2.color))
             .overlay(alignment: .bottomTrailing) {
                 if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)
                     // LAB-2881: the same accent pill as the session's Shell tabs, big enough to see at a glance.

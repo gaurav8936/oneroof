@@ -299,6 +299,7 @@ final class AppModel: ObservableObject {
             if ticks % 60 == 40 { self?.closeIdleFinishedShells(); self?.closeIdleSessions(); self?.closeOrphanShells() }   // LAB-1524 · LAB-1535 · LAB-2311: once a minute
             if ticks % 30 == 15 { self?.checkRoofdOwner() }
             if ticks % 60 == 40 { self?.tickCommitWatch() }
+            if ticks % 15 == 7 { self?.closeChildrenOfEndedParents() }   // ONR-62: reviewers and helpers end with their parent
             if ticks % 15 == 3 { self?.refreshLoopInbox() }   // LAB-1866 · LAB-1919: loop items for Needs you
             if ticks % 1800 == 120 && !SelfTest.isActive { AgentRecordCenter.shared.collect() }   // LAB-2383: the record stays current
             if ticks % 900 == 20 { FlashbackState.tick(first: ticks == 20) }   // LAB-2954 · LAB-2955: archive sessions, register the nightly loop
@@ -615,6 +616,10 @@ final class AppModel: ObservableObject {
     /// The sheet is up in one window (several windows share the model).
     var rebootSheetShown = false
     private var rebootChecked = false
+    /// ONR-62: parent id → when its agent was first seen gone (ParentEndedSweep).
+    var parentEndedSince: [String: Date] = [:]
+    /// ONR-62: children already asked to close, so a slow close is not asked twice.
+    var parentSweepClosing: Set<String> = []
     private var liveSnapshotWritten: RebootResume.LiveSnapshot?
     /// LAB-2926: roof-open requests being shown (session:seq), so one is never opened twice.
     var openRequestsInFlight: Set<String> = []
@@ -1405,6 +1410,24 @@ extension AppModel {
         if let o = item.session.orchestration, o.adversarialReviewEnabled, !o.reviewPhase.isTerminal { stopAdversarialReview(item) }
         for child in startedSessions(of: item) {
             NSLog("One Roof: closing \(child.session.name) with its parent \(item.session.name) (ONR-47)")
+            closeAgent(child, remember: false, cascade: false)
+        }
+    }
+    /// ONR-62 · However a parent ended (Mac Close, the agent's /exit, the iPhone's power button, a bridge close, a
+    /// crash), the agent sessions it started end a minute later. Never while the restart offer is still open.
+    func closeChildrenOfEndedParents(now: Date = Date()) {
+        guard !SelfTest.isActive, rebootChecked, rebootCandidates.isEmpty else { return }
+        let rows = items.map { i in
+            ParentEndedSweep.Row(id: i.id, parentId: i.session.parentSessionId, isAgent: i.session.agent.isAgent,
+                                 agentLive: i.liveAgent != nil, hasRuntime: i.liveAgent != nil || i.endedShell != nil)
+        }
+        parentSweepClosing.formIntersection(rows.filter(\.hasRuntime).map(\.id))
+        for id in ParentEndedSweep.due(rows: rows, endedSince: &parentEndedSince, now: now) where !parentSweepClosing.contains(id) {
+            guard let child = item(id) else { continue }
+            parentSweepClosing.insert(id)
+            let parent = child.session.parentSessionId ?? "?"
+            NSLog("One Roof: closing \(child.session.name): its parent \(parent) ended (ONR-62)")
+            if let o = child.session.orchestration, o.adversarialReviewEnabled, !o.reviewPhase.isTerminal { stopAdversarialReview(child) }
             closeAgent(child, remember: false, cascade: false)
         }
     }
