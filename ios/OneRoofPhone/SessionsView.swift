@@ -54,18 +54,26 @@ struct SessionsView: View {
     }
 
     /// ONR-40: a sub-session (e.g. an adversarial review round) sits under its parent when the parent is listed too.
-    private var sections: [(String, [RemoteSession])] {
-        let ids = Set(shown.map(\.id))
-        return Self.sections(shown.filter { $0.parent == nil || !ids.contains($0.parent!) })
+    private var sections: [(String, [RemoteSession])] { Self.sections(Self.topLevel(shown)) }
+    private func kids(of s: RemoteSession) -> [RemoteSession] { Self.kids(of: s, in: shown) }
+    private func isOpen(_ id: String) -> Bool { Self.isOpen(id, openFamilies) }
+    private func toggle(_ id: String) { withAnimation(.snappy) { openFamilies = Self.toggled(id, openFamilies) } }
+
+    // ONR-40 · shared with the iPad's sessions column (PadSessions.swift); the open set is one @AppStorage key.
+    /// The rows that are not nested: no parent, or a parent that is not in this list.
+    static func topLevel(_ rows: [RemoteSession]) -> [RemoteSession] {
+        let ids = Set(rows.map(\.id))
+        return rows.filter { $0.parent == nil || !ids.contains($0.parent!) }
     }
-    private func kids(of s: RemoteSession) -> [RemoteSession] {
-        shown.filter { $0.parent == s.id }.sorted { ($0.created ?? 0) < ($1.created ?? 0) }
+    /// The sessions `s` started, oldest first (R1, R2, R3).
+    static func kids(of s: RemoteSession, in rows: [RemoteSession]) -> [RemoteSession] {
+        rows.filter { $0.parent == s.id }.sorted { ($0.created ?? 0) < ($1.created ?? 0) }
     }
-    private func isOpen(_ id: String) -> Bool { openFamilies.split(separator: ",").contains(Substring(id)) }
-    private func toggle(_ id: String) {
-        var set = Set(openFamilies.split(separator: ",").map(String.init))
+    static func isOpen(_ id: String, _ stored: String) -> Bool { stored.split(separator: ",").contains(Substring(id)) }
+    static func toggled(_ id: String, _ stored: String) -> String {
+        var set = Set(stored.split(separator: ",").map(String.init))
         if set.contains(id) { set.remove(id) } else { set.insert(id) }
-        withAnimation(.snappy) { openFamilies = set.sorted().joined(separator: ",") }
+        return set.sorted().joined(separator: ",")
     }
 
     @ViewBuilder private func row(_ s: RemoteSession, child: Bool = false, last: Bool = false) -> some View {

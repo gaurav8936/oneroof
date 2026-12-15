@@ -14,6 +14,7 @@ struct PadSessionsList: View {
     @State private var query = ""
     @State private var results: [(RemoteSession, SearchHit?)]?
     @State private var showNew = false
+    @AppStorage("openFamilies") private var openFamilies = ""   // ONR-40: the same open set as the iPhone list
     private var look: Look { Look(stored: lookName) }
 
     private var mine: [RemoteSession] { model.sessions.filter { $0.shell == (kind == .terminals) } }
@@ -41,6 +42,20 @@ struct PadSessionsList: View {
                     selected = started.id
                 }
             }
+    }
+
+    private func padRow(_ s: RemoteSession, child: Bool = false, last: Bool = false) -> some View {
+        HStack(spacing: 0) {
+            if child { TreeElbow(last: last, color: look.text3) }
+            SessionRow(session: s, compact: child)
+        }
+        .tag(s.id)
+        .contextMenu {   // LAB-2868
+            Button(PadGridPicks.contains(s.id) ? "Unpin from the grid" : "Pin to the grid",
+                   systemImage: "square.grid.2x2") { PadGridPicks.toggle(s.id) }
+        }
+        .listRowBackground(selected == s.id ? look.accent.opacity(0.22) : look.surface)
+        .listRowSeparatorTint(look.border)
     }
 
     private var column: some View {
@@ -75,17 +90,21 @@ struct PadSessionsList: View {
                     if model.loaded && shown.isEmpty && model.error == nil {
                         Text(filter == .all ? "Nothing here. Start one with +." : "None in \(filter.rawValue).").foregroundStyle(.secondary)
                     }
-                    ForEach(SessionsView.sections(shown), id: \.0) { title, items in
+                    ForEach(SessionsView.sections(SessionsView.topLevel(shown)), id: \.0) { title, items in
                         Section {
                             ForEach(items) { s in
-                                SessionRow(session: s)
-                                    .tag(s.id)
-                                    .contextMenu {   // LAB-2868
-                                        Button(PadGridPicks.contains(s.id) ? "Unpin from the grid" : "Pin to the grid",
-                                               systemImage: "square.grid.2x2") { PadGridPicks.toggle(s.id) }
+                                padRow(s)
+                                let k = SessionsView.kids(of: s, in: shown)
+                                if !k.isEmpty {   // ONR-40: review rounds under the session that started them
+                                    FamilyStrip(children: k, open: SessionsView.isOpen(s.id, openFamilies)) {
+                                        withAnimation(.snappy) { openFamilies = SessionsView.toggled(s.id, openFamilies) }
                                     }
-                                    .listRowBackground(selected == s.id ? look.accent.opacity(0.22) : look.surface)
-                                    .listRowSeparatorTint(look.border)
+                                    .listRowBackground(look.surface)
+                                    .listRowSeparator(.hidden, edges: .top)
+                                    if SessionsView.isOpen(s.id, openFamilies) {
+                                        ForEach(k) { c in padRow(c, child: true, last: c.id == k.last?.id) }
+                                    }
+                                }
                             }
                         } header: {
                             Text(title.uppercased()).font(.caption.weight(.bold)).foregroundStyle(look.text2)
