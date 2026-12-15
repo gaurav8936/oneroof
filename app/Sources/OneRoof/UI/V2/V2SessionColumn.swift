@@ -355,14 +355,12 @@ private struct V2SessionList: View {
                     Rectangle().fill(t.text3.color.opacity(0.55)).frame(width: 10, height: 2)
                     VStack(alignment: .leading, spacing: 3) {
                         row(rev, now: now)
-                        // ONR-66: the REVIEWER tag and the reviewer's state on their own line under the row.
-                        HStack(spacing: 6) {
-                            Text("REVIEWER").ui(9.5, .bold).tracking(0.5)
-                                .foregroundStyle(t.card.color)
-                                .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(t.accentText.color))
-                                .accessibilityLabel("Reviewer")
-                            reviewerBadge(ReviewHold.state(of: rev.id, in: orch, now: now))
+                        // ONR-66: the REVIEWER tag and the reviewer's state on their own line under the row. Never wrapped:
+                        // when the column is narrow they shorten to R · F17 / ✓ / 4m (owner 12-15).
+                        let st = ReviewHold.state(of: rev.id, in: orch, now: now)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { reviewerTag("REVIEWER"); reviewerBadge(st, compact: false) }
+                            HStack(spacing: 4) { reviewerTag("R"); reviewerBadge(st, compact: true) }
                         }
                         .padding(.leading, 50).padding(.bottom, 4)
                     }
@@ -375,22 +373,58 @@ private struct V2SessionList: View {
         .padding(.bottom, 4)
     }
 
-    @ViewBuilder private func reviewerBadge(_ st: ReviewHold.ReviewerState) -> some View {
-        let (text, colour): (String, Color) = {
+    /// ONR-66 (owner 12-15, option A of the fold control): "▾ 2 reviewers" inside the parent's card folds and opens its
+    /// reviewers; folded it also says how many came back with findings.
+    private func reviewersPill(parent: BoardItem, open: Bool, now: Date) -> some View {
+        let kids = model.items.filter { $0.session.parentSessionId == parent.id && ReviewFold.isReview($0.session) }
+        let withFindings = kids.filter { if case .findings = ReviewHold.state(of: $0.id, in: parent.session.orchestration, now: now) { return true }; return false }.count
+        let label = "\(kids.count) reviewer\(kids.count == 1 ? "" : "s")" + (!open && withFindings > 0 ? " · \(withFindings) with findings" : "")
+        return Button { withAnimation(.easeOut(duration: 0.12)) { toggleFold(parent.id) } } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "triangle.fill").font(.system(size: 9, weight: .heavy))
+                    .rotationEffect(.degrees(open ? 180 : 90))
+                Text(label).ui(11.5, .bold).lineLimit(1)
+            }
+            .foregroundStyle(t.accentText.color)
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .background(Capsule().fill(t.accentText.color.opacity(0.10)))
+            .overlay(Capsule().strokeBorder(t.accentText.color.opacity(0.45), lineWidth: 1))
+            .fixedSize()
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(open ? "Fold the reviewers away" : "Show the reviewers")
+        .accessibilityLabel((open ? "Fold " : "Show ") + label)
+    }
+
+    private func reviewerTag(_ text: String) -> some View {
+        Text(text).ui(9.5, .bold).tracking(0.5).lineLimit(1).fixedSize()
+            .foregroundStyle(t.card.color)
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(t.accentText.color))
+            .accessibilityLabel("Reviewer")
+            .help("Reviewer: an adversarial review session of the session above")
+    }
+
+    /// ONR-66 · a reviewer's state: full ("FINDINGS · 17") or, in a narrow column, compact ("F17"); one line always.
+    @ViewBuilder private func reviewerBadge(_ st: ReviewHold.ReviewerState, compact: Bool) -> some View {
+        let (full, short, colour): (String, String, Color) = {
             switch st {
-            case .working(let s): return ("reviewing \(ReviewHold.elapsedLabel(s))", t.accentText.color)
-            case .pass: return ("PASS", t.statusDone.color)
-            case .findings(let n): return ("FINDINGS · \(n)", t.needsText.color)
-            case .notAnswered: return ("no answer", t.text2.color)
-            case .idle: return ("", t.text3.color)
+            case .working(let s): return ("reviewing \(ReviewHold.elapsedLabel(s))", ReviewHold.elapsedLabel(s), t.accentText.color)
+            case .pass: return ("PASS", "✓", t.statusDone.color)
+            case .findings(let n): return ("FINDINGS · \(n)", "F\(n)", t.needsText.color)
+            case .notAnswered: return ("no answer", "–", t.text2.color)
+            case .idle: return ("", "", t.text3.color)
             }
         }()
-        if !text.isEmpty {
-            Text(text).ui(10.5, .bold).foregroundStyle(colour)
-                .padding(.horizontal, 7).padding(.vertical, 2)
+        if !full.isEmpty {
+            Text(compact ? short : full).ui(10.5, .bold).lineLimit(1).fixedSize()
+                .foregroundStyle(colour)
+                .padding(.horizontal, compact ? 5 : 7).padding(.vertical, 2)
                 .background(Capsule().fill(colour.opacity(0.14)))
                 .overlay(Capsule().strokeBorder(colour.opacity(0.5), lineWidth: 1))
-                .accessibilityLabel("Review state: \(text)")
+                .help(full)
+                .accessibilityLabel("Review state: \(full)")
         }
     }
 
@@ -399,22 +433,9 @@ private struct V2SessionList: View {
         let sel = win.selectedId == item.id || (win.selectedId.flatMap { model.item($0) }?.session.parentSessionId == item.id)
         return SessionRow(row: model.rowData(item, now: now), density: .full, selected: sel, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
-                   closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
+                   closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)",
+                   footer: fold.map { AnyView(reviewersPill(parent: item, open: $0, now: now)) })
             .modifier(RunTerminalIndent(isRun: ReviewFold.isIndented(parentId: item.session.parentSessionId, listed: listed), colour: t.text2.color))
-            .overlay(alignment: .leading) {
-                if let open = fold {   // ONR-66: the parent folds and opens its reviewers
-                    Button { withAnimation(.easeOut(duration: 0.12)) { toggleFold(item.id) } } label: {
-                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .heavy))
-                            .rotationEffect(.degrees(open ? 90 : 0))
-                            .foregroundStyle(t.text.color)
-                            .frame(width: 14, height: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .offset(x: -9)
-                    .help(open ? "Fold the reviewers away" : "Show the reviewers")
-                    .accessibilityLabel(open ? "Fold the reviewers" : "Show the reviewers")
-                }
-            }
             .overlay(alignment: .bottomTrailing) {
                 if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)
                     // LAB-2881: the same accent pill as the session's Shell tabs, big enough to see at a glance.

@@ -64,6 +64,8 @@ struct SessionRow: View {
     /// The row's ✕ (LAB-460), shown on hover or when selected: close a live session (asks first) or remove a stopped one.
     var onClose: (() -> Void)?
     var closeHelp = "Close"
+    /// ONR-66: an extra line inside the card, under everything else (the parent's "▾ 2 reviewers" pill).
+    var footer: AnyView? = nil
     @State private var editing = false
     @State private var hovering = false
     @Environment(\.colorSchemeContrast) private var contrast
@@ -176,6 +178,7 @@ struct SessionRow: View {
                     }
                     .opacity(dimmed ? 0.8 : 1)
                 }
+                if let footer { footer.padding(.top, 3) }
             }
         }
         .padding(.vertical, 7).padding(.horizontal, 8)
