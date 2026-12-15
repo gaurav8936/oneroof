@@ -42,7 +42,9 @@ extension AppModel {
         }
         return RowData(id: i.id, name: i.session.name, mark: SeatMark(agent: i.session.agent, account: i.account ?? i.session.account), status: i.status,
                        caption: caption(for: i), account: i.account ?? i.session.agent.displayName, meta: meta.joined(separator: " · "),
-                       stickers: Sticker.forSession(i.session, status: i.status).filter { $0.id != "dnu" && !($0.id == "next" && i.status == .next) },
+                       stickers: Sticker.forSession(i.session, status: i.status).filter { $0.id != "dnu" && !($0.id == "next" && i.status == .next)
+                           // ONR-66: a reviewer row says REVIEWER in its own tag; its "review"/"adversarial" stickers repeat it.
+                           && !(ReviewFold.isReview(i.session) && ["review", "adversarial"].contains($0.id)) },
                        age: ageText(lastActiveDate(i), now: now), unread: isUnread(i), pinned: i.session.pinned,
                        scheduled: scheduleLabel(i), tint: settings.tintRows ? Pastel.named(i.session.color) : nil,
                        icon: i.session.icon, busy: busy.contains(i.id), ticket: i.session.ticketChip, workstream: i.session.workstream,

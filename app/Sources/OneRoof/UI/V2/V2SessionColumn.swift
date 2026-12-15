@@ -94,13 +94,18 @@ private struct V2SessionList: View {
     let overlay: Bool
     @State private var popoverFor: String?
     @State private var showAllExited = false
-    /// ONR-45: parents whose review sessions are shown open (folded to one line by default).
-    @AppStorage("v2OpenReviewFolds") private var openFoldsRaw = ""
-    private var openFolds: Set<String> { Set(openFoldsRaw.split(separator: ",").map(String.init)) }
+    /// ONR-66 (owner 12-15, option D): a parent's reviewers show under it on a tree, open by default; the parent's
+    /// chevron folds them away (remembered).
+    @AppStorage("v2ClosedReviewFolds") private var closedFoldsRaw = ""
+    private var closedFolds: Set<String> { Set(closedFoldsRaw.split(separator: ",").map(String.init)) }
     private func toggleFold(_ parent: String) {
-        var s = openFolds
+        var s = closedFolds
         if s.contains(parent) { s.remove(parent) } else { s.insert(parent) }
-        openFoldsRaw = s.sorted().joined(separator: ",")
+        closedFoldsRaw = s.sorted().joined(separator: ",")
+    }
+    /// Parents in `rows` with reviewers listed under them.
+    private func reviewParents(_ rows: [BoardItem], listed: Set<String>) -> Set<String> {
+        Set(rows.filter { ReviewFold.isReview($0.session) }.compactMap(\.session.parentSessionId)).intersection(listed)
     }
     @FocusState private var searchFocused: Bool
 
@@ -143,15 +148,19 @@ private struct V2SessionList: View {
                             // ONR-45: each parent's review sessions fold to one line under it.
                             let index = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
                             let listed = Set(rows.map(\.id))   // ONR-55 review R1 #4
-                            ForEach(ReviewFold.entries(rows, expanded: openFolds)) { entry in
+                            let parents = reviewParents(rows, listed: listed)
+                            ForEach(ReviewFold.entries(rows, expanded: parents.subtracting(closedFolds))) { entry in
                                 switch entry {
+                                case .row(let item) where ReviewFold.isReview(item.session) && parents.contains(item.session.parentSessionId ?? ""):
+                                    EmptyView()   // ONR-66: drawn by its parent's tree
                                 case .row(let item):
                                     let n = index[item.id] ?? 0
                                     let tier = tiers[item.id] ?? .now
                                     if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
-                                    row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0, listed: listed).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
+                                    row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0, listed: listed,
+                                        fold: parents.contains(item.id) ? !closedFolds.contains(item.id) : nil).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
                                 case .reviews(let parent, let items, let open):
-                                    reviewFold(parent: parent, items: items, open: open)
+                                    if open { reviewTree(parent: parent, items: items, now: now) }
                                 }
                             }
                             if exited && !showAllExited && g.items.count > rows.count {
@@ -336,31 +345,76 @@ private struct V2SessionList: View {
         .padding(.top, 6)
     }
 
-    /// ONR-45 · the folded line for a parent's review sessions: ▸ Reviews · n sessions · round r/m · VERDICT.
-    private func reviewFold(parent: String, items: [BoardItem], open: Bool) -> some View {
+    /// ONR-66 (option D) · the parent's reviewers on a tree line under it: each a normal row with a REVIEWER tag and
+    /// its own state (working · PASS · FINDINGS n · no answer), no round counter.
+    private func reviewTree(parent: String, items: [BoardItem], now: Date) -> some View {
         let orch = model.item(parent)?.session.orchestration
-        return Button { withAnimation(.easeOut(duration: 0.12)) { toggleFold(parent) } } label: {
-            HStack(spacing: 6) {
-                Text(open ? "▾" : "▸").ui(11).foregroundStyle(t.text3.color)
-                Image(systemName: "shield.lefthalf.filled").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(t.accentText.color)
-                Text(ReviewFold.summary(items: items, orchestration: orch)).ui(11.5).foregroundStyle(t.text2.color).lineLimit(1)
-                Spacer(minLength: 0)
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(items) { rev in
+                HStack(spacing: 0) {
+                    Rectangle().fill(t.text3.color.opacity(0.55)).frame(width: 10, height: 2)
+                    VStack(alignment: .leading, spacing: 3) {
+                        row(rev, now: now)
+                        // ONR-66: the REVIEWER tag and the reviewer's state on their own line under the row.
+                        HStack(spacing: 6) {
+                            Text("REVIEWER").ui(9.5, .bold).tracking(0.5)
+                                .foregroundStyle(t.card.color)
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(t.accentText.color))
+                                .accessibilityLabel("Reviewer")
+                            reviewerBadge(ReviewHold.state(of: rev.id, in: orch, now: now))
+                        }
+                        .padding(.leading, 50).padding(.bottom, 4)
+                    }
+                }
             }
-            .padding(.leading, 26).padding(.trailing, 8).padding(.vertical, 4)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .help(open ? "Fold the review sessions" : "Show the \(items.count) review session\(items.count == 1 ? "" : "s")")
-        .accessibilityLabel(ReviewFold.summary(items: items, orchestration: orch) + (open ? ", open" : ", folded"))
+        .padding(.leading, 2)
+        .overlay(alignment: .leading) { Rectangle().fill(t.text3.color.opacity(0.55)).frame(width: 2).padding(.vertical, 2) }
+        .padding(.leading, 26)
+        .padding(.bottom, 4)
     }
 
-    private func row(_ item: BoardItem, now: Date, tabs: Int = 0, listed: Set<String> = []) -> some View {
+    @ViewBuilder private func reviewerBadge(_ st: ReviewHold.ReviewerState) -> some View {
+        let (text, colour): (String, Color) = {
+            switch st {
+            case .working(let s): return ("reviewing \(ReviewHold.elapsedLabel(s))", t.accentText.color)
+            case .pass: return ("PASS", t.statusDone.color)
+            case .findings(let n): return ("FINDINGS · \(n)", t.needsText.color)
+            case .notAnswered: return ("no answer", t.text2.color)
+            case .idle: return ("", t.text3.color)
+            }
+        }()
+        if !text.isEmpty {
+            Text(text).ui(10.5, .bold).foregroundStyle(colour)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Capsule().fill(colour.opacity(0.14)))
+                .overlay(Capsule().strokeBorder(colour.opacity(0.5), lineWidth: 1))
+                .accessibilityLabel("Review state: \(text)")
+        }
+    }
+
+    private func row(_ item: BoardItem, now: Date, tabs: Int = 0, listed: Set<String> = [], fold: Bool? = nil) -> some View {
         // LAB-2517: the row stays selected while one of its terminal tabs is in front.
         let sel = win.selectedId == item.id || (win.selectedId.flatMap { model.item($0) }?.session.parentSessionId == item.id)
         return SessionRow(row: model.rowData(item, now: now), density: .full, selected: sel, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
                    closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
             .modifier(RunTerminalIndent(isRun: ReviewFold.isIndented(parentId: item.session.parentSessionId, listed: listed), colour: t.text2.color))
+            .overlay(alignment: .leading) {
+                if let open = fold {   // ONR-66: the parent folds and opens its reviewers
+                    Button { withAnimation(.easeOut(duration: 0.12)) { toggleFold(item.id) } } label: {
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .heavy))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                            .foregroundStyle(t.text.color)
+                            .frame(width: 14, height: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: -9)
+                    .help(open ? "Fold the reviewers away" : "Show the reviewers")
+                    .accessibilityLabel(open ? "Fold the reviewers" : "Show the reviewers")
+                }
+            }
             .overlay(alignment: .bottomTrailing) {
                 if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)
                     // LAB-2881: the same accent pill as the session's Shell tabs, big enough to see at a glance.

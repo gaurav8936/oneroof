@@ -127,6 +127,10 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var baselineHead: String?
     /// ONR-65: per-repo baselines for every repo the session changed (nil on sessions saved before).
     public var reviewBaselines: [String: ReviewTargets.Baseline]?
+    /// ONR-67: how long one reviewer may take before the round goes on without it (nil = ReviewHold.defaultMinutes).
+    public var reviewerTimeoutMinutes: Int?
+    /// ONR-67: the owner's "Go on with the verdicts in hand": the round stops waiting for reviewers still at work.
+    public var goOnWithVerdictsInHand: Bool?
     public var rounds: [ReviewRoundRecord]
     /// ONR-48: two different agents review each round at the same time (nil on sessions saved before: one reviewer).
     public var dualReview: Bool?
@@ -329,6 +333,8 @@ public enum OrchestrationPlanner {
         if orch.adversarialReviewEnabled, let rev = orch.reviewerAgent {
             lines.append("Adversarial Review Loop (automated by One Roof, up to \(orch.maxReviewRounds) rounds):")
             lines.append("- When you finish with a diff, One Roof will automatically trigger a read-only cross-family adversarial review by \(rev.displayName).")
+            // ONR-67 (owner 12-15): the parent waits for its review.
+            lines.append("- Then STOP and WAIT: end your turn and do not start other work, commit more or push until One Roof sends you the review result.")
             lines.append("- If findings come back, fix them cleanly with evidence and tests; One Roof will re-verify until PASS or round \(orch.maxReviewRounds). Never push or merge automatically.")
         }
         return lines.joined(separator: "\n")

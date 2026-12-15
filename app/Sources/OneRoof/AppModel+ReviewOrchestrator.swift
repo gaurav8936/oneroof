@@ -61,6 +61,15 @@ extension AppModel {
         }
     }
 
+    /// ONR-67 · "Go on with the verdicts in hand": the round stops waiting for reviewers still at work (next tick).
+    func goOnWithVerdictsInHand(_ item: BoardItem) {
+        update(item) { s in
+            guard var o = s.orchestration, o.reviewPhase == .reviewing else { return }
+            o.goOnWithVerdictsInHand = true
+            s.orchestration = o
+        }
+    }
+
     func togglePauseAdversarialReview(_ item: BoardItem) {
         update(item) { s in
             guard var orch = s.orchestration, orch.adversarialReviewEnabled else { return }
@@ -369,6 +378,11 @@ extension AppModel {
                 parts[k].verdict = .error
                 parts[k].summary = "\(parts[k].agent.displayName) finished without writing its verdict — inspect the reviewer session"
                 changed = true
+            } else if ReviewHold.stopWaiting(age: age, limit: ReviewHold.limit(orch), goOn: orch.goOnWithVerdictsInHand == true) {
+                // ONR-67: a slow reviewer stops holding the round (findings from the others still reach the coder).
+                parts[k].verdict = .error
+                parts[k].summary = ReviewHold.notWaitedFor(parts[k].agent, age: age, goOn: orch.goOnWithVerdictsInHand == true)
+                changed = true
             }
         }
         guard changed else { return }
@@ -394,6 +408,7 @@ extension AppModel {
                 o.rounds[n].finishedAt = Date()
             }
             o.activeVerdictPath = nil
+            o.goOnWithVerdictsInHand = nil   // ONR-67: one round's "go on" only
 
             switch merged.kind {
             case .pass:

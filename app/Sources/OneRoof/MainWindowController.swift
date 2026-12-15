@@ -671,7 +671,21 @@ final class CentreController: NSViewController {
         // LAB-1317: the v2 strip is 34 pt or nothing, known from the centre alone; sized by its intrinsic content it was
         // measured (all five ViewThatFits levels) on every model change: 18 % of the idle main thread.
         strip.sizingOptions = v2 ? [] : [.intrinsicContentSize]
-        for v in [strip, content] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+        // ONR-67: the hold bar under the strip, 58 pt while the selected session's review runs, nothing otherwise.
+        let hold = NSHostingView(rootView: AnyView(CentreThemed(model: m, win: w) { ReviewHoldBar(model: m, win: w) }))
+        hold.sizingOptions = []
+        for v in [strip, hold, content] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+        let holdH = hold.heightAnchor.constraint(equalToConstant: 0)
+        holdH.isActive = true
+        if v2 {
+            m.$items.combineLatest(w.$selectedId).receive(on: DispatchQueue.main).sink { [weak m, weak w] _, _ in
+                DispatchQueue.main.async {
+                    guard let m, let w else { return }
+                    let on = ReviewHoldBar.holding(m, w) != nil ? ReviewHoldBar.height : 0
+                    if holdH.constant != on { holdH.constant = on }
+                }
+            }.store(in: &bag)
+        }
         if v2 {
             let h = strip.heightAnchor.constraint(equalToConstant: 0)
             h.isActive = true
@@ -683,7 +697,9 @@ final class CentreController: NSViewController {
         NSLayoutConstraint.activate([
             strip.topAnchor.constraint(equalTo: root.topAnchor),
             strip.leadingAnchor.constraint(equalTo: root.leadingAnchor), strip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            content.topAnchor.constraint(equalTo: strip.bottomAnchor), content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            hold.topAnchor.constraint(equalTo: strip.bottomAnchor),
+            hold.leadingAnchor.constraint(equalTo: root.leadingAnchor), hold.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            content.topAnchor.constraint(equalTo: hold.bottomAnchor), content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor), content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
         ])
         addChild(terminalArea)
