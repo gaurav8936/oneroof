@@ -1178,7 +1178,7 @@ struct V2InboxPage: View {
             handle(s == .nothing ? .focusBox : s, d, b)
         case .setAside: model.setAside(d); drafts.clear(b.id)
         case .closeSession:
-            if let item = model.item(d.sessionId) { model.closeAgent(item) }
+            if let item = model.item(d.sessionId) { model.closeAgent(item, cascade: true) }
             model.setAside(d); drafts.clear(b.id)
         case .approvePlan, .editPlan, .rejectPlan: break
         }

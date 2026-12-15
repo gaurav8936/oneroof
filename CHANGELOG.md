@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (dev) — Review sessions you can see, steer and close
+
+- **Closing a session closes the sessions it started.** Close or Delete on a coder session now stops its review loop and ends its reviewer and helper sessions too; the confirm dialog names them. The automatic idle rules never do this (ONR-47).
+- **Reviews fold away.** A session's review sessions fold to one line in the session list ("Reviews · 2 sessions · round 2/3 · FINDINGS"), and each review round is one line in the review popover until you open it (ONR-45).
+- **Two reviewers at once.** New Session's review loop now runs two reviewers from different vendors at the same time by default; a round passes only when both pass, and findings both raised are named first (ONR-48).
+- **The same reviewer goes back and forth.** Each round goes to the reviewer already on the task; a new reviewer session opens only for a stated reason (first round, reviewer ended, different reviewer, 3 rounds done, the same findings twice, or "Fresh reviewer next round"), shown on the round (ONR-44).
+- **Agent Analysis.** An Agents tab beside the Viewer shows who started whom (primary, helpers, reviewers) and a timeline of what passed between them (ONR-46).
+
 ## 2.2.5 — Open-weight sessions that start, Hermes errands, and several Linear workspaces
 
 - **Open-weight models start reliably from New Session.** The picker only offers models that are ready (no stale price or missing key), an agent's first message now starts by itself once the agent is ready (Codex readiness, bracketed paste), and the orchestrator popover counts helper sessions correctly (ONR-19).

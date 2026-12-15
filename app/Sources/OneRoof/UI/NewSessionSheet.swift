@@ -44,6 +44,8 @@ struct NewSessionSheet: View {
     @State private var adversarialReview: Bool = true
     @State private var reviewerOverride: AgentKind? = nil
     @State private var maxReviewRounds: Int = 3
+    /// ONR-48 (owner 2026-12-14): reviews usually run with two different agents at the same time.
+    @State private var twoReviewers: Bool = true
     @State private var modelName = ""
     @State private var hostedConnectionID = ""
     @State private var repo = Workspace.projectsRoot
@@ -906,6 +908,12 @@ struct NewSessionSheet: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize()
 
+                Toggle(isOn: $twoReviewers) {
+                    Text(twoReviewers ? "Two reviewers" : "One reviewer").ui(11.5, .medium).foregroundStyle(t.text2.color)
+                }
+                .toggleStyle(.checkbox)
+                .help("Two reviewers: a second agent from another vendor reviews each round at the same time; the round passes only when both pass (ONR-48)")
+
                 Spacer(minLength: 4)
                 Text("Deliver → Review → Fix → Re-verify")
                     .ui(11).foregroundStyle(t.text3.color).lineLimit(1)
@@ -1642,7 +1650,8 @@ struct NewSessionSheet: View {
                 reviewerModel: adversarialReview ? activeReviewerSuggestion.model : nil,
                 maxReviewRounds: maxReviewRounds,
                 reviewPhase: adversarialReview ? .awaitingDeliverable : .inactive,
-                initialCommit: adversarialReview ? AppModel.currentGitHead(repoPath: repo) : nil
+                initialCommit: adversarialReview ? AppModel.currentGitHead(repoPath: repo) : nil,
+                dualReview: adversarialReview ? twoReviewers : nil
             ) : nil
             // LAB-248: a new issue's real key replaces the placeholder (the template is rebuilt unless edited).
             let several = ticket != nil && ticket?.id == useTicket?.id && !moreTickets.isEmpty

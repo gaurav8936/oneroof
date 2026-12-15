@@ -137,154 +137,201 @@ extension AppModel {
         }
     }
 
+    /// ONR-44 / ONR-48: one round = one or two reviewers (two different vendors when the session asks for two). Each
+    /// reviewer goes back and forth in the same session round after round; a new reviewer session opens only for a
+    /// `ReviewSessionReason`, which is recorded on the round and shown in the popover and Agent Analysis.
     private func startAdversarialReviewRound(for item: BoardItem, fingerprint: String, diffSummary: String) {
         guard var orch = item.session.orchestration, orch.canStartReviewRound else { return }
         let nextRound = orch.currentRound + 1
-        let reviewerAgent = orch.reviewerAgent
+        let first = orch.reviewerAgent
             ?? OrchestrationPlanner.pickAdversarialReviewer(
                 coder: item.session.agent,
                 policy: routingPolicy(),
                 usage: seats,
                 settings: settings
             ).agent
+        var agents = [first]
+        if orch.dualReview == true {
+            let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
+            if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled),
+               second != first {
+                agents.append(second)
+                orch.secondReviewerAgent = second
+            }
+        }
         let repo = resolvedReviewRepo(for: item)
         let reviewDir = (settings.projectsFolder as NSString)
             .appendingPathComponent("labs/oneroof/scratchpad/review-loops/\(item.id)/round-\(nextRound)")
-        let verdictPath = (reviewDir as NSString).appendingPathComponent("verdict.md")
         try? FileManager.default.createDirectory(atPath: reviewDir, withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(atPath: verdictPath)
+        let previous = orch.rounds.isEmpty ? [] : orch.activeReviewers
 
-        let prompt = OrchestrationPlanner.reviewerPrompt(
-            coderName: item.session.name,
-            coderAgent: item.session.agent,
-            repoPath: repo,
-            objective: item.session.objective.isEmpty ? item.session.name : item.session.objective,
-            doneWhen: item.session.notes,
-            round: nextRound,
-            maxRounds: orch.maxReviewRounds,
-            verdictPath: verdictPath,
-            diffSummary: diffSummary
-        )
-
-        let revDefaults = settings.defaults(for: reviewerAgent)
-        var revSession = Session(
-            name: "Review R\(nextRound): \(item.session.name)",
-            agent: reviewerAgent,
-            account: revDefaults.account,
-            repoPath: repo,
-            workstream: item.session.workstream,
-            objective: "Adversarial review round \(nextRound)/\(orch.maxReviewRounds) for \(item.session.name)",
-            openingMessage: prompt,
-            tags: ["review", "adversarial"],
-            lifecycle: .next,
-            startInRepo: true,
-            model: orch.reviewerModel ?? (revDefaults.model.isEmpty ? nil : revDefaults.model),
-            ticket: item.session.ticket,
-            ticketId: item.session.ticketId,
-            ticketTeam: item.session.ticketTeam
-        )
-        revSession.parentSessionId = item.id
-        // Read-only review runs in Auto/Full so it doesn't stall on every `git diff` command.
-        revSession.permissionMode = reviewerAgent.isHosted ? .manual : .auto
+        var parts: [ReviewerVerdict] = []
+        for agent in agents {
+            let file = agents.count == 1 ? "verdict.md" : "verdict-\(agent.rawValue).md"
+            let verdictPath = (reviewDir as NSString).appendingPathComponent(file)
+            try? FileManager.default.removeItem(atPath: verdictPath)
+            let prompt = OrchestrationPlanner.reviewerPrompt(
+                coderName: item.session.name,
+                coderAgent: item.session.agent,
+                repoPath: repo,
+                objective: item.session.objective.isEmpty ? item.session.name : item.session.objective,
+                doneWhen: item.session.notes,
+                round: nextRound,
+                maxRounds: orch.maxReviewRounds,
+                verdictPath: verdictPath,
+                diffSummary: diffSummary
+            )
+            let prevId = previous.first(where: { $0.agent == agent })?.sessionId
+            let prevItem = prevId.flatMap { self.item($0) }
+            let decision = ReviewSessionPolicy.decide(.init(
+                reviewerSessionId: prevId,
+                reviewerAlive: prevItem.map { $0.liveAgent != nil && $0.status != .exited } ?? false,
+                reviewerAgent: prevId == nil ? nil : agent,
+                wantedAgent: agent,
+                roundsWithReviewer: prevId.map { ReviewSessionPolicy.roundsReviewed(by: $0, in: orch.rounds) } ?? 0,
+                deadlocked: ReviewSessionPolicy.isDeadlocked(orch.rounds, reviewer: agent),
+                ownerAskedFresh: orch.freshReviewerNext == true))
+            switch decision {
+            case .reuse(let sid):
+                // Same reviewer, next round: the new round's prompt goes into its live conversation.
+                if let rev = self.item(sid) {
+                    deliverOrQueueToCoder(rev, text: "Round \(nextRound): the coder has worked on your findings. Review the CURRENT state again.\n\n" + prompt)
+                }
+                parts.append(ReviewerVerdict(agent: agent, sessionId: sid, verdictPath: verdictPath, sessionNote: decision.note))
+            case .newSession:
+                let revDefaults = settings.defaults(for: agent)
+                var revSession = Session(
+                    name: agents.count == 1 ? "Review R\(nextRound): \(item.session.name)" : "Review R\(nextRound) · \(agent.displayName): \(item.session.name)",
+                    agent: agent,
+                    account: revDefaults.account,
+                    repoPath: repo,
+                    workstream: item.session.workstream,
+                    objective: "Adversarial review round \(nextRound)/\(orch.maxReviewRounds) for \(item.session.name)",
+                    openingMessage: prompt,
+                    tags: ["review", "adversarial"],
+                    lifecycle: .next,
+                    startInRepo: true,
+                    model: agent == orch.reviewerAgent ? (orch.reviewerModel ?? (revDefaults.model.isEmpty ? nil : revDefaults.model))
+                        : (revDefaults.model.isEmpty ? nil : revDefaults.model),
+                    ticket: item.session.ticket,
+                    ticketId: item.session.ticketId,
+                    ticketTeam: item.session.ticketTeam
+                )
+                revSession.parentSessionId = item.id
+                // Read-only review runs in Auto/Full so it doesn't stall on every `git diff` command.
+                revSession.permissionMode = agent.isHosted ? .manual : .auto
+                // ONR-19: the reviewer lives in its coder's window and never takes the selection away.
+                placeInWorkspace(revSession.id, of: item)
+                createPlanned(revSession, launchNow: true, select: false)
+                parts.append(ReviewerVerdict(agent: agent, sessionId: revSession.id, verdictPath: verdictPath, sessionNote: decision.note))
+            }
+        }
 
         let record = ReviewRoundRecord(
             round: nextRound,
-            reviewerAgent: reviewerAgent,
-            reviewerSessionId: revSession.id,
+            reviewerAgent: first,
+            reviewerSessionId: parts.first?.sessionId,
             verdict: .pending,
-            summary: "Reviewing diff…",
+            summary: parts.count > 1 ? "Two reviewers at work…" : "Reviewing diff…",
             details: "",
             diffFingerprint: fingerprint,
             startedAt: Date(),
-            finishedAt: nil
+            finishedAt: nil,
+            reviewers: parts
         )
-
-        orch.reviewerAgent = reviewerAgent
+        orch.reviewerAgent = first
         orch.currentRound = nextRound
         orch.reviewPhase = .reviewing
-        orch.activeReviewerSessionId = revSession.id
-        orch.activeVerdictPath = verdictPath
+        orch.activeReviewerSessionId = parts.first?.sessionId
+        orch.activeVerdictPath = parts.first?.verdictPath
         orch.lastReviewedFingerprint = fingerprint
+        orch.freshReviewerNext = nil
         orch.rounds.append(record)
-
         update(item) { $0.orchestration = orch }
-        // ONR-19: the reviewer lives in its coder's window (not whichever window is in front) and never takes the
-        // selection away from what the owner is looking at.
-        placeInWorkspace(revSession.id, of: item)
-        createPlanned(revSession, launchNow: true, select: false)
     }
 
-    private func pollActiveAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
-        guard let verdictPath = orch.activeVerdictPath else { return }
-        let fileExists = FileManager.default.fileExists(atPath: verdictPath)
-        let reviewerItem = orch.activeReviewerSessionId.flatMap { self.item($0) }
-        let reviewerFinished = reviewerItem == nil || reviewerItem?.status == .done || reviewerItem?.status == .exited
+    /// A reused reviewer still shows its last round's "done" for a moment after the new round is sent: wait this long
+    /// before a reviewer with no verdict counts as finished without one.
+    private static let reviewerGrace: TimeInterval = 90
 
-        guard fileExists || reviewerFinished else { return }
-        guard fileExists,
-              let raw = try? String(contentsOfFile: verdictPath, encoding: .utf8),
-              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            // Reviewer finished without writing verdict.md — pause for owner visibility instead of spinning.
-            if reviewerFinished {
-                update(item) { s in
-                    guard var o = s.orchestration else { return }
-                    if !o.rounds.isEmpty {
-                        o.rounds[o.rounds.count - 1].verdict = .error
-                        o.rounds[o.rounds.count - 1].summary = "Reviewer finished without writing verdict.md — inspect reviewer session"
-                        o.rounds[o.rounds.count - 1].finishedAt = Date()
-                    }
-                    o.reviewPhase = .needsDecision
-                    o.activeVerdictPath = nil
-                    s.orchestration = o
-                }
+    private func pollActiveAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
+        guard let round = orch.rounds.last else { return }
+        var parts = orch.activeReviewers
+        guard !parts.isEmpty else { return }
+        let age = Date().timeIntervalSince(round.startedAt)
+        var changed = false
+        for k in parts.indices where parts[k].verdict == .pending {
+            let path = parts[k].verdictPath
+            guard !path.isEmpty else { continue }
+            let rev = parts[k].sessionId.flatMap { self.item($0) }
+            let finished = (rev == nil || rev?.status == .done || rev?.status == .exited) && age > Self.reviewerGrace
+            let raw = FileManager.default.fileExists(atPath: path) ? (try? String(contentsOfFile: path, encoding: .utf8)) : nil
+            if let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                // ONR-19: consume only a completed verdict, and never let a malformed one end the loop while the reviewer runs.
+                let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+                guard OrchestrationPlanner.verdictReady(reviewerFinished: finished, modifiedAt: modified) else { continue }
+                let parsed = OrchestrationPlanner.parseVerdict(raw)
+                if parsed.kind == .error, !finished { continue }
+                parts[k].verdict = parsed.kind; parts[k].summary = parsed.summary; parts[k].details = parsed.body
+                changed = true
+            } else if finished {
+                // Reviewer finished without writing its verdict — mark it for owner visibility instead of spinning.
+                parts[k].verdict = .error
+                parts[k].summary = "\(parts[k].agent.displayName) finished without writing its verdict — inspect the reviewer session"
+                changed = true
+            }
+        }
+        guard changed else { return }
+        let merged = ReviewMerge.combine(parts)
+        if merged.kind == .pending {
+            update(item) { s in
+                guard let n = s.orchestration?.rounds.indices.last else { return }
+                s.orchestration?.rounds[n].reviewers = parts
             }
             return
         }
-
-        // ONR-19: consume only a completed verdict, and never let a malformed one end the loop while the reviewer runs.
-        let modified = (try? FileManager.default.attributesOfItem(atPath: verdictPath))?[.modificationDate] as? Date
-        guard OrchestrationPlanner.verdictReady(reviewerFinished: reviewerFinished, modifiedAt: modified) else { return }
-        let parsed = OrchestrationPlanner.parseVerdict(raw)
-        if parsed.kind == .error, !reviewerFinished { return }
-        let revAgent = orch.reviewerAgent ?? .codex
+        let revAgent = parts.first(where: { $0.verdict == .findings })?.agent ?? orch.reviewerAgent ?? .codex
         let roundNum = orch.currentRound
 
         update(item) { s in
             guard var o = s.orchestration else { return }
             if !o.rounds.isEmpty {
-                o.rounds[o.rounds.count - 1].verdict = parsed.kind
-                o.rounds[o.rounds.count - 1].summary = parsed.summary
-                o.rounds[o.rounds.count - 1].details = parsed.body
-                o.rounds[o.rounds.count - 1].finishedAt = Date()
+                let n = o.rounds.count - 1
+                o.rounds[n].verdict = merged.kind
+                o.rounds[n].summary = merged.summary
+                o.rounds[n].details = merged.body
+                o.rounds[n].reviewers = parts
+                o.rounds[n].finishedAt = Date()
             }
             o.activeVerdictPath = nil
 
-            switch parsed.kind {
+            switch merged.kind {
             case .pass:
                 o.reviewPhase = .passed
             case .findings:
-                if o.currentRound < o.maxReviewRounds {
-                    o.reviewPhase = .fixing
-                } else {
-                    o.reviewPhase = .needsDecision
-                }
+                o.reviewPhase = o.currentRound < o.maxReviewRounds ? .fixing : .needsDecision
             case .pending, .error:
                 o.reviewPhase = .needsDecision
             }
             s.orchestration = o
         }
 
-        if parsed.kind == .findings, roundNum < orch.maxReviewRounds {
+        if merged.kind == .findings, roundNum < orch.maxReviewRounds {
             let fixText = OrchestrationPlanner.coderFixPrompt(
                 round: roundNum,
                 maxRounds: orch.maxReviewRounds,
                 reviewerAgent: revAgent,
-                verdictBody: parsed.body
+                verdictBody: merged.body
             )
             if let fresh = self.item(item.id) {
                 deliverOrQueueToCoder(fresh, text: fixText)
             }
         }
+    }
+
+    /// ONR-44 · the owner's "Fresh reviewer next round": the next round opens new reviewer sessions.
+    func requestFreshReviewer(_ item: BoardItem, _ on: Bool = true) {
+        update(item) { s in s.orchestration?.freshReviewerNext = on ? true : nil }
     }
 
     private func deliverOrQueueToCoder(_ item: BoardItem, text: String) {

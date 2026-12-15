@@ -139,9 +139,12 @@ extension AppModel {
     func confirmClose(_ item: BoardItem) {
         let a = NSAlert()
         a.messageText = "Close \(item.session.name)?"
-        a.informativeText = item.session.agent.isAgent
+        let started = startedSessions(of: item)   // ONR-47: they close with it
+        let also = started.isEmpty ? "" : "\n\nAlso closes the \(started.count) session\(started.count == 1 ? "" : "s") it started: "
+            + started.prefix(6).map { $0.session.name }.joined(separator: ", ") + (started.count > 6 ? ", …" : "") + "."
+        a.informativeText = (item.session.agent.isAgent
             ? "This ends the agent process. Its conversation stays on disk and can be resumed later."
-            : "This ends the shell."
+            : "This ends the shell.") + also
         a.addButton(withTitle: "Close")
         a.addButton(withTitle: "Cancel")
         // One box per issue the session worked on (LAB-474): each can go to In Review or stay where it is.
@@ -159,7 +162,7 @@ extension AppModel {
         if a.runModal() == .alertFirstButtonReturn {
             let keys = Set(boxes.filter { $0.1.state == .on }.map(\.0))
             if !keys.isEmpty { moveTickets(of: item, keys: keys, to: "QA") }
-            closeAgent(item)
+            closeAgent(item, cascade: true)
         }
     }
 }

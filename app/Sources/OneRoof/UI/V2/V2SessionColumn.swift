@@ -94,6 +94,14 @@ private struct V2SessionList: View {
     let overlay: Bool
     @State private var popoverFor: String?
     @State private var showAllExited = false
+    /// ONR-45: parents whose review sessions are shown open (folded to one line by default).
+    @AppStorage("v2OpenReviewFolds") private var openFoldsRaw = ""
+    private var openFolds: Set<String> { Set(openFoldsRaw.split(separator: ",").map(String.init)) }
+    private func toggleFold(_ parent: String) {
+        var s = openFolds
+        if s.contains(parent) { s.remove(parent) } else { s.insert(parent) }
+        openFoldsRaw = s.sorted().joined(separator: ",")
+    }
     @FocusState private var searchFocused: Bool
 
     /// Exited rows shown before "+ n more ›" (A1.1 shows four).
@@ -132,10 +140,18 @@ private struct V2SessionList: View {
                         let tiers = g.title == "Active" ? Board.activeTiers(rows) : [:]
                         let tiered = Set(tiers.values).count > 1
                         Section {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { n, item in
-                                let tier = tiers[item.id] ?? .now
-                                if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
-                                row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
+                            // ONR-45: each parent's review sessions fold to one line under it.
+                            let index = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+                            ForEach(ReviewFold.entries(rows, expanded: openFolds)) { entry in
+                                switch entry {
+                                case .row(let item):
+                                    let n = index[item.id] ?? 0
+                                    let tier = tiers[item.id] ?? .now
+                                    if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
+                                    row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
+                                case .reviews(let parent, let items, let open):
+                                    reviewFold(parent: parent, items: items, open: open)
+                                }
                             }
                             if exited && !showAllExited && g.items.count > rows.count {
                                 Button { showAllExited = true } label: {
@@ -317,6 +333,24 @@ private struct V2SessionList: View {
             }
         }
         .padding(.top, 6)
+    }
+
+    /// ONR-45 · the folded line for a parent's review sessions: ▸ Reviews · n sessions · round r/m · VERDICT.
+    private func reviewFold(parent: String, items: [BoardItem], open: Bool) -> some View {
+        let orch = model.item(parent)?.session.orchestration
+        return Button { withAnimation(.easeOut(duration: 0.12)) { toggleFold(parent) } } label: {
+            HStack(spacing: 6) {
+                Text(open ? "▾" : "▸").ui(11).foregroundStyle(t.text3.color)
+                Image(systemName: "shield.lefthalf.filled").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(t.accentText.color)
+                Text(ReviewFold.summary(items: items, orchestration: orch)).ui(11.5).foregroundStyle(t.text2.color).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 26).padding(.trailing, 8).padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(open ? "Fold the review sessions" : "Show the \(items.count) review session\(items.count == 1 ? "" : "s")")
+        .accessibilityLabel(ReviewFold.summary(items: items, orchestration: orch) + (open ? ", open" : ", folded"))
     }
 
     private func row(_ item: BoardItem, now: Date, tabs: Int = 0) -> some View {

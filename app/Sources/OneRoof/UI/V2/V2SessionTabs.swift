@@ -24,6 +24,10 @@ struct V2SessionTabs: View {
     @State private var tableOn = false
     /// LAB-3139: popover showing the session's Orchestrator / Adversarial Review Loop state & rounds.
     @State private var showOrchestratorPopover = false
+    /// ONR-45: review rounds are folded to one line each; these are open.
+    @State private var openRounds: Set<Int> = []
+    /// ONR-46: Agent Analysis for the session's tree.
+    @State private var showAgentAnalysis = false
     private var current: Tab {
         switch win.centre {
         case .editor: return .files
@@ -96,6 +100,16 @@ struct V2SessionTabs: View {
             tab(offers > 0 ? "Viewer \(offers)" : "Viewer", .viewer, pad: pad,
                 help: offers > 0 ? "Viewer: \(offers) page\(offers == 1 ? "" : "s") this session is serving or printed" : "Viewer: a browser inside this session") {
                 model.show(.web, in: win)
+            }
+            // ONR-46: next to the Viewer, how the primary agent, its helpers and its reviewers connected.
+            if let item, model.hasAgentTree(item) {
+                tab("Agents", .viewer, pad: pad, on: showAgentAnalysis,
+                    help: "Agent Analysis: the primary agent, the sessions it started and its reviewers, and what passed between them") {
+                    showAgentAnalysis = true
+                }
+                .sheet(isPresented: $showAgentAnalysis) {
+                    AgentAnalysisView(model: model, win: win, focusId: item.id) { showAgentAnalysis = false }
+                }
             }
             // LAB-2517: + Terminal here opens a terminal that belongs to this session (a new tab); ⌘T opens one on its own.
             Button { model.newTerminal(in: item?.session.repoPath, from: item) } label: {
@@ -217,29 +231,26 @@ struct V2SessionTabs: View {
                         Text("Armed: as soon as \(item.session.agent.displayName) finishes a turn with a diff, One Roof automatically launches \(orch.reviewerAgent?.displayName ?? "a cross-family reviewer") and loops until PASS or round \(orch.maxReviewRounds).")
                             .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        ForEach(orch.rounds) { r in
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text("Round \(r.round) · \(r.reviewerAgent.displayName)").ui(11.5, .semibold).foregroundStyle(t.text.color)
-                                    Text(r.verdict.rawValue.uppercased())
-                                        .ui(10, .bold)
-                                        .foregroundStyle(r.verdict == .pass ? t.statusDone.color : r.verdict == .findings ? t.needsText.color : t.text3.color)
-                                    Spacer()
-                                    if let rid = r.reviewerSessionId, let revItem = model.item(rid) {
-                                        Button("Open") {
-                                            showOrchestratorPopover = false
-                                            win.selectedId = revItem.id
-                                            model.show(.workspace, in: win)
-                                        }
-                                        .buttonStyle(.plain).ui(11, .semibold).foregroundStyle(t.accentText.color)
-                                    }
-                                }
-                                Text(r.summary).ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Text("\(orch.rounds.count) round\(orch.rounds.count == 1 ? "" : "s")").ui(10.5).foregroundStyle(t.text3.color)
+                            Spacer()
+                            Button(openRounds.isEmpty ? "Unfold all" : "Fold all") {
+                                openRounds = openRounds.isEmpty ? Set(orch.rounds.map(\.round)) : []
                             }
-                            .padding(8)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(t.card.color))
+                            .buttonStyle(.plain).ui(11, .semibold).foregroundStyle(t.accentText.color)
                         }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(orch.rounds) { r in roundRow(r) }
+                            }
+                        }
+                        .frame(maxHeight: 300)
                     }
+                    Toggle(isOn: Binding(get: { orch.freshReviewerNext == true }, set: { model.requestFreshReviewer(item, $0) })) {
+                        Text("Fresh reviewer next round").ui(11.5).foregroundStyle(t.text2.color)
+                    }
+                    .toggleStyle(.checkbox)
+                    .help("By default the same reviewer continues round after round; tick to open new reviewer sessions for the next round (ONR-44)")
                     HStack(spacing: 8) {
                         Button("Run review now") {
                             model.triggerAdversarialReviewNow(item)
@@ -267,6 +278,52 @@ struct V2SessionTabs: View {
         }
         .padding(14)
         .frame(width: 390)
+    }
+
+    /// ONR-45 · one review round folded to a line (▸ round · reviewers · verdict); open, its summary and each reviewer.
+    private func roundRow(_ r: ReviewRoundRecord) -> some View {
+        let open = openRounds.contains(r.round)
+        let parts = r.reviewers ?? [ReviewerVerdict(agent: r.reviewerAgent, sessionId: r.reviewerSessionId, verdictPath: "",
+                                                    verdict: r.verdict, summary: r.summary)]
+        let tint = { (k: ReviewVerdictKind) in k == .pass ? t.statusDone.color : k == .findings ? t.needsText.color : t.text3.color }
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if open { openRounds.remove(r.round) } else { openRounds.insert(r.round) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(open ? "▾" : "▸").ui(11).foregroundStyle(t.text3.color)
+                    Text("Round \(r.round)").ui(11.5, .semibold).foregroundStyle(t.text.color)
+                    Text(parts.map { $0.agent.displayName }.joined(separator: " + ")).ui(11).foregroundStyle(t.text2.color).lineLimit(1)
+                    Spacer()
+                    Text(r.verdict.rawValue.uppercased()).ui(10, .bold).foregroundStyle(tint(r.verdict))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Round \(r.round), \(r.verdict.rawValue), " + (open ? "open" : "folded"))
+            if open {
+                Text(r.summary).ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                ForEach(parts) { v in
+                    HStack(spacing: 6) {
+                        AgentBadge(SeatMark(agent: v.agent, number: 1), size: 13)
+                        Text(v.agent.displayName).ui(11, .medium).foregroundStyle(t.text.color)
+                        Text(v.verdict.rawValue.uppercased()).ui(10, .bold).foregroundStyle(tint(v.verdict))
+                        if let note = v.sessionNote { Text(note).ui(10.5).foregroundStyle(t.text3.color).lineLimit(1) }
+                        Spacer()
+                        if let rid = v.sessionId, let revItem = model.item(rid) {
+                            Button("Open") {
+                                showOrchestratorPopover = false
+                                win.selectedId = revItem.id
+                                model.show(.workspace, in: win)
+                            }
+                            .buttonStyle(.plain).ui(11, .semibold).foregroundStyle(t.accentText.color)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7).fill(t.card.color))
     }
 
     private func button(_ title: String, _ symbol: String, icon: Bool, _ sel: Selector, _ help: String, on: Bool = false) -> some View {

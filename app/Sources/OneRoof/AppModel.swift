@@ -688,6 +688,7 @@ final class AppModel: ObservableObject {
     /// closed. Nothing is deleted — Delete forever in All sessions does that. ⇧⌘T brings it back.
     func delete(_ item: BoardItem) {
         guard !item.adopted else { return }
+        closeStartedSessions(of: item)   // ONR-47
         rememberClosed(item.session)
         closeOnRemove(item, forever: false)
         guard let k = stored.firstIndex(where: { $0.id == item.id }) else { return }
@@ -699,6 +700,7 @@ final class AppModel: ObservableObject {
     /// LAB-1537 · Delete forever (All sessions only, asked first): the record itself goes.
     func deleteForever(_ item: BoardItem) {
         guard !item.adopted else { return }
+        closeStartedSessions(of: item)   // ONR-47
         rememberClosed(item.session)
         closeOnRemove(item, forever: true)
         stored.removeAll { $0.id == item.id }
@@ -1282,8 +1284,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// End the session in the runtime (its agent or shell process).
-    func closeAgent(_ item: BoardItem, remember: Bool = true) {
+    /// End the session in the runtime (its agent or shell process). `cascade` (ONR-47, set by the owner's own Close and
+    /// Delete): every agent session it started (its reviewers, its helpers, theirs) ends with it, and its review loop
+    /// stops. The quiet rules (idle, finished) never cascade: a reviewer may still be working after its coder went idle.
+    func closeAgent(_ item: BoardItem, remember: Bool = true, cascade: Bool = false) {
+        if cascade { closeStartedSessions(of: item) }
         let group = item.workspaceId ?? item.session.runtimeGroup
         // LAB-1545: a finished session (agent gone, shell open) has neither a live agent nor a group under roofd; its
         // shell's runtime id is what to close. Without this, "Close finished" and the 10-minute rule did nothing.
@@ -1383,4 +1388,24 @@ extension Notification.Name {
     static let newObjective = Notification.Name("oneroof.newObjective")
     static let panelCommand = Notification.Name("oneroof.panelCommand")
     static let shortcutsChanged = Notification.Name("oneroof.shortcutsChanged")
+}
+
+// MARK: ONR-47 · closing a parent closes the sessions it started
+
+extension AppModel {
+    /// The live agent sessions `item` started, directly or through them (reviewers, helpers), nearest first.
+    /// Plain terminals stay: they are the owner's shells (a dev server, a watcher), closed on their own.
+    func startedSessions(of item: BoardItem) -> [BoardItem] {
+        let ids = SessionTree.descendants(of: item.id, parents: items.map { ($0.id, $0.session.parentSessionId) })
+        return ids.compactMap { self.item($0) }.filter { $0.session.agent.isAgent && ($0.liveAgent != nil || $0.endedShell != nil) }
+    }
+
+    /// Stop `item`'s review loop and end every session it started. Recorded in the log, one line per session.
+    func closeStartedSessions(of item: BoardItem) {
+        if let o = item.session.orchestration, o.adversarialReviewEnabled, !o.reviewPhase.isTerminal { stopAdversarialReview(item) }
+        for child in startedSessions(of: item) {
+            NSLog("One Roof: closing \(child.session.name) with its parent \(item.session.name) (ONR-47)")
+            closeAgent(child, remember: false, cascade: false)
+        }
+    }
 }

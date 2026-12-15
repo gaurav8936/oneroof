@@ -509,7 +509,7 @@ struct DecisionsView: View {
                 RoofButton("Set aside") { model.setAside(d); withAnimation(Motion.base) { step(1) } }
                     .help("Nothing more for now: it leaves Needs you, the session stays open")
                 if let item {
-                    RoofButton("Close session", .danger) { model.closeAgent(item); model.setAside(d); withAnimation(Motion.base) { step(1) } }
+                    RoofButton("Close session", .danger) { model.closeAgent(item, cascade: true); model.setAside(d); withAnimation(Motion.base) { step(1) } }
                         .help("End this session")
                 }
                 Spacer()
