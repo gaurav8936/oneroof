@@ -39,6 +39,30 @@ DEVICE = os.environ.get("DEVICE", "iPhone 17 Pro")
 GUARD = os.path.expanduser("~/Projects/_common/agent-guard/bin")
 PROMPT = "Print the numbers 1 to 120, one per line, as plain text only. Do not use any tools or files."
 
+
+def stop_recording(rec):
+    if rec is not None and rec.poll() is None:
+        rec.send_signal(signal.SIGINT)
+        try:
+            rec.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            rec.kill()
+
+
+def follow_up_prompt(k):
+    """ONR-69 review R2: a follow-up whose answer is computed, so the echoed prompt can never count as the reply."""
+    return f"What is 100 + {k + 2}? Reply with only the number, nothing else."
+
+
+def follow_up_answered(screen_text, k):
+    """True only when the agent's answer ({102 + k}) appears AFTER the echoed prompt and the agent is done."""
+    prompt = follow_up_prompt(k)
+    if prompt[:30] not in screen_text:
+        return False
+    tail = screen_text.split(prompt[:30])[-1]
+    tail = tail.split("\n", 1)[1] if "\n" in tail else ""   # skip the rest of the prompt's own line
+    return bool(re.search(r"(?<!\d)%d(?!\d)" % (102 + k), tail)) and not re.search(r"Generating|Thinking|Working|esc to interrupt", tail, re.I)
+
 READABLE = {"claude", "codex", "agy"}   # Gemini is out of scope (owner 12-14: not used)   # the bridge reads their records (ONR-38)
 AGENTS = {   # argv as One Roof starts them, in a mode that cannot change anything
     "claude": (["/opt/homebrew/bin/claude", "--permission-mode", "plan"], {"CLAUDE_CODE_NO_FLICKER": "1"}),
@@ -294,6 +318,7 @@ def main():
     rows = []
     for agent in names:
         t0, fd0 = time.time(), helper_fds()
+        rec = None
         sid = start_session(agent)
         print(f"── {agent}: {sid}", flush=True)
         try:
@@ -310,29 +335,30 @@ def main():
             else:
                 roofd("input", sid, "seq 1 200", "--submit")   # history for the shell to scroll
                 time.sleep(2)
+            turns_done = 0
             if agent != "shell":
                 for k in range(TURNS):        # ONR-69: more turns on the rail (short answers, subscription seats)
-                    roofd("input", sid, f"Reply with exactly one line: turn {k + 2} done", "--submit")
+                    ask = follow_up_prompt(k)
+                    roofd("input", sid, ask, "--submit")
                     for _ in range(30):
                         time.sleep(2)
-                        tail = screen(sid).split("turn %d done" % (k + 2))[-1]
-                        if "turn %d done" % (k + 2) in screen(sid) and not re.search(r"Generating|Thinking|Working|esc to interrupt", tail, re.I):
+                        if follow_up_answered(screen(sid), k):
+                            turns_done += 1
                             break
             open(os.path.join(out, f"{agent}-mac-screen-before.txt"), "w").write(screen(sid))
             mac, watch = MacStandIn(sid), SizeWatch(sid)
             mac.start(); watch.start()
             time.sleep(2)
-            rec = None
             if VISIBLE:
                 subprocess.run(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", dev], capture_output=True)
                 rec = subprocess.Popen(["xcrun", "simctl", "io", dev, "recordVideo", "--force", os.path.join(out, f"{agent}-run.mp4")],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             ok = run_test(dev, "test_1_live_session",
                           {"SB_PAIR": link, "SB_SID": sid, "SB_AGENT": agent, "SB_OUT": out, "SB_MAC_SIZE": "%dx%d" % MAC_SIZE,
-                           "SB_READABLE": "1" if agent in READABLE and not signin else "0"}, os.path.join(out, f"{agent}-xcodebuild.log"))
+                           "SB_READABLE": "1" if agent in READABLE and not signin else "0", "SB_TURNS": str(TURNS)}, os.path.join(out, f"{agent}-xcodebuild.log"))
             time.sleep(1)
-            if rec:
-                rec.send_signal(signal.SIGINT); rec.wait(timeout=20)
+            stop_recording(rec)
+            rec = None
             mac.stop = watch.stop = True
             mac.join(3); watch.join(3)
             lines = open(os.path.join(out, f"results-{agent}.txt")).read().splitlines() if os.path.exists(os.path.join(out, f"results-{agent}.txt")) else []
@@ -345,9 +371,12 @@ def main():
             errs = helper_errors(sid)
             fd1 = helper_fds()
             verdict = "PASS" if ok and not fails and size_ok and not errs and fd1 - fd0 < 30 else "FAIL"
+            if verdict == "PASS" and agent != "shell" and turns_done < TURNS:
+                verdict = "INCOMPLETE"   # ONR-69 review R2: the rail checks need the turns that were asked for
             rows.append((agent, verdict, len([l for l in lines if " PASS " in l]), len(fails), flaps, len(watch.sizes), mac.keys,
                          len(errs), f"{fd0}→{fd1}",
-                         f"{kb / span:.0f} KB/s", ("NOT SIGNED IN: reading not tested" if signin else "blocked: " + blocked.group(0) if blocked else ""), int(time.time() - t0)))
+                         f"{kb / span:.0f} KB/s", ("NOT SIGNED IN: reading not tested" if signin else "blocked: " + blocked.group(0) if blocked else
+                                                   f"turns {turns_done}/{TURNS} answered" if TURNS else ""), int(time.time() - t0)))
             open(os.path.join(out, f"{agent}-sizes.json"), "w").write(json.dumps({"sizes": watch.sizes, "mac_keys": mac.keys, "key_times": mac.key_times,
                                                                                   "answered": {k.decode(errors='replace'): v for k, v in mac.answered.items()}}))
             print(f"   {verdict} · UI fails {len(fails)} · size changes {len(watch.sizes)} (flaps {flaps}) · mac keys {mac.keys} · {kb / span:.0f} KB/s", flush=True)
@@ -358,6 +387,7 @@ def main():
             for l in errs[:5]:
                 print("    helper:", l[:300], flush=True)
         finally:
+            stop_recording(rec)   # ONR-69 review R2: never left running after a failure
             roofd("close", sid)
     ok2 = run_test(dev, "test_2_session_list_families", {"SB_PAIR": link, "SB_AGENT": "list", "SB_OUT": out}, os.path.join(out, "list-xcodebuild.log"))
     lst = open(os.path.join(out, "results-list.txt")).read() if os.path.exists(os.path.join(out, "results-list.txt")) else ""

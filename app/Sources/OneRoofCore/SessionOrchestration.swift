@@ -459,8 +459,23 @@ public enum ReviewDiff {
         guard !ks.isEmpty else { return [] }
         return log.filter { line in
             let subject = line.split(separator: " ", maxSplits: 1).dropFirst().first.map { String($0).lowercased() } ?? ""
-            return ks.contains { subject.contains($0) }
+            return ks.contains { containsKey(subject, $0) }
         }
+    }
+
+    /// Review R2 #2 · a ticket key ("onr-5") matches only as a whole token, never inside "onr-56"; a bracketed workstream
+    /// tag ("[onr-review-sessions]") carries its own edges and matches as written.
+    static func containsKey(_ subject: String, _ key: String) -> Bool {
+        if key.hasPrefix("[") { return subject.contains(key) }
+        var from = subject.startIndex
+        while let r = subject.range(of: key, range: from..<subject.endIndex) {
+            let before = r.lowerBound == subject.startIndex ? nil : subject[subject.index(before: r.lowerBound)]
+            let after = r.upperBound == subject.endIndex ? nil : subject[r.upperBound]
+            let edge: (Character?) -> Bool = { c in c.map { !($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") } ?? true }
+            if edge(before) && edge(after) { return true }
+            from = r.upperBound
+        }
+        return false
     }
 
     /// ONR-65 review R1 #3 · the commits since the baseline that are this session's work: those carrying its keys;

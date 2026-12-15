@@ -665,6 +665,12 @@ def short_place(cwd):
     return c[len("~/Projects/"):] if c.startswith("~/Projects/") else c
 
 
+def is_loop_round(d):
+    """ONR-69: a saved session that is a loop's round (tagged `loop:<id>`), kept out of the Sessions list, its older
+    count and search, as on the Mac."""
+    return any(str(t).strip().lower().startswith("loop:") for t in (d.get("tags") or []))
+
+
 def board():
     """The Mac's Sessions list (Board.merge + the V2 column's rules): one row per saved session that is not archived,
     plus every live roofd session the Mac has not saved (e.g. phone- ones)."""
@@ -748,6 +754,8 @@ def board():
         if rid:
             seen.add(rid)
         if d.get("archived"):
+            continue
+        if is_loop_round(d):   # ONR-69 review R2: a loop's round lives in Loops (the Mac's SessionScope.isLoop)
             continue
         if r is not None:
             base = summary(r)

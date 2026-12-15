@@ -80,5 +80,24 @@ class ListVerdict(unittest.TestCase):
         self.assertEqual(sb.list_verdict(False, self.PASSES), "FAIL")
 
 
+class FollowUpReplyTests(unittest.TestCase):
+    """ONR-69 review R2: the echoed prompt never counts as the agent's reply."""
+
+    def test_echo_only_is_not_an_answer(self):
+        screen = "> " + sb.follow_up_prompt(0) + "\n\n  ⏺ Thinking…\n"
+        self.assertFalse(sb.follow_up_answered(screen, 0))
+        self.assertFalse(sb.follow_up_answered("> " + sb.follow_up_prompt(0), 0))
+
+    def test_real_reply_after_the_prompt_is_an_answer(self):
+        screen = "> " + sb.follow_up_prompt(0) + "\n\n⏺ 102\n\n> \n"
+        self.assertTrue(sb.follow_up_answered(screen, 0))
+
+    def test_reply_still_generating_or_wrong_number_is_not(self):
+        self.assertFalse(sb.follow_up_answered("> " + sb.follow_up_prompt(1) + "\n⏺ 103\nesc to interrupt\n", 1))
+        self.assertFalse(sb.follow_up_answered("> " + sb.follow_up_prompt(1) + "\n⏺ 1103\n", 1))
+        self.assertFalse(sb.follow_up_answered("no prompt here 103", 1))
+
+
 if __name__ == "__main__":
     unittest.main()
+

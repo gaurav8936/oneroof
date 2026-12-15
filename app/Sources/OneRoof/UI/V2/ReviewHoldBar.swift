@@ -13,7 +13,8 @@ struct ReviewHoldBar: View {
     /// The selected session when its review is running (the bar shows only then).
     static func holding(_ model: AppModel, _ win: WindowState) -> BoardItem? {
         guard let id = win.selectedId, let item = model.item(id), let o = item.session.orchestration,
-              o.adversarialReviewEnabled, o.reviewPhase == .reviewing else { return nil }
+              ReviewHold.showsBar(sessionViewShown: V2SessionTabs.shows(centre: win.centre, viewerPath: win.viewerPath),
+                                  enabled: o.adversarialReviewEnabled, phase: o.reviewPhase) else { return nil }
         return item
     }
 

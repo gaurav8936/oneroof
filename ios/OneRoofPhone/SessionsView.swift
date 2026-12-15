@@ -202,7 +202,8 @@ struct SessionsView: View {
                 var all: [(RemoteSession, SearchHit?)] = []
                 for c in model.allClients {
                     if let r = try? await c.search(q) {
-                        all += r.map { var s = $0.0; s.mac = c.pairing.name; return (s, $0.1) }
+                        // ONR-69 review R2: loop rounds stay out of search too (older bridges still return them).
+                        all += r.filter { !$0.0.isLoopRound }.map { var s = $0.0; s.mac = c.pairing.name; return (s, $0.1) }
                     }
                 }
                 if !Task.isCancelled { results = all }

@@ -240,6 +240,9 @@ final class SimBattery: XCTestCase {
             if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
             check(int("ticks") == ticks0 && int("typed") == typed0, "rail drags send nothing to the Mac")
             shot("5c-after-rail")
+        } else if Int(env["SB_TURNS"] ?? "0") ?? 0 > 0 {
+            // ONR-69 review R2: turns were asked for, so the rail checks must run; fewer turns is a failure, not a skip.
+            check(false, "the rail checks ran: \(env["SB_TURNS"] ?? "?") extra turns were asked for but the phone has \(line()["milestones"] ?? "0") turn(s)")
         } else {
             report("INFO rail previews not checked: fewer than 2 turns (run with --turns)")
         }

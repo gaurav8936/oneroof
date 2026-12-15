@@ -87,6 +87,7 @@ extension AppModel {
             guard var orch = s.orchestration else { return }
             orch.reviewPhase = .inactive
             orch.adversarialReviewEnabled = false
+            orch.goOnWithVerdictsInHand = nil   // review R2: never carried into a later round
             orch.activeReviewerSessionId = nil
             orch.activeVerdictPath = nil
             s.orchestration = orch
@@ -340,6 +341,7 @@ extension AppModel {
         )
         orch.reviewerAgent = first
         orch.currentRound = nextRound
+        orch.goOnWithVerdictsInHand = nil   // review R2: a new round starts waiting again
         orch.reviewPhase = .reviewing
         orch.activeReviewerSessionId = parts.first?.sessionId
         orch.activeVerdictPath = parts.first?.verdictPath
@@ -359,30 +361,31 @@ extension AppModel {
         guard !parts.isEmpty else { return }
         let age = Date().timeIntervalSince(round.startedAt)
         var changed = false
+        let goOn = orch.goOnWithVerdictsInHand == true, limit = ReviewHold.limit(orch)
         for k in parts.indices where parts[k].verdict == .pending {
             let path = parts[k].verdictPath
             guard !path.isEmpty else { continue }
             let rev = parts[k].sessionId.flatMap { self.item($0) }
             let finished = (rev == nil || rev?.status == .done || rev?.status == .exited) && age > Self.reviewerGrace
             let raw = FileManager.default.fileExists(atPath: path) ? (try? String(contentsOfFile: path, encoding: .utf8)) : nil
-            if let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                // ONR-19: consume only a completed verdict, and never let a malformed one end the loop while the reviewer runs.
-                let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
-                guard OrchestrationPlanner.verdictReady(reviewerFinished: finished, modifiedAt: modified) else { continue }
-                let parsed = OrchestrationPlanner.parseVerdict(raw)
-                if parsed.kind == .error, !finished { continue }
-                parts[k].verdict = parsed.kind; parts[k].summary = parsed.summary; parts[k].details = parsed.body
-                changed = true
-            } else if finished {
-                // Reviewer finished without writing its verdict — mark it for owner visibility instead of spinning.
+            let hasText = !(raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+            let settled = hasText && OrchestrationPlanner.verdictReady(reviewerFinished: finished, modifiedAt: modified)
+            let parsed = settled ? OrchestrationPlanner.parseVerdict(raw ?? "") : nil
+            switch ReviewHold.decide(hasText: hasText, settled: settled, parsedIsError: parsed?.kind == .error, finished: finished,
+                                     age: age, limit: limit, goOn: goOn) {
+            case .take:
+                if let parsed { parts[k].verdict = parsed.kind; parts[k].summary = parsed.summary; parts[k].details = parsed.body; changed = true }
+            case .finishedWithoutVerdict:
                 parts[k].verdict = .error
                 parts[k].summary = "\(parts[k].agent.displayName) finished without writing its verdict — inspect the reviewer session"
                 changed = true
-            } else if ReviewHold.stopWaiting(age: age, limit: ReviewHold.limit(orch), goOn: orch.goOnWithVerdictsInHand == true) {
-                // ONR-67: a slow reviewer stops holding the round (findings from the others still reach the coder).
+            case .stopWaiting:   // ONR-67 + review R2 #1: also when a partial file sits there
                 parts[k].verdict = .error
-                parts[k].summary = ReviewHold.notWaitedFor(parts[k].agent, age: age, goOn: orch.goOnWithVerdictsInHand == true)
+                parts[k].summary = ReviewHold.notWaitedFor(parts[k].agent, age: age, goOn: goOn)
                 changed = true
+            case .keepWaiting:
+                break
             }
         }
         guard changed else { return }

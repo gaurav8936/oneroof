@@ -678,7 +678,8 @@ final class CentreController: NSViewController {
         let holdH = hold.heightAnchor.constraint(equalToConstant: 0)
         holdH.isActive = true
         if v2 {
-            m.$items.combineLatest(w.$selectedId).receive(on: DispatchQueue.main).sink { [weak m, weak w] _, _ in
+            // Review R2: the place and the viewer count too (the bar never follows you to Loops or Projects).
+            m.$items.combineLatest(w.$selectedId, w.$centre, w.$viewerPath).receive(on: DispatchQueue.main).sink { [weak m, weak w] _ in
                 DispatchQueue.main.async {
                     guard let m, let w else { return }
                     let on = ReviewHoldBar.holding(m, w) != nil ? ReviewHoldBar.height : 0

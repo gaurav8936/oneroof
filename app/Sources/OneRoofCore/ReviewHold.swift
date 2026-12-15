@@ -14,6 +14,24 @@ public enum ReviewHold {
     /// Stop waiting for a reviewer still at work: past the limit, or the owner said go on.
     public static func stopWaiting(age: TimeInterval, limit: TimeInterval, goOn: Bool) -> Bool { goOn || age >= limit }
 
+    /// Review R2 #1 · what to do with one reviewer still pending this tick. A settled, valid verdict is taken first;
+    /// otherwise (no file, or a partial/unsettled one) the limit and "Go on" apply, so a reviewer that wrote only
+    /// "VERDICT:" and stalled can never hold the round forever.
+    public enum PendingAction: Equatable, Sendable { case take, finishedWithoutVerdict, stopWaiting, keepWaiting }
+
+    public static func decide(hasText: Bool, settled: Bool, parsedIsError: Bool, finished: Bool,
+                              age: TimeInterval, limit: TimeInterval, goOn: Bool) -> PendingAction {
+        if hasText, settled, !parsedIsError || finished { return .take }
+        if !hasText, finished { return .finishedWithoutVerdict }
+        return stopWaiting(age: age, limit: limit, goOn: goOn) ? .stopWaiting : .keepWaiting
+    }
+
+    /// Review R2 (Antigravity #1) · the hold bar shows only over the session itself (where its tabs show), never on
+    /// Loops, Projects, Needs you or any other place, and only while that session's review runs.
+    public static func showsBar(sessionViewShown: Bool, enabled: Bool, phase: ReviewLoopPhase) -> Bool {
+        sessionViewShown && enabled && phase == .reviewing
+    }
+
     /// The note a reviewer that was not waited for gets in place of a verdict.
     public static func notWaitedFor(_ agent: AgentKind, age: TimeInterval, goOn: Bool) -> String {
         goOn ? "\(agent.displayName): you went on without its verdict"
@@ -36,7 +54,10 @@ public enum ReviewHold {
                                                          verdict: r.verdict, summary: r.summary, details: r.details)]
             guard let p = parts.first(where: { $0.sessionId == sessionId }) else { continue }
             switch p.verdict {
-            case .pending: return .working(seconds: max(0, Int(now.timeIntervalSince(r.startedAt))))
+            case .pending:
+                // Review R2 (Antigravity #2): a stopped loop has no reviewer at work, whatever its last round says.
+                guard o.adversarialReviewEnabled, o.reviewPhase == .reviewing else { return .idle }
+                return .working(seconds: max(0, Int(now.timeIntervalSince(r.startedAt))))
             case .pass: return .pass
             case .findings: return .findings(findingCount(p.details))
             case .error: return .notAnswered
