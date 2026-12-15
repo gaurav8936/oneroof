@@ -30,20 +30,25 @@ extension AppModel {
     func triggerAdversarialReviewNow(_ item: BoardItem) {
         // ONR-19: the same round cap as the automatic path; a round past maxReviewRounds is never created.
         guard let orch = item.session.orchestration, orch.canStartReviewRound else { return }
-        let repo = resolvedReviewRepo(for: item)
+        let targets = reviewTargets(for: item)
         let sessionId = item.id
         guard !Self.reviewDiffChecksInFlight.contains(sessionId) else { return }
         Self.reviewDiffChecksInFlight.insert(sessionId)
-        let baseCommit = orch.baselineHead ?? orch.initialCommit
+        let baselines = knownBaselines(orch)
+        let fallback = orch.baselineHead ?? orch.initialCommit
         let keys = ReviewDiff.commitKeys(ticket: item.session.ticket, workstream: item.session.workstream)
+        let start = item.session.repoPath.isEmpty ? Workspace.projectsRoot : item.session.repoPath
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snap = Self.inspectGitDiff(repoPath: repo, base: baseCommit, keys: keys)
+            let snaps = Self.inspectTargets(targets, baselines: baselines, fallbackBase: fallback, keys: keys)
+            let changed = ReviewTargets.changed(snaps, baselines: baselines)
+            let c = ReviewTargets.combined(changed.isEmpty ? snaps : changed)
             DispatchQueue.main.async {
                 Self.reviewDiffChecksInFlight.remove(sessionId)
                 guard let self, let fresh = self.item(sessionId),
                       fresh.session.orchestration?.canStartReviewRound == true else { return }
-                let fp = snap.fingerprint.isEmpty ? "manual-\(Int(Date().timeIntervalSince1970))" : snap.fingerprint
-                self.startAdversarialReviewRound(for: fresh, fingerprint: fp, diffSummary: snap.summary)
+                let fp = c.fingerprint.isEmpty ? "manual-\(Int(Date().timeIntervalSince1970))" : c.fingerprint
+                self.startAdversarialReviewRound(for: fresh, repo: changed.first?.repo ?? targets.first ?? start,
+                                                 fingerprint: fp, diffSummary: c.summary)
             }
         }
     }
@@ -92,22 +97,33 @@ extension AppModel {
     private func maybeTriggerAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
         let sessionId = item.id
         guard !Self.reviewDiffChecksInFlight.contains(sessionId) else { return }
-        let repo = resolvedReviewRepo(for: item)
-        guard !repo.isEmpty else { return }
-        // ONR-19: record what the repo looked like before the coder's work (once per review repo), so files that were
-        // already dirty or untracked never count as a deliverable.
+        // ONR-65: every repo this session changed, wherever it started (a session at ~/Projects reviews the repos
+        // it worked in, linked worktrees included).
+        let targets = reviewTargets(for: item)
+        guard !targets.isEmpty else { return }
         let keys = ReviewDiff.commitKeys(ticket: item.session.ticket, workstream: item.session.workstream)
-        if orch.baselineRepo != repo, orch.currentRound == 0 {
+        let known = knownBaselines(orch)
+        let missing = targets.filter { known[$0] == nil }
+        if !missing.isEmpty {
+            // ONR-19 / ONR-65: what each repo looked like before this session's work, so earlier dirt never counts.
             Self.reviewDiffChecksInFlight.insert(sessionId)
+            let startRepo = Workspace.repoRoot(for: item.session.repoPath).map { ($0 as NSString).standardizingPath }
+            let launchedAt = item.session.launchedAt, round0 = orch.currentRound == 0, initial = orch.initialCommit
             DispatchQueue.global(qos: .utility).async { [weak self] in
-                let snap = Self.inspectGitDiff(repoPath: repo, base: orch.initialCommit, keys: keys)
+                var found: [String: ReviewTargets.Baseline] = [:]
+                for repo in missing {
+                    found[repo] = Self.baseline(repo: repo, isStartRepo: repo == startRepo && round0,
+                                                launchedAt: launchedAt, initialCommit: initial, keys: keys)
+                }
                 DispatchQueue.main.async {
                     Self.reviewDiffChecksInFlight.remove(sessionId)
                     guard let self, let fresh = self.item(sessionId) else { return }
                     self.update(fresh) { s in
-                        s.orchestration?.baselineRepo = repo
-                        s.orchestration?.baselineFingerprint = snap.fingerprint
-                        s.orchestration?.baselineHead = snap.head.isEmpty ? nil : snap.head
+                        guard var o = s.orchestration else { return }
+                        var all = o.reviewBaselines ?? self.knownBaselines(o)
+                        for (k, v) in found where all[k] == nil { all[k] = v }
+                        o.reviewBaselines = all
+                        s.orchestration = o
                     }
                 }
             }
@@ -119,28 +135,79 @@ extension AppModel {
               orch.canStartReviewRound else { return }
 
         Self.reviewDiffChecksInFlight.insert(sessionId)
-        let baseCommit = orch.baselineHead ?? orch.initialCommit
+        let fallback = orch.baselineHead ?? orch.initialCommit
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snap = Self.inspectGitDiff(repoPath: repo, base: baseCommit, keys: keys)
+            let snaps = Self.inspectTargets(targets, baselines: known, fallbackBase: fallback, keys: keys)
+            let changed = ReviewTargets.changed(snaps, baselines: known)
+            let c = ReviewTargets.combined(changed)
             DispatchQueue.main.async {
                 Self.reviewDiffChecksInFlight.remove(sessionId)
                 guard let self, let fresh = self.item(sessionId),
                       let latestOrch = fresh.session.orchestration,
                       latestOrch.adversarialReviewEnabled,
                       latestOrch.reviewPhase == .awaitingDeliverable || latestOrch.reviewPhase == .fixing else { return }
-                guard latestOrch.canStartReviewRound,
-                      ReviewDiff.isNewDeliverable(current: snap.fingerprint,
-                                                  baseline: latestOrch.baselineRepo == repo ? latestOrch.baselineFingerprint : nil,
+                guard !changed.isEmpty, latestOrch.canStartReviewRound,
+                      ReviewDiff.isNewDeliverable(current: c.fingerprint, baseline: nil,
                                                   lastReviewed: latestOrch.lastReviewedFingerprint) else { return }
-                self.startAdversarialReviewRound(for: fresh, fingerprint: snap.fingerprint, diffSummary: snap.summary)
+                self.startAdversarialReviewRound(for: fresh, repo: changed[0].repo, fingerprint: c.fingerprint, diffSummary: c.summary)
             }
         }
+    }
+
+    /// ONR-65 · the repos this session's review covers.
+    func reviewTargets(for item: BoardItem) -> [String] {
+        ReviewTargets.repos(startFolder: item.session.repoPath, workRepo: item.workRepo, lastRepo: item.session.lastRepo,
+                            writtenFiles: item.session.writtenFiles, repoRoot: { Workspace.repoRoot(for: $0) })
+    }
+
+    /// Per-repo baselines, including the single one sessions saved before ONR-65.
+    func knownBaselines(_ o: SessionOrchestration) -> [String: ReviewTargets.Baseline] {
+        if let b = o.reviewBaselines { return b }
+        guard let r = o.baselineRepo else { return [:] }
+        return [(r as NSString).standardizingPath: .init(head: o.baselineHead, fingerprint: o.baselineFingerprint)]
+    }
+
+    private static func inspectTargets(_ repos: [String], baselines: [String: ReviewTargets.Baseline], fallbackBase: String?,
+                                       keys: [String]) -> [ReviewTargets.Snapshot] {
+        repos.map { repo in
+            let s = inspectGitDiff(repoPath: repo, base: baselines[repo]?.head ?? fallbackBase, keys: keys)
+            return ReviewTargets.Snapshot(repo: repo, hasChanges: s.hasChanges, fingerprint: s.fingerprint, summary: s.summary)
+        }
+    }
+
+    /// The start repo at round 0: its state now (ONR-19). A repo found later: the commit it was on when the session
+    /// launched and no fingerprint, so the session's own earlier edits there still count.
+    private static func baseline(repo: String, isStartRepo: Bool, launchedAt: Date?, initialCommit: String?,
+                                 keys: [String]) -> ReviewTargets.Baseline {
+        if isStartRepo {
+            let snap = inspectGitDiff(repoPath: repo, base: initialCommit, keys: keys)
+            return .init(head: snap.head.isEmpty ? nil : snap.head, fingerprint: snap.fingerprint)
+        }
+        return .init(head: gitHead(repoPath: repo, before: launchedAt) ?? currentGitHead(repoPath: repo), fingerprint: nil)
+    }
+
+    /// Short id of the commit HEAD was on at `date` (nil when unknown).
+    private static func gitHead(repoPath: String, before date: Date?) -> String? {
+        guard let date else { return nil }
+        func run(_ args: [String]) -> String? {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            p.arguments = ["-C", repoPath] + args
+            let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
+            do { try p.run(); p.waitUntilExit() } catch { return nil }
+            guard p.terminationStatus == 0 else { return nil }
+            let s = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return s.isEmpty ? nil : s
+        }
+        guard let full = run(["rev-list", "-1", "--before=@\(Int(date.timeIntervalSince1970))", "HEAD"]) else { return nil }
+        return run(["rev-parse", "--short", full])
     }
 
     /// ONR-44 / ONR-48: one round = one or two reviewers (two different vendors when the session asks for two). Each
     /// reviewer goes back and forth in the same session round after round; a new reviewer session opens only for a
     /// `ReviewSessionReason`, which is recorded on the round and shown in the popover and Agent Analysis.
-    private func startAdversarialReviewRound(for item: BoardItem, fingerprint: String, diffSummary: String) {
+    private func startAdversarialReviewRound(for item: BoardItem, repo: String, fingerprint: String, diffSummary: String) {
         guard var orch = item.session.orchestration, orch.canStartReviewRound else { return }
         let nextRound = orch.currentRound + 1
         let first = orch.reviewerAgent
@@ -159,7 +226,6 @@ extension AppModel {
                 orch.secondReviewerAgent = second
             }
         }
-        let repo = resolvedReviewRepo(for: item)
         let reviewDir = (settings.projectsFolder as NSString)
             .appendingPathComponent("labs/oneroof/scratchpad/review-loops/\(item.id)/round-\(nextRound)")
         try? FileManager.default.createDirectory(atPath: reviewDir, withIntermediateDirectories: true)
@@ -351,11 +417,6 @@ extension AppModel {
         }
         let r = runtime
         DispatchQueue.global().async { try? r.submit(agent, text: text) }
-    }
-
-    private func resolvedReviewRepo(for item: BoardItem) -> String {
-        let candidate = item.workRepo ?? item.session.repoPath
-        return candidate.isEmpty ? Workspace.projectsRoot : candidate
     }
 
     // MARK: Lightweight Git Diff Fingerprint (runs off main thread)

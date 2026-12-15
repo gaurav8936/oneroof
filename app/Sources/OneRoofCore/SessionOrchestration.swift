@@ -125,6 +125,8 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var baselineFingerprint: String?
     /// ONR-19: HEAD when the baseline was taken; commits after it count only when they are this session's own.
     public var baselineHead: String?
+    /// ONR-65: per-repo baselines for every repo the session changed (nil on sessions saved before).
+    public var reviewBaselines: [String: ReviewTargets.Baseline]?
     public var rounds: [ReviewRoundRecord]
     /// ONR-48: two different agents review each round at the same time (nil on sessions saved before: one reviewer).
     public var dualReview: Bool?
