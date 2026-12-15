@@ -111,6 +111,33 @@ class NeedsTurnsTests(unittest.TestCase):
         self.assertFalse(sb.needs_turns("claude", "Sign in with Google"))
 
 
+class ReviewR4Tests(unittest.TestCase):
+    """Review R4: a follow-up counts only for a bare-number answer; PASS needs both rail checks."""
+
+    def p(self, k=0):
+        return "> " + sb.follow_up_prompt(k) + "\n"
+
+    def test_usage_text_is_not_an_answer(self):
+        self.assertFalse(sb.follow_up_answered(self.p() + "No response\n102 tokens used\n", 0))
+        self.assertFalse(sb.follow_up_answered(self.p() + "⏺ I think it is 102 maybe\n", 0))
+        self.assertFalse(sb.follow_up_answered(self.p() + "⏺ 101\n102 tokens used\n", 0))
+
+    def test_bare_number_reply_counts(self):
+        self.assertTrue(sb.follow_up_answered(self.p() + "\n⏺ 102\n\n> \n", 0))
+        self.assertTrue(sb.follow_up_answered(self.p(1) + "• 103.\n", 1))
+
+    def test_rail_checks_need_both_passes(self):
+        on = "claude -[SimBattery test_1_live_session] PASS a drag on the rail shows a turn preview (previews 0 → 1) | x"
+        off = "claude -[SimBattery test_1_live_session] PASS a swipe 34 pt from the edge is a scroll, never a preview | x"
+        skip = "claude -[SimBattery test_1_live_session] INFO rail previews not checked: fewer than 2 turns (run with --turns)"
+        self.assertFalse(sb.rail_checks_passed([]))
+        self.assertFalse(sb.rail_checks_passed([skip]))
+        self.assertFalse(sb.rail_checks_passed([on, skip]))
+        self.assertFalse(sb.rail_checks_passed([off]))
+        self.assertFalse(sb.rail_checks_passed([on.replace(" PASS ", " FAIL "), off]))
+        self.assertTrue(sb.rail_checks_passed([on, off]))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -67,7 +67,24 @@ def follow_up_answered(screen_text, k):
         return False
     tail = screen_text.split(prompt[:30])[-1]
     tail = tail.split("\n", 1)[1] if "\n" in tail else ""   # skip the rest of the prompt's own line
-    return bool(re.search(r"(?<!\d)%d(?!\d)" % (102 + k), tail)) and not re.search(r"Generating|Thinking|Working|esc to interrupt", tail, re.I)
+    if re.search(r"Generating|Thinking|Working|esc to interrupt", tail, re.I):
+        return False
+    # Review R4 #2: only an answer line that is just the number counts (after the agent's ⏺/•/> marks), never
+    # "102 tokens used" or a number inside other text.
+    want = str(102 + k)
+    for line in tail.splitlines():
+        if re.sub(r"^[\s⏺•●◆▸>│|*-]+|[\s.]+$", "", line) == want:
+            return True
+    return False
+
+
+RAIL_CHECKS = ("a drag on the rail shows a turn preview", "a swipe 34 pt from the edge is a scroll, never a preview")
+
+
+def rail_checks_passed(lines):
+    """Review R4 #1: a readable --turns run must show BOTH rail checks as PASS lines (a stale test runner that only
+    logs the old INFO skip, or one check missing, is not proof)."""
+    return all(any(" PASS " in l and c in l for l in lines) for c in RAIL_CHECKS)
 
 READABLE = {"claude", "codex", "agy"}   # Gemini is out of scope (owner 12-14: not used)   # the bridge reads their records (ONR-38)
 AGENTS = {   # argv as One Roof starts them, in a mode that cannot change anything
@@ -378,6 +395,8 @@ def main():
             errs = helper_errors(sid)
             fd1 = helper_fds()
             verdict = "PASS" if ok and not fails and size_ok and not errs and fd1 - fd0 < 30 else "FAIL"
+            if verdict == "PASS" and readable and TURNS and not rail_checks_passed(lines):
+                verdict = "INCOMPLETE"   # review R4 #1: no proof both rail gestures were tested
             if verdict == "PASS" and readable and turns_done < TURNS:
                 verdict = "INCOMPLETE"   # ONR-69 review R2: the rail checks need the turns that were asked for
             rows.append((agent, verdict, len([l for l in lines if " PASS " in l]), len(fails), flaps, len(watch.sizes), mac.keys,
