@@ -261,7 +261,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         // window's squeeze to its content's smallest size (600 × 584, then 870 wide) was saved over your frame at once,
         // and the line above read that back: every launch and install opened a small box in the screen's corner.
         // Tests and fresh profiles never read or write the owner's saved layout.
-        if !SelfTest.isActive && !Prefs.freshProfile { windowFrameAutosaveName = autosave }
+        if !SelfTest.isActive && !Prefs.freshProfile {
+            windowFrameAutosaveName = autosave
+            // LAB-1281 on macOS 27.2: the controller's name no longer reaches the window there (macOS 14–26 kept it), so
+            // the frame was never saved; name the window directly when the controller's name did not stick.
+            if window.frameAutosaveName != autosave { window.setFrameAutosaveName(autosave) }
+        }
         ownerFrame = window.frame
         // Default widths (WINDOW_SHELL §3) when there is no saved layout: Sessions 300 · Plan 330.
         let saved = !SelfTest.isActive && !Prefs.freshProfile && UserDefaults.standard.object(forKey: "NSSplitView Subview Frames " + (split.splitView.autosaveName ?? "")) != nil
