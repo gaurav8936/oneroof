@@ -95,9 +95,38 @@ public enum ReviewSessionPolicy {
         if !i.reviewerAlive { return .newSession(.reviewerGone) }
         if let a = i.reviewerAgent, a != i.wantedAgent { return .newSession(.differentVendor) }
         if i.scopeChanged { return .newSession(.newScope) }
-        if i.roundsWithReviewer >= maxRoundsPerReviewerSession { return .newSession(.contextFull) }
-        if i.deadlocked { return .newSession(.deadlock) }
+        // ONR-56 (owner 12-15, supersedes the per-task part of 20261214_01): the reviewer stays with the conversation.
+        // Rounds used and repeated findings no longer open a new session; the owner's "fresh reviewer" still does.
+        // `.contextFull` and `.deadlock` stay in the enum so older round records still decode.
         return .reuse(sessionId: sid)
+    }
+
+    /// ONR-56 · The standing reviewer of `agent` for one primary, across every review run: a live review session of
+    /// that agent the primary started (newest round first, then any live child), else the newest one on record (so the
+    /// round says "the previous reviewer session ended" rather than "first review").
+    public struct Child: Equatable, Sendable {
+        public var id: String
+        public var agent: AgentKind
+        public var isReview: Bool
+        public var alive: Bool
+        public var startedAt: Date?
+        public init(id: String, agent: AgentKind, isReview: Bool, alive: Bool, startedAt: Date? = nil) {
+            self.id = id; self.agent = agent; self.isReview = isReview; self.alive = alive; self.startedAt = startedAt
+        }
+    }
+
+    public static func standingReviewer(for agent: AgentKind, rounds: [ReviewRoundRecord], children: [Child]) -> String? {
+        let byId = Dictionary(children.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var onRecord: [String] = []
+        for r in rounds.reversed() {
+            let parts = r.reviewers ?? [ReviewerVerdict(agent: r.reviewerAgent, sessionId: r.reviewerSessionId, verdictPath: "")]
+            for p in parts where p.agent == agent { if let sid = p.sessionId, !onRecord.contains(sid) { onRecord.append(sid) } }
+        }
+        if let live = onRecord.first(where: { byId[$0]?.alive == true }) { return live }
+        let liveKids = children.filter { $0.isReview && $0.agent == agent && $0.alive }
+            .sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }
+        if let k = liveKids.first { return k.id }
+        return onRecord.first
     }
 
     /// The last two finished rounds by this reviewer both came back FINDINGS with the same summary.

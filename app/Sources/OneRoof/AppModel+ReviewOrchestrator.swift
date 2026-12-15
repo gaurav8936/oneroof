@@ -181,7 +181,13 @@ extension AppModel {
                 verdictPath: verdictPath,
                 diffSummary: diffSummary
             )
-            let prevId = previous.first(where: { $0.agent == agent })?.sessionId
+            // ONR-56: the standing reviewer of this agent for this primary, from any earlier run, not just this one.
+            let prevId = ReviewSessionPolicy.standingReviewer(
+                for: agent, rounds: orch.rounds,
+                children: items.filter { $0.session.parentSessionId == item.id }.map {
+                    .init(id: $0.id, agent: $0.session.agent, isReview: ReviewFold.isReview($0.session),
+                          alive: $0.liveAgent != nil && $0.status != .exited, startedAt: $0.session.launchedAt)
+                }) ?? previous.first(where: { $0.agent == agent })?.sessionId
             let prevItem = prevId.flatMap { self.item($0) }
             let decision = ReviewSessionPolicy.decide(.init(
                 reviewerSessionId: prevId,

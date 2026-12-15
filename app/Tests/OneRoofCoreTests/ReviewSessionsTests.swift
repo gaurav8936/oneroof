@@ -48,9 +48,41 @@ final class ReviewSessionsTests: XCTestCase {
         XCTAssertEqual(ReviewSessionPolicy.decide(input(id: nil)), .newSession(.firstRound))
         XCTAssertEqual(ReviewSessionPolicy.decide(input(alive: false)), .newSession(.reviewerGone))
         XCTAssertEqual(ReviewSessionPolicy.decide(input(wanted: .claude)), .newSession(.differentVendor))
-        XCTAssertEqual(ReviewSessionPolicy.decide(input(rounds: ReviewSessionPolicy.maxRoundsPerReviewerSession)), .newSession(.contextFull))
-        XCTAssertEqual(ReviewSessionPolicy.decide(input(deadlocked: true)), .newSession(.deadlock))
         XCTAssertEqual(ReviewSessionPolicy.decide(input(fresh: true)), .newSession(.ownerAsked))
+    }
+
+    // MARK: ONR-56 reviewers stay with the conversation
+
+    func test_ONR56_manyRoundsOrRepeatedFindings_keepTheSameReviewer() {
+        XCTAssertEqual(ReviewSessionPolicy.decide(input(rounds: 12)), .reuse(sessionId: "r1"))
+        XCTAssertEqual(ReviewSessionPolicy.decide(input(deadlocked: true)), .reuse(sessionId: "r1"))
+    }
+
+    func test_ONR56_standingReviewer_foundAcrossRuns_whenThisRunHasNoRounds() {
+        // A new review run starts with no rounds; the Codex reviewer from the earlier run is still live under the primary.
+        let kids = [ReviewSessionPolicy.Child(id: "codexA", agent: .codex, isReview: true, alive: true),
+                    ReviewSessionPolicy.Child(id: "agyA", agent: .agy, isReview: true, alive: true),
+                    ReviewSessionPolicy.Child(id: "helper", agent: .codex, isReview: false, alive: true)]
+        XCTAssertEqual(ReviewSessionPolicy.standingReviewer(for: .codex, rounds: [], children: kids), "codexA")
+        XCTAssertEqual(ReviewSessionPolicy.standingReviewer(for: .agy, rounds: [], children: kids), "agyA")
+        XCTAssertNil(ReviewSessionPolicy.standingReviewer(for: .claude, rounds: [], children: kids))
+    }
+
+    func test_ONR56_standingReviewer_prefersTheLiveOneOnRecord_newestFirst() {
+        let r1 = ReviewRoundRecord(round: 1, reviewerAgent: .codex, reviewerSessionId: "old")
+        let r2 = ReviewRoundRecord(round: 2, reviewerAgent: .codex, reviewerSessionId: "new")
+        let kids = [ReviewSessionPolicy.Child(id: "old", agent: .codex, isReview: true, alive: true),
+                    ReviewSessionPolicy.Child(id: "new", agent: .codex, isReview: true, alive: true)]
+        XCTAssertEqual(ReviewSessionPolicy.standingReviewer(for: .codex, rounds: [r1, r2], children: kids), "new")
+        let newGone = [kids[0], ReviewSessionPolicy.Child(id: "new", agent: .codex, isReview: true, alive: false)]
+        XCTAssertEqual(ReviewSessionPolicy.standingReviewer(for: .codex, rounds: [r1, r2], children: newGone), "old")
+    }
+
+    func test_ONR56_standingReviewer_allGone_returnsNewestOnRecord_soTheReasonIsReviewerGone() {
+        let r1 = ReviewRoundRecord(round: 1, reviewerAgent: .codex, reviewerSessionId: "dead")
+        let id = ReviewSessionPolicy.standingReviewer(for: .codex, rounds: [r1], children: [])
+        XCTAssertEqual(id, "dead")
+        XCTAssertEqual(ReviewSessionPolicy.decide(input(id: id, alive: false)), .newSession(.reviewerGone))
     }
 
     func test_ONR44_deadlock_isTheSameFindingsTwice() {
