@@ -263,6 +263,8 @@ struct ConversationView: View {
     /// ONR-32: opened by a drag on the live terminal: show the newest end (bottom of the latest turn), read upwards.
     var atNewest = false
     let onAsk: (String) -> Void
+    /// ONR-43: shown in place over the live terminal (no navigation, nothing sent to the Mac); "↓ Current" calls this.
+    var onCurrent: (() -> Void)? = nil
     @AppStorage("compactConversation") private var compact = true
     @AppStorage("terminalTextSize") private var fontSize: Double = 13
     @State private var turns: [Conversation.Turn] = []
@@ -274,6 +276,42 @@ struct ConversationView: View {
     @State private var scrolledTo = false
 
     var body: some View {
+        if let onCurrent {
+            reader
+                .overlay(alignment: .bottom) {
+                    Button(action: onCurrent) {
+                        Label("Current", systemImage: "arrow.down")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .background(.regularMaterial, in: Capsule())
+                            .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                    }
+                    .padding(.bottom, 12)
+                    .accessibilityLabel("Back to the live terminal")
+                }
+        } else {
+            reader
+                .navigationTitle(session.displayName)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Look.current.terminalBG, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(Look.current.terminalIsDark ? .dark : .light, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Toggle(isOn: Binding(get: { !compact }, set: { compact = !$0 })) {
+                            Label("Show code", systemImage: "chevron.left.forwardslash.chevron.right")
+                        }
+                        .toggleStyle(.button)
+                        .accessibilityLabel(compact ? "Show code" : "Hide code")
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button { dismiss() } label: { Label("Back to live", systemImage: "dot.radiowaves.left.and.right") }
+                    }
+                }
+        }
+    }
+
+    private var reader: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -296,6 +334,7 @@ struct ConversationView: View {
                         .onAppear { Task { await loadLater() } }
                     }
                     if let error { Text(error).font(.caption).foregroundStyle(.orange) }
+                    if onCurrent != nil { Color.clear.frame(height: 56) }   // room above the Current button
                     Color.clear.frame(height: 1).id("newest-end")
                 }
                 .padding(12)
@@ -309,28 +348,11 @@ struct ConversationView: View {
                 }
             }
         }
-        .navigationTitle(session.displayName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Look.current.terminalBG, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(Look.current.terminalIsDark ? .dark : .light, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Toggle(isOn: Binding(get: { !compact }, set: { compact = !$0 })) {
-                    Label("Show code", systemImage: "chevron.left.forwardslash.chevron.right")
-                }
-                .toggleStyle(.button)
-                .accessibilityLabel(compact ? "Show code" : "Hide code")
-            }
-            ToolbarItem(placement: .bottomBar) {
-                Button { dismiss() } label: { Label("Back to live", systemImage: "dot.radiowaves.left.and.right") }
-            }
-        }
         .task { await loadAround(start) }
         .onChange(of: compact) { Task { scrolledTo = false; await loadAround(turns.first?.id ?? start) } }
     }
 
-    private func ask(_ text: String) { onAsk(text); dismiss() }
+    private func ask(_ text: String) { onAsk(text); if let onCurrent { onCurrent() } else { dismiss() } }
 
     private func loadAround(_ m: String) async {
         guard let c = model.client(for: session) else { return }

@@ -35,7 +35,7 @@ struct SessionView: View {
     @State private var runRequest: RunRequest?         // ONR-31: a command picked off the screen
     @State private var runChoices: [String] = []       // ONR-33: the key bar's Run (commands on the screen)
     @State private var showRunPicker = false
-    @State private var reading: JumpTarget?            // ONR-32: the conversation opened by a drag, at its newest end
+    @State private var inPlace: String?                // ONR-43: the phone's own history over the terminal (from turn id)
 
     private let keys: [(String, String?, [UInt8])] = [   // label, bridge key, bytes for the live terminal
         ("1", nil, [0x31]), ("2", nil, [0x32]), ("3", nil, [0x33]), ("⏎", "enter", [0x0D]), ("Esc", "esc", [0x1B]),
@@ -88,6 +88,13 @@ struct SessionView: View {
                             }
                             .padding(.trailing, 22).padding(.bottom, 10)
                             .accessibilityLabel("Hide the keyboard")
+                        }
+                    }
+                    .overlay {
+                        if let start = inPlace {   // ONR-43: the phone's own history, in place
+                            ConversationView(session: session, start: start, atNewest: true, onAsk: { ask($0) },
+                                             onCurrent: { withAnimation(.easeInOut(duration: 0.18)) { inPlace = nil } })
+                                .transition(.opacity)
                         }
                     }
                 AttachStrip(attach: attach)
@@ -154,7 +161,7 @@ struct SessionView: View {
                             Label("Conversation", systemImage: "text.bubble")
                         }
                         if let last = map.milestones.last {   // ONR-41: the native reader, by choice only
-                            Button { live?.hideKeyboard(); reading = JumpTarget(id: last.id) } label: {
+                            Button { openInPlace(last.id) } label: {
                                 Label("Read from newest", systemImage: "text.line.last.and.arrowtriangle.forward")
                             }
                         }
@@ -236,7 +243,6 @@ struct SessionView: View {
         .navigationDestination(isPresented: $showChanges) { ChangesView(session: session) }
         .navigationDestination(isPresented: $showFiles) { FilesList(session: session) }
         .navigationDestination(item: $jump) { j in ConversationView(session: session, start: j.id) { ask($0) } }
-        .navigationDestination(item: $reading) { j in ConversationView(session: session, start: j.id, atNewest: true) { ask($0) } }
         .task(id: session.id) {
             if let c = model.client(for: session) { await map.poll(client: c, sessionId: session.id) }
         }
@@ -308,12 +314,24 @@ struct SessionView: View {
         }
         terminal.onQuit = { confirmClose = true }
         terminal.onSnippets = { showSnippets = true }
-        // ONR-41 (owner 12-14): a drag in the terminal scrolls the terminal, never opens another screen. The pull-down
-        // reader (ONR-32/38) slid the conversation in from the right on any downward swipe; it is now only in •••
-        // ("Read from newest"). onReadEarlier stays nil, so the pan is plain scrolling as before ONR-32.
-        terminal.onReadEarlier = nil
+        // ONR-43 (owner 12-14): scrolling on the phone never moves the Mac. On an agent's full-screen view (Claude,
+        // Codex: no history on the phone) a downward swipe fades the same area into the phone's own copy of the
+        // conversation, at its newest end; "↓ Current" returns. No navigation, no bytes to the Mac; with no record yet,
+        // the swipe does nothing. Normal-screen sessions (Antigravity, shells) scroll their own history as before.
+        terminal.onReadEarlier = session.shell ? nil : { [weak terminal] in
+            if let last = map.milestones.last {
+                terminal?.hideKeyboard()
+                openInPlace(last.id)
+            }
+            return true
+        }
         terminal.setAutocorrect(autocorrect && !session.shell)   // ONR-34: a plain shell keeps raw typing
         live = terminal
+    }
+
+    private func openInPlace(_ start: String) {
+        live?.hideKeyboard()
+        withAnimation(.easeInOut(duration: 0.18)) { inPlace = start }
     }
 
     private func openViewer(_ url: URL? = nil) {
