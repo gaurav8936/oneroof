@@ -49,6 +49,12 @@ def stop_recording(rec):
             rec.kill()
 
 
+def needs_turns(agent, signin):
+    """Review R3: follow-up turns (and the rail checks that need them) only for an agent whose conversation the phone
+    reads (READABLE) and that is signed in; never for shell, Kimi or a session stuck at sign-in."""
+    return agent in READABLE and not signin
+
+
 def follow_up_prompt(k):
     """ONR-69 review R2: a follow-up whose answer is computed, so the echoed prompt can never count as the reply."""
     return f"What is 100 + {k + 2}? Reply with only the number, nothing else."
@@ -336,7 +342,8 @@ def main():
                 roofd("input", sid, "seq 1 200", "--submit")   # history for the shell to scroll
                 time.sleep(2)
             turns_done = 0
-            if agent != "shell":
+            readable = needs_turns(agent, signin)   # review R3: only where the phone can read the conversation
+            if readable:
                 for k in range(TURNS):        # ONR-69: more turns on the rail (short answers, subscription seats)
                     ask = follow_up_prompt(k)
                     roofd("input", sid, ask, "--submit")
@@ -355,7 +362,7 @@ def main():
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             ok = run_test(dev, "test_1_live_session",
                           {"SB_PAIR": link, "SB_SID": sid, "SB_AGENT": agent, "SB_OUT": out, "SB_MAC_SIZE": "%dx%d" % MAC_SIZE,
-                           "SB_READABLE": "1" if agent in READABLE and not signin else "0", "SB_TURNS": str(TURNS)}, os.path.join(out, f"{agent}-xcodebuild.log"))
+                           "SB_READABLE": "1" if agent in READABLE and not signin else "0", "SB_TURNS": str(TURNS if readable else 0)}, os.path.join(out, f"{agent}-xcodebuild.log"))
             time.sleep(1)
             stop_recording(rec)
             rec = None
@@ -371,7 +378,7 @@ def main():
             errs = helper_errors(sid)
             fd1 = helper_fds()
             verdict = "PASS" if ok and not fails and size_ok and not errs and fd1 - fd0 < 30 else "FAIL"
-            if verdict == "PASS" and agent != "shell" and turns_done < TURNS:
+            if verdict == "PASS" and readable and turns_done < TURNS:
                 verdict = "INCOMPLETE"   # ONR-69 review R2: the rail checks need the turns that were asked for
             rows.append((agent, verdict, len([l for l in lines if " PASS " in l]), len(fails), flaps, len(watch.sizes), mac.keys,
                          len(errs), f"{fd0}→{fd1}",

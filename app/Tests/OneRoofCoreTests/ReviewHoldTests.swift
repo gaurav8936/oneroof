@@ -103,4 +103,17 @@ final class ReviewHoldTests: XCTestCase {
         // Bracketed workstream tags still match as written.
         XCTAssertEqual(ReviewDiff.deliverableCommits(log, keys: ["[onr-iphone]"]).count, log.filter { $0.contains("[onr-iphone]") }.count)
     }
+
+    /// Review R3: the pill counts the reviewers shown in this section: one visible PASS reviewer, the FINDINGS one
+    /// filtered out → "1 reviewer", no findings; with the filter removed → both, and folded it says 1 with findings.
+    func test_R3_pill_countsOnlyTheSectionsReviewers() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        var cx = ReviewerVerdict(agent: .codex, sessionId: "cx", verdictPath: "/v1"); cx.verdict = .pass
+        var ag = ReviewerVerdict(agent: .agy, sessionId: "ag", verdictPath: "/v2"); ag.verdict = .findings; ag.details = "1. a\n2. b"
+        let o = orch([cx, ag], started: t0)
+        XCTAssertEqual(ReviewHold.pillLabel(reviewers: ["cx"], in: o, open: false, now: t0), "1 reviewer")
+        XCTAssertEqual(ReviewHold.pillLabel(reviewers: ["cx"], in: o, open: true, now: t0), "1 reviewer")
+        XCTAssertEqual(ReviewHold.pillLabel(reviewers: ["cx", "ag"], in: o, open: false, now: t0), "2 reviewers · 1 with findings")
+        XCTAssertEqual(ReviewHold.pillLabel(reviewers: ["cx", "ag"], in: o, open: true, now: t0), "2 reviewers")
+    }
 }

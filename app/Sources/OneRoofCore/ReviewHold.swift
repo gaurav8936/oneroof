@@ -32,6 +32,14 @@ public enum ReviewHold {
         sessionViewShown && enabled && phase == .reviewing
     }
 
+    /// Review R3 · the parent's "▾ N reviewers" pill counts exactly the reviewers its tree shows in this section (never
+    /// ones filtered out or listed elsewhere), and how many of those came back with findings.
+    public static func pillLabel(reviewers: [String], in o: SessionOrchestration?, open: Bool, now: Date = Date()) -> String {
+        let n = reviewers.count
+        let withFindings = reviewers.filter { if case .findings = state(of: $0, in: o, now: now) { return true }; return false }.count
+        return "\(n) reviewer\(n == 1 ? "" : "s")" + (!open && withFindings > 0 ? " · \(withFindings) with findings" : "")
+    }
+
     /// The note a reviewer that was not waited for gets in place of a verdict.
     public static func notWaitedFor(_ agent: AgentKind, age: TimeInterval, goOn: Bool) -> String {
         goOn ? "\(agent.displayName): you went on without its verdict"

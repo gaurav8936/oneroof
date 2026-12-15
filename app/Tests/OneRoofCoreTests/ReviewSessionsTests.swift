@@ -190,4 +190,12 @@ final class ReviewSessionsTests: XCTestCase {
         XCTAssertFalse(ReviewFold.isIndented(parentId: "p", listed: ["c"]), "parent exists elsewhere (Exited, another window)")
         XCTAssertFalse(ReviewFold.isIndented(parentId: nil, listed: ["p"]))
     }
+
+    /// Review R3: only the reviewers listed in this section count (a filtered-out reviewer is not one of them).
+    func test_R3_sectionReviewers_onlyThoseInTheRows() {
+        let rows = [item("p"), item("r1", parent: "p", review: true), item("h", parent: "p"), item("x")]
+        XCTAssertEqual(ReviewFold.sectionReviewers(of: "p", in: rows).map(\.id), ["r1"])
+        let all = rows + [item("r2", parent: "p", review: true)]
+        XCTAssertEqual(ReviewFold.sectionReviewers(of: "p", in: all).map(\.id), ["r1", "r2"])
+    }
 }

@@ -158,7 +158,8 @@ private struct V2SessionList: View {
                                     let tier = tiers[item.id] ?? .now
                                     if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
                                     row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0, listed: listed,
-                                        fold: parents.contains(item.id) ? !closedFolds.contains(item.id) : nil).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
+                                        fold: parents.contains(item.id) ? !closedFolds.contains(item.id) : nil,
+                                        reviewers: ReviewFold.sectionReviewers(of: item.id, in: rows)).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
                                 case .reviews(let parent, let items, let open):
                                     if open { reviewTree(parent: parent, items: items, now: now) }
                                 }
@@ -375,10 +376,9 @@ private struct V2SessionList: View {
 
     /// ONR-66 (owner 12-15, option A of the fold control): "▾ 2 reviewers" inside the parent's card folds and opens its
     /// reviewers; folded it also says how many came back with findings.
-    private func reviewersPill(parent: BoardItem, open: Bool, now: Date) -> some View {
-        let kids = model.sessionItems.filter { $0.session.parentSessionId == parent.id && ReviewFold.isReview($0.session) }
-        let withFindings = kids.filter { if case .findings = ReviewHold.state(of: $0.id, in: parent.session.orchestration, now: now) { return true }; return false }.count
-        let label = "\(kids.count) reviewer\(kids.count == 1 ? "" : "s")" + (!open && withFindings > 0 ? " · \(withFindings) with findings" : "")
+    private func reviewersPill(parent: BoardItem, reviewers: [BoardItem], open: Bool, now: Date) -> some View {
+        // Review R3: the same reviewers this section's tree shows (never ones filtered out or listed elsewhere).
+        let label = ReviewHold.pillLabel(reviewers: reviewers.map(\.id), in: parent.session.orchestration, open: open, now: now)
         return Button { withAnimation(.easeOut(duration: 0.12)) { toggleFold(parent.id) } } label: {
             HStack(spacing: 5) {
                 Image(systemName: "triangle.fill").font(.system(size: 9, weight: .heavy))
@@ -428,13 +428,14 @@ private struct V2SessionList: View {
         }
     }
 
-    private func row(_ item: BoardItem, now: Date, tabs: Int = 0, listed: Set<String> = [], fold: Bool? = nil) -> some View {
+    private func row(_ item: BoardItem, now: Date, tabs: Int = 0, listed: Set<String> = [], fold: Bool? = nil,
+                     reviewers: [BoardItem] = []) -> some View {
         // LAB-2517: the row stays selected while one of its terminal tabs is in front.
         let sel = win.selectedId == item.id || (win.selectedId.flatMap { model.item($0) }?.session.parentSessionId == item.id)
         return SessionRow(row: model.rowData(item, now: now), density: .full, selected: sel, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
                    closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)",
-                   footer: fold.map { AnyView(reviewersPill(parent: item, open: $0, now: now)) })
+                   footer: fold.map { AnyView(reviewersPill(parent: item, reviewers: reviewers, open: $0, now: now)) })
             .modifier(RunTerminalIndent(isRun: ReviewFold.isIndented(parentId: item.session.parentSessionId, listed: listed), colour: t.text2.color))
             .overlay(alignment: .bottomTrailing) {
                 if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)

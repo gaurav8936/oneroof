@@ -98,6 +98,19 @@ class FollowUpReplyTests(unittest.TestCase):
         self.assertFalse(sb.follow_up_answered("no prompt here 103", 1))
 
 
+class NeedsTurnsTests(unittest.TestCase):
+    """Review R3: --turns asks for follow-ups only where the phone reads the conversation."""
+
+    def test_readable_signed_in_agents_need_turns(self):
+        for a in ("claude", "codex", "agy"):
+            self.assertEqual(sb.needs_turns(a, None), a in sb.READABLE, a)
+
+    def test_shell_kimi_and_signed_out_never_do(self):
+        self.assertFalse(sb.needs_turns("shell", None))
+        self.assertFalse(sb.needs_turns("kimi", None))
+        self.assertFalse(sb.needs_turns("claude", "Sign in with Google"))
+
+
 if __name__ == "__main__":
     unittest.main()
 
