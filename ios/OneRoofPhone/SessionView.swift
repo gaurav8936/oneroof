@@ -13,6 +13,8 @@ struct SessionView: View {
     @State private var reply = ""
     @State private var error: String?
     @AppStorage("terminalTextSize") private var fontSize: Double = 13
+    /// ONR-71 (owner 12-15): the turn bar is optional, off by default; with it off a swipe simply scrolls the terminal.
+    @AppStorage("showTurnRail") private var showRail = false
     @State private var follow = true
     @State private var confirmClose = false
     @State private var closing = false
@@ -70,12 +72,30 @@ struct SessionView: View {
             if let live, isLive {
                 QuestionCard(session: session)
                 LiveTerminalView(model: live)
-                    .padding(.leading, map.milestones.isEmpty ? 0 : ProgressRail.width)   // ONR-35: text never under the rail
+                    .padding(.trailing, !showRail || map.milestones.isEmpty ? 0 : ProgressRail.width)   // ONR-35: text never under the rail
                     .background(Color(uiColor: LiveTerminalModel.background))
-                    .overlay(alignment: .leading) {
-                        // LAB-2684: drag the rail for a preview; let go to read that turn. ONR-70: on the left edge.
-                        ProgressRail(map: map, status: statusColor) { id in live.hideKeyboard(); jump = JumpTarget(id: id) }
-                            .padding(.leading, 2)
+                    .overlay(alignment: .trailing) {
+                        // LAB-2684: drag the rail for a preview; let go to read that turn. ONR-71: only when turned on.
+                        if showRail {
+                            ProgressRail(map: map, status: statusColor) { id in live.hideKeyboard(); jump = JumpTarget(id: id) }
+                                .padding(.trailing, 2)
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        // ONR-71: the one control of simple scrolling: back to the newest line.
+                        TimelineView(.periodic(from: .now, by: 0.4)) { _ in
+                            if live.isAwayFromBottom {
+                                Button { live.backToBottom() } label: {
+                                    Label("Back to bottom", systemImage: "arrow.down")
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 16).padding(.vertical, 9)
+                                        .background(.regularMaterial, in: Capsule())
+                                        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                                }
+                                .padding(.bottom, 12)
+                                .accessibilityLabel("Back to bottom")
+                            }
+                        }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         // LAB-2513: one tap puts the keyboard away; a tap on the terminal brings it back.
@@ -318,7 +338,9 @@ struct SessionView: View {
         // Codex: no history on the phone) a downward swipe fades the same area into the phone's own copy of the
         // conversation, at its newest end; "↓ Current" returns. No navigation, no bytes to the Mac; with no record yet,
         // the swipe does nothing. Normal-screen sessions (Antigravity, shells) scroll their own history as before.
-        terminal.onReadEarlier = session.shell ? nil : { [weak terminal] in
+        // ONR-71: with the turn bar off (the default) a swipe simply scrolls the terminal; the in-place history only
+        // comes with the turn bar.
+        terminal.onReadEarlier = session.shell || !showRail ? nil : { [weak terminal] in
             if let last = map.milestones.last {
                 terminal?.hideKeyboard()
                 openInPlace(last.id)

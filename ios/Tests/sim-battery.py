@@ -350,6 +350,7 @@ def main():
     # window on this Mac and records the run to <out>/<agent>-run.mp4 (owner 12-15: "I want to see it").
     TURNS = int(sys.argv[sys.argv.index("--turns") + 1]) if "--turns" in sys.argv else 0
     VISIBLE = "--visible" in sys.argv
+    RAIL = "--rail" in sys.argv   # ONR-71: the turn bar is off by default; --rail tests it on
     dev = udid()
     out = os.path.join(IOS, "build", "sim-battery", DEVICE.replace(" ", "-"))
     shutil.rmtree(out, ignore_errors=True)
@@ -405,7 +406,7 @@ def main():
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             ok = run_test(dev, "test_1_live_session",
                           {"SB_PAIR": link, "SB_SID": sid, "SB_AGENT": agent, "SB_OUT": out, "SB_MAC_SIZE": "%dx%d" % MAC_SIZE,
-                           "SB_READABLE": "1" if agent in READABLE and not signin else "0", "SB_TURNS": str(TURNS if readable else 0)}, os.path.join(out, f"{agent}-xcodebuild.log"))
+                           "SB_READABLE": "1" if agent in READABLE and not signin else "0", "SB_TURNS": str(TURNS if readable else 0), "SB_RAIL": "1" if RAIL else "0"}, os.path.join(out, f"{agent}-xcodebuild.log"))
             time.sleep(1)
             stop_recording(rec)
             rec = None
@@ -416,12 +417,12 @@ def main():
             flaps = watch.flaps()
             kb = sum(n for _, n in watch.bytes) / 1024
             span = max(1, (watch.bytes[-1][0] - watch.bytes[0][0]) if watch.bytes else 1)
-            size_why = judge_sizes(watch.sizes, mac.key_times, watch.ok)
+            size_why = judge_takeover(watch.sizes, mac.key_times, watch.ok)   # ONR-71: ONR-29 take on open restored
             size_ok = size_why is None
             errs = helper_errors(sid)
             fd1 = helper_fds()
             verdict = "PASS" if ok and not fails and size_ok and not errs and fd1 - fd0 < 30 else "FAIL"
-            if verdict == "PASS" and readable and TURNS and not rail_checks_passed(lines):
+            if verdict == "PASS" and RAIL and readable and TURNS and not rail_checks_passed(lines):
                 verdict = "INCOMPLETE"   # review R4 #1: no proof both rail gestures were tested
             if verdict == "PASS" and readable and turns_done < TURNS:
                 verdict = "INCOMPLETE"   # ONR-69 review R2: the rail checks need the turns that were asked for

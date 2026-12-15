@@ -427,6 +427,7 @@ struct SettingsView: View {
                     Button { pairing = true } label: { Label("Pair another Mac", systemImage: "plus.circle") }
                 } footer: { Text("On the other Mac: install the helper (gaurav8936.github.io/oneroof/iphone), run roof-phone pair, then scan its code with the Camera.") }
                 Section("Look") { LookPicker() }   // LAB-2686
+                TurnBarSetting()   // ONR-71
                 if Push.available {
                     AlertsSection()
                     FilesSettingsSection()   // LAB-2829
@@ -557,3 +558,18 @@ struct TreeElbow: View {
         .frame(width: 26)
     }
 }
+
+/// ONR-71 (owner 12-15): the turn bar on the right of a session is optional and off by default; off, a swipe simply
+/// scrolls the terminal and Back to bottom brings it home.
+struct TurnBarSetting: View {
+    @AppStorage("showTurnRail") private var showRail = false
+    var body: some View {
+        Section {
+            Toggle("Turn bar", isOn: $showRail)
+        } footer: {
+            Text(showRail ? "A bar on the right of a session marks each turn: drag it to preview, rest on one and let go to read it; a pull at the top of a full-screen agent opens its history."
+                          : "Off: a swipe simply scrolls the session, and Back to bottom returns to the newest line.")
+        }
+    }
+}
+

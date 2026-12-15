@@ -26,6 +26,9 @@ enum LiveState: Equatable {
 final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate, UIGestureRecognizerDelegate,
                                UIEditMenuInteractionDelegate {
     @Published var state: LiveState = .connecting
+    /// ONR-71 (owner 12-15: "simple scrolling, and back to bottom"): how far the phone has scrolled the agent's own
+    /// view back (wheel steps up minus down), so Back to bottom can bring it home exactly.
+    @Published private(set) var scrolledBack = 0
     let view: TerminalView
     var onOpenViewer: ((URL) -> Void)?
     var onSelectText: (() -> Void)?
@@ -153,7 +156,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         let sz = sessionSize.map { "\($0.cols)x\($0.rows)" } ?? "-"
         return "state=\(state) alt=\(t.isCurrentBufferAlternate) ticks=\(ticksSent) typed=\(typedSent) " +
                "took=\(tookSizeOnOpen) holds=\(holdsSize) size=\(sz) ydisp=\(t.buffer.yDisp) offset=\(Int(view.contentOffset.y)) bottom=\(Int(max(0, view.contentSize.height - view.bounds.height))) " +
-               "feeds=\(feeds) blank=\(blankReattaches) lasttyped=\(lastTyped) sent=\(inputSent) scrollsent=\(scrollInputSent) lastscroll=\(lastScrollSent)"
+               "feeds=\(feeds) blank=\(blankReattaches) lasttyped=\(lastTyped) sent=\(inputSent) scrollsent=\(scrollInputSent) lastscroll=\(lastScrollSent) back=\(scrolledBack) away=\(isAwayFromBottom)"
     }
 
     nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -237,6 +240,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     private func wheel(up: Bool, at p: CGPoint) {
+        scrolledBack = max(0, scrolledBack + (up ? 1 : -1))   // ONR-71
         let t = view.getTerminal()
         if t.mouseMode != .off {
             let col = min(max(0, Int(p.x / max(1, view.bounds.width / CGFloat(t.cols)))), t.cols - 1)
@@ -673,9 +677,10 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         // ONR-29: a session much wider than the phone would show in tiny text (Gemini/Antigravity sessions on a wide
         // Mac window): the phone takes the session's size once, on open (helper 0.17.1+), as if it had typed. The
         // Mac's next keypress gives the size back. Sessions that fit (or nearly) are left alone (LAB-2841).
-        // ONR-70 (owner 12-15: "the Mac scrolls right after I open it on the phone"): no take on open any more. Opening
-        // only watches; the Mac's view never reflows. The phone takes the size when the owner types (as before).
-        _ = f
+        if started, !holdsSize, !tookSizeOnOpen, f < userFontSize * 0.85 {
+            tookSizeOnOpen = true
+            sendControl("{\"type\":\"take\"}")
+        }
     }
 
     func stop() {
@@ -783,6 +788,26 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     /// `scroll`: bytes a drag made (wheel or arrows), which never take the session's size (LAB-2841).
+    /// ONR-71 · the session is not at its newest line: the agent's view was scrolled back, or (a shell, normal screen)
+    /// the phone's own scrollback is.
+    var isAwayFromBottom: Bool {
+        if view.getTerminal().isCurrentBufferAlternate { return scrolledBack > 0 }
+        return view.contentOffset.y < max(0, view.contentSize.height - view.bounds.height) - 4
+    }
+
+    /// ONR-71 · Back to bottom: scroll the agent's view down exactly as far as the phone took it back, or jump the
+    /// phone's own scrollback to its end.
+    func backToBottom() {
+        if view.getTerminal().isCurrentBufferAlternate {
+            momentum = 0
+            pending = -CGFloat(scrolledBack)
+            if lastPoint == .zero { lastPoint = CGPoint(x: view.bounds.midX, y: view.bounds.midY) }
+            startLink()
+        } else {
+            view.setContentOffset(CGPoint(x: view.contentOffset.x, y: max(0, view.contentSize.height - view.bounds.height)), animated: true)
+        }
+    }
+
     func sendBytes(_ bytes: [UInt8], scroll: Bool = false) {
         if client.pairing.isDemo, !bytes.isEmpty {
             enqueue(Data(bytes.flatMap { $0 == 0x0D ? [0x0D, 0x0A] : [$0] }))

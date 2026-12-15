@@ -38,6 +38,8 @@ final class SimBattery: XCTestCase {
         try? FileManager.default.removeItem(atPath: readoutPath)
         app.launchArguments = ["-OneRoofUITest", "YES", "-OneRoofUITestFile", readoutPath, "-OneRoofPair", env["SB_PAIR"] ?? "",
                                "-padPlace", "sessions"]   // the iPad starts on its Sessions place (the iPhone ignores it)
+        // ONR-71: the turn bar is off by default; --rail runs the battery with it on.
+        app.launchArguments += ["-showTurnRail", env["SB_RAIL"] == "1" ? "YES" : "NO"]
         // iOS sometimes hands XCUITest a prewarmed process that never saw the launch arguments (no test mode: the
         // cursor keeps animating, no counters): relaunch until the app says it is in test mode.
         var ready = false
@@ -176,48 +178,47 @@ final class SimBattery: XCTestCase {
         check(int("typed") == typed0, "watching sends no typed input (typed stays \(typed0))")
         shot("2-steady")
 
-        // B. Vertical swipes: never a sideways slide, never bytes to the Mac.
+        // B. ONR-71 (owner 12-15): simple scrolling. With the turn bar off (the default) a swipe scrolls the terminal
+        // itself: never a history view, never a screen pushed, never typing; Back to bottom brings it home.
         let ticks0 = int("ticks"), y0 = int("ydisp"), off0 = int("offset")
+        let railOn = env["SB_RAIL"] == "1"
         drag(from: 0.35, to: 0.75)                       // finger down = earlier output
         sleep(1)
         shot("3-swipe-down")
-        check(int("ticks") == ticks0, "swipe down sends no scroll to the Mac (ticks \(ticks0) → \(int("ticks")))")
         check(int("typed") == typed0, "swipe down sends no typing")
-        if alt {
-            if Int(line()["milestones"] ?? "0") ?? 0 > 0 {
-                check(line()["inplace"] == "true", "full-screen agent: swipe down opens the phone's own history in place")
-                check(app.buttons["Back to the live terminal"].waitForExistence(timeout: 3), "the ↓ Current button is there")
-                check(app.navigationBars.count <= 1, "no screen pushed (in place, not a slide-in)")
-                shot("4-inplace")
-                // Scrolling inside the history stays on the phone.
-                drag(from: 0.35, to: 0.7); drag(from: 0.7, to: 0.35)
-                check(int("ticks") == ticks0 && int("typed") == typed0, "scrolling the history sends nothing to the Mac")
-                app.buttons["Back to the live terminal"].tap()
-                check(waitFor("back to live", timeout: 4) { $0["inplace"] == "false" }, "↓ Current returns to the live terminal")
+        check(onSession, "swipe down: still on the session (no slide-in)")
+        if !railOn {
+            check(line()["inplace"] == "false", "swipe down never swaps to a history view (simple scrolling)")
+            if alt {
+                check(int("back") > 0, "full-screen agent: swipe down scrolls the agent's own view back (back \(int("back")))")
             } else {
-                check(line()["inplace"] == "false", "no record yet: the swipe does nothing")
+                check(int("bottom") > 0 || y0 > 0, "normal screen: there is history to scroll (the test is real)")
+                check(int("ydisp") != y0 || int("offset") != off0,
+                      "normal screen: swipe down scrolls the phone's own history (ydisp \(y0) → \(int("ydisp")), offset \(off0) → \(int("offset")))")
             }
-        } else {
-            check(int("bottom") > 0 || y0 > 0, "normal screen: there is history to scroll (the test is real)")
-            check(int("ydisp") != y0 || int("offset") != off0,
-                  "normal screen: swipe down scrolls the phone's own history (ydisp \(y0) → \(int("ydisp")), offset \(off0) → \(int("offset")))")
-            check(line()["inplace"] == "false", "normal screen: no history overlay")
+            let bottom = app.buttons["Back to bottom"]
+            check(bottom.waitForExistence(timeout: 3), "Back to bottom shows once scrolled back")
+            shot("4-scrolled-back")
+            if bottom.exists { bottom.tap() }
+            check(waitFor("home", timeout: 8) { $0["away"] == "false" }, "Back to bottom returns to the newest line (back \(int("back")))")
+            check(waitFor("button gone", timeout: 3) { _ in !self.app.buttons["Back to bottom"].exists }, "Back to bottom hides at the bottom")
+        } else if alt, Int(line()["milestones"] ?? "0") ?? 0 > 0 {
+            check(line()["inplace"] == "true", "turn bar on: full-screen agent: swipe down opens the phone's own history in place")
+            if app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
         }
-        drag(from: 0.75, to: 0.3)                         // back toward the newest
-        sleep(1)
-        check(onSession, "after swipe up: still on the session (no slide-in)")
-        check(int("ticks") == ticks0 && int("typed") == typed0, "swipe up sends nothing to the Mac")
 
-        // C. Quick flicks, both directions, near the rail too: the owner's "it slid a screen in from the right".
+        // C. Quick flicks, both directions, also near the right edge: never a slide-in, never a history view, no typing.
         for i in 0..<4 {
-            drag(from: i % 2 == 0 ? 0.3 : 0.75, to: i % 2 == 0 ? 0.75 : 0.3, x: i < 2 ? 0.42 : 0.88)
+            drag(from: i % 2 == 0 ? 0.3 : 0.75, to: i % 2 == 0 ? 0.75 : 0.3, x: i < 2 ? 0.42 : 0.92)
             usleep(300_000)
-            if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
+            if railOn, line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
+            if !railOn { check(line()["inplace"] == "false", "flick \(i + 1): no history view") }
         }
         sleep(1)
         shot("5-after-flicks")
-        check(onSession, "after quick flicks (also by the rail): still on the session")
-        check(int("ticks") == ticks0 && int("typed") == typed0, "flicks send nothing to the Mac")
+        check(onSession, "after quick flicks (also by the right edge): still on the session")
+        check(int("typed") == typed0, "flicks send no typing")
+        if app.buttons["Back to bottom"].exists { app.buttons["Back to bottom"].tap(); _ = waitFor("home", timeout: 8) { $0["away"] == "false" } }
 
         // D. A sideways swipe in the text does not navigate.
         drag(from: 0.5, to: 0.5, x: 0.3, x1: 0.8)
@@ -226,7 +227,9 @@ final class SimBattery: XCTestCase {
 
         // E. ONR-69 (owner 12-15: "the snippets are gone"): a drag ON the rail shows the turn previews straight away;
         // a swipe just left of it is a scroll and shows none.
-        if Int(line()["milestones"] ?? "0") ?? 0 > 1 {
+        if !railOn {
+            report("INFO turn bar off (default): rail checks skipped (run with --rail)")
+        } else if Int(line()["milestones"] ?? "0") ?? 0 > 1 {
             if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
             let w = app.frame.width
             let p0 = int("previews")
@@ -241,7 +244,7 @@ final class SimBattery: XCTestCase {
             if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
             check(int("ticks") == ticks0 && int("typed") == typed0, "rail drags send nothing to the Mac")
             shot("5c-after-rail")
-        } else if env["SB_READABLE"] == "1", Int(env["SB_TURNS"] ?? "0") ?? 0 > 0 {   // review R3: readable agents only
+        } else if railOn, env["SB_READABLE"] == "1", Int(env["SB_TURNS"] ?? "0") ?? 0 > 0 {   // review R3: readable agents only
             // ONR-69 review R2: turns were asked for, so the rail checks must run; fewer turns is a failure, not a skip.
             check(false, "the rail checks ran: \(env["SB_TURNS"] ?? "?") extra turns were asked for but the phone has \(line()["milestones"] ?? "0") turn(s)")
         } else {
@@ -270,12 +273,14 @@ final class SimBattery: XCTestCase {
                 if !onSession, app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); sleep(1) }
             }
             shot("5d-after-thumb")
-            check(int("sent") == sent0, "thumb swipes send nothing to the Mac by any path (sent \(sent0) → \(int("sent")), scroll \(int("scrollsent")))")
+            check(int("typed") == typed0, "thumb swipes send no typing (scroll only: sent \(sent0) → \(int("sent")))")
+            if !railOn { check(line()["inplace"] == "false", "thumb swipes never swap to a history view") }
             check(int("previews") == prev0, "thumb swipes on the right side never open a turn preview (previews \(prev0) → \(int("previews")))")
             check(onSession, "after thumb swipes: still on the session")
         }
 
         // D2. "Read from newest" (the ⋯ menu): the phone's own copy of the conversation, in place; ↓ Current returns.
+        let ticksR = int("ticks")   // ONR-71: swipes now scroll the agent; reading is judged from here
         if env["SB_READABLE"] == "1", Int(line()["milestones"] ?? "0") ?? 0 > 0 {
             app.buttons["session.more"].firstMatch.tap()
             let item = app.buttons["Read from newest"].firstMatch
@@ -288,25 +293,25 @@ final class SimBattery: XCTestCase {
                 let reply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '119'")).firstMatch
                 check(reply.waitForExistence(timeout: 6), "the history shows the agent's answer")
                 shot("5b-read-from-newest")
-                check(int("ticks") == ticks0 && int("typed") == typed0, "reading sends nothing to the Mac")
+                check(int("ticks") == ticksR && int("typed") == typed0, "reading sends nothing to the Mac")
                 if app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap() }
                 check(waitFor("back", timeout: 4) { $0["inplace"] == "false" }, "↓ Current returns")
             }
         }
 
-        // E. ONR-70 (owner 12-15): opening on the phone only watches: it never takes the Mac's size, so the Mac's view
-        // never reflows; the session keeps the Mac's size the whole time.
-        check(line()["took"] == "false", "opening on the phone never takes the Mac's size")
+        // E. Size ownership (ONR-29, restored by ONR-71: readable text on the phone): the phone took the size on open,
+        // the Mac's keypress gave it back, and it stays the Mac's.
+        check(line()["took"] == "true", "the phone took the session's size on open (readable text)")
         let mac = env["SB_MAC_SIZE"] ?? "169x72"
         check(waitFor("mac size", timeout: 15) { $0["holds"] == "false" && $0["size"] == mac && $0["state"] == "live" },
-              "the session is at the Mac's size (\(mac)) and the phone does not hold it")
+              "the Mac's keypress gives it its size back (\(mac), the phone does not hold it)")
         var reverted = false
         for _ in 0..<20 {   // 10 s: it must stay the Mac's
             let l = line()
             if l["holds"] == "true" || l["size"] != mac || l["state"] != "live" { reverted = true; break }
             usleep(500_000)
         }
-        check(!reverted, "the size stays the Mac's for 10 s (the phone never takes it)")
+        check(!reverted, "the size stays the Mac's for 10 s (no retake by the phone)")
         check(int("typed") == typed0, "still nothing typed")
         report("INFO final \(shown)")
         shot("6-end")
