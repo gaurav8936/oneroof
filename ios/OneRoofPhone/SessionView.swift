@@ -153,6 +153,11 @@ struct SessionView: View {
                         Button { live?.hideKeyboard(); jump = JumpTarget(id: map.milestones.last?.id ?? "") } label: {
                             Label("Conversation", systemImage: "text.bubble")
                         }
+                        if let last = map.milestones.last {   // ONR-41: the native reader, by choice only
+                            Button { live?.hideKeyboard(); reading = JumpTarget(id: last.id) } label: {
+                                Label("Read from newest", systemImage: "text.line.last.and.arrowtriangle.forward")
+                            }
+                        }
                         Button { live?.hideKeyboard(); showChanges = true } label: { Label("Changes", systemImage: "plusminus") }
                         Button { live?.hideKeyboard(); showFiles = true } label: { Label("Files", systemImage: "doc.on.doc") }
                         if !session.exited {
@@ -303,14 +308,10 @@ struct SessionView: View {
         }
         terminal.onQuit = { confirmClose = true }
         terminal.onSnippets = { showSnippets = true }
-        // ONR-32: agents with a conversation record on the Mac; reading it on the phone scrolls natively.
-        // ONR-38: Antigravity (agy) and Gemini CLI too (helper 0.18.0 reads their records).
-        terminal.onReadEarlier = ["claude", "codex", "agy", "gemini"].contains(session.agent ?? "") ? { [weak terminal] in
-            guard let last = map.milestones.last else { return false }
-            terminal?.hideKeyboard()
-            reading = JumpTarget(id: last.id)
-            return true
-        } : nil
+        // ONR-41 (owner 12-14): a drag in the terminal scrolls the terminal, never opens another screen. The pull-down
+        // reader (ONR-32/38) slid the conversation in from the right on any downward swipe; it is now only in •••
+        // ("Read from newest"). onReadEarlier stays nil, so the pan is plain scrolling as before ONR-32.
+        terminal.onReadEarlier = nil
         terminal.setAutocorrect(autocorrect && !session.shell)   // ONR-34: a plain shell keeps raw typing
         live = terminal
     }

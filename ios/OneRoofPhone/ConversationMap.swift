@@ -100,6 +100,7 @@ struct ProgressRail: View {
     let status: Color
     let onJump: (String) -> Void
     @State private var scrubbing: Int?
+    @State private var restedSince = Date()   // ONR-41: when the finger reached the current turn
     static let width: CGFloat = 16
 
     var body: some View {
@@ -161,7 +162,11 @@ struct ProgressRail: View {
                     .gesture(DragGesture(minimumDistance: 6)
                         .onChanged { v in pick(y: v.location.y, height: g.size.height) }
                         .onEnded { _ in
-                            if let i = scrubbing, i < map.milestones.count { onJump(map.milestones[i].id) }
+                            // ONR-41: a swipe that only passes over the rail never opens a screen; the finger has to
+                            // rest on a turn (0.45 s) before letting go.
+                            if let i = scrubbing, i < map.milestones.count, Date().timeIntervalSince(restedSince) >= 0.45 {
+                                onJump(map.milestones[i].id)
+                            }
                             withAnimation(.easeOut(duration: 0.15)) { scrubbing = nil }
                         })
                     .onTapGesture { if let last = map.milestones.last { onJump(last.id) } }
@@ -172,7 +177,7 @@ struct ProgressRail: View {
         }
         .accessibilityElement()
         .accessibilityLabel(map.elapsedText() ?? "Conversation")
-        .accessibilityHint("Drag to preview a turn, let go to read it.")
+        .accessibilityHint("Drag to preview a turn; hold on it, then let go to read it.")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { if let last = map.milestones.last { onJump(last.id) } }
     }
@@ -185,6 +190,7 @@ struct ProgressRail: View {
         let i = ticks.enumerated().min { abs($0.element - f) < abs($1.element - f) }?.offset ?? 0
         if i != scrubbing {
             UISelectionFeedbackGenerator().selectionChanged()
+            restedSince = Date()
             withAnimation(.easeOut(duration: 0.12)) { scrubbing = i }
         }
     }
@@ -208,7 +214,7 @@ struct PreviewBubble: View {
                 .font(.callout).lineLimit(3)
             Text("\(milestone.steps.count) steps" + (milestone.seconds.map { $0 >= 60 ? " · \(Int($0) / 60) m" : "" } ?? ""))
                 .font(.caption2).foregroundStyle(.secondary)
-            Text("Let go to read this turn").font(.caption2.weight(.medium)).foregroundStyle(.teal)   // ONR-35
+            Text("Hold, then let go to read").font(.caption2.weight(.medium)).foregroundStyle(.teal)   // ONR-35
         }
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
