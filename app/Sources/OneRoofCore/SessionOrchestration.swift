@@ -47,6 +47,9 @@ public struct ReviewRoundRecord: Codable, Equatable, Identifiable, Sendable {
     public var diffFingerprint: String
     public var startedAt: Date
     public var finishedAt: Date?
+    /// ONR-48: every reviewer's part of this round (two-reviewer rounds have two). Nil on rounds saved before ONR-48,
+    /// which had exactly the one reviewer above.
+    public var reviewers: [ReviewerVerdict]?
 
     public init(
         round: Int,
@@ -57,8 +60,10 @@ public struct ReviewRoundRecord: Codable, Equatable, Identifiable, Sendable {
         details: String = "",
         diffFingerprint: String = "",
         startedAt: Date = Date(),
-        finishedAt: Date? = nil
+        finishedAt: Date? = nil,
+        reviewers: [ReviewerVerdict]? = nil
     ) {
+        self.reviewers = reviewers
         self.round = round
         self.reviewerAgent = reviewerAgent
         self.reviewerSessionId = reviewerSessionId
@@ -121,6 +126,20 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     /// ONR-19: HEAD when the baseline was taken; commits after it count only when they are this session's own.
     public var baselineHead: String?
     public var rounds: [ReviewRoundRecord]
+    /// ONR-48: two different agents review each round at the same time (nil on sessions saved before: one reviewer).
+    public var dualReview: Bool?
+    /// ONR-48: the second reviewer, a different vendor from the coder and the first reviewer.
+    public var secondReviewerAgent: AgentKind?
+    /// ONR-44: the next round opens a fresh reviewer session even if the current one could continue.
+    public var freshReviewerNext: Bool?
+
+    /// The reviewers of the round in progress (or the last round).
+    public var activeReviewers: [ReviewerVerdict] {
+        guard let last = rounds.last else { return [] }
+        return last.reviewers ?? [ReviewerVerdict(agent: last.reviewerAgent, sessionId: last.reviewerSessionId,
+                                                  verdictPath: activeVerdictPath ?? "", verdict: last.verdict,
+                                                  summary: last.summary, details: last.details)]
+    }
 
     public init(
         autoRouted: Bool = false,
@@ -141,8 +160,12 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         baselineRepo: String? = nil,
         baselineFingerprint: String? = nil,
         baselineHead: String? = nil,
-        rounds: [ReviewRoundRecord] = []
+        rounds: [ReviewRoundRecord] = [],
+        dualReview: Bool? = nil,
+        secondReviewerAgent: AgentKind? = nil
     ) {
+        self.dualReview = dualReview
+        self.secondReviewerAgent = secondReviewerAgent
         self.autoRouted = autoRouted
         self.routingReason = routingReason
         self.maxSubagents = maxSubagents
@@ -173,7 +196,8 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         guard adversarialReviewEnabled else {
             return maxSubagents > 0 ? "Delegation up to \(maxSubagents)" : ""
         }
-        let who = reviewerAgent?.displayName ?? "Reviewer"
+        let who = [reviewerAgent, dualReview == true ? secondReviewerAgent : nil].compactMap { $0?.displayName }
+            .joined(separator: " + ").nonEmptyOr("Reviewer")
         switch reviewPhase {
         case .inactive: return ""
         case .awaitingDeliverable: return "Review loop armed · \(who) (0/\(maxReviewRounds))"
@@ -446,4 +470,9 @@ public enum ReviewDiff {
         if let b = baseline, current == b { return false }
         return current != lastReviewed
     }
+}
+
+extension String {
+    /// `self`, or `fallback` when empty.
+    func nonEmptyOr(_ fallback: String) -> String { isEmpty ? fallback : self }
 }
