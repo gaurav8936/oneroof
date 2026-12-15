@@ -187,9 +187,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     return
                 }
-                readPhase = .off                             // nothing to read yet: scroll the Mac as before
-                pending += readPull / tickDistance
-                startLink()
+                readPhase = .opened                          // ONR-57: nothing to read yet; never scroll the Mac
+                return
             case .off:
                 pending += dy / tickDistance
             }

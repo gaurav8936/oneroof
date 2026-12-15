@@ -158,26 +158,31 @@ struct ProgressRail: View {
         // (6 pt before it starts, so a tap or a scroll near the edge never jumps); a tap opens the latest turn.
         .overlay(alignment: .trailing) {
             GeometryReader { g in
+                // ONR-57 (owner 12-15): a swipe near the right edge is a scroll, never the rail. The rail wakes only
+                // after the finger rests on it (0.3 s); only then does a drag scrub the turns.
                 Color.clear.contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 6)
-                        .onChanged { v in pick(y: v.location.y, height: g.size.height) }
-                        .onEnded { _ in
-                            // ONR-41: a swipe that only passes over the rail never opens a screen; the finger has to
-                            // rest on a turn (0.45 s) before letting go.
-                            if let i = scrubbing, i < map.milestones.count, Date().timeIntervalSince(restedSince) >= 0.45 {
+                    .gesture(LongPressGesture(minimumDuration: 0.3, maximumDistance: 8)
+                        .sequenced(before: DragGesture(minimumDistance: 0))
+                        .onChanged { v in
+                            if case .second(true, let d?) = v { pick(y: d.location.y, height: g.size.height) }
+                        }
+                        .onEnded { v in
+                            // ONR-41: the finger has to rest on a turn (0.45 s) before letting go.
+                            if case .second(true, _) = v, let i = scrubbing, i < map.milestones.count,
+                               Date().timeIntervalSince(restedSince) >= 0.45 {
                                 onJump(map.milestones[i].id)
                             }
                             withAnimation(.easeOut(duration: 0.15)) { scrubbing = nil }
                         })
                     .onTapGesture { if let last = map.milestones.last { onJump(last.id) } }
             }
-            .frame(width: 22)
+            .frame(width: 16)
             .padding(.top, map.milestones.isEmpty ? 6 : 30)
             .padding(.bottom, 6)
         }
         .accessibilityElement()
         .accessibilityLabel(map.elapsedText() ?? "Conversation")
-        .accessibilityHint("Drag to preview a turn; hold on it, then let go to read it.")
+        .accessibilityHint("Hold, then drag to preview a turn; let go on it to read it.")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { if let last = map.milestones.last { onJump(last.id) } }
     }
@@ -312,6 +317,18 @@ struct ConversationView: View {
     }
 
     private var reader: some View {
+        readerList
+            .overlay {
+                // ONR-57: never a blank screen while the conversation loads.
+                if turns.isEmpty && error == nil {
+                    ProgressView("Loading the conversation…")
+                        .tint(Look.current.terminalFG)
+                        .foregroundStyle(Look.current.terminalFG.opacity(0.8))
+                }
+            }
+    }
+
+    private var readerList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
