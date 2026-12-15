@@ -56,7 +56,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.18.0"
+VERSION = "0.19.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -733,6 +733,7 @@ def board():
         if group == "exited":
             base["exited"] = True
             base["status"] = "exited"
+        base["parentUuid"] = ((d.get("parentSessionId") or "") if d else "").upper() or None   # ONR-40
         return base
 
     for d in saved:
@@ -766,6 +767,11 @@ def board():
         return (GROUP_RANK.get(x["group"], 9), TIER_RANK.get(x["tier"], 9) if x["group"] in ("active", "pinned") else 0,
                 hot, x["name"].lower())
     out.sort(key=key)
+    # ONR-40: a session another one started (an adversarial review round) names its parent row, so the phone nests it.
+    by_uuid = {(x.get("uuid") or "").upper(): x["id"] for x in out if x.get("uuid")}
+    for x in out:
+        pu = x.pop("parentUuid", None)
+        x["parent"] = by_uuid.get(pu) if pu else None
     return out
 
 

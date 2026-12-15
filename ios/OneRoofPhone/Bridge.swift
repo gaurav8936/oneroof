@@ -40,6 +40,8 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var mac: String?
     /// LAB-2775 (helper 0.7.0+): where the session lives: oneroof · roof-phone · tmux · terminal · iterm.
     var source: String?
+    /// ONR-40 (helper 0.19.0+): the row of the session that started this one (an adversarial review round's author).
+    var parent: String?
     /// The badge text for a session that isn't One Roof's own (nil for One Roof rows and older helpers).
     var sourceLabel: String? {
         switch source {

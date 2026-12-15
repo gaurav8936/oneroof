@@ -18,6 +18,7 @@ struct SessionsView: View {
     @State private var closing: RemoteSession?
     @State private var filter: ListFilter = .all
     @State private var query = ""                                    // LAB-2664
+    @AppStorage("openFamilies") private var openFamilies = ""       // ONR-40: parents whose sub-sessions are expanded
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     private var look: Look { Look(stored: lookName) }
     @State private var results: [(RemoteSession, SearchHit?)]?
@@ -52,7 +53,35 @@ struct SessionsView: View {
         path = [s]
     }
 
-    private var sections: [(String, [RemoteSession])] { Self.sections(shown) }
+    /// ONR-40: a sub-session (e.g. an adversarial review round) sits under its parent when the parent is listed too.
+    private var sections: [(String, [RemoteSession])] {
+        let ids = Set(shown.map(\.id))
+        return Self.sections(shown.filter { $0.parent == nil || !ids.contains($0.parent!) })
+    }
+    private func kids(of s: RemoteSession) -> [RemoteSession] {
+        shown.filter { $0.parent == s.id }.sorted { ($0.created ?? 0) < ($1.created ?? 0) }
+    }
+    private func isOpen(_ id: String) -> Bool { openFamilies.split(separator: ",").contains(Substring(id)) }
+    private func toggle(_ id: String) {
+        var set = Set(openFamilies.split(separator: ",").map(String.init))
+        if set.contains(id) { set.remove(id) } else { set.insert(id) }
+        withAnimation(.snappy) { openFamilies = set.sorted().joined(separator: ",") }
+    }
+
+    @ViewBuilder private func row(_ s: RemoteSession, child: Bool = false, last: Bool = false) -> some View {
+        let content = HStack(spacing: 0) {
+            if child { TreeElbow(last: last, color: look.text3) }
+            SessionRow(session: s, compact: child)
+        }
+        if s.openable {
+            NavigationLink(value: s) { content }
+                .swipeActions { Button("Close", role: .destructive) { closing = s } }
+                .listRowBackground(look.surface)
+                .listRowSeparatorTint(look.border)
+        } else {
+            content.listRowBackground(look.surface).listRowSeparatorTint(look.border)
+        }
+    }
 
     /// The Mac's groups for a list of rows (shared with the iPad's sessions column, LAB-ONEROOF-IPAD).
     static func sections(_ rows: [RemoteSession]) -> [(String, [RemoteSession])] {
@@ -128,13 +157,15 @@ struct SessionsView: View {
                 ForEach(query.isEmpty ? sections : [], id: \.0) { title, items in
                     Section {
                         ForEach(items) { s in
-                            if s.openable {
-                                NavigationLink(value: s) { SessionRow(session: s) }
-                                    .swipeActions { Button("Close", role: .destructive) { closing = s } }
+                            row(s)
+                            let k = kids(of: s)
+                            if !k.isEmpty {   // ONR-40: the sessions this one started, collapsed to one line
+                                FamilyStrip(children: k, open: isOpen(s.id)) { toggle(s.id) }
                                     .listRowBackground(look.surface)
-                                    .listRowSeparatorTint(look.border)
-                            } else {
-                                SessionRow(session: s).listRowBackground(look.surface).listRowSeparatorTint(look.border)
+                                    .listRowSeparator(.hidden, edges: .top)
+                                if isOpen(s.id) {
+                                    ForEach(k) { c in row(c, child: true, last: c.id == k.last?.id) }
+                                }
                             }
                         }
                     } header: {
@@ -296,11 +327,12 @@ struct SessionRow: View {
     private var look: Look { Look(stored: lookName) }
     let session: RemoteSession
     var hit: SearchHit? = nil
+    var compact = false   // ONR-40: a sub-session under its parent: smaller seat, no stickers
     private var needs: Bool { session.wantsYou || (session.caption ?? "").hasPrefix("Needs you") }
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             if let b = session.badge {
-                SeatBadgeView(badge: b, dot: StatusDot.color(session))
+                SeatBadgeView(badge: b, dot: StatusDot.color(session), size: compact ? 24 : 30)
             } else {
                 StatusDot(session: session).padding(.top, 6)
             }
@@ -318,7 +350,7 @@ struct SessionRow: View {
                 if let hit {
                     Text("\(hit.where): \(hit.snippet)").font(.caption2).foregroundStyle(.teal).lineLimit(2)
                 }
-                if !(session.tags ?? []).isEmpty || !(session.workstream ?? "").isEmpty {
+                if !compact && (!(session.tags ?? []).isEmpty || !(session.workstream ?? "").isEmpty) {
                     HStack(spacing: 4) {
                         ForEach(session.tags ?? [], id: \.self) { StickerChip(sticker: $0) }
                         if let w = session.workstream, !w.isEmpty {
@@ -411,5 +443,106 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+}
+
+
+// ── ONR-40 · sessions a session started (adversarial review rounds), nested under it ─────────────────────────────
+
+/// The collapsed line under a parent: "↳ 3 review rounds  R1 ● ─ R2 ● ─ R3 ●  ⌄", one pill per sub-session in the order
+/// they started, coloured by its verdict or state. Tap to expand or collapse.
+struct FamilyStrip: View {
+    @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
+    private var look: Look { Look(stored: lookName) }
+    let children: [RemoteSession]
+    let open: Bool
+    let toggle: () -> Void
+
+    private var reviews: Bool { children.allSatisfy { $0.displayName.hasPrefix("Review") } }
+    private var label: String {
+        let n = children.count
+        return reviews ? (n == 1 ? "1 review round" : "\(n) review rounds") : (n == 1 ? "1 sub-session" : "\(n) sub-sessions")
+    }
+    private var waiting: Int { children.filter(\.wantsYou).count }
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.turn.down.right").font(.caption.weight(.semibold)).foregroundStyle(look.text3)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(label).font(.caption.weight(.semibold)).foregroundStyle(look.text2)
+                        if waiting > 0 {
+                            Text("\(waiting) need\(waiting == 1 ? "s" : "") you").font(.caption.weight(.semibold)).foregroundStyle(look.alert)
+                        }
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
+                            ForEach(Array(children.enumerated()), id: \.element.id) { i, c in
+                                if i > 0 { Rectangle().fill(look.border).frame(width: 10, height: 1.5) }
+                                FamilyPill(session: c)
+                            }
+                        }
+                    }
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(look.text3)
+                    .rotationEffect(.degrees(open ? 180 : 0))
+            }
+            .padding(.leading, 12).padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(label), \(open ? "expanded" : "collapsed")")
+        .accessibilityHint(open ? "Collapse" : "Expand")
+    }
+}
+
+/// One sub-session in the strip: its round ("R2") or seat, and a dot for how it ended or what it is doing.
+struct FamilyPill: View {
+    @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
+    private var look: Look { Look(stored: lookName) }
+    let session: RemoteSession
+
+    static func short(_ s: RemoteSession) -> String {
+        if let m = s.displayName.firstMatch(of: /^Review R(\d+)/) { return "R\(m.1)" }
+        return s.badge?.mono ?? String(s.displayName.prefix(3))
+    }
+    /// Verdict first (PASS green, FINDINGS orange), then needs-you red, working blue, else the usual dot.
+    static func tone(_ s: RemoteSession, look: Look) -> Color {
+        let c = (s.caption ?? "").uppercased()
+        if c.contains("VERDICT: PASS") || c.contains("VERDICT: CLEAN") { return .green }
+        if c.contains("VERDICT: FINDINGS") || c.contains("VERDICT: FAIL") { return .orange }
+        if s.wantsYou { return look.alert }
+        if s.status == "working" { return .blue }
+        return StatusDot.color(s)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle().fill(Self.tone(session, look: look)).frame(width: 7, height: 7)
+            Text(Self.short(session)).font(.caption2.monospaced().weight(.bold)).foregroundStyle(look.text)
+        }
+        .padding(.horizontal, 7).padding(.vertical, 3)
+        .background(Capsule().fill(look.chip))
+    }
+}
+
+/// The tree line on the left of an expanded sub-session: a vertical rule that elbows into the row (└ for the last).
+struct TreeElbow: View {
+    let last: Bool
+    let color: Color
+    var body: some View {
+        GeometryReader { g in
+            Path { p in
+                let x: CGFloat = 10, mid = g.size.height / 2
+                p.move(to: CGPoint(x: x, y: -6))
+                p.addLine(to: CGPoint(x: x, y: last ? mid : g.size.height + 6))
+                p.move(to: CGPoint(x: x, y: mid))
+                p.addLine(to: CGPoint(x: 20, y: mid))
+            }
+            .stroke(color.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        }
+        .frame(width: 26)
     }
 }
