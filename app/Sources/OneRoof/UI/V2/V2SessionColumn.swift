@@ -376,7 +376,7 @@ private struct V2SessionList: View {
     /// ONR-66 (owner 12-15, option A of the fold control): "▾ 2 reviewers" inside the parent's card folds and opens its
     /// reviewers; folded it also says how many came back with findings.
     private func reviewersPill(parent: BoardItem, open: Bool, now: Date) -> some View {
-        let kids = model.items.filter { $0.session.parentSessionId == parent.id && ReviewFold.isReview($0.session) }
+        let kids = model.sessionItems.filter { $0.session.parentSessionId == parent.id && ReviewFold.isReview($0.session) }
         let withFindings = kids.filter { if case .findings = ReviewHold.state(of: $0.id, in: parent.session.orchestration, now: now) { return true }; return false }.count
         let label = "\(kids.count) reviewer\(kids.count == 1 ? "" : "s")" + (!open && withFindings > 0 ? " · \(withFindings) with findings" : "")
         return Button { withAnimation(.easeOut(duration: 0.12)) { toggleFold(parent.id) } } label: {
