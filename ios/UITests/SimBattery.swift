@@ -14,7 +14,12 @@ final class SimBattery: XCTestCase {
     private var agent: String { env["SB_AGENT"] ?? "?" }
     private var out: String { env["SB_OUT"] ?? NSTemporaryDirectory() }
 
-    override func setUp() {
+    override func setUpWithError() throws {
+        // ONR-52 review: only Tests/sim-battery.py runs this (its own scheme, OneRoofSimBattery), with a throwaway
+        // session it started and a Mac stand-in; anywhere else there is nothing to drive.
+        guard env["SB_PAIR"] != nil, env["SB_OUT"] != nil else {
+            throw XCTSkip("simulator battery: run it with python3.11 ios/Tests/sim-battery.py")
+        }
         continueAfterFailure = true
         app = XCUIApplication()
         addUIInterruptionMonitor(withDescription: "alerts") { alert in
@@ -237,8 +242,19 @@ final class SimBattery: XCTestCase {
             }
         }
 
-        // E. Steady again for the harness's size watch (the Mac stand-in types during this window).
-        sleep(10)
+        // E. Size ownership (the Mac stand-in presses a key every 12 s): the phone took the size on open, the Mac's
+        // keypress gave it back, and it stays the Mac's — the phone neither holds nor retakes it.
+        check(line()["took"] == "true", "the phone took the session's size on open (the test is real)")
+        let mac = env["SB_MAC_SIZE"] ?? "169x72"
+        check(waitFor("mac size", timeout: 15) { $0["holds"] == "false" && $0["size"] == mac && $0["state"] == "live" },
+              "the Mac's keypress gives it its size back (\(mac), the phone does not hold it)")
+        var reverted = false
+        for _ in 0..<20 {   // 10 s: it must stay the Mac's
+            let l = line()
+            if l["holds"] == "true" || l["size"] != mac || l["state"] != "live" { reverted = true; break }
+            usleep(500_000)
+        }
+        check(!reverted, "the size stays the Mac's for 10 s (no retake by the phone)")
         check(int("typed") == typed0, "still nothing typed after the Mac took its size back")
         report("INFO final \(shown)")
         shot("6-end")

@@ -124,13 +124,20 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: OneRoofPhone
 schemes:
+  # ONR-52 review: the simulator battery has its own scheme (run by Tests/sim-battery.py); the app's scheme has no
+  # harness-only tests, so a plain `xcodebuild test` on a clean checkout never needs SB_* variables.
+  OneRoofSimBattery:
+    build:
+      targets:
+        OneRoofPhone: all
+        OneRoofUITests: [test]
+    test:
+      targets:
+        - OneRoofUITests
   OneRoofPhone:
     build:
       targets:
         OneRoofPhone: all
-    test:
-      targets:
-        - OneRoofUITests
 packages:
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm

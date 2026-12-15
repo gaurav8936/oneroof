@@ -301,6 +301,38 @@ class OlderRoofd(unittest.TestCase):
         t.join(5)
 
 
+class FollowInput(unittest.TestCase):
+    """ONR-52 review: Follow.input decides alone whether the phone's bytes take the size; every byte is forwarded.
+    Frames to the holder are recorded in order: kind 3 = resize (the phone's size), kind 2 = input."""
+
+    def setUp(self):
+        self.frames = []
+        self.f = rb.Follow((40, 20), lambda b: self.frames.append((b[0], bytes(b[5:]))), lambda m: None)
+        self.f.welcome({"follow": True, "cols": 100, "rows": 30, "yours": False})
+
+    def test_terminal_replies_forward_without_taking(self):
+        for b in (b"\x1b[?0u", b"\x1b[?31u", b"\x1b[I", b"\x1b[O"):
+            self.frames.clear()
+            self.f.input(b)
+            self.assertFalse(self.f.yours, b)
+            self.assertEqual(self.f.taken, 0, b)
+            self.assertEqual([p for k, p in self.frames if k == 2], [b], "forwarded as is")
+            self.assertNotIn(3, [k for k, p in self.frames], "no resize")
+
+    def test_scroll_never_takes(self):
+        self.f.input(b"\x1b[<64;10;5M", scroll=True)
+        self.f.input(b"a", scroll=True)
+        self.assertEqual(self.f.taken, 0)
+        self.assertNotIn(3, [k for k, p in self.frames])
+
+    def test_a_kitty_keypress_takes_the_size_before_it_is_forwarded(self):
+        self.f.input(b"\x1b[97;5u")
+        self.assertTrue(self.f.yours)
+        self.assertEqual(self.f.taken, 1)
+        self.assertEqual(self.frames, [(3, struct.pack("!HH", 40, 20)), (2, b"\x1b[97;5u")],
+                         "the phone's size first, then the key")
+
+
 class Rules(unittest.TestCase):
     def test_keypress_vs_terminal_replies(self):
         for b in (b"a", b"\r", b"\x03", b"\x1b[A", b"\x1b[I", b"\x1b[<64;10;5M", b"\x1b", b"\x1b[97;5u", b"\x1b[13u"):

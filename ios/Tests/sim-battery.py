@@ -116,6 +116,34 @@ class MacStandIn(threading.Thread):
                 pass
 
 
+MAC_SIZE = (169, 72)
+
+
+def judge_sizes(sizes, mac_keys, mac=MAC_SIZE, within=1.5):
+    """ONR-52 review: the size verdict for one agent from the passive watch ([(t, (cols, rows))]), or a reason.
+    Passes only a stable takeover: the phone took the size on open (sizes that are not the Mac's: its own, then with
+    its rail), a Mac keypress gave it back, and from then on it stays the Mac's. Any size away from the Mac's after
+    that is the phone retaking it (the 14 Dec regression retook it 0.2 s after every Mac keypress)."""
+    if not sizes:
+        return "no size seen (the watch never connected)"
+    mac = tuple(mac)
+    s = [(t, tuple(x)) for t, x in sizes]
+    flaps = sum(1 for a, b, c in zip(s, s[1:], s[2:]) if c[1] == a[1] and c[0] - a[0] < within)
+    if flaps:
+        return f"{flaps} size flap(s): the screens fought over the size"
+    took = next((i for i, (_, x) in enumerate(s) if x != mac), None)
+    if took is None:
+        return "the phone never took the size (nothing was tested)"
+    back = next((i for i in range(took, len(s)) if s[i][1] == mac), None)
+    if mac_keys and back is None:
+        return f"the Mac pressed {mac_keys} key(s) but did not get its size back (last {s[-1][1]})"
+    if back is not None:
+        again = [(t, x) for t, x in s[back:] if x != mac]
+        if again:
+            return f"the phone retook the size {len(again)} time(s) after the Mac took it back (first at {again[0][0]} s)"
+    return None
+
+
 class SizeWatch(threading.Thread):
     """A passive follow viewer (never takes the size): logs every size the session has, and the bytes it draws."""
 
@@ -173,7 +201,7 @@ def helper_errors(sid):
 
 def build(dev):
     subprocess.run(["xcodegen", "generate"], cwd=IOS, check=True, capture_output=True)
-    r = subprocess.run(["xcodebuild", "-project", "OneRoofPhone.xcodeproj", "-scheme", "OneRoofPhone",
+    r = subprocess.run(["xcodebuild", "-project", "OneRoofPhone.xcodeproj", "-scheme", "OneRoofSimBattery",
                         "-destination", f"platform=iOS Simulator,id={dev}", "-derivedDataPath", "build/sb-dd",
                         "-clonedSourcePackagesDirPath", "build/spm", "build-for-testing"],
                        cwd=IOS, capture_output=True, text=True, env=dict(os.environ, PATH="/usr/bin:/bin:/usr/sbin:/sbin:" + os.environ["PATH"]))
@@ -184,7 +212,7 @@ def build(dev):
 
 def run_test(dev, test, env, log):
     tenv = dict(os.environ, **{"TEST_RUNNER_" + k: v for k, v in env.items()})
-    r = subprocess.run(["xcodebuild", "-project", "OneRoofPhone.xcodeproj", "-scheme", "OneRoofPhone",
+    r = subprocess.run(["xcodebuild", "-project", "OneRoofPhone.xcodeproj", "-scheme", "OneRoofSimBattery",
                         "-destination", f"platform=iOS Simulator,id={dev}", "-derivedDataPath", "build/sb-dd",
                         "-clonedSourcePackagesDirPath", "build/spm", "test-without-building",
                         f"-only-testing:OneRoofUITests/SimBattery/{test}",
@@ -252,7 +280,7 @@ def main():
             mac.start(); watch.start()
             time.sleep(2)
             ok = run_test(dev, "test_1_live_session",
-                          {"SB_PAIR": link, "SB_SID": sid, "SB_AGENT": agent, "SB_OUT": out,
+                          {"SB_PAIR": link, "SB_SID": sid, "SB_AGENT": agent, "SB_OUT": out, "SB_MAC_SIZE": "%dx%d" % MAC_SIZE,
                            "SB_READABLE": "1" if agent in READABLE and not signin else "0"}, os.path.join(out, f"{agent}-xcodebuild.log"))
             time.sleep(1)
             mac.stop = watch.stop = True
@@ -262,7 +290,8 @@ def main():
             flaps = watch.flaps()
             kb = sum(n for _, n in watch.bytes) / 1024
             span = max(1, (watch.bytes[-1][0] - watch.bytes[0][0]) if watch.bytes else 1)
-            size_ok = flaps == 0 and len(watch.sizes) <= 4 + mac.keys
+            size_why = judge_sizes(watch.sizes, mac.keys)
+            size_ok = size_why is None
             errs = helper_errors(sid)
             fd1 = helper_fds()
             verdict = "PASS" if ok and not fails and size_ok and not errs and fd1 - fd0 < 30 else "FAIL"
@@ -272,6 +301,8 @@ def main():
             open(os.path.join(out, f"{agent}-sizes.json"), "w").write(json.dumps({"sizes": watch.sizes, "mac_keys": mac.keys,
                                                                                   "answered": {k.decode(errors='replace'): v for k, v in mac.answered.items()}}))
             print(f"   {verdict} · UI fails {len(fails)} · size changes {len(watch.sizes)} (flaps {flaps}) · mac keys {mac.keys} · {kb / span:.0f} KB/s", flush=True)
+            if size_why:
+                print("    size:", size_why, flush=True)
             for l in fails:
                 print("   ", l[:300], flush=True)
             for l in errs[:5]:
