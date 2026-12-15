@@ -220,7 +220,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         }
         // The v2 window keeps its own layout save: its split view has a rail item 0.5's does not (audit D1).
         if !SelfTest.isActive {
-            let base = isV2 ? "OneRoofSplitV2" : "OneRoofSplit"
+            let base = isV2 ? "OneRoofSplitV2b" : "OneRoofSplit"   // ONR-54: v2 lost its Files item; old frames no longer fit
             split.splitView.autosaveName = win.id == WorkspaceStore.mainId ? base : base + "." + win.id
         }
         if isV2 { v2InstallRailAndToolbar() }
