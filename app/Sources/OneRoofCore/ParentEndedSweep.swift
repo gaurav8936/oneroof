@@ -53,4 +53,10 @@ public enum ParentEndedSweep {
         }
         return out
     }
+
+    /// Review R1 #5 · the parents whose agent has been gone for `grace`: their own review loops stop with their
+    /// reviewers (otherwise the loop later reports "reviewer finished without its verdict" on a session that ended).
+    public static func endedPastGrace(endedSince: [String: Date], now: Date) -> [String] {
+        endedSince.filter { now.timeIntervalSince($0.value) >= grace }.map(\.key).sorted()
+    }
 }

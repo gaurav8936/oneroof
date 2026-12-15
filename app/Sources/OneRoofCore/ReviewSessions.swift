@@ -225,6 +225,13 @@ public enum RailEntry: Identifiable, Equatable, Sendable {
 public enum ReviewFold {
     public static func isReview(_ s: Session) -> Bool { s.tags.contains("review") }
 
+    /// ONR-55 review R1 #4 · a row is drawn indented only when its parent is listed in the SAME section (same window,
+    /// group, status, filter); a parent that exists elsewhere (Exited, another window, filtered out) does not count.
+    public static func isIndented(parentId: String?, listed: Set<String>) -> Bool {
+        guard let p = parentId else { return false }
+        return listed.contains(p)
+    }
+
     /// The rows of one list section with each parent's review sessions folded to one entry right under the parent
     /// (expanded: the entry, then the review rows). A review whose parent is not in the section stays a plain row.
     public static func entries(_ rows: [BoardItem], expanded: Set<String>) -> [RailEntry] {

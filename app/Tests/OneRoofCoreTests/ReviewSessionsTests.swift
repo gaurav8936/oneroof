@@ -183,4 +183,11 @@ final class ReviewSessionsTests: XCTestCase {
         XCTAssertEqual(rep.events.map(\.kind), [.started, .started, .reviewAsked, .verdict, .findingsSent])
         XCTAssertEqual(rep.reviewerSessions, 1); XCTAssertEqual(rep.findingsRounds, 1)
     }
+
+    /// ONR-55 review R1 #4: indented only under a parent listed in the same section.
+    func test_R1_isIndented_onlyUnderAParentInTheSameSection() {
+        XCTAssertTrue(ReviewFold.isIndented(parentId: "p", listed: ["p", "c"]))
+        XCTAssertFalse(ReviewFold.isIndented(parentId: "p", listed: ["c"]), "parent exists elsewhere (Exited, another window)")
+        XCTAssertFalse(ReviewFold.isIndented(parentId: nil, listed: ["p"]))
+    }
 }

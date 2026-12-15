@@ -34,12 +34,20 @@ extension AppModel {
         let sessionId = item.id
         guard !Self.reviewDiffChecksInFlight.contains(sessionId) else { return }
         Self.reviewDiffChecksInFlight.insert(sessionId)
-        let baselines = knownBaselines(orch)
+        let known = knownBaselines(orch)
         let fallback = orch.baselineHead ?? orch.initialCommit
+        let fallbackRepo = fallbackReviewRepo(item, orch)
         let keys = ReviewDiff.commitKeys(ticket: item.session.ticket, workstream: item.session.workstream)
         let start = item.session.repoPath.isEmpty ? Workspace.projectsRoot : item.session.repoPath
+        let launchedAt = item.session.launchedAt, initial = orch.initialCommit
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snaps = Self.inspectTargets(targets, baselines: baselines, fallbackBase: fallback, keys: keys)
+            // Review R1 #3a: a repo with no baseline yet gets one here too (the commit it was on at launch), so it is
+            // never diffed against nothing or against another repo's commit.
+            var baselines = known
+            for repo in targets where baselines[repo] == nil {
+                baselines[repo] = Self.baseline(repo: repo, isStartRepo: false, launchedAt: launchedAt, initialCommit: initial, keys: keys)
+            }
+            let snaps = Self.inspectTargets(targets, baselines: baselines, fallbackBase: fallback, fallbackRepo: fallbackRepo, keys: keys)
             let changed = ReviewTargets.changed(snaps, baselines: baselines)
             let c = ReviewTargets.combined(changed.isEmpty ? snaps : changed)
             DispatchQueue.main.async {
@@ -136,8 +144,9 @@ extension AppModel {
 
         Self.reviewDiffChecksInFlight.insert(sessionId)
         let fallback = orch.baselineHead ?? orch.initialCommit
+        let fallbackRepo = fallbackReviewRepo(item, orch)
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snaps = Self.inspectTargets(targets, baselines: known, fallbackBase: fallback, keys: keys)
+            let snaps = Self.inspectTargets(targets, baselines: known, fallbackBase: fallback, fallbackRepo: fallbackRepo, keys: keys)
             let changed = ReviewTargets.changed(snaps, baselines: known)
             let c = ReviewTargets.combined(changed)
             DispatchQueue.main.async {
@@ -160,6 +169,12 @@ extension AppModel {
                             writtenFiles: item.session.writtenFiles, repoRoot: { Workspace.repoRoot(for: $0) })
     }
 
+    /// The repo the pre-ONR-65 single baseline (baselineHead / initialCommit) belongs to: the saved baseline repo, else
+    /// the start folder's repo. Nil when the session started outside a repo.
+    func fallbackReviewRepo(_ item: BoardItem, _ o: SessionOrchestration) -> String? {
+        (o.baselineRepo ?? Workspace.repoRoot(for: item.session.repoPath)).map { ($0 as NSString).standardizingPath }
+    }
+
     /// Per-repo baselines, including the single one sessions saved before ONR-65.
     func knownBaselines(_ o: SessionOrchestration) -> [String: ReviewTargets.Baseline] {
         if let b = o.reviewBaselines { return b }
@@ -167,10 +182,13 @@ extension AppModel {
         return [(r as NSString).standardizingPath: .init(head: o.baselineHead, fingerprint: o.baselineFingerprint)]
     }
 
+    /// `fallbackBase` (the start repo's commit from before ONR-65) applies only to `fallbackRepo`, never to another
+    /// repo (review R1 #3a: another repo got the start repo's SHA and read as "moved").
     private static func inspectTargets(_ repos: [String], baselines: [String: ReviewTargets.Baseline], fallbackBase: String?,
-                                       keys: [String]) -> [ReviewTargets.Snapshot] {
+                                       fallbackRepo: String?, keys: [String]) -> [ReviewTargets.Snapshot] {
         repos.map { repo in
-            let s = inspectGitDiff(repoPath: repo, base: baselines[repo]?.head ?? fallbackBase, keys: keys)
+            let base = baselines[repo]?.head ?? (repo == fallbackRepo ? fallbackBase : nil)
+            let s = inspectGitDiff(repoPath: repo, base: base, keys: keys)
             return ReviewTargets.Snapshot(repo: repo, hasChanges: s.hasChanges, fingerprint: s.fingerprint, summary: s.summary)
         }
     }
@@ -454,9 +472,9 @@ extension AppModel {
         let headMoved = !head.isEmpty && !base.isEmpty && head != base
         let fullLog = headMoved ? git(["log", "--format=%h %s", "\(base)..\(head)"]) : ""
         // ONR-19: only this session's own commits are its deliverable; another session's commit on a shared branch is not.
-        let own = ReviewDiff.ownCommits(fullLog.split(separator: "\n").map(String.init), keys: keys)
+        let own = ReviewDiff.deliverableCommits(fullLog.split(separator: "\n").map(String.init), keys: keys)
         let commitLog = own.joined(separator: "\n")
-        let hasChanges = dirty || headMoved
+        let hasChanges = ReviewDiff.hasDeliverable(dirty: dirty, own: own)   // ONR-65 review R1 #3b
         // ONR-19: a content digest (full patch + untracked file hashes), stable across launches; `hashValue` was
         // reseeded every launch and `--stat` missed same-count edits.
         let patch = head.isEmpty ? "" : git(["diff", "HEAD", "--binary"])

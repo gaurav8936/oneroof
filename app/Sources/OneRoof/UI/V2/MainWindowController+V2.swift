@@ -343,12 +343,18 @@ extension MainWindowController {
     /// LAB-1938 · the band as it would be painted now (window points), for the paint and the `barcheck` guard.
     func v2BandSegments() -> [(Double, RGB)] {
         let t = model.themes
-        var cols: [(Double, RGB)] = []
-        let views = splitView.subviews
-        let colours: [RGB] = [t.sidebar.tokens.control, t.sidebar.tokens.sidebar, t.files.tokens.sidebar, t.centre.tokens.window, t.plan.tokens.surface]
-        for (i, v) in views.enumerated() where i < colours.count && !v.isHidden && v.frame.width > 0.5 {
-            cols.append((Double(v.frame.maxX), colours[i]))
-        }
+        // ONR-54 review R1 #2: each pane with its own colour (the v2 split has no Files item any more).
+        var panes: [(item: NSSplitViewItem?, colour: RGB)] = [(v2RailItem, t.sidebar.tokens.control), (sideItemRef, t.sidebar.tokens.sidebar),
+                                                              (centreItemRef, t.centre.tokens.window), (planItemRef, t.plan.tokens.surface)]
+        panes.removeAll { $0.item == nil }
+        let arranged = splitView.arrangedSubviews
+        typealias Pane = (maxX: Double, width: Double, hidden: Bool, colour: RGB)
+        let cols: [(Double, RGB)] = V2Layout.bandColumns(panes.compactMap { p -> Pane? in
+            // AppKit wraps each item's view; the wrapper's frame is the pane's place in the split.
+            let inner = p.item!.viewController.view
+            guard let v = arranged.first(where: { inner === $0 || inner.isDescendant(of: $0) }) else { return nil }
+            return (maxX: Double(v.frame.maxX), width: Double(v.frame.width), hidden: v.isHidden || p.item!.isCollapsed, colour: p.colour)
+        })
         return V2Layout.bandSegments(columns: cols, group: v2RightGroupSpan, groupColour: t.centre.tokens.window,
                                      windowWidth: Double(window?.frame.width ?? 0))
     }

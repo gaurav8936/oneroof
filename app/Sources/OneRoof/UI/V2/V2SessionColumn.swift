@@ -142,13 +142,14 @@ private struct V2SessionList: View {
                         Section {
                             // ONR-45: each parent's review sessions fold to one line under it.
                             let index = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+                            let listed = Set(rows.map(\.id))   // ONR-55 review R1 #4
                             ForEach(ReviewFold.entries(rows, expanded: openFolds)) { entry in
                                 switch entry {
                                 case .row(let item):
                                     let n = index[item.id] ?? 0
                                     let tier = tiers[item.id] ?? .now
                                     if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
-                                    row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
+                                    row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0, listed: listed).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
                                 case .reviews(let parent, let items, let open):
                                     reviewFold(parent: parent, items: items, open: open)
                                 }
@@ -353,14 +354,13 @@ private struct V2SessionList: View {
         .accessibilityLabel(ReviewFold.summary(items: items, orchestration: orch) + (open ? ", open" : ", folded"))
     }
 
-    private func row(_ item: BoardItem, now: Date, tabs: Int = 0) -> some View {
+    private func row(_ item: BoardItem, now: Date, tabs: Int = 0, listed: Set<String> = []) -> some View {
         // LAB-2517: the row stays selected while one of its terminal tabs is in front.
         let sel = win.selectedId == item.id || (win.selectedId.flatMap { model.item($0) }?.session.parentSessionId == item.id)
         return SessionRow(row: model.rowData(item, now: now), density: .full, selected: sel, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
                    closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
-            .modifier(RunTerminalIndent(isRun: item.session.parentSessionId.flatMap { model.item($0) } != nil,   // ONR-55: only under a listed parent
-                                   colour: t.text2.color))
+            .modifier(RunTerminalIndent(isRun: ReviewFold.isIndented(parentId: item.session.parentSessionId, listed: listed), colour: t.text2.color))
             .overlay(alignment: .bottomTrailing) {
                 if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)
                     // LAB-2881: the same accent pill as the session's Shell tabs, big enough to see at a glance.

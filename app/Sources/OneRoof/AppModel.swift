@@ -1424,6 +1424,15 @@ extension AppModel {
                                  agentLive: i.liveAgent != nil, hasRuntime: i.liveAgent != nil || i.endedShell != nil)
         }
         parentSweepClosing.formIntersection(rows.filter(\.hasRuntime).map(\.id))
+        defer {
+            // Review R1 #5: an ended parent's own review loop stops too, not just its reviewers.
+            for p in ParentEndedSweep.endedPastGrace(endedSince: parentEndedSince, now: now) {
+                guard let parent = item(p), parent.liveAgent == nil, let o = parent.session.orchestration,
+                      o.adversarialReviewEnabled, !o.reviewPhase.isTerminal else { continue }
+                NSLog("One Roof: stopping the review loop of \(parent.session.name): it ended (ONR-62)")
+                stopAdversarialReview(parent)
+            }
+        }
         for id in ParentEndedSweep.due(rows: rows, endedSince: &parentEndedSince, now: now) where !parentSweepClosing.contains(id) {
             guard let child = item(id) else { continue }
             parentSweepClosing.insert(id)

@@ -119,6 +119,12 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
         return c
     }
 
+    /// ONR-58 review R1 #1: the date the launcher sees. Catalogue prices count as checked today (the kit's
+    /// `ae.hosted.load` refuses any other date); owner-entered prices keep the date they were checked.
+    public func effectivePriceChecked(_ now: Date = Date()) -> String {
+        pricesFromVerifiedCatalogue ? Self.today(now) : priceChecked
+    }
+
     /// ONR-58: the model is in its provider's verified catalogue and these are exactly its catalogue prices.
     public var pricesFromVerifiedCatalogue: Bool {
         guard let m = provider.verifiedModel(model) else { return false }
@@ -265,7 +271,7 @@ public enum HostedPreparation {
         let home = run + "/home", profilePath = run + "/hosted.json", configPath = run + "/ae.config.json"
         let record = run + "/usage.json", docs = fullPath(sharedDocs)
         let profile: [String: Any] = ["provider": c.provider.rawValue, "model": c.model, "key_file": credential,
-            "input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion, "price_checked": c.priceChecked,
+            "input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion, "price_checked": c.effectivePriceChecked(now),
             "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "ledger": run + "/phase-ledger.json",
             "shared_ledger": connectionDir + "/aggregate-ledger.json", "max_requests": c.maxRequests,
             "max_output_tokens": c.maxOutputTokens, "max_request_bytes": c.maxRequestBytes, "max_turns": c.maxTurns]
@@ -478,12 +484,13 @@ public extension HostedPreparedLaunch {
               let data = try? Data(contentsOf: URL(fileURLWithPath: profilePath)),
               let profile = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               profile["key_file"] as? String == HostedPreparation.fullPath(c.keyFile),
-              profile["price_checked"] as? String == c.priceChecked,
-              c.priceChecked == HostedConnection.today() else { return false }
+              profile["price_checked"] as? String == c.effectivePriceChecked(),
+              c.effectivePriceChecked() == HostedConnection.today() else { return false }
         let expected: [String: Double] = ["input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion,
             "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "max_requests": Double(c.maxRequests),
             "max_output_tokens": Double(c.maxOutputTokens), "max_request_bytes": Double(c.maxRequestBytes), "max_turns": Double(c.maxTurns)]
-        return expected.allSatisfy { (profile[$0.key] as? Double) == $0.value }
+        // Review R1: JSON brings 0.0163 back as 0.016299999999999999; compare within a rounding margin, not exactly.
+        return expected.allSatisfy { e in (profile[e.key] as? Double).map { abs($0 - e.value) <= 1e-9 * max(1, abs(e.value)) } ?? false }
     }
 }
 

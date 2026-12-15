@@ -78,4 +78,14 @@ final class ParentEndedSweepTests: XCTestCase {
         _ = ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0)
         XCTAssertEqual(ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0.addingTimeInterval(120)), [])
     }
+
+    /// Review R1 #5: the ended parent is reported once its grace is over, so its own review loop is stopped too.
+    func test_R1_endedParentPastGrace_isReported_liveParentNot() {
+        var since: [String: Date] = [:]
+        let rows = [agent("coder", live: false), agent("r1", parent: "coder"), agent("live", live: true), agent("r2", parent: "live")]
+        _ = ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0)
+        XCTAssertEqual(ParentEndedSweep.endedPastGrace(endedSince: since, now: t0.addingTimeInterval(30)), [])
+        _ = ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0.addingTimeInterval(61))
+        XCTAssertEqual(ParentEndedSweep.endedPastGrace(endedSince: since, now: t0.addingTimeInterval(61)), ["coder"])
+    }
 }

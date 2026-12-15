@@ -44,4 +44,18 @@ final class ToolbarBandTests: XCTestCase {
             }
         }
     }
+
+    /// ONR-54 review R1 #2: each pane keeps its own colour whatever the pane count; hidden and zero-width panes skipped.
+    func test_ONR54_bandColumns_paneCarriesItsOwnColour() {
+        let cols = V2Layout.bandColumns([(maxX: 66, width: 66, hidden: false, colour: "rail"),
+                                         (maxX: 574, width: 507, hidden: false, colour: "sessions"),
+                                         (maxX: 1411, width: 835, hidden: false, colour: "centre"),
+                                         (maxX: 1440, width: 28, hidden: false, colour: "plan")])
+        XCTAssertEqual(cols.map(\.1), ["rail", "sessions", "centre", "plan"])
+        let folded = V2Layout.bandColumns([(maxX: 66, width: 66, hidden: false, colour: "rail"),
+                                           (maxX: 66, width: 0, hidden: true, colour: "sessions"),
+                                           (maxX: 1440, width: 1373, hidden: false, colour: "centre"),
+                                           (maxX: 1440, width: 0, hidden: false, colour: "plan")])
+        XCTAssertEqual(folded.map(\.1), ["rail", "centre"])
+    }
 }

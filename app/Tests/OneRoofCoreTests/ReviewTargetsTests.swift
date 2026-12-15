@@ -44,4 +44,22 @@ final class ReviewTargetsTests: XCTestCase {
         XCTAssertTrue(s.contains("### Repo /a") && s.contains("### Repo /b") && s.contains("2 repositories"))
         XCTAssertEqual(ReviewTargets.combined([a]).summary, "A")
     }
+
+    // MARK: review R1 #3
+
+    func test_R1_cleanRepo_movedOnlyByOtherSessions_isNoDeliverable() {
+        let others = ["abc1234 LAB-9 · [lab-x] someone else"]
+        let own = ReviewDiff.deliverableCommits(others, keys: ["ONR-65", "[onr-review-sessions]"])
+        XCTAssertEqual(own, [])
+        XCTAssertFalse(ReviewDiff.hasDeliverable(dirty: false, own: own), "HEAD moved by others only: nothing to review")
+        XCTAssertTrue(ReviewDiff.hasDeliverable(dirty: true, own: own))
+    }
+
+    func test_R1_keylessSession_ownsEveryNewCommit_notNone() {
+        let log = ["9309d891 ONR-62 · [onr-review-sessions] reviewers end with parent", "e993b8bd ONR-56 · …"]
+        XCTAssertEqual(ReviewDiff.deliverableCommits(log, keys: []), log)
+        XCTAssertEqual(ReviewDiff.deliverableCommits(log, keys: ["  "]), log)
+        XCTAssertTrue(ReviewDiff.hasDeliverable(dirty: false, own: ReviewDiff.deliverableCommits(log, keys: [])))
+        XCTAssertEqual(ReviewDiff.deliverableCommits(log, keys: ["ONR-56"]), ["e993b8bd ONR-56 · …"])
+    }
 }

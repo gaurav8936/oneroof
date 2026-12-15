@@ -457,6 +457,18 @@ public enum ReviewDiff {
         }
     }
 
+    /// ONR-65 review R1 #3 · the commits since the baseline that are this session's work: those carrying its keys;
+    /// with no keys to tell, every one (reviewing other sessions' commits beats reviewing nothing, which is what a
+    /// keyless session got: R1's Codex PASS covered an empty scope).
+    public static func deliverableCommits(_ log: [String], keys: [String]) -> [String] {
+        let hasKeys = keys.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        return hasKeys ? ownCommits(log, keys: keys) : log.filter { !$0.isEmpty }
+    }
+
+    /// Something to review: uncommitted edits, or this session's own commits. A HEAD moved only by other sessions'
+    /// commits is not (review R1 #3b: a clean repo another session committed to started a round).
+    public static func hasDeliverable(dirty: Bool, own: [String]) -> Bool { dirty || !own.isEmpty }
+
     /// The keys a session's commits carry: its ticket key and its workstream code as a `[tag]`.
     public static func commitKeys(ticket: String?, workstream: String?) -> [String] {
         var keys: [String] = []

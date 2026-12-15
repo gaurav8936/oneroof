@@ -53,4 +53,32 @@ final class HostedKeyAdoptionTests: XCTestCase {
         XCTAssertNil(HostedKeyAdoption.defaultRuntime(appSupport: "/AS", kit: "/kit", isExecutable: { $0.hasSuffix("opencode") }),
                      "no python, no runtime")
     }
+
+    /// Review R1 #1: an adopted connection (priceChecked "") hands the launcher today's date, and a prepared launch
+    /// stays current; owner-entered prices still hand over their own date.
+    func test_R1_adoptedConnection_planCarriesToday_andStaysCurrent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = root.appendingPathComponent("repo"), kit = root.appendingPathComponent("kit")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: kit.appendingPathComponent("ae"), withIntermediateDirectories: true)
+        try Data().write(to: kit.appendingPathComponent("ae/hostedsession.py"))
+        let binary = root.appendingPathComponent("opencode")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: binary)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        let key = root.appendingPathComponent("key"); try Data("x".utf8).write(to: key)
+        let c = HostedKeyAdoption.adopt(saved: [], evalsKeyFiles: [.openrouter: key.path])[0]
+        XCTAssertEqual(c.priceChecked, "")
+        let runtime = HostedRuntimeConfiguration(pythonExecutable: "/usr/bin/python3", kitDirectory: kit.path,
+            nativeExecutables: ["opencode": binary.path], storageDirectory: root.appendingPathComponent("private").path)
+        let p = try HostedPreparation.plan(connection: c, runtime: runtime, agent: .opencode, repo: repo.path,
+                                           sharedDocs: root.appendingPathComponent("shared").path)
+        XCTAssertEqual(p.profile["price_checked"] as? String, HostedConnection.today())
+        let ready = try HostedPreparation.apply(p) { _, _, _, _ in
+            (0, "{\"ready\":true,\"agent\":\"opencode\",\"provider\":\"openrouter\",\"model\":\"\(c.model)\",\"version\":\"1.19.5\"}")
+        }
+        XCTAssertTrue(ready.isCurrent(connection: c, runtime: runtime))
+        var own = c; own.inputPerMillion += 0.01; own.priceChecked = "2000-01-01"
+        XCTAssertEqual(own.effectivePriceChecked(), "2000-01-01")
+    }
 }
