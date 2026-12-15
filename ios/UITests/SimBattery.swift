@@ -223,6 +223,27 @@ final class SimBattery: XCTestCase {
         usleep(800_000)
         check(onSession, "a sideways swipe in the text does not leave the session")
 
+        // E. ONR-69 (owner 12-15: "the snippets are gone"): a drag ON the rail shows the turn previews straight away;
+        // a swipe just left of it is a scroll and shows none.
+        if Int(line()["milestones"] ?? "0") ?? 0 > 1 {
+            if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
+            let w = app.frame.width
+            let p0 = int("previews")
+            drag(from: 0.30, to: 0.62, x: (w - 5) / w, hold: 0.05)
+            sleep(1)
+            check(int("previews") > p0, "a drag on the rail shows a turn preview (previews \(p0) → \(int("previews")))")
+            check(onSession, "after the rail drag: still on the session")
+            let p1 = int("previews")
+            drag(from: 0.62, to: 0.30, x: (w - 34) / w)
+            sleep(1)
+            check(int("previews") == p1, "a swipe 34 pt from the edge is a scroll, never a preview")
+            if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
+            check(int("ticks") == ticks0 && int("typed") == typed0, "rail drags send nothing to the Mac")
+            shot("5c-after-rail")
+        } else {
+            report("INFO rail previews not checked: fewer than 2 turns (run with --turns)")
+        }
+
         // D2. "Read from newest" (the ⋯ menu): the phone's own copy of the conversation, in place; ↓ Current returns.
         if env["SB_READABLE"] == "1", Int(line()["milestones"] ?? "0") ?? 0 > 0 {
             app.buttons["session.more"].firstMatch.tap()

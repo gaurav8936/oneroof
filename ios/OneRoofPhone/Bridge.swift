@@ -38,6 +38,11 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var place: String?
     /// LAB-2667: which paired Mac the row came from (set on the phone, not by the bridge).
     var mac: String?
+    /// ONR-69 (owner 12-15): a loop's round (tagged `loop:<id>`, the Mac's SessionScope.isLoop) is not a session the
+    /// owner works in; the Mac keeps it out of its list and so does the phone.
+    var isLoopRound: Bool {
+        (tags ?? []).contains { $0.id.hasPrefix("loop:") || $0.label.hasPrefix("loop:") }
+    }
     /// LAB-2775 (helper 0.7.0+): where the session lives: oneroof · roof-phone · tmux · terminal · iterm.
     var source: String?
     /// ONR-40 (helper 0.19.0+): the row of the session that started this one (an adversarial review round's author).

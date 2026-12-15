@@ -137,6 +137,7 @@ final class AppModel {
         reconnecting = waiting
         let viaRelay = Set(clients.filter(\.onRelay).map(\.pairing.name))   // LAB-2807: the small "via relay" note
         if viaRelay != relayMacs { relayMacs = viaRelay }
+        merged.removeAll(where: \.isLoopRound)              // ONR-69: a loop's round lives in Loops, as on the Mac
         if merged != sessions { sessions = merged }        // LAB-2676: no re-render when nothing changed
         if olderTotal?.sessions != self.older?.sessions || olderTotal?.terminals != self.older?.terminals { self.older = olderTotal }
         macErrors = errs

@@ -325,7 +325,7 @@ struct SessionView: View {
             }
             return true
         }
-        terminal.testExtra = { " inplace=\(inPlace != nil) milestones=\(map.milestones.count)" }   // ONR-52 battery
+        terminal.testExtra = { " inplace=\(inPlace != nil) milestones=\(map.milestones.count) previews=\(ConversationMapTest.previewsShown)" }   // ONR-52 / ONR-69 battery
         terminal.setAutocorrect(autocorrect && !session.shell)   // ONR-34: a plain shell keeps raw typing
         live = terminal
     }

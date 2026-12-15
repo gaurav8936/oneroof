@@ -19,7 +19,7 @@ Then test_2 (the session list's review families) once. The user's own sessions a
   --no-build                                          reuse the last build-for-testing
 Results: ios/build/sim-battery/<device>/summary.md (+ screenshots, per-agent result lines).
 """
-import base64, json, os, pty, re, select, shutil, struct, subprocess, sys, termios, threading, time, fcntl, uuid
+import base64, json, os, pty, re, select, shutil, signal, struct, subprocess, sys, termios, threading, time, fcntl, uuid
 import shlex
 import urllib.parse as up
 
@@ -272,7 +272,11 @@ def start_session(agent):
 
 
 def main():
-    names = [a for a in sys.argv[1:] if not a.startswith("-")] or list(AGENTS)
+    names = [a for a in sys.argv[1:] if not a.startswith("-") and not a.isdigit()] or list(AGENTS)
+    # ONR-69: --turns N adds N short follow-up prompts so the rail has turns to preview; --visible opens the Simulator
+    # window on this Mac and records the run to <out>/<agent>-run.mp4 (owner 12-15: "I want to see it").
+    TURNS = int(sys.argv[sys.argv.index("--turns") + 1]) if "--turns" in sys.argv else 0
+    VISIBLE = "--visible" in sys.argv
     dev = udid()
     out = os.path.join(IOS, "build", "sim-battery", DEVICE.replace(" ", "-"))
     shutil.rmtree(out, ignore_errors=True)
@@ -306,14 +310,29 @@ def main():
             else:
                 roofd("input", sid, "seq 1 200", "--submit")   # history for the shell to scroll
                 time.sleep(2)
+            if agent != "shell":
+                for k in range(TURNS):        # ONR-69: more turns on the rail (short answers, subscription seats)
+                    roofd("input", sid, f"Reply with exactly one line: turn {k + 2} done", "--submit")
+                    for _ in range(30):
+                        time.sleep(2)
+                        tail = screen(sid).split("turn %d done" % (k + 2))[-1]
+                        if "turn %d done" % (k + 2) in screen(sid) and not re.search(r"Generating|Thinking|Working|esc to interrupt", tail, re.I):
+                            break
             open(os.path.join(out, f"{agent}-mac-screen-before.txt"), "w").write(screen(sid))
             mac, watch = MacStandIn(sid), SizeWatch(sid)
             mac.start(); watch.start()
             time.sleep(2)
+            rec = None
+            if VISIBLE:
+                subprocess.run(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", dev], capture_output=True)
+                rec = subprocess.Popen(["xcrun", "simctl", "io", dev, "recordVideo", "--force", os.path.join(out, f"{agent}-run.mp4")],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             ok = run_test(dev, "test_1_live_session",
                           {"SB_PAIR": link, "SB_SID": sid, "SB_AGENT": agent, "SB_OUT": out, "SB_MAC_SIZE": "%dx%d" % MAC_SIZE,
                            "SB_READABLE": "1" if agent in READABLE and not signin else "0"}, os.path.join(out, f"{agent}-xcodebuild.log"))
             time.sleep(1)
+            if rec:
+                rec.send_signal(signal.SIGINT); rec.wait(timeout=20)
             mac.stop = watch.stop = True
             mac.join(3); watch.join(3)
             lines = open(os.path.join(out, f"results-{agent}.txt")).read().splitlines() if os.path.exists(os.path.join(out, f"results-{agent}.txt")) else []

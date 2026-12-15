@@ -158,31 +158,28 @@ struct ProgressRail: View {
         // (6 pt before it starts, so a tap or a scroll near the edge never jumps); a tap opens the latest turn.
         .overlay(alignment: .trailing) {
             GeometryReader { g in
-                // ONR-57 (owner 12-15): a swipe near the right edge is a scroll, never the rail. The rail wakes only
-                // after the finger rests on it (0.3 s); only then does a drag scrub the turns.
+                // ONR-57 → ONR-69 (owner 12-15): the turn previews come back on a drag, straight away, but only from the
+                // rail itself: a 12 pt strip at the very edge, so a scroll in the text never lands on it.
                 Color.clear.contentShape(Rectangle())
-                    .gesture(LongPressGesture(minimumDuration: 0.3, maximumDistance: 8)
-                        .sequenced(before: DragGesture(minimumDistance: 0))
-                        .onChanged { v in
-                            if case .second(true, let d?) = v { pick(y: d.location.y, height: g.size.height) }
-                        }
-                        .onEnded { v in
-                            // ONR-41: the finger has to rest on a turn (0.45 s) before letting go.
-                            if case .second(true, _) = v, let i = scrubbing, i < map.milestones.count,
-                               Date().timeIntervalSince(restedSince) >= 0.45 {
+                    .gesture(DragGesture(minimumDistance: 4)
+                        .onChanged { v in pick(y: v.location.y, height: g.size.height) }
+                        .onEnded { _ in
+                            // ONR-41: a swipe that only passes over the rail never opens a screen; the finger has to
+                            // rest on a turn (0.45 s) before letting go.
+                            if let i = scrubbing, i < map.milestones.count, Date().timeIntervalSince(restedSince) >= 0.45 {
                                 onJump(map.milestones[i].id)
                             }
                             withAnimation(.easeOut(duration: 0.15)) { scrubbing = nil }
                         })
                     .onTapGesture { if let last = map.milestones.last { onJump(last.id) } }
             }
-            .frame(width: 16)
+            .frame(width: 12)
             .padding(.top, map.milestones.isEmpty ? 6 : 30)
             .padding(.bottom, 6)
         }
         .accessibilityElement()
         .accessibilityLabel(map.elapsedText() ?? "Conversation")
-        .accessibilityHint("Hold, then drag to preview a turn; let go on it to read it.")
+        .accessibilityHint("Drag to preview a turn; hold on it, then let go to read it.")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { if let last = map.milestones.last { onJump(last.id) } }
     }
@@ -194,6 +191,7 @@ struct ProgressRail: View {
         let f = Double(max(0, min(1, y / height)))
         let i = ticks.enumerated().min { abs($0.element - f) < abs($1.element - f) }?.offset ?? 0
         if i != scrubbing {
+            if scrubbing == nil { ConversationMapTest.previewsShown += 1 }   // ONR-69 battery: a preview opened
             UISelectionFeedbackGenerator().selectionChanged()
             restedSince = Date()
             withAnimation(.easeOut(duration: 0.12)) { scrubbing = i }
@@ -565,4 +563,10 @@ struct ProseText: View {
         if !buf.isEmpty { out.append(Part(text: buf.joined(separator: "\n"), code: inCode, lang: inCode ? lang : "")) }
         return out
     }
+}
+
+/// ONR-69 · for the simulator battery only: how many times a turn preview opened on the rail (read through the
+/// session's test readout; the preview itself is gone once the finger lifts).
+enum ConversationMapTest {
+    nonisolated(unsafe) static var previewsShown = 0
 }
