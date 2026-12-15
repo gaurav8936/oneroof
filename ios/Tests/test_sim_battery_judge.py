@@ -1,4 +1,5 @@
-"""ONR-52 review · the battery's size verdict (judge_sizes) on recorded and made-up size sequences.
+"""ONR-52 review · the battery's verdicts on recorded and made-up runs: the size verdict (judge_sizes) and the
+session-list verdict (list_verdict).
 python3.11 -m unittest discover -s ios/Tests -p "test_sim_battery_judge.py"
 """
 import importlib.util
@@ -11,33 +12,72 @@ sb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sb)
 
 MAC, PHONE, RAIL = (169, 72), (50, 45), (48, 45)
+KEYS = [12.0, 24.0, 36.0, 48.0, 60.0, 72.0, 84.0]   # the Mac stand-in presses a key every 12 s
 
 
 class JudgeSizes(unittest.TestCase):
-    def test_a_stable_takeover_passes(self):
-        # Antigravity, 14 Dec 23:2x, with the fixes: open → phone; its rail → 48 cols; the Mac's key → back.
-        self.assertIsNone(sb.judge_sizes([(0.0, MAC), (51.41, PHONE), (51.57, RAIL), (60.33, MAC)], mac_keys=7))
+    def test_an_observed_stable_takeover_passes(self):
+        # Antigravity, 14 Dec, with the fixes: open → phone; its rail → 48 cols; the Mac's key at 60 → back, and stays.
+        self.assertIsNone(sb.judge_sizes([(0.0, MAC), (51.41, PHONE), (51.57, RAIL), (60.33, MAC)], KEYS))
+
+    def test_a_hand_back_in_the_same_millisecond_as_the_key_passes(self):
+        # Antigravity, 15 Dec 00:2x (live run): the size came back 1 ms after the key; rounded, it looked earlier.
+        s = [(1797321538.14, MAC), (1797321605.75, PHONE), (1797321605.91, RAIL), (1797321610.55, MAC)]
+        self.assertIsNone(sb.judge_sizes(s, [1797321598.5, 1797321610.551162]))
 
     def test_the_regression_fails(self):
-        # The negative control (fixes removed): after every Mac keypress the phone retook the size.
+        # The negative control (fixes removed): 0.2 s after every Mac key the phone retook the size.
         s = [(0.0, MAC), (40.12, PHONE), (40.32, RAIL), (48.27, MAC), (48.47, RAIL), (60.31, MAC), (60.5, RAIL),
              (72.36, MAC), (72.77, RAIL), (84.39, MAC), (84.57, RAIL), (87.16, MAC)]
-        self.assertIn("retook the size 4 time", sb.judge_sizes(s, mac_keys=8))
+        self.assertIn("retook the size 4 time", sb.judge_sizes(s, KEYS))
+
+    def test_empty_history_fails(self):
+        self.assertIn("no size", sb.judge_sizes([], KEYS))
+        self.assertIn("no size", sb.judge_sizes([], []))
+
+    def test_a_constant_mac_size_fails(self):
+        self.assertIn("never took", sb.judge_sizes([(0.0, MAC)], KEYS))
+        self.assertIn("never took", sb.judge_sizes([(0.0, MAC)], []))
+
+    def test_a_take_with_no_mac_key_after_it_fails(self):
+        # 169×72 → 40×20, no key at all (the reviewer's trace), or keys only before the take.
+        self.assertIn("no Mac keypress after", sb.judge_sizes([(0.0, MAC), (5.0, (40, 20))], []))
+        self.assertIn("no Mac keypress after", sb.judge_sizes([(0.0, MAC), (50.0, (40, 20))], [12.0, 24.0]))
 
     def test_a_mac_that_never_gets_its_size_back_fails(self):
-        why = sb.judge_sizes([(0.0, MAC), (10.0, PHONE), (10.2, RAIL)], mac_keys=3)
-        self.assertIn("did not get its size back", why)
+        self.assertIn("did not get its size back", sb.judge_sizes([(0.0, MAC), (10.0, PHONE), (10.2, RAIL)], KEYS))
 
-    def test_a_phone_that_never_took_the_size_fails(self):
-        self.assertIn("never took", sb.judge_sizes([(0.0, MAC)], mac_keys=5))
+    def test_a_return_before_the_mac_key_does_not_count(self):
+        # Back to 169×72 by itself (the phone left?) before any Mac key, then the phone again: not a hand-back.
+        why = sb.judge_sizes([(0.0, MAC), (5.0, PHONE), (8.0, MAC), (9.0, PHONE)], [30.0])
+        self.assertIsNotNone(why)
 
     def test_a_slow_reversion_after_the_mac_took_it_fails(self):
-        # The phone takes it back seconds later (not a flap), and keeps it: the last size is not the Mac's.
-        why = sb.judge_sizes([(0.0, MAC), (5.0, PHONE), (17.0, MAC), (20.0, PHONE)], mac_keys=2)
+        why = sb.judge_sizes([(0.0, MAC), (5.0, PHONE), (12.3, MAC), (20.0, PHONE)], KEYS)
         self.assertIn("retook the size", why)
 
-    def test_no_watch_fails(self):
-        self.assertIn("no size", sb.judge_sizes([], mac_keys=3))
+    def test_a_disconnected_watcher_fails(self):
+        ok = [(0.0, MAC), (51.41, PHONE), (51.57, RAIL), (60.33, MAC)]
+        self.assertIn("not connected", sb.judge_sizes(ok, KEYS, watch_ok=False))
+
+
+class ListVerdict(unittest.TestCase):
+    PASSES = ["list x PASS a family's strip toggles open/closed", "list x PASS the review sessions show under",
+              "list x PASS and back"]
+
+    def test_all_three_checks_pass(self):
+        self.assertEqual(sb.list_verdict(True, self.PASSES), "PASS")
+
+    def test_no_family_is_incomplete_not_pass(self):
+        self.assertEqual(sb.list_verdict(True, ["list x SKIP no session family on this Mac right now"]), "INCOMPLETE")
+
+    def test_a_missing_strip_can_never_pass(self):
+        self.assertNotEqual(sb.list_verdict(True, []), "PASS")
+        self.assertNotEqual(sb.list_verdict(True, self.PASSES[:1]), "PASS")
+
+    def test_a_failed_check_or_run_fails(self):
+        self.assertEqual(sb.list_verdict(True, self.PASSES[:2] + ["list x FAIL and back"]), "FAIL")
+        self.assertEqual(sb.list_verdict(False, self.PASSES), "FAIL")
 
 
 if __name__ == "__main__":

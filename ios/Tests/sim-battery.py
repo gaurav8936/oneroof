@@ -81,6 +81,7 @@ class MacStandIn(threading.Thread):
     def __init__(self, sid, every=12.0):
         super().__init__(daemon=True)
         self.sid, self.every, self.stop, self.answered, self.keys = sid, every, False, {}, 0
+        self.key_times = []            # when each Mac key was pressed (time.time())
 
     def run(self):
         pid, fd = pty.fork()
@@ -107,6 +108,7 @@ class MacStandIn(threading.Thread):
                     os.write(fd, b"\x1b[I")
                     self.keys += 1
                     last_key = time.time()
+                    self.key_times.append(last_key)
         finally:
             try:
                 os.write(fd, b"")
@@ -119,13 +121,16 @@ class MacStandIn(threading.Thread):
 MAC_SIZE = (169, 72)
 
 
-def judge_sizes(sizes, mac_keys, mac=MAC_SIZE, within=1.5):
-    """ONR-52 review: the size verdict for one agent from the passive watch ([(t, (cols, rows))]), or a reason.
-    Passes only a stable takeover: the phone took the size on open (sizes that are not the Mac's: its own, then with
-    its rail), a Mac keypress gave it back, and from then on it stays the Mac's. Any size away from the Mac's after
-    that is the phone retaking it (the 14 Dec regression retook it 0.2 s after every Mac keypress)."""
+def judge_sizes(sizes, key_times, watch_ok=True, mac=MAC_SIZE, within=1.5):
+    """ONR-52 review: the size verdict for one agent, or the reason it fails. `sizes`: the passive watch's
+    [(time, (cols, rows))]; `key_times`: when the Mac stand-in pressed a key (same clock). Passes only an observed,
+    stable takeover: a healthy watch saw the phone take the size (sizes that are not the Mac's: its own, then with its
+    rail), a Mac key came AFTER that, the size returned to the Mac's after that key, and it stayed the Mac's to the
+    end (the 14 Dec regression retook it 0.2 s after every Mac key)."""
+    if not watch_ok:
+        return "the size watch was not connected for the whole test (nothing observed)"
     if not sizes:
-        return "no size seen (the watch never connected)"
+        return "no size seen (the watch never heard one)"
     mac = tuple(mac)
     s = [(t, tuple(x)) for t, x in sizes]
     flaps = sum(1 for a, b, c in zip(s, s[1:], s[2:]) if c[1] == a[1] and c[0] - a[0] < within)
@@ -134,42 +139,68 @@ def judge_sizes(sizes, mac_keys, mac=MAC_SIZE, within=1.5):
     took = next((i for i, (_, x) in enumerate(s) if x != mac), None)
     if took is None:
         return "the phone never took the size (nothing was tested)"
-    back = next((i for i in range(took, len(s)) if s[i][1] == mac), None)
-    if mac_keys and back is None:
-        return f"the Mac pressed {mac_keys} key(s) but did not get its size back (last {s[-1][1]})"
-    if back is not None:
-        again = [(t, x) for t, x in s[back:] if x != mac]
-        if again:
-            return f"the phone retook the size {len(again)} time(s) after the Mac took it back (first at {again[0][0]} s)"
+    key = next((k for k in sorted(key_times) if k > s[took][0]), None)
+    if key is None:
+        return "no Mac keypress after the phone took the size (the hand-back was never tested)"
+    back = next((i for i in range(took, len(s)) if s[i][1] == mac and s[i][0] >= key - 0.05), None)   # 50 ms clock slack
+    if back is None:
+        return f"the Mac pressed a key at {key} but did not get its size back (last {s[-1][1]})"
+    again = [(t, x) for t, x in s[back:] if x != mac]
+    if again:
+        return f"the phone retook the size {len(again)} time(s) after the Mac took it back (first at {again[0][0]})"
     return None
 
 
+def list_verdict(xcode_ok, lines):
+    """ONR-52 review: the session-list family check. PASS only when the strip was found and all three checks passed
+    (toggle, the review rows show under their primary, and back); no family on the Mac is INCOMPLETE, never PASS."""
+    if any(" FAIL " in l or "WAIT-TIMEOUT" in l for l in lines) or (not xcode_ok and not any(" SKIP " in l for l in lines)):
+        return "FAIL"
+    if any(" SKIP " in l for l in lines):
+        return "INCOMPLETE"
+    return "PASS" if xcode_ok and sum(" PASS " in l for l in lines) >= 3 else "FAIL"
+
+
 class SizeWatch(threading.Thread):
-    """A passive follow viewer (never takes the size): logs every size the session has, and the bytes it draws."""
+    """A passive follow viewer (never takes the size): logs every size the session has (time.time(), (cols, rows)),
+    and the bytes it draws. `ok`: it connected and stayed connected until asked to stop (ONR-52 review: a watcher that
+    died early saw nothing, and nothing must not pass)."""
 
     def __init__(self, sid):
         super().__init__(daemon=True)
         self.sid, self.stop, self.sizes, self.bytes = sid, False, [], []
+        self.connected, self.broke = False, None
+
+    @property
+    def ok(self):
+        return self.connected and self.broke is None
 
     def run(self):
-        ws = websocket.create_connection(
-            f"ws://127.0.0.1:{PORT}/api/sessions/{self.sid}/terminal?cols=53&rows=49&follow=1",
-            header=[f"Authorization: Bearer {TOKEN}"], timeout=1)
-        t0 = time.time()
+        try:
+            ws = websocket.create_connection(
+                f"ws://127.0.0.1:{PORT}/api/sessions/{self.sid}/terminal?cols=53&rows=49&follow=1",
+                header=[f"Authorization: Bearer {TOKEN}"], timeout=1)
+        except Exception as e:
+            self.broke = f"could not connect: {e}"
+            return
+        self.connected = True
         while not self.stop:
             try:
                 op, d = ws.recv_data()
             except websocket.WebSocketTimeoutException:
                 continue
-            except Exception:
+            except Exception as e:
+                self.broke = f"disconnected: {e}"
                 break
-            now = time.time() - t0
+            now = time.time()
             if op == websocket.ABNF.OPCODE_TEXT:
                 j = json.loads(d)
                 if j.get("type") == "size":
-                    s = (j["cols"], j["rows"])
-                    if not self.sizes or self.sizes[-1][1] != s:
-                        self.sizes.append((round(now, 2), s))
+                    sz = (j["cols"], j["rows"])
+                    if not self.sizes or self.sizes[-1][1] != sz:
+                        self.sizes.append((now, sz))   # full precision: compared with key times
+                elif j.get("type") in ("exit", "error"):
+                    self.broke = f"session {j.get('type')}"
             else:
                 self.bytes.append((now, len(d)))
         ws.close()
@@ -290,7 +321,7 @@ def main():
             flaps = watch.flaps()
             kb = sum(n for _, n in watch.bytes) / 1024
             span = max(1, (watch.bytes[-1][0] - watch.bytes[0][0]) if watch.bytes else 1)
-            size_why = judge_sizes(watch.sizes, mac.keys)
+            size_why = judge_sizes(watch.sizes, mac.key_times, watch.ok)
             size_ok = size_why is None
             errs = helper_errors(sid)
             fd1 = helper_fds()
@@ -298,7 +329,7 @@ def main():
             rows.append((agent, verdict, len([l for l in lines if " PASS " in l]), len(fails), flaps, len(watch.sizes), mac.keys,
                          len(errs), f"{fd0}→{fd1}",
                          f"{kb / span:.0f} KB/s", ("NOT SIGNED IN: reading not tested" if signin else "blocked: " + blocked.group(0) if blocked else ""), int(time.time() - t0)))
-            open(os.path.join(out, f"{agent}-sizes.json"), "w").write(json.dumps({"sizes": watch.sizes, "mac_keys": mac.keys,
+            open(os.path.join(out, f"{agent}-sizes.json"), "w").write(json.dumps({"sizes": watch.sizes, "mac_keys": mac.keys, "key_times": mac.key_times,
                                                                                   "answered": {k.decode(errors='replace'): v for k, v in mac.answered.items()}}))
             print(f"   {verdict} · UI fails {len(fails)} · size changes {len(watch.sizes)} (flaps {flaps}) · mac keys {mac.keys} · {kb / span:.0f} KB/s", flush=True)
             if size_why:
@@ -311,15 +342,16 @@ def main():
             roofd("close", sid)
     ok2 = run_test(dev, "test_2_session_list_families", {"SB_PAIR": link, "SB_AGENT": "list", "SB_OUT": out}, os.path.join(out, "list-xcodebuild.log"))
     lst = open(os.path.join(out, "results-list.txt")).read() if os.path.exists(os.path.join(out, "results-list.txt")) else ""
+    listed = list_verdict(ok2, lst.splitlines())
     with open(os.path.join(out, "summary.md"), "w") as f:
         f.write(f"# ONR-52 simulator battery · {DEVICE} · {time.strftime('%Y-%m-%d %H:%M')}\n\n")
         f.write("| agent | verdict | UI checks passed | UI fails | size flaps | size changes | Mac keypresses | helper 5xx | helper files | redraw | note | s |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n")
         for r in rows:
             f.write("| " + " | ".join(str(x) for x in r) + " |\n")
-        f.write(f"\nSession list families: {'PASS' if ok2 else 'FAIL'}\n\n```\n{lst}```\n")
+        f.write(f"\nSession list families: {listed}\n\n```\n{lst}```\n")
     print(open(os.path.join(out, "summary.md")).read())
     subprocess.run(["xcrun", "simctl", "shutdown", dev], capture_output=True)
-    sys.exit(0 if all(r[1] == "PASS" for r in rows) and ok2 else 1)
+    sys.exit(0 if all(r[1] == "PASS" for r in rows) and listed == "PASS" else 1)   # INCOMPLETE is not a pass
 
 
 if __name__ == "__main__":

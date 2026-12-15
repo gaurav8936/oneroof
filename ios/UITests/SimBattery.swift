@@ -155,8 +155,8 @@ final class SimBattery: XCTestCase {
 
     // MARK: the live session
 
-    func test_1_live_session() {
-        guard let sid = env["SB_SID"] else { XCTFail("SB_SID"); return }
+    func test_1_live_session() throws {
+        guard let sid = env["SB_SID"] else { throw XCTSkip("no throwaway session: run it with ios/Tests/sim-battery.py") }
         guard launch(open: sid) else { XCTFail("the throwaway session did not open; nothing else was done"); return }
         check(waitFor("live view", timeout: 25) { !$0.isEmpty }, "opens the session's live view")
         check(waitFor("live", timeout: 25) { $0["state"] == "live" && $0["size"] != "-" }, "connects live and gets the session's size")
