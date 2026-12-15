@@ -230,12 +230,12 @@ final class SimBattery: XCTestCase {
             if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
             let w = app.frame.width
             let p0 = int("previews")
-            drag(from: 0.30, to: 0.62, x: (w - 5) / w, hold: 0.05)
+            drag(from: 0.30, to: 0.62, x: 5 / w, hold: 0.05)   // ONR-70: the rail is on the LEFT edge
             sleep(1)
             check(int("previews") > p0, "a drag on the rail shows a turn preview (previews \(p0) → \(int("previews")))")
             check(onSession, "after the rail drag: still on the session")
             let p1 = int("previews")
-            drag(from: 0.62, to: 0.30, x: (w - 34) / w)
+            drag(from: 0.62, to: 0.30, x: 34 / w)
             sleep(1)
             check(int("previews") == p1, "a swipe 34 pt from the edge is a scroll, never a preview")
             if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
@@ -294,20 +294,20 @@ final class SimBattery: XCTestCase {
             }
         }
 
-        // E. Size ownership (the Mac stand-in presses a key every 12 s): the phone took the size on open, the Mac's
-        // keypress gave it back, and it stays the Mac's — the phone neither holds nor retakes it.
-        check(line()["took"] == "true", "the phone took the session's size on open (the test is real)")
+        // E. ONR-70 (owner 12-15): opening on the phone only watches: it never takes the Mac's size, so the Mac's view
+        // never reflows; the session keeps the Mac's size the whole time.
+        check(line()["took"] == "false", "opening on the phone never takes the Mac's size")
         let mac = env["SB_MAC_SIZE"] ?? "169x72"
         check(waitFor("mac size", timeout: 15) { $0["holds"] == "false" && $0["size"] == mac && $0["state"] == "live" },
-              "the Mac's keypress gives it its size back (\(mac), the phone does not hold it)")
+              "the session is at the Mac's size (\(mac)) and the phone does not hold it")
         var reverted = false
         for _ in 0..<20 {   // 10 s: it must stay the Mac's
             let l = line()
             if l["holds"] == "true" || l["size"] != mac || l["state"] != "live" { reverted = true; break }
             usleep(500_000)
         }
-        check(!reverted, "the size stays the Mac's for 10 s (no retake by the phone)")
-        check(int("typed") == typed0, "still nothing typed after the Mac took its size back")
+        check(!reverted, "the size stays the Mac's for 10 s (the phone never takes it)")
+        check(int("typed") == typed0, "still nothing typed")
         report("INFO final \(shown)")
         shot("6-end")
     }

@@ -18,47 +18,47 @@ KEYS = [12.0, 24.0, 36.0, 48.0, 60.0, 72.0, 84.0]   # the Mac stand-in presses a
 class JudgeSizes(unittest.TestCase):
     def test_an_observed_stable_takeover_passes(self):
         # Antigravity, 14 Dec, with the fixes: open → phone; its rail → 48 cols; the Mac's key at 60 → back, and stays.
-        self.assertIsNone(sb.judge_sizes([(0.0, MAC), (51.41, PHONE), (51.57, RAIL), (60.33, MAC)], KEYS))
+        self.assertIsNone(sb.judge_takeover([(0.0, MAC), (51.41, PHONE), (51.57, RAIL), (60.33, MAC)], KEYS))
 
     def test_a_hand_back_in_the_same_millisecond_as_the_key_passes(self):
         # Antigravity, 15 Dec 00:2x (live run): the size came back 1 ms after the key; rounded, it looked earlier.
         s = [(1797321538.14, MAC), (1797321605.75, PHONE), (1797321605.91, RAIL), (1797321610.55, MAC)]
-        self.assertIsNone(sb.judge_sizes(s, [1797321598.5, 1797321610.551162]))
+        self.assertIsNone(sb.judge_takeover(s, [1797321598.5, 1797321610.551162]))
 
     def test_the_regression_fails(self):
         # The negative control (fixes removed): 0.2 s after every Mac key the phone retook the size.
         s = [(0.0, MAC), (40.12, PHONE), (40.32, RAIL), (48.27, MAC), (48.47, RAIL), (60.31, MAC), (60.5, RAIL),
              (72.36, MAC), (72.77, RAIL), (84.39, MAC), (84.57, RAIL), (87.16, MAC)]
-        self.assertIn("retook the size 4 time", sb.judge_sizes(s, KEYS))
+        self.assertIn("retook the size 4 time", sb.judge_takeover(s, KEYS))
 
     def test_empty_history_fails(self):
-        self.assertIn("no size", sb.judge_sizes([], KEYS))
-        self.assertIn("no size", sb.judge_sizes([], []))
+        self.assertIn("no size", sb.judge_takeover([], KEYS))
+        self.assertIn("no size", sb.judge_takeover([], []))
 
     def test_a_constant_mac_size_fails(self):
-        self.assertIn("never took", sb.judge_sizes([(0.0, MAC)], KEYS))
-        self.assertIn("never took", sb.judge_sizes([(0.0, MAC)], []))
+        self.assertIn("never took", sb.judge_takeover([(0.0, MAC)], KEYS))
+        self.assertIn("never took", sb.judge_takeover([(0.0, MAC)], []))
 
     def test_a_take_with_no_mac_key_after_it_fails(self):
         # 169×72 → 40×20, no key at all (the reviewer's trace), or keys only before the take.
-        self.assertIn("no Mac keypress after", sb.judge_sizes([(0.0, MAC), (5.0, (40, 20))], []))
-        self.assertIn("no Mac keypress after", sb.judge_sizes([(0.0, MAC), (50.0, (40, 20))], [12.0, 24.0]))
+        self.assertIn("no Mac keypress after", sb.judge_takeover([(0.0, MAC), (5.0, (40, 20))], []))
+        self.assertIn("no Mac keypress after", sb.judge_takeover([(0.0, MAC), (50.0, (40, 20))], [12.0, 24.0]))
 
     def test_a_mac_that_never_gets_its_size_back_fails(self):
-        self.assertIn("did not get its size back", sb.judge_sizes([(0.0, MAC), (10.0, PHONE), (10.2, RAIL)], KEYS))
+        self.assertIn("did not get its size back", sb.judge_takeover([(0.0, MAC), (10.0, PHONE), (10.2, RAIL)], KEYS))
 
     def test_a_return_before_the_mac_key_does_not_count(self):
         # Back to 169×72 by itself (the phone left?) before any Mac key, then the phone again: not a hand-back.
-        why = sb.judge_sizes([(0.0, MAC), (5.0, PHONE), (8.0, MAC), (9.0, PHONE)], [30.0])
+        why = sb.judge_takeover([(0.0, MAC), (5.0, PHONE), (8.0, MAC), (9.0, PHONE)], [30.0])
         self.assertIsNotNone(why)
 
     def test_a_slow_reversion_after_the_mac_took_it_fails(self):
-        why = sb.judge_sizes([(0.0, MAC), (5.0, PHONE), (12.3, MAC), (20.0, PHONE)], KEYS)
+        why = sb.judge_takeover([(0.0, MAC), (5.0, PHONE), (12.3, MAC), (20.0, PHONE)], KEYS)
         self.assertIn("retook the size", why)
 
     def test_a_disconnected_watcher_fails(self):
         ok = [(0.0, MAC), (51.41, PHONE), (51.57, RAIL), (60.33, MAC)]
-        self.assertIn("not connected", sb.judge_sizes(ok, KEYS, watch_ok=False))
+        self.assertIn("not connected", sb.judge_takeover(ok, KEYS, watch_ok=False))
 
 
 class ListVerdict(unittest.TestCase):
@@ -136,6 +136,21 @@ class ReviewR4Tests(unittest.TestCase):
         self.assertFalse(sb.rail_checks_passed([off]))
         self.assertFalse(sb.rail_checks_passed([on.replace(" PASS ", " FAIL "), off]))
         self.assertTrue(sb.rail_checks_passed([on, off]))
+
+
+class OpenOnlyWatchesTests(unittest.TestCase):
+    """ONR-70: opening on the phone never changes the Mac's size."""
+
+    def test_constant_mac_size_passes(self):
+        self.assertIsNone(sb.judge_sizes([(1.0, sb.MAC_SIZE), (5.0, sb.MAC_SIZE)], []))
+
+    def test_any_phone_size_fails(self):
+        why = sb.judge_sizes([(1.0, sb.MAC_SIZE), (2.0, (48, 45)), (3.0, sb.MAC_SIZE)], [2.5])
+        self.assertIn("changed the Mac's size by only opening", why)
+
+    def test_no_watch_or_no_size_fails(self):
+        self.assertIsNotNone(sb.judge_sizes([], []))
+        self.assertIsNotNone(sb.judge_sizes([(1.0, sb.MAC_SIZE)], [], watch_ok=False))
 
 
 if __name__ == "__main__":

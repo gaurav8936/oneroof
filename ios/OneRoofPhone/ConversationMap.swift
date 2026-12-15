@@ -109,8 +109,8 @@ struct ProgressRail: View {
         GeometryReader { g in
             let h = g.size.height
             let ticks = map.slots()
-            ZStack(alignment: .topTrailing) {
-                // the rail itself, 4 pt, at the far right
+            ZStack(alignment: .topLeading) {
+                // the rail itself, 4 pt, at the far LEFT (ONR-70, owner 12-15: right-thumb scrolling never lands on it)
                 ZStack(alignment: .top) {
                     Capsule().fill(Look.current.terminalFG.opacity(0.12)).frame(width: 4)
                     ForEach(Array(ticks.enumerated()), id: \.offset) { i, y in
@@ -131,18 +131,18 @@ struct ProgressRail: View {
                     let m = map.milestones[i]
                     PreviewBubble(milestone: m, index: i + 1, total: map.milestones.count)
                         .frame(width: min(250, g.size.width * 0.75))
-                        .offset(x: -22, y: max(0, min(h - 96, h * CGFloat(ticks[i]) - 40)))
-                        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .trailing)))
+                        .offset(x: 22, y: max(0, min(h - 96, h * CGFloat(ticks[i]) - 40)))
+                        .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .leading)))
                         .allowsHitTesting(false)
                 }
             }
-            .frame(width: g.size.width, height: h, alignment: .topTrailing)
+            .frame(width: g.size.width, height: h, alignment: .topLeading)
         }
         .frame(width: 280)
         .padding(.top, map.milestones.isEmpty ? 6 : 30)
         .padding(.bottom, 6)
         // The "N turns" pill: says what the rail is; a tap opens the conversation at the latest turn.
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .topLeading) {
             if !map.milestones.isEmpty {
                 Button { if let last = map.milestones.last { onJump(last.id) } } label: {
                     HStack(spacing: 3) {
@@ -158,10 +158,10 @@ struct ProgressRail: View {
         }
         // Only the right-edge strip takes touches; the rest of the 280 pt is room for the bubble. A drag scrubs
         // (6 pt before it starts, so a tap or a scroll near the edge never jumps); a tap opens the latest turn.
-        .overlay(alignment: .trailing) {
+        .overlay(alignment: .leading) {
             GeometryReader { g in
-                // ONR-57 → ONR-69 (owner 12-15): the turn previews come back on a drag, straight away, but only from the
-                // rail itself: a 12 pt strip at the very edge, so a scroll in the text never lands on it.
+                // ONR-57 → ONR-69 → ONR-70 (owner 12-15): previews on a drag from the rail itself, a 12 pt strip at the
+                // LEFT edge (the right thumb scrolls on the right).
                 Color.clear.contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 4)
                         .onChanged { v in

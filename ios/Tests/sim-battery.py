@@ -181,6 +181,20 @@ MAC_SIZE = (169, 72)
 
 
 def judge_sizes(sizes, key_times, watch_ok=True, mac=MAC_SIZE, within=1.5):
+    """ONR-70 (owner 12-15: "the Mac scrolls right after I open it on the phone"): opening a session on the phone only
+    watches, so the session keeps the Mac's size the whole time; any other size is the phone moving the Mac."""
+    if not watch_ok:
+        return "the size watch was not connected for the whole test (nothing observed)"
+    if not sizes:
+        return "no size seen (the watch never heard one)"
+    mac = tuple(mac)
+    off = [(t, tuple(x)) for t, x in sizes if tuple(x) != mac]
+    if off:
+        return f"the phone changed the Mac's size by only opening ({len(off)} time(s), first {off[0][1]} at {off[0][0]})"
+    return None
+
+
+def judge_takeover(sizes, key_times, watch_ok=True, mac=MAC_SIZE, within=1.5):
     """ONR-52 review: the size verdict for one agent, or the reason it fails. `sizes`: the passive watch's
     [(time, (cols, rows))]; `key_times`: when the Mac stand-in pressed a key (same clock). Passes only an observed,
     stable takeover: a healthy watch saw the phone take the size (sizes that are not the Mac's: its own, then with its

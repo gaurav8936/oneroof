@@ -673,10 +673,9 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         // ONR-29: a session much wider than the phone would show in tiny text (Gemini/Antigravity sessions on a wide
         // Mac window): the phone takes the session's size once, on open (helper 0.17.1+), as if it had typed. The
         // Mac's next keypress gives the size back. Sessions that fit (or nearly) are left alone (LAB-2841).
-        if started, !holdsSize, !tookSizeOnOpen, f < userFontSize * 0.85 {
-            tookSizeOnOpen = true
-            sendControl("{\"type\":\"take\"}")
-        }
+        // ONR-70 (owner 12-15: "the Mac scrolls right after I open it on the phone"): no take on open any more. Opening
+        // only watches; the Mac's view never reflows. The phone takes the size when the owner types (as before).
+        _ = f
     }
 
     func stop() {

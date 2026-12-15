@@ -70,12 +70,12 @@ struct SessionView: View {
             if let live, isLive {
                 QuestionCard(session: session)
                 LiveTerminalView(model: live)
-                    .padding(.trailing, map.milestones.isEmpty ? 0 : ProgressRail.width)   // ONR-35: text never under the rail
+                    .padding(.leading, map.milestones.isEmpty ? 0 : ProgressRail.width)   // ONR-35: text never under the rail
                     .background(Color(uiColor: LiveTerminalModel.background))
-                    .overlay(alignment: .trailing) {
-                        // LAB-2684: drag the rail for a preview; let go to read that turn.
+                    .overlay(alignment: .leading) {
+                        // LAB-2684: drag the rail for a preview; let go to read that turn. ONR-70: on the left edge.
                         ProgressRail(map: map, status: statusColor) { id in live.hideKeyboard(); jump = JumpTarget(id: id) }
-                            .padding(.trailing, 2)
+                            .padding(.leading, 2)
                     }
                     .overlay(alignment: .bottomTrailing) {
                         // LAB-2513: one tap puts the keyboard away; a tap on the terminal brings it back.
