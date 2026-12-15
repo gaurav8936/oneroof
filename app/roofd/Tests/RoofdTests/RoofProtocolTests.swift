@@ -359,11 +359,11 @@ final class RoofProtocolTests: XCTestCase {
     }
 
     func testMacKeypressIsNotATerminalReply() {
-        for s in ["a", "\r", "\u{03}", "\u{1b}[A", "\u{1b}[I", "\u{1b}[<64;10;5M", "\u{1b}", "\u{1b}[1;2R;"] {
+        for s in ["a", "\r", "\u{03}", "\u{1b}[A", "\u{1b}[I", "\u{1b}[<64;10;5M", "\u{1b}", "\u{1b}[1;2R;", "\u{1b}[97;5u", "\u{1b}[13u"] {
             XCTAssertTrue(Holder.isKeypress(Array(s.utf8)), s.debugDescription)
         }
         for s in ["\u{1b}[O", "\u{1b}[?62;22c", "\u{1b}[>1;10;0c", "\u{1b}[12;40R", "\u{1b}[0n", "\u{1b}]11;rgb:0/0/0\u{1b}\\",
-                  "\u{1b}P1$r0m\u{1b}\\", "\u{1b}[?1049;2$y", "\u{1b}[8;24;80t", ""] {
+                  "\u{1b}P1$r0m\u{1b}\\", "\u{1b}[?1049;2$y", "\u{1b}[8;24;80t", "\u{1b}[?0u", "\u{1b}[?31u", ""] {
             XCTAssertFalse(Holder.isKeypress(Array(s.utf8)), s.debugDescription)
         }
     }

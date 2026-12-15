@@ -665,6 +665,9 @@ final class Holder {
             if digits(m.first == 0x3F ? m.dropFirst() : m) { return false }
         }
         if last == 0x74, digits(mid) { return false }                                           // window ops
+        // ONR-42: the kitty keyboard reply (CSI ? flags u) to a program's `CSI ? u` query (Antigravity asks on every
+        // resize). A real kitty keypress is CSI code;mods u, never with `?`. Counting it gave the size back to the Mac.
+        if last == 0x75, mid.first == 0x3F, mid.count >= 2, digits(mid.dropFirst()) { return false }
         return true
     }
 
