@@ -1138,7 +1138,7 @@ struct NewSessionSheet: View {
                         Text("API · $\(Int(c.sessionBudgetUSD)) session / $\(Int(c.sharedBudgetUSD)) shared cap · Manual approvals")
                             .ui(11.5).foregroundStyle(t.text2.color)
                     } else {
-                        Text("No API connection saved for this provider yet. Add your OpenRouter, Together AI, or Fireworks key file in Settings › Seats & accounts.")
+                        Text("No key for this provider yet. Add it in Evals › Setup (One Roof uses it here too) or in Settings › Seats & accounts.")
                             .ui(11.5).foregroundStyle(t.needsText.color)
                         Spacer()
                         Button {

@@ -274,6 +274,7 @@ final class AppModel: ObservableObject {
         }
         applyAppearance()
         resources.start(model: self)
+        adoptHostedKeys()   // ONR-58
         ResourceMonitor.stopLeftoverLocalModel()
         queue.async { [weak self] in
             guard let self else { return }
@@ -299,6 +300,7 @@ final class AppModel: ObservableObject {
             if ticks % 60 == 40 { self?.closeIdleFinishedShells(); self?.closeIdleSessions(); self?.closeOrphanShells() }   // LAB-1524 · LAB-1535 · LAB-2311: once a minute
             if ticks % 30 == 15 { self?.checkRoofdOwner() }
             if ticks % 60 == 40 { self?.tickCommitWatch() }
+            if ticks % 600 == 50 { self?.adoptHostedKeys() }   // ONR-58
             if ticks % 15 == 7 { self?.closeChildrenOfEndedParents() }   // ONR-62: reviewers and helpers end with their parent
             if ticks % 15 == 3 { self?.refreshLoopInbox() }   // LAB-1866 · LAB-1919: loop items for Needs you
             if ticks % 1800 == 120 && !SelfTest.isActive { AgentRecordCenter.shared.collect() }   // LAB-2383: the record stays current

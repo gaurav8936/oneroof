@@ -48,3 +48,29 @@ extension AppModel {
         }
     }
 }
+
+// MARK: ONR-58 · one key store: Evals keys and the installed runtime are New Session's too
+
+extension AppModel {
+    /// At launch and every 10 minutes: adopt the keys saved in Evals › Setup as hosted connections (by reference, the
+    /// same key file), and the hosted runtime from its default place when none is saved. Writes settings only on change.
+    func adoptHostedKeys() {
+        guard !SelfTest.isActive else { return }
+        let evalsDir = ProcessInfo.processInfo.environment["ONEROOF_EVALS_DIR"]
+            ?? NSHomeDirectory() + "/Library/Application Support/One Roof/evals"
+        let keys = HostedKeyAdoption.evalsKeyFiles(FileManager.default.contents(atPath: evalsDir + "/providers.json"))
+        let conns = HostedKeyAdoption.adopt(saved: settings.hostedConnections, evalsKeyFiles: keys)
+        if conns != settings.hostedConnections {
+            NSLog("One Roof: adopted \(conns.count - settings.hostedConnections.count) Evals provider key(s) as hosted connections (ONR-58)")
+            settings.hostedConnections = conns
+        }
+        if settings.hostedRuntime == nil {
+            let kit = AEFolder.deckRoot(settings.agenticEngineering.path) ?? settings.agenticEngineering.path
+            if let r = HostedKeyAdoption.defaultRuntime(appSupport: NSHomeDirectory() + "/Library/Application Support/One Roof",
+                                                        kit: kit, isExecutable: { FileManager.default.isExecutableFile(atPath: $0) }) {
+                NSLog("One Roof: using the hosted runtime installed at \(r.pythonExecutable) (ONR-58)")
+                settings.hostedRuntime = r
+            }
+        }
+    }
+}

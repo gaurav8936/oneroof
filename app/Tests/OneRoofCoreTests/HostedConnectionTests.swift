@@ -23,7 +23,11 @@ final class HostedConnectionTests: XCTestCase {
     func testMissingStaleOrInvalidPricingCannotBeReady() {
         var c = connection()
         c.priceChecked = "2000-01-01"
+        // ONR-58: catalogue prices need no daily check; owner-entered prices still do.
+        XCTAssertEqual(c.configurationErrors().isEmpty, c.pricesFromVerifiedCatalogue)
+        c.inputPerMillion += 0.01
         XCTAssertFalse(c.configurationErrors().isEmpty)
+        c.inputPerMillion -= 0.01
         c.priceChecked = HostedConnection.today(); c.inputPerMillion = .infinity
         XCTAssertFalse(c.configurationErrors().isEmpty)
         c.inputPerMillion = 0.15; c.keyFile = "not-a-file-reference"

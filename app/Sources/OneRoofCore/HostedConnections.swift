@@ -119,6 +119,12 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
         return c
     }
 
+    /// ONR-58: the model is in its provider's verified catalogue and these are exactly its catalogue prices.
+    public var pricesFromVerifiedCatalogue: Bool {
+        guard let m = provider.verifiedModel(model) else { return false }
+        return m.inputPerMillion == inputPerMillion && m.outputPerMillion == outputPerMillion
+    }
+
     public static func today(_ now: Date = Date()) -> String {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = Calendar(identifier: .gregorian)
         f.timeZone = .current; f.dateFormat = "yyyy-MM-dd"
@@ -134,7 +140,10 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
         if !inputPerMillion.isFinite || !outputPerMillion.isFinite || inputPerMillion <= 0 || outputPerMillion <= 0 {
             errors.append("Enter verified positive input/output prices per million tokens.")
         }
-        if priceChecked != Self.today(now) { errors.append("Verify this model's prices today before starting paid work.") }
+        // ONR-58: prices equal to One Roof's verified catalogue need no check every morning; any other price does.
+        if priceChecked != Self.today(now) && !pricesFromVerifiedCatalogue {
+            errors.append("Verify this model's prices today before starting paid work.")
+        }
         if !sessionBudgetUSD.isFinite || !sharedBudgetUSD.isFinite || sessionBudgetUSD <= 0 || sharedBudgetUSD <= 0 || sessionBudgetUSD > sharedBudgetUSD {
             errors.append("Set positive session/shared reservation ceilings, with the session no larger than the shared ceiling.")
         }
