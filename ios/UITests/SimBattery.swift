@@ -1,0 +1,275 @@
+import XCTest
+
+// ONR-52 · the simulator battery (owner 12-14, after the Antigravity flashing regression: "a full battery of
+// comprehensive tests on the simulator for all agents, and only then you certify and push").
+// Drives the real app against ONE throwaway session on this Mac's helper. Run by Tests/sim-battery.py, which starts the
+// session (one per agent), plays the Mac window next to it, watches the session's size from outside, and passes:
+//   SB_PAIR   the pairing link (127.0.0.1 first)      SB_SID   the session id      SB_AGENT  claude|codex|agy|…
+//   SB_OUT    a folder for screenshots + the result lines the harness reads
+// The app shows its live view's counters in the element `uitest.live` when launched with -OneRoofUITest YES.
+
+final class SimBattery: XCTestCase {
+    private var app: XCUIApplication!
+    private var env: [String: String] { ProcessInfo.processInfo.environment }
+    private var agent: String { env["SB_AGENT"] ?? "?" }
+    private var out: String { env["SB_OUT"] ?? NSTemporaryDirectory() }
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        addUIInterruptionMonitor(withDescription: "alerts") { alert in
+            for b in ["Don’t Allow", "Don't Allow", "Allow", "OK"] where alert.buttons[b].exists {
+                alert.buttons[b].tap()
+                return true
+            }
+            return false
+        }
+    }
+
+    /// Launches the app; with a session, opens it from its row and returns false (no gesture may follow) unless the
+    /// screen on top is exactly that throwaway session. The owner's own sessions are never touched.
+    @discardableResult
+    private func launch(open sid: String?) -> Bool {
+        try? FileManager.default.removeItem(atPath: readoutPath)
+        app.launchArguments = ["-OneRoofUITest", "YES", "-OneRoofUITestFile", readoutPath, "-OneRoofPair", env["SB_PAIR"] ?? "",
+                               "-padPlace", "sessions"]   // the iPad starts on its Sessions place (the iPhone ignores it)
+        // iOS sometimes hands XCUITest a prewarmed process that never saw the launch arguments (no test mode: the
+        // cursor keeps animating, no counters): relaunch until the app says it is in test mode.
+        var ready = false
+        for attempt in 1...4 where !ready {
+            try? FileManager.default.removeItem(atPath: readoutPath + ".ready")
+            if attempt > 1 { app.terminate(); report("INFO relaunch \(attempt): the app started without its test arguments") }
+            app.launch()
+            for _ in 0..<40 where !ready {
+                ready = FileManager.default.fileExists(atPath: readoutPath + ".ready")
+                if !ready { usleep(250_000) }
+            }
+        }
+        guard ready else { report("FAIL the app never started in test mode (stopping: no gestures)"); return false }
+        dismissSpringboardAlert()
+        guard sid != nil else { return true }
+        // Open it as the owner does: a tap on its row, in the right tab (the app remembers the last tab).
+        let tab = app.buttons[agent == "shell" ? "Terminals" : "Sessions"].firstMatch
+        if tab.waitForExistence(timeout: 10) { tab.tap() }
+        let title = "ONR-52 battery: \(agent) (throwaway)"
+        let row = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "ONR-52 battery: \(agent) ")).firstMatch
+        guard row.waitForExistence(timeout: 30) else {
+            report("FAIL the session's row is not in the list (stopping: no gestures)")
+            shot("0-no-row")
+            return false
+        }
+        row.tap()
+        guard app.navigationBars[title].waitForExistence(timeout: 10) else {
+            report("FAIL the opened screen is not the throwaway session (stopping: no gestures)")
+            shot("0-wrong-screen")
+            return false
+        }
+        return true
+    }
+
+    private func dismissSpringboardAlert() {
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<3 {
+            for b in ["Don’t Allow", "Don't Allow"] where sb.buttons[b].waitForExistence(timeout: 1.5) {
+                sb.buttons[b].tap()
+            }
+        }
+    }
+
+    // MARK: readout
+
+    /// The live view's counters, written by the app 4×/s to a file (OneRoofUITestFile). Fresh = written in the last 2 s.
+    private var readoutPath: String { (out as NSString).appendingPathComponent("live-\(agent).txt") }
+    private var readout: String? {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: readoutPath),
+              let m = a[.modificationDate] as? Date, Date().timeIntervalSince(m) < 2,
+              let t = try? String(contentsOfFile: readoutPath, encoding: .utf8) else { return nil }
+        return t
+    }
+    private var shown: String { readout ?? "no live view" }
+
+    private func line() -> [String: String] {
+        guard let r = readout else { return [:] }
+        var d: [String: String] = [:]
+        for part in r.split(separator: " ") {
+            let kv = part.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 { d[String(kv[0])] = String(kv[1]) }
+        }
+        return d
+    }
+
+    private func int(_ k: String) -> Int { Int(line()[k] ?? "") ?? -1 }
+
+    private func waitFor(_ what: String, timeout: TimeInterval = 20, _ ok: ([String: String]) -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if ok(line()) { return true }
+            usleep(200_000)
+        }
+        report("WAIT-TIMEOUT \(what): \(shown)")
+        try? app.debugDescription.write(toFile: (out as NSString).appendingPathComponent("\(agent)-tree-\(what).txt"),
+                                        atomically: true, encoding: .utf8)
+        return false
+    }
+
+    /// One line per check for the harness (and the owner's QA record).
+    private func report(_ s: String) {
+        let f = (out as NSString).appendingPathComponent("results-\(agent).txt")
+        let l = "\(agent) \(name) \(s)\n"
+        if let h = FileHandle(forWritingAtPath: f) { h.seekToEndOfFile(); h.write(Data(l.utf8)); h.closeFile() }
+        else { FileManager.default.createFile(atPath: f, contents: Data(l.utf8)) }
+    }
+
+    private func check(_ ok: Bool, _ what: String, file: StaticString = #filePath, line ln: UInt = #line) {
+        report("\(ok ? "PASS" : "FAIL") \(what) | \(shown)")
+        XCTAssert(ok, what, file: file, line: ln)
+    }
+
+    private func shot(_ step: String) {
+        let s = XCUIScreen.main.screenshot()
+        try? s.pngRepresentation.write(to: URL(fileURLWithPath: (out as NSString).appendingPathComponent("\(agent)-\(step).png")))
+        let a = XCTAttachment(screenshot: s)
+        a.name = "\(agent)-\(step)"
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    /// Still on the session screen: the live view is on screen, nothing slid in over it.
+    /// Still on the session: its live view is writing, and the bar on top is the throwaway session's (nothing pushed).
+    private var onSession: Bool {
+        readout != nil && app.navigationBars["ONR-52 battery: \(agent) (throwaway)"].exists && !app.navigationBars.element(boundBy: 1).exists
+            || line()["inplace"] == "true"
+    }
+
+    /// A drag in the terminal's text, left of the rail. Finger moving down = earlier output.
+    private func drag(from y0: CGFloat, to y1: CGFloat, x: CGFloat = 0.42, hold: TimeInterval = 0.02, x1: CGFloat? = nil) {
+        let a = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y0))
+        let b = app.coordinate(withNormalizedOffset: CGVector(dx: x1 ?? x, dy: y1))
+        a.press(forDuration: hold, thenDragTo: b, withVelocity: .fast, thenHoldForDuration: 0.05)
+    }
+
+    // MARK: the live session
+
+    func test_1_live_session() {
+        guard let sid = env["SB_SID"] else { XCTFail("SB_SID"); return }
+        guard launch(open: sid) else { XCTFail("the throwaway session did not open; nothing else was done"); return }
+        check(waitFor("live view", timeout: 25) { !$0.isEmpty }, "opens the session's live view")
+        check(waitFor("live", timeout: 25) { $0["state"] == "live" && $0["size"] != "-" }, "connects live and gets the session's size")
+        sleep(3)   // the take on open (ONR-29) and the agent's redraw settle
+        shot("1-open")
+        let alt = line()["alt"] == "true"
+        report("INFO alt=\(alt) milestones=\(line()["milestones"] ?? "?")")
+        if env["SB_READABLE"] == "1" {   // Claude, Codex, Antigravity, Gemini: the phone reads their record (ONR-38)
+            check(waitFor("milestones", timeout: 25) { Int($0["milestones"] ?? "0") ?? 0 > 0 },
+                  "the phone has the conversation (turns on the rail)")
+        }
+
+        // A. Steady: nothing typed by the phone while it only watches (the flashing came from automatic replies).
+        let typed0 = int("typed")
+        sleep(6)
+        check(int("typed") == typed0, "watching sends no typed input (typed stays \(typed0))")
+        shot("2-steady")
+
+        // B. Vertical swipes: never a sideways slide, never bytes to the Mac.
+        let ticks0 = int("ticks"), y0 = int("ydisp"), off0 = int("offset")
+        drag(from: 0.35, to: 0.75)                       // finger down = earlier output
+        sleep(1)
+        shot("3-swipe-down")
+        check(int("ticks") == ticks0, "swipe down sends no scroll to the Mac (ticks \(ticks0) → \(int("ticks")))")
+        check(int("typed") == typed0, "swipe down sends no typing")
+        if alt {
+            if Int(line()["milestones"] ?? "0") ?? 0 > 0 {
+                check(line()["inplace"] == "true", "full-screen agent: swipe down opens the phone's own history in place")
+                check(app.buttons["Back to the live terminal"].waitForExistence(timeout: 3), "the ↓ Current button is there")
+                check(app.navigationBars.count <= 1, "no screen pushed (in place, not a slide-in)")
+                shot("4-inplace")
+                // Scrolling inside the history stays on the phone.
+                drag(from: 0.35, to: 0.7); drag(from: 0.7, to: 0.35)
+                check(int("ticks") == ticks0 && int("typed") == typed0, "scrolling the history sends nothing to the Mac")
+                app.buttons["Back to the live terminal"].tap()
+                check(waitFor("back to live", timeout: 4) { $0["inplace"] == "false" }, "↓ Current returns to the live terminal")
+            } else {
+                check(line()["inplace"] == "false", "no record yet: the swipe does nothing")
+            }
+        } else {
+            check(int("bottom") > 0 || y0 > 0, "normal screen: there is history to scroll (the test is real)")
+            check(int("ydisp") != y0 || int("offset") != off0,
+                  "normal screen: swipe down scrolls the phone's own history (ydisp \(y0) → \(int("ydisp")), offset \(off0) → \(int("offset")))")
+            check(line()["inplace"] == "false", "normal screen: no history overlay")
+        }
+        drag(from: 0.75, to: 0.3)                         // back toward the newest
+        sleep(1)
+        check(onSession, "after swipe up: still on the session (no slide-in)")
+        check(int("ticks") == ticks0 && int("typed") == typed0, "swipe up sends nothing to the Mac")
+
+        // C. Quick flicks, both directions, near the rail too: the owner's "it slid a screen in from the right".
+        for i in 0..<4 {
+            drag(from: i % 2 == 0 ? 0.3 : 0.75, to: i % 2 == 0 ? 0.75 : 0.3, x: i < 2 ? 0.42 : 0.88)
+            usleep(300_000)
+            if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
+        }
+        sleep(1)
+        shot("5-after-flicks")
+        check(onSession, "after quick flicks (also by the rail): still on the session")
+        check(int("ticks") == ticks0 && int("typed") == typed0, "flicks send nothing to the Mac")
+
+        // D. A sideways swipe in the text does not navigate.
+        drag(from: 0.5, to: 0.5, x: 0.3, x1: 0.8)
+        usleep(800_000)
+        check(onSession, "a sideways swipe in the text does not leave the session")
+
+        // D2. "Read from newest" (the ⋯ menu): the phone's own copy of the conversation, in place; ↓ Current returns.
+        if env["SB_READABLE"] == "1", Int(line()["milestones"] ?? "0") ?? 0 > 0 {
+            app.buttons["session.more"].firstMatch.tap()
+            let item = app.buttons["Read from newest"].firstMatch
+            check(item.waitForExistence(timeout: 4), "the ⋯ menu offers Read from newest")
+            if item.exists {
+                item.tap()
+                check(waitFor("inplace", timeout: 5) { $0["inplace"] == "true" }, "Read from newest opens the history in place")
+                let prompt = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'numbers 1 to 120'")).firstMatch
+                check(prompt.waitForExistence(timeout: 6), "the history shows the question that was asked")
+                let reply = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '119'")).firstMatch
+                check(reply.waitForExistence(timeout: 6), "the history shows the agent's answer")
+                shot("5b-read-from-newest")
+                check(int("ticks") == ticks0 && int("typed") == typed0, "reading sends nothing to the Mac")
+                if app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap() }
+                check(waitFor("back", timeout: 4) { $0["inplace"] == "false" }, "↓ Current returns")
+            }
+        }
+
+        // E. Steady again for the harness's size watch (the Mac stand-in types during this window).
+        sleep(10)
+        check(int("typed") == typed0, "still nothing typed after the Mac took its size back")
+        report("INFO final \(shown)")
+        shot("6-end")
+    }
+
+    // MARK: the session list (ONR-40 families) — reads only, attaches to nothing
+
+    func test_2_session_list_families() {
+        launch(open: nil)
+        let strip = app.buttons.matching(NSPredicate(format: "label CONTAINS 'review round' OR label CONTAINS 'sub-session'")).firstMatch
+        guard strip.waitForExistence(timeout: 20) else {
+            report("SKIP no session family on this Mac right now")
+            shot("list")
+            return
+        }
+        shot("list-1")
+        let before = strip.label, was = before.contains("expanded")
+        // Nested rows (the list draws only what is on screen, so the family opened is the top one).
+        let reviewRows = { self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Nested under its primary'")).count }
+        let rowsBefore = reviewRows()
+        strip.tap()
+        sleep(1)
+        let again = app.buttons.matching(NSPredicate(format: "label CONTAINS 'review round' OR label CONTAINS 'sub-session'")).firstMatch
+        let after = again.label
+        check(after.contains("expanded") != was, "a family's strip toggles open/closed (\(before) → \(after))")
+        check(was ? reviewRows() < rowsBefore : reviewRows() > rowsBefore,
+              "the review sessions \(was ? "fold away" : "show under their primary") (nested rows \(rowsBefore) → \(reviewRows()))")
+        shot("list-2")
+        again.tap()
+        sleep(1)
+        let back = app.buttons.matching(NSPredicate(format: "label CONTAINS 'review round' OR label CONTAINS 'sub-session'")).firstMatch
+        check(back.label.contains("expanded") == was, "and back")
+    }
+}

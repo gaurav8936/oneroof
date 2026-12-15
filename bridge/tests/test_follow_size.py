@@ -166,6 +166,26 @@ class BuiltInHolder(unittest.TestCase):
         t.join(5)
         self.assertTrue(wait(lambda: self.size() == (100, 30)), "the phone left: the Mac's size")
 
+    def test_terminal_replies_never_move_the_size(self):
+        """ONR-42/52: Antigravity asks `ESC [ ? u` after every resize; both terminals answer by themselves. Neither
+        answer may move the size, or the two screens fight over it (the owner's flashing, 12-14)."""
+        ws = PhoneWS()
+        t = run_terminal(ws, self.sid, 40, 20, follow=True)
+        self.assertTrue(wait(lambda: ws.sizes()))
+        ws.type(b"\x1b[?0u")                     # the phone's SwiftTerm answering: not typing
+        time.sleep(0.4)
+        self.assertEqual(self.size(), (100, 30))
+        ws.type(b"\x1b[I")                        # the phone's terminal reporting focus (Gemini asks): not typing
+        time.sleep(0.4)
+        self.assertEqual(self.size(), (100, 30))
+        ws.type(b"x")                             # the phone types: takes it
+        self.assertTrue(wait(lambda: self.size() == (40, 20)), self.size())
+        self.mac.send(sa.INPUT, b"\x1b[?0u")      # the Mac's terminal answering: not a keypress
+        time.sleep(0.4)
+        self.assertEqual(self.size(), (40, 20))
+        ws.leave()
+        t.join(5)
+
     def test_phone_takes_the_size_without_typing(self):
         """0.17.1 · ONR-29: a session much wider than the phone: the phone takes its size on open, no keypress."""
         ws = PhoneWS()
@@ -283,10 +303,10 @@ class OlderRoofd(unittest.TestCase):
 
 class Rules(unittest.TestCase):
     def test_keypress_vs_terminal_replies(self):
-        for b in (b"a", b"\r", b"\x03", b"\x1b[A", b"\x1b[I", b"\x1b[<64;10;5M", b"\x1b"):
+        for b in (b"a", b"\r", b"\x03", b"\x1b[A", b"\x1b[I", b"\x1b[<64;10;5M", b"\x1b", b"\x1b[97;5u", b"\x1b[13u"):
             self.assertTrue(sa.keypress(b), b)
         for b in (b"\x1b[O", b"\x1b[?62;22c", b"\x1b[>1;10;0c", b"\x1b[12;40R", b"\x1b[0n", b"\x1b]11;rgb:0/0/0\x1b\\",
-                  b"\x1bP1$r0m\x1b\\", b"\x1b[?1049;2$y", b"\x1b[8;24;80t", b""):
+                  b"\x1bP1$r0m\x1b\\", b"\x1b[?1049;2$y", b"\x1b[8;24;80t", b"\x1b[?0u", b"\x1b[?31u", b""):
             self.assertFalse(sa.keypress(b), b)
 
     def test_tty_size_of_a_real_session(self):

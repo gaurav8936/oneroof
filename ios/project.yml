@@ -109,11 +109,28 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+  # ONR-52 (owner 12-14, after the Antigravity flashing regression): the simulator battery. Drives the real app
+  # against throwaway sessions of every agent on this Mac's helper; run by Tests/sim-battery.py, never by itself.
+  OneRoofUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: OneRoofPhone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.gaurav8936.oneroof.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: OneRoofPhone
 schemes:
   OneRoofPhone:
     build:
       targets:
         OneRoofPhone: all
+    test:
+      targets:
+        - OneRoofUITests
 packages:
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm

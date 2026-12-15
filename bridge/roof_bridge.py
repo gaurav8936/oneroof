@@ -56,7 +56,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.19.0"
+VERSION = "0.19.1"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -564,6 +564,10 @@ def badge(agent, number):
     return {"mono": mono, "fill": fill, "ink": "#1C1C1E"}
 
 
+# Owner 12-14 (ONR-52): Gemini CLI is not used ("we are just using Antigravity"): the phone and iPad never offer it.
+NOT_OFFERED = {"gemini"}
+
+
 def seats():
     """The Mac's New session cards, in its order: each agent's accounts, then Terminal (AgentAccounts.effective)."""
     st = settings()
@@ -575,12 +579,14 @@ def seats():
         by_id[sid] = {"id": sid, "agent": agent, "number": number, "label": label or sid}
 
     for k in KINDS:
+        if k in NOT_OFFERED:
+            continue
         add(k, 1)
     if os.path.isdir(os.path.join(HOME, ".claude-2")) and "Claude2" not in removed:
         add("claude", 2)
     for a in st.get("accounts") or []:
         k, n = a.get("agent"), int(a.get("number") or 1)
-        if k not in KINDS or (n > 1 and (k in SINGLE or "%s%d" % (NAMES[k], n) in removed)):
+        if k not in KINDS or k in NOT_OFFERED or (n > 1 and (k in SINGLE or "%s%d" % (NAMES[k], n) in removed)):
             continue
         add(k, n, a.get("label") or None)
     out = sorted(by_id.values(), key=lambda a: (KINDS.index(a["agent"]), a["number"]))
@@ -2686,9 +2692,19 @@ def _agy_tool(name, a):
     return "tool", None, _short(a.get("toolSummary") or name.replace("mcp_", "").replace("_", " "), 70), text
 
 
+def _agy_open(path):
+    """ONR-52: Antigravity keeps its files in WAL mode and leaves no -wal/-shm behind once a conversation is closed.
+    macOS's SQLite (the helper's Python) cannot open such a file read-only ("unable to open database file": it would
+    have to create the -shm), so every finished Antigravity conversation answered 500. With no -wal there is nothing
+    pending: read the file as it is (immutable). A live conversation has its -wal and -shm: read-only as before."""
+    if os.path.exists(path + "-wal"):
+        return sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2)
+    return sqlite3.connect("file:%s?mode=ro&immutable=1" % path, uri=True, timeout=2)
+
+
 def build_agy_timeline(path):
     tl = Timeline("agy")
-    db = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2)
+    db = _agy_open(path)
     try:
         rows = db.execute("select idx, step_type, status, metadata, step_payload from steps order by idx").fetchall()
     finally:
@@ -2740,7 +2756,9 @@ def build_agy_timeline(path):
     return tl
 
 
-GEMINI_SKIP = SKIP_PROMPT + ("<session_context>", "This is the Gemini CLI.")
+GEMINI_SKIP = SKIP_PROMPT + ("<session_context>", "This is the Gemini CLI.",
+                             "<hook_context>")   # ONR-52: a SessionStart hook's text, stored as a user message
+
 
 
 def _gemini_text(c):
@@ -3358,6 +3376,12 @@ def _deliver(conf, jobs):
             remove_device(tok, live_activity_only=(ptype == "liveactivity"))
 
 
+# ONR-52: focus in/out from the PHONE's terminal (it reports focus for programs that ask, e.g. Gemini CLI) is not the
+# person typing: it never takes the size. (From the Mac a focus-in still counts: there it means the pane was clicked.)
+PHONE_FOCUS = (b"\x1b[I", b"\x1b[O")
+BATTERY_PREFIX = "roof-sb"   # ONR-52: ios/Tests/sim-battery.py names its throwaway sessions roof-sb<agent><hex>
+
+
 def watch_once(st, now=None):
     """One watcher beat over st = {"prev", "la", "sent"}: (conf, jobs) to deliver; nothing while push is off or no
     iPhone is registered (the state then reseeds, so turning push on sends no burst of stale alerts)."""
@@ -3372,6 +3396,8 @@ def watch_once(st, now=None):
     now = now or time.time()
     sent, jobs = st.setdefault("sent", {}), []
     for kind, row in events:
+        if row["id"].startswith(BATTERY_PREFIX):   # ONR-52: the simulator battery's throwaway sessions never alert
+            continue
         if now - sent.get((kind, row["id"]), 0) < 30:   # a flapping status: one alert, not ten
             continue
         sent[(kind, row["id"])] = now
@@ -3644,9 +3670,11 @@ class Follow:
             self._resize(self.phone)
 
     def input(self, data, scroll=False):
-        """The phone's bytes. Typed bytes (not scroll) take the size first."""
+        """The phone's bytes. Typed bytes (not scroll) take the size first. ONR-52: not a reply the phone's terminal
+        sent by itself to the program's query (SwiftTerm answers Antigravity's `ESC [ ? u` after every resize): that
+        took the size back from the Mac each time, and the two screens fought over it."""
         self._wait()
-        if not scroll:
+        if not scroll and standalone.keypress(data) and bytes(data) not in PHONE_FOCUS:
             self.take()
         self.to_holder(frame(2, data))
 
@@ -4173,6 +4201,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:   # a bad field from the phone (device token, port, …)
             return 400, {"error": str(e)}
         except Exception as e:  # never kill the server on one bad request
+            import traceback   # ONR-52: a 500 left no trace (the Antigravity reader failed unseen for a day)
+            log("500 %s %s: %s" % (method, self.path.split("?")[0], "".join(traceback.format_exc().splitlines(True)[-4:]).strip()))
             return 500, {"error": "bridge error: %s" % e}
 
     def relayed(self):

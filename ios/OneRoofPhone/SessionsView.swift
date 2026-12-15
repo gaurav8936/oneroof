@@ -78,7 +78,9 @@ struct SessionsView: View {
 
     @ViewBuilder private func row(_ s: RemoteSession, child: Bool = false, last: Bool = false) -> some View {
         let content = HStack(spacing: 0) {
-            if child { TreeElbow(last: last, color: look.text3) }
+            if child {   // ONR-52: VoiceOver (and the simulator battery) hear that the row is nested
+                TreeElbow(last: last, color: look.text3).accessibilityElement().accessibilityLabel("Nested under its primary")
+            }
             SessionRow(session: s, compact: child)
         }
         if s.openable {
@@ -247,7 +249,7 @@ struct SessionsView: View {
                 // Tests and the simulator: `-OneRoofOpen <session id>` opens that session once.
                 while !Task.isCancelled {
                     if let open = UserDefaults.standard.string(forKey: "OneRoofOpen"), path.isEmpty,
-                       let s = mine.first(where: { $0.id == open }) {
+                       let s = model.sessions.first(where: { $0.id == open }) {   // either tab (a shell too)
                         UserDefaults.standard.removeObject(forKey: "OneRoofOpen")
                         path.append(s)
                     }

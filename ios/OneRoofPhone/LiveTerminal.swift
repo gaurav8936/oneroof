@@ -123,6 +123,33 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     /// travel ran ahead of the finger.
     private var tickDistance: CGFloat { max(view.font.lineHeight * 2, 16) }
     private(set) var ticksSent = 0            // measured for LAB-2676
+    /// ONR-52 tests: what the screen around the terminal adds to the test line (history open, turns known).
+    var testExtra: (() -> String)? { didSet { startTestFile() } }
+    /// ONR-52 · the simulator battery (`-OneRoofUITest YES -OneRoofUITestFile <path>` only): the counters go to a file
+    /// the UI test reads, 4 times a second. Not the accessibility tree: a readout there was missing at random for
+    /// some agents, and a ticking view kept the app from ever going idle (XCUITest waits for idle before gestures).
+    private var testFile: Timer?
+    private func startTestFile() {
+        guard testFile == nil, UserDefaults.standard.bool(forKey: "OneRoofUITest"),
+              let path = UserDefaults.standard.string(forKey: "OneRoofUITestFile") else { return }
+        testFile = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, !self.stopped else { t.invalidate(); return }
+                try? (self.testLine + (self.testExtra?() ?? "")).write(toFile: path, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+    /// ONR-52 tests: input messages sent as typing (not scroll), which take the session's size.
+    private(set) var typedSent = 0
+    private(set) var lastTyped = "-"
+    /// ONR-52 (simulator battery, `-OneRoofUITest YES` only): what the live view did, read by the UI tests.
+    var testLine: String {
+        let t = view.getTerminal()
+        let sz = sessionSize.map { "\($0.cols)x\($0.rows)" } ?? "-"
+        return "state=\(state) alt=\(t.isCurrentBufferAlternate) ticks=\(ticksSent) typed=\(typedSent) " +
+               "took=\(tookSizeOnOpen) holds=\(holdsSize) size=\(sz) ydisp=\(t.buffer.yDisp) offset=\(Int(view.contentOffset.y)) bottom=\(Int(max(0, view.contentSize.height - view.bounds.height))) " +
+               "feeds=\(feeds) blank=\(blankReattaches) lasttyped=\(lastTyped)"
+    }
 
     nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
@@ -650,6 +677,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
 
     func stop() {
         stopped = true
+        testFile?.invalidate()
         link?.invalidate()
         link = nil
         path.cancel()
@@ -760,6 +788,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         guard !bytes.isEmpty, task != nil else { return }
         var msg: [String: Any] = ["type": "input", "data": Data(bytes).base64EncodedString()]
         if scroll { msg["scroll"] = true }
+        if !scroll { typedSent += 1; lastTyped = bytes.prefix(24).map { String(format: "%02x", $0) }.joined() }
         guard let data = try? JSONSerialization.data(withJSONObject: msg), let s = String(data: data, encoding: .utf8) else { return }
         sendControl(s)
     }
@@ -784,6 +813,10 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         if body.hasSuffix("R"), body.dropLast().allSatisfy({ $0.isNumber || $0 == ";" }), body.contains(";") { return true } // CPR
         if body.hasSuffix("n") && body.dropLast().allSatisfy(\.isNumber) { return true }             // DSR
         if body.hasSuffix("$y") || body.hasSuffix("t") && body.contains(";") { return true }         // DECRPM, window ops
+        // ONR-52: the kitty keyboard reply to `ESC [ ? u` (Antigravity asks after every resize). Sent as typing, it
+        // took the session's size from the Mac each time and the two screens fought over it (the flashing).
+        if body.hasPrefix("?") && body.hasSuffix("u") && body.count >= 3,
+           body.dropFirst().dropLast().allSatisfy(\.isNumber) { return true }
         return false
     }
 
@@ -795,7 +828,11 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         let scroll = Thread.isMainThread && MainActor.assumeIsolated { self.scrolling }
         Task { @MainActor in
             if LiveTerminalModel.isQueryReply(bytes) { return }
-            self.sendBytes(bytes, scroll: scroll)
+            // ONR-52: a focus report (ESC [ I / ESC [ O, for programs that ask: Gemini CLI) is the phone's terminal
+            // talking, not the person: the agent still gets it, but it never takes the session's size (the battery
+            // saw Gemini's size move to the phone the moment it was opened).
+            let focus = bytes == [0x1B, 0x5B, 0x49] || bytes == [0x1B, 0x5B, 0x4F]
+            self.sendBytes(bytes, scroll: scroll || focus)
         }
     }
 

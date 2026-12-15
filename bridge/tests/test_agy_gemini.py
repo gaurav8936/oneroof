@@ -121,6 +121,22 @@ class Antigravity(unittest.TestCase):
         self.assertIsNot(b, a)
         self.assertEqual(b.turns, 2)
 
+    def test_a_finished_wal_conversation_reads_without_its_shm(self):
+        """ONR-52: Antigravity's files are in WAL mode and a closed conversation leaves no -wal/-shm. A read-only open
+        then has to create the -shm, which macOS's SQLite refuses ("unable to open database file", 55 of 57 real
+        conversations on 12-14). A folder that refuses new files does the same under any SQLite."""
+        agy_db(self.db, [(14, 3, T0, fld(19, fld(2, "after the session ended")))])
+        db = sqlite3.connect(self.db)
+        db.execute("pragma journal_mode=wal")
+        db.close()   # the last connection: -wal and -shm are removed, the header still says WAL
+        self.assertFalse(os.path.exists(self.db + "-shm"))
+        os.chmod(self.tmp, 0o555)
+        try:
+            tl = rb.build_agy_timeline(self.db)
+        finally:
+            os.chmod(self.tmp, 0o755)
+        self.assertEqual([m["title"] for m in tl.milestones], ["after the session ended"])
+
     def test_a_bad_step_is_skipped(self):
         agy_db(self.db, [(14, 3, T0, b"\xff\xff\xff"), (14, 3, T0 + 1, fld(19, fld(2, "still read")))])
         self.assertEqual([m["title"] for m in rb.timeline_any(self.db, "agy").milestones], ["still read"])
@@ -163,7 +179,9 @@ class GeminiCli(unittest.TestCase):
                  "toolCalls": [{"id": "t1", "name": "run_shell_command", "args": {"command": "ls -la"}, "status": "success",
                                 "resultDisplay": "a.txt\nb.txt"},
                                {"id": "t2", "name": "replace", "args": {"file_path": "/r/a.txt"}, "status": "error"}]}
-        self.write([{"sessionId": "s", "kind": "main"}, ctx, ask, {"$set": {"lastUpdated": "x"}}, reply,
+        hook = {"id": "u00", "timestamp": "2026-12-14T10:00:01Z", "type": "user",
+                "content": [{"text": "<hook_context>Before any other action, read READ-FIRST.md</hook_context>"}]}
+        self.write([{"sessionId": "s", "kind": "main"}, ctx, hook, ask, {"$set": {"lastUpdated": "x"}}, reply,
                     {"id": "e1", "timestamp": "2026-12-14T10:01:00Z", "type": "error", "content": "quota"}])
         tl = rb.timeline_any(self.path, "gemini")
         v = tl.view()
