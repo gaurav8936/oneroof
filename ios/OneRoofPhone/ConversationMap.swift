@@ -100,7 +100,9 @@ struct ProgressRail: View {
     let status: Color
     let onJump: (String) -> Void
     @State private var scrubbing: Int?
-    @State private var restedSince = Date()   // ONR-41: when the finger reached the current turn
+    @State private var restedSince = Date()   // ONR-41 → ONR-70: when the finger last moved (not when the turn changed)
+    @State private var lastDragPoint: CGPoint?
+    @State private var flick = false          // ONR-70: this drag began as a fast flick: a scroll, never the rail
     static let width: CGFloat = 16
 
     var body: some View {
@@ -162,13 +164,24 @@ struct ProgressRail: View {
                 // rail itself: a 12 pt strip at the very edge, so a scroll in the text never lands on it.
                 Color.clear.contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 4)
-                        .onChanged { v in pick(y: v.location.y, height: g.size.height) }
+                        .onChanged { v in
+                            // ONR-70 (reproduced 12-15 in the simulator): a thumb flick that starts on the edge is a
+                            // scroll; it never wakes the rail.
+                            if scrubbing == nil, lastDragPoint == nil, abs(v.velocity.height) > 700 { flick = true }
+                            guard !flick else { return }
+                            // "Resting" is the finger standing still, not the turn staying the same: with one or two
+                            // turns the turn never changed, so any swipe over 0.45 s counted as a rest and opened the
+                            // reader (the owner's "panel from the right").
+                            if let p = lastDragPoint, hypot(v.location.x - p.x, v.location.y - p.y) > 3 { restedSince = Date() }
+                            lastDragPoint = v.location
+                            pick(y: v.location.y, height: g.size.height)
+                        }
                         .onEnded { _ in
-                            // ONR-41: a swipe that only passes over the rail never opens a screen; the finger has to
-                            // rest on a turn (0.45 s) before letting go.
-                            if let i = scrubbing, i < map.milestones.count, Date().timeIntervalSince(restedSince) >= 0.45 {
+                            // ONR-41: the finger has to rest on a turn (0.45 s, still) before letting go.
+                            if !flick, let i = scrubbing, i < map.milestones.count, Date().timeIntervalSince(restedSince) >= 0.45 {
                                 onJump(map.milestones[i].id)
                             }
+                            flick = false; lastDragPoint = nil
                             withAnimation(.easeOut(duration: 0.15)) { scrubbing = nil }
                         })
                     .onTapGesture { if let last = map.milestones.last { onJump(last.id) } }

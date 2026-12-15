@@ -147,10 +147,11 @@ final class SimBattery: XCTestCase {
     }
 
     /// A drag in the terminal's text, left of the rail. Finger moving down = earlier output.
-    private func drag(from y0: CGFloat, to y1: CGFloat, x: CGFloat = 0.42, hold: TimeInterval = 0.02, x1: CGFloat? = nil) {
+    private func drag(from y0: CGFloat, to y1: CGFloat, x: CGFloat = 0.42, hold: TimeInterval = 0.02, x1: CGFloat? = nil,
+                      velocity: XCUIGestureVelocity = .fast) {
         let a = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y0))
         let b = app.coordinate(withNormalizedOffset: CGVector(dx: x1 ?? x, dy: y1))
-        a.press(forDuration: hold, thenDragTo: b, withVelocity: .fast, thenHoldForDuration: 0.05)
+        a.press(forDuration: hold, thenDragTo: b, withVelocity: velocity, thenHoldForDuration: 0.05)
     }
 
     // MARK: the live session
@@ -245,6 +246,33 @@ final class SimBattery: XCTestCase {
             check(false, "the rail checks ran: \(env["SB_TURNS"] ?? "?") extra turns were asked for but the phone has \(line()["milestones"] ?? "0") turn(s)")
         } else {
             report("INFO rail previews not checked: fewer than 2 turns (run with --turns)")
+        }
+
+        // F. ONR-70 (owner 12-15 on a real iPhone: "when I try to scroll it pops on the right" and "the Mac scrolls too"):
+        // fast thumb swipes on the right side of the screen, both ways. Nothing may reach the Mac by ANY path (sent=),
+        // no turn preview may open, the session stays on screen.
+        do {
+            if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
+            let sent0 = int("sent"), prev0 = int("previews")
+            for (i, x) in [0.86, 0.92, 0.95, 0.97, 0.86, 0.92].enumerated() {
+                let down = i % 2 == 0
+                drag(from: down ? 0.30 : 0.72, to: down ? 0.72 : 0.30, x: CGFloat(x), hold: 0.01)
+                usleep(350_000)
+                report("INFO thumb swipe \(down ? "down" : "up") at x=\(x): sent=\(int("sent")) scrollsent=\(int("scrollsent")) previews=\(int("previews")) inplace=\(line()["inplace"] ?? "?")")
+                if line()["inplace"] == "true", app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }
+            }
+            // ONR-70: a slow read-along drag at the very edge, the kind that opened the reader on Codex.
+            for (i, x) in [0.97, 0.97].enumerated() {
+                drag(from: i == 0 ? 0.30 : 0.70, to: i == 0 ? 0.70 : 0.30, x: CGFloat(x), hold: 0.01, velocity: .slow)
+                usleep(500_000)
+                report("INFO slow edge drag \(i == 0 ? "down" : "up"): previews=\(int("previews")) onSession=\(onSession)")
+                check(onSession, "a slow drag along the edge never opens a screen (reader)")
+                if !onSession, app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); sleep(1) }
+            }
+            shot("5d-after-thumb")
+            check(int("sent") == sent0, "thumb swipes send nothing to the Mac by any path (sent \(sent0) → \(int("sent")), scroll \(int("scrollsent")))")
+            check(int("previews") == prev0, "thumb swipes on the right side never open a turn preview (previews \(prev0) → \(int("previews")))")
+            check(onSession, "after thumb swipes: still on the session")
         }
 
         // D2. "Read from newest" (the ⋯ menu): the phone's own copy of the conversation, in place; ↓ Current returns.

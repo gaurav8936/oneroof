@@ -141,6 +141,11 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
     /// ONR-52 tests: input messages sent as typing (not scroll), which take the session's size.
     private(set) var typedSent = 0
+    /// ONR-70: every message of input the phone sends to the Mac (typing, wheel, arrow-key scrolls), so the battery
+    /// sees a scroll that reaches the Mac whatever path it took (ticks counted only the mouse-wheel path).
+    private(set) var inputSent = 0
+    private(set) var scrollInputSent = 0
+    private(set) var lastScrollSent = "-"
     private(set) var lastTyped = "-"
     /// ONR-52 (simulator battery, `-OneRoofUITest YES` only): what the live view did, read by the UI tests.
     var testLine: String {
@@ -148,7 +153,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         let sz = sessionSize.map { "\($0.cols)x\($0.rows)" } ?? "-"
         return "state=\(state) alt=\(t.isCurrentBufferAlternate) ticks=\(ticksSent) typed=\(typedSent) " +
                "took=\(tookSizeOnOpen) holds=\(holdsSize) size=\(sz) ydisp=\(t.buffer.yDisp) offset=\(Int(view.contentOffset.y)) bottom=\(Int(max(0, view.contentSize.height - view.bounds.height))) " +
-               "feeds=\(feeds) blank=\(blankReattaches) lasttyped=\(lastTyped)"
+               "feeds=\(feeds) blank=\(blankReattaches) lasttyped=\(lastTyped) sent=\(inputSent) scrollsent=\(scrollInputSent) lastscroll=\(lastScrollSent)"
     }
 
     nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
@@ -785,6 +790,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             return
         }
         guard !bytes.isEmpty, task != nil else { return }
+        inputSent += 1
+        if scroll { scrollInputSent += 1; lastScrollSent = bytes.prefix(12).map { String(format: "%02x", $0) }.joined() }
         var msg: [String: Any] = ["type": "input", "data": Data(bytes).base64EncodedString()]
         if scroll { msg["scroll"] = true }
         if !scroll { typedSent += 1; lastTyped = bytes.prefix(24).map { String(format: "%02x", $0) }.joined() }

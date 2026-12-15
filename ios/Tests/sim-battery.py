@@ -40,6 +40,18 @@ GUARD = os.path.expanduser("~/Projects/_common/agent-guard/bin")
 PROMPT = "Print the numbers 1 to 120, one per line, as plain text only. Do not use any tools or files."
 
 
+def open_simulator_window(dev):
+    """ONR-70: show the simulator on this Mac. Xcode 27 renamed Simulator to Device Hub (inside Xcode); `open -a
+    Simulator` failed silently, so the 'visible' runs never showed a window. Fail loudly if neither opens."""
+    dev_dir = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True).stdout.strip()
+    for app in (os.path.join(os.path.dirname(dev_dir), "Applications", "DeviceHub.app"),
+                os.path.join(dev_dir, "Applications", "Simulator.app")):
+        if os.path.isdir(app):
+            subprocess.run(["open", app, "--args", "-CurrentDeviceUDID", dev], check=True)
+            return app
+    sys.exit("no Simulator / Device Hub app found in " + dev_dir)
+
+
 def stop_recording(rec):
     if rec is not None and rec.poll() is None:
         rec.send_signal(signal.SIGINT)
@@ -374,7 +386,7 @@ def main():
             mac.start(); watch.start()
             time.sleep(2)
             if VISIBLE:
-                subprocess.run(["open", "-a", "Simulator", "--args", "-CurrentDeviceUDID", dev], capture_output=True)
+                open_simulator_window(dev)
                 rec = subprocess.Popen(["xcrun", "simctl", "io", dev, "recordVideo", "--force", os.path.join(out, f"{agent}-run.mp4")],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             ok = run_test(dev, "test_1_live_session",
