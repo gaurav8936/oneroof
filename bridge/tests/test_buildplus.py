@@ -147,5 +147,27 @@ class BuildPlusTests(unittest.TestCase):
             self.assertEqual({i["label"] for i in pane["items"]}, {"GitHub"})
 
 
+    def test_connector_records_r2(self):
+        """Review R2 (codex #2, #3): non-string ids or services are skipped; a present non-list `allowed` allows nothing."""
+        import parity
+        with tempfile.TemporaryDirectory() as d:
+            ok = {"status": "ok"}
+            json.dump({"connections": [
+                {"id": 7, "service": "http", "health": ok},
+                {"id": "arr", "service": ["http"], "health": ok},
+                {"id": "nul", "service": "http", "allowed": None, "health": ok},
+                {"id": "str", "service": "http", "allowed": "foo", "health": ok},
+                {"id": "obj", "service": "http", "allowed": {"a": 1}, "health": ok},
+                {"id": "star", "service": "http", "allowed": ["*"], "health": ok},
+                {"id": "omitted", "service": "http", "health": ok},
+            ]}, open(os.path.join(d, "connections.yaml"), "w"))
+            self.assertEqual([c["id"] for c in buildplus.connections(d)["connections"]], ["nul", "str", "obj", "star", "omitted"])
+            other = os.path.join(d, "other"); os.makedirs(other)
+            got = sorted(x["id"] for g in buildplus.tools(d, other)["groups"] if g["name"] == "Connectors" for x in g["tools"])
+            self.assertEqual(got, ["connector.omitted", "connector.star"])
+            pane = next(p for p in parity.settings({}, linear_key="/nonexistent", support=d)["panes"] if p["name"] == "Connectors")
+            self.assertEqual(len(pane["items"]), 5)
+
+
 if __name__ == "__main__":
     unittest.main()

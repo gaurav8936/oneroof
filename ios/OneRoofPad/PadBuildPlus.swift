@@ -110,12 +110,10 @@ struct ExperimentsPage: Codable {
 
 extension BridgeClient {
     func tools(project: String?) async throws -> ToolsPage {
-        let q = project.flatMap { $0.isEmpty ? nil : "?project=" + ($0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0) } ?? ""
-        return try await request("GET", "/api/tools" + q)
+        try await request("GET", "/api/tools" + BuildPlus.projectQuery(project))
     }
     func experiments(project: String?) async throws -> ExperimentsPage {
-        let q = project.flatMap { $0.isEmpty ? nil : "?project=" + ($0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0) } ?? ""
-        return try await request("GET", "/api/experiments" + q)
+        try await request("GET", "/api/experiments" + BuildPlus.projectQuery(project))
     }
     /// A run by its folder's name (ExperimentRunRow.key).
     func experimentRun(_ key: String) async throws -> ExperimentRunRow {
@@ -126,6 +124,12 @@ extension BridgeClient {
 
 enum BuildPlus {
     static let helper = "0.20.0"
+    /// Review R2: a query value keeps only RFC 3986's unreserved characters ("R&D", "C++" reach the helper whole).
+    static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    static func projectQuery(_ project: String?) -> String {
+        guard let p = project, !p.isEmpty else { return "" }
+        return "?project=" + (p.addingPercentEncoding(withAllowedCharacters: unreserved) ?? p)
+    }
     static func explain(_ error: Error) -> String { DeskError.explain(error).replacingOccurrences(of: DeskError.helperNeeded, with: helper) }
     static func sideColor(_ s: String?) -> Color {
         switch (s ?? "").lowercased() {
@@ -277,7 +281,7 @@ struct PadTools: View {
         do {
             let p = try await c.tools(project: project)
             page = p; error = nil
-            if project.isEmpty, let id = p.projectId { project = id }
+            if let id = p.projectId, id != project { project = id }   // R2: the picker shows the project the data is from
         } catch { self.error = BuildPlus.explain(error) }
     }
 }
@@ -388,7 +392,7 @@ struct PadExperiments: View {
         do {
             let p = try await c.experiments(project: project)
             page = p; error = nil
-            if project.isEmpty, let id = p.projectId { project = id }
+            if let id = p.projectId, id != project { project = id }   // R2: the picker shows the project the data is from
         } catch { self.error = BuildPlus.explain(error) }
     }
 }

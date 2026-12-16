@@ -73,7 +73,8 @@ def connections(support):
     if isinstance(d, dict):
         for c in d.get("connections") or []:
             # Connection.parse: an entry with no id or an unknown service is skipped, never an error for the whole file
-            if isinstance(c, dict) and c.get("id") and c.get("service") in SERVICES:
+            if isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"] and isinstance(c.get("service"), str) \
+                    and c["service"] in SERVICES:
                 out.append(_conn(c))
     else:
         for s in STARTER:
@@ -88,9 +89,18 @@ def connections(support):
     return {"file": _home_rel(path), "starter": starter, "connections": out}
 
 
+def _allowed(c):
+    """Connection.parse: an absent `allowed` means every project; a list keeps its strings; anything else (null, a string,
+    an object) reads as an empty list, which allows no project."""
+    if "allowed" not in c:
+        return ["*"]
+    v = c.get("allowed")
+    return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+
+
 def may_be_used(c, project):
     """Connection.mayBeUsed(in:): "*", the project folder's name, or its full path. An empty list allows no project."""
-    allowed = c.get("allowed") if isinstance(c.get("allowed"), list) else ["*"]
+    allowed = _allowed(c)
     if "*" in allowed:
         return True
     return bool(project) and (os.path.basename(project.rstrip("/")) in allowed or project in allowed)
@@ -101,7 +111,7 @@ def _conn(c):
     h = c.get("health") if isinstance(c.get("health"), dict) else {}
     return {"id": c["id"], "service": c["service"], "title": c.get("title") or title, "kind": c.get("kind") or kind,
             "account": c.get("account"), "endpoint": c.get("endpoint"), "secret": c.get("secret") or secret,
-            "allowed": list(c["allowed"]) if isinstance(c.get("allowed"), list) else ["*"], "scopes": c.get("scopes") or [],
+            "allowed": _allowed(c), "scopes": c.get("scopes") or [],
             "status": h.get("status") or "untested", "detail": h.get("detail") or "not tested yet", "checked": h.get("checked")}
 
 
