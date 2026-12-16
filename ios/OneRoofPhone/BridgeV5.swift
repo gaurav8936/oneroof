@@ -14,6 +14,17 @@ struct Question: Codable, Equatable {
     let choices: [Choice]
     /// LAB-2778 (helper 0.8.0+): the question involves a risky command (rm -rf, push --force, sudo, curl | sh …).
     var risky: Bool?
+    /// ONR-16/20 (helper 0.19+): a typed card from roofd's ask queue (Files · Shell · Send · Spend · Account); 0.20.0 adds
+    /// its title, why and detail (ONR-73 G-04).
+    var card: Card?
+    struct Card: Codable, Equatable {
+        let kind: String
+        var seq: Int?
+        var source: String?
+        var title: String?
+        var why: String?
+        var detail: String?
+    }
 
     /// The Mac's flag, or the phone's own check of the question text for an older helper.
     var isRisky: Bool { risky ?? CleanCommand.isRisky(text) }

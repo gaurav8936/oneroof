@@ -350,6 +350,21 @@ struct SessionRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(session.displayName).font(.body.weight(.semibold)).foregroundStyle(look.text).lineLimit(1)
+                    if session.reviewer == true {   // ONR-73 (G-01): the Mac's REVIEWER tag and state badge
+                        Text("REVIEWER").font(.caption2.weight(.heavy)).foregroundStyle(.purple)
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                            .lineLimit(1).fixedSize()
+                        if let r = session.review, r.state != "idle" {
+                            Text(r.text).font(.caption2.weight(.bold)).foregroundStyle(ReviewBadgeColor.of(r.state))
+                                .lineLimit(1).fixedSize()
+                        }
+                    }
+                    if let loop = session.reviewLoop, loop.phase == "reviewing" || loop.phase == "fixing" || loop.phase == "needsDecision" {
+                        Text(loop.phase == "reviewing" ? "ON HOLD · REVIEW R\(loop.round)" : loop.phase == "fixing" ? "FIXING R\(loop.round)" : "REVIEW: DECIDE")
+                            .font(.caption2.weight(.bold)).foregroundStyle(loop.phase == "needsDecision" ? look.alert : .purple)
+                            .lineLimit(1).fixedSize()
+                    }
                     if let s = session.sourceLabel {   // LAB-2775
                         Text(s).font(.caption2.weight(.semibold)).foregroundStyle(look.text2)
                             .padding(.horizontal, 5).padding(.vertical, 1)
@@ -385,7 +400,8 @@ struct SessionRow: View {
         return session.status == "unknown" ? "Ready" : session.status.capitalized
     }
     private var meta: String {
-        let seat = session.seat ?? session.agentName
+        var seat = session.seat ?? session.agentName
+        if let m = session.model, !m.isEmpty, session.agent != "claude" || !compact { seat += " · " + m }   // ONR-73 G-13
         let place = session.place ?? session.cwd
         let base = place.isEmpty ? seat : "\(seat) · \(place)"
         return model.multiMac ? "\(session.mac ?? "Mac") · \(base)" : base   // LAB-2667
@@ -471,8 +487,15 @@ struct FamilyStrip: View {
     let toggle: () -> Void
 
     private var reviews: Bool { children.allSatisfy { $0.displayName.hasPrefix("Review") } }
+    /// ONR-73 · the Mac's "▾ N reviewers" pill (ReviewHold.pillLabel): reviewers it shows, and how many came back with
+    /// findings while the tree is folded.
+    private var reviewers: Bool { !children.isEmpty && children.allSatisfy { $0.reviewer == true } }
     private var label: String {
         let n = children.count
+        if reviewers {
+            let k = children.filter { $0.review?.state == "findings" }.count
+            return "\(n) reviewer\(n == 1 ? "" : "s")" + (!open && k > 0 ? " · \(k) with findings" : "")
+        }
         return reviews ? (n == 1 ? "1 review round" : "\(n) review rounds") : (n == 1 ? "1 sub-session" : "\(n) sub-sessions")
     }
     private var waiting: Int { children.filter(\.wantsYou).count }
@@ -573,3 +596,15 @@ struct TurnBarSetting: View {
     }
 }
 
+
+
+enum ReviewBadgeColor {
+    static func of(_ state: String) -> Color {
+        switch state {
+        case "pass": return .green
+        case "findings": return .orange
+        case "working": return .blue
+        default: return .gray
+        }
+    }
+}

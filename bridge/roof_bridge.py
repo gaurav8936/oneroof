@@ -747,6 +747,11 @@ def board():
             base["exited"] = True
             base["status"] = "exited"
         base["parentUuid"] = ((d.get("parentSessionId") or "") if d else "").upper() or None   # ONR-40
+        # 0.20.0 · ONR-73 (iPad parity G-01): the Mac's review tree (option D): a reviewer row's REVIEWER tag; the
+        # parent's review loop rides along so the reviewers' states can be read off its rounds below.
+        base["reviewer"] = "review" in tl
+        base["model"] = (d.get("model") or None) if d else None   # G-13: the row's model (open-weight, Hermes, Opus…)
+        base["orchestration"] = d.get("orchestration") if d else None
         return base
 
     for d in saved:
@@ -784,10 +789,48 @@ def board():
     out.sort(key=key)
     # ONR-40: a session another one started (an adversarial review round) names its parent row, so the phone nests it.
     by_uuid = {(x.get("uuid") or "").upper(): x["id"] for x in out if x.get("uuid")}
+    orch = {x["id"]: x.pop("orchestration", None) for x in out}
     for x in out:
         pu = x.pop("parentUuid", None)
         x["parent"] = by_uuid.get(pu) if pu else None
+    for x in out:   # 0.20.0 · G-01: each reviewer's badge (ReviewHold.state) and the parent's hold (ReviewHold.showsBar)
+        o = orch.get(x["parent"]) if x["parent"] else None
+        if x.get("reviewer") and x.get("uuid"):
+            x["review"] = reviewer_state(x["uuid"], o, now)
+        mine = orch.get(x["id"])
+        if mine and mine.get("adversarialReviewEnabled"):
+            x["reviewLoop"] = {"phase": mine.get("reviewPhase") or "inactive", "round": mine.get("currentRound") or 0,
+                               "maxRounds": mine.get("maxReviewRounds") or 0}
     return out
+
+
+def _finding_count(body):
+    """ReviewHold.findingCount: numbered items ("1." …) in a FINDINGS body; at least 1."""
+    n = sum(1 for line in (body or "").split("\n") if re.match(r"\s*\d+\.", line))
+    return max(1, n)
+
+
+def reviewer_state(sid, o, now=None):
+    """ReviewHold.state(of:in:): what a reviewer row's badge says: working (seconds), pass, findings (n), notAnswered, idle."""
+    now = now or time.time()
+    if not o:
+        return {"state": "idle"}
+    for r in reversed(o.get("rounds") or []):
+        parts = r.get("reviewers") or [{"sessionId": r.get("reviewerSessionId"), "verdict": r.get("verdict"), "details": r.get("details")}]
+        p = next((p for p in parts if (p.get("sessionId") or "").upper() == sid.upper()), None)
+        if p is None:
+            continue
+        v = p.get("verdict")
+        if v == "pending":
+            if not o.get("adversarialReviewEnabled") or o.get("reviewPhase") != "reviewing":
+                return {"state": "idle"}
+            return {"state": "working", "seconds": int(max(0, now - (_iso(r.get("startedAt")) or now)))}
+        if v == "pass":
+            return {"state": "pass"}
+        if v == "findings":
+            return {"state": "findings", "count": _finding_count(p.get("details"))}
+        return {"state": "notAnswered"}
+    return {"state": "idle"}
 
 
 def summary(info):
@@ -1116,7 +1159,9 @@ def card_question(card):
     why = (card.get("why") or "").strip()
     detail = (card.get("detail") or "").strip()
     text = head + ("\n" + why if why else "") + ("\n\n" + detail[:1500] if detail else "")
-    return {"text": text, "card": {"seq": card.get("seq"), "kind": kind, "source": card.get("source") or ""},
+    return {"text": text, "card": {"seq": card.get("seq"), "kind": kind, "source": card.get("source") or "",
+                                   # 0.20.0 · ONR-73 (G-04): the card's parts, laid out on the iPad as on the Mac
+                                   "title": card.get("title") or "", "why": why, "detail": detail[:4000]},
             "risky": kind in ("Shell", "Spend", "Account", "Unknown"),
             "choices": [{"label": "Allow once", "text": "1", "safe": kind in ("Files", "Send")},
                         {"label": "Deny", "text": "2", "safe": True}]}

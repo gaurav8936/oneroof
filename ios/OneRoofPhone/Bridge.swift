@@ -47,6 +47,13 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var source: String?
     /// ONR-40 (helper 0.19.0+): the row of the session that started this one (an adversarial review round's author).
     var parent: String?
+    /// ONR-73 (helper 0.20.0+, iPad parity G-01): the Mac's review tree (option D): a reviewer row, its badge, and a
+    /// parent's review loop.
+    var reviewer: Bool?
+    /// ONR-73 (G-13): the model the session runs (an open-weight id, Hermes, or the seat's model name).
+    var model: String?
+    var review: ReviewBadge?
+    var reviewLoop: ReviewLoopInfo?
     /// The badge text for a session that isn't One Roof's own (nil for One Roof rows and older helpers).
     var sourceLabel: String? {
         switch source {
@@ -72,6 +79,8 @@ struct RemoteSession: Codable, Identifiable, Hashable {
         case "kimi": return "Kimi"
         case "agy": return "Antigravity"
         case "gemini": return "Gemini"
+        case "opencode": return "Open-weight"
+        case "hermes": return "Hermes"
         case nil: return "Terminal"
         case let a?: return a.capitalized
         }
@@ -515,4 +524,28 @@ final class BridgeClient {
         if let seat { body["seat"] = seat }
         return try await request("POST", "/api/sessions", body: body)
     }
+}
+
+
+/// ONR-73 · a reviewer row's state, as the Mac's ReviewHold.state says it (working · pass · findings · notAnswered · idle).
+struct ReviewBadge: Codable, Hashable {
+    let state: String
+    var seconds: Int?
+    var count: Int?
+    var text: String {
+        switch state {
+        case "working": let s = seconds ?? 0; return "reviewing " + (s < 60 ? "\(s)s" : "\(s / 60)m")
+        case "pass": return "PASS ✓"
+        case "findings": return "FINDINGS · \(count ?? 1)"
+        case "notAnswered": return "no verdict"
+        default: return "idle"
+        }
+    }
+}
+
+/// ONR-73 · a session's adversarial review loop (phase: inactive · awaitingDeliverable · reviewing · fixing · needsDecision …).
+struct ReviewLoopInfo: Codable, Hashable {
+    let phase: String
+    let round: Int
+    let maxRounds: Int
 }
