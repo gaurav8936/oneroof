@@ -33,7 +33,7 @@ class Settings(unittest.TestCase):
     def test_no_domain(self):
         out = parity.settings({}, linear_key="/nonexistent")
         self.assertFalse(out["read"])
-        self.assertEqual(len(out["panes"]), 12)
+        self.assertEqual(len(out["panes"]), 13)   # 0.20.0: + Connectors
 
 
 class Workbench(unittest.TestCase):

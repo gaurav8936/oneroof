@@ -241,7 +241,7 @@ enum Studio {
 }
 
 /// A segmented tab bar for a place, kept per place.
-private struct PlaceTabs<T: Hashable & RawRepresentable & CaseIterable>: View where T.RawValue == String, T.AllCases: RandomAccessCollection {
+struct PlaceTabs<T: Hashable & RawRepresentable & CaseIterable>: View where T.RawValue == String, T.AllCases: RandomAccessCollection {
     @Binding var tab: T
     var body: some View {
         Picker("", selection: $tab) { ForEach(T.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
@@ -249,7 +249,7 @@ private struct PlaceTabs<T: Hashable & RawRepresentable & CaseIterable>: View wh
     }
 }
 
-private struct Pill: View {
+struct Pill: View {
     let text: String
     let color: Color
     var body: some View {
@@ -288,7 +288,7 @@ private struct SystemHeader: View {
     }
 }
 
-private struct OnTheMac: View {
+struct OnTheMac: View {
     let text: String
     var body: some View { Label(text, systemImage: "desktopcomputer").font(.caption).foregroundStyle(.secondary) }
 }

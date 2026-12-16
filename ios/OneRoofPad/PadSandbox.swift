@@ -331,7 +331,7 @@ struct PadTrials: View {
                     .tag(p.key)
                 }
             }
-            .navigationTitle("Trials")
+            .navigationTitle("QA")
             .refreshable { await load() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -381,7 +381,7 @@ struct PadTrials: View {
                 Section(run.project?.uppercased() ?? "SCENARIOS") {
                     ForEach(run.scenarios.filter(keep)) { s in scenario(s) }
                 }
-                Section { MacNote(text: "Run a trial, the rig, cast, suites, impact and the failure replay stay on the Mac (Trials).") }
+                Section { MacNote(text: "Run a trial, the rig, cast, suites, impact and the failure replay stay on the Mac (QA).") }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)

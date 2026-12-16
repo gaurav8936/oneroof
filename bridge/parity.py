@@ -16,7 +16,7 @@ import subprocess
 
 BUNDLE = "io.github.gaurav8936.oneroof"
 PANES = ["General", "Appearance", "Seats & accounts", "Notifications", "On-device model", "Foundations", "Learn", "Shortcuts",
-         "Updates", "Permissions", "Linear", "Evals"]
+         "Updates", "Permissions", "Linear", "Evals", "Connectors"]   # 0.20.0: Connectors (Mac 2.2.0, LAB-2988)
 # Which pane shows a key (SettingsView's v2 panes); a key not listed goes to General.
 PANE_OF = {
     "lookName": "Appearance", "followSystemAppearance": "Appearance", "tintRows": "Appearance", "stickerStyle": "Appearance",
@@ -72,6 +72,12 @@ def settings(domain=None, linear_key=os.path.expanduser("~/.config/linear-commit
     evals = {k: d[k] for k in sorted(d) if k.startswith("evals.") and not SECRET.search(k)}
     for k, v in evals.items():
         panes["Evals"].append({"key": k, "value": _redact(v) if not isinstance(v, bytes) else "(data)"})
+    try:   # 0.20.0 · Settings › Connectors: one line per connection (buildplus.py reads connections.yaml)
+        import buildplus
+        for c in buildplus.connections(os.path.expanduser("~/Library/Application Support/One Roof"))["connections"]:
+            panes["Connectors"].append({"key": c["title"], "value": "%s · %s" % (c["status"], c["secret"])})
+    except Exception:  # noqa: BLE001  (the pane stays empty rather than failing every pane)
+        pass
     return {"panes": [{"name": p, "items": panes[p]} for p in PANES], "read": bool(s),
             "note": None if s else "One Roof has not saved its settings on this Mac yet."}
 

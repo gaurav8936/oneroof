@@ -51,12 +51,13 @@ import runplace  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Loops, Trace, Ship)
 import browse  # noqa: E402  (0.17.0, LAB-2891: the Viewer through this Mac)
 import studio  # noqa: E402  (0.13.0, LAB-ONEROOF-IPAD v4: Intake, Factory, Agents, Evals, Train)
 import sandbox  # noqa: E402  (0.14.0, LAB-ONEROOF-IPAD v5: Emulator, Trials, Learn)
+import buildplus  # noqa: E402  (0.20.0 · ONR-IPHONE iPad parity: Tools, Experiments, Settings › Connectors)
 import parity  # noqa: E402  (0.15.0, LAB-ONEROOF-IPAD v6: every Settings pane, the Workbench map)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.19.1"
+VERSION = "0.20.0"
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -4009,6 +4010,18 @@ class Handler(BaseHTTPRequestHandler):
             if place == "train":
                 return 200, studio.train(SUPPORT)
             return 404, {"error": "not found"}
+        if method == "GET" and parts == ["tools"]:   # 0.20.0 · ONR-IPHONE the Tools place (buildplus.py)
+            pid = (q.get("project") or [""])[0]
+            roots = sandbox.project_roots()
+            return 200, dict(buildplus.tools(SUPPORT, roots.get(pid) or next(iter(roots.values()), None)), projects=sorted(roots))
+        if method == "GET" and parts == ["experiments"]:   # 0.20.0 · the Experiments place
+            pid = (q.get("project") or [""])[0]
+            return 200, buildplus.experiments(SUPPORT, sandbox.project_roots().get(pid))
+        if method == "GET" and parts[:1] == ["experiments"] and len(parts) == 2:
+            out = buildplus.experiment_run(SUPPORT, parts[1])
+            return (200, out) if out else (404, {"error": "no such run"})
+        if method == "GET" and parts == ["connectors"]:   # 0.20.0 · Settings › Connectors
+            return 200, buildplus.connections(SUPPORT)
         if method == "GET" and parts == ["mac-settings"]:   # 0.15.0 · LAB-2876 every Settings pane (parity.py)
             return 200, parity.settings()
         if method == "GET" and parts == ["workbench"]:   # 0.15.0 · LAB-2876 the system map for the canvas

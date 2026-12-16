@@ -236,6 +236,8 @@ struct PadPage: View {
         case .emulator: PadEmulator()   // LAB-2875 (v5 · Sandbox and Learn)
         case .trials: PadTrials()
         case .learn: PadLearn()
+        case .tools: PadTools()             // ONR-IPHONE (v8 · Mac 2.2.0 places)
+        case .experiments: PadExperiments()
         default: PadComing(place: place)
         }
     }
