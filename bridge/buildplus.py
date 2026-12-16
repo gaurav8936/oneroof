@@ -72,7 +72,8 @@ def connections(support):
     out, starter = [], not isinstance(d, dict)
     if isinstance(d, dict):
         for c in d.get("connections") or []:
-            if isinstance(c, dict) and c.get("service") in SERVICES:
+            # Connection.parse: an entry with no id or an unknown service is skipped, never an error for the whole file
+            if isinstance(c, dict) and c.get("id") and c.get("service") in SERVICES:
                 out.append(_conn(c))
     else:
         for s in STARTER:
@@ -87,12 +88,20 @@ def connections(support):
     return {"file": _home_rel(path), "starter": starter, "connections": out}
 
 
+def may_be_used(c, project):
+    """Connection.mayBeUsed(in:): "*", the project folder's name, or its full path. An empty list allows no project."""
+    allowed = c.get("allowed") if isinstance(c.get("allowed"), list) else ["*"]
+    if "*" in allowed:
+        return True
+    return bool(project) and (os.path.basename(project.rstrip("/")) in allowed or project in allowed)
+
+
 def _conn(c):
     title, kind, secret = SERVICES[c["service"]]
     h = c.get("health") if isinstance(c.get("health"), dict) else {}
     return {"id": c["id"], "service": c["service"], "title": c.get("title") or title, "kind": c.get("kind") or kind,
             "account": c.get("account"), "endpoint": c.get("endpoint"), "secret": c.get("secret") or secret,
-            "allowed": c.get("allowed") or ["*"], "scopes": c.get("scopes") or [],
+            "allowed": list(c["allowed"]) if isinstance(c.get("allowed"), list) else ["*"], "scopes": c.get("scopes") or [],
             "status": h.get("status") or "untested", "detail": h.get("detail") or "not tested yet", "checked": h.get("checked")}
 
 
@@ -101,10 +110,13 @@ def _conn(c):
 def _contract(v, group, path=None):
     run = v.get("run") if isinstance(v.get("run"), dict) else {}
     side = v.get("side_effects") or v.get("sideEffects") or "none"
+    perms = v.get("permissions") if isinstance(v.get("permissions"), dict) else {}
+    cost = v.get("cost") if isinstance(v.get("cost"), dict) else {}
     return {"id": v.get("id", ""), "name": v.get("name") or v.get("id", ""), "summary": v.get("summary") or v.get("description") or "",
             "version": v.get("version") or "", "kind": v.get("kind") or run.get("kind") or "", "group": group,
-            "sideEffects": side if isinstance(side, str) else "writes", "approval": v.get("approval") or "",
-            "cost": v.get("cost_class") or v.get("costClass") or "", "file": path,
+            "sideEffects": side if isinstance(side, str) else "write", "approval": perms.get("approval") or v.get("approval") or "",
+            # oneroof:tools@1 keeps these nested (ToolContract.swift): permissions.approval, cost.class
+            "cost": cost.get("class") or v.get("cost_class") or "", "file": path,
             "input": sorted((v.get("input") or {}).get("properties", {}).keys()) if isinstance(v.get("input"), dict) else []}
 
 
@@ -140,7 +152,7 @@ def tools(support, project=None):
                 v = _read_json(os.path.join(project, "conversations", n))
                 if isinstance(v, dict):
                     steps = v.get("steps") or []
-                    conversations.append({"id": v.get("id") or n.rsplit(".", 1)[0], "title": v.get("title") or v.get("id") or n,
+                    conversations.append({"id": v.get("id") or n.rsplit(".", 1)[0], "title": v.get("name") or v.get("title") or v.get("id") or n,
                                           "steps": len(steps), "tools": sorted({s.get("tool") for s in steps if isinstance(s, dict) and s.get("tool")})})
     mdir = os.environ.get("ONEROOF_TOOLS_MCP_DIR") or os.path.join(support, "tools-mcp")
     imported = []
@@ -161,7 +173,7 @@ def tools(support, project=None):
                                               "approval": "", "cost": "", "file": None,
                                               "input": sorted(((t.get("inputSchema") or {}).get("properties") or {}).keys())})
     for c in connections(support)["connections"]:
-        if c["status"] in ("ok", "connected"):
+        if c["status"] in ("ok", "connected") and may_be_used(c, project):
             tid = "connector." + c["id"]
             groups["Connectors"].append({"id": tid, "name": c["title"], "summary": "Actions through %s (%s)." % (c["title"], c["kind"]),
                                          "version": "", "kind": "connector", "group": "Connectors", "sideEffects": "depends",
@@ -269,7 +281,9 @@ def _is_exp(n):
 def experiments(support, project=None, examples=None):
     """The Experiments place's list: experiment files and run folders (newest first), each run summed from summary.json."""
     data = os.environ.get("ONEROOF_EVALS_DIR") or os.path.join(support, "evals")
-    examples = examples if examples is not None else [os.path.join(APP_RES, "evals/experiments")]
+    # ExperimentsCenter.examples: the Proposal desk's experiments, then the runner's commented example
+    examples = examples if examples is not None else [os.path.join(APP_RES, "examples/proposal-desk/experiments"),
+                                                      os.path.join(APP_RES, "evals/experiments")]
     files, seen = [], set()
 
     def scan(d, source):
@@ -323,7 +337,8 @@ def run_summary(folder, detail=False):
             reqs = sum(1 for line in f if line.strip())
     except OSError:
         pass
-    out = {"id": exp.get("id") or os.path.basename(folder), "title": exp.get("title") or exp.get("id") or "", "folder": _home_rel(folder),
+    out = {"key": os.path.basename(folder.rstrip("/")),   # the run folder: unique, and what /api/experiments/<key> opens
+           "id": exp.get("id") or os.path.basename(folder), "title": exp.get("title") or exp.get("id") or "", "folder": _home_rel(folder),
            "system": sys_.get("name", ""), "step": sys_.get("step", ""), "taskType": sys_.get("task_type", ""),
            "incumbent": s.get("incumbent"), "repeats": int(exp.get("repeats") or 1), "requests": reqs,
            "cells": s.get("cells"), "scored": s.get("scored"), "expected": reqs * len(models_in) * max(1, int(exp.get("repeats") or 1)),
@@ -348,3 +363,42 @@ def experiment_run(support, run_id):
         return None
     folder = os.path.join(data, "experiments", run_id)
     return run_summary(folder, detail=True) if os.path.isdir(folder) else None
+
+
+# MARK: Projects
+
+def projects(references, defaults=None, examples_dir=None):
+    """ProjectCenter's list (V2Projects.swift): the bundled reference(s), the example desks the app bundles (a folder with
+    system.yaml under Resources/examples), then the person's own projects (`studio.projects`) that still exist.
+    references: {id: path} (sandbox.project_roots()). Returns [{"id", "name", "path", "example", "readOnly"}], ids unique."""
+    out, seen = [], set()
+
+    def add(pid, name, path, example, ro):
+        if path in seen:
+            return
+        seen.add(path)
+        base, n = pid, 2
+        while any(o["id"] == pid for o in out):
+            pid, n = "%s-%d" % (base, n), n + 1
+        out.append({"id": pid, "name": name, "path": path, "example": example, "readOnly": ro})
+    for pid, path in (references or {}).items():
+        add(pid, pid, path, False, True)
+    ex = examples_dir if examples_dir is not None else os.path.join(APP_RES, "examples")
+    for n in _listdir(ex):
+        p = os.path.join(ex, n)
+        if os.path.exists(os.path.join(p, "system.yaml")):
+            add(n, n.replace("-", " ").capitalize(), p, True, True)
+    blob = (defaults or {}).get("studio.projects")
+    try:
+        mine = json.loads(blob) if isinstance(blob, (bytes, str)) else []
+    except ValueError:
+        mine = []
+    for m in mine if isinstance(mine, list) else []:
+        if isinstance(m, dict) and m.get("path") and os.path.isdir(m["path"]):
+            add(os.path.basename(m["path"].rstrip("/")), m.get("name") or os.path.basename(m["path"]), m["path"], False, bool(m.get("readOnly")))
+    return out
+
+
+def project_path(plist, pid):
+    """The picked project's folder: by id, else the first project (the Mac opens its current one)."""
+    return next((p["path"] for p in plist if p["id"] == pid), plist[0]["path"] if plist else None)

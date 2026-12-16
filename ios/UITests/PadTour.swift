@@ -22,17 +22,21 @@ final class PadTour: XCTestCase {
             if !row.waitForExistence(timeout: 8) {
                 app.collectionViews.firstMatch.swipeUp()
             }
-            guard row.waitForExistence(timeout: 4) else { lines.append("MISSING \(t)"); continue }
+            guard row.waitForExistence(timeout: 4) else {
+                lines.append("MISSING \(t)")
+                XCTFail("the rail has no place titled \(t)")
+                continue
+            }
             if !row.isHittable { app.collectionViews.firstMatch.swipeUp() }
             row.tap()
             sleep(5)   // the page loads from the Mac's helper
             dismissAlerts()
-            save(app, out, String(format: "%02d-%@", i + 1, t.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "&", with: "and")))
+            try save(app, out, String(format: "%02d-%@", i + 1, t.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "&", with: "and")))
             let err = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'helper' OR label CONTAINS[c] 'could not'")).firstMatch
             lines.append((err.exists ? "WARN " : "OK ") + t + (err.exists ? " · " + err.label : ""))
             if i == 0 { app.collectionViews.firstMatch.swipeDown() }
         }
-        try? lines.joined(separator: "\n").write(toFile: out + "/tour.txt", atomically: true, encoding: .utf8)
+        try lines.joined(separator: "\n").write(toFile: out + "/tour.txt", atomically: true, encoding: .utf8)
     }
 
     private func dismissAlerts() {
@@ -40,8 +44,9 @@ final class PadTour: XCTestCase {
         for b in ["Allow", "Don’t Allow", "Don't Allow", "OK"] where sb.buttons[b].exists { sb.buttons[b].tap(); break }
     }
 
-    private func save(_ app: XCUIApplication, _ out: String, _ name: String) {
+    /// Throws when the screenshot cannot be written, so a tour never passes without its pictures.
+    private func save(_ app: XCUIApplication, _ out: String, _ name: String) throws {
         let png = XCUIScreen.main.screenshot().pngRepresentation
-        try? png.write(to: URL(fileURLWithPath: out + "/" + name + ".png"))
+        try png.write(to: URL(fileURLWithPath: out + "/" + name + ".png"))
     }
 }

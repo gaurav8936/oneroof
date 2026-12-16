@@ -27,9 +27,12 @@ struct MCPServerRow: Codable, Hashable, Identifiable { let id: String; let sourc
 struct MCPImportedRow: Codable, Hashable { let server: String; let name: String; let imported: String?; let source: String?; let tools: Int }
 struct ConversationRow: Codable, Hashable, Identifiable { let id: String; let title: String; let steps: Int; let tools: [String] }
 struct ToolFindingRow: Codable, Hashable { let ok: Bool; let tool: String; let message: String }
+/// ProjectCenter's list on the Mac: the reference, the bundled example desks, your own projects (helper 0.20.0).
+struct StudioProjectRow: Codable, Hashable, Identifiable { let id: String; let name: String; let path: String; let example: Bool?; let readOnly: Bool? }
 struct ToolsPage: Codable {
     let project: String?
-    let projects: [String]?
+    let projects: [StudioProjectRow]?
+    let projectId: String?
     let groups: [ToolGroup]
     let servers: [MCPServerRow]
     let imported: [MCPImportedRow]
@@ -67,7 +70,10 @@ struct ExperimentModelRow: Codable, Hashable {
 struct ExperimentCandidate: Codable, Hashable { let model: String?; let passRate: Double?; let meanCost: Double? }
 struct ExperimentRequestRow: Codable, Hashable { let request: String; let best: String?; let bestPassRate: Double?; let cheapestPassing: String?; let candidates: [ExperimentCandidate] }
 struct ExperimentRunRow: Codable, Hashable, Identifiable {
-    let id: String
+    /// The run folder's name: unique (two runs of one experiment differ here), and what the detail route opens.
+    let key: String
+    let experimentId: String
+    var id: String { key }
     let title: String
     let folder: String
     let system: String
@@ -87,18 +93,34 @@ struct ExperimentRunRow: Codable, Hashable, Identifiable {
     let mock: Bool
     let summarised: Bool
     let perRequest: [ExperimentRequestRow]?
+    enum CodingKeys: String, CodingKey {
+        case key, title, folder, system, step, taskType, incumbent, repeats, requests, cells, scored, expected, totalCost, quality,
+             generated, front, models, mock, summarised, perRequest
+        case experimentId = "id"
+    }
     var stepKey: String { step.isEmpty ? taskType : step }
 }
-struct ExperimentsPage: Codable { let files: [ExperimentFileRow]; let runs: [ExperimentRunRow]; let dataDir: String? }
+struct ExperimentsPage: Codable {
+    let files: [ExperimentFileRow]
+    let runs: [ExperimentRunRow]
+    let dataDir: String?
+    let projects: [StudioProjectRow]?
+    let projectId: String?
+}
 
 extension BridgeClient {
     func tools(project: String?) async throws -> ToolsPage {
         let q = project.flatMap { $0.isEmpty ? nil : "?project=" + ($0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0) } ?? ""
         return try await request("GET", "/api/tools" + q)
     }
-    func experiments() async throws -> ExperimentsPage { try await request("GET", "/api/experiments") }
-    func experimentRun(_ id: String) async throws -> ExperimentRunRow {
-        try await request("GET", "/api/experiments/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id))
+    func experiments(project: String?) async throws -> ExperimentsPage {
+        let q = project.flatMap { $0.isEmpty ? nil : "?project=" + ($0.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? $0) } ?? ""
+        return try await request("GET", "/api/experiments" + q)
+    }
+    /// A run by its folder's name (ExperimentRunRow.key).
+    func experimentRun(_ key: String) async throws -> ExperimentRunRow {
+        var allowed = CharacterSet.urlPathAllowed; allowed.remove("/")
+        return try await request("GET", "/api/experiments/" + (key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key))
     }
 }
 
@@ -108,7 +130,7 @@ enum BuildPlus {
     static func sideColor(_ s: String?) -> Color {
         switch (s ?? "").lowercased() {
         case "none", "read": return .green
-        case "writes", "external", "sends": return .orange
+        case "write", "writes", "external", "send", "sends": return .orange   // oneroof:tools@1 says "write"
         default: return .gray
         }
     }
@@ -135,13 +157,7 @@ struct PadTools: View {
                 Section { PlaceTabs(tab: $tab) }.listRowBackground(Color.clear)
                 if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 if let page {
-                    if let ps = page.projects, ps.count > 1 {
-                        Section {
-                            Picker("Project", selection: $project) {
-                                ForEach(ps, id: \.self) { Text($0).tag($0) }
-                            }
-                        }
-                    }
+                    if let ps = page.projects, ps.count > 1 { ProjectPicker(projects: ps, project: $project) }
                     switch tab {
                     case .catalog: catalog(page)
                     case .tests: tests(page)
@@ -261,7 +277,7 @@ struct PadTools: View {
         do {
             let p = try await c.tools(project: project)
             page = p; error = nil
-            if project.isEmpty, let first = p.project.flatMap({ pr in p.projects?.first { pr.hasSuffix("/" + $0) } }) { project = first }
+            if project.isEmpty, let id = p.projectId { project = id }
         } catch { self.error = BuildPlus.explain(error) }
     }
 }
@@ -300,6 +316,7 @@ struct ToolDetail: View {
 struct PadExperiments: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
+    @AppStorage("padToolsProject") private var project = ""   // one open project for the BUILD/SANDBOX places, as on the Mac
     @State private var page: ExperimentsPage?
     @State private var error: String?
     private var look: Look { Look(stored: lookName) }
@@ -309,10 +326,11 @@ struct PadExperiments: View {
             List {
                 if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 if let page {
+                    if let ps = page.projects, ps.count > 1 { ProjectPicker(projects: ps, project: $project) }
                     Section("RUNS · \(page.runs.count)") {
                         if page.runs.isEmpty { Text("No experiment has run on this Mac yet.").foregroundStyle(look.text3) }
                         ForEach(page.runs) { r in
-                            NavigationLink { ExperimentRunView(id: r.id, first: r) } label: { runRow(r) }
+                            NavigationLink { ExperimentRunView(key: r.key, first: r) } label: { runRow(r) }
                         }
                     }
                     Section("EXPERIMENT FILES · \(page.files.count)") {
@@ -341,7 +359,7 @@ struct PadExperiments: View {
             .navigationTitle("Experiments")
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await load() }
-            .task { await load() }
+            .task(id: project) { await load() }
         }
     }
 
@@ -367,16 +385,21 @@ struct PadExperiments: View {
 
     private func load() async {
         guard let c = model.client else { return }
-        do { page = try await c.experiments(); error = nil } catch { self.error = BuildPlus.explain(error) }
+        do {
+            let p = try await c.experiments(project: project)
+            page = p; error = nil
+            if project.isEmpty, let id = p.projectId { project = id }
+        } catch { self.error = BuildPlus.explain(error) }
     }
 }
 
 struct ExperimentRunView: View {
-    let id: String
+    let key: String
     let first: ExperimentRunRow
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @State private var run: ExperimentRunRow?
+    @State private var failed: String?
     private var look: Look { Look(stored: lookName) }
 
     var body: some View {
@@ -426,10 +449,28 @@ struct ExperimentRunView: View {
                     }
                 }
             }
+            if let failed { Label(failed, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
             Section { Text(r.folder).font(.caption.monospaced()).foregroundStyle(look.text3) }
         }
         .navigationTitle(r.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task { run = try? await model.client?.experimentRun(id) }
+        .task {
+            guard let c = model.client else { return }
+            do { run = try await c.experimentRun(key); failed = nil } catch { failed = "The run's detail did not load: " + BuildPlus.explain(error) }
+        }
+    }
+}
+
+
+/// The project the BUILD/SANDBOX places read (the Mac's ProjectCenter: reference, example desks, your projects).
+struct ProjectPicker: View {
+    let projects: [StudioProjectRow]
+    @Binding var project: String
+    var body: some View {
+        Section {
+            Picker("Project", selection: $project) {
+                ForEach(projects) { p in Text(p.name + (p.example == true ? " (example)" : "")).tag(p.id) }
+            }
+        }
     }
 }

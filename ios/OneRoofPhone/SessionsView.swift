@@ -350,26 +350,28 @@ struct SessionRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(session.displayName).font(.body.weight(.semibold)).foregroundStyle(look.text).lineLimit(1)
-                    if session.reviewer == true {   // ONR-73 (G-01): the Mac's REVIEWER tag and state badge
-                        Text("REVIEWER").font(.caption2.weight(.heavy)).foregroundStyle(.purple)
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                            .lineLimit(1).fixedSize()
-                        if let r = session.review, r.state != "idle" {
-                            Text(r.text).font(.caption2.weight(.bold)).foregroundStyle(ReviewBadgeColor.of(r.state))
-                                .lineLimit(1).fixedSize()
-                        }
-                    }
-                    if let loop = session.reviewLoop, loop.phase == "reviewing" || loop.phase == "fixing" || loop.phase == "needsDecision" {
-                        Text(loop.phase == "reviewing" ? "ON HOLD · REVIEW R\(loop.round)" : loop.phase == "fixing" ? "FIXING R\(loop.round)" : "REVIEW: DECIDE")
-                            .font(.caption2.weight(.bold)).foregroundStyle(loop.phase == "needsDecision" ? look.alert : .purple)
-                            .lineLimit(1).fixedSize()
-                    }
                     if let s = session.sourceLabel {   // LAB-2775
                         Text(s).font(.caption2.weight(.semibold)).foregroundStyle(look.text2)
                             .padding(.horizontal, 5).padding(.vertical, 1)
                             .background(look.chip, in: RoundedRectangle(cornerRadius: 4))
                             .lineLimit(1).fixedSize()
+                    }
+                }
+                if session.reviewer == true || reviewLoopText != nil {   // ONR-73 (G-01): own line, as the Mac's option D
+                    HStack(spacing: 6) {
+                        if session.reviewer == true {
+                            Text("REVIEWER").font(.caption2.weight(.heavy)).foregroundStyle(.purple)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                                .lineLimit(1).fixedSize()
+                            if let r = session.review, r.state != "idle" {
+                                Text(r.text).font(.caption2.weight(.bold)).foregroundStyle(ReviewBadgeColor.of(r.state)).lineLimit(1)
+                            }
+                        }
+                        if let t = reviewLoopText {
+                            Text(t).font(.caption2.weight(.bold))
+                                .foregroundStyle(session.reviewLoop?.phase == "needsDecision" ? look.alert : .purple).lineLimit(1)
+                        }
                     }
                 }
                 Text(caption).font(.subheadline).foregroundStyle(needs ? look.alert : look.text2).lineLimit(2)
@@ -392,6 +394,16 @@ struct SessionRow: View {
         }
         .padding(.vertical, 2)
         .opacity(session.tier == "parked" && session.group == "active" ? 0.72 : 1)
+    }
+    /// ONR-73 · the parent's review loop while it runs (never on an exited session: a stale phase says nothing).
+    private var reviewLoopText: String? {
+        guard !session.exited, let l = session.reviewLoop else { return nil }
+        switch l.phase {
+        case "reviewing": return "ON HOLD · REVIEW R\(l.round)"
+        case "fixing": return "FIXING R\(l.round)"
+        case "needsDecision": return "REVIEW: DECIDE"
+        default: return nil
+        }
     }
     private var caption: String {
         if let c = session.caption, !c.isEmpty { return c }
@@ -545,6 +557,7 @@ struct FamilyPill: View {
     }
     /// Verdict first (PASS green, FINDINGS orange), then needs-you red, working blue, else the usual dot.
     static func tone(_ s: RemoteSession, look: Look) -> Color {
+        if let r = s.review, r.state != "idle" { return ReviewBadgeColor.of(r.state) }   // ONR-73: the verdict file's state first
         let c = (s.caption ?? "").uppercased()
         if c.contains("VERDICT: PASS") || c.contains("VERDICT: CLEAN") { return .green }
         if c.contains("VERDICT: FINDINGS") || c.contains("VERDICT: FAIL") { return .orange }

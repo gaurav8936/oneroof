@@ -83,7 +83,8 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
         case .loops: return "6"; case .learn: return "7"; case .evals: return "8"; case .trace: return "9"
         case .intake: return "i"; case .tools: return "l"; case .agents: return "a"; case .factory: return "p"; case .train: return "r"; case .ship: return "s"
         case .emulator: return "e"; case .trials: return "x"
-        case .files, .macs, .experiments: return nil
+        case .experiments: return "m"   // Mac 2.2.0: ⌃⌘M
+        case .files, .macs: return nil
         }
     }
 

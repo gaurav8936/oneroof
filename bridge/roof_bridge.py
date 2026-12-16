@@ -798,7 +798,7 @@ def board():
         if x.get("reviewer") and x.get("uuid"):
             x["review"] = reviewer_state(x["uuid"], o, now)
         mine = orch.get(x["id"])
-        if mine and mine.get("adversarialReviewEnabled"):
+        if mine and mine.get("adversarialReviewEnabled") and not x.get("exited"):   # an exited parent's phase is stale
             x["reviewLoop"] = {"phase": mine.get("reviewPhase") or "inactive", "round": mine.get("currentRound") or 0,
                                "maxRounds": mine.get("maxReviewRounds") or 0}
     return out
@@ -4056,12 +4056,15 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, studio.train(SUPPORT)
             return 404, {"error": "not found"}
         if method == "GET" and parts == ["tools"]:   # 0.20.0 · ONR-IPHONE the Tools place (buildplus.py)
-            pid = (q.get("project") or [""])[0]
-            roots = sandbox.project_roots()
-            return 200, dict(buildplus.tools(SUPPORT, roots.get(pid) or next(iter(roots.values()), None)), projects=sorted(roots))
+            plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+            path = buildplus.project_path(plist, (q.get("project") or [""])[0])
+            return 200, dict(buildplus.tools(SUPPORT, path), projects=plist,
+                             projectId=next((p["id"] for p in plist if p["path"] == path), None))
         if method == "GET" and parts == ["experiments"]:   # 0.20.0 · the Experiments place
-            pid = (q.get("project") or [""])[0]
-            return 200, buildplus.experiments(SUPPORT, sandbox.project_roots().get(pid))
+            plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+            path = buildplus.project_path(plist, (q.get("project") or [""])[0])
+            return 200, dict(buildplus.experiments(SUPPORT, path), projects=plist,
+                             projectId=next((p["id"] for p in plist if p["path"] == path), None))
         if method == "GET" and parts[:1] == ["experiments"] and len(parts) == 2:
             out = buildplus.experiment_run(SUPPORT, parts[1])
             return (200, out) if out else (404, {"error": "no such run"})

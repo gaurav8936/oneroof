@@ -56,7 +56,8 @@ def read_defaults(bundle=BUNDLE):
         return {}
 
 
-def settings(domain=None, linear_key=os.path.expanduser("~/.config/linear-commit-hook/api-key")):
+def settings(domain=None, linear_key=os.path.expanduser("~/.config/linear-commit-hook/api-key"),
+             support=os.path.expanduser("~/Library/Application Support/One Roof")):
     d = domain if domain is not None else read_defaults()
     blob = d.get("settings")
     try:
@@ -74,8 +75,10 @@ def settings(domain=None, linear_key=os.path.expanduser("~/.config/linear-commit
         panes["Evals"].append({"key": k, "value": _redact(v) if not isinstance(v, bytes) else "(data)"})
     try:   # 0.20.0 · Settings › Connectors: one line per connection (buildplus.py reads connections.yaml)
         import buildplus
-        for c in buildplus.connections(os.path.expanduser("~/Library/Application Support/One Roof"))["connections"]:
-            panes["Connectors"].append({"key": c["title"], "value": "%s · %s" % (c["status"], c["secret"])})
+        for c in buildplus.connections(support)["connections"]:
+            # keyed by the connection's id (unique); `label` is shown as written (the iPad never splits it into words)
+            panes["Connectors"].append({"key": "connector." + c["id"], "label": c["title"],
+                                        "value": "%s · %s · %s" % (c["status"], c["secret"], ", ".join(c["allowed"]) or "no project")})
     except Exception:  # noqa: BLE001  (the pane stays empty rather than failing every pane)
         pass
     return {"panes": [{"name": p, "items": panes[p]} for p in PANES], "read": bool(s),

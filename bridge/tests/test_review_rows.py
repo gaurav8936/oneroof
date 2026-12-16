@@ -30,5 +30,44 @@ class ReviewerState(unittest.TestCase):
         self.assertEqual(rb.reviewer_state(SID, None, now), {"state": "idle"})
 
 
+class BoardRows(unittest.TestCase):
+    """Review R1 (agy #5): board() attaches reviewer, review, reviewLoop and model; an exited parent has no loop badge."""
+    def test_board_attaches_review_fields(self):
+        PU, RU = "AAAA0000-0000-0000-0000-000000000001", SID
+        o = orch("findings", details="1. x")
+        o["currentRound"], o["maxReviewRounds"] = 1, 3
+        live_parent = {"id": PU, "name": "Parent", "agent": "claude", "herdrAgent": "roof-p1", "orchestration": o,
+                       "model": "Opus", "launchedAt": "2026-12-16T09:00:00Z"}
+        reviewer = {"id": RU, "name": "Review R1 · Codex", "agent": "codex", "tags": ["review"], "parentSessionId": PU,
+                    "launchedAt": "2026-12-16T09:00:00Z"}
+        gone = dict(live_parent, id="AAAA0000-0000-0000-0000-000000000002", herdrAgent="roof-gone", name="Gone")
+        saved = [live_parent, reviewer, gone]
+        live = {"roof-p1": {"id": "roof-p1", "status": "working", "agent": "claude", "created": 1}}
+        orig = (rb.roofd, rb.store, rb._phone_seats)
+        rb.roofd = lambda m, p=None, timeout=8: {"sessions": list(live.values())} if m == "list" else {}
+        rb.store = lambda: (saved, {})
+        rb._phone_seats = lambda: {}
+        try:
+            rows = {x["name"]: x for x in rb.board()}
+        finally:
+            rb.roofd, rb.store, rb._phone_seats = orig
+        self.assertEqual(rows["Parent"]["reviewLoop"]["phase"], "reviewing")
+        self.assertEqual(rows["Parent"]["model"], "Opus")
+        self.assertNotIn("reviewLoop", rows["Gone"])   # exited: the stored phase is stale
+        r = rows["Review R1 · Codex"]
+        self.assertTrue(r["reviewer"])
+        self.assertEqual(r["parent"], rows["Parent"]["id"])
+        self.assertEqual(r["review"], {"state": "findings", "count": 1})
+        self.assertNotIn("orchestration", r)
+
+
+class TypedCard(unittest.TestCase):
+    def test_card_parts(self):
+        q = rb.card_question({"seq": 3, "kind": "Shell", "title": "Run make", "why": "build it", "detail": "make all", "source": "codex"})
+        self.assertEqual(q["card"], {"seq": 3, "kind": "Shell", "source": "codex", "title": "Run make", "why": "build it", "detail": "make all"})
+        self.assertTrue(q["risky"])
+        self.assertEqual([c["label"] for c in q["choices"]], ["Allow once", "Deny"])
+
+
 if __name__ == "__main__":
     unittest.main()

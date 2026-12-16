@@ -31,7 +31,7 @@ class Settings(unittest.TestCase):
         self.assertTrue(out["read"])
 
     def test_no_domain(self):
-        out = parity.settings({}, linear_key="/nonexistent")
+        out = parity.settings({}, linear_key="/nonexistent", support="/nonexistent")
         self.assertFalse(out["read"])
         self.assertEqual(len(out["panes"]), 13)   # 0.20.0: + Connectors
 
