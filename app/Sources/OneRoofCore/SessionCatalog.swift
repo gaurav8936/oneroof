@@ -174,6 +174,13 @@ public enum ConversationBackfill {
         return near.isEmpty ? .none : .ambiguous(near.count)
     }
 
+    /// One Roof review R3 #4 · the config folder of the row's own account (Claude1 → ~/.claude, Claude2 → ~/.claude-2):
+    /// a transcript on another account never fills this row.
+    public static func accountDirs(for s: Session, home: String = NSHomeDirectory()) -> [String] {
+        let dir = AgentAccounts.folder(.claude, AgentAccounts.number(s.account, agent: .claude), home: home)
+        return FileManager.default.fileExists(atPath: dir + "/projects") ? [dir] : []
+    }
+
     /// Claude's config folders on this Mac (~/.claude, ~/.claude-2, ~/.claude-max-N …) that hold conversations.
     public static func configDirs(home: String = NSHomeDirectory()) -> [String] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: home)) ?? []

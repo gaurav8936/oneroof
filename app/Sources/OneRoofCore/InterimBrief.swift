@@ -27,6 +27,7 @@ public enum InterimBrief {
         let runner: Runner = run ?? { exe, args, cwd, env in Foundations.run(exe, args, cwd: cwd, timeout: 6, environment: env) }
         var env = ProcessInfo.processInfo.environment
         env["PYTHONPATH"] = runtime.kitDirectory
+        env["PYTHONDONTWRITEBYTECODE"] = "1"   // One Roof review R3 #3: the kit may be inside the signed app
         let r = runner(runtime.pythonExecutable, ["-m", "ae.handoff", "interim", "--if-active", "--budget", "3"], cwd, env)
         return r.0 == 0 ? r.1 : ""
     }

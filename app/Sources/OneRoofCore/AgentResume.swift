@@ -191,6 +191,22 @@ public enum AgentResume {
         return first.id
     }
 
+    /// One Roof review R3 #3 · Gemini resumes only "latest": refuse when Gemini's own records (any project of this
+    /// account) hold a conversation started after this session's window, which "latest" would open instead.
+    public static func geminiNewerConversation(after launchedAt: Date, number: Int, home: String = NSHomeDirectory()) -> Bool {
+        let fm = FileManager.default
+        let tmp = AgentAccounts.folder(.gemini, number, home: home) + "/.gemini/tmp"
+        let cutoff = launchedAt.addingTimeInterval(window)
+        for project in (try? fm.contentsOfDirectory(atPath: tmp)) ?? [] {
+            let chats = tmp + "/" + project + "/chats"
+            for f in (try? fm.contentsOfDirectory(atPath: chats)) ?? [] {
+                let a = try? fm.attributesOfItem(atPath: chats + "/" + f)
+                if let d = (a?[.creationDate] as? Date) ?? (a?[.modificationDate] as? Date), d > cutoff { return true }
+            }
+        }
+        return false
+    }
+
     /// The conversation `agent` started for a session launched at `launchedAt` in `folder`, on account `number` (review
     /// R1 #3: only that account's home, the one LaunchPlan starts it in). `others`: the agent's other One Roof sessions.
     public static func find(_ agent: AgentKind, folder: String, launchedAt: Date, number: Int = 1, others: [Launch] = [],

@@ -15,7 +15,7 @@
   "agent": "claude",
   "skill": "verifier",
   "context": [
-    "The app under test is /Applications/One Roof.app (check its version first, scenario release-01). Its source is ~/Projects/labs/oneroof (branch ganarasi/live); its help pages are in /Applications/One Roof.app/Contents/Resources/help/.",
+    "The app under test is /Applications/One Roof.app (check its version first, scenario release-01). Its source is ~/Projects/labs/oneroof; its help pages are in /Applications/One Roof.app/Contents/Resources/help/.",
     "You can drive the running app through the macOS Accessibility API: swift ~/Projects/labs/oneroof/app/scripts/ax-drive.swift <pid> menus | menu \"<Menu>\" \"<Item>\" | texts | tree [depth] | press \"<button title>\". Get the pid with: pgrep -f '/Applications/One Roof.app/Contents/MacOS/OneRoof'. If it says Accessibility is not allowed, mark the scenarios that need it blocked with that reason.",
     "One Roof's data: sessions in ~/Library/Application Support/One Roof/sessions.sqlite (table sessions: id, json, updated) — open it read-only (sqlite3 -readonly). Hosted runtime: ~/Library/Application Support/One Roof/HostedRuntime. Pasted keys: ~/Library/Application Support/One Roof/HostedKeys.",
     "Never paste or read an API key value, never print a key file. Do not start paid model calls. Close every sheet you open (Cancel) and every session you start, unless a scenario says otherwise.",

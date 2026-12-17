@@ -138,4 +138,38 @@ final class AgentResumeTests: XCTestCase {
         let b = AgentResume.pick(rs.reversed(), folder: "/p", launchedAt: launched, others: rival)
         XCTAssertEqual(a, b); XCTAssertEqual(a, "plus", "the -2 s record is the rival's; +2 s is this launch's")
     }
+
+    // MARK: One Roof review R3
+
+    func test_R3_2_aContradictingClaudeTranscriptIsNeverTaken() {
+        var s = Session(name: "A", agent: .claude, repoPath: "/p", openingMessage: "Fix the login page please", lifecycle: .idle)
+        s.launchedAt = launched
+        let other = ConversationBackfill.Candidate(id: "B-conv", path: "/x/B.jsonl", firstAt: launched.addingTimeInterval(5), firstAsked: "Write a poem")
+        XCTAssertEqual(ConversationBackfill.match(s, [other]), .none, "another session's transcript, five seconds later")
+        let mine = ConversationBackfill.Candidate(id: "A-conv", path: "/x/A.jsonl", firstAt: launched.addingTimeInterval(5), firstAsked: "Fix the login page please")
+        XCTAssertEqual(ConversationBackfill.match(s, [other, mine]), .found(mine))
+    }
+
+    func test_R3_4_backfillLooksOnlyInTheRowsAccount() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("h-" + UUID().uuidString).path
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        for d in [".claude/projects", ".claude-2/projects"] { try FileManager.default.createDirectory(atPath: home + "/" + d, withIntermediateDirectories: true) }
+        var s1 = Session(name: "x", agent: .claude, account: "Claude1", repoPath: "/p", lifecycle: .idle); s1.launchedAt = launched
+        var s2 = s1; s2.account = "Claude2"
+        XCTAssertEqual(ConversationBackfill.accountDirs(for: s1, home: home), [home + "/.claude"])
+        XCTAssertEqual(ConversationBackfill.accountDirs(for: s2, home: home), [home + "/.claude-2"])
+    }
+
+    func test_R3_3_geminiRefusesWhenANewerConversationExists() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("g-" + UUID().uuidString).path
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        let chats = home + "/.gemini/tmp/some-project/chats"
+        try FileManager.default.createDirectory(atPath: chats, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: chats + "/session-1.json", contents: Data("{}".utf8))
+        let now = Date()
+        XCTAssertFalse(AgentResume.geminiNewerConversation(after: now.addingTimeInterval(-30), number: 1, home: home),
+                       "its own conversation, inside its window")
+        XCTAssertTrue(AgentResume.geminiNewerConversation(after: now.addingTimeInterval(-3600), number: 1, home: home),
+                      "a conversation started an hour after this session would open instead")
+    }
 }

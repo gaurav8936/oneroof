@@ -98,8 +98,9 @@ if [ -n "$AE_DECK_REPO" ] && git -C "$AE_DECK_REPO" rev-parse -q --verify "$AE_D
   # ONR-78: the kit's Python package (ae/, with ae/hostedsession.py) so OpenCode/Goose sessions on an open-weight model
   # can start from the bundled deck (HostedKeyAdoption.defaultRuntime uses the deck as the runtime's kit).
   # The launcher reads the rest of kit/ too (rules, permissions, agents, commands, hooks, skills), so the whole kit goes
-  # with it. deck-neutral turns the kit's own "**/access_admin/**" read rule into "**/secrets/**"; One Roof itself puts
-  # the credential's whole folder under protected_read (HostedPreparation.plan), so no rule is lost.
+  # with it. deck-neutral renames the kit's own credentials-folder read rule to "**/secrets/**"; One Roof puts every
+  # known key folder under protected_read and, at launch, adds the read rules of any kit checked out in the workspace
+  # (HostedPreparation.workspaceKitDenyRules), so the owner's real rule still applies on the owner's Mac.
   if git -C "$AE_DECK_REPO" cat-file -e "$AE_DECK_REF:ae/hostedsession.py" 2>/dev/null; then
     PARTS=("${PARTS[@]/kit\/loops}"); PARTS=(${PARTS[@]}); PARTS+=(kit ae)
   fi

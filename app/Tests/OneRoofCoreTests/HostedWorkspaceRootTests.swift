@@ -101,4 +101,33 @@ final class HostedWorkspaceRootTests: XCTestCase {
         XCTAssertFalse(read.contains(HostedPreparation.fullPath("/tmp/hosted-private")), "not the agent's own storage")
         XCTAssertNil(perms?["protected_write"])
     }
+
+    /// One Roof review R3 #1 · only an external key, no Evals entries: a kit checked out in the workspace still keeps its
+    /// credentials-folder rule (the bundled kit's copy is renamed), so every folder of that name stays unreadable.
+    func test_R3_workspaceKitRulesApplyWhateverKeysAreConfigured() throws {
+        let ws = try tempRoot(); defer { try? FileManager.default.removeItem(at: ws) }
+        let perms = ws.appendingPathComponent("labs/my-kit/kit/permissions")
+        try FileManager.default.createDirectory(at: perms, withIntermediateDirectories: true)
+        try Data("""
+        deny:
+          - {action: read, pattern: "**/.env*", why: environment files hold keys}
+          - {action: read, pattern: "**/vault_folder/**", why: this kit's convention for the credentials folder}
+          - {action: shell, pattern: "git push --force*", why: rewrites shared history}
+        """.utf8).write(to: perms.appendingPathComponent("common.yaml"))
+        let rules = HostedPreparation.workspaceKitDenyRules(workspace: ws.path)
+        XCTAssertEqual(rules.map { $0["pattern"] ?? "" }, ["**/.env*", "**/vault_folder/**"], "read/edit rules only")
+        let runtime = HostedRuntimeConfiguration(pythonExecutable: "/usr/bin/python3", kitDirectory: "/opt/kit",
+                                                 nativeExecutables: ["goose": "/pinned/goose"], storageDirectory: "/tmp/hosted-private")
+        let p = try HostedPreparation.plan(connection: connection(key: "/private/external.key"), runtime: runtime, agent: .goose,
+                                           repo: ws.path, sharedDocs: "/tmp/shared-docs", workspace: ws.path)
+        let deny = ((p.kitConfig["permissions"] as? [String: Any])?["deny"] as? [[String: String]]) ?? []
+        XCTAssertTrue(deny.contains { $0["pattern"] == "**/vault_folder/**" && $0["action"] == "read" })
+        let denied = { (path: String) in deny.contains { fnmatch($0["pattern"]!, path, 0) == 0 || fnmatch(String($0["pattern"]!.dropFirst(3)), path, 0) == 0 } }
+        XCTAssertTrue(denied(ws.appendingPathComponent("_common/vault_folder/old.txt").path))
+        XCTAssertTrue(denied(ws.appendingPathComponent("app/sub/vault_folder/a/b.txt").path), "a second, nested folder of that name")
+        XCTAssertFalse(denied(ws.appendingPathComponent("app/Sources/main.swift").path))
+        // No kit in the workspace: nothing is added.
+        let bare = try tempRoot(); defer { try? FileManager.default.removeItem(at: bare) }
+        XCTAssertEqual(HostedPreparation.workspaceKitDenyRules(workspace: bare.path).count, 0)
+    }
 }

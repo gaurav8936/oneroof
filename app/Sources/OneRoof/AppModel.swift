@@ -1126,10 +1126,10 @@ final class AppModel: ObservableObject {
         let todo: [Session] = stored.filter { $0.agent == .claude && $0.conversationId == nil && $0.launchedAt != nil }
         guard !todo.isEmpty, !SelfTest.isActive else { done(0, todo.count); return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let dirs = ConversationBackfill.configDirs()
             var found: [(String, ConversationBackfill.Candidate)] = []
             for s in todo {
-                let candidates = ConversationBackfill.candidates(for: s, configDirs: dirs)
+                // One Roof review R3 #4: only the row's own account.
+                let candidates = ConversationBackfill.candidates(for: s, configDirs: ConversationBackfill.accountDirs(for: s))
                 if case .found(let c) = ConversationBackfill.match(s, candidates) { found.append((s.id, c)) }
             }
             DispatchQueue.main.async {
@@ -1266,6 +1266,12 @@ final class AppModel: ObservableObject {
             catalogFinished(s.id, error: why); lastError = why
             return
         }
+        if agent == .gemini, AgentResume.geminiNewerConversation(after: launchedAt, number: AgentAccounts.number(s.account, agent: .gemini)) {
+            // One Roof review R3 #3: a newer Gemini conversation (even one started outside One Roof) would open instead.
+            let why = "Gemini can only continue its latest conversation, and a newer one exists on this account, so Resume would open that one. Start a new session instead."
+            catalogFinished(s.id, error: why); lastError = why
+            return
+        }
         let number = AgentAccounts.number(s.account, agent: agent)
         // Review R2 #2: rivals are launches on the same account (another seat has its own records).
         let others = stored.filter { $0.id != s.id && $0.agent == agent && AgentAccounts.number($0.account, agent: agent) == number }.compactMap { o in
@@ -1273,7 +1279,13 @@ final class AppModel: ObservableObject {
         }
         busy.insert(s.id)   // review R1 #6: stays busy until the launch finishes (finishLaunch clears it)
         queue.async { [weak self] in
-            let id = known ?? AgentResume.find(agent, folder: folder, launchedAt: launchedAt, number: number, others: others)
+            // One Roof review R3 #2: Claude uses the catalog's matcher (time AND the opening message), on the row's own
+            // account; a transcript that contradicts the row is never taken.
+            let claudeId: () -> String? = {
+                if case .found(let c) = ConversationBackfill.match(s, ConversationBackfill.candidates(for: s, configDirs: ConversationBackfill.accountDirs(for: s))) { return c.id }
+                return nil
+            }
+            let id = known ?? (agent == .claude ? claudeId() : AgentResume.find(agent, folder: folder, launchedAt: launchedAt, number: number, others: others))
             DispatchQueue.main.async {
                 guard let self else { return }
                 // Review R1 #7: the row may have been deleted while looking; then nothing is saved or started.

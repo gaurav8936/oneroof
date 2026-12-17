@@ -276,7 +276,8 @@ public enum HostedPreparation {
 
     public static func plan(connection c: HostedConnection, runtime r: HostedRuntimeConfiguration,
                             agent: AgentKind, repo: String, sharedDocs: String, now: Date = Date(),
-                            workspace: String = Workspace.projectsRoot, otherKeyFiles: [String] = []) throws -> HostedPreparationPlan {
+                            workspace: String = Workspace.projectsRoot, otherKeyFiles: [String] = [],
+                            kitDenyRules: [[String: String]]? = nil) throws -> HostedPreparationPlan {
         var errors = c.configurationErrors(now: now)
         if !agent.isHosted { errors.append("Choose OpenCode or Goose for a hosted connection.") }
         guard let native = r.nativeExecutables[agent.rawValue], native.hasPrefix("/") else {
@@ -331,9 +332,13 @@ public enum HostedPreparation {
             agents[name] = ["enabled": name == agent.rawValue, "bin": native]
         }
         var permissions: [String: Any] = ["interactive_review": true, "read_roots": [docs], "write_roots": [docs + "/next-session-handoff"]]
-        if !keyGuard.patterns.isEmpty {
-            permissions["deny"] = keyGuard.patterns.map { ["action": "read", "pattern": $0, "why": "a folder that holds provider keys (One Roof)"] }
-        }
+        var deny = keyGuard.patterns.map { ["action": "read", "pattern": $0, "why": "a folder that holds provider keys (One Roof)"] }
+        // One Roof review R3 #1: the bundled kit's own credentials-folder rule carries a neutral name, so a credentials
+        // folder One Roof holds no key for would lose it. A kit checked out in the workspace (the owner's own) keeps its
+        // real read/edit rules: they are added as they are, whatever keys are configured.
+        for r in kitDenyRules ?? Self.workspaceKitDenyRules(workspace: workspace)
+        where !deny.contains(where: { $0["pattern"] == r["pattern"] && $0["action"] == r["action"] }) { deny.append(r) }
+        if !deny.isEmpty { permissions["deny"] = deny }
         if !protectedRead.isEmpty { permissions["protected_read"] = protectedRead }
         if !protectedWrite.isEmpty { permissions["protected_write"] = protectedWrite }
         let config: [String: Any] = ["version": 1, "scope": "user", "install": "link", "profile": "standard", "packs": ["kit"],
@@ -347,7 +352,8 @@ public enum HostedPreparation {
         // source contributes MCP definitions only through the supervisor setup helper.
         let args = ["-m", "ae.hostedsession", "--agent", agent.rawValue, "--binary", native, "--home", home,
                     "--cwd", root, "--profile", profilePath, "--record", record, "--timeout", String(r.timeoutSeconds)]
-        let env = ["PYTHONPATH": fullPath(r.kitDirectory)]
+        // One Roof review R3 #3: the kit may sit inside the signed app; Python must never write __pycache__ there.
+        let env = ["PYTHONPATH": fullPath(r.kitDirectory), "PYTHONDONTWRITEBYTECODE": "1"]
         return HostedPreparationPlan(connectionID: c.id, agent: agent, model: c.model, provider: c.provider,
             runDirectory: run, homeDirectory: home, profilePath: profilePath, configPath: configPath,
             recordPath: record, executable: r.pythonExecutable, arguments: args, environment: env, profile: profile, kitConfig: config)
@@ -355,6 +361,36 @@ public enum HostedPreparation {
 }
 
 public extension HostedPreparation {
+    /// One Roof review R3 #1 · the read/edit deny rules of every agentic-engineering kit checked out in the workspace
+    /// (`<ws>/<x>/kit/permissions/*.yaml` or `<ws>/<x>/<y>/kit/permissions/*.yaml`, `- {action: …, pattern: "…", why: …}`
+    /// lines). On a Mac with the owner's kit this restores the kit's real folder names; elsewhere it finds nothing.
+    static func workspaceKitDenyRules(workspace: String) -> [[String: String]] {
+        let fm = FileManager.default
+        let ws = (Workspace.expand(workspace) as NSString).standardizingPath
+        func dirs(_ p: String) -> [String] {
+            ((try? fm.contentsOfDirectory(atPath: p)) ?? []).filter { !$0.hasPrefix(".") }.map { p + "/" + $0 }
+                .filter { var d: ObjCBool = false; return fm.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }
+        }
+        let level1 = dirs(ws)
+        let roots = level1 + level1.flatMap(dirs)
+        let rule = try? NSRegularExpression(pattern: #"^\s*-\s*\{\s*action:\s*(read|edit)\s*,\s*pattern:\s*"([^"]+)""#)
+        var out: [[String: String]] = []
+        for r in roots {
+            let perms = r + "/kit/permissions"
+            for f in ((try? fm.contentsOfDirectory(atPath: perms)) ?? []).sorted() where f.hasSuffix(".yaml") {
+                guard let text = try? String(contentsOfFile: perms + "/" + f, encoding: .utf8) else { continue }
+                for line in text.split(separator: "\n").map(String.init) {
+                    let ns = line as NSString
+                    guard let m = rule?.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
+                    let rr: [String: String] = ["action": ns.substring(with: m.range(at: 1)), "pattern": ns.substring(with: m.range(at: 2)),
+                                                "why": "the workspace kit's own rule (One Roof)"]
+                    if !out.contains(where: { $0["pattern"] == rr["pattern"] && $0["action"] == rr["action"] }) { out.append(rr) }
+                }
+            }
+        }
+        return out
+    }
+
     /// ONR-78 review R1 #1 · the credential folders to keep off limits: `paths` (each key's folder inside the session's
     /// root, never the root itself or a folder that contains it) and `patterns` ("**/<name>/**" for a key folder inside the
     /// workspace, so the same-named folder in any repository is denied too). A name that would cover the session's own
@@ -403,6 +439,7 @@ public extension HostedPreparation {
         if env["PATH"] == nil { env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" }
         if env["USER"] == nil { env["USER"] = NSUserName() }
         for (key, value) in extra where key == "PYTHONPATH" { env[key] = value }
+        env["PYTHONDONTWRITEBYTECODE"] = "1"   // review R3 #3: never into the signed app's bundled kit
         return env
     }
 
@@ -495,7 +532,10 @@ public extension HostedPreparedLaunch {
         let flags = ["--agent", "--binary", "--home", "--cwd", "--profile", "--record", "--timeout"]
         guard arguments.count == 2 + flags.count * 2,
               Array(arguments.prefix(2)) == ["-m", "ae.hostedsession"],
-              executable.hasPrefix("/"), environment.count == 1,
+              executable.hasPrefix("/"),
+              // PYTHONPATH, plus (One Roof review R3 #3) PYTHONDONTWRITEBYTECODE=1 on launches prepared since; nothing else.
+              Set(environment.keys).isSubset(of: ["PYTHONPATH", "PYTHONDONTWRITEBYTECODE"]),
+              environment["PYTHONDONTWRITEBYTECODE"].map({ $0 == "1" }) ?? true,
               let kit = environment["PYTHONPATH"], kit.hasPrefix("/") else { return false }
         var values: [String: String] = [:]
         for (i, flag) in flags.enumerated() {

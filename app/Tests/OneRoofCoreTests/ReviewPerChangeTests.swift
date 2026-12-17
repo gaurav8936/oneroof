@@ -66,22 +66,22 @@ final class ReviewPerChangeTests: XCTestCase {
 
     func test_ONR83_linkedWorktrees_leaveOutTheMainCheckout() {
         let listing = """
-        worktree /Users/x/Projects/labs/oneroof
+        worktree /Users/you/Projects/labs/oneroof
         HEAD 1b1e08b5
-        branch refs/heads/ganarasi/live
+        branch refs/heads/you/live
 
-        worktree /Users/x/Projects/labs/oneroof/.worktrees/onr-bugs
+        worktree /Users/you/Projects/labs/oneroof/.worktrees/onr-bugs
         HEAD 616e461a
         branch refs/heads/wt/onr-bugs
 
-        worktree /Users/x/Projects/labs/labs-data/oneroof/lane2-work
+        worktree /Users/you/Projects/work/oneroof-lane2
         HEAD 439a0f97
         detached
         """
-        XCTAssertEqual(ReviewTargets.linkedWorktrees(porcelain: listing, main: "/Users/x/Projects/labs/oneroof"),
-                       ["/Users/x/Projects/labs/oneroof/.worktrees/onr-bugs", "/Users/x/Projects/labs/labs-data/oneroof/lane2-work"])
-        XCTAssertEqual(ReviewTargets.linkedWorktrees(porcelain: listing, main: "/Users/x/Projects/labs/oneroof/.worktrees/onr-bugs"),
-                       ["/Users/x/Projects/labs/labs-data/oneroof/lane2-work"], "seen from a worktree: neither the main checkout nor itself")
+        XCTAssertEqual(ReviewTargets.linkedWorktrees(porcelain: listing, main: "/Users/you/Projects/labs/oneroof"),
+                       ["/Users/you/Projects/labs/oneroof/.worktrees/onr-bugs", "/Users/you/Projects/work/oneroof-lane2"])
+        XCTAssertEqual(ReviewTargets.linkedWorktrees(porcelain: listing, main: "/Users/you/Projects/labs/oneroof/.worktrees/onr-bugs"),
+                       ["/Users/you/Projects/work/oneroof-lane2"], "seen from a worktree: neither the main checkout nor itself")
     }
 
     func test_ONR83_filesFromBeforeTheSessionAreNotItsWork() {
