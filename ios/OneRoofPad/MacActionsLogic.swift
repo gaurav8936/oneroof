@@ -46,14 +46,16 @@ struct WorkPreview: Equatable {
     let steps: [MacPlanStep]
     let fingerprint: String
     let op: String
+    /// R4 (Codex #7): the Mac (pairing) that made this plan; Start and status go only there.
+    let mac: String
 
-    init?(draft: WorkDraft, answer: MacAnswer, op: String = UUID().uuidString) {
+    init?(draft: WorkDraft, answer: MacAnswer, op: String = UUID().uuidString, mac: String = "") {
         guard answer.ok, let steps = answer.steps, let fp = answer.fingerprint, !fp.isEmpty else { return nil }
-        self.draft = draft; self.steps = steps; self.fingerprint = fp; self.op = op
+        self.draft = draft; self.steps = steps; self.fingerprint = fp; self.op = op; self.mac = mac
     }
 
     init(pending p: PendingStart) {
-        draft = p.draft; steps = p.steps; fingerprint = p.fingerprint; op = p.op
+        draft = p.draft; steps = p.steps; fingerprint = p.fingerprint; op = p.op; mac = p.mac
     }
 
     /// Still the plan on screen: the fields are exactly what was planned.
@@ -69,22 +71,35 @@ struct WorkPreview: Equatable {
     }
 }
 
-/// R3: a Start that was sent (or is being sent) and not answered yet, kept across the sheet closing (UserDefaults),
-/// so a lost answer is reconciled with the same op and never becomes a second Start.
+/// R3/R4: a Start that was sent (or is being sent) and not answered yet, kept across the sheet closing (UserDefaults),
+/// so a lost answer is reconciled with the same op on the same Mac and never becomes a second Start. One record per
+/// Mac (pairing): another Mac never receives its draft or its checks, and a record waits while its Mac is away.
 struct PendingStart: Codable, Equatable {
     let draft: WorkDraft
     let steps: [MacPlanStep]
     let fingerprint: String
     let op: String
-    static let key = "work.pendingStart"
+    let mac: String
+    static let key = "work.pendingStarts"
 
-    init(_ p: WorkPreview) { draft = p.draft; steps = p.steps; fingerprint = p.fingerprint; op = p.op }
+    init(_ p: WorkPreview) { draft = p.draft; steps = p.steps; fingerprint = p.fingerprint; op = p.op; mac = p.mac }
 
-    func save(_ d: UserDefaults = .standard) { d.set(try? JSONEncoder().encode(self), forKey: Self.key) }
-    static func load(_ d: UserDefaults = .standard) -> PendingStart? {
-        d.data(forKey: key).flatMap { try? JSONDecoder().decode(PendingStart.self, from: $0) }
+    static func all(_ d: UserDefaults = .standard) -> [String: PendingStart] {
+        d.data(forKey: key).flatMap { try? JSONDecoder().decode([String: PendingStart].self, from: $0) } ?? [:]
     }
-    static func clear(_ d: UserDefaults = .standard) { d.removeObject(forKey: key) }
+    func save(_ d: UserDefaults = .standard) {
+        var a = Self.all(d)
+        a[mac] = self
+        d.set(try? JSONEncoder().encode(a), forKey: Self.key)
+    }
+    static func load(mac: String, _ d: UserDefaults = .standard) -> PendingStart? { all(d)[mac] }
+    /// Clears only the record of `op` on `mac` (an answer for another op never clears it).
+    static func clear(mac: String, op: String, _ d: UserDefaults = .standard) {
+        var a = all(d)
+        guard a[mac]?.op == op else { return }
+        a[mac] = nil
+        d.set(try? JSONEncoder().encode(a), forKey: key)
+    }
 }
 
 /// Where a Start stands: nothing yet, sent and waiting on the Mac (only "Check again", which never sends a Start),

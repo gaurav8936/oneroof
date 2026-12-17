@@ -64,7 +64,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.23.0"
+VERSION = "0.23.1"
 MAC_SESSION = ("review", "rename", "sticker", "issue")   # 0.23.0 · ONR-98
 PARKED = ("architecture", "models", "intake-examples", "intake-preview", "capabilities", "parts")   # ONR-100
 HOME = os.path.expanduser("~")
@@ -3962,7 +3962,9 @@ class Handler(BaseHTTPRequestHandler):
     def mac_action(self, method, parts):
         """0.23.0 · ONR-98 · actions only the One Roof app can take, handed to it through its request folder."""
         if parts == ["mac", "actions"]:
-            return 200, macrequests.app_status(SUPPORT)
+            return 200, dict(macrequests.app_status(SUPPORT), status=True)   # 0.23.1: GET /api/mac/requests/<op> exists
+        if len(parts) == 3 and parts[:2] == ["mac", "requests"]:   # 0.23.1 · R4: read only, never a Start
+            return macrequests.status(SUPPORT, parts[2])
         b = self.body()
         if parts[0] == "sessions":
             sid, what = parts[1], parts[2]
@@ -3976,8 +3978,7 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("mac-" + act, sid, summary=out.get("message") or out.get("error") or "")
             return code, out
         act = {"session": "session.new", "plan": "work.plan", "start": "work.start"}[parts[1]]
-        code, out = macrequests.ask(SUPPORT, act, None, b, op=b.get("op") or None,   # review R2: one id per Start
-                                    check=act == "work.start" and b.get("check") is True)   # R3: Check again never creates
+        code, out = macrequests.ask(SUPPORT, act, None, b, op=b.get("op") or None)   # review R2: one id per Start
         if act != "work.plan":
             self.audit("mac-" + act, out.get("session") or "", summary=out.get("message") or out.get("error") or "")
         return code, out
@@ -4191,7 +4192,7 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, {"error": str(e)}
             self.audit("trials-run", summary="%s · %s · mock" % (out["project"], out["set"]))
             return 200, out
-        if parts == ["mac", "actions"] or (method == "POST" and (parts in (["mac", "session"], ["work", "plan"], ["work", "start"])
+        if parts == ["mac", "actions"] or (method == "GET" and len(parts) == 3 and parts[:2] == ["mac", "requests"]) or (method == "POST" and (parts in (["mac", "session"], ["work", "plan"], ["work", "start"])
                                                                   or (len(parts) == 3 and parts[0] == "sessions" and parts[2] in MAC_SESSION))):
             return self.mac_action(method, parts)   # 0.23.0 · ONR-98 (macrequests.py)
         if parts[:1] in (["studio"], ["emulator"]) and len(parts) == 2 and parts[1] in PARKED:   # 0.22.0 · ONR-100 (buildparked.py)

@@ -189,29 +189,62 @@ class MacRequestsTest(unittest.TestCase):
         self.assertEqual(mr.ask(self.support, "work.start", None, {"objective": "x"}, op="abcdefgh\n")[0], 400)
         self.assertEqual(_requests(self.support), [])
 
-    def test_check_never_creates_a_request(self):
-        """R3 (Codex #6): Check again with no request and no answer (never sent, or swept) writes nothing."""
+    def test_status_never_creates_a_request(self):
+        """R3/R4 (Codex #6): a status check with no request and no answer (never sent, or swept) writes nothing."""
         _app(self.support)
-        code, out = mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op="op-unknown1", check=True)
+        code, out = mr.status(self.support, "op-unknown1", wait=0.1)
         self.assertEqual((code, out.get("unknown")), (200, True))
-        self.assertEqual(_requests(self.support), [])
+        self.assertFalse(os.path.isdir(mr.folder(self.support)) and _requests(self.support))
 
-    def test_check_waits_on_and_replays_the_same_operation(self):
+    def test_status_waits_on_and_replays_the_same_operation(self):
         _app(self.support)
         op = "op-check-123"
         self.assertEqual(mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op=op)[0], 202)
-        self.assertEqual(mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op=op, check=True)[0], 202)
+        self.assertEqual(mr.status(self.support, op, wait=0.1)[0], 202)
         self.assertEqual(_requests(self.support), [op + ".json"])
         app = self.fake(lambda req: {"ok": True, "message": "Started"}, delay=0.02)
-        code, out = mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=4, op=op, check=True)
+        code, out = mr.status(self.support, op, wait=4)
         self.assertEqual((code, out["message"]), (200, "Started"))
         self.assertEqual(len(app.acted), 1)
-        # after the result is swept (a day later), a check still creates nothing
-        os.remove(os.path.join(mr.folder(self.support), op + ".result.json"))
-        code, out = mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op=op, check=True)
+        os.remove(os.path.join(mr.folder(self.support), op + ".result.json"))   # swept a day later
+        code, out = mr.status(self.support, op, wait=0.1)
         self.assertEqual((code, out.get("unknown")), (200, True))
         self.assertEqual(_requests(self.support), [])
         self.assertEqual(len(app.acted), 1)
+
+    def test_status_when_the_mac_finishes_between_its_reads(self):
+        """R4 (Codex #6): the app writes the result and removes the request between the status's two reads: the
+        result comes back, nothing is published, no request file remains."""
+        _app(self.support)
+        d = mr.folder(self.support)
+        op = "op-race-status"
+        with open(os.path.join(d, op + ".json"), "w") as f:
+            json.dump({"id": op, "action": "work.start", "args": {}, "created": time.time()}, f)
+        seen = []
+
+        def exists(path):
+            seen.append(path)
+            if len(seen) == 1:   # the first look at the result: absent; now the app finishes
+                with open(os.path.join(d, op + ".result.json"), "w") as f:
+                    json.dump({"id": op, "ok": True, "message": "Started", "done": time.time()}, f)
+                os.remove(os.path.join(d, op + ".json"))
+                return False
+            return os.path.exists(path)
+        published = []
+        orig = mr._publish
+        mr._publish = lambda *a: published.append(a)
+        try:
+            code, out = mr.status(self.support, op, wait=0.5, exists=exists)
+        finally:
+            mr._publish = orig
+        self.assertEqual((code, out["message"], out.get("replayed")), (200, "Started", True))
+        self.assertEqual(published, [])
+        self.assertEqual(_requests(self.support), [])
+
+    def test_start_no_longer_takes_check(self):
+        """R4 (Codex #8): checking is its own read-only call; Start's signature has no check mode to misuse."""
+        import inspect
+        self.assertNotIn("check", inspect.signature(mr.ask).parameters)
 
     def test_concurrent_retries_of_one_op_write_one_request(self):
         """R3 (Codex #7): overlapping calls with one id: both get a valid response, exactly one request exists."""

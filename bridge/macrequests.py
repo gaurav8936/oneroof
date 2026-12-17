@@ -105,20 +105,43 @@ def _publish(d, rid, req):
             pass
 
 
-def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, now=time.time, op=None, check=False):
+def status(support, op, wait=WAIT, sleep=time.sleep, now=time.time, exists=os.path.exists):
+    """R4 (Codex #6, #8) · what happened to operation `op`, read only: it never writes a request, whatever the timing.
+    200 with the app's answer (replayed), 202 while the request still waits, 200 {unknown} when there is neither (never
+    sent, or the answer was swept after a day). The app writes the result BEFORE it removes the request
+    (PhoneRequests.finish), so a request seen gone is followed by one more look at the result before saying unknown."""
+    if not OP_RE.match(str(op or "")):
+        return 400, {"error": "op is 8-64 letters, digits or dashes"}
+    d = folder(support)
+    req_path, res = os.path.join(d, op + ".json"), os.path.join(d, op + ".result.json")
+    end = now() + wait
+    while True:
+        for _ in range(2):   # result, then request, then the result once more (the app may finish in between)
+            if exists(res):
+                body = _answer(res, op)
+                if body is not None:
+                    return 200, dict(body, replayed=True)
+            if exists(req_path):
+                break
+        else:
+            return 200, {"ok": False, "unknown": True, "request": op,
+                         "message": "The Mac has no record of this Start (answers are kept for a day). Check its Work window before planning again."}
+        if now() >= end:
+            return 202, {"ok": True, "queued": True, "request": op, "message": "The Mac has this Start and hasn't answered yet."}
+        sleep(0.1)
+
+
+def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, now=time.time, op=None):
     """Hands one action to the app. Returns (http status, body): 200 with the app's answer, 409 when the app is not
     reading (nothing written), 202 when it has not answered yet (it acts within two minutes or never).
 
     Review R2 (Codex #3): `op` is the caller's operation id (one per confirmed Start). It becomes the request id, so a
-    retry never writes a second request: it waits on the first, or replays the first answer, which is kept.
-    R3 (Codex #6): `check=True` (the iPad's "Check again") never writes anything: the answer, still waiting (202), or
-    404 when the Mac has no record of the operation (never sent, or its answer was swept after a day)."""
+    retry never writes a second request: it waits on the first, or replays the first answer, which is kept. Checking on
+    an operation is `status()` (its own route), never this."""
     if action not in SESSION_ACTIONS + OTHER_ACTIONS:
         return 400, {"error": "unknown action %s" % action}
     if action in SESSION_ACTIONS and not session:
         return 400, {"error": "%s needs a session" % action}
-    if check and not op:
-        return 400, {"error": "check needs op"}
     if op is not None and not OP_RE.match(str(op)):
         return 400, {"error": "op is 8-64 letters, digits or dashes"}
     try:
@@ -132,13 +155,6 @@ def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, n
         body = _answer(res, rid)
         if body is not None:
             return 200, dict(body, replayed=True)
-    if check and not os.path.exists(req_path):
-        if os.path.exists(res):
-            body = _answer(res, rid)
-            if body is not None:
-                return 200, dict(body, replayed=True)
-        return 200, {"ok": False, "unknown": True, "request": rid,
-                     "message": "The Mac has no record of this Start (answers are kept for a day). Check its Work window before planning again."}
     if not (op and os.path.exists(req_path)):   # a retry of a waiting operation writes nothing new
         st = app_status(support, now())
         if not st["reading"]:

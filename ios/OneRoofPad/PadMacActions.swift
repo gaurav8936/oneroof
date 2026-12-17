@@ -30,10 +30,14 @@ extension BridgeClient {
     func macSession(_ body: [String: Any]) async throws -> MacAnswer { try await request("POST", "/api/mac/session", body: body) }
     func workPlan(_ body: [String: Any]) async throws -> MacAnswer { try await request("POST", "/api/work/plan", body: body) }
     func workStart(_ body: [String: Any]) async throws -> MacAnswer { try await request("POST", "/api/work/start", body: body) }
+    /// R4: read only (helper 0.23.1+); an older helper answers 404 and nothing is sent as a Start.
+    func workStatus(_ op: String) async throws -> MacAnswer { try await request("GET", "/api/mac/requests/\(MacActions.path(op))") }
 }
 
 enum MacActions {
-    static let helper = "0.23.0"
+    static let helper = "0.23.1"
+    /// R4: one Mac's identity in pending records (its key when paired with keys, else its name).
+    static func id(_ p: Pairing) -> String { p.macKey ?? p.name }
     /// Row ids may hold ":" (tmux:…, herdr:…): percent-encode everything but unreserved characters.
     static func path(_ id: String) -> String {
         id.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? id
@@ -240,6 +244,14 @@ struct PadWorkSheet: View {
     @State private var state = WorkStartState.idle
     @State private var status: MacAppStatus?
 
+    /// R4 (Codex #7): the Mac this sheet works with: the one a pending Start went to, else the first paired Mac.
+    @State private var macId: String?
+    private var macClient: BridgeClient? {
+        guard let macId else { return nil }
+        return model.clients.first { MacActions.id($0.pairing) == macId }
+    }
+    private var macName: String { macClient?.pairing.name ?? "the Mac it was sent to" }
+
     /// Review R1/R2: the preview on screen is for exactly these fields; an edit drops it (a new Plan is needed).
     private var stale: Bool { preview.map { !$0.matches(draft) } ?? false }
 
@@ -279,8 +291,12 @@ struct PadWorkSheet: View {
                 }
                 if state == .pending {
                     Section {
-                        Button("Check again") { checkAgain() }.disabled(busy)
-                    } footer: { Text("Sent to the Mac. Check again only asks what happened; it never starts the work twice.") }
+                        Button("Check again") { checkAgain() }.disabled(busy || macClient == nil)
+                        Button("Forget this Start", role: .destructive) { forget() }.disabled(busy)
+                    } footer: {
+                        Text(macClient == nil ? "Sent to \(macName), which isn't connected now. The Start stays here until you can check it there."
+                                              : "Sent to \(macName). Check again only asks what happened; it never starts the work twice.")
+                    }
                 }
             }
             .navigationTitle("New work")
@@ -301,17 +317,20 @@ struct PadWorkSheet: View {
             } message: { Text("Each step starts as a session and uses its seat's quota.") }
             .task {
                 // R3: a Start sent earlier and not answered comes back as pending (same op), never as a fresh plan.
-                if preview == nil, let p = PendingStart.load() {
-                    draft = p.draft; preview = WorkPreview(pending: p); steps = p.steps; state = .pending
+                // R4: a pending Start belongs to the Mac it was sent to; another Mac never gets its draft or checks.
+                if preview == nil, let p = PendingStart.all().values.sorted(by: { $0.op < $1.op }).first {
+                    macId = p.mac; draft = p.draft; preview = WorkPreview(pending: p); steps = p.steps; state = .pending
                     message = "A Start sent earlier is waiting for the Mac's answer."
+                } else if macId == nil, let c = model.client {
+                    macId = MacActions.id(c.pairing)
                 }
-                status = try? await model.client?.macActions()
+                status = try? await macClient?.macActions()
             }
         }
     }
 
     private func plan() {
-        guard let c = model.client else { return }
+        guard let c = macClient else { return }
         let asked = draft
         busy = true
         preview = nil; steps = nil; state = .idle   // R3: a refused or unknown Start can be planned again
@@ -319,7 +338,7 @@ struct PadWorkSheet: View {
             do {
                 let a = try await c.workPlan(asked.body)
                 steps = a.steps; message = a.text
-                preview = WorkPreview(draft: asked, answer: a)   // tied to the fields as they were when asked
+                preview = WorkPreview(draft: asked, answer: a, mac: MacActions.id(c.pairing))   // the fields and the Mac, as asked
             } catch { message = MacActions.explain(error); steps = nil }
             busy = false
         }
@@ -328,33 +347,43 @@ struct PadWorkSheet: View {
     /// Start: pending (and remembered) BEFORE it is sent, so a lost answer is reconciled with the same op, never resent
     /// as new work (R3). Only an answer moves it on; a failure to hear back stays pending.
     private func start() {
-        guard let c = model.client, let p = preview else { return }
+        guard let p = preview, let c = model.clients.first(where: { MacActions.id($0.pairing) == p.mac }) else { return }
         state = .pending
         PendingStart(p).save()
         let body: [String: Any] = p.startBody
         send { try await c.workStart(body) }
     }
 
-    /// Check again: asks about the same op and never creates a request (the helper's check mode).
+    /// Check again: only the operation id, to the read-only status route of the Mac it was sent to (R4).
     private func checkAgain() {
-        guard let c = model.client, let p = preview else { return }
-        var body: [String: Any] = p.startBody
-        body["check"] = true
-        send { try await c.workStart(body) }
+        guard let p = preview, let c = model.clients.first(where: { MacActions.id($0.pairing) == p.mac }) else { return }
+        let op = p.op
+        send(checking: true) { try await c.workStatus(op) }
     }
 
-    private func send(_ call: @escaping () async throws -> MacAnswer) {
+    /// The owner gives up on a Start they can no longer check (its Mac is gone); the Mac may still run it.
+    private func forget() {
+        if let p = preview { PendingStart.clear(mac: p.mac, op: p.op) }
+        preview = nil; state = .idle
+        message = "Forgotten here. If that Mac got the Start, it still runs it: check its Work window."
+    }
+
+    private func send(checking: Bool = false, _ call: @escaping () async throws -> MacAnswer) {
+        let sent = preview
         busy = true
         Task {
             do {
                 let a = try await call()
                 message = a.text
                 state = WorkStartState.after(a)
-                if state != .pending { PendingStart.clear() }
+                if state != .pending, let p = sent { PendingStart.clear(mac: p.mac, op: p.op) }
                 if state == .refused || state == .unknown { preview = nil }   // a new preview is needed
                 if let s = a.steps { steps = s }
             } catch {
-                message = MacActions.explain(error) + " The Start may have reached the Mac: Check again before anything else."
+                let m = error.localizedDescription
+                message = checking && (m.contains("404") || m.lowercased().contains("not found"))
+                    ? "This Mac's helper is too old to check a Start (update it with bridge/install.sh). Nothing was sent again."
+                    : MacActions.explain(error) + " The Start may have reached the Mac: Check again before anything else."
             }
             busy = false
             await model.refresh()

@@ -62,16 +62,22 @@ let p2 = WorkPreview(draft: draft, answer: planned, op: "op-second-123")!
 check(WorkStartState.canStart(st, preview: p2, current: draft, busy: false), "re-planned preview starts")
 check(WorkStartState.after(MacAnswer(ok: false, message: "no record", queued: nil, session: nil, steps: nil, fingerprint: nil, replayed: nil, unknown: true)) == .unknown, "unknown op")
 
-// R3: a pending Start survives the sheet closing, with the same op and draft (a lost answer is reconciled, not resent).
+// R3/R4: a pending Start survives the sheet closing, bound to its Mac, with the same op and draft.
 let d = UserDefaults(suiteName: "mac-actions-tests-\(getpid())")!
-PendingStart.clear(d)
-check(PendingStart.load(d) == nil, "nothing pending")
-PendingStart(p).save(d)
-let back = PendingStart.load(d)
-check(back?.op == "op-0123456789" && back?.draft == draft && back?.fingerprint == "f1", "pending restored with the same op")
-check(WorkPreview(pending: back!).startBody == p.startBody, "restored preview sends the same body")
-PendingStart.clear(d)
-check(PendingStart.load(d) == nil, "cleared after an answer")
+d.removeObject(forKey: PendingStart.key)
+let onA = WorkPreview(draft: draft, answer: planned, op: "op-0123456789", mac: "MacA")!
+check(PendingStart.load(mac: "MacA", d) == nil, "nothing pending")
+PendingStart(onA).save(d)
+let back = PendingStart.load(mac: "MacA", d)
+check(back?.op == "op-0123456789" && back?.draft == draft && back?.fingerprint == "f1" && back?.mac == "MacA", "pending restored with the same op and Mac")
+check(WorkPreview(pending: back!).startBody == onA.startBody && WorkPreview(pending: back!).mac == "MacA", "restored preview sends the same body to the same Mac")
+check(PendingStart.load(mac: "MacB", d) == nil, "another Mac sees no draft")
+PendingStart.clear(mac: "MacB", op: "op-0123456789", d)
+check(PendingStart.load(mac: "MacA", d) != nil, "an answer from another Mac never clears A's record")
+PendingStart.clear(mac: "MacA", op: "op-other-0000", d)
+check(PendingStart.load(mac: "MacA", d) != nil, "an answer for another op never clears it")
+PendingStart.clear(mac: "MacA", op: "op-0123456789", d)
+check(PendingStart.load(mac: "MacA", d) == nil, "cleared after its own answer")
 
 if failures > 0 { print("mac actions: \(failures) failed"); exit(1) }
 print("mac actions: all passed")
