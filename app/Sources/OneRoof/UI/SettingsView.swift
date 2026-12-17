@@ -79,7 +79,7 @@ struct SettingsView: View {
             })) {
                 ForEach(ConversationRetention.choices, id: \.label) { c in Text(c.label).tag(c.days) }
             }
-            Text(verbatim: "Resume needs an agent's conversation file. By default Claude Code deletes its conversations on this Mac (~/.claude/projects) after 30 days, so older sessions can no longer be resumed. One Roof sets this for every Claude account. Codex (~/.codex/sessions) and Kimi (~/.kimi-code/sessions) keep theirs until you delete them; there is no limit to set. Lowering the limit lets Claude delete older conversations the next time it starts.")
+            Text(verbatim: "Resume needs an agent's conversation file. On its own, Claude Code deletes its conversations on this Mac (~/.claude/projects) after 30 days; One Roof keeps them forever by setting every Claude account it launches to keep them. Codex (~/.codex/sessions) and Kimi (~/.kimi-code/sessions) keep theirs until you delete them; there is no limit to set. Choosing a shorter limit here is an opt-in: Claude deletes older conversations the next time it starts.")
                 .font(.caption).foregroundStyle(.secondary)
             if let retentionError { Text(retentionError).font(.caption).foregroundStyle(.red) }
                 LabeledContent("Sessions") { Text(model.runtimeState).foregroundStyle(model.runtimeOK ? .green : .red) }
@@ -217,7 +217,7 @@ struct SettingsView: View {
     }
 
     private func setRetention(_ days: Int?) {
-        do { try ConversationRetention.apply(days); retention = days; retentionError = nil }
+        do { try ConversationRetention.apply(days); ConversationRetention.remember(days); retention = days; retentionError = nil }
         catch { retentionError = "Could not update Claude's settings: \(error.localizedDescription)" }
     }
 

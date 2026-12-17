@@ -60,7 +60,7 @@ final class StoreV2Tests: XCTestCase {
 
     func testFeedNewestFirstAndPrune() throws {
         let store = try SessionStore(path: path)
-        let old = FeedEvent(at: now.addingTimeInterval(-31 * 86_400), sessionId: "s", kind: .done, text: "old")   // LAB-2046: 30 days
+        let old = FeedEvent(at: now.addingTimeInterval(-31 * 86_400), sessionId: "s", kind: .done, text: "old")   // ONR-101: kept by default
         let mid = FeedEvent(at: now.addingTimeInterval(-3600), sessionId: "s", kind: .finding, text: "mid", chapter: 2)
         let new = FeedEvent(at: now, sessionId: "s", kind: .error, text: "new")
         [old, mid, new].forEach(store.append)
@@ -68,6 +68,8 @@ final class StoreV2Tests: XCTestCase {
         XCTAssertEqual(store.recentFeed().map(\.text), ["new", "mid", "old"])
         XCTAssertEqual(store.recentFeed().dropFirst().first, mid)
         store.pruneFeed(now: now)
+        XCTAssertEqual(store.recentFeed().map(\.text), ["new", "mid", "old"], "no age-based purge by default (ONR-101)")
+        store.pruneFeed(now: now, days: 30)
         XCTAssertEqual(store.recentFeed().map(\.text), ["new", "mid"])
         XCTAssertEqual(store.recentFeed(limit: 1).count, 1)
     }

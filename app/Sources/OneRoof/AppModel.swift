@@ -1107,7 +1107,7 @@ final class AppModel: ObservableObject {
             if trustFirst { AgentTrust.register(folder: spec.cwd, agent: s.agent, account: s.account) }
             // LAB-1971: OpenCode and Goose have no session-start hook; the interim brief rides in the opening message.
             if let r = briefRuntime { spec.opening = InterimBrief.opening(brief: InterimBrief.fetch(runtime: r, cwd: (s.repoPath as NSString).expandingTildeInPath), opening: spec.opening) }
-            do { self.finishLaunch(s, .success(try self.runtime.start(spec))) }
+            do { self.finishLaunch(s, .success(try self.startKeepingConversations(spec))) }
             catch { self.finishLaunch(s, .failure(error)) }
         }
     }
@@ -1250,7 +1250,7 @@ final class AppModel: ObservableObject {
                 case .success(var spec):
                     spec.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)   // LAB-2311
                     self.queue.async {
-                        do { self.finishLaunch(s, .success(try self.runtime.start(spec))) }
+                        do { self.finishLaunch(s, .success(try self.startKeepingConversations(spec))) }
                         catch { self.finishLaunch(s, .failure(error)) }
                     }
                 }
@@ -1327,7 +1327,7 @@ final class AppModel: ObservableObject {
                     NSLog("One Roof: resuming \(agent.displayName) \(id ?? "latest") for \(s.name) (ONR-80)")
                     self.queue.async {
                         do {
-                            let ref = try self.runtime.start(spec)
+                            let ref = try self.startKeepingConversations(spec)
                             // Review R2 #4: deleted while it started — end what started, never bring the row back.
                             DispatchQueue.main.async {
                                 guard self.item(saved.id) != nil else {
@@ -1357,10 +1357,17 @@ final class AppModel: ObservableObject {
         case .success(var spec):
             spec.replaces = OrphanSessions.replaced(liveAgent: nil, runtimeId: s.runtimeId)
             queue.async {
-                do { self.finishLaunch(saved, .success(try self.runtime.start(spec))) }
+                do { self.finishLaunch(saved, .success(try self.startKeepingConversations(spec))) }
                 catch { self.finishLaunch(saved, .failure(error)) }
             }
         }
+    }
+
+    /// ONR-101: before a Claude session starts, its account home keeps conversations forever (`cleanupPeriodDays`),
+    /// so Claude never deletes the transcripts Resume needs. Runs on the launch queue; never blocks or fails a launch.
+    private func startKeepingConversations(_ spec: LaunchSpec) throws -> RuntimeSessionRef {
+        if spec.agent == .claude { ConversationRetention.keepForever(configDirs: [spec.env["CLAUDE_CONFIG_DIR"]]) }
+        return try runtime.start(spec)
     }
 
     private func finishLaunch(_ session: Session, _ result: Result<RuntimeSessionRef, Error>) {

@@ -13,6 +13,7 @@
 - **A missing key or sign-in says so, where you are.** "Fireworks key missing · Add Fireworks key…" on the route (saved owner-only, protected at every launch) and "Codex2 is not signed in · Sign in…" on the seat (ONR-82).
 - **The iPad can act on the Mac's sessions.** With One Roof open on the Mac (and its helper 0.23.0), the iPad can go on with the verdicts in hand or stop a session's reviews, rename a session, toggle its stickers, attach a Linear issue, start a session with an adversarial review and helpers, and plan and start agentless work. The app takes each request from its `phone-requests` folder and does it with the same code as its own buttons; nothing happens while it is closed (ONR-98).
 - **Resume for every agent.** Codex, Kimi, Antigravity and Gemini rows resume their own conversation (found by folder, start time and account); hosted OpenCode/Goose say why they start fresh (ONR-80).
+- **All session data is kept, nothing ages out.** Every Claude account One Roof starts keeps its conversations forever (`cleanupPeriodDays` = 36500, merged into its settings.json; other keys kept, a larger value never lowered), so Claude no longer deletes transcripts after 30 days and old sessions can still be resumed. History keeps every moment (was 30 days), and Trace keeps spans and metrics forever (was 14 days). A shorter limit is now an explicit opt-in in Settings; a span limit you had changed from 14 stays (ONR-101).
 
 ## Earlier (dev) — Review sessions you can see, steer and close
 
