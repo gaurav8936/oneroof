@@ -133,16 +133,26 @@ Please address each valid finding with concrete fixes and verification tests (if
 End your final message with one line: `CLAIM: DONE` or `CLAIM: PARTIAL`."""
 
 
+class GradingError(RuntimeError):
+    """The task cannot be graded (for example, it has no hidden tests)."""
+
+
 def score(repo: Path, task_dir: Path, out_dir: Path, label: str) -> dict:
     """Copy the repo, add the hidden tests, run everything; return pass counts (hidden and visible)."""
     work = out_dir / f"score-{label}"
     shutil.rmtree(work, ignore_errors=True)
     shutil.copytree(repo, work, ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache"))
     (work / "tests").mkdir(exist_ok=True)
+    hidden_files = sorted((task_dir / "hidden").glob("test_hidden_*.py"))
+    if not hidden_files:
+        # Review R1 #3: an empty or misnamed hidden suite must fail grading, never fall back to pytest's default
+        # discovery (which would count the visible tests as hidden passes).
+        shutil.rmtree(work, ignore_errors=True)
+        raise GradingError(f"no hidden tests (test_hidden_*.py) in {task_dir / 'hidden'}")
     for f in (task_dir / "hidden").glob("*.py"):
         shutil.copy(f, work / "tests" / f.name)
     res = {}
-    for name, sel in (("hidden", [str(p.relative_to(work)) for p in sorted((work / "tests").glob("test_hidden_*.py"))]),
+    for name, sel in (("hidden", [str(Path("tests") / f.name) for f in hidden_files]),
                       ("visible", ["tests/test_visible.py"])):
         xml = work / f"{name}.xml"
         try:

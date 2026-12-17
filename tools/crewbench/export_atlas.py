@@ -58,7 +58,7 @@ def main() -> int:
                 tiers.append({"tier": tier, "setup": SETUP[s], "runs": len(rs), "allPass": allpass(rs),
                               "meanPass": round(st.mean(r["hidden_final"] for r in rs) * 100, 2),
                               "minutes": round(st.median(r["wall_min"] for r in rs), 1)})
-    reviewed = [r for r in rows if r["setup"] in ("crew", "reviewer")]
+    reviewed = [r for r in rows if r["setup"] in ("crew", "reviewer") and r["rounds"]]   # review R1 #1
     within = {"reviewed": len(reviewed), "improved": sum(r["hidden_final"] > r["hidden_initial"] for r in reviewed),
               "worse": sum(r["hidden_final"] < r["hidden_initial"] for r in reviewed)}
     idx = {(r["task"], r["lead"], r["trial"], r["setup"]): r for r in rows}
@@ -130,7 +130,7 @@ def main() -> int:
              "text": "Claude and Codex alone passed every hidden test on 43 of 44 runs, across all three tiers.",
              "evidence": "Hidden tests run after the lead's first turn and at the end of every run."},
             {"title": f"Reviewers raised the score {within['improved']} times in {within['reviewed']} runs",
-             "text": "Every win against solo traces to the lead's first turn (another trial, or a stall), never to a finding.",
+             "text": "Every win against solo was already there after the lead's first turn (another trial, or a stall); the one loss made by a review is the security regression.",
              "evidence": "Within-run lift = final score − first-turn score in the same run."},
             {"title": "One review-driven fix reopened two security holes",
              "text": "Fixing a valid finding, the lead undid its own path and header checks: 80/80 → 71/80. Later rounds looked only at new findings.",
@@ -145,7 +145,8 @@ def main() -> int:
              "text": "GLM-5.3-Flash solved hard tasks when it started, but often spent its whole output budget thinking and wrote nothing. A single 'continue' took it from 1 to 76 of 76.",
              "evidence": "Stalled runs leave the repository unchanged, so One Roof starts no review."},
         ],
-        "tiers": tiers, "within": within, "paired": paired, "leads": leads, "pairings": pairings, "glm": glm,
+        "tiers": tiers, "within": {**within, "assigned": sum(r["setup"] in ("crew", "reviewer") for r in rows),
+                       "notReviewed": sum(r["setup"] in ("crew", "reviewer") and not r["rounds"] for r in rows)}, "paired": paired, "leads": leads, "pairings": pairings, "glm": glm,
         "tasks": [{"id": k, "tier": v[0], "name": v[1], "hard": v[2],
                    "hidden": next((r["hidden_total"] for r in rows if r["task"] == k), 0)} for k, v in TASKS.items()],
         "sample": json.loads((Path(__file__).parent / "atlas_sample.json").read_text()),

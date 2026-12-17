@@ -122,9 +122,9 @@ def main() -> int:
         if ds:
             md.append(f"| {s} | {len(ds)} | {w} | {l} | {t} | {st.mean(ds):+.1%} |")
     # 4. Within-run lift: what review changed in the same run
-    md.append("\n## Within-run effect of the companions (same run: after the lead's first turn → final)\n\n| Setup | Runs | Improved | Unchanged | Worse | Mean lift | Reached all-pass only after review |\n|---|---|---|---|---|---|---|")
+    md.append("\n## Within-run effect of the companions (runs that were reviewed; same run: after the lead's first turn → final)\n\n| Setup | Runs | Improved | Unchanged | Worse | Mean lift | Reached all-pass only after review |\n|---|---|---|---|---|---|---|")
     for s in setups:
-        rs = [r for r in rows if r["setup"] == s]
+        rs = [r for r in rows if r["setup"] == s and r["rounds"]]   # review R1 #1: only runs that were reviewed
         if not rs:
             continue
         imp = sum(r["hidden_final"] > r["hidden_initial"] for r in rs)

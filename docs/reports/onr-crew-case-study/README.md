@@ -2,7 +2,7 @@
 
 **Status:** FINAL (171 graded runs; 21 Kimi runs could not run: quota) · **Date:** 2026-12-17 · **Workstream:** ONR-99 (ONR-BUGS-AND-ASKS)
 
-> **One line:** on 11 hard tasks graded by hidden tests, today's strong coding agents finish alone, so One Roof's Crew added about 2× time and 2–5× tokens with no measurable quality gain (0 of 89 reviewed runs improved within the run, 1 got worse); its real value was elsewhere: real-but-untested defects, a spec contradiction, and a second chance for a model that stalls.
+> **One line:** on 11 hard tasks graded by hidden tests, today's strong coding agents finish alone, so One Roof's Crew added about 2× time and 2–5× tokens with no measurable quality gain (0 of the 84 runs that were actually reviewed improved within the run, 1 got worse); its real value was elsewhere: real-but-untested defects, a spec contradiction, and a second chance for a model that stalls.
 
 ## 1. The question
 
@@ -32,8 +32,8 @@ Does the Crew produce better work, for which kinds of task, and at what cost?
 | Oracle-graded, hard | 11/12 | 6/6 | 12/12 |
 | No oracle | 8/8 | 4/4 | 8/8 |
 
-- **Within the same run, companions raised the hidden score 0 times in 89 runs** (67 crew, 22 reviewer). One reviewer run got worse.
-- **Paired with solo:** crew 3 wins, 1 loss, 63 ties; reviewer 1 win, 1 loss, 20 ties. Every difference traces to the lead's *first* turn (different trials, or GLM stalling on one side), never to what the companions found.
+- **Within the same run, companions raised the hidden score 0 times in the 84 runs that were actually reviewed** (62 crew, 22 reviewer). One reviewer run got worse. Another 5 crew runs (all GLM-5.3-Flash) were never reviewed: the lead stalled and changed nothing, and One Roof reviews only a change.
+- **Paired with solo** (by assigned setup, all 67 crew and 22 reviewer runs): crew 3 wins, 1 loss, 63 ties; reviewer 1 win, 1 loss, 20 ties. The four crew differences and the reviewer win were already there after the lead's *first* turn (another trial, or GLM stalling on one side). The reviewer loss is the only difference made by a review: both Claude security runs scored 80/80 after the first turn, and the reviewed one ended at 71/80.
 - **The one loss.** On the security task, Claude's fix of a reviewer finding reopened two holes its first attempt had closed (symlink escape, CR/LF in a download header): 80/80 → 71/80. Rounds 2 and 3 checked only the new findings and did not notice.
 
 ### 3.2 What companions actually found
