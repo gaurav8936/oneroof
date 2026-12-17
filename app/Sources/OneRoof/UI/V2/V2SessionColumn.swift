@@ -382,7 +382,8 @@ private struct V2SessionList: View {
             SessionAgentGroups.CompanionInput(id: r.id, title: String(r.session.name.split(separator: ":", maxSplits: 1).first ?? Substring(r.session.name)),
                                               agent: r.session.agent,
                                               status: CompanionStatus.from(ReviewHold.state(of: r.id, in: orch, now: now)),
-                                              detail: model.caption(for: r).text, sessionId: r.id)
+                                              detail: model.caption(for: r).text, sessionId: r.id,
+                                              startedAt: r.session.launchedAt)   // ONR-114: the row's age
         }
         let groups = model.agentGroups(for: item, companions: companions, kids: kids)
         guard !groups.isEmpty else { return nil }

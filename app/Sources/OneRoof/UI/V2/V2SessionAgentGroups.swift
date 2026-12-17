@@ -113,6 +113,11 @@ struct SessionAgentGroupsView: View {
                 } else if let tag = m.tag {
                     chip(tag.uppercased(), t.text3.color)
                 }
+                // ONR-114: its age, as in the mockup ("11m").
+                if let age = SessionAgentGroups.age(since: m.startedAt) {
+                    Text(age).ui(10, mono: true).foregroundStyle(t.text3.color).lineLimit(1).fixedSize().padding(.top, 1.5)
+                        .accessibilityLabel("started \(age) ago")
+                }
             }
             .padding(.horizontal, 4).padding(.vertical, 3)
             .contentShape(Rectangle())

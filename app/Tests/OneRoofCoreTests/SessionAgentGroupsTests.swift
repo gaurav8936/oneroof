@@ -179,4 +179,24 @@ final class SessionAgentGroupsTests: XCTestCase {
         XCTAssertEqual(SessionAgentGroups.tokenLabel(12_300), "12.3k")
         XCTAssertEqual(SessionAgentGroups.tokenLabel(800), "800")
     }
+
+    /// ONR-114 (owner mockup 2026-12-17): tree rows show their age.
+    func test_ONR114_ageLabel() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertNil(SessionAgentGroups.age(since: nil, now: now))
+        XCTAssertEqual(SessionAgentGroups.age(since: now.addingTimeInterval(-20), now: now), "<1m")
+        XCTAssertEqual(SessionAgentGroups.age(since: now.addingTimeInterval(-11 * 60), now: now), "11m")
+        XCTAssertEqual(SessionAgentGroups.age(since: now.addingTimeInterval(-3 * 3600 - 5), now: now), "3h")
+        XCTAssertEqual(SessionAgentGroups.age(since: now.addingTimeInterval(-2 * 86_400), now: now), "2d")
+        XCTAssertEqual(SessionAgentGroups.age(since: now.addingTimeInterval(60), now: now), "<1m")   // clock skew
+    }
+
+    func test_ONR114_companionCarriesItsStart() {
+        let t = Date(timeIntervalSince1970: 5)
+        let c = SessionAgentGroups.CompanionInput(id: "r", title: "Reviewer · Codex", agent: .codex, status: .working,
+                                                  sessionId: "r", startedAt: t)
+        let lead = BoardItem(id: "L", session: Session(name: "lead", agent: .claude, repoPath: "/tmp"), status: .running, adopted: false, title: nil)
+        let g = SessionAgentGroups.build(lead: lead, companions: [c], items: [lead], subagents: [])
+        XCTAssertEqual(g.first?.members.first?.startedAt, t)
+    }
 }

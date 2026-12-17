@@ -119,6 +119,8 @@ public struct SessionAgentMember: Identifiable, Equatable, Sendable {
     public var agent: AgentKind?
     public var companion: CompanionStatus?
     public var target: Target
+    /// ONR-114: when it started (its session's launch, or the subagent's start); the tree row shows its age.
+    public var startedAt: Date? = nil
 }
 
 public struct SessionAgentGroup: Identifiable, Equatable, Sendable {
@@ -199,9 +201,23 @@ public enum SessionAgentGroups {
         public var detail: String
         /// The review session to open (nil: not started yet).
         public var sessionId: String?
-        public init(id: String, title: String, agent: AgentKind?, status: CompanionStatus, detail: String = "", sessionId: String?) {
+        /// ONR-114: when its session started.
+        public var startedAt: Date?
+        public init(id: String, title: String, agent: AgentKind?, status: CompanionStatus, detail: String = "", sessionId: String?,
+                    startedAt: Date? = nil) {
             self.id = id; self.title = title; self.agent = agent; self.status = status; self.detail = detail; self.sessionId = sessionId
+            self.startedAt = startedAt
         }
+    }
+
+    /// ONR-114 (owner mockup 2026-12-17) · a tree row's age: "<1m", "11m", "3h", "2d"; nil without a start.
+    public static func age(since start: Date?, now: Date = Date()) -> String? {
+        guard let start else { return nil }
+        let s = max(0, now.timeIntervalSince(start))
+        if s < 60 { return "<1m" }
+        if s < 3600 { return "\(Int(s / 60))m" }
+        if s < 86_400 { return "\(Int(s / 3600))h" }
+        return "\(Int(s / 86_400))d"
     }
 
     /// Builds the groups for `lead`.
@@ -221,7 +237,7 @@ public enum SessionAgentGroups {
             let members = companions.map { c in
                 SessionAgentMember(id: "companion:" + c.id, title: c.title, detail: c.detail, state: badge(c.status),
                                    tone: tone(c.status), tag: nil, depth: 1, agent: c.agent, companion: c.status,
-                                   target: c.sessionId.map { .session($0) } ?? .lead(lead.id))
+                                   target: c.sessionId.map { .session($0) } ?? .lead(lead.id), startedAt: c.startedAt)
             }
             let byLabel = Dictionary(grouping: companions.map(\.status), by: \.label)
             let ordered = byLabel.sorted { ($0.value[0].rank, $0.key) < ($1.value[0].rank, $1.key) }
@@ -237,13 +253,14 @@ public enum SessionAgentGroups {
             subs.append(SessionAgentMember(
                 id: "auto:" + s.id, title: s.name, detail: s.lastText ?? (s.caption.isEmpty ? s.asked : s.caption),
                 state: s.isRunning ? "working" : "done", tone: s.isRunning ? .working : .good, tag: "Auto",
-                depth: max(1, min(2, s.depth)), agent: nil, companion: nil, target: .subagent(sessionId: s.sessionId, id: s.id)))
+                depth: max(1, min(2, s.depth)), agent: nil, companion: nil, target: .subagent(sessionId: s.sessionId, id: s.id),
+                startedAt: s.started))
         }
         let managed = children.filter { kind(ofChild: $0) == .subagents }
         func managedMember(_ c: BoardItem, depth: Int) -> SessionAgentMember {
             SessionAgentMember(id: "managed:" + c.id, title: c.session.name, detail: work(c, captions: captions),
                                state: stateWord(c.status), tone: tone(c.status), tag: "Managed", depth: depth,
-                               agent: c.session.agent, companion: nil, target: .session(c.id))
+                               agent: c.session.agent, companion: nil, target: .session(c.id), startedAt: c.session.launchedAt)
         }
         for c in managed {
             subs.append(managedMember(c, depth: 1))
@@ -270,7 +287,8 @@ public enum SessionAgentGroups {
             let members = helpers.map { c in
                 SessionAgentMember(id: "helper:" + c.id, title: c.session.name, detail: work(c, captions: captions),
                                    state: stateWord(c.status), tone: tone(c.status), tag: nil, depth: 1,
-                                   agent: c.session.agent.isAgent ? c.session.agent : nil, companion: nil, target: .session(c.id))
+                                   agent: c.session.agent.isAgent ? c.session.agent : nil, companion: nil, target: .session(c.id),
+                                   startedAt: c.session.launchedAt)
             }
             groups.append(SessionAgentGroup(kind: .helpers, count: helpers.count,
                                             word: working > 0 ? "working" : ended == helpers.count ? "done" : "idle",
@@ -294,7 +312,8 @@ public enum SessionAgentGroups {
         for c in shells {
             bg.append(SessionAgentMember(id: "shell:" + c.id, title: c.session.name, detail: c.title ?? work(c, captions: captions),
                                          state: isLive(c.status) ? "running" : "ended", tone: isLive(c.status) ? .working : .muted,
-                                         tag: nil, depth: 1, agent: nil, companion: nil, target: .session(c.id)))
+                                         tag: nil, depth: 1, agent: nil, companion: nil, target: .session(c.id),
+                                         startedAt: c.session.launchedAt))
         }
         if !bg.isEmpty {
             let shellCount = shells.count + screen.shells
