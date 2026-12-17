@@ -26,8 +26,7 @@ The left session list shows each session's agents as a tree (commit 7440d6c2, pe
 
 ## Parked by the owner ("circle back later")
 
-- **Review R1 and R2 findings** on the Crew case study (ONR-99 / VLN-177).
-- **Atlas fix 4c7a081** ("84 reviewed runs"): branch `vln-177-review-r1`, worktree `veylan/veylan-data/wt-crew-r1`. It is now pushed to VeylanAI as a branch; it has no PR and is not deployed.
+- **Review R1 and R2 findings** on the Crew case study (ONR-99), plus a small report-count fix kept outside this repo (see ONR-99 in Linear).
 
 ## Standing rules from this session
 
