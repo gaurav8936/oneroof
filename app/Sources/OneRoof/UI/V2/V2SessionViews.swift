@@ -225,8 +225,11 @@ struct V2SubagentsHost: View {
                 // ONR-87 · the Crew tab: the lead, its companions and its helpers, above the subagent cards.
                 VStack(spacing: 0) {
                     if let item = model.item(win.traceFocus ?? win.selectedId ?? ""), let o = item.session.orchestration {
-                        CrewHeader(model: model, item: item, orch: o)
+                        CrewHeader(model: model, win: win, item: item, orch: o)
                         Hairline()
+                    } else if let item = model.item(win.traceFocus ?? win.selectedId ?? ""), !Board.isTerminal(item.session) {
+                        // ONR-109: a session without a Crew still shows its agents in the same groups.
+                        CrewGroupsOnly(model: model, win: win, item: item)
                     }
                     V2SubagentsTab(model: model, win: win)
                 }
@@ -236,10 +239,15 @@ struct V2SubagentsHost: View {
     }
 }
 
-/// ONR-87 · the top of the Crew tab: the lead with both counters, then one line per companion.
+/// ONR-87 · the top of the Crew tab: the lead with both counters. ONR-109: then the session's agents in the same four
+/// groups as its card (Companions · Subagents · Helpers · Background), closed by default; a companion's line keeps
+/// its role, agent, what it does now and its verdict.
 struct CrewHeader: View {
+    /// ONR-109: subagent traces redraw the groups.
+    @ObservedObject var engineState = EngineState.shared
     @Environment(\.theme) private var t
     @ObservedObject var model: AppModel
+    @ObservedObject var win: WindowState
     let item: BoardItem
     let orch: SessionOrchestration
 
@@ -259,20 +267,38 @@ struct CrewHeader: View {
             if s.companions.isEmpty {
                 Text("No companions: nobody checks this session's work.").ui(11.5).foregroundStyle(t.text3.color)
             }
-            ForEach(Array(s.companions.enumerated()), id: \.offset) { _, c in
-                HStack(spacing: 8) {
-                    AgentBadge(SeatMark(agent: c.agent, number: 1), size: 15)
-                    Text("\(c.title) · \(c.agent.displayName)").ui(12, .semibold).foregroundStyle(t.text.color)
-                    Text(c.now).ui(11.5).foregroundStyle(t.text2.color)
-                    Spacer()
-                    if let v = c.verdict {
-                        Text(v).ui(10.5, .bold, mono: true)
-                            .foregroundStyle((v == "PASSED" ? t.statusDone : v == "FINDINGS" ? t.needsText : t.text2).color)
-                    }
-                }
-                .accessibilityElement(children: .combine)
+            let kids = model.sessionKids()
+            let reviews = (kids[item.id] ?? []).filter { ReviewFold.isReview($0.session) }
+            let companions = s.companions.enumerated().map { n, c in
+                SessionAgentGroups.CompanionInput(
+                    id: "\(n)", title: "\(c.title) · \(c.agent.displayName)", agent: c.agent,
+                    status: CompanionStatus.from(verdict: c.verdict, now: c.now), detail: c.now,
+                    // Its latest review session, if it ran (clicking opens it, as its row in the list does).
+                    sessionId: reviews.last { $0.session.agent == c.agent }?.id)
+            }
+            SessionAgentGroupsView(groups: model.agentGroups(for: item, companions: companions, kids: kids),
+                                   place: "crew", sessionId: item.id) { target in
+                model.openAgentGroupTarget(target, in: win)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+}
+
+/// ONR-109 · the Crew tab's groups for a session saved without a Crew (no lead line, no companions): its subagents,
+/// helpers and background, when it has any.
+struct CrewGroupsOnly: View {
+    @ObservedObject var engineState = EngineState.shared
+    @ObservedObject var model: AppModel
+    @ObservedObject var win: WindowState
+    let item: BoardItem
+
+    var body: some View {
+        let groups = model.agentGroups(for: item, companions: [], kids: model.sessionKids())
+        if !groups.isEmpty {
+            SessionAgentGroupsView(groups: groups, place: "crew", sessionId: item.id) { model.openAgentGroupTarget($0, in: win) }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            Hairline()
+        }
     }
 }
