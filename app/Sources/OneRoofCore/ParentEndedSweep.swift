@@ -8,6 +8,8 @@ import Foundation
 /// This rule is path-independent: every minute, an agent session whose parent's agent has been gone for `grace`
 /// is closed.
 ///
+/// ONR-117: what an agent started with `roof session run` (a helper, a dev server) ends with it too.
+///
 /// "Gone" is not "idle": a parent that is idle or finished its turn still has a live agent, so a reviewer still
 /// working after its coder went quiet is left alone (the ONR-47 quiet rule).
 public enum ParentEndedSweep {
@@ -20,8 +22,12 @@ public enum ParentEndedSweep {
         public var agentLive: Bool
         /// The row still holds a runtime session (live agent, or a shell left after the agent ended).
         public var hasRuntime: Bool
-        public init(id: String, parentId: String?, isAgent: Bool, agentLive: Bool, hasRuntime: Bool) {
+        /// ONR-117: a plain session an agent started (`roof session run`, the delegate door), adopted under its parent
+        /// (LAB-2920). It belongs to its parent's crew and ends with it; terminals the owner opens never are.
+        public var startedByAgent: Bool
+        public init(id: String, parentId: String?, isAgent: Bool, agentLive: Bool, hasRuntime: Bool, startedByAgent: Bool = false) {
             self.id = id; self.parentId = parentId; self.isAgent = isAgent; self.agentLive = agentLive; self.hasRuntime = hasRuntime
+            self.startedByAgent = startedByAgent
         }
     }
 
@@ -47,7 +53,7 @@ public enum ParentEndedSweep {
             guard now.timeIntervalSince(since) >= grace else { continue }
             let tree = SessionTree.descendants(of: p, parents: rows.map { ($0.id, $0.parentId) })
             for c in tree {
-                guard let r = byId[c], r.isAgent, r.hasRuntime, !out.contains(c) else { continue }
+                guard let r = byId[c], r.isAgent || r.startedByAgent, r.hasRuntime, !out.contains(c) else { continue }
                 out.append(c)
             }
         }

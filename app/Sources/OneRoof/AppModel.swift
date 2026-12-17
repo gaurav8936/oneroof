@@ -1527,10 +1527,13 @@ extension Notification.Name {
 
 extension AppModel {
     /// The live agent sessions `item` started, directly or through them (reviewers, helpers), nearest first.
-    /// Plain terminals stay: they are the owner's shells (a dev server, a watcher), closed on their own.
+    /// ONR-117: plain sessions its agent started with `roof session run` (adopted under it) go too; terminals the owner
+    /// opened stay, closed on their own.
     func startedSessions(of item: BoardItem) -> [BoardItem] {
         let ids = SessionTree.descendants(of: item.id, parents: items.map { ($0.id, $0.session.parentSessionId) })
-        return ids.compactMap { self.item($0) }.filter { $0.session.agent.isAgent && ($0.liveAgent != nil || $0.endedShell != nil) }
+        return ids.compactMap { self.item($0) }.filter {
+            ($0.session.agent.isAgent || ($0.adopted && $0.session.parentSessionId != nil)) && ($0.liveAgent != nil || $0.endedShell != nil)
+        }
     }
 
     /// Stop `item`'s review loop and end every session it started. Recorded in the log, one line per session.
@@ -1547,7 +1550,9 @@ extension AppModel {
         guard !SelfTest.isActive, rebootChecked, rebootCandidates.isEmpty else { return }
         let rows = items.map { i in
             ParentEndedSweep.Row(id: i.id, parentId: i.session.parentSessionId, isAgent: i.session.agent.isAgent,
-                                 agentLive: i.liveAgent != nil, hasRuntime: i.liveAgent != nil || i.endedShell != nil)
+                                 agentLive: i.liveAgent != nil, hasRuntime: i.liveAgent != nil || i.endedShell != nil,
+                                 // ONR-117: an adopted plain session with a parent was started by that parent's agent.
+                                 startedByAgent: i.adopted && !i.session.agent.isAgent && i.session.parentSessionId != nil)
         }
         parentSweepClosing.formIntersection(rows.filter(\.hasRuntime).map(\.id))
         defer {

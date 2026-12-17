@@ -88,4 +88,32 @@ final class ParentEndedSweepTests: XCTestCase {
         _ = ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0.addingTimeInterval(61))
         XCTAssertEqual(ParentEndedSweep.endedPastGrace(endedSince: since, now: t0.addingTimeInterval(61)), ["coder"])
     }
+
+    /// ONR-117 (owner 2026-12-17): a helper the lead started with `roof session run` (a plain session adopted under
+    /// it) kept running for hours after the lead exited. It now ends with its parent like the companions.
+    func test_ONR117_runChildOfEndedParent_closesWithIt() {
+        let rows = [agent("lead", live: false, runtime: true), agent("reviewer", parent: "lead"),
+                    Row(id: "vln178-atlas", parentId: "lead", isAgent: false, agentLive: true, hasRuntime: true, startedByAgent: true)]
+        var since: [String: Date] = [:]
+        _ = ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0)
+        XCTAssertEqual(Set(ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0.addingTimeInterval(60))),
+                       ["reviewer", "vln178-atlas"])
+    }
+
+    /// ONR-117: a terminal the owner opened (not started by an agent) is never swept, even under an ended parent.
+    func test_ONR117_ownersTerminal_neverSwept() {
+        let rows = [agent("lead", live: false, runtime: true),
+                    Row(id: "my-shell", parentId: "lead", isAgent: false, agentLive: true, hasRuntime: true)]
+        var since: [String: Date] = [:]
+        _ = ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0)
+        XCTAssertEqual(ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0.addingTimeInterval(120)), [])
+    }
+
+    /// ONR-117: a run child of a LIVE parent stays (only an ended parent takes its crew with it).
+    func test_ONR117_runChildOfLiveParent_stays() {
+        let rows = [agent("lead"), Row(id: "dev", parentId: "lead", isAgent: false, agentLive: true, hasRuntime: true, startedByAgent: true)]
+        var since: [String: Date] = [:]
+        _ = ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0)
+        XCTAssertEqual(ParentEndedSweep.due(rows: rows, endedSince: &since, now: t0.addingTimeInterval(600)), [])
+    }
 }
