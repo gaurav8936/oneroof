@@ -105,7 +105,7 @@ def _publish(d, rid, req):
             pass
 
 
-def status(support, op, wait=WAIT, sleep=time.sleep, now=time.time, exists=os.path.exists):
+def status(support, op, wait=None, sleep=time.sleep, now=time.time, exists=os.path.exists):
     """R4 (Codex #6, #8) · what happened to operation `op`, read only: it never writes a request, whatever the timing.
     200 with the app's answer (replayed), 202 while the request still waits, 200 {unknown} when there is neither (never
     sent, or the answer was swept after a day). The app writes the result BEFORE it removes the request
@@ -114,7 +114,7 @@ def status(support, op, wait=WAIT, sleep=time.sleep, now=time.time, exists=os.pa
         return 400, {"error": "op is 8-64 letters, digits or dashes"}
     d = folder(support)
     req_path, res = os.path.join(d, op + ".json"), os.path.join(d, op + ".result.json")
-    end = now() + wait
+    end = now() + (WAIT if wait is None else wait)
     while True:
         for _ in range(2):   # result, then request, then the result once more (the app may finish in between)
             if exists(res):

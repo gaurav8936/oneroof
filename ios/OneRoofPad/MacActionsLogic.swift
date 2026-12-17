@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // ONR-98 review R1/R2 · the iPad's rules for actions the Mac's app takes, kept free of SwiftUI so Tests/run.sh can
 // check them: a Work Start runs only the plan the owner previewed (same inputs, the Mac's fingerprint) under one
@@ -81,11 +82,21 @@ struct PendingStart: Codable, Equatable {
     let op: String
     let mac: String
     static let key = "work.pendingStarts"
+    /// R5 (Codex #7): the single record an earlier build kept (no Mac recorded). It stays visible until the owner
+    /// reconciles or forgets it; it is never guessed onto a Mac and never silently dropped.
+    static let legacyKey = "work.pendingStart"
+    static let unknownMac = "?"
+    private struct Legacy: Codable { let draft: WorkDraft; let steps: [MacPlanStep]; let fingerprint: String; let op: String }
 
     init(_ p: WorkPreview) { draft = p.draft; steps = p.steps; fingerprint = p.fingerprint; op = p.op; mac = p.mac }
+    private init(legacy l: Legacy) { draft = l.draft; steps = l.steps; fingerprint = l.fingerprint; op = l.op; mac = Self.unknownMac }
 
     static func all(_ d: UserDefaults = .standard) -> [String: PendingStart] {
-        d.data(forKey: key).flatMap { try? JSONDecoder().decode([String: PendingStart].self, from: $0) } ?? [:]
+        var a = d.data(forKey: key).flatMap { try? JSONDecoder().decode([String: PendingStart].self, from: $0) } ?? [:]
+        if let old = d.data(forKey: legacyKey).flatMap({ try? JSONDecoder().decode(Legacy.self, from: $0) }) {
+            a[unknownMac] = PendingStart(legacy: old)
+        }
+        return a
     }
     func save(_ d: UserDefaults = .standard) {
         var a = Self.all(d)
@@ -97,8 +108,26 @@ struct PendingStart: Codable, Equatable {
     static func clear(mac: String, op: String, _ d: UserDefaults = .standard) {
         var a = all(d)
         guard a[mac]?.op == op else { return }
+        if mac == unknownMac { d.removeObject(forKey: legacyKey); return }
         a[mac] = nil
         d.set(try? JSONEncoder().encode(a), forKey: key)
+    }
+}
+
+/// R5 · which Mac the Work sheet works with: the oldest pending Start's Mac (so it is never left behind), else the
+/// first paired Mac. After Forget it moves on to the next pending Start, or back to the first paired Mac.
+enum WorkSheetBinding {
+    static func pick(_ pendings: [String: PendingStart], fallback: String?) -> (mac: String?, pending: PendingStart?) {
+        if let p = pendings.values.sorted(by: { $0.op < $1.op }).first { return (p.mac, p) }
+        return (fallback, nil)
+    }
+
+    /// One paired Mac's identity: its key (keys mode), else a hash of its pairing token, which a new pairing (even with
+    /// the same name) replaces (R5, Codex #8). The token itself is never stored.
+    static func macId(macKey: String?, token: String, name: String) -> String {
+        if let k = macKey, !k.isEmpty { return k }
+        guard !token.isEmpty else { return "name:" + name }
+        return "token:" + SHA256.hash(data: Data(token.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 }
 

@@ -270,5 +270,58 @@ class MacRequestsTest(unittest.TestCase):
         self.assertEqual(mr.mac_row("rt2", lambda sid: None), "rt2")
 
 
+class LegacyCheckRouteTests(unittest.TestCase):
+    """R5 (Codex #6): an iPad built before the status route posts {check: true, op} to /api/work/start. The helper
+    must only read for it: absent, swept and pending operations, through both request formats, publish nothing."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import roof_bridge as rb
+        self._tmp = tempfile.TemporaryDirectory()
+        self.support = self._tmp.name
+        _app(self.support)
+        self.rb, self.payload = rb, {}
+        self.patch = patch.object(rb, "SUPPORT", self.support)
+        self.patch.start()
+        self.req = SimpleNamespace(authorized=lambda: True, body=lambda: dict(self.payload), audit=lambda *a, **k: None)
+        self.req.mac_action = lambda m, parts: rb.Handler.mac_action(self.req, m, parts)
+        self.published = []
+        self._wait, mr.WAIT = mr.WAIT, 0.2
+        self._orig = mr._publish
+        mr._publish = lambda *a: self.published.append(a)
+
+    def tearDown(self):
+        mr._publish = self._orig
+        mr.WAIT = self._wait
+        self.patch.stop()
+        self._tmp.cleanup()
+
+    def call(self, method, path, payload=None):
+        self.payload = payload or {}
+        self.req.path = path
+        return self.rb.Handler.route(self.req, method)
+
+    def test_absent_swept_and_pending_through_both_formats_publish_nothing(self):
+        d = mr.folder(self.support)
+        pending = "op-pending-01"
+        with open(os.path.join(d, pending + ".json"), "w") as f:
+            json.dump({"id": pending, "action": "work.start", "args": {}, "created": time.time()}, f)
+        swept = "op-swept-0001"   # its answer was removed after a day: neither file exists
+        for op, want in (("op-absent-001", "unknown"), (swept, "unknown"), (pending, "queued")):
+            legacy = self.call("POST", "/api/work/start", {"check": True, "op": op, "objective": "x", "fingerprint": "f"})
+            new = self.call("GET", "/api/mac/requests/" + op)
+            for code, out in (legacy, new):
+                self.assertIn(code, (200, 202))
+                self.assertTrue(out.get(want), (op, out))
+        self.assertEqual(self.published, [])
+        self.assertEqual(sorted(_requests(self.support)), [pending + ".json"])
+
+    def test_a_malformed_check_is_refused(self):
+        code, _ = self.call("POST", "/api/work/start", {"check": "yes", "op": "op-absent-001", "objective": "x"})
+        self.assertEqual(code, 400)
+        self.assertEqual(self.published, [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -79,5 +79,38 @@ check(PendingStart.load(mac: "MacA", d) != nil, "an answer for another op never 
 PendingStart.clear(mac: "MacA", op: "op-0123456789", d)
 check(PendingStart.load(mac: "MacA", d) == nil, "cleared after its own answer")
 
+// R5 (Codex #8): a token Mac replaced by a same-named one is another Mac; keys mode uses the key; tokens never stored.
+let a1 = WorkSheetBinding.macId(macKey: nil, token: "token-of-A", name: "Studio")
+let b1 = WorkSheetBinding.macId(macKey: nil, token: "token-of-B", name: "Studio")
+check(a1 != b1, "same name, new pairing → new identity")
+check(!a1.contains("token-of-A"), "the token is not in the identity")
+check(WorkSheetBinding.macId(macKey: "KEY", token: "", name: "Studio") == "KEY", "keys mode uses the Mac's key")
+d.removeObject(forKey: PendingStart.key)
+PendingStart(WorkPreview(draft: draft, answer: planned, op: "op-on-A-0001", mac: a1)!).save(d)
+check(PendingStart.load(mac: b1, d) == nil, "the replacement Mac sees no draft")
+PendingStart.clear(mac: b1, op: "op-on-A-0001", d)
+check(PendingStart.load(mac: a1, d) != nil, "A's record survives the replacement's answer")
+
+// R5 (Codex #7): the earlier build's single record stays visible as an unknown Mac until reconciled or forgotten.
+d.removeObject(forKey: PendingStart.key)
+let old = "{\"draft\":{\"objective\":\"Old\",\"doneWhen\":\"\",\"repo\":\"~/P\",\"budget\":\"\"},\"steps\":[],\"fingerprint\":\"f0\",\"op\":\"op-legacy-0001\"}"
+d.set(old.data(using: .utf8), forKey: PendingStart.legacyKey)
+let seen = PendingStart.all(d)[PendingStart.unknownMac]
+check(seen?.op == "op-legacy-0001" && seen?.draft.objective == "Old", "legacy record visible after upgrade")
+let pick = WorkSheetBinding.pick(PendingStart.all(d), fallback: b1)
+check(pick.pending?.op == "op-legacy-0001" && pick.mac == PendingStart.unknownMac, "the sheet binds to it, not to a fresh plan")
+check(!WorkStartState.canPlan(.pending, busy: false), "no fresh Start while it is pending")
+PendingStart.clear(mac: PendingStart.unknownMac, op: "op-legacy-0001", d)
+check(PendingStart.all(d).isEmpty && d.data(forKey: PendingStart.legacyKey) == nil, "forgetting it removes the legacy record")
+
+// R5 (Antigravity #1): Forget on a gone Mac moves to the next pending Start, else to the connected Mac.
+PendingStart(WorkPreview(draft: draft, answer: planned, op: "op-a-0001", mac: "MacA")!).save(d)
+PendingStart(WorkPreview(draft: draft, answer: planned, op: "op-c-0002", mac: "MacC")!).save(d)
+PendingStart.clear(mac: "MacA", op: "op-a-0001", d)
+check(WorkSheetBinding.pick(PendingStart.all(d), fallback: "MacB").mac == "MacC", "next pending Mac after Forget")
+PendingStart.clear(mac: "MacC", op: "op-c-0002", d)
+let after = WorkSheetBinding.pick(PendingStart.all(d), fallback: "MacB")
+check(after.mac == "MacB" && after.pending == nil && WorkStartState.canPlan(.idle, busy: false), "then the connected Mac, ready to plan")
+
 if failures > 0 { print("mac actions: \(failures) failed"); exit(1) }
 print("mac actions: all passed")

@@ -37,7 +37,7 @@ extension BridgeClient {
 enum MacActions {
     static let helper = "0.23.1"
     /// R4: one Mac's identity in pending records (its key when paired with keys, else its name).
-    static func id(_ p: Pairing) -> String { p.macKey ?? p.name }
+    static func id(_ p: Pairing) -> String { WorkSheetBinding.macId(macKey: p.macKey, token: p.token, name: p.name) }
     /// Row ids may hold ":" (tmux:…, herdr:…): percent-encode everything but unreserved characters.
     static func path(_ id: String) -> String {
         id.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? id
@@ -317,15 +317,10 @@ struct PadWorkSheet: View {
             } message: { Text("Each step starts as a session and uses its seat's quota.") }
             .task {
                 // R3: a Start sent earlier and not answered comes back as pending (same op), never as a fresh plan.
-                // R4: a pending Start belongs to the Mac it was sent to; another Mac never gets its draft or checks.
-                if preview == nil, let p = PendingStart.all().values.sorted(by: { $0.op < $1.op }).first {
-                    macId = p.mac; draft = p.draft; preview = WorkPreview(pending: p); steps = p.steps; state = .pending
-                    message = "A Start sent earlier is waiting for the Mac's answer."
-                } else if macId == nil, let c = model.client {
-                    macId = MacActions.id(c.pairing)
-                }
-                status = try? await macClient?.macActions()
+                // R4/R5: a pending Start belongs to the Mac it was sent to; another Mac never gets its draft or checks.
+                if preview == nil { rebind() }
             }
+            .task(id: macId) { status = try? await macClient?.macActions() }   // R5: status follows the bound Mac
         }
     }
 
@@ -364,8 +359,21 @@ struct PadWorkSheet: View {
     /// The owner gives up on a Start they can no longer check (its Mac is gone); the Mac may still run it.
     private func forget() {
         if let p = preview { PendingStart.clear(mac: p.mac, op: p.op) }
-        preview = nil; state = .idle
-        message = "Forgotten here. If that Mac got the Start, it still runs it: check its Work window."
+        preview = nil; steps = nil; state = .idle
+        rebind()   // R5 (Antigravity #1): the next pending Start, or the first paired Mac; status reloads with macId
+        if state == .idle { message = "Forgotten here. If that Mac got the Start, it still runs it: check its Work window." }
+    }
+
+    /// Binds the sheet to the oldest pending Start's Mac, else to the first paired Mac.
+    private func rebind() {
+        let (mac, pending) = WorkSheetBinding.pick(PendingStart.all(), fallback: model.client.map { MacActions.id($0.pairing) })
+        macId = mac
+        if let p = pending {
+            draft = p.draft; preview = WorkPreview(pending: p); steps = p.steps; state = .pending
+            message = p.mac == PendingStart.unknownMac
+                ? "A Start from an earlier version of this app is waiting, and which Mac it went to wasn't recorded. Check each Mac's Work window, then Forget it here."
+                : "A Start sent earlier is waiting for the Mac's answer."
+        }
     }
 
     private func send(checking: Bool = false, _ call: @escaping () async throws -> MacAnswer) {
