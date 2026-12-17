@@ -99,4 +99,4 @@ python regressions.py E1 E2 E3 E4 E5          # which fix round lost which tests
 python rescore.py <task> "<why>"              # after amending a hidden test
 ```
 
-Data (task bank with hidden tests and references, every run's repo, transcripts and verdicts): `~/Projects/labs/labs-data/oneroof/crewbench/` (never committed). Full tables: `results.md`. Finding sample: `findings-sample.md`.
+Data (task bank with hidden tests and references, every run's repo, transcripts and verdicts): the crewbench data folder (`$CREWBENCH_DATA`, outside the repo, never committed). Full tables: `results.md`. Finding sample: `findings-sample.md`.

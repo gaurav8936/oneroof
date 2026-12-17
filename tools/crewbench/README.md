@@ -14,5 +14,5 @@ against the old model (one agent, its own subagents, no reviewers, no companions
 - `sched.py` — runs a matrix in parallel lanes, restartable (finished runs are skipped).
 - `report.py` — tables: by lead/setup, by task, paired vs solo, within-run review lift, overclaim, time, tokens.
 
-Data (task bank with hidden tests, runs, transcripts) lives in `~/Projects/labs/labs-data/oneroof/crewbench/` and is
+Data (task bank with hidden tests, runs, transcripts) lives in `$CREWBENCH_DATA` (default `~/crewbench-data`; see the top of `agents.py` for the other settings) and is
 never committed. The report is in `docs/reports/onr-crew-case-study/`.

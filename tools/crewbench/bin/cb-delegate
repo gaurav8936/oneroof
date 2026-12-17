@@ -10,7 +10,7 @@ Env (set by run.py): CB_RUN_DIR, CB_REPO, CB_SUB_CAP, CB_SUB_ALLOWED (comma list
 import fcntl, json, os, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from agents import run_turn, split_agent  # noqa: E402
+from agents import DATA, run_turn, split_agent  # noqa: E402
 
 def main(argv):
     if "--" not in argv or "--agent" not in argv:
@@ -38,7 +38,7 @@ def main(argv):
     subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b", branch, str(wt)], check=True)
     pre = (f"You are a helper agent working in an isolated benchmark git worktree at {wt}. Ignore any workspace rules, "
            "READ-FIRST files, handoffs, Slack, Linear or memory instructions from parent folders. Do not read or modify "
-           f"anything outside {wt}. Python: `/Users/gauravnarasimhan/Projects/labs/labs-data/oneroof/crewbench/venv/bin/python -m pytest -q`. Do the task, "
+           f"anything outside {wt}. Python: `{DATA / 'venv/bin/python'} -m pytest -q`. Do the task, "
            "commit your changes in this worktree with git (subject starting 'CB sub:'), and end with a short report of "
            "what you changed and how you verified it.\n\nTASK FROM THE LEAD:\n")
     t = run_turn(agent, wt, pre + task, timeout_s=1800, log_path=run_dir / "logs" / f"sub-{n}-{agent.replace(':','_')}.log")

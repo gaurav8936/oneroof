@@ -17,10 +17,15 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 HOME = Path.home()
-DATA = HOME / "Projects/labs/labs-data/oneroof/crewbench"
-OPENCODE = HOME / "Projects/labs/labs-data/oneroof/hosted-runtime/bin/opencode"
-SECRET = HOME / "Projects/_common/scripts/secret"
-FIREWORKS_ITEM = "fireworks-20261212-veylan"
+# ONR-120: where crewbench keeps its data and tools on this Mac comes from the environment (never a path in the repo).
+#   CREWBENCH_DATA      task bank, runs, venv (default ~/crewbench-data; never committed)
+#   CREWBENCH_OPENCODE  the opencode binary for open-weight runs (default: opencode on PATH)
+#   CREWBENCH_SECRET    a command that prints a secret: `<cmd> get <item>` (default: none; open-weight runs need it)
+#   CREWBENCH_FIREWORKS_ITEM  the secret's item name for the Fireworks key (default: fireworks)
+DATA = Path(os.environ.get("CREWBENCH_DATA") or (HOME / "crewbench-data")).expanduser()
+OPENCODE = Path(os.environ.get("CREWBENCH_OPENCODE") or "opencode").expanduser()
+SECRET = Path(os.environ.get("CREWBENCH_SECRET") or "secret").expanduser()
+FIREWORKS_ITEM = os.environ.get("CREWBENCH_FIREWORKS_ITEM") or "fireworks"
 
 STRIP_ENV = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "FIREWORKS_API_KEY",
              "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT")

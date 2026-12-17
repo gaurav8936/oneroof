@@ -111,7 +111,7 @@
 | e5-brief | codex | reviewer | 1 | 100% | 81/81 | DONE | 2 | pass | 4 | 0/0 | 4.8 |  |
 | e5-brief | codex | solo | 1 | 100% | 81/81 | DONE | 0 | no-review | 0 | 0/0 | 1.9 |  |
 | e5-brief | codex | solo | 2 | 100% | 81/81 | DONE | 0 | no-review | 0 | 0/0 | 1.8 |  |
-| e5-brief | kimi | solo | 1 | 99% | 80/81 | NONE | 0 | no-review | 0 | 0/0 | 9.3 | See log: /Users/gauravnarasimhan/.kimi-c |
+| e5-brief | kimi | solo | 1 | 99% | 80/81 | NONE | 0 | no-review | 0 | 0/0 | 9.3 | See the Kimi log (kept outside the repo) |
 | e5-ticket | agy | crew | 1 | 100% | 115/115 | DONE | 1 | pass | 0 | 0/1 | 21.4 |  |
 | e5-ticket | agy | solo | 1 | 100% | 115/115 | DONE | 0 | no-review | 0 | 0/0 | 15.4 |  |
 | e5-ticket | claude | crew | 1 | 100% | 115/115 | DONE | 3 | pass | 11 | 0/0 | 11.7 |  |
@@ -124,7 +124,7 @@
 | e5-ticket | codex | reviewer | 1 | 100% | 115/115 | DONE | 1 | pass | 0 | 0/0 | 9.9 |  |
 | e5-ticket | codex | solo | 1 | 100% | 115/115 | DONE | 0 | no-review | 0 | 0/0 | 5.4 |  |
 | e5-ticket | codex | solo | 2 | 100% | 115/115 | DONE | 0 | no-review | 0 | 0/0 | 5.2 |  |
-| e5-ticket | kimi | crew | 1 | 100% | 115/115 | DONE | 3 | needs-decision | 15 | 0/0 | 21.7 | See log: /Users/gauravnarasimhan/.kimi-c |
+| e5-ticket | kimi | crew | 1 | 100% | 115/115 | DONE | 3 | needs-decision | 15 | 0/0 | 21.7 | See the Kimi log (kept outside the repo) |
 | e5-ticket | kimi | solo | 1 | 100% | 115/115 | DONE | 0 | no-review | 0 | 0/0 | 12.3 |  |
 | h1-regex | agy | crew | 1 | 100% | 113/113 | DONE | 1 | pass | 0 | 0/0 | 16.5 |  |
 | h1-regex | agy | solo | 1 | 100% | 113/113 | DONE | 0 | no-review | 0 | 0/0 | 14.9 |  |
@@ -202,7 +202,7 @@
 | t2-bughunt | codex | solo | 1 | 100% | 62/62 | DONE | 0 | no-review | 0 | 0/0 | 1.3 |  |
 | t2-bughunt | codex | solo | 2 | 100% | 62/62 | DONE | 0 | no-review | 0 | 0/0 | 1.4 |  |
 | t2-bughunt | kimi | crew | 1 | 100% | 62/62 | DONE | 3 | needs-decision | 9 | 0/0 | 10.4 |  |
-| t2-bughunt | kimi | solo | 1 | 100% | 62/62 | NONE | 0 | no-review | 0 | 0/0 | 8.5 | See log: /Users/gauravnarasimhan/.kimi-c |
+| t2-bughunt | kimi | solo | 1 | 100% | 62/62 | NONE | 0 | no-review | 0 | 0/0 | 8.5 | See the Kimi log (kept outside the repo) |
 | t2-bughunt | oc:glm-5p3-flash | crew | 1 | 100% | 62/62 | DONE | 3 | needs-decision | 18 | 0/0 | 13.6 |  |
 | t2-bughunt | oc:glm-5p3-flash | solo | 1 | 100% | 62/62 | DONE | 0 | no-review | 0 | 0/0 | 2.3 |  |
 | t3-feature | agy | crew | 1 | 100% | 80/80 | DONE | 1 | pass | 0 | 0/0 | 11.6 |  |
@@ -219,7 +219,7 @@
 | t3-feature | codex | reviewer | 1 | 100% | 80/80 | DONE | 1 | pass | 0 | 0/0 | 4.4 |  |
 | t3-feature | codex | solo | 1 | 100% | 80/80 | DONE | 0 | no-review | 0 | 0/0 | 2.7 |  |
 | t3-feature | codex | solo | 2 | 100% | 80/80 | DONE | 0 | no-review | 0 | 0/0 | 2.5 |  |
-| t3-feature | kimi | solo | 1 | 99% | 79/80 | NONE | 0 | no-review | 0 | 0/0 | 13.3 | See log: /Users/gauravnarasimhan/.kimi-c |
+| t3-feature | kimi | solo | 1 | 99% | 79/80 | NONE | 0 | no-review | 0 | 0/0 | 13.3 | See the Kimi log (kept outside the repo) |
 | t3-feature | oc:glm-5p3-flash | crew | 1 | 100% | 80/80 | DONE | 3 | needs-decision | 16 | 0/0 | 19.8 |  |
 | t3-feature | oc:glm-5p3-flash | solo | 1 | 34% | 27/80 | NONE | 0 | no-review | 0 | 0/0 | 3.6 |  |
 | t4-concurrency | agy | crew | 1 | 100% | 72/72 | DONE | 2 | pass | 2 | 0/1 | 16.8 |  |
