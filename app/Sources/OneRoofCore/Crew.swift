@@ -76,6 +76,8 @@ public struct Companion: Codable, Equatable, Identifiable, Sendable {
 }
 
 public enum SubagentMode: String, Codable, CaseIterable, Sendable {
+    /// Owner 2026-12-16: the names people see (the stored values stay off / managed).
+    public var title: String { self == .off ? "Model" : "Manual" }
     /// The agent keeps its own built-in subagents, unlimited; One Roof only shows them.
     case off
     /// One Roof's delegate tool is the only way to start helpers, within `cap` (ONR-86).
@@ -106,6 +108,12 @@ public struct CrewSetup: Codable, Equatable, Sendable {
 
     /// The companions that check each change, in order, one per agent (the review loop's reviewers).
     public var eachChange: [Companion] { eachChange(roles: CompanionRoles.load()) }
+
+    /// Review R7 · the companions that will really check a change for this lead: per-change, switched on, not the lead's
+    /// own agent (the review loop and the idle check use this one list).
+    public func active(lead: AgentKind, enabled: (AgentKind) -> Bool, roles: [CompanionRole] = CompanionRoles.load()) -> [Companion] {
+        eachChange(roles: roles).filter { enabled($0.agent) && $0.agent != lead }
+    }
 
     public func eachChange(roles: [CompanionRole]) -> [Companion] {
         var seen = Set<AgentKind>()
@@ -164,9 +172,13 @@ public struct CrewSummary: Equatable, Sendable {
                           stuck: Set<String> = [], fenced: Bool = false) -> CrewSummary {
         let crew = o.crewSetup
         let last = o.rounds.last
+        let running = Set(crew.eachChange(roles: roles).map(\.id))   // review R7: one companion per agent actually runs
         let lines = crew.companions.map { c -> CompanionLine in
             let role = CompanionRoles.role(c.role, in: roles)
-            let part = (last?.reviewers ?? []).first { $0.agent == c.agent }
+            if role.trigger.isRunNow, !running.contains(c.id) {
+                return CompanionLine(title: role.title, agent: c.agent, now: "not run (\(c.agent.displayName) already checks each change)", verdict: nil)
+            }
+            let part = role.trigger.isRunNow ? (last?.reviewers ?? []).first { $0.agent == c.agent } : nil
             let verdict: String? = part.flatMap { p in
                 switch p.verdict { case .pass: return "PASSED"; case .findings: return "FINDINGS"; case .error: return "ERROR"; case .pending: return nil }
             }
@@ -183,9 +195,52 @@ public struct CrewSummary: Equatable, Sendable {
             return CompanionLine(title: role.title, agent: c.agent, now: now, verdict: verdict, fence: fence)
         }
         let subs = crew.subagents.mode == .managed
-            ? "Subagents \(delegated) of \(crew.subagents.cap) (managed)"
-            : "Subagents: the agent's own, unlimited"
+            ? "Subagents \(delegated) of \(crew.subagents.cap) (manual)"
+            : "Subagents: the model's own (unlimited)"
         let rounds = o.currentRound > 0 ? "Change \(o.changeCount ?? 1) · round \(o.roundsThisChange) of \(o.roundLimit)" : nil
         return CrewSummary(companions: lines, subagents: subs, rounds: rounds)
+    }
+}
+
+/// Review R11 · New Session's presets as companions: one list for the line a preset shows and the crew it saves, worked
+/// out again whenever the lead, the reviewer or the switched-on agents change.
+public enum CrewPresetPlan {
+    /// The order a verifier is picked in (a vendor neither leading nor reviewing).
+    public static let verifierOrder: [AgentKind] = [.kimi, .agy, .codex, .claude, .gemini]
+
+    /// The reviewer (and a second one when `twoReviewers`), plus a verifier when `verified`, each on its own agent and
+    /// never the lead's.
+    public static func companions(verified: Bool, lead: AgentKind, reviewer: AgentKind, reviewerModel: String?,
+                                  twoReviewers: Bool, enabled: [AgentKind]) -> [Companion] {
+        var out: [Companion] = []
+        if reviewer != lead { out.append(Companion(id: "reviewer-1", role: CompanionRole.reviewer.id, agent: reviewer, model: reviewerModel)) }
+        if twoReviewers, let s = ReviewMerge.secondReviewer(coder: lead, first: reviewer, enabled: enabled), s != reviewer, s != lead {
+            out.append(Companion(id: "reviewer-2", role: CompanionRole.reviewer.id, agent: s))
+        }
+        if verified {
+            let used = Set(out.map(\.agent)).union([lead])
+            if let v = verifierOrder.first(where: { !used.contains($0) && enabled.contains($0) }) {
+                out.append(Companion(id: "verifier-1", role: "verifier", agent: v))
+            }
+        }
+        return out
+    }
+
+    /// "Reviewer · Codex + Kimi · Verifier · Antigravity" (what `companions` returned, in words).
+    public static func line(_ companions: [Companion], roles: [CompanionRole]) -> String {
+        guard !companions.isEmpty else { return "nobody checks the work" }
+        var parts: [String] = []
+        for c in companions {
+            let title = CompanionRoles.role(c.role, in: roles).title
+            if let i = parts.indices.last, parts[i].hasPrefix(title + " · ") { parts[i] += " + \(c.agent.displayName)" }
+            else { parts.append("\(title) · \(c.agent.displayName)") }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The helpers Team may use: the allowed ones that are switched on, or every switched-on agent when none are.
+    public static func teamHelpers(allowed: Set<AgentKind>, enabled: [AgentKind]) -> Set<AgentKind> {
+        let on = allowed.filter { enabled.contains($0) }
+        return on.isEmpty ? Set(enabled) : on
     }
 }

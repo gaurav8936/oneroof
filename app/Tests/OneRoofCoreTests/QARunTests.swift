@@ -21,6 +21,11 @@ final class QARunTests: XCTestCase {
         let p = try XCTUnwrap(plans.first { $0.id == "onr-bugs-and-asks-20261216" })
         XCTAssertEqual(Set(p.scenarios.map(\.id)).count, p.scenarios.count, "scenario ids are unique")
         XCTAssertTrue(p.scenarios.allSatisfy { !$0.steps.isEmpty && !$0.expected.isEmpty && !$0.area.isEmpty })
+        // The Crew plan (item 5) ships beside it, every scenario complete, ids unique.
+        let crew = try XCTUnwrap(plans.first { $0.id == "onr-crew-20261216" })
+        XCTAssertEqual(Set(crew.scenarios.map(\.id)).count, crew.scenarios.count)
+        XCTAssertTrue(crew.scenarios.allSatisfy { !$0.steps.isEmpty && !$0.expected.isEmpty && !$0.area.isEmpty && $0.issue != nil })
+        XCTAssertTrue(crew.scenarios.contains { $0.drivesUI == true } && crew.scenarios.contains { $0.drivesUI != true })
         // A plan edited in QA is never overwritten by the bundled copy.
         var edited = p; edited.title = "Edited"; try store.save(edited)
         store.seed(from: bundled)

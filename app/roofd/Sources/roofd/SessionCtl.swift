@@ -129,34 +129,74 @@ enum SessionCtl {
         guard let caller = ProcessInfo.processInfo.environment["ONEROOF_SESSION"], !caller.isEmpty else {
             throw Failure(code: .denied, message: "delegate runs from inside a One Roof session")
         }
-        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
-        guard let agent = AgentKind.allCases.first(where: { $0.rawValue == parts[0].lowercased() }) else {
-            throw Failure(code: .usage, message: "unknown agent \(parts[0])")
+        // Review R7: "", ":" and ":codex" are usage errors, never a guess.
+        guard let (agent, model) = Delegation.parseAgent(spec) else {
+            throw Failure(code: .usage, message: "--agent takes an agent name, optionally :model (e.g. codex or claude:haiku)")
         }
-        let model = parts.count > 1 ? parts[1] : nil
+        // Review R7/R8: the real folder, inside the workspace (links followed, relative paths from here); the helper is
+        // given exactly this path.
+        guard let cwd = Delegation.resolvedFolder(value(opts, "--cwd") ?? FileManager.default.currentDirectoryPath) else {
+            throw Failure(code: .denied, message: "a helper works only in an existing folder inside the workspace (\(Workspace.projectsRoot))")
+        }
         let stored = (try? SessionStore())?.all() ?? []
         guard let lead = Delegation.session(runtime: caller, in: stored) else {
             throw Failure(code: .notFound, message: "this session (\(caller)) is not in One Roof's records")
         }
-        let started = try list().filter { ($0["parent"] as? String) == caller && Delegation.isDelegated(label: $0["label"] as? String ?? "") }.count
-        // ONR-108: the lead was launched with "No waiting: trust and fences" on: fence the helper, trust its folder.
-        let fenced = ProcessInfo.processInfo.environment[Delegation.noWaitingEnv] == "1"
-        if let why = Delegation.refusal(policy: lead.orchestration?.crew?.subagents, agent: agent, started: started, fenced: fenced) {
-            throw Failure(code: .denied, message: why)
-        }
         guard let argv = Delegation.command(agent: agent, model: model, task: task) else {
             throw Failure(code: .usage, message: "\(agent.displayName) cannot run as a subagent")
         }
-        var runOpts = ["--label", Delegation.label(agent: agent, n: started + 1)]
-        if let cwd = value(opts, "--cwd") { runOpts += ["--cwd", cwd] }
-        if fenced {
-            let env = ProcessInfo.processInfo.environment
-            let here = FileManager.default.currentDirectoryPath
-            let given = value(opts, "--cwd") ?? here
-            let cwd = given.hasPrefix("/") || given.hasPrefix("~") ? given : (here as NSString).appendingPathComponent(given)
-            AgentTrust.register(folder: cwd, agent: agent, accountHome: AgentTrust.accountHome(agent: agent, env: env))
+        // ONR-108: the lead was launched with "No waiting: trust and fences" on: fence the helper, trust its folder.
+        let fenced = ProcessInfo.processInfo.environment[Delegation.noWaitingEnv] == "1"
+        // Review R7: the slot is taken on disk under a lock before anything starts; review R8: with the id the helper
+        // will get, so a launch whose answer is lost is checked against roofd before its slot is ever given back.
+        let ledger = DelegationLedger()
+        let taken = Set(try list().compactMap { $0["id"] as? String })
+        let intendedId: (Int) -> String = { n in freshId(base: "\(caller)-\(Delegation.label(agent: agent, n: n))", taken: taken) }
+        let n: Int
+        do {
+            switch try ledger.reserve(lead: lead.id, agent: agent, policy: lead.orchestration?.crew?.subagents, fenced: fenced,
+                                      runtime: intendedId) {
+            case .failure(let why): throw Failure(code: .denied, message: why.description)
+            case .success(let slot): n = slot
+            }
+        } catch let u as DelegationLedger.Unreadable {
+            throw Failure(code: .denied, message: u.description)
         }
-        return try start(runOpts + ["--"] + argv, json: json)
+        let id = ledger.intended(lead: lead.id, n: n) ?? intendedId(n)
+        if fenced {
+            AgentTrust.register(folder: cwd, agent: agent, accountHome: AgentTrust.accountHome(agent: agent, env: ProcessInfo.processInfo.environment))
+        }
+        do {
+            _ = try start(["--id", id, "--label", Delegation.label(agent: agent, n: n), "--cwd", cwd, "--"] + argv, json: false)
+            try? ledger.confirm(lead: lead.id, n: n, runtime: id)
+            return json ? emit(["id": id, "helper": n], json: true) : id
+        } catch {
+            // Review R8/R11: started after all (the reply was lost)? Then the slot stays taken. It is given back only
+            // when the helper certainly never started; when that is not known, it stays counted (on disk, so a restart
+            // keeps it) and the error says so.
+            let preSpawn: Bool = {
+                guard let f = error as? Failure else { return false }
+                return f.code == .unreachable || f.message.contains("bad id")
+            }()
+            var outcome = Delegation.AfterFailedStart.unknown
+            for attempt in 0..<6 {   // a holder that is still starting gets a few seconds to show up
+                let listed = (try? list())?.compactMap { $0["id"] as? String }
+                outcome = Delegation.afterFailedStart(id: id, preSpawn: preSpawn, listed: listed,
+                                                      socketExists: FileManager.default.fileExists(atPath: Paths.session(id)))
+                if outcome == .started || preSpawn || attempt == 5 { break }
+                usleep(500_000)
+            }
+            switch outcome {
+            case .started:
+                try? ledger.confirm(lead: lead.id, n: n, runtime: id)
+                return json ? emit(["id": id, "helper": n], json: true) : id
+            case .neverStarted:
+                try? ledger.release(lead: lead.id, n: n)
+                throw error
+            case .unknown:
+                throw Failure(code: .failed, message: "\(error) · helper \(id) may have started; its slot stays counted (check `roof session list`)")
+            }
+        }
     }
 
     static func start(_ rest: [String], json: Bool) throws -> String {

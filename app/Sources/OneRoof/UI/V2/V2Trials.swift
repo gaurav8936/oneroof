@@ -171,7 +171,10 @@ final class QARunCenter {
         m.onOpenSession = { [weak app] id in
             guard let app, let item = app.item(id) else { return }
             app.reveal(item)
-            QARunCenter.window()?.v2Open(.sessions)
+            // Review R7: the run's session lives in the QA window; open Sessions there, not in the window in front.
+            let c = MainWindowController.forWorkspace(app.workspaceId(of: item)) ?? QARunCenter.window()
+            c?.window?.makeKeyAndOrderFront(nil)
+            c?.v2Open(.sessions)
         }
         return m
     }

@@ -224,10 +224,13 @@ struct V2SubagentsHost: View {
             } else {
                 // ONR-87 · the Crew tab: the lead, its companions and its helpers, above the subagent cards.
                 VStack(spacing: 0) {
-                    if let item = model.item(win.traceFocus ?? win.selectedId ?? ""), let o = item.session.orchestration {
+                    // Review R7: a trace focus is "<session>/<subagent>"; the Crew belongs to the session part.
+                    // Review R8: the selected session first (switching sessions switches the Crew too).
+                    let focus = win.selectedId ?? (win.traceFocus ?? "").split(separator: "/").first.map(String.init) ?? ""
+                    if let item = model.item(focus), let o = item.session.orchestration {
                         CrewHeader(model: model, win: win, item: item, orch: o)
                         Hairline()
-                    } else if let item = model.item(win.traceFocus ?? win.selectedId ?? ""), !Board.isTerminal(item.session) {
+                    } else if let item = model.item(focus), !Board.isTerminal(item.session) {
                         // ONR-109: a session without a Crew still shows its agents in the same groups.
                         CrewGroupsOnly(model: model, win: win, item: item)
                     }
@@ -235,7 +238,7 @@ struct V2SubagentsHost: View {
                 }
             }
         }
-        .onChange(of: win.selectedId) { _, _ in win.v2Trace = false }
+        .onChange(of: win.selectedId) { _, id in win.v2Trace = false; win.traceFocus = id }   // review R8
     }
 }
 
@@ -264,8 +267,8 @@ struct CrewHeader: View {
     let orch: SessionOrchestration
 
     var body: some View {
-        // Helpers started through One Roof's door show as this session's children named "delegate-…".
-        let delegated = model.sessionItems.filter { $0.session.parentSessionId == item.id && Delegation.isDelegated(label: $0.session.name) }.count
+        // Review R7: the count is the door's own ledger (every helper ever started; names of adopted rows vary).
+        let delegated = DelegationLedger().entries(lead: item.id).filter { $0.runtime != nil }.count
         // ONR-108: companions the stuck-prompt watchdog reported say "waiting for you"; fences show when the setting is on.
         let fenced = model.settings.noWaitingTrustAndFences
         let stuck = Set(model.decisions.filter { $0.isOpen && $0.isStuck }.map(\.sessionId))

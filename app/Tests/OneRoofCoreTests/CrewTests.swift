@@ -11,7 +11,10 @@ final class CrewTests: XCTestCase {
 
     func test_ONR85_rolesComeFromConfigWithTheReviewerAlwaysThere() throws {
         let roles = CompanionRoles.load(path: shipped)
-        XCTAssertEqual(roles.map(\.id), ["reviewer", "verifier", "test-writer", "security", "plan-reviewer"])
+        XCTAssertEqual(roles.map(\.id), ["reviewer", "verifier", "test-writer", "security", "plan-reviewer",
+                                         "qa-tester", "docs", "performance", "ux", "wrap-up"])
+        XCTAssertTrue(roles.allSatisfy { !($0.about ?? "").isEmpty }, "every role card says what it checks")
+        XCTAssertEqual(CompanionRoles.role("wrap-up", in: roles).trigger, .end)
         XCTAssertTrue(roles.allSatisfy { !$0.title.isEmpty && !$0.instructions.isEmpty })
         XCTAssertEqual(CompanionRoles.role("plan-reviewer", in: roles).trigger, .plan)
         XCTAssertFalse(CompanionTrigger.plan.isRunNow, "plan and end are recorded, not run yet")
@@ -124,7 +127,7 @@ final class CrewTests: XCTestCase {
                                         Companion(role: "plan-reviewer", agent: .agy)],
                            roundsPerChange: 2, subagents: SubagentPolicy(mode: .managed, cap: 3, allowed: [.codex]))
         var s = CrewSummary.of(o, roles: roles, delegated: 1)
-        XCTAssertEqual(s.subagents, "Subagents 1 of 3 (managed)")
+        XCTAssertEqual(s.subagents, "Subagents 1 of 3 (manual)")
         XCTAssertNil(s.rounds, "before the first round")
         XCTAssertEqual(s.companions.map(\.title), ["Reviewer", "Verifier", "Plan reviewer"])
         XCTAssertEqual(s.companions[2].now, "not run yet (on the plan)")
@@ -138,7 +141,7 @@ final class CrewTests: XCTestCase {
         XCTAssertEqual(s.companions[0].verdict, "FINDINGS")
         XCTAssertEqual(s.companions[1].now, "checking change 1")
         o.crew?.subagents.mode = .off
-        XCTAssertEqual(CrewSummary.of(o, roles: roles, delegated: 0).subagents, "Subagents: the agent's own, unlimited")
+        XCTAssertEqual(CrewSummary.of(o, roles: roles, delegated: 0).subagents, "Subagents: the model's own (unlimited)")
     }
 
     func test_ONR87_thePillSaysCompanionsForACrew() {
@@ -146,5 +149,24 @@ final class CrewTests: XCTestCase {
         XCTAssertEqual(ReviewHold.pillLabel(reviewers: ["a", "b"], in: o, open: true), "2 reviewers", "sessions saved before keep their word")
         o.crew = CrewSetup(companions: [Companion(role: "reviewer", agent: .codex)])
         XCTAssertEqual(ReviewHold.pillLabel(reviewers: ["a"], in: o, open: true), "1 companion")
+    }
+
+    func test_R7_aRoleThatDidNotRunNeverShowsAVerdict() {
+        let roles = CompanionRoles.load(path: shipped)
+        var o = SessionOrchestration(adversarialReviewEnabled: true, reviewerAgent: .codex)
+        o.crew = CrewSetup(companions: [Companion(id: "r", role: "reviewer", agent: .codex), Companion(id: "s", role: "security", agent: .codex),
+                                        Companion(id: "p", role: "plan-reviewer", agent: .codex)])
+        o.beginRound(); o.reviewPhase = .passed
+        o.rounds = [ReviewRoundRecord(round: 1, reviewerAgent: .codex, verdict: .pass, reviewers: [
+            ReviewerVerdict(agent: .codex, sessionId: "a", verdictPath: "", verdict: .pass)])]
+        let s = CrewSummary.of(o, roles: roles, delegated: 0)
+        XCTAssertEqual(s.companions[0].verdict, "PASSED")
+        XCTAssertNil(s.companions[1].verdict, "the security role never ran: no borrowed PASS")
+        XCTAssertTrue(s.companions[1].now.contains("already checks each change"))
+        XCTAssertNil(s.companions[2].verdict, "the plan reviewer never ran")
+        XCTAssertEqual(CrewSetup(companions: [Companion(role: "reviewer", agent: .codex)]).active(lead: .codex, enabled: { _ in true }, roles: roles).count, 0,
+                       "a companion on the lead's own agent never checks")
+        XCTAssertEqual(CrewSetup(companions: [Companion(role: "reviewer", agent: .kimi)]).active(lead: .codex, enabled: { $0 != .kimi }, roles: roles).count, 0,
+                       "a switched-off agent never checks (and the loop stops polling)")
     }
 }

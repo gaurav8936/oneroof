@@ -59,7 +59,8 @@ final class RoleFenceTests: XCTestCase {
     // MARK: Helpers (delegation)
 
     func test_helper_kimiRefusedOnlyWhenFenced() {
-        let p = SubagentPolicy(mode: .managed, cap: 3, allowed: [])
+        // Review R7: an empty allowed list allows nobody, so the agents are named.
+        let p = SubagentPolicy(mode: .managed, cap: 3, allowed: [.kimi, .codex, .claude])
         XCTAssertNil(Delegation.refusal(policy: p, agent: .kimi, started: 0))
         XCTAssertEqual(Delegation.refusal(policy: p, agent: .kimi, started: 0, fenced: true), RoleProfile.kimiHelperReason)
         XCTAssertNil(Delegation.refusal(policy: p, agent: .codex, started: 0, fenced: true))

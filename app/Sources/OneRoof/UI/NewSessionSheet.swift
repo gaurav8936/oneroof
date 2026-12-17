@@ -49,6 +49,11 @@ struct NewSessionSheet: View {
     @State private var subagentMode: SubagentMode = .off
     @State private var subagentCap: Int = 3
     @State private var subagentAllowed: Set<AgentKind> = [.claude, .codex, .kimi]
+    /// ONR-87 (owner 2026-12-16, design A): the crew as one of four presets; Customize… opens the detailed editor.
+    @State private var crewPreset: CrewPreset = .reviewed
+    @State private var crewCustom = false
+    @State private var crewEditorOpen = false
+    @State private var rolePickerOpen = false
     /// ONR-82: a missing key or sign-in is said where it is needed and fixed there.
     @State private var addKeyFor: HostedProvider? = nil
     @State private var pastedKey = ""
@@ -157,8 +162,7 @@ struct NewSessionSheet: View {
                     terminalBanner
                 }
                 if modelTrack != .terminal {
-                    adversarialReviewStrip
-                    subagentsStrip   // ONR-87: on every tab, not only Auto
+                    crewStrip   // ONR-87 design A: four presets, Customize… for the detail
                 }
                 if mark.mark == .gemini { geminiKeyBanner }
                 HStack(alignment: .top, spacing: 10) {
@@ -788,7 +792,7 @@ struct NewSessionSheet: View {
     }
 
     private var activeReviewerSuggestion: (agent: AgentKind, model: String?) {
-        if let ov = reviewerOverride, model.settings.isAgentEnabled(ov) {
+        if let ov = reviewerOverride, ov != resolvedLeadAgent, model.settings.isAgentEnabled(ov) {
             return (ov, nil)
         }
         let s = OrchestrationPlanner.pickAdversarialReviewer(
@@ -841,158 +845,405 @@ struct NewSessionSheet: View {
 
     private var companionRoles: [CompanionRole] { CompanionRoles.load() }
 
-    /// ONR-87 · Subagents: Off (the agent's own helpers, unlimited) or Managed (One Roof's door, an enforced cap).
-    private var subagentsStrip: some View {
-        let agents = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
-        return HStack(spacing: 10) {
-            Text("Subagents").ui(12, .semibold).foregroundStyle(t.text.color)
-            ForEach(SubagentMode.allCases, id: \.self) { mode in
-                let on = subagentMode == mode
-                Button { subagentMode = mode } label: {
-                    Text(mode == .off ? "Off · its own helpers" : "Managed").ui(11.5, on ? .semibold : .medium)
-                        .foregroundStyle(on ? t.text.color : t.text2.color)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? t.accent.color.opacity(0.12) : t.surface.color))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 1.5 : 1))
+    /// The next agent for a companion: switched on, not the lead, not already checking this session (Codex, Antigravity,
+    /// Kimi, Claude, Gemini order).
+    private var nextCompanionAgent: AgentKind? {
+        let used = Set(crewToSave.companions.map(\.agent)).union([resolvedLeadAgent])
+        return [AgentKind.codex, .agy, .kimi, .claude, .gemini].first { !used.contains($0) && model.settings.isAgentEnabled($0) }
+    }
+
+    enum CrewPreset: String, CaseIterable { case solo, reviewed, verified, team
+        var title: String {
+            switch self { case .solo: return "Solo"; case .reviewed: return "Reviewed"; case .verified: return "Reviewed + verified"; case .team: return "Team" }
+        }
+    }
+
+    /// What a preset means, applied to the editor's settings (the editor stays the one source of what is saved).
+    private func applyPreset(_ p: CrewPreset) {
+        crewPreset = p
+        extraCompanions = []
+        subagentMode = .off
+        adversarialReview = p != .solo
+        if p == .team {
+            // Review R11: Team never saves an empty helper list (that would refuse every helper).
+            subagentMode = .managed; subagentCap = 3
+            subagentAllowed = CrewPresetPlan.teamHelpers(allowed: subagentAllowed, enabled: enabledCrewAgents)
+        }
+    }
+
+    /// Review R11 · a preset's companions for this lead, worked out live (the line shown and the crew saved agree).
+    private func presetCompanions(_ p: CrewPreset) -> [Companion] {
+        guard p != .solo else { return [] }
+        let rev = activeReviewerSuggestion
+        return CrewPresetPlan.companions(verified: p == .verified, lead: resolvedLeadAgent, reviewer: rev.agent,
+                                         reviewerModel: rev.model, twoReviewers: twoReviewers, enabled: enabledCrewAgents)
+    }
+
+    /// The preset rows: each says, in agent names, what it will do for this lead.
+    private func presetLine(_ p: CrewPreset) -> String {
+        let line = CrewPresetPlan.line(presetCompanions(p), roles: companionRoles)
+        guard p == .team else { return line }
+        let helpers = CrewPresetPlan.teamHelpers(allowed: subagentAllowed, enabled: enabledCrewAgents)
+        return line + (helpers.isEmpty ? " · no helper agent is switched on" : " · up to 3 helpers via One Roof")
+    }
+
+    /// The first edit on the Crew screen starts from what the preset would save (its verifier included).
+    private func beginCustom() {
+        guard !crewCustom else { return }
+        extraCompanions = presetCompanions(crewPreset).filter { $0.role != CompanionRole.reviewer.id }
+        crewCustom = true
+    }
+
+    /// Crew redesign (owner 2026-12-16 "too jammed"): one calm card here (presets + a one-line summary); every detail
+    /// lives on its own Crew screen (Edit crew…).
+    private var crewStrip: some View {
+        let companions = crewToSave.companions
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "person.3.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(t.accentText.color)
+                    Text("Crew").ui(12.5, .semibold).foregroundStyle(t.text.color)
+                }
+                HStack(spacing: 2) {
+                    ForEach(CrewPreset.allCases, id: \.self) { p in
+                        presetChip(p.title, on: !crewCustom && crewPreset == p) { crewCustom = false; applyPreset(p) }
+                            .help(presetLine(p))
+                            .accessibilityLabel("Crew \(p.title): \(presetLine(p))\(!crewCustom && crewPreset == p ? ", selected" : "")")
+                    }
+                    if crewCustom { presetChip("Custom", on: true) { crewEditorOpen = true } }
+                }
+                .padding(2)
+                .background(Capsule().fill(t.surface.color))
+                .overlay(Capsule().strokeBorder(t.separator.color.opacity(0.7), lineWidth: 1))
+                Spacer(minLength: 6)
+                Button { crewEditorOpen = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 10.5, weight: .semibold))
+                        Text("Edit crew…").ui(11.5, .semibold)
+                    }
+                    .foregroundStyle(t.accentText.color)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Subagents \(mode == .off ? "off" : "managed")\(on ? ", selected" : "")")
+                .accessibilityLabel("Edit crew")
             }
-            if subagentMode == .managed {
-                Menu {
-                    ForEach([1, 2, 3, 5], id: \.self) { n in Button("Up to \(n)") { subagentCap = n } }
-                } label: { Text("Up to \(subagentCap) ▾").ui(11.5, .medium).foregroundStyle(t.text2.color) }
-                .menuStyle(.borderlessButton).fixedSize()
-                ForEach(agents, id: \.self) { a in
-                    let on = subagentAllowed.contains(a)
-                    Button { if on { subagentAllowed.remove(a) } else { subagentAllowed.insert(a) } } label: {
-                        HStack(spacing: 3) {
-                            AgentBadge(SeatMark(agent: a, number: 1), size: 13)
-                            Text(a.displayName).ui(10.5, on ? .semibold : .medium).foregroundStyle((on ? t.text : t.text3).color)
-                        }
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 5).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(a.displayName) as a helper\(on ? ", allowed" : "")")
+            HStack(spacing: 6) {
+                if companions.isEmpty {
+                    Text("Nobody checks the work").ui(11.5).foregroundStyle(t.text3.color)
+                } else {
+                    ForEach(companions.prefix(3)) { c in companionChip(c) }
+                    if companions.count > 3 { Text("+\(companions.count - 3)").ui(11, .semibold).foregroundStyle(t.text2.color) }
+                    summaryDot
+                    Text("asks you after \(maxReviewRounds) round\(maxReviewRounds == 1 ? "" : "s")").ui(11.5).foregroundStyle(t.text2.color)
+                }
+                summaryDot
+                Text(subagentMode == .off ? "Subagents: the model's own" : "Subagents: up to \(subagentCap), you choose")
+                    .ui(11.5).foregroundStyle(t.text2.color)
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.card.color.opacity(0.45)))
+        .overlay(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(t.separator.color.opacity(0.6), lineWidth: 1))
+        .sheet(isPresented: $crewEditorOpen) { crewEditor }
+    }
+
+    private var summaryDot: some View { Text("·").ui(11.5).foregroundStyle(t.text3.color) }
+
+    private func presetChip(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).ui(11.5, on ? .semibold : .medium)
+                .foregroundStyle((on ? t.text : t.text2).color)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Capsule().fill(on ? t.accent.color.opacity(0.16) : .clear))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func companionChip(_ c: Companion) -> some View {
+        HStack(spacing: 4) {
+            AgentBadge(SeatMark(agent: c.agent, number: 1), size: 14)
+            Text("\(CompanionRoles.role(c.role, in: companionRoles).title) · \(c.agent.displayName)").ui(11, .medium).foregroundStyle(t.text.color)
+        }
+        .padding(.leading, 3).padding(.trailing, 7).padding(.vertical, 2)
+        .background(Capsule().fill(t.surface.color))
+        .overlay(Capsule().strokeBorder(t.separator.color.opacity(0.7), lineWidth: 1))
+    }
+
+    // MARK: Crew screen (Edit crew…)
+
+    private var enabledCrewAgents: [AgentKind] {
+        AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
+    }
+
+    /// Agents a companion in `role` may use: on, not the lead, and (for a per-change role) not already checking each change
+    /// (`except`: the companion being edited keeps its own agent as a choice).
+    private func freeAgents(for role: CompanionRole, except: Companion? = nil) -> [AgentKind] {
+        let busy = Set(crewToSave.eachChange(roles: companionRoles).filter { $0.id != except?.id }.map(\.agent))
+        return enabledCrewAgents.filter { $0 != resolvedLeadAgent && !(role.trigger == .eachChange && busy.contains($0)) }
+    }
+
+    private func addCompanion(_ role: CompanionRole) {
+        beginCustom()
+        if role.id == CompanionRole.reviewer.id, !adversarialReview { adversarialReview = true; twoReviewers = false; return }
+        let order: [AgentKind] = [.codex, .agy, .kimi, .claude, .gemini]
+        let free = freeAgents(for: role)
+        guard let a = order.first(where: { free.contains($0) }) ?? free.first else { return }
+        adversarialReview = true
+        extraCompanions.append(Companion(role: role.id, agent: a))
+    }
+
+    private func removeCompanion(_ c: Companion) {
+        beginCustom()
+        switch c.id {
+        case "reviewer-1":
+            if twoReviewers, let second = crewToSave.companions.first(where: { $0.id == "reviewer-2" }) {
+                twoReviewers = false; reviewerOverride = second.agent          // the second reviewer becomes the first
+            } else if let i = extraCompanions.firstIndex(where: { $0.role == CompanionRole.reviewer.id }) {
+                reviewerOverride = extraCompanions[i].agent; extraCompanions.remove(at: i)
+            } else {
+                adversarialReview = false; extraCompanions = []
+            }
+        case "reviewer-2": twoReviewers = false
+        default: extraCompanions.removeAll { $0.id == c.id }
+        }
+    }
+
+    private func setAgent(_ a: AgentKind?, for c: Companion) {
+        beginCustom()
+        switch c.id {
+        case "reviewer-1": reviewerOverride = a
+        case "reviewer-2":
+            // The paired second reviewer is picked for you; choosing one makes it an ordinary added reviewer.
+            twoReviewers = false
+            if let a { extraCompanions.insert(Companion(role: CompanionRole.reviewer.id, agent: a), at: 0) }
+        default:
+            if let a, let i = extraCompanions.firstIndex(where: { $0.id == c.id }) { extraCompanions[i].agent = a }
+        }
+    }
+
+    private var crewEditor: some View {
+        let companions = crewToSave.companions
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Crew").ui(17, .semibold).foregroundStyle(t.text.color)
+                HStack(spacing: 5) {
+                    Text("Who checks the work, and who shares it. Lead:").ui(12).foregroundStyle(t.text2.color)
+                    AgentBadge(SeatMark(agent: resolvedLeadAgent, number: 1), size: 14)
+                    Text(resolvedLeadAgent.displayName).ui(12, .semibold).foregroundStyle(t.text.color)
                 }
             }
-            Spacer(minLength: 4)
-            Text(subagentMode == .off ? "The agent starts its own helpers, unlimited" : "Only through One Roof's door · \(resolvedLeadAgent == .claude ? "Claude's own subagents off" : "cap in its brief")")
-                .ui(11).foregroundStyle(t.text3.color).lineLimit(1)
+
+            crewSection("Companions", "Stay with the session and check its work. Never on the lead's own model.") {
+                VStack(spacing: 6) {
+                    if companions.isEmpty {
+                        Text("Nobody checks this session's work.").ui(12).foregroundStyle(t.text3.color)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    }
+                    ForEach(companions) { c in companionRow(c) }
+                }
+                HStack(spacing: 14) {
+                    Button { addCompanion(.reviewer) } label: {
+                        Label("Add reviewer", systemImage: "plus.circle.fill").ui(12, .semibold).foregroundStyle(t.accentText.color)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(adversarialReview && nextCompanionAgent == nil)
+                    .help(nextCompanionAgent.map { "Adds a reviewer on \($0.displayName)" } ?? "Every other agent already checks this session")
+                    Button { rolePickerOpen = true } label: {
+                        Label("Add another role…", systemImage: "square.grid.2x2").ui(12, .medium).foregroundStyle(t.text2.color)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $rolePickerOpen, arrowEdge: .bottom) { rolePicker }
+                    Spacer()
+                }
+                .padding(.top, 2)
+            }
+
+            crewSection("Review rounds", "How many back-and-forths on one change before it comes to you.") {
+                HStack(spacing: 10) {
+                    Text("Ask me after").ui(12).foregroundStyle(t.text2.color)
+                    Picker("", selection: Binding(get: { maxReviewRounds }, set: { maxReviewRounds = $0; beginCustom() })) {
+                        ForEach([1, 2, 3, 5], id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 170)
+                    Text("rounds on one change").ui(12).foregroundStyle(t.text2.color)
+                    Spacer()
+                }
+                .disabled(companions.isEmpty)
+                .opacity(companions.isEmpty ? 0.45 : 1)
+            }
+
+            crewSection("Subagents", "Helpers the lead starts to share the work.") {
+                HStack(spacing: 10) {
+                    Picker("", selection: Binding(get: { subagentMode }, set: { subagentMode = $0; beginCustom() })) {
+                        ForEach(SubagentMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    // "One Roof" (owner 2026-12-16; was Auto): One Roof picks the agent for each piece. Next; not pressable.
+                    Text("One Roof · soon").ui(11.5, .medium).foregroundStyle(t.text3.color)
+                        .padding(.horizontal, 9).padding(.vertical, 3)
+                        .overlay(Capsule().strokeBorder(t.separator.color.opacity(0.7), lineWidth: 1))
+                        .help("One Roof: picks the agent for each piece of work (kind of work, seat room, cost, evals). Coming next.")
+                    Spacer()
+                }
+                Text(subagentMode == .off
+                     ? "Model: the lead uses its own helpers, with no limit. One Roof shows them on the Crew tab."
+                     : "Manual: the lead may start only the agents you allow, up to the cap, through One Roof. \(resolvedLeadAgent == .claude ? "Claude's own subagents are switched off." : "The cap is in its opening message.")")
+                    .ui(11.5).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
+                if subagentMode == .managed {
+                    Stepper(value: Binding(get: { subagentCap }, set: { subagentCap = $0; beginCustom() }), in: 1...5) {
+                        Text("Up to \(subagentCap) helper\(subagentCap == 1 ? "" : "s") over the session").ui(12, .medium).foregroundStyle(t.text.color)
+                    }
+                    .fixedSize()
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
+                        ForEach(enabledCrewAgents, id: \.self) { a in
+                            let on = subagentAllowed.contains(a)
+                            Button {
+                                beginCustom()
+                                if on { subagentAllowed.remove(a) } else { subagentAllowed.insert(a) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 12))
+                                        .foregroundStyle((on ? t.accentText : t.text3).color)
+                                    AgentBadge(SeatMark(agent: a, number: 1), size: 15)
+                                    Text(a.displayName).ui(12, on ? .semibold : .medium).foregroundStyle((on ? t.text : t.text2).color)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 8).padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(a.displayName) as a helper\(on ? ", allowed" : "")")
+                        }
+                    }
+                    if subagentAllowed.filter({ model.settings.isAgentEnabled($0) }).isEmpty {
+                        Text("No helper allowed: pick at least one.").ui(11.5).foregroundStyle(t.needsText.color)
+                    }
+                }
+            }
+
+            HStack {
+                Button("Reset to \(crewPreset.title)") { crewCustom = false; applyPreset(crewPreset) }
+                    .buttonStyle(.plain).ui(12).foregroundStyle(t.text2.color)
+                    .opacity(crewCustom ? 1 : 0)
+                Spacer()
+                Button("Done") { crewEditorOpen = false }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 580)
+        .background(t.window.color)
+    }
+
+    private func crewSection<Content: View>(_ title: String, _ caption: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).ui(13, .semibold).foregroundStyle(t.text.color)
+                Text(caption).ui(11.5).foregroundStyle(t.text3.color)
+            }
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(t.card.color.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(t.separator.color.opacity(0.6), lineWidth: 1))
+    }
+
+    private func companionRow(_ c: Companion) -> some View {
+        let role = CompanionRoles.role(c.role, in: companionRoles)
+        let lonePrimary = c.id == "reviewer-1" && !twoReviewers
+            && !extraCompanions.contains { $0.role == CompanionRole.reviewer.id } && !extraCompanions.isEmpty
+        return HStack(spacing: 10) {
+            AgentBadge(SeatMark(agent: c.agent, number: 1), size: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(role.title).ui(12.5, .semibold).foregroundStyle(t.text.color)
+                    if !role.trigger.isRunNow {
+                        Text("\(role.trigger.label) · not run yet").ui(10.5, .medium).foregroundStyle(t.text3.color)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Capsule().fill(t.surface.color))
+                    }
+                }
+                if let about = role.about { Text(about).ui(11.5).foregroundStyle(t.text3.color).lineLimit(1) }
+            }
+            Spacer(minLength: 8)
+            Menu {
+                if c.id == "reviewer-1" {
+                    Button("Auto · different family") { setAgent(nil, for: c) }
+                    Divider()
+                }
+                ForEach(freeAgents(for: role, except: c), id: \.self) { a in Button(a.displayName) { setAgent(a, for: c) } }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(c.id == "reviewer-1" && reviewerOverride == nil ? "Auto · \(c.agent.displayName)" : c.agent.displayName)
+                        .ui(11.5, .semibold).foregroundStyle(t.text.color)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(t.text3.color)
+                }
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .accessibilityLabel("\(role.title) agent: \(c.agent.displayName)")
+            Button { removeCompanion(c) } label: {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(t.text3.color)
+            }
+            .buttonStyle(.plain)
+            .disabled(lonePrimary)
+            .help(lonePrimary ? "The reviewer stays while other roles check; remove them first, or pick Solo" : "Remove")
+            .accessibilityLabel("Remove \(role.title) \(c.agent.displayName)")
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(t.card.color.opacity(0.4)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(t.separator.color.opacity(0.6), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.surface.color))
+    }
+
+    /// Every companion role as a card: what it does and when it runs; a click adds it on a free agent.
+    private var rolePicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Add a companion").ui(13, .semibold).foregroundStyle(t.text.color)
+            LazyVGrid(columns: [GridItem(.fixed(220), spacing: 8), GridItem(.fixed(220), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(companionRoles) { role in
+                    let free = !freeAgents(for: role).isEmpty
+                    Button { addCompanion(role); rolePickerOpen = false } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(role.title).ui(12.5, .semibold).foregroundStyle(t.text.color)
+                                Spacer(minLength: 4)
+                                Text(role.trigger.isRunNow ? "each change" : "\(role.trigger.label) · soon").ui(10, .medium)
+                                    .foregroundStyle((role.trigger.isRunNow ? t.accentText : t.text3).color)
+                            }
+                            Text(role.about ?? "").ui(11).foregroundStyle(t.text2.color).lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10).frame(width: 220, height: 84, alignment: .topLeading)
+                        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.card.color))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(t.separator.color.opacity(0.6), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!free)
+                    .opacity(free ? 1 : 0.45)
+                    .help(free ? "Adds a \(role.title.lowercased()) on a model other than the lead's" : "Every switched-on agent already checks each change")
+                }
+            }
+        }
+        .padding(14)
     }
 
     /// ONR-87 · the Crew this sheet saves with the session.
     private var crewToSave: CrewSetup {
         var companions: [Companion] = []
         if adversarialReview {
-            let rev = activeReviewerSuggestion
-            companions.append(Companion(id: "reviewer-1", role: "reviewer", agent: rev.agent, model: rev.model))
-            if twoReviewers {
-                let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
-                if let second = ReviewMerge.secondReviewer(coder: resolvedLeadAgent, first: rev.agent, enabled: enabled), second != rev.agent {
-                    companions.append(Companion(id: "reviewer-2", role: "reviewer", agent: second))
-                }
-            }
-            companions += extraCompanions
+            // Review R11: a preset is worked out live from the lead (as its line shows); custom = its reviewers + edits.
+            companions = crewCustom ? presetCompanions(.reviewed) + extraCompanions : presetCompanions(crewPreset == .solo ? .reviewed : crewPreset)
+            // Review R8: never a companion on the lead's own agent (the lead may have changed since it was picked).
+            companions = companions.filter { $0.agent != resolvedLeadAgent }
         }
         return CrewSetup(companions: companions, roundsPerChange: maxReviewRounds,
+                         // Review R7: only agents shown and switched on are saved; none means nobody.
                          subagents: SubagentPolicy(mode: subagentMode, cap: subagentCap,
-                                                   allowed: AgentKind.allCases.filter { subagentAllowed.contains($0) }))
-    }
-
-    private var adversarialReviewStrip: some View {
-        let rev = activeReviewerSuggestion
-        let enabledReviewers = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
-        return HStack(spacing: 10) {
-            Toggle(isOn: $adversarialReview) {
-                HStack(spacing: 5) {
-                    Image(systemName: "shield.lefthalf.filled.badge.checkmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(adversarialReview ? t.accentText.color : t.text3.color)
-                    Text("Companions").ui(12, .semibold).foregroundStyle(t.text.color)
-                }
-            }
-            .toggleStyle(.checkbox)
-
-            if adversarialReview {
-                Menu {
-                    Button("Auto · different family (\(OrchestrationPlanner.pickAdversarialReviewer(coder: resolvedLeadAgent, policy: model.routingPolicy(), usage: model.seats, settings: model.settings).agent.displayName))") {
-                        reviewerOverride = nil
-                    }
-                    Divider()
-                    ForEach(enabledReviewers, id: \.self) { a in
-                        Button(a.displayName) { reviewerOverride = a }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        AgentBadge(SeatMark(agent: rev.agent, number: 1), size: 15)
-                        Text(reviewerOverride == nil ? "Auto · \(rev.agent.displayName)" : rev.agent.displayName)
-                            .ui(11.5, .semibold).foregroundStyle(t.text.color)
-                        Text("▾").ui(10).foregroundStyle(t.text3.color)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(t.surface.color))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(t.separator.color))
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-
-                Menu {
-                    ForEach([1, 2, 3, 5], id: \.self) { r in
-                        Button("Up to \(r) round\(r == 1 ? "" : "s")") { maxReviewRounds = r }
-                    }
-                } label: {
-                    Text("Ask me after \(maxReviewRounds) round\(maxReviewRounds == 1 ? "" : "s") on one change ▾")
-                        .ui(11.5, .medium).foregroundStyle(t.text2.color)
-                        .padding(.horizontal, 7).padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(t.surface.color))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(t.separator.color))
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-
-                Toggle(isOn: $twoReviewers) {
-                    Text(twoReviewers ? "Two reviewers" : "One reviewer").ui(11.5, .medium).foregroundStyle(t.text2.color)
-                }
-                .toggleStyle(.checkbox)
-                .help("Two reviewers: a second agent from another vendor reviews each round at the same time; the round passes only when both pass (ONR-48)")
-
-                ForEach(extraCompanions) { c in
-                    HStack(spacing: 4) {
-                        AgentBadge(SeatMark(agent: c.agent, number: 1), size: 13)
-                        Text("\(CompanionRoles.role(c.role, in: companionRoles).title) · \(c.agent.displayName)").ui(11, .medium).foregroundStyle(t.text.color)
-                        Button { extraCompanions.removeAll { $0.id == c.id } } label: { Text("✕").ui(10).foregroundStyle(t.text3.color) }
-                            .buttonStyle(.plain).accessibilityLabel("Remove \(c.role) companion \(c.agent.displayName)")
-                    }
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(t.surface.color))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(t.separator.color))
-                }
-                Menu {
-                    ForEach(companionRoles) { role in
-                        Menu("\(role.title)\(role.trigger.isRunNow ? "" : " (\(role.trigger.label), not run yet)")") {
-                            ForEach(enabledReviewers.filter { $0 != resolvedLeadAgent }, id: \.self) { a in
-                                Button(a.displayName) { extraCompanions.append(Companion(role: role.id, agent: a)) }
-                            }
-                        }
-                    }
-                } label: { Text("+ Add companion").ui(11.5, .semibold).foregroundStyle(t.accentText.color) }
-                .menuStyle(.borderlessButton).fixedSize()
-                .help("A companion stays with the session and checks its work: reviewer, verifier, test writer, security reviewer, plan reviewer (roles: agent-routing/companions.json)")
-
-                Spacer(minLength: 4)
-            } else {
-                Spacer(minLength: 4)
-                Text("Off · no companion checks this session's work")
-                    .ui(11).foregroundStyle(t.text3.color).lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(adversarialReview ? t.accent.color.opacity(0.06) : t.card.color.opacity(0.4)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(adversarialReview ? t.accent.color.opacity(0.35) : t.separator.color.opacity(0.6), lineWidth: 1))
+                                                   allowed: AgentKind.allCases.filter { subagentAllowed.contains($0) && $0.isAgent && !$0.isHosted
+                                                       && model.settings.isAgentEnabled($0) }))
     }
 
     private var closedWeightSelector: some View {

@@ -2,9 +2,30 @@
 
 Every agent session has a **crew**: the **lead** (the session's agent), **companions** that check its work, and **subagents** that share it. Any coding agent can fill any slot.
 
+## Choosing a crew in New Session
+
+New Session has one **Crew** card: four presets and a one-line summary of who checks the work, after how many rounds it comes to you, and how subagents work.
+
+| Preset | What happens |
+|---|---|
+| **Solo** | nobody checks the work |
+| **Reviewed** (default) | a reviewer, and a second one, each from a different vendor than the lead |
+| **Reviewed + verified** | the reviewers, plus a Verifier on a third vendor that re-runs the session's own claims |
+| **Team** | the reviewers, plus up to 3 helpers started only through One Roof |
+
+Hover a preset to see the agents it will use for your lead. **Edit crew…** opens the **Crew** screen; any change there shows the preset as **Custom** (Reset goes back to the preset).
+
+## The Crew screen
+
+Three sections, one job each:
+
+- **Companions.** One row per companion: its role and what it checks, the agent (a menu; never the lead's own), and ✕ to remove it. **Add reviewer** adds a reviewer on the next vendor not already there. **Add another role…** opens a card for each role; a click adds it on a free agent, which you can change in its row.
+- **Review rounds.** "Ask me after 1 · 2 · 3 · 5 rounds on one change."
+- **Subagents.** Model or Manual (One Roof · soon). In Manual: the cap and the agents the lead may use.
+
 ## Companions
 
-A companion stays with the session and checks what it produces. New Session's **Companions** row (on Auto, Closed-Weight and Open-Weight) starts with a reviewer from a different vendor than the lead, and a second reviewer when "Two reviewers" is on. **+ Add companion** adds one more, as any role on any coding agent:
+A companion stays with the session and checks what it produces. Roles:
 
 | Role | What it checks | When |
 |---|---|---|
@@ -12,16 +33,23 @@ A companion stays with the session and checks what it produces. New Session's **
 | Verifier | the session's own claims (tests, done-when), by running them | after each change |
 | Test writer | which important behaviours have no test | after each change |
 | Security reviewer | secrets, unsafe input, new dependencies, permissions | after each change |
+| QA tester | uses the change as a person would: runs it and tries the done-when | after each change |
+| Docs checker | help pages, changelog and comments still match the code | after each change |
+| Performance reviewer | repeated work, blocking calls, unbounded growth | after each change |
+| UX & accessibility reviewer | clarity, crowding, labels, keyboard and VoiceOver on the screens touched | after each change |
 | Plan reviewer | the plan, before code (recorded now; runs once the plan hook lands) | on the plan |
+| Wrap-up checker | done-when met, tests green, docs and tracker updated (recorded now; runs once the end hook lands) | at the end |
 
-Roles are defined in `agent-routing/companions.json`; your own copy in `~/.config/oneroof/agent-routing/companions.json` wins, so you can add a role without changing One Roof.
+Each agent fills at most one per-change role in a session. Roles are defined in `agent-routing/companions.json`; your own copy in `~/.config/oneroof/agent-routing/companions.json` wins, so you can add a role without changing One Roof.
 
 **Ask me after N rounds on one change.** A round is one back-and-forth on one change: the companions check it, the lead fixes what they found. After N rounds with findings still open, that change comes to you (Needs decision); the next change starts fresh. The companions keep watching for the whole session.
 
 ## Subagents
 
-- **Off** (default): the agent starts its own helpers (Claude's built-in subagents), as many as it decides.
-- **Managed**: One Roof is the only way helpers start. The lead runs `roof session delegate --agent codex[:model] [--cwd <worktree>] -- "<task>"`; One Roof checks the agent is allowed and the session is under its cap, starts the helper headless as a child session, and prints its id (`roof session wait <id> --for-exit`, then `roof session capture <id>` for its report). Claude's own subagent tool is switched off; for agents whose CLI has no such switch, the cap is in their brief.
+- **Model** (default): the agent starts its own helpers (Claude's built-in subagents), as many as it decides.
+- **Manual**: you choose the agents and the cap; One Roof is the only way helpers start.
+- **One Roof** (coming next): like Manual, but One Roof picks the agent for each piece of work.
+- In Manual, the lead runs `roof session delegate --agent codex[:model] [--cwd <worktree>] -- "<task>"`; One Roof checks the agent is allowed and the session is under its cap, starts the helper headless as a child session, and prints its id (`roof session wait <id> --for-exit`, then `roof session capture <id>` for its report). Claude's own subagent tool is switched off; for agents whose CLI has no such switch, the cap is in their brief.
 
 ## The Crew tab
 

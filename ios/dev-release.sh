@@ -1,18 +1,29 @@
 #!/usr/bin/env bash
-# ONR-37 · iPhone/iPad DEV release: committed ganarasi/live → TestFlight, one command, no Xcode window.
+# ONR-37 · iPhone/iPad DEV release: the committed live branch (<you>/live) → TestFlight, one command, no Xcode window.
 #   bash ios/dev-release.sh            # build + upload + wait until TestFlight has processed it
 #   bash ios/dev-release.sh --no-wait  # stop after the upload
 #   bash ios/dev-release.sh --dry-run  # build the archive only, no upload
 # Dev vs prod (owner 2026-12-14): this is the fast path (the owner taps Update in TestFlight, "Owner" group gets every
 # build). The App Store release (notes, screenshots, submit for review) is a separate, later prod step.
-# Builds from `git archive ganarasi/live -- ios` (never dirty files), stamps a fresh build number in that copy only
+# Builds from `git archive <you>/live -- ios` (never dirty files), stamps a fresh build number in that copy only
 # (nothing is committed), signs automatically with the App Store Connect API key from ~/.config/oneroof/sign.env.
 set -euo pipefail
 WAIT=1; UPLOAD=1
 for a in "$@"; do case "$a" in --no-wait) WAIT=0;; --dry-run) UPLOAD=0; WAIT=0;; *) echo "unknown flag $a"; exit 2;; esac; done
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-REF="${ONEROOF_IOS_REF:-ganarasi/live}"
+# ONR-88: the local "<you>/live" branch, found here (no login name in the repository); ONEROOF_IOS_REF overrides.
+# Review R11: exactly one candidate, or the override; none or several stop here (before any archive or upload).
+if [ -n "${ONEROOF_IOS_REF:-}" ]; then
+  REF="$ONEROOF_IOS_REF"
+else
+  CANDIDATES="$(git -C "$REPO" for-each-ref --format='%(refname:short)' 'refs/heads/*/live')"
+  case "$(printf '%s' "$CANDIDATES" | grep -c . || true)" in
+    1) REF="$CANDIDATES" ;;
+    0) echo "dev-release: no <you>/live branch here; set ONEROOF_IOS_REF" >&2; exit 2 ;;
+    *) echo "dev-release: several live branches ($(echo $CANDIDATES)); set ONEROOF_IOS_REF to the one to ship" >&2; exit 2 ;;
+  esac
+fi
 SHA="$(git -C "$REPO" rev-parse --short=8 "$REF")"
 BUILD="$(date +%Y%m%d%H%M)"
 STATE="$HOME/.local/state/oneroof-ios"; mkdir -p "$STATE"

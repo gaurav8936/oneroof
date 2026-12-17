@@ -22,10 +22,10 @@ curl -s localhost:3972/health                      # {"ok": true, "name": "roof-
 ## Dev release: one command to TestFlight (ONR-37, 14 Dec)
 
 ```sh
-bash ~/Projects/labs/oneroof/ios/dev-release.sh   # committed ganarasi/live → archive → upload → waits for TestFlight
+bash ~/Projects/labs/oneroof/ios/dev-release.sh   # committed live branch (<you>/live) → archive → upload → waits for TestFlight
 ```
 
-Builds from `git archive ganarasi/live` (never dirty files) with a fresh build number (not committed), signs with the
+Builds from `git archive <you>/live` (never dirty files) with a fresh build number (not committed), signs with the
 local Apple Distribution certificate and the three App Store profiles (`ios/asc-profiles.py`; gotcha
 `20261214_iphone_upload_fails_cloud_signing_permission_on_a_new_mac.md`), uploads with the API key and polls
 App Store Connect until the build is VALID, then DMs the owner. Log and history: `~/.local/state/oneroof-ios/`.

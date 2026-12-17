@@ -118,7 +118,8 @@ extension AppModel {
     private func maybeTriggerAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
         let sessionId = item.id
         // Review R6 (Antigravity): a saved Crew with nobody to check each change never inspects git every tick.
-        if let crew = orch.crew, crew.eachChange.isEmpty { return }
+        if let crew = orch.crew,
+           crew.active(lead: item.session.agent, enabled: { self.settings.isAgentEnabled($0) }).isEmpty { return }   // review R7
         guard !Self.reviewDiffChecksInFlight.contains(sessionId) else { return }
         // ONR-65: every repo this session changed, wherever it started (a session at ~/Projects reviews the repos
         // it worked in, linked worktrees included).

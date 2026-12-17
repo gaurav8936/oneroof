@@ -1,0 +1,174 @@
+{
+ "id": "onr-crew-20261216",
+ "title": "Crew (2026-12-16): presets, reviewer, subagents, delegation cap, Crew tab, View",
+ "summary": "Checks the Crew work through One Roof itself: New Session's presets and + Add reviewer (always a different model from the lead), the subagent modes Model · Manual (One Roof soon), managed delegation's cap and folder checks, the review loop's rounds per change, the Crew tab following the selected session, and View on a closed session.",
+ "project": "ONR-BUGS-AND-ASKS",
+ "initiative": "One Roof",
+ "issues": [
+  "ONR-84",
+  "ONR-85",
+  "ONR-86",
+  "ONR-87",
+  "ONR-83",
+  "ONR-90"
+ ],
+ "agent": "claude",
+ "skill": "verifier",
+ "context": [
+  "The app under test is /Applications/One Roof.app (check its version first, scenario release-01). Its source is ~/Projects/labs/oneroof; its help pages are in /Applications/One Roof.app/Contents/Resources/help/.",
+  "You can drive the running app through the macOS Accessibility API: swift ~/Projects/labs/oneroof/app/scripts/ax-drive.swift <pid> menus | menu \"<Menu>\" \"<Item>\" | texts | tree [depth] | press \"<button title>\". Get the pid with: pgrep -f '/Applications/One Roof.app/Contents/MacOS/OneRoof'. If it says Accessibility is not allowed, mark the scenarios that need it blocked with that reason.",
+  "One Roof's data: sessions in ~/Library/Application Support/One Roof/sessions.sqlite (table sessions: id, json, updated) — open it read-only (sqlite3 -readonly). Hosted runtime: ~/Library/Application Support/One Roof/HostedRuntime. Pasted keys: ~/Library/Application Support/One Roof/HostedKeys.",
+  "Never paste or read an API key value, never print a key file. Do not start paid model calls. Close every sheet you open (Cancel) and every session you start, unless a scenario says otherwise.",
+  "Files you make go in the run's files folder named in the Rules below (screens as text dumps are fine).",
+  "Crew help: /Applications/One Roof.app/Contents/Resources/help/crew.md. Source of the Crew rules: ~/Projects/labs/oneroof/app/Sources/OneRoofCore/{Crew.swift,Delegation.swift}.",
+  "Delegation ledger (read-only for you): ~/Library/Application Support/One Roof/delegations/. Never start a helper agent yourself (no `roof session delegate` that would succeed): the cap checks below use the unit tests and refusals only.",
+  "`roof session` is the app's \"/Applications/One Roof.app/Contents/MacOS/roofd\" ctl (same subcommands); use that full path."
+ ],
+ "scenarios": [
+  {
+   "id": "release-01",
+   "title": "The installed app is the dev build under test",
+   "area": "release",
+   "issue": "ONR-84",
+   "steps": [
+    "Run: bash ~/Projects/_common/scripts/release/oneroof-install.sh --check"
+   ],
+   "expected": "Installed and running versions match, and the build is later than 2.2.6-dev.9+a7c2a7df (it has the presets).",
+   "evidence": "The --check output."
+  },
+  {
+   "id": "presets-01",
+   "title": "New Session shows four Crew presets",
+   "area": "crew-presets",
+   "issue": "ONR-84",
+   "steps": [
+    "With ax-drive: open File › New Session, dump `texts`.",
+    "Press each of Solo, Reviewed, Reviewed + verified, Team in turn and dump `texts` after each.",
+    "Press Cancel."
+   ],
+   "expected": "One Crew card with the four presets and an Edit crew… button. Solo's summary says nobody checks the work; Reviewed shows reviewer chips; Reviewed + verified adds a Verifier chip; Team's summary says subagents up to 3. The card is one or two lines, nothing cut off.",
+   "evidence": "The four `texts` dumps (trimmed to the Crew part).",
+   "drivesUI": true
+  },
+  {
+   "id": "presets-02",
+   "title": "The reviewer is never the lead's agent",
+   "area": "crew-presets",
+   "issue": "ONR-84",
+   "steps": [
+    "With ax-drive: open New Session, pick Claude as the lead, press Reviewed, dump `texts`.",
+    "Pick Codex as the lead, press Reviewed again, dump `texts`.",
+    "Press Cancel."
+   ],
+   "expected": "With a Claude lead the reviewer is not Claude; with a Codex lead it is not Codex. No reviewer is an agent that is turned off in Settings.",
+   "evidence": "Both dumps and the reviewer named in each.",
+   "drivesUI": true
+  },
+  {
+   "id": "reviewer-01",
+   "title": "Edit crew… opens the Crew screen; Add reviewer picks a different model",
+   "area": "crew-reviewer",
+   "issue": "ONR-85",
+   "steps": [
+    "With ax-drive: open New Session, press \"Edit crew\", dump `texts`.",
+    "Press \"Add reviewer\", dump `texts`.",
+    "Press Done, dump `texts` of New Session (the preset now reads Custom).",
+    "Press Cancel."
+   ],
+   "expected": "The Crew screen has three sections: Companions, Review rounds, Subagents. Add reviewer adds a row on an agent other than the lead and the ones already there. After Done, New Session shows Custom selected and the new reviewer in the summary.",
+   "evidence": "The dump.",
+   "drivesUI": true
+  },
+  {
+   "id": "roles-01",
+   "title": "Add another role… shows every companion role as a card",
+   "area": "crew-reviewer",
+   "issue": "ONR-85",
+   "steps": [
+    "Read the roles in /Applications/One Roof.app/Contents/Resources/agent-routing/companions.json.",
+    "With ax-drive: open New Session, press \"Edit crew\", press \"Add another role…\", dump `texts`.",
+    "Press the QA tester card, dump `texts` (a QA tester row appears).",
+    "Press Done, then Cancel."
+   ],
+   "expected": "One card per role in companions.json (10: Reviewer, Verifier, Test writer, Security reviewer, Plan reviewer, QA tester, Docs checker, Performance reviewer, UX & accessibility reviewer, Wrap-up checker), each with what it checks and when; Plan reviewer and Wrap-up checker say soon. The QA tester row is on an agent other than the lead.",
+   "evidence": "The role list from the file, the cards on screen, and the new row.",
+   "drivesUI": true
+  },
+  {
+   "id": "subagents-01",
+   "title": "Subagent modes are Model · Manual, with One Roof marked soon",
+   "area": "crew-subagents",
+   "issue": "ONR-86",
+   "steps": [
+    "With ax-drive: open New Session, press \"Edit crew\", dump `texts` around Subagents.",
+    "Pick Manual and dump `texts` (the cap and agent choices appear).",
+    "Try to press \"One Roof · soon\".",
+    "Press Done, then Cancel."
+   ],
+   "expected": "Model and Manual are the choices; \"One Roof · soon\" is shown and cannot be chosen; Manual shows \"Up to N helpers\" and a checkbox per switched-on agent. The word Auto does not appear.",
+   "evidence": "The dump and what pressing One Roof did.",
+   "drivesUI": true
+  },
+  {
+   "id": "delegate-01",
+   "title": "The delegation door refuses outside a managed Crew",
+   "area": "delegation",
+   "issue": "ONR-86",
+   "steps": [
+    "In your shell (not a managed session), run: \"/Applications/One Roof.app/Contents/MacOS/roofd\" ctl delegate --agent codex -- \"say hi\"; note the exit code and message.",
+    "Run: \"/Applications/One Roof.app/Contents/MacOS/roofd\" ctl delegate --agent codex --cwd /nonexistent-folder -- \"say hi\"."
+   ],
+   "expected": "Both are refused with a clear message and a non-zero exit; nothing starts (no new row in `\"/Applications/One Roof.app/Contents/MacOS/roofd\" ctl list`).",
+   "evidence": "Both outputs and exit codes, and `\"/Applications/One Roof.app/Contents/MacOS/roofd\" ctl list` before and after."
+  },
+  {
+   "id": "delegate-02",
+   "title": "The cap holds, even for helpers asked for at the same moment",
+   "area": "delegation",
+   "issue": "ONR-86",
+   "steps": [
+    "Run: cd ~/Projects/labs/oneroof/app && swift test --manifest-cache none --filter DelegationTests 2>&1 | tail -5"
+   ],
+   "expected": "All DelegationTests pass, including the race test (two reservations at once with one slot: exactly one wins) and the missing-folder test.",
+   "evidence": "The test summary line."
+  },
+  {
+   "id": "crewtab-01",
+   "title": "The Crew tab follows the session you select",
+   "area": "crew-tab",
+   "issue": "ONR-87",
+   "steps": [
+    "With ax-drive: open Sessions, select one session, open its Crew tab, dump `texts`.",
+    "Select a different session and dump `texts` again."
+   ],
+   "expected": "The Crew tab's lead and counts change to the selected session each time; counts match `\"/Applications/One Roof.app/Contents/MacOS/roofd\" ctl list` children for that session.",
+   "evidence": "Both dumps and the matching list rows.",
+   "drivesUI": true
+  },
+  {
+   "id": "review-01",
+   "title": "Review rounds restart for each change",
+   "area": "review-loop",
+   "issue": "ONR-83",
+   "steps": [
+    "Run: cd ~/Projects/labs/oneroof/app && swift test --manifest-cache none --filter 'ReviewLoop|LoopSessionScope' 2>&1 | tail -5",
+    "Read the round rules in help/crew.md."
+   ],
+   "expected": "The tests pass; the help says a review runs after each change, up to the round limit, and a new change starts its own rounds.",
+   "evidence": "The test summary and the help lines."
+  },
+  {
+   "id": "view-01",
+   "title": "View opens a closed session read-only on its Crew tab",
+   "area": "view",
+   "issue": "ONR-90",
+   "steps": [
+    "With ax-drive: open All sessions, find a finished row, press View, dump `texts`.",
+    "Check `\"/Applications/One Roof.app/Contents/MacOS/roofd\" ctl list` before and after."
+   ],
+   "expected": "The session opens on its Crew tab with its companions and subagents; nothing new starts.",
+   "evidence": "The dump and both lists.",
+   "drivesUI": true
+  }
+ ]
+}
