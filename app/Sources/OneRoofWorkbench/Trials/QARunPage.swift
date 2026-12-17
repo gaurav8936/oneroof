@@ -174,6 +174,12 @@ struct QARunPage: View {
                 }
             }
             Text(p.summary).wbFont(12.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+            if !p.drivesUI.isEmpty {
+                // Owner 2026-12-16: a run that clicks through the app says so before it starts.
+                Text("\(p.drivesUI.count) scenario\(p.drivesUI.count == 1 ? "" : "s") click through the app (\(p.drivesUI.map(\.id).joined(separator: ", "))). The run opens in its own QA window; while it works there, its clicks move whichever One Roof window is in front, so leave it be or switch to another app.")
+                    .wbFont(12).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Warning: this plan clicks through the app")
+            }
             facts([("Project", p.project), ("Initiative", p.initiative ?? "—"), ("Issues", p.issues.joined(separator: ", ")),
                    ("Tester", "\(p.agent ?? "Claude")\(p.skill.map { " · skill \($0)" } ?? "")")])
             Text("SCENARIOS").wbFont(10.5, .bold).foregroundStyle(t.text3.color).padding(.top, 4)

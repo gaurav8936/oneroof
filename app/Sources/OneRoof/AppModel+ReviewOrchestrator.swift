@@ -103,7 +103,7 @@ extension AppModel {
               !last.details.isEmpty else { return }
         let msg = OrchestrationPlanner.coderFixPrompt(
             round: orch.roundsThisChange,
-            maxRounds: orch.maxReviewRounds,
+            maxRounds: orch.roundLimit,
             reviewerAgent: last.reviewerAgent,
             verdictBody: last.details
         )
@@ -117,6 +117,8 @@ extension AppModel {
 
     private func maybeTriggerAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
         let sessionId = item.id
+        // Review R6 (Antigravity): a saved Crew with nobody to check each change never inspects git every tick.
+        if let crew = orch.crew, crew.eachChange.isEmpty { return }
         guard !Self.reviewDiffChecksInFlight.contains(sessionId) else { return }
         // ONR-65: every repo this session changed, wherever it started (a session at ~/Projects reviews the repos
         // it worked in, linked worktrees included).
@@ -334,7 +336,22 @@ extension AppModel {
                 settings: settings
             ).agent
         var agents = [first]
-        if orch.dualReview == true {
+        // ONR-85: every companion that checks each change, with its role; sessions without a saved Crew keep the
+        // reviewer / second-reviewer behaviour they had.
+        let roles = CompanionRoles.load()
+        var roleOf: [AgentKind: CompanionRole] = [:]
+        var modelOf: [AgentKind: String] = [:]
+        if let crew = orch.crew {
+            // Review R5 #3: with a saved Crew only its per-change companions check a change; none (plan-only, empty,
+            // all switched off) means no round at all — the old reviewer is only for sessions without a Crew.
+            let each = crew.eachChange(roles: roles).filter { settings.isAgentEnabled($0.agent) && $0.agent != item.session.agent }
+            guard !each.isEmpty else { return }
+            agents = each.map(\.agent)
+            for c in each {
+                roleOf[c.agent] = CompanionRoles.role(c.role, in: roles)
+                if let m = c.model, !m.isEmpty { modelOf[c.agent] = m }   // review R5 #4: the companion's own model
+            }
+        } else if orch.dualReview == true {
             let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
             if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled),
                second != first {
@@ -359,9 +376,10 @@ extension AppModel {
                 objective: item.session.objective.isEmpty ? item.session.name : item.session.objective,
                 doneWhen: item.session.notes,
                 round: roundInChange,
-                maxRounds: orch.maxReviewRounds,
+                maxRounds: orch.roundLimit,
                 verdictPath: verdictPath,
-                diffSummary: diffSummary
+                diffSummary: diffSummary,
+                role: roleOf[agent] ?? .reviewer
             )
             // ONR-56: the standing reviewer of this agent for this primary, from any earlier run, not just this one.
             let prevId = ReviewSessionPolicy.standingReviewer(
@@ -378,7 +396,8 @@ extension AppModel {
                 wantedAgent: agent,
                 roundsWithReviewer: prevId.map { ReviewSessionPolicy.roundsReviewed(by: $0, in: orch.rounds) } ?? 0,
                 deadlocked: ReviewSessionPolicy.isDeadlocked(orch.rounds, reviewer: agent),
-                ownerAskedFresh: orch.freshReviewerNext == true))
+                ownerAskedFresh: orch.freshReviewerNext == true,
+                reviewerModel: prevItem?.session.model, wantedModel: modelOf[agent]))   // review R6 #3
             switch decision {
             case .reuse(let sid):
                 // Same reviewer, next round: the new round's prompt goes into its live conversation.
@@ -391,18 +410,19 @@ extension AppModel {
             case .newSession:
                 let revDefaults = settings.defaults(for: agent)
                 var revSession = Session(
-                    name: agents.count == 1 ? "Review R\(nextRound): \(item.session.name)" : "Review R\(nextRound) · \(agent.displayName): \(item.session.name)",
+                    // ONR-87: one row per companion, named by its role (the same session takes every round).
+                    name: "\((roleOf[agent] ?? .reviewer).title) · \(agent.displayName): \(item.session.name)",
                     agent: agent,
                     account: revDefaults.account,
                     repoPath: repo,
                     workstream: item.session.workstream,
-                    objective: "Adversarial review round \(roundInChange)/\(orch.maxReviewRounds) for \(item.session.name)",
+                    objective: "Adversarial review round \(roundInChange)/\(orch.roundLimit) for \(item.session.name)",
                     openingMessage: prompt,
                     tags: ["review", "adversarial"],
                     lifecycle: .next,
                     startInRepo: true,
-                    model: agent == orch.reviewerAgent ? (orch.reviewerModel ?? (revDefaults.model.isEmpty ? nil : revDefaults.model))
-                        : (revDefaults.model.isEmpty ? nil : revDefaults.model),
+                    model: modelOf[agent] ?? (agent == orch.reviewerAgent ? (orch.reviewerModel ?? (revDefaults.model.isEmpty ? nil : revDefaults.model))
+                        : (revDefaults.model.isEmpty ? nil : revDefaults.model)),
                     ticket: item.session.ticket,
                     ticketId: item.session.ticketId,
                     ticketTeam: item.session.ticketTeam
@@ -419,7 +439,7 @@ extension AppModel {
 
         let record = ReviewRoundRecord(
             round: nextRound,
-            reviewerAgent: first,
+            reviewerAgent: agents.first ?? first,
             reviewerSessionId: parts.first?.sessionId,
             verdict: .pending,
             summary: parts.count > 1 ? "Two reviewers at work…" : "Reviewing diff…",
@@ -431,7 +451,7 @@ extension AppModel {
         )
         var rec = record
         rec.change = counted.changeCount; rec.roundInChange = roundInChange
-        orch.reviewerAgent = first
+        orch.reviewerAgent = agents.first ?? first
         orch.beginRound(sameChange: sameChange)
         orch.goOnWithVerdictsInHand = nil   // review R2: a new round starts waiting again
         orch.reviewPhase = .reviewing
@@ -509,10 +529,10 @@ extension AppModel {
             s.orchestration = o
         }
 
-        if merged.kind == .findings, roundNum < orch.maxReviewRounds {
+        if merged.kind == .findings, roundNum < orch.roundLimit {
             let fixText = OrchestrationPlanner.coderFixPrompt(
                 round: roundNum,
-                maxRounds: orch.maxReviewRounds,
+                maxRounds: orch.roundLimit,
                 reviewerAgent: revAgent,
                 verdictBody: merged.body
             )

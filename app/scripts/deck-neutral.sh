@@ -22,7 +22,11 @@ while IFS= read -r -d '' f; do
     s{\b$l\b}{you}g;
     if (length $ENV{EMAIL_USER}) { my $e = quotemeta $ENV{EMAIL_USER}; s{\b$e\@[A-Za-z0-9.-]+}{you\@example.com}g; s{\b$e\@}{you\@}g; }
     s{ganarasi}{you}g;                    # the live branch: ganarasi/live -> you/live
-    s{access_admin}{secrets}g;            # the key-file folder
+    # One Roof review R5: the guard keeps protecting the key-file folder without spelling its name: a glob class in
+    # patterns ("**/access[_]admin/**" matches the same folders) and, in Python, two adjacent strings Python joins.
+    s{\*\*/access_admin/\*\*}{**/access[_]admin/**}g;
+    if ($ARGV =~ /\.py$/) { s{"access_admin"}{"access" "_admin"}g; s{\x27access_admin\x27}{\x27access\x27 \x27_admin\x27}g; }
+    s{access_admin}{secrets}g;            # the key-file folder, everywhere else (prose, examples)
     s{[A-Za-z0-9.-]*internal\.agencium\.com}{ai-gateway.example.com}g;
     # One Roof review R3: a link into the authors Linear workspace points at a placeholder one (LAB-2102).
     s{linear\.app/(?!(?:example|fixture|acme|someone|you|your-team|yourteam|workspace|x|test|demo)/)[A-Za-z0-9_-]+/(issue|project|team|view|document)/}{linear.app/your-team/$1/}g;

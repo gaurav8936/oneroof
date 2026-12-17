@@ -45,7 +45,8 @@
         "Compare the card names on screen with the table."
       ],
       "expected": "Fireworks rows include GLM-5.3-Flash, GLM-5.3, Kimi K3, DeepSeek V4.1 Flash, MiniMax M3, MiniMax M3.1 Flash, Inkling 2 Small, Nemotron Lightning 3.5, HY4 Flash, Muse Spark Open and gpt-oss-120b. Inkling 2 Mini, Qwen 4 Max and Devstral 2 are listed as left out with reasons and do not appear as cards. Each card on screen has at least one route.",
-      "evidence": "The table rows you counted and the on-screen card names."
+      "evidence": "The table rows you counted and the on-screen card names.",
+      "drivesUI": true
     },
     {
       "id": "openweight-02",
@@ -71,7 +72,8 @@
         "Do NOT press Add key and never paste anything. Press Cancel."
       ],
       "expected": "If no Fireworks key is saved, the sheet says 'Fireworks key missing' and offers 'Add Fireworks key…', and Launch is not available. If a key is saved, the route shows ready instead — say which case you saw.",
-      "evidence": "The texts dump lines about the route and key."
+      "evidence": "The texts dump lines about the route and key.",
+      "drivesUI": true
     },
     {
       "id": "keys-02",
@@ -84,7 +86,8 @@
         "Do not press Sign in."
       ],
       "expected": "A seat whose home has no auth.json with a token shows '<seat> is not signed in' and 'Sign in…'; a signed-in seat shows no such notice. Gemini never shows the notice (it may use an API key).",
-      "evidence": "Which homes have auth.json, and the notice lines per seat."
+      "evidence": "Which homes have auth.json, and the notice lines per seat.",
+      "drivesUI": true
     },
     {
       "id": "resume-01",
@@ -97,7 +100,8 @@
         "Hover help is not needed; the button titles are enough."
       ],
       "expected": "Codex, Kimi, Antigravity and Gemini History rows show Resume (not 'Can't resume'); OpenCode/Goose rows say they start fresh; Claude rows show Resume.",
-      "evidence": "The counts and the rows/buttons you saw."
+      "evidence": "The counts and the rows/buttons you saw.",
+      "drivesUI": true
     },
     {
       "id": "resume-02",
@@ -112,7 +116,8 @@
         "Close that session afterwards (do not send it any prompt)."
       ],
       "expected": "A Codex session starts in the row's folder and account with `resume <id>` matching the rollout you picked; no opening message is re-sent.",
-      "evidence": "The rollout id you expected and the command/screen you saw."
+      "evidence": "The rollout id you expected and the command/screen you saw.",
+      "drivesUI": true
     },
     {
       "id": "review-01",
@@ -149,7 +154,8 @@
         "After you have written at least 3 result lines, with ax-drive open QA (place QA), press \"Run\", then \"Results\", dump `texts`, and check your results show."
       ],
       "expected": "The run's session is a normal Claude session in Sessions (tagged qa-run:<id>), run.json points at it, and QA › Run › Results lists this run with the results written so far.",
-      "evidence": "The session row, run.json sessionId, and the Results texts."
+      "evidence": "The session row, run.json sessionId, and the Results texts.",
+      "drivesUI": true
     }
   ]
 }

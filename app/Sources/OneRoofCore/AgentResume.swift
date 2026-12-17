@@ -193,17 +193,29 @@ public enum AgentResume {
 
     /// One Roof review R3 #3 · Gemini resumes only "latest": refuse when Gemini's own records (any project of this
     /// account) hold a conversation started after this session's window, which "latest" would open instead.
-    public static func geminiNewerConversation(after launchedAt: Date, number: Int, home: String = NSHomeDirectory()) -> Bool {
+    /// Review R6 #1 · Gemini's own project folder for `folder` (its `projects.json` maps folders to project names).
+    public static func geminiChats(folder: String, number: Int, home: String = NSHomeDirectory()) -> String? {
+        let g = AgentAccounts.folder(.gemini, number, home: home) + "/.gemini"
+        guard let d = FileManager.default.contents(atPath: g + "/projects.json"),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let projects = j["projects"] as? [String: String] else { return nil }
+        let f = (folder as NSString).standardizingPath
+        guard let name = projects.first(where: { ($0.key as NSString).standardizingPath == f })?.value else { return nil }
+        return g + "/tmp/" + name + "/chats"
+    }
+
+    /// Review R4/R5/R6: "latest" is this session's only on a positive match IN ITS OWN PROJECT: exactly one chat there
+    /// begun since the launch, inside its window (so it is that project's latest). No project, no chat, a sole later
+    /// chat, or two chats: refuse. Chats of other projects neither allow nor block it.
+    public static func geminiNewerConversation(after launchedAt: Date, number: Int, folder: String, home: String = NSHomeDirectory()) -> Bool {
+        guard let chats = geminiChats(folder: folder, number: number, home: home) else { return true }
         let fm = FileManager.default
-        let tmp = AgentAccounts.folder(.gemini, number, home: home) + "/.gemini/tmp"
-        let cutoff = launchedAt.addingTimeInterval(window)
-        for project in (try? fm.contentsOfDirectory(atPath: tmp)) ?? [] {
-            let chats = tmp + "/" + project + "/chats"
-            for f in (try? fm.contentsOfDirectory(atPath: chats)) ?? [] {
-                let a = try? fm.attributesOfItem(atPath: chats + "/" + f)
-                if let d = (a?[.creationDate] as? Date) ?? (a?[.modificationDate] as? Date), d > cutoff { return true }
-            }
+        var since: [Date] = []
+        for f in (try? fm.contentsOfDirectory(atPath: chats)) ?? [] {
+            let a = try? fm.attributesOfItem(atPath: chats + "/" + f)
+            if let d = (a?[.creationDate] as? Date) ?? (a?[.modificationDate] as? Date), d >= launchedAt.addingTimeInterval(-5) { since.append(d) }
         }
+        guard since.count == 1, let only = since.first, only <= launchedAt.addingTimeInterval(window) else { return true }
         return false
     }
 

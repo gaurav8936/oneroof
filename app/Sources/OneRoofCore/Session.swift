@@ -258,7 +258,10 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     public var launchArgs: [String] {
         guard agent.isAgent else { return [] }
         let m = model?.trimmingCharacters(in: .whitespaces) ?? ""
-        return (m.isEmpty ? [] : ["--model", m]) + PermissionMode.launchArgs(agentArgs, mode: permissionMode, agent: agent, flags: permissionFlags)
+        // ONR-86: managed delegation switches the agent's own subagent tool off (where its CLI can), so One Roof's door
+        // and its cap are the only way helpers start.
+        let off = orchestration?.crew?.subagents.mode == .managed ? Delegation.builtInOff(agent).filter { !agentArgs.contains($0) } : []
+        return (m.isEmpty ? [] : ["--model", m]) + PermissionMode.launchArgs(agentArgs, mode: permissionMode, agent: agent, flags: permissionFlags) + off
     }
 
     /// A plain terminal's runtime id; herdr-era rows hold "term:<terminal_id>".

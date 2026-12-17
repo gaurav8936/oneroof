@@ -130,4 +130,31 @@ final class HostedWorkspaceRootTests: XCTestCase {
         let bare = try tempRoot(); defer { try? FileManager.default.removeItem(at: bare) }
         XCTAssertEqual(HostedPreparation.workspaceKitDenyRules(workspace: bare.path).count, 0)
     }
+
+    /// Review R4: only the kit's `deny:` entries become denies; folders a `**/<name>/**` rule names are also protected by
+    /// path, because the kit's shell check enforces paths (protected_read).
+    func test_R4_onlyDenySectionAndNamedFoldersProtectedByPath() throws {
+        let ws = try tempRoot(); defer { try? FileManager.default.removeItem(at: ws) }
+        let perms = ws.appendingPathComponent("labs/my-kit/kit/permissions")
+        try FileManager.default.createDirectory(at: perms, withIntermediateDirectories: true)
+        try Data("""
+        allow:
+          - {action: read, pattern: "src/**", why: sources}
+        ask:
+          - {action: edit, pattern: "docs/**", why: docs}
+        deny:
+          - {action: read, pattern: "**/private_x/**", why: private}
+        """.utf8).write(to: perms.appendingPathComponent("standard.yaml"))
+        XCTAssertEqual(HostedPreparation.workspaceKitDenyRules(workspace: ws.path).map { $0["pattern"] ?? "" }, ["**/private_x/**"])
+        let a = ws.appendingPathComponent("_common/private_x"), b = ws.appendingPathComponent("apps/web/private_x")
+        for d in [a, b, ws.appendingPathComponent("node_modules/x/private_x")] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        let found = HostedPreparation.foldersNamed(by: ["**/private_x/**", "src/**"], in: ws.path)
+        XCTAssertEqual(found, [HostedPreparation.fullPath(a.path), HostedPreparation.fullPath(b.path)].sorted(), "dependency folders are skipped")
+        let runtime = HostedRuntimeConfiguration(pythonExecutable: "/usr/bin/python3", kitDirectory: "/opt/kit",
+                                                 nativeExecutables: ["goose": "/pinned/goose"], storageDirectory: "/tmp/hosted-private")
+        let plan = try HostedPreparation.plan(connection: connection(key: "/private/external.key"), runtime: runtime, agent: .goose,
+                                              repo: ws.path, sharedDocs: "/tmp/shared-docs", workspace: ws.path)
+        let read = ((plan.kitConfig["permissions"] as? [String: Any])?["protected_read"] as? [String]) ?? []
+        XCTAssertTrue(read.contains(HostedPreparation.fullPath(a.path)) && read.contains(HostedPreparation.fullPath(b.path)))
+    }
 }

@@ -39,6 +39,18 @@ extension AppModel {
         }
     }
 
+    /// ONR-90 · View from All sessions: the session in its window, on its Crew tab. Nothing starts or resumes; an
+    /// archived one is only shown (it stays archived).
+    func catalogView(_ id: String) {
+        guard let i = item(id) else { return }
+        reveal(i)
+        let w = window(workspaceId(of: i)) ?? active
+        w.selectedId = i.id
+        w.traceFocus = i.id
+        w.v2Trace = false
+        show(.subagents, in: w)
+    }
+
     /// LAB-1538 · Close from All sessions: end what runs for it (agent, shell, holder); the row stays.
     func catalogClose(_ id: String) {
         guard let i = item(id) else { return }

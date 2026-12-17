@@ -38,6 +38,8 @@ public enum SessionTree {
 /// Why a review round opened a new reviewer session instead of continuing with the reviewer it already has.
 public enum ReviewSessionReason: String, Codable, Equatable, Sendable, CaseIterable {
     case firstRound, reviewerGone, differentVendor, newScope, contextFull, deadlock, ownerAsked
+    /// Review R6 #3: the Crew asks for a model the live reviewer is not running.
+    case differentModel
 
     public var label: String {
         switch self {
@@ -48,6 +50,7 @@ public enum ReviewSessionReason: String, Codable, Equatable, Sendable, CaseItera
         case .contextFull: return "the reviewer already did \(ReviewSessionPolicy.maxRoundsPerReviewerSession) rounds (fresh context)"
         case .deadlock: return "the same findings came back twice (fresh judge)"
         case .ownerAsked: return "you asked for a fresh reviewer"
+        case .differentModel: return "a different model was chosen for this reviewer"
         }
     }
 }
@@ -80,12 +83,17 @@ public enum ReviewSessionPolicy {
         public var deadlocked: Bool
         public var scopeChanged: Bool
         public var ownerAskedFresh: Bool
+        /// Review R6 #3: the model the live reviewer runs, and the one the Crew asks for (nil: no particular model).
+        public var reviewerModel: String?
+        public var wantedModel: String?
 
         public init(reviewerSessionId: String?, reviewerAlive: Bool, reviewerAgent: AgentKind?, wantedAgent: AgentKind,
-                    roundsWithReviewer: Int, deadlocked: Bool = false, scopeChanged: Bool = false, ownerAskedFresh: Bool = false) {
+                    roundsWithReviewer: Int, deadlocked: Bool = false, scopeChanged: Bool = false, ownerAskedFresh: Bool = false,
+                    reviewerModel: String? = nil, wantedModel: String? = nil) {
             self.reviewerSessionId = reviewerSessionId; self.reviewerAlive = reviewerAlive; self.reviewerAgent = reviewerAgent
             self.wantedAgent = wantedAgent; self.roundsWithReviewer = roundsWithReviewer; self.deadlocked = deadlocked
             self.scopeChanged = scopeChanged; self.ownerAskedFresh = ownerAskedFresh
+            self.reviewerModel = reviewerModel; self.wantedModel = wantedModel
         }
     }
 
@@ -94,6 +102,9 @@ public enum ReviewSessionPolicy {
         guard let sid = i.reviewerSessionId else { return .newSession(.firstRound) }
         if !i.reviewerAlive { return .newSession(.reviewerGone) }
         if let a = i.reviewerAgent, a != i.wantedAgent { return .newSession(.differentVendor) }
+        if let w = i.wantedModel?.trimmingCharacters(in: .whitespaces), !w.isEmpty, (i.reviewerModel ?? "") != w {
+            return .newSession(.differentModel)
+        }
         if i.scopeChanged { return .newSession(.newScope) }
         // ONR-56 (owner 12-15, supersedes the per-task part of 20261214_01): the reviewer stays with the conversation.
         // Rounds used and repeated findings no longer open a new session; the owner's "fresh reviewer" still does.
@@ -265,7 +276,7 @@ public enum ReviewFold {
         if working > 0 { parts.append("\(working) working") }
         if let o = orchestration, o.currentRound > 0 {
             if (o.changeCount ?? 1) > 1 { parts.append("change \(o.changeCount ?? 1)") }
-            parts.append("round \(o.roundsThisChange)/\(o.maxReviewRounds)")
+            parts.append("round \(o.roundsThisChange)/\(o.roundLimit)")
             if let last = o.rounds.last { parts.append(last.verdict.rawValue.uppercased()) }
         }
         return parts.joined(separator: " · ")
@@ -375,7 +386,7 @@ public enum AgentTrace {
                 if let end = r.finishedAt {
                     events.append(TraceEvent(id: "verdict:\(r.round)", at: end, kind: .verdict, from: reviewers.first?.sessionId ?? "",
                                              to: rootId, text: "Round \(r.round) verdict: \(r.verdict.rawValue.uppercased()) — \(r.summary)"))
-                    if r.verdict == .findings, r.changeRound < o.maxReviewRounds {
+                    if r.verdict == .findings, r.changeRound < o.roundLimit {
                         events.append(TraceEvent(id: "fix:\(r.round)", at: end.addingTimeInterval(0.001), kind: .findingsSent,
                                                  from: rootId, to: rootId, text: "Round \(r.round) findings sent back to the coder"))
                     }

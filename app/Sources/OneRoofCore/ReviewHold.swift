@@ -37,7 +37,9 @@ public enum ReviewHold {
     public static func pillLabel(reviewers: [String], in o: SessionOrchestration?, open: Bool, now: Date = Date()) -> String {
         let n = reviewers.count
         let withFindings = reviewers.filter { if case .findings = state(of: $0, in: o, now: now) { return true }; return false }.count
-        return "\(n) reviewer\(n == 1 ? "" : "s")" + (!open && withFindings > 0 ? " · \(withFindings) with findings" : "")
+        // ONR-87: a session with a Crew calls them companions (reviewer, verifier, …); older sessions keep "reviewers".
+        let noun = o?.crew != nil ? "companion" : "reviewer"
+        return "\(n) \(noun)\(n == 1 ? "" : "s")" + (!open && withFindings > 0 ? " · \(withFindings) with findings" : "")
     }
 
     /// The note a reviewer that was not waited for gets in place of a verdict.

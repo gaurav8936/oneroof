@@ -24,6 +24,7 @@ enum SessionCtl {
       capture <s> [--lines N]               its screen (the bottom N lines; default all of it)
       send <s> <text> [--submit]            type into it (this session or one it started)
       run [--label L] [--cwd D] -- <argv>   start a session as a child of this one; prints its id
+      delegate --agent A[:model] [--cwd D] -- <task>   start a helper agent on a task (managed Crew; checks its cap)
       kill <s>                              end it (this session or one it started)
       wait <s> --for-text RE | --for-port | --for-idle | --for-exit [--timeout SEC]   (default 300 s)
       api list | describe <name> | call <method> [JSON | @file | -]   roofd describes itself (`roof api`)
@@ -77,6 +78,8 @@ enum SessionCtl {
             return json ? emit(["id": id, "sent": true], json: true) : ""
         case "run", "new":
             return try start(rest, json: json)
+        case "delegate":
+            return try delegate(rest, json: json)
         case "kill", "close":
             let id = try resolve(try one(rest, "kill <s>"))
             try mayChange(id)
@@ -114,6 +117,37 @@ enum SessionCtl {
                                   r["status"] as? String ?? "", (r["parent"] as? String).map { "parent " + $0 } ?? ""]
             return cols.joined(separator: "\t")
         }.joined(separator: "\n")
+    }
+
+    /// ONR-86 · the one door for helpers when the caller's Crew manages its subagents: allowed agent, under the cap.
+    static func delegate(_ rest: [String], json: Bool) throws -> String {
+        guard let dash = rest.firstIndex(of: "--"), dash + 1 < rest.count,
+              let spec = value(Array(rest[..<dash]), "--agent") else {
+            throw Failure(code: .usage, message: "delegate --agent A[:model] [--cwd D] -- <task>")
+        }
+        let opts = Array(rest[..<dash]), task = rest[(dash + 1)...].joined(separator: " ")
+        guard let caller = ProcessInfo.processInfo.environment["ONEROOF_SESSION"], !caller.isEmpty else {
+            throw Failure(code: .denied, message: "delegate runs from inside a One Roof session")
+        }
+        let parts = spec.split(separator: ":", maxSplits: 1).map(String.init)
+        guard let agent = AgentKind.allCases.first(where: { $0.rawValue == parts[0].lowercased() }) else {
+            throw Failure(code: .usage, message: "unknown agent \(parts[0])")
+        }
+        let model = parts.count > 1 ? parts[1] : nil
+        let stored = (try? SessionStore())?.all() ?? []
+        guard let lead = Delegation.session(runtime: caller, in: stored) else {
+            throw Failure(code: .notFound, message: "this session (\(caller)) is not in One Roof's records")
+        }
+        let started = try list().filter { ($0["parent"] as? String) == caller && Delegation.isDelegated(label: $0["label"] as? String ?? "") }.count
+        if let why = Delegation.refusal(policy: lead.orchestration?.crew?.subagents, agent: agent, started: started) {
+            throw Failure(code: .denied, message: why)
+        }
+        guard let argv = Delegation.command(agent: agent, model: model, task: task) else {
+            throw Failure(code: .usage, message: "\(agent.displayName) cannot run as a subagent")
+        }
+        var runOpts = ["--label", Delegation.label(agent: agent, n: started + 1)]
+        if let cwd = value(opts, "--cwd") { runOpts += ["--cwd", cwd] }
+        return try start(runOpts + ["--"] + argv, json: json)
     }
 
     static func start(_ rest: [String], json: Bool) throws -> String {

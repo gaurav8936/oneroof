@@ -149,9 +149,8 @@ final class QARunCenter {
 
     /// The bundled plans (Resources/qa/plans), copied into One Roof's QA folder the first time.
     static var bundledPlans: String? {
-        if let r = Bundle.main.resourcePath, FileManager.default.fileExists(atPath: r + "/qa/plans") { return r + "/qa/plans" }
-        let dev = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../Resources/qa/plans").standardized.path
-        return FileManager.default.fileExists(atPath: dev) ? dev : nil
+        // Review R4 (Antigravity #1): the app's resource lookup; a #filePath here baked this Mac's path into releases.
+        AppResources.path(bundled: "qa/plans", checkout: "app/Resources/qa/plans")
     }
 
     func model(app: AppModel, win: WindowState?) -> QARunModel {
@@ -179,10 +178,29 @@ final class QARunCenter {
 
     static func window() -> MainWindowController? { NSApp.keyWindow?.windowController as? MainWindowController }
 
+    /// One Roof's "QA" window: the one open, else one made and opened now.
+    static func qaWindow(app: AppModel) -> WindowState? {
+        if let w = app.windows.first(where: { $0.name == "QA" }) {
+            if MainWindowController.forWorkspace(w.id) == nil { _ = (NSApp.delegate as? AppDelegate)?.openWindow(for: w) }
+            return w
+        }
+        guard let delegate = NSApp.delegate as? AppDelegate else { return nil }
+        let r = WorkspaceStore.shared.create(name: "QA", colour: nil)
+        let w = WindowState(id: r.id, name: r.name, colour: r.colour)
+        app.adopt(w)
+        _ = delegate.openWindow(for: w)
+        return w
+    }
+
     /// The tester: a new session (agent from the plan, Claude by default) at ~/Projects with the plan as its opening
     /// message and the run in its tags; started now, not selected (QA stays in front).
     static func start(_ plan: QAPlan, run: QARunRecord, app: AppModel, win: WindowState?, report: (String) -> Void) -> (id: String, name: String)? {
-        let agent = AgentKind.allCases.first { $0.rawValue == (plan.agent ?? "claude").lowercased() || $0.displayName.lowercased() == (plan.agent ?? "claude").lowercased() } ?? .claude
+        // Review R4 (Codex #5): only an omitted tester means Claude; a name One Roof does not know is refused.
+        let wanted = (plan.agent ?? "claude").trimmingCharacters(in: .whitespaces).lowercased()
+        guard let agent = AgentKind.allCases.first(where: { $0.rawValue == wanted || $0.displayName.lowercased() == wanted }) else {
+            report("The plan's tester \"\(plan.agent ?? "")\" is not an agent One Roof knows (claude, codex, kimi, gemini, agy…). Fix the plan.")
+            return nil
+        }
         guard app.settings.isAgentEnabled(agent) else { report("\(agent.displayName) is turned off in Settings."); return nil }
         // Review R2 #1: a tester runs on a subscription agent; a hosted one needs a connection and model picked first.
         guard agent.isAgent, !agent.isHosted else { report("QA testers run on a subscription agent (Claude, Codex, …), not \(agent.displayName)."); return nil }
@@ -194,7 +212,14 @@ final class QARunCenter {
                         tags: ["qa", "qa-run:\(run.id)"], lifecycle: .next, startInRepo: false,
                         model: d.model.isEmpty ? nil : d.model)
         s.ticketTeam = plan.project.split(separator: "-").first.map(String.init)
-        app.createPlanned(s, launchNow: true, in: win, select: false)
+        // QA run 1 sat at its first command: the tester got no permission mode (Manual). It starts in the owner's mode
+        // for that agent (Settings › Permissions, Auto by default), as New Session does.
+        let m = app.settings.permissionMode(for: agent)
+        s.permissionMode = m
+        s.permissionFlags = app.settings.permissionFlags(for: agent, mode: m)
+        // Owner 2026-12-16: a QA run never lands in the window you work in: its own "QA" window (made the first time).
+        let qaWindow = Self.qaWindow(app: app)
+        app.createPlanned(s, launchNow: true, in: qaWindow ?? win, select: qaWindow != nil)
         NSLog("One Roof: QA run \(run.id) started as session \(s.name) (ONR-89)")
         return (s.id, s.name)
     }

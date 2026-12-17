@@ -121,4 +121,40 @@ final class QARunTests: XCTestCase {
         store.seed(from: bundle)
         XCTAssertEqual(store.plans().first?.title, "mine", "an edited plan is kept")
     }
+
+    func test_R4_aPlanWithRepeatedOrBlankIdsNeverStarts() throws {
+        let store = tempStore(); defer { try? FileManager.default.removeItem(atPath: store.base) }
+        var p = plan(); p.scenarios[1].id = "a-01"
+        XCTAssertEqual(p.problem, "Scenario ids must be unique; repeated: a-01.")
+        XCTAssertThrowsError(try store.newRun(p)) { XCTAssertTrue("\($0)".contains("a-01")) }
+        XCTAssertTrue(store.runs().isEmpty, "no run folder is left")
+        p.scenarios[1].id = "  "
+        XCTAssertEqual(p.problem, "A scenario has no id.")
+        p.scenarios = []
+        XCTAssertNotNil(p.problem)
+        XCTAssertNil(plan().problem)
+    }
+
+    func test_R5_newlineOnlyOrMultilineIdsAreRefused() throws {
+        var p = plan(); p.scenarios[0].id = "\n"
+        XCTAssertEqual(p.problem, "A scenario has no id.")
+        p.scenarios[0].id = " \r\n\t "
+        XCTAssertEqual(p.problem, "A scenario has no id.")
+        p.scenarios[0].id = "a-01\nb"
+        XCTAssertNotNil(p.problem)
+        let store = tempStore(); defer { try? FileManager.default.removeItem(atPath: store.base) }
+        XCTAssertThrowsError(try store.newRun(p)); XCTAssertTrue(store.runs().isEmpty)
+    }
+
+    func test_ONR89_scenariosThatClickThroughTheAppAreMarkedAndToldWhere() throws {
+        let bundled = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources/qa/plans").standardized.path
+        let store = tempStore(); defer { try? FileManager.default.removeItem(atPath: store.base) }
+        store.seed(from: bundled)
+        let p = try XCTUnwrap(store.plans().first { $0.id == "onr-bugs-and-asks-20261216" })
+        XCTAssertEqual(Set(p.drivesUI.map(\.id)), ["openweight-01", "keys-01", "keys-02", "resume-01", "resume-02", "qa-01"])
+        let run = try store.newRun(p)
+        let brief = QARunBrief.opening(plan: p, run: run, resultsPath: store.resultsPath(run.id))
+        XCTAssertTrue(brief.contains("One Roof's \"QA\" window"))
+        XCTAssertNil(plan().drivesUI.first, "a plan with no UI scenarios warns about nothing")
+    }
 }

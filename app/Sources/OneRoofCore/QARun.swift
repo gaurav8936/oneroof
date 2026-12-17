@@ -25,11 +25,13 @@ public struct QAScenario: Codable, Equatable, Identifiable, Sendable {
     public var evidence: String?
     /// The tester may change things (start sessions, edit settings) only when this says so; else read and observe.
     public var mayChange: Bool?
+    /// The tester clicks through the running app (Accessibility): the window in front moves while it runs.
+    public var drivesUI: Bool?
 
     public init(id: String, title: String, area: String, issue: String? = nil, steps: [String], expected: String,
-                evidence: String? = nil, mayChange: Bool? = nil) {
+                evidence: String? = nil, mayChange: Bool? = nil, drivesUI: Bool? = nil) {
         self.id = id; self.title = title; self.area = area; self.issue = issue; self.steps = steps; self.expected = expected
-        self.evidence = evidence; self.mayChange = mayChange
+        self.evidence = evidence; self.mayChange = mayChange; self.drivesUI = drivesUI
     }
 }
 
@@ -55,6 +57,20 @@ public struct QAPlan: Codable, Equatable, Identifiable, Sendable {
     }
 
     public var areas: [String] { Array(Set(scenarios.map(\.area))).sorted() }
+
+    /// The scenarios that click through the app (owner 2026-12-16: say so before a run starts).
+    public var drivesUI: [QAScenario] { scenarios.filter { $0.drivesUI == true } }
+
+    /// Review R4 (Codex #4): why this plan cannot run (blank or repeated scenario ids, no scenarios), nil when it can.
+    public var problem: String? {
+        if scenarios.isEmpty { return "The plan has no scenarios." }
+        // Review R5 #5: an id is one line with something on it (no newline-only or multi-line ids).
+        let ids = scenarios.map { $0.id.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if ids.contains("") { return "A scenario has no id." }
+        if let bad = scenarios.first(where: { $0.id.contains(where: { $0.isNewline }) }) { return "Scenario id \"\(bad.id.replacingOccurrences(of: "\n", with: "\\n"))\" spans lines." }
+        let dup = Dictionary(grouping: ids, by: { $0 }).filter { $0.value.count > 1 }.keys.sorted()
+        return dup.isEmpty ? nil : "Scenario ids must be unique; repeated: \(dup.joined(separator: ", "))."
+    }
 }
 
 public enum QAVerdict: String, Codable, CaseIterable, Sendable {
@@ -195,7 +211,10 @@ public final class QAStore: @unchecked Sendable {
     }
 
     /// A new run of `plan`: its folder, its record, an empty results file the tester appends to.
+    public struct PlanError: Error, CustomStringConvertible { public let description: String }
+
     public func newRun(_ plan: QAPlan, now: Date = Date()) throws -> QARunRecord {
+        if let why = plan.problem { throw PlanError(description: why) }
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd-HHmmss"
         // Review R1 #1: a short random suffix, and the folder must be new (two starts in one second never share one).
         let id = "\(f.string(from: now))-\(plan.id)-\(UUID().uuidString.prefix(6).lowercased())"
@@ -267,6 +286,7 @@ public enum QARunBrief {
             lines.append("   Expected: \(s.expected)")
             if let e = s.evidence { lines.append("   Evidence: \(e)") }
             lines.append(s.mayChange == true ? "   You may change things this scenario needs (and undo them after)." : "   Read and observe only: change nothing.")
+            if s.drivesUI == true { lines.append("   This one clicks through the app: work in One Roof's \"QA\" window (bring it to the front first), never in the owner's other windows.") }
         }
         lines += [
             "",

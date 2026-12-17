@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased (dev) — Review sessions you can see, steer and close
+## Unreleased (dev) — Crew, QA › Run, open-weight coding models, Resume for every agent
+
+- **Crew: companions check the work, subagents share it.** New Session has a **Companions** row on every tab (Auto, Closed-Weight, Open-Weight): a reviewer from another vendor by default, a second reviewer, and **+ Add companion** for a verifier, test writer, security reviewer or plan reviewer on any coding agent. Rounds now read "Ask me after N rounds on one change". Roles live in `agent-routing/companions.json`, so a new role needs no code (ONR-84, ONR-85, ONR-87).
+- **Subagents you can cap.** A **Subagents** row on every tab: *Off* (the agent's own helpers, unlimited) or *Managed*, where `roof session delegate` is the one way to start a helper (allowed agents, an enforced cap, Claude's own subagent tool off), and each helper is a child session (ONR-86).
+- **The Crew tab** (was Subagents) shows the lead, "Subagents n of cap", "Change k · round r of N", and each companion with what it is doing and its latest verdict. Companion sessions are named by role ("Verifier · Kimi: …"), one row each (ONR-87).
+- **View a finished session.** All sessions has **View** next to Resume: the session as it was, on its Crew tab; nothing starts (ONR-90).
+- **QA › Run (⌘3).** A plan of scenarios tied to a project, initiative and issues runs as a **new session** in its own **QA** window; results come back to Run › Results, filtered by project, initiative, plan, area and verdict. Scenarios that click through the app are flagged before a run (ONR-89).
+- **The review loop follows the work.** Commits in a worktree are reviewed, files that were already there never count, rounds are counted per change, and the loop keeps watching after a pass (ONR-83).
+- **Open-weight coding models on Fireworks.** Ten cost/perf-lab models that passed a coding check on OpenCode and Goose (GLM-5.3, Kimi K3, MiniMax M3.1 Flash, Nemotron Lightning 3.5, HY4 Flash, Inkling 2 Small, Muse Spark Open, …); models that failed or have no open weights are listed as left out, with the reason. OpenCode and Goose sessions start again from the bundled kit (ONR-78, ONR-79).
+- **A missing key or sign-in says so, where you are.** "Fireworks key missing · Add Fireworks key…" on the route (saved owner-only, protected at every launch) and "Codex2 is not signed in · Sign in…" on the seat (ONR-82).
+- **Resume for every agent.** Codex, Kimi, Antigravity and Gemini rows resume their own conversation (found by folder, start time and account); hosted OpenCode/Goose say why they start fresh (ONR-80).
+
+## Earlier (dev) — Review sessions you can see, steer and close
 
 - **Closing a session closes the sessions it started.** Close or Delete on a coder session now stops its review loop and ends its reviewer and helper sessions too; the confirm dialog names them. The automatic idle rules never do this (ONR-47).
 - **Reviews fold away.** A session's review sessions fold to one line in the session list ("Reviews · 2 sessions · round 2/3 · FINDINGS"), and each review round is one line in the review popover until you open it (ONR-45).

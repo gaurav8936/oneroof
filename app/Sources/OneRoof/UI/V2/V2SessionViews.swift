@@ -221,8 +221,58 @@ struct V2SubagentsHost: View {
                     Hairline()
                     SubagentTraceView(model: model, win: win)
                 }
-            } else { V2SubagentsTab(model: model, win: win) }
+            } else {
+                // ONR-87 · the Crew tab: the lead, its companions and its helpers, above the subagent cards.
+                VStack(spacing: 0) {
+                    if let item = model.item(win.traceFocus ?? win.selectedId ?? ""), let o = item.session.orchestration {
+                        CrewHeader(model: model, item: item, orch: o)
+                        Hairline()
+                    }
+                    V2SubagentsTab(model: model, win: win)
+                }
+            }
         }
         .onChange(of: win.selectedId) { _, _ in win.v2Trace = false }
+    }
+}
+
+/// ONR-87 · the top of the Crew tab: the lead with both counters, then one line per companion.
+struct CrewHeader: View {
+    @Environment(\.theme) private var t
+    @ObservedObject var model: AppModel
+    let item: BoardItem
+    let orch: SessionOrchestration
+
+    var body: some View {
+        // Helpers started through One Roof's door show as this session's children named "delegate-…".
+        let delegated = model.sessionItems.filter { $0.session.parentSessionId == item.id && Delegation.isDelegated(label: $0.session.name) }.count
+        let s = CrewSummary.of(orch, roles: CompanionRoles.load(), delegated: delegated)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                AgentBadge(SeatMark(agent: item.session.agent, number: AgentAccounts.number(item.session.account, agent: item.session.agent)), size: 20)
+                Text("Lead · \(item.session.agent.displayName)").ui(13, .semibold).foregroundStyle(t.text.color)
+                Text(s.subagents).ui(11.5, .medium, mono: true).foregroundStyle(t.text2.color)
+                if let r = s.rounds { Text(r).ui(11.5, .medium, mono: true).foregroundStyle(t.text2.color) }
+                Spacer()
+                Text("Ask me after \(orch.roundLimit) round\(orch.roundLimit == 1 ? "" : "s") on one change").ui(11).foregroundStyle(t.text3.color)
+            }
+            if s.companions.isEmpty {
+                Text("No companions: nobody checks this session's work.").ui(11.5).foregroundStyle(t.text3.color)
+            }
+            ForEach(Array(s.companions.enumerated()), id: \.offset) { _, c in
+                HStack(spacing: 8) {
+                    AgentBadge(SeatMark(agent: c.agent, number: 1), size: 15)
+                    Text("\(c.title) · \(c.agent.displayName)").ui(12, .semibold).foregroundStyle(t.text.color)
+                    Text(c.now).ui(11.5).foregroundStyle(t.text2.color)
+                    Spacer()
+                    if let v = c.verdict {
+                        Text(v).ui(10.5, .bold, mono: true)
+                            .foregroundStyle((v == "PASSED" ? t.statusDone : v == "FINDINGS" ? t.needsText : t.text2).color)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
     }
 }

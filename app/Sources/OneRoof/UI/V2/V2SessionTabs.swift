@@ -94,7 +94,8 @@ struct V2SessionTabs: View {
             }
             tab("Files", .files, pad: pad) { openFiles(item) }
             tab(changes > 0 ? "Changes \(changes)" : "Changes", .changes, pad: pad) { openChanges(item) }
-            tab(subs > 0 ? "Subagents \(subs)" : "Subagents", .subagents, pad: pad) { openSubagents(item) }
+            // ONR-87: the Crew tab (the lead, its companions and its helpers; the subagent cards stay inside it).
+            tab(subs > 0 ? "Crew \(subs)" : "Crew", .subagents, pad: pad) { openSubagents(item) }
             // LAB-2889: the Viewer, a browser inside the session; n = what the session is serving or printed (LAB-2890).
             let offers = item.map { viewer.offers[$0.id]?.count ?? 0 } ?? 0
             tab(offers > 0 ? "Viewer \(offers)" : "Viewer", .viewer, pad: pad,
@@ -154,8 +155,8 @@ struct V2SessionTabs: View {
             if !orch.adversarialReviewEnabled { return "Pool ≤\(orch.maxSubagents)" }
             switch orch.reviewPhase {
             case .passed: return "Verified ✓"
-            case .reviewing: return "Review \(orch.roundsThisChange)/\(orch.maxReviewRounds)"
-            case .fixing: return "Fixing \(orch.roundsThisChange)/\(orch.maxReviewRounds)"
+            case .reviewing: return "Review \(orch.roundsThisChange)/\(orch.roundLimit)"
+            case .fixing: return "Fixing \(orch.roundsThisChange)/\(orch.roundLimit)"
             case .needsDecision: return "Review findings"
             case .paused: return "Review paused"
             default: return "QA \(orch.reviewerAgent?.badge ?? "RV")"
@@ -220,7 +221,7 @@ struct V2SessionTabs: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("ADVERSARIAL REVIEW LOOP (\((orch.changeCount ?? 1) > 1 ? "CHANGE \(orch.changeCount ?? 1) · " : "")\(orch.roundsThisChange)/\(orch.maxReviewRounds) PER CHANGE)")
+                        Text("ADVERSARIAL REVIEW LOOP (\((orch.changeCount ?? 1) > 1 ? "CHANGE \(orch.changeCount ?? 1) · " : "")\(orch.roundsThisChange)/\(orch.roundLimit) PER CHANGE)")
                             .ui(10, .semibold).foregroundStyle(t.text3.color)
                         Spacer()
                         if let rev = orch.reviewerAgent {
@@ -228,7 +229,7 @@ struct V2SessionTabs: View {
                         }
                     }
                     if orch.rounds.isEmpty {
-                        Text("Armed: as soon as \(item.session.agent.displayName) finishes a turn with a diff, One Roof automatically launches \(orch.reviewerAgent?.displayName ?? "a cross-family reviewer") and loops until PASS or round \(orch.maxReviewRounds); every later change is reviewed the same way.")
+                        Text("Armed: as soon as \(item.session.agent.displayName) finishes a turn with a diff, One Roof automatically launches \(orch.reviewerAgent?.displayName ?? "a cross-family reviewer") and loops until PASS or round \(orch.roundLimit); every later change is reviewed the same way.")
                             .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
                     } else {
                         HStack {

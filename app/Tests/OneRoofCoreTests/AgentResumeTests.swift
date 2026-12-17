@@ -160,16 +160,27 @@ final class AgentResumeTests: XCTestCase {
         XCTAssertEqual(ConversationBackfill.accountDirs(for: s2, home: home), [home + "/.claude-2"])
     }
 
-    func test_R3_3_geminiRefusesWhenANewerConversationExists() throws {
+    func test_R6_1_geminiMatchesOnlyInItsOwnProject() throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("g-" + UUID().uuidString).path
         defer { try? FileManager.default.removeItem(atPath: home) }
-        let chats = home + "/.gemini/tmp/some-project/chats"
-        try FileManager.default.createDirectory(atPath: chats, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: chats + "/session-1.json", contents: Data("{}".utf8))
+        let g = home + "/.gemini"
+        try FileManager.default.createDirectory(atPath: g + "/tmp/mine/chats", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: g + "/tmp/other/chats", withIntermediateDirectories: true)
+        try Data(#"{"projects":{"/w/mine":"mine","/w/other":"other"}}"#.utf8).write(to: URL(fileURLWithPath: g + "/projects.json"))
         let now = Date()
-        XCTAssertFalse(AgentResume.geminiNewerConversation(after: now.addingTimeInterval(-30), number: 1, home: home),
-                       "its own conversation, inside its window")
-        XCTAssertTrue(AgentResume.geminiNewerConversation(after: now.addingTimeInterval(-3600), number: 1, home: home),
-                      "a conversation started an hour after this session would open instead")
+        func refuses(_ after: TimeInterval, _ folder: String = "/w/mine") -> Bool {
+            AgentResume.geminiNewerConversation(after: now.addingTimeInterval(after), number: 1, folder: folder, home: home)
+        }
+        // Another project's chat alone never authorizes resume.
+        FileManager.default.createFile(atPath: g + "/tmp/other/chats/o1.json", contents: Data("{}".utf8))
+        XCTAssertTrue(refuses(-20), "no chat in the selected project")
+        // A valid sole match in the selected project resumes, whatever other projects hold.
+        FileManager.default.createFile(atPath: g + "/tmp/mine/chats/m1.json", contents: Data("{}".utf8))
+        XCTAssertFalse(refuses(-20))
+        XCTAssertTrue(refuses(-3600), "a sole chat begun an hour after the launch is not this session's")
+        // A newer competing chat in the selected project blocks it.
+        FileManager.default.createFile(atPath: g + "/tmp/mine/chats/m2.json", contents: Data("{}".utf8))
+        XCTAssertTrue(refuses(-20))
+        XCTAssertTrue(refuses(-20, "/w/unknown"), "a folder Gemini has no project for")
     }
 }

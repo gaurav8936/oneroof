@@ -336,9 +336,14 @@ public enum HostedPreparation {
         // One Roof review R3 #1: the bundled kit's own credentials-folder rule carries a neutral name, so a credentials
         // folder One Roof holds no key for would lose it. A kit checked out in the workspace (the owner's own) keeps its
         // real read/edit rules: they are added as they are, whatever keys are configured.
-        for r in kitDenyRules ?? Self.workspaceKitDenyRules(workspace: workspace)
+        let kitRules = kitDenyRules ?? Self.workspaceKitDenyRules(workspace: workspace)
+        for r in kitRules
         where !deny.contains(where: { $0["pattern"] == r["pattern"] && $0["action"] == r["action"] }) { deny.append(r) }
         if !deny.isEmpty { permissions["deny"] = deny }
+        // Review R4 (Codex #2 / Antigravity #2): the kit's shell check (cat, rg, …) enforces protected_read paths but
+        // not deny patterns, so every folder a "**/<name>/**" rule names is also protected by its real path.
+        for f in Self.foldersNamed(by: kitRules.map { $0["pattern"] ?? "" } + keyGuard.patterns, in: workspace)
+        where !protectedRead.contains(f) && !inside(root, f) { protectedRead.append(f) }
         if !protectedRead.isEmpty { permissions["protected_read"] = protectedRead }
         if !protectedWrite.isEmpty { permissions["protected_write"] = protectedWrite }
         let config: [String: Any] = ["version": 1, "scope": "user", "install": "link", "profile": "standard", "packs": ["kit"],
@@ -364,6 +369,31 @@ public extension HostedPreparation {
     /// One Roof review R3 #1 · the read/edit deny rules of every agentic-engineering kit checked out in the workspace
     /// (`<ws>/<x>/kit/permissions/*.yaml` or `<ws>/<x>/<y>/kit/permissions/*.yaml`, `- {action: …, pattern: "…", why: …}`
     /// lines). On a Mac with the owner's kit this restores the kit's real folder names; elsewhere it finds nothing.
+    /// Review R4 · the real folders under `workspace` (four levels down, skipping hidden, build and dependency folders)
+    /// whose name a `**/<name>/**` pattern gives, by full path.
+    static func foldersNamed(by patterns: [String], in workspace: String, depth: Int = 4) -> [String] {
+        let names = Set(patterns.compactMap { p -> String? in
+            guard p.hasPrefix("**/"), p.hasSuffix("/**") else { return nil }
+            let n = String(p.dropFirst(3).dropLast(3))
+            return n.isEmpty || n.contains("/") || n.contains("*") ? nil : n
+        })
+        guard !names.isEmpty else { return [] }
+        let fm = FileManager.default, skip: Set<String> = ["node_modules", ".build", "build", "dist", "DerivedData", "Pods", ".venv", "venv"]
+        var out: [String] = []
+        func walk(_ dir: String, _ level: Int) {
+            guard level < depth, let items = try? fm.contentsOfDirectory(atPath: dir) else { return }
+            for n in items where !n.hasPrefix(".") && !skip.contains(n) {
+                let p = dir + "/" + n
+                var d: ObjCBool = false
+                guard fm.fileExists(atPath: p, isDirectory: &d), d.boolValue else { continue }
+                if names.contains(n) { out.append(fullPath(p)); continue }
+                walk(p, level + 1)
+            }
+        }
+        walk((Workspace.expand(workspace) as NSString).standardizingPath, 0)
+        return out.sorted()
+    }
+
     static func workspaceKitDenyRules(workspace: String) -> [[String: String]] {
         let fm = FileManager.default
         let ws = (Workspace.expand(workspace) as NSString).standardizingPath
@@ -379,7 +409,11 @@ public extension HostedPreparation {
             let perms = r + "/kit/permissions"
             for f in ((try? fm.contentsOfDirectory(atPath: perms)) ?? []).sorted() where f.hasSuffix(".yaml") {
                 guard let text = try? String(contentsOfFile: perms + "/" + f, encoding: .utf8) else { continue }
+                // Review R4 (Codex #3): only entries under the top-level `deny:` section (allow / ask entries are not denies).
+                var inDeny = false
                 for line in text.split(separator: "\n").map(String.init) {
+                    if let c = line.first, !c.isWhitespace, c != "#", c != "-" { inDeny = line.hasPrefix("deny:") }
+                    guard inDeny else { continue }
                     let ns = line as NSString
                     guard let m = rule?.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
                     let rr: [String: String] = ["action": ns.substring(with: m.range(at: 1)), "pattern": ns.substring(with: m.range(at: 2)),

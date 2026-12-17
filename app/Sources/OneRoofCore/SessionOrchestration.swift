@@ -146,6 +146,16 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var secondReviewerAgent: AgentKind?
     /// ONR-44: the next round opens a fresh reviewer session even if the current one could continue.
     public var freshReviewerNext: Bool?
+    /// ONR-85 · the session's Crew (companions, rounds per change, subagent policy). Nil on sessions saved before:
+    /// `crewSetup` then builds it from the fields above.
+    /// Review R6 #2 · the one round limit every check reads: a saved Crew's rounds per change, else the session's own
+    /// (a record decoded from JSON never runs `didSet`, so the stored field alone could disagree with its Crew).
+    public var roundLimit: Int { max(1, min(5, crew.map(\.roundsPerChange) ?? maxReviewRounds)) }
+
+    public var crew: CrewSetup? {
+        // Review R5 #4: a saved Crew's rounds per change is the loop's limit everywhere (launch, prompts, transitions).
+        didSet { if let c = crew { maxReviewRounds = c.roundsPerChange } }
+    }
     /// ONR-83 · the review loop works per change: `currentRound` when the change under review began (nil = 0 on
     /// sessions saved before), and how many changes have been reviewed. After a pass or a "Needs decision" the loop
     /// waits for the session's next change instead of switching off.
@@ -187,7 +197,7 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         switch rounds.last?.verdict {
         case .pending?: return .reviewing
         case .pass?: return .passed
-        default: return roundsThisChange >= maxReviewRounds ? .needsDecision : .fixing
+        default: return roundsThisChange >= roundLimit ? .needsDecision : .fixing
         }
     }
 
@@ -199,7 +209,7 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         guard adversarialReviewEnabled, reviewPhase != .reviewing else { return .refused }
         let same = !fingerprint.isEmpty && fingerprint == lastReviewedFingerprint
         if nextRoundStartsNewChange && !(same && currentRound > 0) { return .newChange }
-        return roundsThisChange < maxReviewRounds ? .sameChange : .refused
+        return roundsThisChange < roundLimit ? .sameChange : .refused
     }
 
     /// The phase after a merged verdict: a pass settles the change; findings go back to the coder while this change
@@ -207,7 +217,7 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public func phaseAfter(_ verdict: ReviewVerdictKind) -> ReviewLoopPhase {
         switch verdict {
         case .pass: return .passed
-        case .findings: return roundsThisChange < maxReviewRounds ? .fixing : .needsDecision
+        case .findings: return roundsThisChange < roundLimit ? .fixing : .needsDecision
         case .pending, .error: return .needsDecision
         }
     }
@@ -270,7 +280,7 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     /// `maxReviewRounds`; a settled change (passed / needs decision) lets the next change start its own rounds.
     public var canStartReviewRound: Bool {
         adversarialReviewEnabled && reviewPhase != .reviewing
-            && (nextRoundStartsNewChange || roundsThisChange < maxReviewRounds)
+            && (nextRoundStartsNewChange || roundsThisChange < roundLimit)
     }
 
     /// "change 2 · " once more than one change has been reviewed.
@@ -284,12 +294,12 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
             .joined(separator: " + ").nonEmptyOr("Reviewer")
         switch reviewPhase {
         case .inactive: return ""
-        case .awaitingDeliverable: return "Review loop armed · \(who) (0/\(maxReviewRounds))"
-        case .reviewing: return "Adversarial review · \(who) (\(changePrefix)round \(roundsThisChange)/\(maxReviewRounds))"
-        case .fixing: return "Fixing findings · \(changePrefix)round \(roundsThisChange)/\(maxReviewRounds)"
-        case .passed: return "Verified ✓ by \(who) (\(changePrefix)round \(roundsThisChange)/\(maxReviewRounds)) · watching for the next change"
-        case .needsDecision: return "Needs decision · \(who) findings after \(roundsThisChange)/\(maxReviewRounds) rounds · watching for the next change"
-        case .paused: return "Review loop paused (\(changePrefix)round \(roundsThisChange)/\(maxReviewRounds))"
+        case .awaitingDeliverable: return "Review loop armed · \(who) (0/\(roundLimit))"
+        case .reviewing: return "Adversarial review · \(who) (\(changePrefix)round \(roundsThisChange)/\(roundLimit))"
+        case .fixing: return "Fixing findings · \(changePrefix)round \(roundsThisChange)/\(roundLimit)"
+        case .passed: return "Verified ✓ by \(who) (\(changePrefix)round \(roundsThisChange)/\(roundLimit)) · watching for the next change"
+        case .needsDecision: return "Needs decision · \(who) findings after \(roundsThisChange)/\(roundLimit) rounds · watching for the next change"
+        case .paused: return "Review loop paused (\(changePrefix)round \(roundsThisChange)/\(roundLimit))"
         }
     }
 }
@@ -394,7 +404,10 @@ public enum OrchestrationPlanner {
     /// Generates the concise Agents-as-Tools delegation instructions appended to the Lead session's opening prompt.
     public static func delegationPromptBlock(for orch: SessionOrchestration) -> String {
         var lines: [String] = []
-        if orch.maxSubagents > 0, !orch.delegationRoster.isEmpty {
+        // ONR-86: a managed Crew replaces the advice below with the one enforced door.
+        if let p = orch.crew?.subagents, p.mode == .managed {
+            lines += Delegation.brief(p)
+        } else if orch.maxSubagents > 0, !orch.delegationRoster.isEmpty {
             let billing = orch.allowMeteredSubagents
                 ? "Subscription seats + opted-in metered open-weight API models (respect per-session $ cap)."
                 : "Subscription seats ONLY ($0 API; do NOT call metered API endpoints)."
@@ -409,11 +422,11 @@ public enum OrchestrationPlanner {
             }
         }
         if orch.adversarialReviewEnabled, let rev = orch.reviewerAgent {
-            lines.append("Adversarial Review Loop (automated by One Roof, up to \(orch.maxReviewRounds) rounds):")
+            lines.append("Adversarial Review Loop (automated by One Roof, up to \(orch.roundLimit) rounds):")
             lines.append("- When you finish with a diff, One Roof will automatically trigger a read-only cross-family adversarial review by \(rev.displayName).")
             // ONR-67 (owner 12-15): the parent waits for its review.
             lines.append("- Then STOP and WAIT: end your turn and do not start other work, commit more or push until One Roof sends you the review result.")
-            lines.append("- If findings come back, fix them cleanly with evidence and tests; One Roof will re-verify until PASS or round \(orch.maxReviewRounds). Never push or merge automatically.")
+            lines.append("- If findings come back, fix them cleanly with evidence and tests; One Roof will re-verify until PASS or round \(orch.roundLimit). Never push or merge automatically.")
         }
         return lines.joined(separator: "\n")
     }
@@ -428,15 +441,19 @@ public enum OrchestrationPlanner {
         round: Int,
         maxRounds: Int,
         verdictPath: String,
-        diffSummary: String
+        diffSummary: String,
+        role: CompanionRole = .reviewer
     ) -> String {
         let doneLine = doneWhen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "(none specified — verify correctness, regressions, edge cases, and tests)"
             : doneWhen
+        // ONR-85: the companion's role (from companions.json) says what it is; the rules and verdict format stay One Roof's.
+        let header = role.id == CompanionRole.reviewer.id ? "ADVERSARIAL REVIEW" : role.title.uppercased()
         return """
-        ADVERSARIAL REVIEW — ROUND \(round) OF \(maxRounds) (READ-ONLY)
+        \(header) — ROUND \(round) OF \(maxRounds) (READ-ONLY)
 
-        You are an independent, adversarial QA & code reviewer checking the work of \(coderAgent.displayName) ("\(coderName)").
+        \(role.instructions)
+        You are checking the work of \(coderAgent.displayName) ("\(coderName)").
         Target repository: \(repoPath)
         Task objective: \(objective)
         Done when: \(doneLine)

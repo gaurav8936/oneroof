@@ -1,0 +1,182 @@
+import Foundation
+
+// ONR-85 (decision docs/decisions/20261216_01_crew-lead-companions-subagents.md) · one Crew setup per session.
+//   lead        the session's own agent
+//   companions  agents that stay with the session and check its work; each has a role (reviewer, verifier, …) whose
+//               instructions and trigger come from config (agent-routing/companions.json), never from code
+//   subagents   helpers the lead may start to share the work: off (the agent's own, unlimited) or managed (ONR-86)
+// Any coding agent can fill a companion slot. Sessions saved before convert: one reviewer, a second reviewer when
+// "Two reviewers" was on, the old round limit, and the old helper count.
+
+/// When a companion checks the work.
+public enum CompanionTrigger: String, Codable, CaseIterable, Sendable {
+    /// On the lead's plan, before code (not wired yet: shown, never run, until the plan hook lands).
+    case plan
+    /// After every change the session makes (the review loop, ONR-83).
+    case eachChange
+    /// Once, when the session says it is done (not wired yet: shown, never run).
+    case end
+
+    public var label: String {
+        switch self {
+        case .plan: return "on the plan"
+        case .eachChange: return "after each change"
+        case .end: return "at the end"
+        }
+    }
+    /// The triggers One Roof runs today; the others are recorded but say "not run yet".
+    public var isRunNow: Bool { self == .eachChange }
+}
+
+/// A companion role, as config defines it.
+public struct CompanionRole: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var title: String
+    /// What the companion is told it is and checks (its job, in its own words); the verdict rules are One Roof's.
+    public var instructions: String
+    public var trigger: CompanionTrigger
+    public var about: String?
+
+    public init(id: String, title: String, instructions: String, trigger: CompanionTrigger, about: String? = nil) {
+        self.id = id; self.title = title; self.instructions = instructions; self.trigger = trigger; self.about = about
+    }
+
+    /// The role every session had before ONR-85 (and the default): the adversarial reviewer.
+    public static let reviewer = CompanionRole(
+        id: "reviewer", title: "Reviewer",
+        instructions: "You are an independent, adversarial QA & code reviewer. Assume there is a real bug, missing edge case, broken invariant, missing/removed test, or scope leak until proven otherwise by reading the diff and running relevant checks.",
+        trigger: .eachChange, about: "Finds what is wrong with each change before you see it.")
+}
+
+public enum CompanionRoles {
+    /// `companions.json` (your own copy in ~/.config/oneroof/agent-routing wins, as for routing.json); the reviewer is
+    /// always there even if a file leaves it out.
+    public static func load(path: String? = AEFolder.routingFile("", "companions.json")) -> [CompanionRole] {
+        struct File: Decodable { let roles: [CompanionRole] }
+        var roles = path.flatMap { FileManager.default.contents(atPath: $0) }.flatMap { try? JSONDecoder().decode(File.self, from: $0).roles } ?? []
+        if !roles.contains(where: { $0.id == CompanionRole.reviewer.id }) { roles.insert(.reviewer, at: 0) }
+        return roles
+    }
+
+    public static func role(_ id: String, in roles: [CompanionRole]) -> CompanionRole {
+        roles.first { $0.id == id } ?? (id == CompanionRole.reviewer.id ? .reviewer
+            : CompanionRole(id: id, title: id.capitalized, instructions: CompanionRole.reviewer.instructions, trigger: .eachChange))
+    }
+}
+
+/// One companion of a session: a role filled by an agent (and optionally a model).
+public struct Companion: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var role: String
+    public var agent: AgentKind
+    public var model: String?
+    public init(id: String = UUID().uuidString, role: String, agent: AgentKind, model: String? = nil) {
+        self.id = id; self.role = role; self.agent = agent; self.model = model
+    }
+}
+
+public enum SubagentMode: String, Codable, CaseIterable, Sendable {
+    /// The agent keeps its own built-in subagents, unlimited; One Roof only shows them.
+    case off
+    /// One Roof's delegate tool is the only way to start helpers, within `cap` (ONR-86).
+    case managed
+}
+
+public struct SubagentPolicy: Codable, Equatable, Sendable {
+    public var mode: SubagentMode
+    public var cap: Int
+    /// The agents the lead may hand work to (any coding agent; Claude models included).
+    public var allowed: [AgentKind]
+    /// Auto (One Roof's routing picks per piece of work) comes later; until then the lead picks.
+    public var auto: Bool
+    public init(mode: SubagentMode = .off, cap: Int = 0, allowed: [AgentKind] = [], auto: Bool = false) {
+        self.mode = mode; self.cap = max(0, cap); self.allowed = allowed; self.auto = auto
+    }
+}
+
+public struct CrewSetup: Codable, Equatable, Sendable {
+    public var companions: [Companion]
+    /// Back-and-forths on one change before it comes to the owner ("ask me after N rounds on one change").
+    public var roundsPerChange: Int
+    public var subagents: SubagentPolicy
+
+    public init(companions: [Companion], roundsPerChange: Int = 3, subagents: SubagentPolicy = SubagentPolicy()) {
+        self.companions = companions; self.roundsPerChange = max(1, min(5, roundsPerChange)); self.subagents = subagents
+    }
+
+    /// The companions that check each change, in order, one per agent (the review loop's reviewers).
+    public var eachChange: [Companion] { eachChange(roles: CompanionRoles.load()) }
+
+    public func eachChange(roles: [CompanionRole]) -> [Companion] {
+        var seen = Set<AgentKind>()
+        // Review R6 (Antigravity): a companion is a subscription coding agent; terminals and hosted agents never are.
+        return companions.filter { $0.agent.isAgent && !$0.agent.isHosted
+            && CompanionRoles.role($0.role, in: roles).trigger == .eachChange && seen.insert($0.agent).inserted }
+    }
+
+    /// A session saved before ONR-85, as a Crew: its reviewer (and second reviewer), its round limit, its helpers.
+    public static func from(_ o: SessionOrchestration) -> CrewSetup {
+        var companions: [Companion] = []
+        if o.adversarialReviewEnabled {
+            if let r = o.reviewerAgent { companions.append(Companion(id: "reviewer-1", role: "reviewer", agent: r, model: o.reviewerModel)) }
+            if o.dualReview == true, let s = o.secondReviewerAgent, s != o.reviewerAgent {
+                companions.append(Companion(id: "reviewer-2", role: "reviewer", agent: s))
+            }
+        }
+        let helpers = o.delegationRoster.map(\.agent)
+        return CrewSetup(companions: companions, roundsPerChange: o.maxReviewRounds,
+                         subagents: SubagentPolicy(mode: .off, cap: o.maxSubagents, allowed: helpers))
+    }
+
+    /// "Reviewer · Codex + Verifier · Kimi" for headers and lists.
+    public func summary(roles: [CompanionRole]) -> String {
+        companions.map { "\(CompanionRoles.role($0.role, in: roles).title) · \($0.agent.displayName)" }.joined(separator: " + ")
+    }
+}
+
+public extension SessionOrchestration {
+    /// The session's Crew: the one saved, else (sessions saved before ONR-85) the one its old fields describe.
+    var crewSetup: CrewSetup { crew ?? CrewSetup.from(self) }
+}
+
+// MARK: - ONR-87 · the Crew tab's summary
+
+public struct CrewSummary: Equatable, Sendable {
+    public struct CompanionLine: Equatable, Sendable {
+        public var title: String
+        public var agent: AgentKind
+        /// What it is doing now: "waiting for a change", "checking change 2", "not run yet (on the plan)".
+        public var now: String
+        /// Its latest verdict: "PASSED", "FINDINGS", "ERROR", or nil before its first.
+        public var verdict: String?
+    }
+    public var companions: [CompanionLine]
+    /// "Subagents 1 of 3 (managed)" or "Subagents: the agent's own, unlimited".
+    public var subagents: String
+    /// "Change 2 · round 1 of 3" (nil before the first round).
+    public var rounds: String?
+
+    /// `delegated`: helpers this session started through One Roof's door.
+    public static func of(_ o: SessionOrchestration, roles: [CompanionRole], delegated: Int) -> CrewSummary {
+        let crew = o.crewSetup
+        let last = o.rounds.last
+        let lines = crew.companions.map { c -> CompanionLine in
+            let role = CompanionRoles.role(c.role, in: roles)
+            let part = (last?.reviewers ?? []).first { $0.agent == c.agent }
+            let verdict: String? = part.flatMap { p in
+                switch p.verdict { case .pass: return "PASSED"; case .findings: return "FINDINGS"; case .error: return "ERROR"; case .pending: return nil }
+            }
+            let now: String
+            if !role.trigger.isRunNow { now = "not run yet (\(role.trigger.label))" }
+            else if o.reviewPhase == .reviewing, part?.verdict == .pending { now = "checking change \(o.changeCount ?? 1)" }
+            else if !o.adversarialReviewEnabled || o.reviewPhase == .inactive { now = "off" }
+            else { now = "waiting for the next change" }
+            return CompanionLine(title: role.title, agent: c.agent, now: now, verdict: verdict)
+        }
+        let subs = crew.subagents.mode == .managed
+            ? "Subagents \(delegated) of \(crew.subagents.cap) (managed)"
+            : "Subagents: the agent's own, unlimited"
+        let rounds = o.currentRound > 0 ? "Change \(o.changeCount ?? 1) · round \(o.roundsThisChange) of \(o.roundLimit)" : nil
+        return CrewSummary(companions: lines, subagents: subs, rounds: rounds)
+    }
+}

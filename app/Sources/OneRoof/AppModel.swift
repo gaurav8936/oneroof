@@ -1266,7 +1266,7 @@ final class AppModel: ObservableObject {
             catalogFinished(s.id, error: why); lastError = why
             return
         }
-        if agent == .gemini, AgentResume.geminiNewerConversation(after: launchedAt, number: AgentAccounts.number(s.account, agent: .gemini)) {
+        if agent == .gemini, AgentResume.geminiNewerConversation(after: launchedAt, number: AgentAccounts.number(s.account, agent: .gemini), folder: folder) {
             // One Roof review R3 #3: a newer Gemini conversation (even one started outside One Roof) would open instead.
             let why = "Gemini can only continue its latest conversation, and a newer one exists on this account, so Resume would open that one. Start a new session instead."
             catalogFinished(s.id, error: why); lastError = why
