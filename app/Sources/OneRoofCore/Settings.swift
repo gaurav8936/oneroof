@@ -189,6 +189,25 @@ public struct AppSettings: Codable, Equatable, Sendable {
         agent.isHosted ? .manual : (permissionModes[agent.rawValue] ?? PermissionMode.defaultMode(for: agent))
     }
 
+    /// ONR-112 (owner 2026-12-17): the mode a NEW session of `agent` launches in. With "No waiting: trust and fences"
+    /// on, an agent still on Manual starts in Auto instead (Claude: the classifier-gated mode; Codex: the workspace
+    /// sandbox with approvals reviewed for it; Antigravity: its auto mode), so a lead never stops to ask the owner.
+    /// Plan and Full stay as chosen. Kimi and Gemini keep their mode: their Auto is a never-ask mode with no fence.
+    public func launchPermissionMode(for agent: AgentKind) -> PermissionMode {
+        let m = permissionMode(for: agent)
+        guard noWaitingTrustAndFences, m == .manual, PermissionMode.noWaitingRaisesManual(agent) else { return m }
+        return .auto
+    }
+
+    /// ONR-112 review R1 #1: the mode AND flags a new session of `agent` launches with when nothing else chose them.
+    /// When "No waiting" promotes Manual to Auto, the flags are Auto's STANDARD ones (Claude `--permission-mode auto`,
+    /// Codex `--approve-for-me`, Antigravity `--mode auto`), never the owner's saved Auto override: an override such as
+    /// Codex's sandbox bypass is used only when the owner picks that mode on purpose.
+    public func launchPermission(for agent: AgentKind) -> (mode: PermissionMode, flags: [String]?) {
+        let m = launchPermissionMode(for: agent)
+        return (m, m == permissionMode(for: agent) ? permissionFlags(for: agent, mode: m) : nil)
+    }
+
     /// The owner's own flags for `agent` in `mode`, or nil for the mode's standard flags (LAB-1935).
     public func permissionFlags(for agent: AgentKind, mode: PermissionMode) -> [String]? {
         let t = (permissionFlags["\(agent.rawValue).\(mode.rawValue)"] ?? "").trimmingCharacters(in: .whitespaces)

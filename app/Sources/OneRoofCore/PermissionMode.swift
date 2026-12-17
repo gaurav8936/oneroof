@@ -95,6 +95,15 @@ public enum PermissionMode: String, Codable, CaseIterable, Identifiable, Sendabl
         }
     }
 
+    /// ONR-112: agents whose Auto keeps a safety check or a sandbox, so "No waiting" may start them in Auto when the
+    /// owner left them on Manual.
+    public static func noWaitingRaisesManual(_ agent: AgentKind) -> Bool {
+        switch agent {
+        case .claude, .codex, .agy: return true
+        default: return false
+        }
+    }
+
     /// Flags (bare or `--flag=value`) that already set how `agent` asks for permission. When a session's own arguments
     /// carry one, the chosen mode adds nothing: the explicit arguments win and no flag is doubled.
     public static func modeFlags(for agent: AgentKind) -> [String] {

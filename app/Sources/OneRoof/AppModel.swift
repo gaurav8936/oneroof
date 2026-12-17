@@ -1046,8 +1046,9 @@ final class AppModel: ObservableObject {
     func createPlanned(_ s: Session, launchNow: Bool, in window: WindowState? = nil, select: Bool = true) {
         var s = s
         if s.agent.isAgent, s.permissionMode == nil, !PermissionMode.hasExplicit(s.agentArgs, agent: s.agent) {
-            s.permissionMode = settings.permissionMode(for: s.agent)
-            s.permissionFlags = settings.permissionFlags(for: s.agent, mode: settings.permissionMode(for: s.agent))   // LAB-1935
+            let launch = settings.launchPermission(for: s.agent)   // ONR-112: Auto (standard flags) when "No waiting" is on
+            s.permissionMode = launch.mode
+            s.permissionFlags = launch.flags   // LAB-1935
         }
         assign(s.id, to: window)
         save(s)

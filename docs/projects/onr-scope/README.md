@@ -13,7 +13,7 @@
 
 ## 2. The setting (owner 2026-12-17)
 
-All of this sits behind one setting, **Settings › Agents › "No waiting: trust and fences"**, **off by default**.
+All of this sits behind one setting, **Settings › Permissions › "No waiting: trust and fences"** (moved from Seats & accounts, ONR-112), **off by default**. When on, it also starts a lead left on Manual in Auto (Claude, Codex, Antigravity), so the lead never stops to ask either.
 
 - **Off (default):** One Roof launches agents as it does today. Tools may still ask "trust this folder?" or for permissions, and a person answers in the session.
 - **On:** One Roof registers trust for the folders it launches agents into and starts every agent prompt-free inside its role fence (§3). Nothing waits on a prompt.

@@ -33,6 +33,16 @@ Flags checked against each CLI's own `--help` on 2026-10-31.
 
 Loops and objective steps keep their own setting; the objective planner session uses Claude's mode.
 
+## No waiting: no agent stops to ask
+
+**Settings › Permissions › No waiting: trust and fences** is off by default. Switch it on and no agent stops to ask you:
+
+- **Trust:** One Roof answers "trust this folder?" for every folder it starts an agent in.
+- **The lead:** if its mode is Manual, it starts in Auto instead (Claude, Codex, Antigravity). Auto still has a safety check or a sandbox that stops risky actions. Plan and Full stay as you chose; Kimi and Gemini keep their mode. A mode picked in the New session sheet wins.
+- **Companions and helpers:** they start without prompts, each inside its fence: a companion reads the lead's work and writes only its own notes; a helper works in its own worktree.
+
+It applies to sessions started after you change it.
+
 ## Full means no safety net
 
 In Full, the agent runs everything it decides to run. Use it in repositories where every change goes through git and review. Codex's Full also turns its sandbox off.

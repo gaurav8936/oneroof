@@ -162,7 +162,7 @@ final class WorkCenter: ObservableObject {
         if dryRun {
             self.dryRun = p.steps.map { s in
                 let seat = p.allocation(s.id)?.seat
-                let mode = seat.map { model.settings.permissionMode(for: $0.agent).label(for: $0.agent) } ?? "–"
+                let mode = seat.map { model.settings.launchPermissionMode(for: $0.agent).label(for: $0.agent) } ?? "–"   // ONR-112 R1 #2
                 return WorkDryRun(stepId: s.id, title: s.title, seat: seat, mode: mode, after: s.depends)
             }
             dryRunAt = Date()

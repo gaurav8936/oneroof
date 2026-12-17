@@ -2,6 +2,7 @@
 
 ## Unreleased (dev) — Crew, QA › Run, open-weight coding models, Resume for every agent
 
+- **No waiting, now in Settings › Permissions.** The "No waiting: trust and fences" switch moved from Seats & accounts to Permissions. When on, it answers "trust this folder?", starts companions and helpers inside their fences, and now also starts a lead left on Manual in Auto (Claude, Codex, Antigravity), so no agent stops to ask. Off by default (ONR-108, ONR-112).
 - **Crew: companions check the work, subagents share it.** New Session has a **Companions** row on every tab (Auto, Closed-Weight, Open-Weight): a reviewer from another vendor by default, a second reviewer, and **+ Add companion** for a verifier, test writer, security reviewer or plan reviewer on any coding agent. Rounds now read "Ask me after N rounds on one change". Roles live in `agent-routing/companions.json`, so a new role needs no code (ONR-84, ONR-85, ONR-87).
 - **Subagents you can cap.** A **Subagents** row on every tab: *Off* (the agent's own helpers, unlimited) or *Managed*, where `roof session delegate` is the one way to start a helper (allowed agents, an enforced cap, Claude's own subagent tool off), and each helper is a child session (ONR-86).
 - **The Crew tab** (was Subagents) shows the lead, "Subagents n of cap", "Change k · round r of N", and each companion with what it is doing and its latest verdict. Companion sessions are named by role ("Verifier · Kimi: …"), one row each (ONR-87).

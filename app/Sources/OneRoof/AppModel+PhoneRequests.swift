@@ -104,7 +104,7 @@ extension AppModel {
             let steps = p.steps.map { s -> PhoneRequestStep in
                 let a = p.allocation(s.id)
                 return PhoneRequestStep(id: s.id, title: s.title, kind: s.kind, seat: a?.seat?.label, model: a?.seat?.model,
-                                        reason: a?.reason, mode: a?.seat.map { settings.permissionMode(for: $0.agent).label(for: $0.agent) },
+                                        reason: a?.reason, mode: a?.seat.map { settings.launchPermissionMode(for: $0.agent).label(for: $0.agent) },   // ONR-112 R1 #2
                                         after: s.depends)
             }
             let fp = PhoneRequests.fingerprint(steps, repo: repo, objective: objective, doneWhen: r.arg("doneWhen"), budget: r.arg("budget"))
@@ -178,9 +178,9 @@ extension AppModel {
                         repoPath: repo, workstream: Workspace.workstream(in: title), objective: r.arg("doneWhen"),
                         openingMessage: opening, lifecycle: .next, startInRepo: repo != Workspace.projectsRoot)
         s.orchestration = o
-        let mode = settings.permissionMode(for: agent)
-        s.permissionMode = mode
-        s.permissionFlags = settings.permissionFlags(for: agent, mode: mode)
+        let launch = settings.launchPermission(for: agent)   // ONR-112
+        s.permissionMode = launch.mode
+        s.permissionFlags = launch.flags
         createPlanned(s, launchNow: true, select: false)
         let what = review ? "with \(reviewer.agent.displayName) reviewing, up to \(rounds) round\(rounds == 1 ? "" : "s")" : "with no review"
         answer(true, "Started \(s.name) on \(agent.displayName) \(what).", s.id, nil, nil)

@@ -1582,10 +1582,10 @@ struct NewSessionSheet: View {
                 }
                 labelled("Permissions") {
                     let a = agent(mark)
-                    let current = permMode ?? model.settings.permissionMode(for: a)
+                    let current = permMode ?? model.settings.launchPermissionMode(for: a)   // ONR-112
                     FieldMenu(title: PermissionMode.hasExplicit(Session.parseArgs(args), agent: a) ? "From arguments" : current.label(for: a)) {
                         ForEach(PermissionMode.allCases) { m in
-                            Button(m.label(for: a) + (m == model.settings.permissionMode(for: a) ? " (default)" : "")) { permMode = m }
+                            Button(m.label(for: a) + (m == model.settings.launchPermissionMode(for: a) ? " (default)" : "")) { permMode = m }
                         }
                     }
                     .help(current.meaning(for: a) + " The default is set in Settings › Permissions; arguments that set a mode win.")
@@ -1872,9 +1872,16 @@ struct NewSessionSheet: View {
             s.orchestration = orch
             if a.isHosted { s.hostedConnectionID = hostedConnectionID; s.model = modelName; s.startInRepo = true; s.agentArgs = []; s.permissionMode = .manual }
             else if a.isAgent {   // LAB-1600; LAB-1935: the owner's own flags for that mode come along
-                let m = permMode ?? model.settings.permissionMode(for: a)
-                s.permissionMode = m
-                s.permissionFlags = model.settings.permissionFlags(for: a, mode: m)
+                // ONR-112: a mode picked here wins, with the owner's flags for it; else the launch default (R1 #1: a
+                // "No waiting" promotion uses Auto's standard flags).
+                if let m = permMode {
+                    s.permissionMode = m
+                    s.permissionFlags = model.settings.permissionFlags(for: a, mode: m)
+                } else {
+                    let launch = model.settings.launchPermission(for: a)
+                    s.permissionMode = launch.mode
+                    s.permissionFlags = launch.flags
+                }
             }
             if several { s.moreTickets = moreTickets.map { SessionIssue(key: $0.identifier, id: $0.id, team: s.ticketTeam) } }
             if let r = roles.first(where: { $0.id == roleId }) { s.tags = [Sticker.resolve(r.kind).builtIn ? r.kind : "review"] }

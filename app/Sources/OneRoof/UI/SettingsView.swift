@@ -430,17 +430,6 @@ struct SettingsView: View {
                     }
                 }
             }
-            // ONR-108 · off by default (owner 2026-12-17).
-            Section("Trust and fences") {
-                Toggle("No waiting: trust and fences", isOn: $model.settings.noWaitingTrustAndFences)
-                    .accessibilityLabel("No waiting: trust and fences")
-                Text("One Roof answers 'trust this folder?' for folders it launches agents into, and starts every agent without prompts inside its fence. Off: agents may stop and ask you.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if model.settings.noWaitingTrustAndFences {
-                    Text("Fences: lead · session folder · helper · own worktree · companion · read-only · scratch. Kimi cannot be a companion or a helper while this is on (no fence for it yet). Applies to agents started after you change it.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
             Section("Optional / legacy CLI agents") {
                 Toggle("Enable Gemini CLI (legacy)", isOn: $model.settings.enableGeminiCLI)
                     .onChange(of: model.settings.enableGeminiCLI) { _, _ in model.refreshSeats(facts: true) }
@@ -457,6 +446,18 @@ struct SettingsView: View {
         Form {
             Text("How much each agent may do without asking. Auto lets routine work run; Full never asks. A new profile starts every agent in Manual (asks before it acts); pick Auto or Full here. Every new session starts in its agent's mode; the New session sheet can change it for one session, and arguments that set a mode win. Type your own flags to replace a mode's flags; Reset puts the standard ones back. Loops and objective steps keep their own setting; the objective planner uses Claude's mode.")
                 .font(.caption).foregroundStyle(.secondary)
+            // ONR-108 · off by default (owner 2026-12-17). ONR-112: moved here from Seats & accounts, and it now also
+            // starts leads left on Manual in Auto (owner 2026-12-17: "the whole idea was that I wouldn't need to approve").
+            Section("No waiting") {
+                Toggle("No waiting: trust and fences", isOn: $model.settings.noWaitingTrustAndFences)
+                    .accessibilityLabel("No waiting: trust and fences")
+                Text("On: no agent stops to ask you. One Roof answers 'trust this folder?' for every folder it starts an agent in. The lead starts in Auto when its mode below is Manual (Claude, Codex, Antigravity; a safety check or sandbox still stops risky actions). Companions and helpers start without prompts inside their fence. Off: agents start in the modes below and may stop and ask.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if model.settings.noWaitingTrustAndFences {
+                    Text("Fences: lead · session folder · helper · own worktree · companion · read-only · scratch. Plan and Full stay as chosen; Kimi and Gemini keep their mode. Kimi cannot be a companion or a helper while this is on (no fence for it yet). A mode picked in the New session sheet wins. Applies to sessions started after you change it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Shell cards") {
                 Toggle("Let sessions hand me commands as Inbox cards", isOn: $model.settings.shellCards)
                 Text("On: when an agent needs a command only you may run, it can send it with `roof ask --script` as a Shell card (Mac, iPhone, iPad): the exact script, why, Allow once or Deny. One Roof runs it once, as you, if it is unchanged, and the agent carries on. Off: nothing changes; agents hand you the command as text. Applies to sessions started after you change it.")
@@ -490,6 +491,10 @@ struct SettingsView: View {
                         }
                     }
                     Text(m.meaning(for: agent)).font(.caption).foregroundStyle(.secondary)
+                    if model.settings.launchPermissionMode(for: agent) != m {   // ONR-112
+                        Text("New sessions start in \(model.settings.launchPermissionMode(for: agent).label(for: agent)): No waiting is on.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             PermissionRulesSection(model: model)   // LAB-2110: moved here from the Action log

@@ -186,4 +186,59 @@ final class PermissionModeTests: XCTestCase {
         s.permissionFlags["agy.full"] = "   "
         XCTAssertNil(s.permissionFlags(for: .agy, mode: .full))   // blank = standard flags
     }
+    /// ONR-112: "No waiting" starts a lead left on Manual in Auto (Claude, Codex, Antigravity); every other choice,
+    /// and every agent with no fenced Auto, keeps its mode; off, nothing changes.
+    func test_ONR112_noWaitingStartsManualLeadsInAuto() {
+        var s = AppSettings()
+        XCTAssertEqual(s.permissionMode(for: .claude), .manual)          // a new profile
+        XCTAssertEqual(s.launchPermissionMode(for: .claude), .manual)    // off: unchanged
+        s.noWaitingTrustAndFences = true
+        for a in [AgentKind.claude, .codex, .agy] { XCTAssertEqual(s.launchPermissionMode(for: a), .auto, a.rawValue) }
+        for a in [AgentKind.kimi, .gemini] { XCTAssertEqual(s.launchPermissionMode(for: a), .manual, a.rawValue) }
+        XCTAssertEqual(s.permissionMode(for: .claude), .manual)          // the saved choice itself is not rewritten
+        s.permissionModes[AgentKind.claude.rawValue] = .plan
+        s.permissionModes[AgentKind.codex.rawValue] = .full
+        XCTAssertEqual(s.launchPermissionMode(for: .claude), .plan)
+        XCTAssertEqual(s.launchPermissionMode(for: .codex), .full)
+        XCTAssertEqual(PermissionMode.auto.args(for: .claude), ["--permission-mode", "auto"])
+    }
+    /// ONR-112 review R1 #1: a saved Auto override (Codex's sandbox bypass) is never used by an implicit promotion;
+    /// the promoted session launches with Auto's standard, guarded flags. Picking Auto on purpose still uses it.
+    func test_ONR112_R1_promotionUsesStandardAutoFlags_notTheSavedOverride() {
+        var s = AppSettings()
+        s.permissionFlags["codex.auto"] = "--dangerously-bypass-approvals-and-sandbox"
+        s.permissionModes[AgentKind.codex.rawValue] = .manual
+        s.noWaitingTrustAndFences = true
+        let launch = s.launchPermission(for: .codex)
+        XCTAssertEqual(launch.mode, .auto)
+        XCTAssertNil(launch.flags)
+        var row = Session(name: "x", agent: .codex, repoPath: "/tmp")
+        row.permissionMode = launch.mode; row.permissionFlags = launch.flags
+        XCTAssertEqual(row.launchArgs.suffix(1), ["--approve-for-me"])
+        XCTAssertFalse(row.launchArgs.contains("--dangerously-bypass-approvals-and-sandbox"))
+        // explicit Auto: the owner's override applies (unchanged behaviour)
+        s.permissionModes[AgentKind.codex.rawValue] = .auto
+        XCTAssertEqual(s.launchPermission(for: .codex).flags, ["--dangerously-bypass-approvals-and-sandbox"])
+        // switch off, Manual saved with its own override: that override still applies
+        s.permissionModes[AgentKind.codex.rawValue] = .manual
+        s.noWaitingTrustAndFences = false
+        s.permissionFlags["codex.manual"] = "--ask-for-approval untrusted"
+        XCTAssertEqual(s.launchPermission(for: .codex).mode, .manual)
+        XCTAssertEqual(s.launchPermission(for: .codex).flags, ["--ask-for-approval", "untrusted"])
+    }
+
+    /// ONR-112 review R1 #2/#3: previews (Work plan, iPad plan) and QA testers use the same resolver as launch, so a
+    /// Claude saved as Manual shows and launches Auto with the switch on, Manual with it off.
+    func test_ONR112_R1_previewAndQATesterMatchLaunch_switchOnAndOff() {
+        var s = AppSettings()
+        s.permissionModes[AgentKind.claude.rawValue] = .manual
+        for on in [true, false] {
+            s.noWaitingTrustAndFences = on
+            let launch = s.launchPermission(for: .claude)
+            XCTAssertEqual(s.launchPermissionMode(for: .claude).label(for: .claude), launch.mode.label(for: .claude))
+            var tester = Session(name: "QA: x", agent: .claude, repoPath: "/tmp")
+            tester.permissionMode = launch.mode; tester.permissionFlags = launch.flags
+            XCTAssertEqual(Array(tester.launchArgs.suffix(2)), ["--permission-mode", on ? "auto" : "manual"])
+        }
+    }
 }

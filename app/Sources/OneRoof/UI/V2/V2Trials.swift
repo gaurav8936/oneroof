@@ -214,9 +214,10 @@ final class QARunCenter {
         s.ticketTeam = plan.project.split(separator: "-").first.map(String.init)
         // QA run 1 sat at its first command: the tester got no permission mode (Manual). It starts in the owner's mode
         // for that agent (Settings › Permissions, Auto by default), as New Session does.
-        let m = app.settings.permissionMode(for: agent)
-        s.permissionMode = m
-        s.permissionFlags = app.settings.permissionFlags(for: agent, mode: m)
+        // ONR-112 R1 #3: the same launch default as every new session ("No waiting" starts a Manual tester in Auto).
+        let launch = app.settings.launchPermission(for: agent)
+        s.permissionMode = launch.mode
+        s.permissionFlags = launch.flags
         // Owner 2026-12-16: a QA run never lands in the window you work in: its own "QA" window (made the first time).
         let qaWindow = Self.qaWindow(app: app)
         app.createPlanned(s, launchNow: true, in: qaWindow ?? win, select: qaWindow != nil)
