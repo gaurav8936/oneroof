@@ -19,6 +19,9 @@ PANES = ["General", "Appearance", "Seats & accounts", "Notifications", "On-devic
          "Updates", "Permissions", "Linear", "Evals", "Connectors"]   # 0.20.0: Connectors (Mac 2.2.0, LAB-2988)
 # Which pane shows a key (SettingsView's v2 panes); a key not listed goes to General.
 PANE_OF = {
+    # ONR-97 · hostedRuntime contains kitDirectory, storageDirectory and baseConfigPath.
+    "enableGeminiCLI": "Seats & accounts", "shellCards": "Permissions", "linearWorkspaces": "Linear",
+    "kitDirectory": "Seats & accounts", "storageDirectory": "Seats & accounts", "baseConfigPath": "Seats & accounts",
     "lookName": "Appearance", "followSystemAppearance": "Appearance", "tintRows": "Appearance", "stickerStyle": "Appearance",
     "ui2": "Appearance", "ui2Chosen": "Appearance", "panelThemes": "Appearance",
     "accounts": "Seats & accounts", "removedAccounts": "Seats & accounts", "agents": "Seats & accounts", "hostedRuntime": "Seats & accounts",
@@ -70,6 +73,13 @@ def settings(domain=None, linear_key=os.path.expanduser("~/.config/linear-commit
             continue
         panes[PANE_OF.get(k, "General")].append({"key": k, "value": _redact(s[k])})
     panes["Linear"].append({"key": "apiKeyOnThisMac", "value": os.path.exists(linear_key)})
+    import workplus
+    home = os.path.dirname(os.path.dirname(os.path.dirname(linear_key)))
+    for wid, (name, path) in workplus.workspaces(home, linear_key).items():
+        panes["Linear"].append({"key": "workspace." + wid, "label": name,
+                                "value": wid + (" · Key present" if workplus.linear_key(path) else " · Missing key on Mac")})
+    for k, values in workplus.mapping(home).items():
+        panes["Linear"].append({"key": k, "value": values or "Mac defaults"})
     evals = {k: d[k] for k in sorted(d) if k.startswith("evals.") and not SECRET.search(k)}
     for k, v in evals.items():
         panes["Evals"].append({"key": k, "value": _redact(v) if not isinstance(v, bytes) else "(data)"})

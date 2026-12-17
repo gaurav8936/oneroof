@@ -295,7 +295,9 @@ struct OnTheMac: View {
 
 // MARK: - Intake
 
-enum IntakeTab: String, CaseIterable { case overview = "Overview", useCases = "Use cases", intents = "Intents", control = "Control" }
+enum IntakeTab: String, CaseIterable {   // ONR-100: Examples, Preview, Capabilities
+    case overview = "Overview", useCases = "Use cases", intents = "Intents", control = "Control", examples = "Examples", preview = "Preview", capabilities = "Capabilities"
+}
 
 struct PadIntake: View {
     @Environment(AppModel.self) private var model
@@ -317,7 +319,7 @@ struct PadIntake: View {
                         if let note = page.note { Text(note).font(.callout).foregroundStyle(look.text2) }
                         if let f = page.failed, !f.isEmpty { Text("Did not answer: " + f.joined(separator: ", ")).font(.caption).foregroundStyle(.orange) }
                     }
-                    if page.system != nil { content(page) }
+                    if page.system != nil || [.examples, .preview, .capabilities].contains(tab) { content(page) }
                 }
             }
             .listStyle(.insetGrouped)
@@ -333,6 +335,12 @@ struct PadIntake: View {
     @ViewBuilder private func content(_ p: IntakePage) -> some View {
         let cases = p.useCases ?? [], intents = p.intents ?? []
         switch tab {
+        case .examples:   // ONR-100 · Intake › Examples (PadBuildParked.swift)
+            PadIntakeExamplesSections(system: systemId)
+        case .preview:
+            PadIntakePreviewSections(system: systemId)
+        case .capabilities:
+            PadCapabilitySections(place: "intake", system: systemId)
         case .overview:
             Section("THE CONTRACT") {
                 LabeledContent("Use cases", value: "\(cases.filter { $0.enabled != false }.count) on · \(cases.count) in all")
@@ -399,7 +407,7 @@ struct PadIntake: View {
 
 // MARK: - Factory
 
-enum FactoryTab: String, CaseIterable { case recipes = "Recipes", canvas = "Canvas", runs = "Runs", cases = "Cases", review = "Review queue" }
+enum FactoryTab: String, CaseIterable { case recipes = "Recipes", canvas = "Canvas", runs = "Runs", agentRuns = "Agent runs", cases = "Cases", review = "Review queue", capabilities = "Capabilities" }   // ONR-96: Agent runs · ONR-100: Capabilities
 
 struct PadFactory: View {
     @Environment(AppModel.self) private var model
@@ -442,6 +450,10 @@ struct PadFactory: View {
             }
             if !p.skipped.isEmpty { Section("NOT READ") { ForEach(p.skipped, id: \.self) { Text($0).font(.caption) } } }
             Section { OnTheMac(text: "Run on a task, Rehearse and the recipe editor stay on the Mac (Factory): a run opens worktrees and sessions there.") }
+        case .agentRuns:   // ONR-96 · Factory › Agent runs (PadBuildMore.swift)
+            PadDesignRunSections()
+        case .capabilities:   // ONR-100 (PadBuildParked.swift)
+            PadCapabilitySections(place: "factory", system: systemId)
         case .runs:
             Section("IN FLIGHT") {
                 if p.inFlight.isEmpty { Text("Nothing running.").foregroundStyle(look.text3) }
@@ -568,7 +580,9 @@ struct PadFactory: View {
 
 // MARK: - Agents
 
-enum AgentsTab: String, CaseIterable { case matrix = "Matrix", records = "Records" }
+enum AgentsTab: String, CaseIterable {   // ONR-100: Architecture, Agents, Models, Capabilities (the Mac's Agents tabs)
+    case matrix = "Matrix", architecture = "Architecture", agents = "Agents", records = "Records", models = "Models", capabilities = "Capabilities"
+}
 
 struct PadAgents: View {
     @Environment(AppModel.self) private var model
@@ -588,6 +602,10 @@ struct PadAgents: View {
                     switch tab {
                     case .matrix: matrix(page)
                     case .records: records(page)
+                    case .architecture: PadArchitectureSections(show: .architecture)   // ONR-100 (PadBuildParked.swift)
+                    case .agents: PadArchitectureSections(show: .agents)
+                    case .models: PadArchitectureSections(show: .models)
+                    case .capabilities: PadCapabilitySections(place: "agents")
                     }
                 }
             }
@@ -695,7 +713,7 @@ struct PadAgents: View {
 
 // MARK: - Evals
 
-enum EvalsTab: String, CaseIterable { case results = "Results", runs = "Runs", explore = "Explore" }
+enum EvalsTab: String, CaseIterable { case results = "Results", runs = "Runs", explore = "Explore", models = "Models", capabilities = "Capabilities" }   // ONR-100: Models, Capabilities
 
 struct PadEvals: View {
     @Environment(AppModel.self) private var model
@@ -717,6 +735,8 @@ struct PadEvals: View {
                     case .results: results(page)
                     case .runs: runs(page)
                     case .explore: explore(page)
+                    case .models: PadEvalsModelsSections()   // ONR-100 (PadBuildParked.swift)
+                    case .capabilities: PadCapabilitySections(place: "evals")
                     }
                 }
             }
@@ -828,7 +848,7 @@ struct PadEvals: View {
 
 // MARK: - Train
 
-enum TrainTab: String, CaseIterable { case jobs = "Jobs", datasets = "Datasets", models = "Models" }
+enum TrainTab: String, CaseIterable { case jobs = "Jobs", datasets = "Datasets", models = "Models", router = "Router", capabilities = "Capabilities" }   // ONR-96: Router · ONR-100: Capabilities
 
 struct PadTrain: View {
     @Environment(AppModel.self) private var model
@@ -902,6 +922,10 @@ struct PadTrain: View {
                                 }
                             }
                         }
+                    case .router:   // ONR-96 · Train › Router (PadBuildMore.swift)
+                        PadRouterSections()
+                    case .capabilities:   // ONR-100 (PadBuildParked.swift)
+                        PadCapabilitySections(place: "train")
                     }
                     Section { OnTheMac(text: "New jobs from templates, Label next, A/B and export stay on the Mac (Train): the jobs run there.") }
                 }

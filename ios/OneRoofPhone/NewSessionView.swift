@@ -15,6 +15,27 @@ struct NewSessionView: View {
     let onStart: (RemoteSession) -> Void
 
     @AppStorage("lastSeat") private var lastSeat = "Claude1"
+    // ONR-97 · shared iPad and phone sheet
+    @State private var track = SessionTrack.auto
+    @State private var modelName = ""
+    @State private var family = "Kimi K2.7 Code"
+    private var candidates: [Seat] {
+        seats.filter { s in
+            switch track {
+            case .auto: return !s.isShell && !["opencode", "goose"].contains(s.agent)
+            case .closed: return ["claude", "codex", "gemini", "agy"].contains(s.agent)
+            case .open: return family == "Kimi K2.7 Code" && s.agent == "kimi"
+            }
+        }
+    }
+    private var canStart: Bool {
+        terminal || (seats.isEmpty ? track != .open : candidates.contains { $0.id == seat?.id })
+    }
+    private func selectBest() {
+        seat = candidates.min { $0.fitRank < $1.fitRank }
+        if let last = candidates.first(where: { $0.id == lastSeat }), last.fitRank == seat?.fitRank { seat = last }
+    }
+    @State private var hosted: [HostedChoice] = []
     @State private var seats: [Seat] = []
     @State private var seat: Seat?
     @State private var agent = "claude"
@@ -32,6 +53,8 @@ struct NewSessionView: View {
     @State private var photoItems: [PhotosPickerItem] = [] // LAB-2682
     @State private var images: [Data] = []
     @State private var attach = AttachModel()
+    @State private var review = MacReviewChoice()          // ONR-98 · G-09
+    @State private var macStatus: MacAppStatus?
 
     private var client: BridgeClient? { model.clients.indices.contains(macIndex) ? model.clients[macIndex] : model.client }
 
@@ -51,36 +74,9 @@ struct NewSessionView: View {
                     }
                 }
                 if !terminal {
-                    Section("Seat") {
-                        if seats.isEmpty {   // a 0.3 bridge has no seat list
-                            Picker("Agent", selection: $agent) {
-                                Text("Claude").tag("claude")
-                                Text("Codex").tag("codex")
-                            }
-                            .pickerStyle(.segmented)
-                        } else {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
-                                ForEach(seats.filter { !$0.isShell }) { s in
-                                    Button { seat = s; lastSeat = s.id } label: {
-                                        VStack(spacing: 4) {
-                                            SeatBadgeView(badge: s.badge, size: 34)
-                                            Text(s.label).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
-                                            if !s.permission.isEmpty {
-                                                Text(s.permission).font(.caption2).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                        .frame(maxWidth: .infinity).padding(.vertical, 8)
-                                        .background(RoundedRectangle(cornerRadius: 10)
-                                            .fill(seat == s ? Color.accentColor.opacity(0.15) : Color(.tertiarySystemFill)))
-                                        .overlay(RoundedRectangle(cornerRadius: 10)
-                                            .stroke(seat == s ? Color.accentColor : .clear, lineWidth: 2))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(s.label)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
+                    SessionModels(track: $track, modelName: $modelName, family: $family, hosted: hosted, seat: seat)
+                    if track != .open || !candidates.isEmpty {
+                        SessionSeatPicker(seats: candidates, seat: $seat, agent: $agent, lastSeat: $lastSeat)
                     }
                 }
                 Section("Name (optional)") {
@@ -92,7 +88,7 @@ struct NewSessionView: View {
                         if let issue {
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(issue.key).font(.caption.monospaced().bold())
+                                    Text(issue.displayKey).font(.caption.monospaced().bold())
                                     Text(issue.title).font(.callout).lineLimit(2)
                                 }
                                 Spacer()
@@ -101,21 +97,25 @@ struct NewSessionView: View {
                         } else {
                             TextField("Search issues (e.g. LAB-2658 or push)", text: $issueQuery)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            ForEach(issues.prefix(8)) { t in
+                            IssueMatches(issues: issues) { t in
                                 Button { issue = t; if label.isEmpty { label = t.key } } label: {
                                     VStack(alignment: .leading) {
-                                        Text("\(t.key) · \(t.status ?? "")").font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        Text("\(t.displayKey) · \(t.status ?? "")").font(.caption.monospaced()).foregroundStyle(.secondary)
                                         Text(t.title).font(.callout).foregroundStyle(.primary).lineLimit(2)
                                     }
                                 }
                             }
                         }
                     } header: { Text("From a Linear issue (optional)") }
-                    .task(id: issueQuery) {
+                    .task(id: "\(macIndex)|\(issueQuery)") {
                         let q = issueQuery.trimmingCharacters(in: .whitespaces)
                         guard q.count >= 2, let c = client else { issues = []; return }
                         try? await Task.sleep(for: .milliseconds(300))
-                        if !Task.isCancelled, let r = try? await c.issues(project: nil, query: q) { issues = r }
+                        guard !Task.isCancelled else { return }
+                        do {
+                            let found = try await c.issues(project: nil, query: q)
+                            if !Task.isCancelled { issues = found }
+                        } catch { if !Task.isCancelled { issues = []; self.error = error.localizedDescription } }
                     }
                     Section {
                         TextField("What should it do?", text: $prompt, axis: .vertical).lineLimit(3...8)
@@ -133,6 +133,7 @@ struct NewSessionView: View {
                         }
                     } header: { Text("First message (optional)") }
                 }
+                if !terminal { MacReviewSection(choice: $review, status: macStatus) }
                 Section("Folder") {
                     TextField("Search folders", text: $search)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -157,7 +158,7 @@ struct NewSessionView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(starting ? "Starting…" : "Start") { start() }.disabled(starting).bold()
+                    Button(starting ? "Starting…" : "Start") { start() }.disabled(starting || !canStart).bold()
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -165,14 +166,45 @@ struct NewSessionView: View {
                     .padding(6).frame(maxWidth: .infinity).background(.bar)
             }
             .onAppear { if issue == nil, let startIssue { issue = startIssue }; if prompt.isEmpty, let startPrompt { prompt = startPrompt } }
-            .task {
-                do { projects = try await client?.projects() ?? [] } catch { self.error = error.localizedDescription }
-                if let list = try? await client?.seats() {
-                    seats = list
-                    seat = list.first { $0.id == lastSeat && !$0.isShell } ?? list.first { !$0.isShell }
-                }
+            .onChange(of: seat?.id) { modelName = "" }
+            .onChange(of: family) { selectBest() }
+            .onChange(of: track) {
+                modelName = ""
+                selectBest()
+            }
+            .onChange(of: macIndex) { issue = nil; issues = []; issueQuery = ""; projects = []; folder = "~/Projects" }
+            .refreshable { await loadChoices() }
+            .task(id: macIndex) {
+                seats = []; seat = nil; hosted = []; family = "Kimi K2.7 Code"
+                await loadChoices()
             }
         }
+    }
+
+    private func loadChoices() async {
+        let previous = seat?.id
+        guard let c = client else { return }
+        do {
+            let folders = try await c.projects()
+            if !Task.isCancelled { projects = folders }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+        macStatus = try? await c.macActions()   // ONR-98: nil from a helper before 0.23.0 (no review strip)
+        if let options: SeatOptions = try? await c.request("GET", "/api/seats"), !Task.isCancelled {
+            seats = options.seats
+            hosted = options.hosted ?? []
+            if let existing = candidates.first(where: { $0.id == previous }) { seat = existing }
+            else { selectBest() }
+        }
+    }
+
+    /// The row the Mac's app just started (its launch reaches the helper's list within a few seconds).
+    private func found(_ uuid: String, _ c: BridgeClient) async throws -> RemoteSession {
+        for _ in 0..<12 {
+            await model.refresh()
+            if let s = model.sessions.first(where: { $0.uuid?.uppercased() == uuid.uppercased() }) { return s }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        throw BridgeError(message: "Started on the Mac; it isn't in the list yet. Pull to refresh Sessions.")
     }
 
     private func start() {
@@ -181,13 +213,20 @@ struct NewSessionView: View {
         Task {
             do {
                 let s: RemoteSession
-                if terminal {
+                if !terminal, review.viaMac, macStatus?.can("session.new") == true {
+                    // ONR-98 · G-09: the Mac's app starts it, so its review orchestrator and helpers exist.
+                    let words = [issue.map { "Work on \($0.key): \($0.title)" }, prompt.isEmpty ? nil : prompt].compactMap { $0 }.joined(separator: "\n\n")
+                    let a = try await c.macSession(MacReviewSection.body(review, agent: seat?.agent ?? agent, folder: folder,
+                                                                         name: label.isEmpty ? (issue?.key ?? "") : label, prompt: words))
+                    guard a.ok, a.queued != true, let uuid = a.session else { throw BridgeError(message: a.text) }
+                    s = try await found(uuid, c)
+                } else if terminal {
                     s = try await c.start(seat: seats.isEmpty ? nil : "Terminal", agent: "shell", cwd: folder, prompt: "", label: label)
                 } else if images.isEmpty {
-                    s = try await c.start(seat: seat?.id, agent: seat?.agent ?? agent, cwd: folder, prompt: prompt, label: label, issue: issue?.key)
+                    s = try await c.start(seat: seat?.id, agent: seat?.agent ?? agent, cwd: folder, prompt: prompt, label: label, issue: issue?.key, workspace: issue?.workspace, modelName: modelName)
                 } else {
                     // LAB-2682: images go with the first message: start, attach (paths typed in), then the words + Enter.
-                    s = try await c.start(seat: seat?.id, agent: seat?.agent ?? agent, cwd: folder, prompt: "", label: label, issue: nil)
+                    s = try await c.start(seat: seat?.id, agent: seat?.agent ?? agent, cwd: folder, prompt: "", label: label, issue: nil, modelName: modelName)
                     try? await Task.sleep(for: .seconds(3))          // the agent's first screen
                     await attach.send(images, to: s.id, client: c, typePath: true)
                     let words = [issue.map { "Work on \($0.key): \($0.title)" }, prompt.isEmpty ? nil : prompt].compactMap { $0 }.joined(separator: "\n\n")

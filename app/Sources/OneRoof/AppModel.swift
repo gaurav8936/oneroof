@@ -306,6 +306,7 @@ final class AppModel: ObservableObject {
             if ticks % 30 == 15 { self?.checkRoofdOwner() }
             if ticks % 60 == 40 { self?.tickCommitWatch() }
             if ticks % 600 == 50 { self?.adoptHostedKeys() }   // ONR-58
+            self?.tickPhoneRequests()   // ONR-98: the iPad's Mac-only actions
             if ticks % 15 == 7 { self?.closeChildrenOfEndedParents() }   // ONR-62: reviewers and helpers end with their parent
             if ticks % 15 == 3 { self?.refreshLoopInbox() }   // LAB-1866 · LAB-1919: loop items for Needs you
             if ticks % 1800 == 120 && !SelfTest.isActive { AgentRecordCenter.shared.collect() }   // LAB-2383: the record stays current

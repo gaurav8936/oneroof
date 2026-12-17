@@ -10,10 +10,12 @@ struct PadSessionsList: View {
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @AppStorage("padSessionKind") private var kind: ListKind = .sessions
     @Binding var selected: String?
+    @AppStorage("padGroupBy") private var grouping = PadGrouping.status  // ONR-97
     @State private var filter: ListFilter = .all
     @State private var query = ""
     @State private var results: [(RemoteSession, SearchHit?)]?
     @State private var showNew = false
+    @State private var showWork = false
     @AppStorage("openFamilies") private var openFamilies = ""   // ONR-40: the same open set as the iPhone list
     private var look: Look { Look(stored: lookName) }
 
@@ -35,6 +37,7 @@ struct PadSessionsList: View {
                     kind = s.shell ? .terminals : .sessions   // an alert opened a session of the other kind
                 }
             }
+            .sheet(isPresented: $showWork) { PadWorkSheet() }
             .sheet(isPresented: $showNew) {
                 NewSessionView(terminal: kind == .terminals) { started in
                     showNew = false
@@ -67,6 +70,9 @@ struct PadSessionsList: View {
                     }
                     .pickerStyle(.segmented)
                     chips
+                    Picker("Group by", selection: $grouping) {
+                        ForEach(PadGrouping.allCases, id: \.self) { Text($0.rawValue) }
+                    }
                 }
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
@@ -90,7 +96,7 @@ struct PadSessionsList: View {
                     if model.loaded && shown.isEmpty && model.error == nil {
                         Text(filter == .all ? "Nothing here. Start one with +." : "None in \(filter.rawValue).").foregroundStyle(.secondary)
                     }
-                    ForEach(SessionsView.sections(SessionsView.topLevel(shown)), id: \.0) { title, items in
+                    ForEach(grouping.sections(SessionsView.topLevel(shown)), id: \.0) { title, items in
                         Section {
                             ForEach(items) { s in
                                 padRow(s)
@@ -132,7 +138,11 @@ struct PadSessionsList: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Image(systemName: "plus") }
+                    Menu {   // ONR-98 · G-18: + New › Work…
+                        Button(kind == .terminals ? "New terminal" : "New session", systemImage: "plus") { showNew = true }
+                        if kind == .sessions { Button("New work…", systemImage: "list.bullet.rectangle") { showWork = true } }
+                    } label: { Image(systemName: "plus") } primaryAction: { showNew = true }
+                    .accessibilityLabel("New")
                         .keyboardShortcut("n", modifiers: .command)
                         .accessibilityLabel(kind == .terminals ? "New terminal" : "New session")
                 }
@@ -196,11 +206,13 @@ struct PadSessionDetail: View {
     @ViewBuilder private var single: some View {
         if let s = current {
             if s.openable {
-                NavigationStack { SessionView(session: s, onExit: { id = nil }) }
+                // ONR-93: the Mac's session strip (Terminal · Shell n · Crew · Agents · Plan) above the session
+                PadOpenSession(session: s, onExit: { id = nil })
                     .id(s.id)   // a new session gets a new terminal, not the last one's
             } else {
-                ContentUnavailableView(s.displayName, systemImage: "moon.zzz",
-                                       description: Text("This session has ended. Its row stays, as on the Mac."))
+                // ONR-90: a finished session opens read-only (its conversation, subagents and companions), as View on the Mac
+                NavigationStack { PadSessionReadOnly(session: s) }
+                    .id(s.id)
             }
         } else {
             VStack(spacing: 14) {

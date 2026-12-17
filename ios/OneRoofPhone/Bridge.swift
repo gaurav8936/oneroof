@@ -27,6 +27,7 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var group: String?          // pinned · needsYou · active · next · planned · exited · dnu
     var tier: String?           // now · parked · shipped (inside Active)
     var tags: [Sticker]?
+    var repo: String?  // ONR-97
     var workstream: String?
     var caption: String?
     var badge: SeatBadge?
@@ -54,6 +55,8 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var model: String?
     var review: ReviewBadge?
     var reviewLoop: ReviewLoopInfo?
+    /// ONR-98: the Mac's own id for a saved session (a launch the app made from the iPad is found by it).
+    var uuid: String?
     /// The badge text for a session that isn't One Roof's own (nil for One Roof rows and older helpers).
     var sourceLabel: String? {
         switch source {
@@ -110,6 +113,8 @@ struct Seat: Codable, Hashable, Identifiable {
     let name: String
     let badge: SeatBadge
     let permission: String
+    var signedIn: Bool?  // ONR-97
+    var usage: Int?
     var isShell: Bool { agent == "shell" }
 }
 

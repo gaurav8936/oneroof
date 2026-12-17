@@ -10,6 +10,7 @@
 - **The review loop follows the work.** Commits in a worktree are reviewed, files that were already there never count, rounds are counted per change, and the loop keeps watching after a pass (ONR-83).
 - **Open-weight coding models on Fireworks.** Ten cost/perf-lab models that passed a coding check on OpenCode and Goose (GLM-5.3, Kimi K3, MiniMax M3.1 Flash, Nemotron Lightning 3.5, HY4 Flash, Inkling 2 Small, Muse Spark Open, …); models that failed or have no open weights are listed as left out, with the reason. OpenCode and Goose sessions start again from the bundled kit (ONR-78, ONR-79).
 - **A missing key or sign-in says so, where you are.** "Fireworks key missing · Add Fireworks key…" on the route (saved owner-only, protected at every launch) and "Codex2 is not signed in · Sign in…" on the seat (ONR-82).
+- **The iPad can act on the Mac's sessions.** With One Roof open on the Mac (and its helper 0.23.0), the iPad can go on with the verdicts in hand or stop a session's reviews, rename a session, toggle its stickers, attach a Linear issue, start a session with an adversarial review and helpers, and plan and start agentless work. The app takes each request from its `phone-requests` folder and does it with the same code as its own buttons; nothing happens while it is closed (ONR-98).
 - **Resume for every agent.** Codex, Kimi, Antigravity and Gemini rows resume their own conversation (found by folder, start time and account); hosted OpenCode/Goose say why they start fresh (ONR-80).
 
 ## Earlier (dev) — Review sessions you can see, steer and close

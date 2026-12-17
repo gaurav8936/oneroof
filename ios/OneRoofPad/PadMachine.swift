@@ -76,6 +76,7 @@ extension BridgeClient {
 enum MachineTab: String, CaseIterable { case mac = "This Mac", localhost = "Localhost" }
 
 struct PadMachine: View {
+    @State private var traceRefresh = 0  // ONR-95
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @AppStorage("padMachineTab") private var tab: MachineTab = .localhost
@@ -101,7 +102,11 @@ struct PadMachine: View {
                 if let note { Label(note, systemImage: "checkmark.circle").foregroundStyle(.green) }
                 switch tab {
                 case .localhost: localhostSections
-                case .mac: macSections
+                case .mac:
+                    // ONR-95 · browser Automation is requested only on opening this page.
+                    NavigationLink("Show browser tabs") { PadRunPlus(title: "Browser tabs", path: "/api/resources/tabs") }
+                    ResourceTraceCard().id(traceRefresh)
+                    macSections
                 }
             }
             .listStyle(.insetGrouped)
@@ -109,7 +114,7 @@ struct PadMachine: View {
             .background(look.window)
             .navigationTitle("Resources")
             .navigationBarTitleDisplayMode(.inline)
-            .refreshable { await load() }
+            .refreshable { await load(); traceRefresh += 1 }
             .task(id: tab) {
                 while !Task.isCancelled {
                     await load()

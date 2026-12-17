@@ -51,13 +51,22 @@ import runplace  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Loops, Trace, Ship)
 import browse  # noqa: E402  (0.17.0, LAB-2891: the Viewer through this Mac)
 import studio  # noqa: E402  (0.13.0, LAB-ONEROOF-IPAD v4: Intake, Factory, Agents, Evals, Train)
 import sandbox  # noqa: E402  (0.14.0, LAB-ONEROOF-IPAD v5: Emulator, Trials, Learn)
+import deskplus  # noqa: E402 · ONR-94
+import runplus2  # noqa: E402 (0.21.0 · ONR-95)
+import workplus  # noqa: E402  (0.21.0 · ONR-97)
 import buildplus  # noqa: E402  (0.20.0 · ONR-IPHONE iPad parity: Tools, Experiments, Settings › Connectors)
+import buildmore  # noqa: E402  (0.21.0 · ONR-96 QA › Run, Train › Router, Factory › Agent runs)
+import macrequests  # noqa: E402  (0.23.0 · ONR-98 the iPad's Mac-only actions)
+import buildparked  # noqa: E402  (0.22.0 · ONR-100 Architecture, Evals › Models, Intake › Examples + Preview, Emulator parts, Capabilities)
 import parity  # noqa: E402  (0.15.0, LAB-ONEROOF-IPAD v6: every Settings pane, the Workbench map)
+import sessionplus  # noqa: E402  (ONR-93 · iPad lane A: the open session's Agents, Shell n, Crew, Plan tabs and View)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.20.0"
+VERSION = "0.23.0"
+MAC_SESSION = ("review", "rename", "sticker", "issue")   # 0.23.0 · ONR-98
+PARKED = ("architecture", "models", "intake-examples", "intake-preview", "capabilities", "parts")   # ONR-100
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -580,14 +589,14 @@ def seats():
         by_id[sid] = {"id": sid, "agent": agent, "number": number, "label": label or sid}
 
     for k in KINDS:
-        if k in NOT_OFFERED:
+        if k in NOT_OFFERED and not st.get("enableGeminiCLI"):
             continue
         add(k, 1)
     if os.path.isdir(os.path.join(HOME, ".claude-2")) and "Claude2" not in removed:
         add("claude", 2)
     for a in st.get("accounts") or []:
         k, n = a.get("agent"), int(a.get("number") or 1)
-        if k not in KINDS or k in NOT_OFFERED or (n > 1 and (k in SINGLE or "%s%d" % (NAMES[k], n) in removed)):
+        if k not in KINDS or (k in NOT_OFFERED and not st.get("enableGeminiCLI")) or (n > 1 and (k in SINGLE or "%s%d" % (NAMES[k], n) in removed)):
             continue
         add(k, n, a.get("label") or None)
     out = sorted(by_id.values(), key=lambda a: (KINDS.index(a["agent"]), a["number"]))
@@ -733,6 +742,7 @@ def board():
             cwd = (d.get("repoPath") or "").replace(HOME, "~", 1)
         base.update({
             "name": base["label"], "uuid": d.get("id") if d else None, "group": "pinned" if pinned else group,
+            "repo": (d or {}).get("lastRepo") or (d or {}).get("repoPath"),
             "tier": tier, "tags": [sticker(t) for t in tags], "workstream": (d.get("workstream") or "") if d else "",
             "caption": caption, "badge": badge(agent, number), "seat": seat_name, "pinned": pinned, "old": old,
             "isShell": is_shell, "live": r is not None and not r.get("exited"), "place": short_place(cwd),
@@ -929,7 +939,8 @@ def create(body):
             raise RoofdError("bad issue key")
         title = ""
         try:
-            title = (linear_issues([issue]).get(issue) or {}).get("title") or ""
+            call = workplus.scoped(workplus.workspaces(HOME, LINEAR_KEY), body["workspace"], linear) if body.get("workspace") else linear
+            title = (linear_issues([issue], call).get(issue) or {}).get("title") or ""
         except RoofdError:
             pass   # offline: the key alone still tells the agent what to work on
         prompt = ("Work on %s: %s" % (issue, title) if title else "Work on %s" % issue) + ("\n\n" + prompt if prompt else "")
@@ -943,8 +954,9 @@ def create(body):
         st = settings()
         conf = (st.get("agents") or {}).get(agent) or {}
         args = []
-        if conf.get("model"):
-            args += ["--model", conf["model"]]
+        chosen = workplus.launch_model(body, agent, conf.get("model"))
+        if chosen:
+            args += ["--model", chosen]
         if conf.get("args"):
             try:
                 args += shlex.split(conf["args"])
@@ -1360,18 +1372,16 @@ _linear_lock = threading.Lock()
 ISSUE_FIELDS = "identifier title url state{name type} project{name}"
 
 
-def linear(query, variables=None, ttl=60):
+def linear(query, variables=None, ttl=60, key_path=None):
     """One Linear GraphQL call (cached 60 s). The key stays on the Mac: the phone only ever gets the results."""
-    ck = json.dumps([query, variables], sort_keys=True)
+    key = workplus.linear_key(key_path or LINEAR_KEY)
+    if not key:
+        raise RoofdError("no Linear key on this Mac")
+    ck = json.dumps([hashlib.sha256(key.encode()).hexdigest(), query, variables], sort_keys=True)
     with _linear_lock:
         hit = _linear_cache.get(ck)
         if hit and time.time() - hit[0] < ttl:
             return hit[1]
-    try:
-        with open(LINEAR_KEY) as f:
-            key = f.read().strip()
-    except OSError:
-        raise RoofdError("no Linear key on this Mac")
     req = urllib.request.Request(LINEAR_URL, data=json.dumps({"query": query, "variables": variables or {}}).encode(),
                                  headers={"Authorization": key, "Content-Type": "application/json",
                                           "User-Agent": "roof-bridge/" + VERSION})
@@ -1398,14 +1408,14 @@ def _issue(n):
             "project": proj.split(" · ", 1)[0], "url": n.get("url")}
 
 
-def linear_issues(keys):
+def linear_issues(keys, call=None):
     """{KEY: issue} for issue keys, in one aliased query."""
     keys = [k for k in keys if ISSUE_RE.match(k)][:25]
     if not keys:
         return {}
     q = "query(%s){%s}" % (", ".join("$k%d: String!" % i for i in range(len(keys))),
                            " ".join("i%d: issue(id: $k%d){%s}" % (i, i, ISSUE_FIELDS) for i in range(len(keys))))
-    data = linear(q, {"k%d" % i: k for i, k in enumerate(keys)})
+    data = (call or linear)(q, {"k%d" % i: k for i, k in enumerate(keys)})
     out = {}
     for i, k in enumerate(keys):
         it = _issue(data.get("i%d" % i))
@@ -1441,16 +1451,85 @@ def context(sid):
     return out
 
 
-def issues(project, q):
+# ─────────────────────────────── ONR-93 · the open session's own tabs (sessionplus.py) ───────────────────────────────
+SESSION_TABS = ("agents", "tabs", "subagents", "crew", "plan", "view")
+
+
+def _session_subagents(sid, d):
+    agent, path, _ = find_transcript(sid)
+    return sessionplus.subagents(agent or (d or {}).get("agent") or "", path)
+
+
+def _session_crew(sid, saved, rows, d):
+    row = next((r for r in rows if r["id"] == sid), None)
+    lead = d or {"agent": (row or {}).get("agent") or "shell", "model": (row or {}).get("model")}
+    helpers = sessionplus.delegated(saved, rows, sid)
+    return sessionplus.crew(lead, sessionplus.load_roles(), len(helpers), helpers)
+
+
+def _session_usage(sid):
+    info = _live_info(sid)
+    pid = (info or {}).get("pid")
+    if not pid:   # session_roots reads the holder's pid from the list
+        try:
+            pid = next((s.get("pid") for s in roofd("list").get("sessions", []) if s.get("id") == sid), None)
+        except RoofdError:
+            pid = None
+    if not pid:
+        return None
+    try:
+        return sessionplus.usage(machine.parse_ps(machine.run(machine.PS_ARGS)), int(pid))
+    except (TypeError, ValueError):
+        return None
+
+
+def session_tab(sid, action):
+    """GET /api/sessions/<id>/{agents,tabs,subagents,crew,plan,view}: the Mac's session tabs, read-only (ONR-93)."""
+    saved, _ = store()
+    rows = board()
+    d = sessionplus.find(saved, sid)
+    row = next((r for r in rows if r["id"] == sid), None)
+    empty_tree = {"root": sid, "focus": sid, "nodes": [], "events": [],
+                  "stats": {"sessions": 0, "helpers": 0, "reviewerSessions": 0, "rounds": 0, "findingsRounds": 0, "passed": False}}
+    if action == "agents":
+        return sessionplus.agents(saved, rows, sid) or empty_tree
+    if action == "subagents":
+        return _session_subagents(sid, d)
+    if action == "crew":
+        return _session_crew(sid, saved, rows, d)
+    if action == "tabs":
+        subs = len(_session_subagents(sid, d)["subagents"])
+        try:
+            n_changes = len(changes(sid)["files"])
+        except Exception:   # noqa: BLE001 a count on a tab is a nicety; the strip still shows
+            n_changes = 0
+        try:
+            offers = len(viewer_offers(sid)["offers"])
+        except Exception:   # noqa: BLE001
+            offers = 0
+        return sessionplus.tabs(saved, rows, sid, subs, n_changes, offers)
+    if action == "plan":
+        try:
+            ctx = context(sid)
+        except Exception:   # noqa: BLE001 Linear down: the session's own keys still show
+            ctx = None
+        return sessionplus.plan(d, row, ctx, _session_usage(sid) if row and row.get("live") else None)
+    # view (ONR-90): a finished session read-only; nothing starts or resumes
+    return sessionplus.view(d, row, timeline(sid), _session_subagents(sid, d), _session_crew(sid, saved, rows, d),
+                            sessionplus.agents(saved, rows, sid) or empty_tree)
+
+
+def issues(project, q, call=None):
+    call = call or linear
     project, q = (project or "").strip(), (q or "").strip()
     if ISSUE_RE.match(q.upper()):
-        return {"issues": list(linear_issues([q.upper()]).values())}
+        return {"issues": list(linear_issues([q.upper()], call).values())}
     f = {"state": {"type": {"nin": ["completed", "canceled", "duplicate"]}}}
     if project:
         f["project"] = {"name": {"startsWithIgnoreCase": project}}
     if q:
         f["title"] = {"containsIgnoreCase": q}
-    data = linear("query($f: IssueFilter){issues(first: 30, filter: $f, orderBy: updatedAt){nodes{%s}}}" % ISSUE_FIELDS,
+    data = call("query($f: IssueFilter){issues(first: 30, filter: $f, orderBy: updatedAt){nodes{%s}}}" % ISSUE_FIELDS,
                   {"f": f})
     return {"issues": [_issue(n) for n in (data.get("issues") or {}).get("nodes") or []]}
 
@@ -3880,6 +3959,62 @@ class Handler(BaseHTTPRequestHandler):
         got = self.headers.get("Authorization", "")
         return TOKEN_AUTH and got.startswith("Bearer ") and hmac.compare_digest(got[7:].strip(), self.token)
 
+    def mac_action(self, method, parts):
+        """0.23.0 · ONR-98 · actions only the One Roof app can take, handed to it through its request folder."""
+        if parts == ["mac", "actions"]:
+            return 200, macrequests.app_status(SUPPORT)
+        b = self.body()
+        if parts[0] == "sessions":
+            sid, what = parts[1], parts[2]
+            if what == "review":
+                act = {"goOn": "review.goOn", "stop": "review.stop"}.get(str(b.get("action") or ""))
+                if not act:
+                    return 400, {"error": "action is goOn or stop"}
+            else:
+                act = "session." + what
+            code, out = macrequests.ask(SUPPORT, act, macrequests.mac_row(sid, _saved_for), b)
+            self.audit("mac-" + act, sid, summary=out.get("message") or out.get("error") or "")
+            return code, out
+        act = {"session": "session.new", "plan": "work.plan", "start": "work.start"}[parts[1]]
+        code, out = macrequests.ask(SUPPORT, act, None, b)
+        if act != "work.plan":
+            self.audit("mac-" + act, out.get("session") or "", summary=out.get("message") or out.get("error") or "")
+        return code, out
+
+    def parked(self, method, what, q):
+        """0.22.0 · ONR-100 · the BUILD tabs parked from 1.4.0 (buildparked.py)."""
+        arg = lambda k: (q.get(k) or [""])[0] or None
+        try:
+            if method == "GET" and what == "architecture":
+                plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+                return 200, buildparked.architecture(plist, arg("project"))
+            if method == "GET" and what == "models":
+                st = settings()
+                opts = workplus.options(HOME, SUPPORT, st, seats())
+                return 200, buildparked.models_page(st, opts["seats"], opts["hosted"])
+            if method == "GET" and what == "intake-examples":
+                return 200, buildparked.intake_examples(studio.intake(SUPPORT, arg("system")))
+            if method == "POST" and what == "intake-preview":
+                b = self.body()
+                _, s = studio._pick(SUPPORT, b.get("system") or None, studio._get)
+                if not s:
+                    return 400, {"error": "no system is running"}
+                answer = buildparked.preview(s, str(b.get("channel") or "rest"), str(b.get("sender") or ""), str(b.get("text") or ""),
+                                             studio._post)
+                self.audit("intake-preview", summary="%s · %s" % (s["id"], str(b.get("channel") or "rest")))
+                return 200, {"system": s["id"], "answer": answer}
+            if method == "GET" and what == "capabilities":
+                _, s = studio._pick(SUPPORT, arg("system"), studio._get)
+                snap = buildparked.snapshot(s["url"], studio._get) if s else {"bodies": {}, "sampleCase": None}
+                return 200, buildparked.capabilities(arg("place") or "", s and s["id"], snap,
+                                                     buildparked.LAST_INTAKE.get(s["id"]) if s else None)
+            if method == "GET" and what == "parts":
+                plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+                return 200, buildparked.emulator_parts(plist, arg("project"), sandbox.TRIALS_BINS)
+        except ValueError as e:
+            return 400, {"error": str(e)}
+        return 404, {"error": "not found"}
+
     def audit(self, action, sid="", summary=""):
         """LAB-2778: one line in audit.log (who, what, when, from where). Never a key, a code or a token."""
         try:
@@ -3943,7 +4078,7 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"name": socket.gethostname().replace(".local", ""), "bridge": VERSION,
                          "roofd": h.get("version") if be == "roofd" else None,
                          "sessions": h.get("sessions"), "hosts": addresses(), "backend": be,
-                         "linear": os.path.exists(LINEAR_KEY),   # LAB-2749: /api/issues can answer
+                         "linear": any(workplus.linear_key(p) for _, p in workplus.workspaces(HOME, LINEAR_KEY).values()),   # LAB-2749: /api/issues can answer
                          "sources": sources_available(), "permissions": permissions(),   # 0.7.0
                          "auth": auth_modes(), "keysNote": None if keys_on() else keys().reason,   # 0.8.0
                          "you": (self.device or {}).get("id"),
@@ -3957,7 +4092,7 @@ class Handler(BaseHTTPRequestHandler):
                                                          "terminals": sum(1 for r in old if r["isShell"])}}
             return 200, {"sessions": rows}
         if method == "GET" and parts == ["seats"]:
-            return 200, {"seats": seats()}
+            return 200, workplus.options(HOME, SUPPORT, settings(), seats())  # 0.21.0 · ONR-97
         if method == "GET" and parts == ["projects"]:
             return 200, {"projects": projects()}
         if method == "POST" and parts == ["sessions"]:
@@ -4001,6 +4136,21 @@ class Handler(BaseHTTPRequestHandler):
             ledger = desk.ledger_path()
             root = os.path.dirname(ledger)
             try:
+                # 0.21.0 · ONR-95 Trace, Loops and Ship (read-only)
+                if method == "GET" and parts == ["loops", "runs"]:
+                    return 200, runplus2.runs(ledger, STORE, (q.get("window") or ["today"])[0])
+                if method == "GET" and len(parts) == 3 and parts[:2] == ["loops", "runs"]:
+                    report = runplus2.report(ledger, parts[2])
+                    return (200, report) if report else (404, {"error": "Run not found"})
+                if method == "GET" and parts == ["trace", "spans"]:
+                    return 200, runplus2.spans(SUPPORT, (q.get("trace") or [""])[0], search=(q.get("q") or [""])[0])
+                if method == "GET" and parts == ["trace", "settings"]:
+                    return 200, runplus2.settings(SUPPORT)
+                if method == "GET" and parts == ["ship", "targets"]:
+                    return 200, runplus2.targets()
+                if method == "GET" and parts == ["ship", "package"]:
+                    projects = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+                    return 200, runplus2.package(projects, (q.get("project") or [""])[0])
                 if method == "GET" and parts == ["loops"]:
                     return 200, runplace.loops(root, ledger)
                 if method == "POST" and len(parts) == 3 and parts[1] == "outcomes":
@@ -4018,9 +4168,9 @@ class Handler(BaseHTTPRequestHandler):
                 if method == "GET" and parts == ["trace", "actions"]:
                     return 200, runplace.action_log(STORE)
                 if method == "GET" and parts == ["trace", "cost"]:
-                    return 200, runplace.cost(ledger)
+                    return 200, runplus2.cost(ledger, SUPPORT)
                 if method == "GET" and parts == ["ship"]:
-                    return 200, runplace.ship(SUPPORT)
+                    return 200, runplus2.ship(SUPPORT)
             except ValueError as e:
                 return 400, {"error": str(e)}
             return 404, {"error": "not found"}
@@ -4040,6 +4190,18 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, {"error": str(e)}
             self.audit("trials-run", summary="%s · %s · mock" % (out["project"], out["set"]))
             return 200, out
+        if parts == ["mac", "actions"] or (method == "POST" and (parts in (["mac", "session"], ["work", "plan"], ["work", "start"])
+                                                                  or (len(parts) == 3 and parts[0] == "sessions" and parts[2] in MAC_SESSION))):
+            return self.mac_action(method, parts)   # 0.23.0 · ONR-98 (macrequests.py)
+        if parts[:1] in (["studio"], ["emulator"]) and len(parts) == 2 and parts[1] in PARKED:   # 0.22.0 · ONR-100 (buildparked.py)
+            return self.parked(method, parts[1], q)
+        if method == "GET" and parts == ["studio", "router"]:   # 0.21.0 · ONR-96 Train › Router
+            pid = (q.get("project") or [""])[0]
+            roots = sandbox.project_roots()
+            root = roots.get(pid) or next(iter(roots.values()), None)
+            return 200, dict(buildmore.router(SUPPORT, root), projects=sorted(roots), projectId=pid or next(iter(roots), None))
+        if method == "GET" and parts == ["studio", "design-runs"]:   # 0.21.0 · ONR-96 Factory › Agent runs
+            return 200, buildmore.design_runs(SUPPORT)
         if method == "GET" and parts[:1] == ["studio"] and len(parts) == 2:   # 0.13.0 · LAB-2874 the BUILD places (studio.py)
             sid = (q.get("system") or [""])[0] or None
             place = parts[1]
@@ -4055,6 +4217,8 @@ class Handler(BaseHTTPRequestHandler):
             if place == "train":
                 return 200, studio.train(SUPPORT)
             return 404, {"error": "not found"}
+        if method == "GET" and parts == ["usecases"]:  # 0.21.0 · ONR-97 Use Cases hub
+            return 200, workplus.usecases(buildplus.projects(sandbox.project_roots(), parity.read_defaults()))
         if method == "GET" and parts == ["tools"]:   # 0.20.0 · ONR-IPHONE the Tools place (buildplus.py)
             plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
             path = buildplus.project_path(plist, (q.get("project") or [""])[0])
@@ -4068,6 +4232,9 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and parts[:1] == ["experiments"] and len(parts) == 2:
             out = buildplus.experiment_run(SUPPORT, parts[1])
             return (200, out) if out else (404, {"error": "no such run"})
+        if method == "GET" and parts == ["qa"]:   # 0.21.0 · ONR-96 QA › Run (buildmore.py)
+            f = {k: ((q.get(k) or [""])[0] or None) for k in ("project", "initiative", "plan", "area", "verdict")}
+            return 200, buildmore.qa(SUPPORT, **f)
         if method == "GET" and parts == ["connectors"]:   # 0.20.0 · Settings › Connectors
             return 200, buildplus.connections(SUPPORT)
         if method == "GET" and parts == ["mac-settings"]:   # 0.15.0 · LAB-2876 every Settings pane (parity.py)
@@ -4075,6 +4242,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and parts == ["workbench"]:   # 0.15.0 · LAB-2876 the system map for the canvas
             roots = sandbox.project_roots()
             pid = (q.get("project") or [""])[0]
+            if pid and pid not in roots:  # ONR-97 · use cases from the Mac’s project list
+                roots.update({p["id"]: p["path"] for p in buildplus.projects(roots, parity.read_defaults())})
             root = roots.get(pid) or next(iter(roots.values()), None)
             if not root:
                 return 404, {"error": "no system project on this Mac"}
@@ -4088,6 +4257,9 @@ class Handler(BaseHTTPRequestHandler):
             return 200, sandbox.learn()
         if method == "GET" and parts == ["localhost"]:   # LAB-2863 / LAB-2864
             return 200, localhost_servers((q.get("chrome") or ["0"])[0] == "1")
+        # 0.21.0 · ONR-95 Browser tabs
+        if method == "GET" and parts == ["resources", "tabs"]:
+            return 200, runplus2.browser_tabs()
         if method == "GET" and parts == ["resources"]:   # LAB-2872
             return 200, machine.resources(machine.parse_ps(machine.run(machine.PS_ARGS)), session_roots(), desk.mac_vitals())
         if method == "POST" and parts == ["resources", "end"]:   # LAB-2872: the iPad asks Face ID first
@@ -4099,37 +4271,52 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("end-process", summary="%s (%d)" % (out["name"], pid))
             return 200, out
         # 0.11.0 · LAB-ONEROOF-IPAD v2: the iPad's desk (desk.py). Reads, except one audited write (an issue's state).
+        # 0.21.0 · ONR-94 Inbox, Flashback and seat windows
+        if method == "GET" and parts == ["inbox"]:
+            return 200, deskplus.inbox(STORE, board())
+        if method == "GET" and parts == ["usage"]:
+            return 200, deskplus.usage(SUPPORT, HOME)
+        if method == "GET" and parts == ["flashback"]:
+            return 200, deskplus.flashback(SUPPORT, (q.get("date") or [""])[0])
         if method == "GET" and parts == ["home"]:   # LAB-2866
-            return 200, desk.home(board(), desk.ledger_path())
+            waiting = []
+            if os.path.exists(LINEAR_KEY):
+                try:
+                    waiting = issues("", "")["issues"]
+                except RoofdError:
+                    pass
+            return 200, deskplus.home(board(), desk.ledger_path(), SUPPORT, HOME, waiting)
         if method == "GET" and parts == ["inbox", "loops"]:   # LAB-2869
-            return 200, desk.loop_items(desk.ledger_path())
+            return 200, deskplus.loop_items(desk.ledger_path())
         if method == "GET" and parts == ["decided"]:   # LAB-2869
             days = max(1, min(int((q.get("days") or ["7"])[0]), 60))
-            return 200, desk.decided(desk.ledger_path(), days)
+            return 200, deskplus.decided(STORE, desk.ledger_path(), days)
         if parts[:1] == ["roadmap"] or (len(parts) == 3 and parts[0] == "issues"):   # LAB-2867
-            if not os.path.exists(LINEAR_KEY):
-                return 200, {"teams": [], "linear": False, "message": "Linear is not set up on this Mac"}
+            spaces = workplus.workspaces(HOME, LINEAR_KEY)  # 0.21.0 · ONR-97
+            wid = (q.get("workspace") or [""])[0]
             try:
                 if method == "GET" and parts == ["roadmap"]:
-                    return 200, desk.roadmap(linear, (q.get("team") or [""])[0] or None)
+                    return 200, workplus.roadmap(HOME, spaces, wid, linear,
+                        lambda call: desk.roadmap(call, (q.get("team") or [""])[0] or None), RoofdError)
+                call = workplus.scoped(spaces, wid or "primary", linear)
                 if method == "GET" and len(parts) == 2:
-                    p = desk.project_detail(linear, parts[1])
+                    p = desk.project_detail(call, parts[1])
                     return (200, p) if p else (404, {"error": "no such project"})
                 if method == "GET" and parts[2] == "states":
-                    return 200, desk.states_for(linear, parts[1])
+                    return 200, desk.states_for(call, parts[1])
                 if method == "POST" and parts[2] == "state":
                     want = str(self.body().get("state") or "")
-                    out = desk.set_state(linear, parts[1], want)
+                    out = desk.set_state(call, parts[1], want)
                     _linear_cache.clear()   # the roadmap shows the change at once
-                    self.audit("issue-state", summary="%s → %s" % (parts[1], out["status"]))
+                    self.audit("issue-state", summary="%s · %s → %s" % (wid or "primary", parts[1], out["status"]))
                     return 200, out
             except ValueError as e:
                 return 400, {"error": str(e)}
             return 404, {"error": "not found"}
         if method == "GET" and parts == ["issues"]:   # LAB-2665
-            if backend() == "standalone" and not os.path.exists(LINEAR_KEY):   # LAB-2749: no One Roof, no Linear
-                return 200, {"issues": [], "linear": False, "message": "Linear is not set up on this Mac"}
-            return 200, issues((q.get("project") or [""])[0], (q.get("q") or [""])[0])
+            return 200, workplus.collect(workplus.workspaces(HOME, LINEAR_KEY), (q.get("workspace") or [""])[0],
+                linear, lambda call: issues((q.get("project") or [""])[0], (q.get("q") or [""])[0], call),
+                "issues", RoofdError)
         if method == "POST" and parts == ["browse"]:   # LAB-2891: the Viewer's proxy (LAN / Tailscale only)
             if self.relayed():
                 return 409, {"error": "The Viewer needs this Mac on the same network or on Tailscale", "code": "relay"}
@@ -4203,6 +4390,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, ports(sid)
             if method == "GET" and action == "viewer":   # LAB-2892: what this session's Viewer offers
                 return 200, viewer_offers(sid)
+            if method == "GET" and action in SESSION_TABS and len(parts) == 3:   # ONR-93 (sessionplus.py)
+                return 200, session_tab(sid, action)
             if method == "GET" and action == "conversation":   # LAB-2684
                 q = parse_qs(url.query)
                 around = max(0, min(int((q.get("around") or ["2"])[0]), 10))

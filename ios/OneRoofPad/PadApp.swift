@@ -42,6 +42,9 @@ struct PadRoot: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var session: String?        // the open session (Sessions)
     @State private var asking: String?         // the picked waiting session or loop item (Inbox)
+    // ONR-97 · one hub per window
+    @State private var admin = false
+    @State private var useCases: [PadUseCase] = []
     @AppStorage("padProject") private var projectCode = ""   // the picked project's code (Projects), kept
     @State private var inboxLoops = InboxLoops()
     @State private var loopsModel = LoopsModel()       // LAB-2871
@@ -87,10 +90,13 @@ struct PadRoot: View {
                 NavigationSplitView(columnVisibility: $columns) {
                     rail
                 } content: {
-                    PadProjectsList(selected: project)
+                    PadWorkList(admin: $admin, selected: project, cases: $useCases)
                         .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 480)
                 } detail: {
-                    NavigationStack { PadProjectDetail(code: projectCode.isEmpty ? nil : projectCode) }
+                    NavigationStack {
+                        if admin { PadProjectDetail(code: projectCode.isEmpty ? nil : projectCode).id(projectCode) }
+                        else { PadPipeline(cases: $useCases) }
+                    }
                 }
             default:
                 NavigationSplitView(columnVisibility: $columns) {
@@ -98,6 +104,13 @@ struct PadRoot: View {
                 } detail: {
                     PadPage(place: current)
                 }
+            }
+        }
+        // ONR-94 · refresh the badge even when Inbox is closed.
+        .task(id: model.pairing?.name) {
+            while !Task.isCancelled {
+                await inboxLoops.refreshDesk(model)
+                try? await Task.sleep(for: .seconds(45))
             }
         }
         // An alert or the Live Activity asked for a session or a file: go to the place that shows it.
@@ -123,7 +136,7 @@ struct PadRoot: View {
                 switch pick {
                 case .place(let p): stored = p.rawValue
                 case .session(let id): model.openSessionId = id
-                case .project(let code): stored = PadPlace.work.rawValue; projectCode = code
+                case .project(let code): admin = true; stored = PadPlace.work.rawValue; projectCode = code
                 }
             }
         }
@@ -134,7 +147,7 @@ struct PadRoot: View {
     }
 
     private var rail: some View {
-        PadRail(selection: place).navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 280)
+        PadRail(selection: place, desk: inboxLoops).navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 280)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { palette = true } label: { Image(systemName: "magnifyingglass") }.accessibilityLabel("Go to (⌘K)")
@@ -158,7 +171,8 @@ struct PadRail: View {
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     private var look: Look { Look(stored: lookName) }
 
-    private var waiting: Int { model.sessions.filter { $0.wantsYou && !$0.exited }.count }
+    let desk: InboxLoops // ONR-94
+    private var waiting: Int { waitingSessions(model, desk).count + desk.plans.count + desk.items.count + desk.alerts.count }
 
     var body: some View {
         List(selection: $selection) {
@@ -174,8 +188,10 @@ struct PadRail: View {
                     }
                 }
             }
+            Section("Seat usage") { DeskUsage(seats: desk.seats) }
         }
         .listStyle(.sidebar)
+        .refreshable { await desk.refreshDesk(model) }
         .navigationTitle("One Roof")
         .safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
@@ -197,7 +213,7 @@ struct PadRail: View {
             Spacer()
             if p == .needsYou && waiting > 0 {
                 Text("\(waiting)").font(.caption.weight(.bold)).foregroundStyle(.white)
-                    .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(.red))
+                    .padding(.horizontal, 7).padding(.vertical, 2).background(Capsule().fill(desk.urgent ? Color.red : look.accent))
             } else if !p.isLive {
                 Text("v\(p.version)").font(.caption2.monospaced().weight(.semibold)).foregroundStyle(look.text3)
                     .padding(.horizontal, 5).padding(.vertical, 1)

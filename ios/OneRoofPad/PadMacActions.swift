@@ -1,0 +1,344 @@
+import SwiftUI
+
+// ONR-98 (iPad 1.4.1, helper 0.23.0, One Roof for Mac 2.2.6) · the actions only the Mac's app can take, asked from the
+// iPad: Go on / Stop reviews (G-02), rename, stickers and attach issue (G-15), a session started with an adversarial
+// review and helpers (G-09), and a Work plan and Start (G-18). The helper hands each to the app through its request
+// folder and returns the app's own answer; with the app closed or older, the iPad says so and nothing happens.
+
+struct MacAppStatus: Codable, Equatable {
+    let reading: Bool
+    let version: String?
+    let actions: [String]
+    let note: String?
+    func can(_ a: String) -> Bool { reading && actions.contains(a) }
+}
+
+struct MacPlanStep: Codable, Hashable, Identifiable {
+    let id: String
+    let title: String
+    let kind: String
+    let seat: String?
+    let model: String?
+    let reason: String?
+    let mode: String?
+    let after: [String]
+}
+
+struct MacAnswer: Codable {
+    let ok: Bool
+    let message: String?
+    let queued: Bool?
+    let session: String?
+    let steps: [MacPlanStep]?
+    var text: String { message ?? (ok ? "Done." : "The Mac could not do that.") }
+}
+
+extension BridgeClient {
+    func macActions() async throws -> MacAppStatus { try await request("GET", "/api/mac/actions") }
+    func review(_ id: String, _ action: String) async throws -> MacAnswer {
+        try await request("POST", "/api/sessions/\(MacActions.path(id))/review", body: ["action": action])
+    }
+    func rename(_ id: String, _ name: String) async throws -> MacAnswer {
+        try await request("POST", "/api/sessions/\(MacActions.path(id))/rename", body: ["name": name])
+    }
+    func sticker(_ id: String, _ sticker: String) async throws -> MacAnswer {
+        try await request("POST", "/api/sessions/\(MacActions.path(id))/sticker", body: ["sticker": sticker])
+    }
+    func attachIssue(_ id: String, _ key: String) async throws -> MacAnswer {
+        try await request("POST", "/api/sessions/\(MacActions.path(id))/issue", body: ["issue": key])
+    }
+    func macSession(_ body: [String: Any]) async throws -> MacAnswer { try await request("POST", "/api/mac/session", body: body) }
+    func workPlan(_ body: [String: Any]) async throws -> MacAnswer { try await request("POST", "/api/work/plan", body: body) }
+    func workStart(_ body: [String: Any]) async throws -> MacAnswer { try await request("POST", "/api/work/start", body: body) }
+}
+
+enum MacActions {
+    static let helper = "0.23.0"
+    /// Row ids may hold ":" (tmux:…, herdr:…): percent-encode everything but unreserved characters.
+    static func path(_ id: String) -> String {
+        id.addingPercentEncoding(withAllowedCharacters: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")) ?? id
+    }
+    static func explain(_ error: Error) -> String {
+        DeskError.explain(error).replacingOccurrences(of: DeskError.helperNeeded, with: helper)
+    }
+    /// The stickers the iPad offers (the Mac's pickable built-ins; Next and Do not use have their own buttons there).
+    static let stickers = [("wip", "WIP"), ("parked", "Parked"), ("important", "Important"), ("blocked", "Blocked"),
+                           ("review", "Review"), ("idea", "Idea"), ("bug", "Bug"), ("research", "Research"),
+                           ("low", "Low"), ("shipped", "Shipped")]
+    /// Review phases where the loop is still running (Stop reviews applies).
+    static func running(_ phase: String) -> Bool { !["inactive", "passed", "needsDecision", "stopped"].contains(phase) }
+    static let reviewers = [("auto", "Auto · different family"), ("claude", "Claude"), ("codex", "Codex"), ("gemini", "Gemini"),
+                            ("agy", "Antigravity"), ("kimi", "Kimi")]
+}
+
+// MARK: - G-02 · the hold bar
+
+/// Above an open session whose review loop runs: its phase, and Go on / Stop reviews (done by the Mac's app).
+struct PadReviewHoldBar: View {
+    @Environment(AppModel.self) private var model
+    let session: RemoteSession
+    @State private var status: MacAppStatus?
+    @State private var busy = false
+    @State private var note: String?
+
+    var body: some View {
+        if let loop = session.reviewLoop, MacActions.running(loop.phase) {
+            let holding = loop.phase == "reviewing"
+            HStack(spacing: 10) {
+                Image(systemName: holding ? "pause.circle.fill" : "shield.lefthalf.filled").foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(holding ? "On hold: waiting for the adversarial review · round \(loop.round) of \(loop.maxRounds)"
+                                 : "Adversarial review on · \(loop.phase) · round \(loop.round) of \(loop.maxRounds)")
+                        .font(.footnote.weight(.semibold)).lineLimit(1)
+                    if let note { Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    else if let s = status, !s.reading { Text(s.note ?? "Open One Roof on the Mac.").font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 6)
+                if status?.can("review.goOn") == true, holding {
+                    Button("Go on with the verdicts in hand") { act("goOn") }.disabled(busy)
+                        .accessibilityHint("Stop waiting for reviewers still at work; findings already in still go to the agent")
+                }
+                if status?.can("review.stop") == true {
+                    Button("Stop reviews", role: .destructive) { act("stop") }.disabled(busy)
+                }
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Color.orange.opacity(0.10))
+            .task(id: session.id) { await load() }
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private func load() async {
+        guard let c = model.client(for: session) else { return }
+        status = try? await c.macActions()
+    }
+
+    private func act(_ a: String) {
+        guard let c = model.client(for: session) else { return }
+        busy = true
+        Task {
+            do { note = try await c.review(session.id, a).text } catch { note = MacActions.explain(error) }
+            busy = false
+            await model.refresh()
+        }
+    }
+}
+
+// MARK: - G-15 · rename, stickers, attach issue
+
+/// The open session's ⋯ menu: what the Mac's session row menu does, done by the Mac's app.
+struct PadSessionActionsMenu: View {
+    @Environment(AppModel.self) private var model
+    let session: RemoteSession
+    @State private var status: MacAppStatus?
+    @State private var renaming = false
+    @State private var attaching = false
+    @State private var text = ""
+    @State private var note: String?
+
+    private var has: Set<String> { Set((session.tags ?? []).map { $0.id.lowercased() }) }
+
+    var body: some View {
+        Menu {
+            if let s = status, !s.reading {
+                Text(s.note ?? "Open One Roof on the Mac to change this session.")
+            }
+            if status?.can("session.rename") == true {
+                Button("Rename…", systemImage: "pencil") { text = session.name ?? session.label; renaming = true }
+            }
+            if status?.can("session.sticker") == true {
+                Menu("Stickers") {
+                    ForEach(MacActions.stickers, id: \.0) { id, label in
+                        Button { run { try await $0.sticker(session.id, id) } } label: {
+                            if has.contains(id) { Label(label, systemImage: "checkmark") } else { Text(label) }
+                        }
+                    }
+                }
+            }
+            if status?.can("session.issue") == true {
+                Button("Attach issue…", systemImage: "link") { text = ""; attaching = true }
+            }
+            if status == nil { Text("Asking the Mac…") }
+        } label: {
+            Image(systemName: "ellipsis.circle").imageScale(.large).padding(.horizontal, 4)
+        }
+        .accessibilityLabel("Session actions")
+        .task(id: session.id) { await load() }
+        .alert("Rename session", isPresented: $renaming) {
+            TextField("Name", text: $text)
+            Button("Rename") { let n = text; run { try await $0.rename(session.id, n) } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("Attach a Linear issue", isPresented: $attaching) {
+            TextField("e.g. ONR-98", text: $text).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("Attach") { let k = text; run { try await $0.attachIssue(session.id, k) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("The session takes it as its ticket; an idle agent is told about it.") }
+        .alert("One Roof on the Mac", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
+            Button("OK") { note = nil }
+        } message: { Text(note ?? "") }
+    }
+
+    private func load() async {
+        guard let c = model.client(for: session) else { return }
+        status = try? await c.macActions()
+    }
+
+    private func run(_ f: @escaping (BridgeClient) async throws -> MacAnswer) {
+        guard let c = model.client(for: session) else { return }
+        Task {
+            do {
+                let a = try await f(c)
+                if !a.ok || a.queued == true { note = a.text }
+            } catch { note = MacActions.explain(error) }
+            await model.refresh()
+        }
+    }
+}
+
+// MARK: - G-09 · the review strip in New Session
+
+struct MacReviewChoice: Equatable {
+    var on = false
+    var reviewer = "auto"
+    var rounds = 3
+    var two = false
+    var helpers = 0
+    /// Started by the Mac's app (so its review orchestrator exists) instead of by the helper.
+    var viaMac: Bool { on || helpers > 0 }
+}
+
+struct MacReviewSection: View {
+    @Binding var choice: MacReviewChoice
+    let status: MacAppStatus?
+
+    var body: some View {
+        if let s = status, s.can("session.new") {
+            Section {
+                Toggle("Adversarial review", isOn: $choice.on)
+                if choice.on {
+                    Picker("Reviewer", selection: $choice.reviewer) {
+                        ForEach(MacActions.reviewers, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    Stepper("Up to \(choice.rounds) round\(choice.rounds == 1 ? "" : "s") per change", value: $choice.rounds, in: 1...5)
+                    Toggle("Two reviewers", isOn: $choice.two)
+                }
+                Picker("Helpers", selection: $choice.helpers) {
+                    Text("Solo").tag(0); Text("Up to 2").tag(2); Text("Up to 3").tag(3); Text("Up to 5").tag(5)
+                }
+            } header: { Text("Review and helpers") } footer: {
+                Text(choice.viaMac ? "One Roof on the Mac starts this session (seat: the agent's default account), so the review loop runs as it does there. Screenshots and an issue: attach them after it starts."
+                                   : "Off: the session starts here as before.")
+            }
+        } else if let s = status, !s.reading {
+            Section("Review and helpers") { Text(s.note ?? "Open One Roof on the Mac to start a session with a review.").font(.footnote).foregroundStyle(.secondary) }
+        }
+    }
+
+    static func body(_ c: MacReviewChoice, agent: String, folder: String, name: String, prompt: String) -> [String: Any] {
+        ["agent": agent, "folder": folder, "name": name, "prompt": prompt, "review": c.on, "reviewer": c.reviewer,
+         "rounds": c.rounds, "two": c.two, "subagents": c.helpers]
+    }
+}
+
+// MARK: - G-18 · + New › Work…
+
+/// Agentless work: say the work, see the Mac's plan (each step's agent, seat, model and why: a dry run), then Start.
+struct PadWorkSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var objective = ""
+    @State private var doneWhen = ""
+    @State private var repo = "~/Projects"
+    @State private var budget = ""
+    @State private var steps: [MacPlanStep]?
+    @State private var message: String?
+    @State private var busy = false
+    @State private var confirm = false
+    @State private var started = false
+    @State private var status: MacAppStatus?
+
+    private var body_: [String: Any] { ["objective": objective, "doneWhen": doneWhen, "repo": repo, "budget": budget] }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let s = status, !s.can("work.plan") {
+                    Section { Text(s.reading ? "This Mac's One Roof can't plan work yet: update it." : (s.note ?? "Open One Roof on the Mac.")).foregroundStyle(.secondary) }
+                }
+                Section("The work") {
+                    TextField("What should get done?", text: $objective, axis: .vertical).lineLimit(2...6)
+                    TextField("Done when (optional)", text: $doneWhen, axis: .vertical).lineLimit(1...4)
+                    TextField("Folder", text: $repo).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Budget (optional, e.g. 2h or $5)", text: $budget).textInputAutocapitalization(.never)
+                }
+                if let message { Section { Text(message).font(.footnote) } }
+                if let steps {
+                    Section {
+                        ForEach(steps) { s in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(s.title).font(.callout.weight(.semibold))
+                                    Spacer()
+                                    Text(s.kind).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                                }
+                                Text([s.seat ?? "no seat", s.mode].compactMap { $0 }.joined(separator: " · ")).font(.caption)
+                                    .foregroundStyle(s.seat == nil ? .red : .secondary)
+                                if let r = s.reason, !r.isEmpty { Text(r).font(.caption2).foregroundStyle(.secondary).lineLimit(3) }
+                                if !s.after.isEmpty { Text("after " + s.after.joined(separator: ", ")).font(.caption2).foregroundStyle(.tertiary) }
+                            }
+                        }
+                    } header: { Text("Plan · \(steps.count) steps") } footer: {
+                        Text("A dry run: nothing has started and no quota is spent. Start makes it agentless work on the Mac; each step starts in your permission mode for its agent.")
+                    }
+                }
+            }
+            .navigationTitle("New work")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(started ? "Done" : "Cancel") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(busy ? "Planning…" : "Plan") { plan() }
+                        .disabled(busy || started || objective.trimmingCharacters(in: .whitespaces).isEmpty || status?.can("work.plan") != true)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Start") { confirm = true }.bold()
+                        .disabled(busy || started || steps?.isEmpty != false || steps?.contains { $0.seat == nil } == true || status?.can("work.start") != true)
+                }
+            }
+            .confirmationDialog("Start \(steps?.count ?? 0) steps on the Mac?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Start") { start() }
+            } message: { Text("Each step starts as a session and uses its seat's quota.") }
+            .task { status = try? await model.client?.macActions() }
+        }
+    }
+
+    private func plan() {
+        guard let c = model.client else { return }
+        busy = true
+        Task {
+            do {
+                let a = try await c.workPlan(body_)
+                steps = a.steps; message = a.text
+            } catch { message = MacActions.explain(error) }
+            busy = false
+        }
+    }
+
+    private func start() {
+        guard let c = model.client else { return }
+        busy = true
+        Task {
+            do {
+                let a = try await c.workStart(body_)
+                message = a.text
+                if a.ok && a.queued != true { started = true }
+                if let s = a.steps { steps = s }
+            } catch { message = MacActions.explain(error) }
+            busy = false
+            await model.refresh()
+        }
+    }
+}

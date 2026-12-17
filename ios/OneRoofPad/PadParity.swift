@@ -205,6 +205,7 @@ struct PadWorkbench: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @AppStorage("padWorkbenchRecipe") private var recipeId = "intake"
+    @AppStorage("padToolsProject") private var useCase = ""  // ONR-97
     @State private var page: WorkbenchPage?
     @State private var error: String?
     @State private var selected: WBBlock?
@@ -397,7 +398,7 @@ struct PadWorkbench: View {
 
     private func load() async {
         guard let c = model.client else { return }
-        do { page = try await c.workbench(); error = nil; loadDrawing() } catch { self.error = parityError(error) }
+        do { page = try await c.workbench(project: useCase.nilIfEmpty); error = nil; loadDrawing() } catch { self.error = parityError(error) }
     }
 }
 

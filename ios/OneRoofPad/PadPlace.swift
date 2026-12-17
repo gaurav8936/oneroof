@@ -16,7 +16,7 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .home: return "Home"; case .needsYou: return "Inbox"; case .sessions: return "Sessions"; case .work: return "Projects"
+        case .home: return "Home"; case .needsYou: return "Inbox"; case .sessions: return "Sessions"; case .work: return "Use Cases"
         case .intake: return "Intake"; case .tools: return "Tools"; case .factory: return "Factory"; case .agents: return "Agents"; case .evals: return "Evals"; case .train: return "Train"
         case .loops: return "Loops"; case .trace: return "Trace"; case .machine: return "Resources"; case .ship: return "Ship"
         case .emulator: return "Emulator"; case .trials: return "QA"; case .experiments: return "Experiments"; case .learn: return "Learn"
@@ -73,7 +73,8 @@ enum PadPlace: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    static let builtVersion = 8
+    static let builtVersion = 10   // ONR-100 (1.4.1): no new places; Architecture, Evals › Models, Intake Examples/Preview, Emulator parts, Capabilities
+    // v9 · ONR-92 (1.4.0): no new places; the tabs and pages of Mac 2.2.6-dev.9
     var isLive: Bool { version <= Self.builtVersion }
 
     /// The Mac's ⌃⌘ key for the place (KeymapV2.places); the iPad takes the same keys with a hardware keyboard.

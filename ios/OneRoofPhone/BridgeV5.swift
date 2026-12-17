@@ -69,7 +69,10 @@ struct Ticket: Codable, Hashable, Identifiable {
     let status: String?
     let project: String?
     let url: String?
-    var id: String { key }
+    var workspace: String?  // ONR-97
+    var workspaceName: String?
+    var id: String { (workspace ?? "primary") + "|" + key }
+    var displayKey: String { key + (workspaceName.map { " (\($0))" } ?? "") }
 }
 
 struct SessionContext: Codable {
@@ -175,10 +178,12 @@ extension BridgeClient {
         c.queryItems = items
         return try await (request("GET", "/api/issues?\(c.percentEncodedQuery ?? "")") as IssueList).issues
     }
-    func start(seat: String?, agent: String, cwd: String, prompt: String, label: String, issue: String?) async throws -> RemoteSession {
+    func start(seat: String?, agent: String, cwd: String, prompt: String, label: String, issue: String?, workspace: String? = nil, modelName: String = "") async throws -> RemoteSession {
         var body: [String: Any] = ["agent": agent, "cwd": cwd, "prompt": prompt, "label": label]
         if let seat { body["seat"] = seat }
         if let issue { body["issue"] = issue }
+        if let workspace { body["workspace"] = workspace }
+        if !modelName.isEmpty { body["model"] = modelName }
         return try await request("POST", "/api/sessions", body: body)
     }
 

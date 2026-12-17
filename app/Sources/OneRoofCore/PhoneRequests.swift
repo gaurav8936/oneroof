@@ -1,0 +1,142 @@
+import Foundation
+
+// ONR-98 · Actions the iPad (through this Mac's helper) asks the app to take: the ones only the app can do, because the
+// state lives in the app (a session's review loop, its name and stickers, a launch with an orchestrator, an agentless
+// plan). The helper writes one JSON file per request into ~/Library/Application Support/One Roof/phone-requests/; the
+// app reads the folder every second, does the action with the same functions its own buttons call, and writes
+// `<id>.result.json` next to it. The helper waits a few seconds for the result; with the app closed nothing happens
+// and the request expires (the iPad says to open One Roof on the Mac). `app.json` says the app is reading the folder.
+
+public struct PhoneRequest: Codable, Equatable, Sendable {
+    public var id: String
+    public var action: String
+    /// The Mac's row id (a saved session's id, or "adopted-<runtime id>"); empty for actions on no session.
+    public var session: String?
+    public var args: [String: String]
+    /// Seconds since 1970 when the helper wrote it.
+    public var created: Double
+
+    public init(id: String, action: String, session: String? = nil, args: [String: String] = [:], created: Double) {
+        self.id = id; self.action = action; self.session = session; self.args = args; self.created = created
+    }
+
+    public func arg(_ k: String) -> String { (args[k] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+public struct PhoneRequestStep: Codable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var kind: String
+    public var seat: String?
+    public var model: String?
+    public var reason: String?
+    public var mode: String?
+    public var after: [String]
+    public init(id: String, title: String, kind: String, seat: String?, model: String?, reason: String?, mode: String?, after: [String]) {
+        self.id = id; self.title = title; self.kind = kind; self.seat = seat; self.model = model; self.reason = reason
+        self.mode = mode; self.after = after
+    }
+}
+
+public struct PhoneRequestResult: Codable, Equatable, Sendable {
+    public var id: String
+    public var ok: Bool
+    public var message: String
+    /// The row id a launch created.
+    public var session: String?
+    /// A work plan's steps (work.plan).
+    public var steps: [PhoneRequestStep]?
+    public var done: Double
+
+    public init(id: String, ok: Bool, message: String, session: String? = nil, steps: [PhoneRequestStep]? = nil, done: Double) {
+        self.id = id; self.ok = ok; self.message = message; self.session = session; self.steps = steps; self.done = done
+    }
+}
+
+public enum PhoneRequests {
+    public static let folderName = "phone-requests"
+    /// What this app can do (the helper reads it from app.json and the iPad shows only these buttons).
+    public static let actions = ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue",
+                                 "session.new", "work.plan", "work.start"]
+    /// A request older than this is answered "expired" and never acted on (the iPad stopped waiting long ago).
+    public static let maxAge: Double = 120
+    /// Results nobody collected are removed after this long.
+    public static let resultAge: Double = 600
+
+    public static func folder(support: String = Workspace.appSupport) -> String {
+        (support as NSString).appendingPathComponent(folderName)
+    }
+
+    /// Ids are the helper's uuid4 hex: letters, digits and dashes only, so a file name can never leave the folder.
+    public static func validId(_ id: String) -> Bool {
+        (8...64).contains(id.count) && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+    }
+
+    /// Requests waiting, oldest first: `<id>.json` files that decode, have a valid id matching their name, and no result yet.
+    public static func pending(folder: String) -> [PhoneRequest] {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: folder) else { return [] }
+        var out: [PhoneRequest] = []
+        for n in names where n.hasSuffix(".json") && !n.hasSuffix(".result.json") && n != "app.json" {
+            let id = String(n.dropLast(5))
+            guard validId(id), !fm.fileExists(atPath: resultPath(folder, id)),
+                  let d = fm.contents(atPath: (folder as NSString).appendingPathComponent(n)),
+                  let r = try? JSONDecoder().decode(PhoneRequest.self, from: d), r.id == id else { continue }
+            out.append(r)
+        }
+        return out.sorted { $0.created < $1.created }
+    }
+
+    public static func resultPath(_ folder: String, _ id: String) -> String {
+        (folder as NSString).appendingPathComponent(id + ".result.json")
+    }
+
+    /// Writes the result (atomically) and removes the request, so it is acted on at most once.
+    public static func finish(folder: String, _ r: PhoneRequestResult) {
+        guard validId(r.id), let d = try? JSONEncoder().encode(r) else { return }
+        try? d.write(to: URL(fileURLWithPath: resultPath(folder, r.id)), options: .atomic)
+        try? FileManager.default.removeItem(atPath: (folder as NSString).appendingPathComponent(r.id + ".json"))
+    }
+
+    /// True when the request is too old to act on.
+    public static func expired(_ r: PhoneRequest, now: Double) -> Bool { now - r.created > maxAge }
+
+    /// Says the app reads the folder: its version, the actions it takes and when it last looked.
+    public static func heartbeat(folder: String, version: String, now: Double) {
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let o: [String: Any] = ["version": version, "actions": actions, "at": now, "pid": ProcessInfo.processInfo.processIdentifier]
+        guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return }
+        try? d.write(to: URL(fileURLWithPath: (folder as NSString).appendingPathComponent("app.json")), options: .atomic)
+    }
+
+    /// Removes results nobody collected (and requests left behind with a result).
+    public static func sweep(folder: String, now: Double) {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: folder) else { return }
+        for n in names where n.hasSuffix(".result.json") {
+            let p = (folder as NSString).appendingPathComponent(n)
+            let t = (try? fm.attributesOfItem(atPath: p)[.modificationDate] as? Date)?.timeIntervalSince1970 ?? now
+            if now - t > resultAge { try? fm.removeItem(atPath: p) }
+        }
+    }
+
+    /// A sticker name the iPad may toggle: a built-in sticker other than the status ones, or a short custom one.
+    public static func stickerAllowed(_ tag: String) -> Bool {
+        let t = tag.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, t.count <= 24, !t.contains(where: { $0.isNewline }) else { return false }
+        return Sticker.resolve(t).id != "dnu"
+    }
+
+    /// A Linear key like ONR-98.
+    public static func issueKey(_ s: String) -> String? {
+        let k = s.trimmingCharacters(in: .whitespaces).uppercased()
+        let parts = k.split(separator: "-")
+        guard parts.count == 2, (1...10).contains(parts[0].count), parts[0].allSatisfy({ $0.isLetter || $0.isNumber }),
+              parts[0].first?.isLetter == true, !parts[1].isEmpty, parts[1].allSatisfy(\.isNumber) else { return nil }
+        return k
+    }
+
+    /// Review rounds and subagent caps as the New Session sheet offers them.
+    public static func rounds(_ s: String) -> Int { max(1, min(5, Int(s) ?? 3)) }
+    public static func subagents(_ s: String) -> Int { [0, 2, 3, 5].contains(Int(s) ?? 0) ? (Int(s) ?? 0) : 0 }
+}
