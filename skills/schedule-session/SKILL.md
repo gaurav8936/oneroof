@@ -60,7 +60,8 @@ Needs One Roof open on this Mac (it reads the request; check with the command in
    (One Roof not open, an agent turned off, a bad time) and nothing was scheduled.
 
 5. **Wake the Mac:** the command also writes `wake-<date>.sh` next to the brief. Waking needs the owner's password, so
-   never run it yourself: give the owner the one line it printed (`! bash <path>`). Without it, a Mac asleep at the
+   never run it yourself: give the owner the one line it printed (`bash <path>`) to run in the macOS Terminal app. The
+   `!` prefix in an agent session cannot ask for a password, so `sudo` fails there. Without it, a Mac asleep at the
    start time runs nothing; One Roof then shows the session as missed with "run now?".
 
 6. **Tell the owner** in two or three short lines: the session's name, "Scheduled · <time>" in the session list (and

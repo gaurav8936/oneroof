@@ -117,7 +117,7 @@ def main(argv=None):
     if ok and not a.no_wake:
         at = next_occurrence(*hm)
         path = wake_script(os.path.dirname(brief_path), at)
-        print("wake script (owner runs it once, needs the password): ! bash %s" % path)
+        print("wake script (owner runs it once in the Terminal app; sudo asks for the password, so not with the ! prefix): bash %s" % path)
     return 0 if ok else 1
 
 
