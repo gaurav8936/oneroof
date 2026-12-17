@@ -17,15 +17,125 @@ struct SessionAgentGroupsView: View {
     /// Extra content shown at the top of an open group (the Crew tab's companion lines).
     var extra: (SessionAgentGroupKind) -> AnyView? = { _ in nil }
     var compact = false
+    /// ONR-109 (owner 2026-12-17, mockup design/screens/20261217_session-agent-tree): the session list draws the groups
+    /// as a tree under the card: tree lines, a smaller size per level, compact two-line agent rows, and long groups cut
+    /// to three with "+ n more · show all".
+    var tree = false
     let open: (SessionAgentMember.Target) -> Void
+    @State private var showAll: Set<String> = []
+    /// Rows a tree group shows before "+ n more" (top-level members; their own children come with them).
+    static let treeCap = 3
 
     static func key(_ place: String, _ session: String, _ g: SessionAgentGroupKind) -> String {
         SessionAgentGroups.openKey(place: place, session: session, group: g)
     }
 
     var body: some View {
+        if tree { treeBody } else { flatBody }
+    }
+
+    // MARK: tree (session list)
+
+    private var treeBody: some View {
         let openSet = SessionAgentGroups.decodeOpen(openRaw)
-        VStack(alignment: .leading, spacing: compact ? 1 : 3) {
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(groups.enumerated()), id: \.element.id) { n, g in
+                let isOpen = openSet.contains(Self.key(place, sessionId, g.kind))
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) { connector; header(g, open: isOpen) }
+                    if isOpen { treeMembers(g).padding(.leading, 20) }
+                }
+                .overlay(alignment: .topLeading) {
+                    // The trunk: down the whole group, or only to this header for the last group.
+                    if n < groups.count - 1 { trunk } else { trunk.frame(height: 12) }
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private var trunk: some View {
+        Rectangle().fill(t.separator.color).frame(width: 1.5).frame(maxHeight: .infinity, alignment: .top)
+    }
+    private var connector: some View {
+        Rectangle().fill(t.separator.color).frame(width: 10, height: 1.5).padding(.trailing, 2)
+    }
+
+    private func treeMembers(_ g: SessionAgentGroup) -> some View {
+        let key = Self.key(place, sessionId, g.kind)
+        let all = g.members
+        // The first `treeCap` top-level rows and everything under them, unless "show all" was pressed.
+        var shown: [SessionAgentMember] = []
+        var tops = 0
+        for m in all {
+            if m.depth <= 1 { tops += 1 }
+            if tops > Self.treeCap && !showAll.contains(key) { break }
+            shown.append(m)
+        }
+        let hidden = all.count - shown.count
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(shown) { m in
+                HStack(spacing: 0) {
+                    if m.depth > 1 { Color.clear.frame(width: CGFloat(m.depth - 1) * 14) }
+                    connector
+                    treeMember(m)
+                }
+            }
+            if hidden > 0 {
+                HStack(spacing: 0) {
+                    connector
+                    Button { showAll.insert(key) } label: {
+                        Text("+ \(hidden) more · show all").ui(11).foregroundStyle(t.text3.color)
+                            .padding(.horizontal, 4).padding(.vertical, 3).contentShape(Rectangle())
+                    }
+                    .buttonStyle(GroupRowStyle())
+                    .accessibilityLabel("Show all \(all.count) \(g.kind.title.lowercased())")
+                }
+            }
+        }
+        .overlay(alignment: .leading) { trunk.padding(.bottom, 10) }
+    }
+
+    private func treeMember(_ m: SessionAgentMember) -> some View {
+        Button { open(m.target) } label: {
+            HStack(alignment: .top, spacing: 7) {
+                if let a = m.agent { AgentBadge(SeatMark(agent: a, number: 1), size: 16).padding(.top, 1) }
+                else { Circle().fill(toneColour(m.tone)).frame(width: 7, height: 7).padding(.top, 5) }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(m.title).ui(11.5, .semibold).foregroundStyle(t.text.color).lineLimit(1).truncationMode(.tail)
+                    let sub = m.detail.isEmpty ? (m.companion == nil ? m.state : "") : m.detail
+                    if !sub.isEmpty { Text(sub).ui(10.5).foregroundStyle(t.text2.color).lineLimit(1).truncationMode(.tail) }
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 4)
+                if m.companion != nil {
+                    chip(m.state.uppercased(), toneColour(m.tone))
+                } else if let tag = m.tag {
+                    chip(tag.uppercased(), t.text3.color)
+                }
+            }
+            .padding(.horizontal, 4).padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(GroupRowStyle())
+        .help(m.detail.isEmpty ? "Open \(m.title)" : "Open \(m.title): \(m.detail)")
+        .accessibilityLabel([m.tag, m.title, m.state, m.detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityHint("Opens it")
+    }
+
+    private func chip(_ text: String, _ colour: Color) -> some View {
+        Text(text).ui(9, .bold, mono: true).tracking(0.3).lineLimit(1).fixedSize()
+            .foregroundStyle(colour)
+            .padding(.horizontal, 5).padding(.vertical, 1.5)
+            .background(Capsule().fill(colour.opacity(0.12)))
+            .padding(.top, 1)
+    }
+
+    // MARK: flat (Crew tab)
+
+    private var flatBody: some View {
+        let openSet = SessionAgentGroups.decodeOpen(openRaw)
+        return VStack(alignment: .leading, spacing: compact ? 1 : 3) {
             ForEach(groups) { g in
                 let isOpen = openSet.contains(Self.key(place, sessionId, g.kind))
                 header(g, open: isOpen)
@@ -48,7 +158,7 @@ struct SessionAgentGroupsView: View {
         } label: {
             HStack(spacing: 6) {
                 Text(open ? "▾" : "▸").ui(compact ? 10 : 11, .bold).foregroundStyle(t.text3.color).frame(width: 10)
-                Text(g.kind.title).ui(compact ? 11 : 12, .semibold).foregroundStyle(t.text.color).lineLimit(1).fixedSize()
+                Text(g.kind.title).ui(tree ? 12 : compact ? 11 : 12, .semibold).foregroundStyle(t.text.color).lineLimit(1).fixedSize()
                 Text("\(g.count)").ui(compact ? 10.5 : 11, .bold, mono: true).foregroundStyle(wordColour(g.word)).fixedSize()
                 Text(g.summary).ui(compact ? 10.5 : 11.5).foregroundStyle(t.text2.color).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)

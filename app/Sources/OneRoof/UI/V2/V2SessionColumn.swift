@@ -158,8 +158,8 @@ private struct V2SessionList: View {
                                     if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
                                     row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0, listed: listed, kids: kids,
                                         reviewers: ReviewFold.sectionReviewers(of: item.id, in: rows)).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
-                                case .reviews(let parent, let items, let open):
-                                    if open { reviewTree(parent: parent, items: items, now: now) }
+                                case .reviews:
+                                    EmptyView()   // ONR-109 tree (owner 12-17): reviewers live in the card's Companions group
                                 }
                             }
                             if exited && !showAllExited && g.items.count > rows.count {
@@ -378,13 +378,16 @@ private struct V2SessionList: View {
         guard !Board.isTerminal(item.session) else { return nil }
         let orch = item.session.orchestration
         let companions = reviewers.map { r in
-            SessionAgentGroups.CompanionInput(id: r.id, title: r.session.name, agent: r.session.agent,
-                                              status: CompanionStatus.from(ReviewHold.state(of: r.id, in: orch, now: now)), sessionId: r.id)
+            // "Reviewer · Codex: <lead's name>" → "Reviewer · Codex"; the second line says what it is doing now.
+            SessionAgentGroups.CompanionInput(id: r.id, title: String(r.session.name.split(separator: ":", maxSplits: 1).first ?? Substring(r.session.name)),
+                                              agent: r.session.agent,
+                                              status: CompanionStatus.from(ReviewHold.state(of: r.id, in: orch, now: now)),
+                                              detail: model.caption(for: r).text, sessionId: r.id)
         }
         let groups = model.agentGroups(for: item, companions: companions, kids: kids)
         guard !groups.isEmpty else { return nil }
         return AnyView(SessionAgentGroupsView(groups: groups, place: "card", sessionId: item.id,
-                                              membersElsewhere: [.companions], compact: true) { target in
+                                              compact: true, tree: true) { target in
             model.openAgentGroupTarget(target, in: win)
             controller.v2Open(.sessions)
             if overlay { controller.v2HideEdgeReveal() }
