@@ -186,6 +186,7 @@ extension AppModel {
         s.permissionFlags = perm.flags
         if !r.arg("issue").isEmpty { s.ticket = r.arg("issue") }   // ONR-111: the Linear issue the work belongs to
         if !r.arg("workstream").isEmpty { s.workstream = r.arg("workstream") }
+        unattendedLaunches.insert(s.id)   // ONR-122: never a blocking question for a launch nobody at the Mac asked for
         createPlanned(s, launchNow: launch, select: false)
         let what = review ? "with \(reviewer.agent.displayName) reviewing, up to \(rounds) round\(rounds == 1 ? "" : "s")" : "with no review"
         answer(true, "\(launch ? "Started" : "Saved") \(s.name) on \(agent.displayName) \(what).", s.id, nil, nil)

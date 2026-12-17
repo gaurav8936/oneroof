@@ -204,6 +204,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var foundationsCheckedAt: Date?
     /// Set when the owner chose "Launch anyway" for this run of the app.
     var foundationsOverride = false
+    /// ONR-122: launches nobody at the Mac is watching (requests from agents, the iPad, the schedule-session skill).
+    var unattendedLaunches = Set<String>()
 
     /// When each row last changed status or was working (in memory; falls back to the launch time). Not published
     /// (LAB-1314): it moves every second while an agent works; views read it when they redraw for a real change.
@@ -818,6 +820,21 @@ final class AppModel: ObservableObject {
         let reds = foundations.filter { $0.level == .fail }
         let fixes = reds.compactMap(\.fix)
         let canFix = !triedFix && !fixes.isEmpty && fixes.count == reds.count
+        // ONR-122 (2026-12-17): never block the app. A modal dialog stopped every timer: requests, review loops, standby
+        // companions and scheduled runs all waited on a click nobody was there to give. A launch nobody is watching (a
+        // companion or helper, a scheduled run, a request from an agent or the iPad, or One Roof not in front) starts
+        // anyway and says so; one the owner started at the Mac asks in a sheet on its window, and the app keeps running.
+        let unattended = LaunchAttention.unattended(hasParent: item.session.parentSessionId != nil, isReview: ReviewFold.isReview(item.session),
+                                                    scheduled: scheduleRecords[item.id] != nil, requested: unattendedLaunches.contains(item.id),
+                                                    appActive: NSApp.isActive)
+        let problems = reds.map { "\($0.title): \($0.detail)" }.joined(separator: "; ")
+        guard !unattended, let window = NSApp.keyWindow ?? NSApp.mainWindow else {
+            unattendedLaunches.remove(item.id)
+            NSLog("One Roof: foundations check red (\(problems)); \(item.session.name) starts anyway: nobody is watching this launch (ONR-122)")
+            lastError = "Foundations check found problems (\(problems)). \(item.session.name) started anyway; see Window › Foundations."
+            launch(item, foundationsChecked: true)
+            return
+        }
         let a = NSAlert()
         a.messageText = triedFix ? "The fix did not clear every problem" : "The foundations check found problems"
         a.informativeText = reds.map { "• \($0.title): \($0.detail)" }.joined(separator: "\n")
@@ -827,27 +844,30 @@ final class AppModel: ObservableObject {
         a.addButton(withTitle: "Open Foundations")
         a.addButton(withTitle: "Launch anyway")
         a.addButton(withTitle: "Cancel")
-        var choice = a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        if !canFix { choice += 1 }
-        switch choice {
-        case 0:
-            busy.insert(item.id)
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard let self else { return }
-                for fix in fixes { _ = Foundations.run("/bin/zsh", ["-lc", fix], cwd: Workspace.projectsRoot, timeout: 120) }
-                let r = self.checkFoundationsNow()
-                DispatchQueue.main.async {
-                    self.foundations = r
-                    self.foundationsCheckedAt = Date()
-                    self.busy.remove(item.id)
-                    guard let fresh = self.item(item.id) else { return }
-                    if Foundations.overall(r) == .fail { self.askAboutFoundations(fresh, triedFix: true) }
-                    else { self.launch(fresh, foundationsChecked: true) }
+        a.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            var choice = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            if !canFix { choice += 1 }
+            switch choice {
+            case 0:
+                self.busy.insert(item.id)
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self else { return }
+                    for fix in fixes { _ = Foundations.run("/bin/zsh", ["-lc", fix], cwd: Workspace.projectsRoot, timeout: 120) }
+                    let r = self.checkFoundationsNow()
+                    DispatchQueue.main.async {
+                        self.foundations = r
+                        self.foundationsCheckedAt = Date()
+                        self.busy.remove(item.id)
+                        guard let fresh = self.item(item.id) else { return }
+                        if Foundations.overall(r) == .fail { self.askAboutFoundations(fresh, triedFix: true) }
+                        else { self.launch(fresh, foundationsChecked: true) }
+                    }
                 }
+            case 1: NotificationCenter.default.post(name: .openFoundations, object: nil)
+            case 2: self.foundationsOverride = true; self.launch(item, foundationsChecked: true)
+            default: break
             }
-        case 1: NotificationCenter.default.post(name: .openFoundations, object: nil)
-        case 2: foundationsOverride = true; launch(item, foundationsChecked: true)
-        default: break
         }
     }
 
