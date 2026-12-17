@@ -264,7 +264,8 @@ public enum ReviewFold {
         let working = items.filter { $0.status == .running }.count
         if working > 0 { parts.append("\(working) working") }
         if let o = orchestration, o.currentRound > 0 {
-            parts.append("round \(o.currentRound)/\(o.maxReviewRounds)")
+            if (o.changeCount ?? 1) > 1 { parts.append("change \(o.changeCount ?? 1)") }
+            parts.append("round \(o.roundsThisChange)/\(o.maxReviewRounds)")
             if let last = o.rounds.last { parts.append(last.verdict.rawValue.uppercased()) }
         }
         return parts.joined(separator: " · ")
@@ -374,7 +375,7 @@ public enum AgentTrace {
                 if let end = r.finishedAt {
                     events.append(TraceEvent(id: "verdict:\(r.round)", at: end, kind: .verdict, from: reviewers.first?.sessionId ?? "",
                                              to: rootId, text: "Round \(r.round) verdict: \(r.verdict.rawValue.uppercased()) — \(r.summary)"))
-                    if r.verdict == .findings, r.round < o.maxReviewRounds {
+                    if r.verdict == .findings, r.changeRound < o.maxReviewRounds {
                         events.append(TraceEvent(id: "fix:\(r.round)", at: end.addingTimeInterval(0.001), kind: .findingsSent,
                                                  from: rootId, to: rootId, text: "Round \(r.round) findings sent back to the coder"))
                     }

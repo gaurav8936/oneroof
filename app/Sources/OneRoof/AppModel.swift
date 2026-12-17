@@ -60,11 +60,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var daemonVersion: String?
     @Published var lastError: String? {
         // LAB-1584: an error while a catalog row is resuming belongs on that row, where the button was pressed.
-        didSet { if let e = lastError, let id = catalogPending { catalogNotes[id] = .failed(e); catalogPending = nil } }
+        // ONR-80 (review R1 #3): only an error raised while that row's Resume runs; later answers go by session id
+        // (catalogFinished), so overlapping resumes never take each other's errors.
+        didSet { if let e = lastError { catalogResume.error(e) } }
     }
-    /// LAB-1584 · what Resume did, per catalog row, and the row waiting for its answer.
-    @Published var catalogNotes: [String: CatalogNote] = [:]
-    var catalogPending: String?
+    /// LAB-1584 · what Resume did, per catalog row, and the rows waiting for their answer (ONR-80: by session id).
+    @Published var catalogResume = CatalogResumeTracker()
+    var catalogNotes: [String: CatalogNote] { catalogResume.notes }
+
+    /// ONR-80 (review R1 #3) · a launch or resume finished for `id`: a waiting row shows its own failure, or clears.
+    func catalogFinished(_ id: String, error: String?) { catalogResume.finished(id, error: error) }
     @Published var busy: Set<String> = []
     /// A Learn page to open (e.g. a skill's page from Foundations › Skills).
     @Published var learnTarget: String?
@@ -1060,6 +1065,8 @@ final class AppModel: ObservableObject {
         }
         AppTelemetry.shared.sessionLaunched(item)   // LAB-2994
         if s.agent.isHosted {
+            // ONR-79 review R2 #1: a model left out says so before anything else.
+            if let m = s.model, HostedModel.notOffered[m] != nil { lastError = HostedModel.unavailableReason(m); return }
             guard let connection = settings.hostedConnections.resolved(id: s.hostedConnectionID, model: s.model),
                   connection.model == s.model, connection.configurationErrors().isEmpty else {
                 lastError = "Choose a saved hosted connection with today's verified prices and its exact model."
@@ -1203,7 +1210,8 @@ final class AppModel: ObservableObject {
             guard let id = onScreen ?? known else {
                 DispatchQueue.main.async {
                     self.busy.remove(s.id)
-                    self.lastError = "No Claude conversation found to resume for \(s.name). Start a new session instead."
+                    let why = "No Claude conversation found to resume for \(s.name). Start a new session instead."
+                    self.catalogFinished(s.id, error: why); self.lastError = why
                 }
                 return
             }
@@ -1213,12 +1221,15 @@ final class AppModel: ObservableObject {
                     try self.runtime.type(pane: shell, text: "\u{15}")   // clear a half-typed line first (Ctrl-U)
                     try self.runtime.submit(shell, text: command)
                     DispatchQueue.main.async {
-                        self.busy.remove(s.id)
+                        self.busy.remove(s.id); self.catalogFinished(s.id, error: nil)
                         s.launchedAt = Date()   // "starting" until Claude is back in the foreground
                         self.save(s)
                     }
                 } catch {
-                    DispatchQueue.main.async { self.busy.remove(s.id); self.lastError = "Resume failed: \(error)" }
+                    DispatchQueue.main.async {
+                        self.busy.remove(s.id); self.catalogFinished(s.id, error: "Resume failed: \(error)")
+                        self.lastError = "Resume failed: \(error)"
+                    }
                 }
                 return
             }
@@ -1226,12 +1237,90 @@ final class AppModel: ObservableObject {
             resumed.agentArgs = ClaudeResume.args(s.agentArgs, sessionId: id)
             DispatchQueue.main.async {
                 switch LaunchPlan.spec(resumed, stored: self.stored, command: nil, deliverOpening: false) {
-                case .failure(let refusal): self.busy.remove(s.id); self.lastError = refusal.description
+                case .failure(let refusal):
+                    self.busy.remove(s.id); self.catalogFinished(s.id, error: refusal.description)
+                    self.lastError = refusal.description
                 case .success(var spec):
                     spec.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)   // LAB-2311
                     self.queue.async {
                         do { self.finishLaunch(s, .success(try self.runtime.start(spec))) }
                         catch { self.finishLaunch(s, .failure(error)) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// ONR-80 · continue an older session of any agent that can resume: find the conversation it started in the agent's
+    /// own records (same folder, started within 10 minutes of its launch), remember it, and start the agent on it in the
+    /// same folder and account, without the opening message. A Claude row found this way then takes Claude's own path.
+    func resumeAgent(_ item: BoardItem) {
+        let s = item.session
+        guard let launchedAt = s.launchedAt else { launch(item); return }
+        let folder = s.launchDirectory, agent = s.agent, known = s.conversationId
+        // Review R1 #1: Gemini can only continue a folder's latest session; a newer Gemini session there means no.
+        if agent == .gemini, stored.contains(where: { $0.id != s.id && $0.agent == .gemini && $0.launchDirectory == folder
+                                                      && AgentAccounts.number($0.account, agent: .gemini) == AgentAccounts.number(s.account, agent: .gemini)
+                                                      && ($0.launchedAt ?? .distantPast) > launchedAt }) {   // review R3 #1: per account
+            let why = "Gemini can only continue the latest session in \(AgentAccounts.short(folder)), and a newer Gemini session ran there. Start a new session instead."
+            catalogFinished(s.id, error: why); lastError = why
+            return
+        }
+        let number = AgentAccounts.number(s.account, agent: agent)
+        // Review R2 #2: rivals are launches on the same account (another seat has its own records).
+        let others = stored.filter { $0.id != s.id && $0.agent == agent && AgentAccounts.number($0.account, agent: agent) == number }.compactMap { o in
+            o.launchedAt.map { AgentResume.Launch(folder: o.launchDirectory, at: $0) }
+        }
+        busy.insert(s.id)   // review R1 #6: stays busy until the launch finishes (finishLaunch clears it)
+        queue.async { [weak self] in
+            let id = known ?? AgentResume.find(agent, folder: folder, launchedAt: launchedAt, number: number, others: others)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Review R1 #7: the row may have been deleted while looking; then nothing is saved or started.
+                guard self.item(s.id) != nil else { self.busy.remove(s.id); return }
+                let notFound = "No \(agent.displayName) conversation found to resume for \(s.name) (looked in \(AgentAccounts.short(folder)) around its start). Start a new session instead."
+                if agent == .claude {
+                    self.busy.remove(s.id)
+                    guard let id, var fresh = self.item(s.id)?.session else {
+                        self.catalogFinished(s.id, error: notFound); self.lastError = notFound
+                        return
+                    }
+                    fresh.conversationId = id; self.save(fresh)
+                    NSLog("One Roof: found Claude conversation \(id) for \(s.name) (ONR-80)")
+                    if let i = self.item(s.id) { self.resume(i) }
+                    return
+                }
+                guard let args = AgentResume.args(agent, id: id, existing: s.agentArgs), var saved = self.item(s.id)?.session else {
+                    self.busy.remove(s.id)
+                    self.catalogFinished(s.id, error: notFound); self.lastError = notFound
+                    return
+                }
+                if let id { saved.conversationId = id; self.save(saved) }
+                var resumed = saved
+                resumed.agentArgs = args
+                resumed.openingMessage = ""
+                switch LaunchPlan.spec(resumed, stored: self.stored, command: nil, deliverOpening: false) {
+                case .failure(let refusal):
+                    self.busy.remove(s.id)
+                    self.catalogFinished(s.id, error: refusal.description); self.lastError = refusal.description
+                case .success(var spec):
+                    spec.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)
+                    NSLog("One Roof: resuming \(agent.displayName) \(id ?? "latest") for \(s.name) (ONR-80)")
+                    self.queue.async {
+                        do {
+                            let ref = try self.runtime.start(spec)
+                            // Review R2 #4: deleted while it started — end what started, never bring the row back.
+                            DispatchQueue.main.async {
+                                guard self.item(saved.id) != nil else {
+                                    self.busy.remove(saved.id)
+                                    let r = self.runtime
+                                    self.queue.async { try? r.close(ref.id, group: ref.groupId) }
+                                    NSLog("One Roof: \(saved.name) was deleted while it resumed; closed what started (ONR-80)")
+                                    return
+                                }
+                                self.finishLaunch(saved, .success(ref))
+                            }
+                        } catch { self.finishLaunch(saved, .failure(error)) }
                     }
                 }
             }
@@ -1259,10 +1348,21 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.async {
             var s = session
             self.busy.remove(s.id)
+            // ONR-80 review R3 #3: a row deleted while its agent started is never saved back; what started is closed.
+            guard self.item(s.id) != nil else {
+                if case .success(let ref) = result {
+                    let r = self.runtime
+                    self.queue.async { try? r.close(ref.id, group: ref.groupId) }
+                }
+                NSLog("One Roof: \(s.name) was deleted while it started; nothing saved (ONR-80)")
+                return
+            }
             let ref: RuntimeSessionRef
             switch result {
-            case .failure(let error): self.lastError = "Launch failed: \(error)"; return
-            case .success(let r): ref = r
+            case .failure(let error):
+                self.catalogFinished(s.id, error: "Launch failed: \(error)")
+                self.lastError = "Launch failed: \(error)"; return
+            case .success(let r): ref = r; self.catalogFinished(s.id, error: nil)
             }
             let name = ref.id, workspaceId = ref.groupId, adopted = ref.adopted
             // Fold the auto-saved "started outside One Roof" row for this agent into the session.

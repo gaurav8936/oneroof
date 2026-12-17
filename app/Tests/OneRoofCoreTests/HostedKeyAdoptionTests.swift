@@ -47,11 +47,49 @@ final class HostedKeyAdoptionTests: XCTestCase {
     func test_defaultRuntime_onlyWhenInstalled() {
         let base = "/AS/HostedRuntime"
         let all: Set<String> = [base + "/python/bin/python3", base + "/bin/opencode"]
-        let r = HostedKeyAdoption.defaultRuntime(appSupport: "/AS", kit: "/kit", isExecutable: { all.contains($0) })
+        let r = HostedKeyAdoption.defaultRuntime(appSupport: "/AS", kit: "/kit", isExecutable: { all.contains($0) },
+                                                 hasLauncher: { $0 == "/kit" })
         XCTAssertEqual(r?.nativeExecutables, ["opencode": base + "/bin/opencode"])
         XCTAssertEqual(r?.storageDirectory, base + "/private")
-        XCTAssertNil(HostedKeyAdoption.defaultRuntime(appSupport: "/AS", kit: "/kit", isExecutable: { $0.hasSuffix("opencode") }),
-                     "no python, no runtime")
+        XCTAssertNil(HostedKeyAdoption.defaultRuntime(appSupport: "/AS", kit: "/kit", isExecutable: { $0.hasSuffix("opencode") },
+                                                      hasLauncher: { _ in true }), "no python, no runtime")
+    }
+
+    /// ONR-78 · ONR-58 saved the bundled deck as the kit before the deck carried ae/: no session could start. A saved
+    /// runtime whose kit has no launcher moves to one that has it; a good kit or a missing better one changes nothing.
+    func test_ONR78_runtimeWithoutLauncherMovesToTheDeck() {
+        let r = HostedRuntimeConfiguration(pythonExecutable: "/py", kitDirectory: "/old-deck", nativeExecutables: ["goose": "/g"],
+                                           storageDirectory: "/s")
+        let has: (String) -> Bool = { $0 == "/new-deck" }
+        XCTAssertEqual(HostedKeyAdoption.repaired(r, kit: "/new-deck", hasLauncher: has)?.kitDirectory, "/new-deck")
+        XCTAssertEqual(HostedKeyAdoption.repaired(r, kit: "/new-deck", hasLauncher: has)?.nativeExecutables, ["goose": "/g"])
+        XCTAssertNil(HostedKeyAdoption.repaired(r, kit: "/elsewhere", hasLauncher: has), "nothing better: unchanged")
+        XCTAssertNil(HostedKeyAdoption.repaired(r, kit: nil, hasLauncher: has))
+        XCTAssertNil(HostedKeyAdoption.repaired(r, kit: "/new-deck", hasLauncher: { _ in true }), "a working kit is kept")
+    }
+
+    /// ONR-78 review R1 #2 · no saved runtime, Python and a native agent installed, a catalog-only deck: nothing is
+    /// adopted until the deck holds the launcher; then the runtime is adopted and a launch can be prepared.
+    func test_ONR78_R1_defaultRuntime_needsTheLauncher() throws {
+        let fm = FileManager.default
+        let deck = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: deck) }
+        try fm.createDirectory(at: deck.appendingPathComponent("content"), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: deck.appendingPathComponent("content/catalog.json"))
+        let base = "/AS/HostedRuntime", installed: Set<String> = [base + "/python/bin/python3", base + "/bin/goose"]
+        XCTAssertNil(HostedKeyAdoption.defaultRuntime(appSupport: "/AS", kit: deck.path, isExecutable: { installed.contains($0) }),
+                     "a deck without ae/hostedsession.py is never adopted")
+        try fm.createDirectory(at: deck.appendingPathComponent("ae"), withIntermediateDirectories: true)
+        try Data("# launcher".utf8).write(to: deck.appendingPathComponent("ae/hostedsession.py"))
+        let r = try XCTUnwrap(HostedKeyAdoption.defaultRuntime(appSupport: "/AS", kit: deck.path, isExecutable: { installed.contains($0) }))
+        XCTAssertEqual(r.kitDirectory, deck.path)
+        XCTAssertEqual(r.nativeExecutables, ["goose": base + "/bin/goose"])
+    }
+
+    func test_ONR78_R1_allKeyFiles_readsEveryProvider() {
+        let json = #"{"fireworks":{"key_file":"/k/fw.txt"},"anthropic":{"key_file":"~/k2/a.txt"},"bad":{"key_file":"rel.txt"},"x":3}"#
+        XCTAssertEqual(HostedKeyAdoption.allKeyFiles(Data(json.utf8)), ["~/k2/a.txt", "/k/fw.txt"])
+        XCTAssertEqual(HostedKeyAdoption.allKeyFiles(nil), [])
     }
 
     /// Review R1 #1: an adopted connection (priceChecked "") hands the launcher today's date, and a prepared launch

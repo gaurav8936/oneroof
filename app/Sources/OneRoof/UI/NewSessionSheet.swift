@@ -44,6 +44,15 @@ struct NewSessionSheet: View {
     @State private var adversarialReview: Bool = true
     @State private var reviewerOverride: AgentKind? = nil
     @State private var maxReviewRounds: Int = 3
+    /// ONR-82: a missing key or sign-in is said where it is needed and fixed there.
+    @State private var addKeyFor: HostedProvider? = nil
+    @State private var pastedKey = ""
+    @State private var keyError = ""
+    @State private var signedOutSeats: Set<SeatMark> = []
+    @State private var signInStarted: Set<SeatMark> = []
+    @State private var signInTick = 0
+    /// Review R1 #4: the provider of the route picked, so a model two providers share resolves to the right one.
+    @State private var selectedRouteProvider: HostedProvider? = nil
     /// ONR-48 (owner 2026-12-14): reviews usually run with two different agents at the same time.
     @State private var twoReviewers: Bool = true
     @State private var modelName = ""
@@ -203,6 +212,9 @@ struct NewSessionSheet: View {
             .strokeBorder(dropTargeted ? t.accent.color : .clear, lineWidth: 2).allowsHitTesting(false))
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted, perform: drop)
         .onAppear(perform: appear)
+        .task(id: "\(mark)|\(modelTrack)|\(signInTick)") { await refreshSignIn() }   // ONR-82
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in signInTick += 1 }
+        .sheet(item: $addKeyFor) { p in addKeySheet(p) }   // ONR-82
         .onAppear(perform: installPaste)
         .onDisappear(perform: removePaste)
         .onDisappear { IssuePickerPanel.close() }
@@ -503,8 +515,11 @@ struct NewSessionSheet: View {
 
     /// LAB-1931: the hosted conditions, in one place for the button and its reason; ~/Projects is a valid start.
     private var hostedBlock: String? {
-        HostedSheetRules.blockedReason(hasRuntime: model.settings.hostedRuntime != nil,
-                                       connection: model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID }),
+        if let a = activeAccess, a.keyIsMissing { return a.message }   // ONR-82
+        // Review R2 #4: Start checks the connection as the session will use it (its chosen model's prices), like launch.
+        let base = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID })
+        return HostedSheetRules.blockedReason(hasRuntime: model.settings.hostedRuntime != nil,
+                                       connection: base.map { $0.choosing(model: modelName) ?? $0 },
                                        startSupported: when == .now || when == .onDemand || when == .next, repo: repo)
     }
 
@@ -812,6 +827,7 @@ struct NewSessionSheet: View {
             .padding(11)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.surface.color))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(t.accent.color.opacity(0.55), lineWidth: 1.2))
+            signInNotice(leadSeat)   // ONR-82: the auto-picked lead's seat, when signed out
 
             VStack(alignment: .leading, spacing: 7) {
                 HStack(spacing: 8) {
@@ -936,6 +952,7 @@ struct NewSessionSheet: View {
                 }
             }
             let labSeats = seats(for: agent(mark))
+            signInNotice(mark)   // ONR-82
             if labSeats.count > 1 {
                 HStack(spacing: 8) {
                     Text("Seat").ui(11.5, .semibold).foregroundStyle(t.text2.color)
@@ -1025,7 +1042,7 @@ struct NewSessionSheet: View {
     private func openWeightCard(_ fam: OpenWeightFamily) -> some View {
         let on = selectedOpenModel == fam.displayName
         // ONR-19: green only when a route can really start now (a saved connection with today's prices), not just saved.
-        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { HostedRoutePicker.isLaunchable($0, in: model.settings.hostedConnections) }
+        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { HostedRoutePicker.access($0, in: model.settings.hostedConnections) == .ready }
         return Button { pickOpenWeightFamily(fam) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
@@ -1079,9 +1096,9 @@ struct NewSessionSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
-                ForEach(fam.routes, id: \.id) { route in
-                    let hasKey = HostedRoutePicker.isLaunchable(route, in: model.settings.hostedConnections)
-                    let on = agent(mark).isHosted && activeConn?.provider == route.provider && modelName == route.id
+                ForEach(fam.routes, id: \.routeKey) { route in
+                    let hasKey = HostedRoutePicker.access(route, in: model.settings.hostedConnections) == .ready   // ONR-82: a real key file
+                    let on = agent(mark).isHosted && (activeConn?.provider ?? selectedRouteProvider) == route.provider && modelName == route.id
                     Button { applyOpenRoute(route, harness: selectedHarness) } label: {
                         HStack(spacing: 5) {
                             Circle().fill(hasKey ? t.statusDone.color : t.text3.color.opacity(0.4)).frame(width: 6, height: 6)
@@ -1104,8 +1121,10 @@ struct NewSessionSheet: View {
                             let savedConn = hostedConnectionID
                             let savedModel = modelName
                             select(SeatMark(agent: h, number: 1))
-                            if !savedConn.isEmpty { hostedConnectionID = savedConn }
-                            if !savedModel.isEmpty { modelName = savedModel }
+                            // Review R2 #3: keep the route as picked, an empty connection included (a shared model
+                            // id must not drift to another provider's connection).
+                            hostedConnectionID = savedConn
+                            modelName = savedModel
                             modelTrack = .openWeight
                         } label: {
                             HStack(spacing: 4) {
@@ -1121,9 +1140,19 @@ struct NewSessionSheet: View {
                     }
                 }
             }
+            if usingSub { signInNotice(mark) }   // ONR-82 review R1 #6: e.g. Kimi K2.7 Code on the Kimi subscription
             if agent(mark).isHosted {
                 HStack(spacing: 8) {
-                    if let c = activeConn, let why = hostedBlock {
+                    if let a = activeAccess, a.keyIsMissing, let route = activeRoute {
+                        // ONR-82: the key is missing — say so and take it right here.
+                        Text(a.message ?? "").ui(11.5).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button { pastedKey = ""; keyError = ""; addKeyFor = route.provider } label: {
+                            Text("Add \(route.provider.displayName) key…").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add the \(route.provider.displayName) API key")
+                    } else if let c = activeConn, let why = hostedBlock {
                         // ONR-19: say on the route why Start is greyed (most often: prices not checked today).
                         Text("\(c.name): \(why)").ui(11.5).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
                         Spacer()
@@ -1199,9 +1228,107 @@ struct NewSessionSheet: View {
             return
         }
         // ONR-19: cheapest launchable route first, then cheapest with a saved connection, then cheapest verified.
-        if let route = HostedRoutePicker.best(fam.routes, in: model.settings.hostedConnections) {
+        if let route = HostedRoutePicker.bestUsable(fam.routes, in: model.settings.hostedConnections) {
             applyOpenRoute(route, harness: selectedHarness)
         }
+    }
+
+    /// ONR-82 · the open-weight route the sheet is on: the chosen model on the chosen connection's provider, else the
+    /// family's best route.
+    private var activeRoute: HostedModel? {
+        guard modelTrack == .openWeight || agent(mark).isHosted else { return nil }
+        let fam = activeOpenFamily
+        let conn = model.settings.hostedConnections.first { $0.id == hostedConnectionID }
+        let provider = conn?.provider ?? selectedRouteProvider
+        return fam.routes.first { $0.id == modelName && (provider == nil || provider == $0.provider) }
+            ?? HostedRoutePicker.bestUsable(fam.routes, in: model.settings.hostedConnections)
+    }
+
+    private var activeAccess: HostedAccess? {
+        guard agent(mark).isHosted, let r = activeRoute else { return nil }
+        // Review R1 #3: the exact connection the session will use, when one is chosen.
+        if let c = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID }), c.provider == r.provider {
+            return HostedRoutePicker.access(r, connection: c)
+        }
+        return HostedRoutePicker.access(r, in: model.settings.hostedConnections)
+    }
+
+    /// ONR-82 · the pasted key: saved to One Roof's private folder (owner-only file), the provider's connection uses it,
+    /// and the route is picked again so Start can go.
+    private func saveKey(_ provider: HostedProvider) {
+        do {
+            let path = try HostedKeyStore.save(pastedKey, provider: provider)   // review R1 #1: One Roof's fixed key folder
+            pastedKey = ""
+            let r = HostedKeyStore.connections(model.settings.hostedConnections, provider: provider, keyFile: path, preferred: hostedConnectionID)
+            model.settings.hostedConnections = r.all
+            NSLog("One Roof: \(provider.displayName) key added in New Session (ONR-82)")
+            addKeyFor = nil
+            if let route = activeOpenFamily.routes.first(where: { $0.provider == provider }) { applyOpenRoute(route, harness: selectedHarness) }
+        } catch {
+            pastedKey = ""
+            keyError = "\(error)"
+        }
+    }
+
+    private func addKeySheet(_ provider: HostedProvider) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add your \(provider.displayName) API key").ui(15, .semibold).foregroundStyle(t.text.color)
+            Text("One Roof keeps it in its own key folder (a file only you can read); hosted agents are blocked from reading it. It is never shown again or written to a log.")
+                .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+            SecureField("Paste the key", text: $pastedKey)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { saveKey(provider) }
+                .accessibilityLabel("\(provider.displayName) API key")
+            if !keyError.isEmpty { Text(keyError).ui(11.5).foregroundStyle(t.needsText.color) }
+            HStack {
+                Spacer()
+                Button("Cancel") { pastedKey = ""; addKeyFor = nil }.keyboardShortcut(.cancelAction)
+                Button("Save key") { saveKey(provider) }.keyboardShortcut(.defaultAction)
+                    .disabled(pastedKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
+        .background(t.window.color)
+    }
+
+    /// ONR-82 · a subscription seat that is not signed in: said where the seat is picked, with Sign in right there.
+    @ViewBuilder private func signInNotice(_ seat: SeatMark) -> some View {
+        if signedOutSeats.contains(seat) {
+            let account = AgentAccount(agent: agent(seat), number: seat.number)
+            HStack(spacing: 8) {
+                Text("\(name(seat)) is not signed in. \(AgentAccounts.signInHint(account.agent))")
+                    .ui(11.5).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button {
+                    model.runInTerminal(AgentAccounts.signInCommand(account), title: "Sign in · \(name(seat))")
+                    signInStarted.insert(seat)   // review R1 #8: the notice stays until a re-check finds the sign-in
+                } label: {
+                    Text("Sign in…").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Sign in to \(name(seat)) in a terminal")
+                if signInStarted.contains(seat) {
+                    Button { signInTick += 1 } label: {
+                        Text("Check again").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    /// Reads the sign-in files of the seats the sheet can show (off the main thread; the Claude file is ~250 KB).
+    /// Review R1 #8: runs inside `.task(id:)`, so a newer check cancels an older one and a stale result is dropped.
+    private func refreshSignIn() async {
+        let lead = SeatMark(agent: activeAutoRoute.agent, account: activeAutoRoute.account)
+        let seats = Set(([mark, lead] + seats(for: agent(mark))).filter { agent($0).isAgent && !agent($0).isHosted })
+        let out = await Task.detached(priority: .utility) {
+            Set(seats.filter { SignInCheck.state($0.agent, $0.number) == .signedOut })
+        }.value
+        guard !Task.isCancelled else { return }
+        signedOutSeats = out
+        signInStarted.formIntersection(out)
     }
 
     private func applyOpenRoute(_ route: HostedModel, harness: AgentKind) {
@@ -1209,7 +1336,9 @@ struct NewSessionSheet: View {
         selectedHarness = h
         select(SeatMark(agent: h, number: 1))
         modelTrack = .openWeight
-        if let conn = HostedRoutePicker.connection(for: route, in: model.settings.hostedConnections) {
+        selectedRouteProvider = route.provider
+        // Review R1 #3: the connection that can really start this route (its key there), else the one to fix.
+        if let conn = HostedRoutePicker.usableConnection(for: route, in: model.settings.hostedConnections) {
             hostedConnectionID = conn.id
         } else {
             hostedConnectionID = ""
@@ -1320,7 +1449,8 @@ struct NewSessionSheet: View {
         permMode = nil
         if a.isHosted {
             hostedConnectionID = d.hostedConnectionID ?? model.settings.hostedConnections.first?.id ?? ""
-            modelName = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID })?.model ?? ""
+            // ONR-79 review R2 #2: the first model the connection still offers, never one left out.
+            modelName = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID })?.sessionModels.first ?? ""
             args = ""; permMode = .manual; startInRepo = true
         }
         refreshOpening()

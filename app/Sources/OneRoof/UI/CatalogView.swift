@@ -228,6 +228,7 @@ struct CatalogView: View {
         case .claude(let id): return "claude --resume \(id) — in its open shell, else a new terminal in the same folder and account."
         case .terminal: return "A new terminal in the same folder."
         case .launch: return "Planned and never started: start it now."
+        case .agent(let a): return "Continue its \(a) conversation: One Roof finds it by folder and start time, in the same account."
         default: return e.resume.why ?? ""
         }
     }

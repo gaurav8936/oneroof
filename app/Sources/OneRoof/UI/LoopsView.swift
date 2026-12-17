@@ -1318,6 +1318,7 @@ struct LoopEditor: View {
         if x.agent.isHosted {
             guard let c = x.hostedConnection, c.configurationErrors().isEmpty, settings.hostedRuntime != nil else { return }
             x.hostedRuntime = settings.hostedRuntime; x.model = c.model
+            x.hostedKeyFiles = settings.hostedConnections.map(\.keyFile)   // ONR-78 review R3 #1
             x.limits.maxRounds = 1; x.trigger = .untilDone(everyMinutes: 0)
         }
         x.name = x.name.trimmingCharacters(in: .whitespacesAndNewlines)

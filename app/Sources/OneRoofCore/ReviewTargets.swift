@@ -29,7 +29,12 @@ public enum ReviewTargets {
     public struct Baseline: Codable, Equatable, Sendable {
         public var head: String?
         public var fingerprint: String?
-        public init(head: String?, fingerprint: String?) { self.head = head; self.fingerprint = fingerprint }
+        /// ONR-83 review R3 #5 · files already deleted (and not by this session) when the baseline was taken; never
+        /// its work, even if a later edit next to them updates their folder's date.
+        public var deletedBefore: [String]?
+        public init(head: String?, fingerprint: String?, deletedBefore: [String]? = nil) {
+            self.head = head; self.fingerprint = fingerprint; self.deletedBefore = deletedBefore
+        }
     }
 
     /// One repo's current state, as the git inspection reports it.
@@ -50,6 +55,42 @@ public enum ReviewTargets {
             if let b = baselines[s.repo]?.fingerprint, b == s.fingerprint { return false }
             return true
         }
+    }
+
+    /// ONR-83 · the linked worktrees in `git worktree list --porcelain` output (the main checkout, listed first, and
+    /// `main` itself are left out). A session that commits in `<repo>/.worktrees/<unit>` is reviewed there.
+    public static func linkedWorktrees(porcelain: String, main: String) -> [String] {
+        let m = (main as NSString).standardizingPath
+        var out: [String] = [], first = true
+        for line in porcelain.split(separator: "\n", omittingEmptySubsequences: true) where line.hasPrefix("worktree ") {
+            let path = (String(line.dropFirst("worktree ".count)) as NSString).standardizingPath
+            defer { first = false }
+            if first || path == m { continue }
+            out.append(path)
+        }
+        return out
+    }
+
+    /// ONR-83 review R2 #5 · when `rel` (relative to `repo`) last changed: its own modification date, or for a deleted
+    /// file the date of its nearest folder that still exists (deleting a file updates its folder's date). Nil only
+    /// when nothing up to the repo root exists.
+    public static func evidenceDate(_ rel: String, in repo: String, modified: (String) -> Date?) -> Date? {
+        var p = (repo as NSString).appendingPathComponent(rel)
+        let root = (repo as NSString).standardizingPath
+        if let d = modified(p) { return d }
+        while (p as NSString).length > (root as NSString).length {
+            p = (p as NSString).deletingLastPathComponent
+            if let d = modified(p) { return d }
+        }
+        return nil
+    }
+
+    /// ONR-83 · the changed paths that are this session's: changed at or after `since` (its launch). A file that was
+    /// already lying around (untracked notes, another session's edits) is not the session's work. A path with no
+    /// modification date (deleted) counts. No `since`: every path counts, as before.
+    public static func sessionPaths(_ entries: [(path: String, modified: Date?)], since: Date?) -> [String] {
+        guard let since else { return entries.map(\.path) }
+        return entries.filter { e in e.modified.map { $0 >= since.addingTimeInterval(-1) } ?? true }.map(\.path)
     }
 
     /// One fingerprint over every changed repo (order-independent), and one summary that names each repo.

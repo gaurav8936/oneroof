@@ -154,8 +154,8 @@ struct V2SessionTabs: View {
             if !orch.adversarialReviewEnabled { return "Pool ≤\(orch.maxSubagents)" }
             switch orch.reviewPhase {
             case .passed: return "Verified ✓"
-            case .reviewing: return "Review \(orch.currentRound)/\(orch.maxReviewRounds)"
-            case .fixing: return "Fixing \(orch.currentRound)/\(orch.maxReviewRounds)"
+            case .reviewing: return "Review \(orch.roundsThisChange)/\(orch.maxReviewRounds)"
+            case .fixing: return "Fixing \(orch.roundsThisChange)/\(orch.maxReviewRounds)"
             case .needsDecision: return "Review findings"
             case .paused: return "Review paused"
             default: return "QA \(orch.reviewerAgent?.badge ?? "RV")"
@@ -220,7 +220,7 @@ struct V2SessionTabs: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("ADVERSARIAL REVIEW LOOP (\(orch.currentRound)/\(orch.maxReviewRounds))")
+                        Text("ADVERSARIAL REVIEW LOOP (\((orch.changeCount ?? 1) > 1 ? "CHANGE \(orch.changeCount ?? 1) · " : "")\(orch.roundsThisChange)/\(orch.maxReviewRounds) PER CHANGE)")
                             .ui(10, .semibold).foregroundStyle(t.text3.color)
                         Spacer()
                         if let rev = orch.reviewerAgent {
@@ -228,7 +228,7 @@ struct V2SessionTabs: View {
                         }
                     }
                     if orch.rounds.isEmpty {
-                        Text("Armed: as soon as \(item.session.agent.displayName) finishes a turn with a diff, One Roof automatically launches \(orch.reviewerAgent?.displayName ?? "a cross-family reviewer") and loops until PASS or round \(orch.maxReviewRounds).")
+                        Text("Armed: as soon as \(item.session.agent.displayName) finishes a turn with a diff, One Roof automatically launches \(orch.reviewerAgent?.displayName ?? "a cross-family reviewer") and loops until PASS or round \(orch.maxReviewRounds); every later change is reviewed the same way.")
                             .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
                     } else {
                         HStack {
@@ -292,7 +292,7 @@ struct V2SessionTabs: View {
             } label: {
                 HStack(spacing: 6) {
                     Text(open ? "▾" : "▸").ui(11).foregroundStyle(t.text3.color)
-                    Text("Round \(r.round)").ui(11.5, .semibold).foregroundStyle(t.text.color)
+                    Text((r.change ?? 1) > 1 ? "Change \(r.change ?? 1) · round \(r.changeRound)" : "Round \(r.changeRound)").ui(11.5, .semibold).foregroundStyle(t.text.color)
                     Text(parts.map { $0.agent.displayName }.joined(separator: " + ")).ui(11).foregroundStyle(t.text2.color).lineLimit(1)
                     Spacer()
                     Text(r.verdict.rawValue.uppercased()).ui(10, .bold).foregroundStyle(tint(r.verdict))
@@ -300,7 +300,7 @@ struct V2SessionTabs: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Round \(r.round), \(r.verdict.rawValue), " + (open ? "open" : "folded"))
+            .accessibilityLabel("Change \(r.change ?? 1), round \(r.changeRound), \(r.verdict.rawValue), " + (open ? "open" : "folded"))
             if open {
                 Text(r.summary).ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
                 ForEach(parts) { v in

@@ -92,8 +92,17 @@ if [ -n "$AE_DECK_REPO" ] && git -C "$AE_DECK_REPO" rev-parse -q --verify "$AE_D
   PARTS=(skills content)
   git -C "$AE_DECK_REPO" cat-file -e "$AE_DECK_REF:hooks" 2>/dev/null && PARTS+=(hooks)
   git -C "$AE_DECK_REPO" cat-file -e "$AE_DECK_REF:kit/loops" 2>/dev/null && PARTS+=(kit/loops)
+  # ONR-78: the kit's Python package (ae/, with ae/hostedsession.py) so OpenCode/Goose sessions on an open-weight model
+  # can start from the bundled deck (HostedKeyAdoption.defaultRuntime uses the deck as the runtime's kit).
+  # The launcher reads the rest of kit/ too (rules, permissions, agents, commands, hooks, skills), so the whole kit goes
+  # with it. deck-neutral turns the kit's own "**/access_admin/**" read rule into "**/secrets/**"; One Roof itself puts
+  # the credential's whole folder under protected_read (HostedPreparation.plan), so no rule is lost.
+  if git -C "$AE_DECK_REPO" cat-file -e "$AE_DECK_REF:ae/hostedsession.py" 2>/dev/null; then
+    PARTS=("${PARTS[@]/kit\/loops}"); PARTS=(${PARTS[@]}); PARTS+=(kit ae)
+  fi
   git -C "$AE_DECK_REPO" archive "$AE_DECK_REF" "${PARTS[@]}" | tar -x --exclude 'content/course' -C "$DECK"
   rm -rf "$DECK/content/course"
+  find "$DECK" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
   # LAB-2164: the public copy names no author login, e-mail, live branch or key folder (the repository keeps them).
   bash scripts/deck-neutral.sh "$DECK"
   printf '%s\n' "$AE_DECK_REF $(git -C "$AE_DECK_REPO" rev-parse --short "$AE_DECK_REF")" > "$DECK/.deck-ref"

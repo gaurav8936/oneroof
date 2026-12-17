@@ -17,6 +17,30 @@ final class HostedWorkspaceRootTests: XCTestCase {
         return root
     }
 
+    /// ONR-78 review R1 #1 · the chosen key lives OUTSIDE the workspace; two credential folders sharing the owner's
+    /// key-folder name sit in two repositories. Both are denied (by path and by name), an ordinary project file is not.
+    func test_ONR78_R1_externalKey_otherCredentialFoldersStayDenied() throws {
+        let ws = try tempRoot(); defer { try? FileManager.default.removeItem(at: ws) }
+        let external = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/keys/provider.key").path
+        let evalsKey = ws.appendingPathComponent("_common/creds/openai.txt").path
+        let g = HostedPreparation.credentialFolderGuard(keyFiles: [external, evalsKey], root: HostedPreparation.fullPath(ws.path),
+                                                        workspace: ws.path)
+        XCTAssertEqual(g.paths, [HostedPreparation.fullPath(ws.appendingPathComponent("_common/creds").path)])
+        XCTAssertEqual(g.patterns, ["**/creds/**"], "an external key adds no pattern; the workspace key folder does")
+        let denied = { (path: String) in g.patterns.contains { fnmatch($0, path, 0) == 0 || fnmatch(String($0.dropFirst(3)), path, 0) == 0 } }
+        XCTAssertTrue(denied(ws.appendingPathComponent("_common/creds/openai.txt").path))
+        XCTAssertTrue(denied(ws.appendingPathComponent("hypothesys/app/creds/db.txt").path), "a second folder of that name")
+        XCTAssertFalse(denied(ws.appendingPathComponent("labs/oneroof/app/Sources/main.swift").path))
+
+        // A name that would cover the session's own root, the workspace, the home folder or "/" gives nothing.
+        let inRoot = HostedPreparation.credentialFolderGuard(keyFiles: [ws.appendingPathComponent("labs/x.key").path],
+                                                             root: HostedPreparation.fullPath(ws.appendingPathComponent("labs/oneroof").path), workspace: ws.path)
+        XCTAssertEqual(inRoot.patterns, [], "\"labs\" holds the session's root: no pattern")
+        XCTAssertEqual(inRoot.paths, [], "a folder containing the root is never protected_read")
+        XCTAssertEqual(HostedPreparation.credentialFolderGuard(keyFiles: [NSHomeDirectory() + "/k.txt", "/k.txt", ws.path + "/k.txt"],
+                                                               root: ws.path, workspace: ws.path).patterns, [])
+    }
+
     func test_LAB1931_newSessionAcceptsTheWorkspaceRoot() {
         let c = connection(key: "/private/key-reference.txt")
         XCTAssertNil(HostedSheetRules.blockedReason(hasRuntime: true, connection: c, startSupported: true, repo: Workspace.projectsRoot),
@@ -40,6 +64,11 @@ final class HostedWorkspaceRootTests: XCTestCase {
         let perms = try XCTUnwrap((p.kitConfig["permissions"] as? [String: Any]))
         let read = try XCTUnwrap(perms["protected_read"] as? [String]), write = try XCTUnwrap(perms["protected_write"] as? [String])
         XCTAssertTrue(read.contains(HostedPreparation.fullPath(key)), "no tool reads the credential")
+        XCTAssertTrue(read.contains(HostedPreparation.fullPath(ws.appendingPathComponent("_common/keys").path)),
+                      "ONR-78: nor the folder that holds it (other providers' keys)")
+        XCTAssertFalse(read.contains(HostedPreparation.fullPath(ws.path)), "never the whole workspace")
+        let deny = try XCTUnwrap(perms["deny"] as? [[String: String]])
+        XCTAssertEqual(deny.map { $0["pattern"] }, ["**/keys/**"], "the key folder's name is denied in every repository")
         XCTAssertTrue(read.contains(HostedPreparation.fullPath(storage)), "nor the private launch files")
         XCTAssertTrue(write.contains(HostedPreparation.fullPath(kit)) && write.contains(HostedPreparation.fullPath(native)), "no tool edits the runtime")
         XCTAssertEqual((p.kitConfig["workspace"] as? [String: Any])?["root"] as? String, HostedPreparation.fullPath(ws.path))
@@ -59,12 +88,17 @@ final class HostedWorkspaceRootTests: XCTestCase {
                                                  nativeExecutables: ["goose": "/pinned/goose"], storageDirectory: "/tmp/hosted-private")
         XCTAssertThrowsError(try HostedPreparation.plan(connection: connection(key: "/private/key"), runtime: runtime, agent: .goose,
                                                         repo: repo.path, sharedDocs: "/tmp/shared-docs", workspace: ws.path))
-        // Outside the root everything stays as before: no protected lists are written.
+        // Outside the root: nothing is write-protected; ONR-82 review R1 #1: the chosen key and One Roof's pasted-keys
+        // folder are read-protected wherever they are.
         let outside = HostedRuntimeConfiguration(pythonExecutable: "/usr/bin/python3", kitDirectory: "/opt/kit",
                                                  nativeExecutables: ["goose": "/pinned/goose"], storageDirectory: "/tmp/hosted-private")
         let p = try HostedPreparation.plan(connection: connection(key: "/private/key"), runtime: outside, agent: .goose,
                                            repo: ws.path, sharedDocs: "/tmp/shared-docs", workspace: ws.path)
         let perms = p.kitConfig["permissions"] as? [String: Any]
-        XCTAssertNil(perms?["protected_read"]); XCTAssertNil(perms?["protected_write"])
+        let read = perms?["protected_read"] as? [String] ?? []
+        XCTAssertTrue(read.contains(HostedPreparation.fullPath("/private/key")))
+        XCTAssertTrue(read.contains(HostedPreparation.fullPath(HostedKeyStore.folder)))
+        XCTAssertFalse(read.contains(HostedPreparation.fullPath("/tmp/hosted-private")), "not the agent's own storage")
+        XCTAssertNil(perms?["protected_write"])
     }
 }

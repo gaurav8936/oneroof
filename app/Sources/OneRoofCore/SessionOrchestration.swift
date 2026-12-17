@@ -24,9 +24,12 @@ public enum ReviewLoopPhase: String, Codable, Equatable, Sendable {
         }
     }
 
-    public var isTerminal: Bool {
-        self == .inactive || self == .passed || self == .needsDecision
-    }
+    /// ONR-83: only "Off" ends the loop. Passed and Needs decision settle one change; the loop keeps watching for the
+    /// session's next change, so closing the session still stops it and Pause still applies.
+    public var isTerminal: Bool { self == .inactive }
+
+    /// The change under review is settled (passed, or sent to the owner).
+    public var isSettled: Bool { self == .passed || self == .needsDecision }
 }
 
 public enum ReviewVerdictKind: String, Codable, Equatable, Sendable {
@@ -50,6 +53,11 @@ public struct ReviewRoundRecord: Codable, Equatable, Identifiable, Sendable {
     /// ONR-48: every reviewer's part of this round (two-reviewer rounds have two). Nil on rounds saved before ONR-48,
     /// which had exactly the one reviewer above.
     public var reviewers: [ReviewerVerdict]?
+    /// ONR-83: which change this round reviewed and its round number within that change (nil on rounds saved before:
+    /// change 1, round = `round`).
+    public var change: Int?
+    public var roundInChange: Int?
+    public var changeRound: Int { roundInChange ?? round }
 
     public init(
         round: Int,
@@ -138,6 +146,71 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var secondReviewerAgent: AgentKind?
     /// ONR-44: the next round opens a fresh reviewer session even if the current one could continue.
     public var freshReviewerNext: Bool?
+    /// ONR-83 · the review loop works per change: `currentRound` when the change under review began (nil = 0 on
+    /// sessions saved before), and how many changes have been reviewed. After a pass or a "Needs decision" the loop
+    /// waits for the session's next change instead of switching off.
+    public var changeStartRound: Int?
+    public var changeCount: Int?
+
+    /// Rounds spent on the change under review (the round cap applies to this, not to the whole session).
+    public var roundsThisChange: Int { max(0, currentRound - (changeStartRound ?? 0)) }
+
+    /// The next round starts a new change: the last one passed or went to the owner, or nothing was reviewed yet.
+    public var nextRoundStartsNewChange: Bool {
+        currentRound == 0 || reviewPhase == .passed || reviewPhase == .needsDecision
+    }
+
+    /// Records the start of round `currentRound + 1`, beginning a new change when the last one is settled.
+    /// `sameChange`: the owner re-runs the review of content already reviewed; it stays the same change (review R2 #4).
+    public mutating func beginRound(sameChange: Bool = false) {
+        if nextRoundStartsNewChange && !(sameChange && currentRound > 0) {
+            changeStartRound = currentRound
+            changeCount = (changeCount ?? (currentRound == 0 ? 0 : 1)) + 1
+        }
+        currentRound += 1
+    }
+
+    /// ONR-83 review R2 #3 · the owner sends a capped change's findings to the coder anyway: that decision opens a new
+    /// cycle, so the coder's fix is reviewed as round 1 instead of being refused by the exhausted cap.
+    public mutating func ownerSendsFindingsOn() {
+        if reviewPhase == .needsDecision {
+            changeStartRound = currentRound
+            changeCount = (changeCount ?? 1) + 1
+        }
+        reviewPhase = .fixing
+    }
+
+    /// ONR-83 · where Resume (after Pause) returns: nothing reviewed yet, a round still out (review R3 #3: it keeps
+    /// being polled, so a verdict written while paused is not lost), a settled change, or findings being fixed.
+    public var phaseOnResume: ReviewLoopPhase {
+        guard currentRound > 0 else { return .awaitingDeliverable }
+        switch rounds.last?.verdict {
+        case .pending?: return .reviewing
+        case .pass?: return .passed
+        default: return roundsThisChange >= maxReviewRounds ? .needsDecision : .fixing
+        }
+    }
+
+    public enum ManualRound: Equatable, Sendable { case newChange, sameChange, refused }
+
+    /// ONR-83 review R2 #4 · "Run review now": new content after a settled change starts a new change; the same content
+    /// again is a re-run of that change and counts against its rounds (refused at the cap).
+    public func manualRound(fingerprint: String) -> ManualRound {
+        guard adversarialReviewEnabled, reviewPhase != .reviewing else { return .refused }
+        let same = !fingerprint.isEmpty && fingerprint == lastReviewedFingerprint
+        if nextRoundStartsNewChange && !(same && currentRound > 0) { return .newChange }
+        return roundsThisChange < maxReviewRounds ? .sameChange : .refused
+    }
+
+    /// The phase after a merged verdict: a pass settles the change; findings go back to the coder while this change
+    /// has rounds left, else to the owner.
+    public func phaseAfter(_ verdict: ReviewVerdictKind) -> ReviewLoopPhase {
+        switch verdict {
+        case .pass: return .passed
+        case .findings: return roundsThisChange < maxReviewRounds ? .fixing : .needsDecision
+        case .pending, .error: return .needsDecision
+        }
+    }
 
     /// The reviewers of the round in progress (or the last round).
     public var activeReviewers: [ReviewerVerdict] {
@@ -193,10 +266,15 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         self.rounds = rounds
     }
 
-    /// ONR-19: one gate for every entry point (automatic and "Run review now"): never past `maxReviewRounds`.
+    /// ONR-19 + ONR-83: one gate for every entry point (automatic and "Run review now"): a change never gets more than
+    /// `maxReviewRounds`; a settled change (passed / needs decision) lets the next change start its own rounds.
     public var canStartReviewRound: Bool {
-        adversarialReviewEnabled && reviewPhase != .reviewing && currentRound < maxReviewRounds
+        adversarialReviewEnabled && reviewPhase != .reviewing
+            && (nextRoundStartsNewChange || roundsThisChange < maxReviewRounds)
     }
+
+    /// "change 2 · " once more than one change has been reviewed.
+    private var changePrefix: String { (changeCount ?? 1) > 1 ? "change \(changeCount ?? 1) · " : "" }
 
     public var statusLine: String {
         guard adversarialReviewEnabled else {
@@ -207,11 +285,11 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         switch reviewPhase {
         case .inactive: return ""
         case .awaitingDeliverable: return "Review loop armed · \(who) (0/\(maxReviewRounds))"
-        case .reviewing: return "Adversarial review · \(who) (round \(currentRound)/\(maxReviewRounds))"
-        case .fixing: return "Fixing findings · round \(currentRound)/\(maxReviewRounds)"
-        case .passed: return "Verified ✓ by \(who) (round \(currentRound)/\(maxReviewRounds))"
-        case .needsDecision: return "Needs decision · \(who) findings after \(currentRound)/\(maxReviewRounds) rounds"
-        case .paused: return "Review loop paused (round \(currentRound)/\(maxReviewRounds))"
+        case .reviewing: return "Adversarial review · \(who) (\(changePrefix)round \(roundsThisChange)/\(maxReviewRounds))"
+        case .fixing: return "Fixing findings · \(changePrefix)round \(roundsThisChange)/\(maxReviewRounds)"
+        case .passed: return "Verified ✓ by \(who) (\(changePrefix)round \(roundsThisChange)/\(maxReviewRounds)) · watching for the next change"
+        case .needsDecision: return "Needs decision · \(who) findings after \(roundsThisChange)/\(maxReviewRounds) rounds · watching for the next change"
+        case .paused: return "Review loop paused (\(changePrefix)round \(roundsThisChange)/\(maxReviewRounds))"
         }
     }
 }
@@ -489,6 +567,13 @@ public enum ReviewDiff {
     /// Something to review: uncommitted edits, or this session's own commits. A HEAD moved only by other sessions'
     /// commits is not (review R1 #3b: a clean repo another session committed to started a round).
     public static func hasDeliverable(dirty: Bool, own: [String]) -> Bool { dirty || !own.isEmpty }
+
+    /// ONR-83 review R2 #2 · the keys that claim a worktree for a session: its ticket when it has one (two sessions of
+    /// one workstream never claim each other's worktrees), else its workstream tag.
+    public static func worktreeKeys(ticket: String?, workstream: String?) -> [String] {
+        if let t = ticket?.trimmingCharacters(in: .whitespaces), !t.isEmpty { return [t] }
+        return commitKeys(ticket: nil, workstream: workstream)
+    }
 
     /// The keys a session's commits carry: its ticket key and its workstream code as a `[tag]`.
     public static func commitKeys(ticket: String?, workstream: String?) -> [String] {

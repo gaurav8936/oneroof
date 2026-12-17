@@ -85,6 +85,7 @@ struct HostedSettingsView: View {
     private func save() {
         let errors = draft.configurationErrors()
         guard errors.isEmpty else { message = errors.joined(separator: "\n"); return }
+        var draft = draft; draft.ownerEdited = true   // ONR-79 review R2 #3: the catalogue never overwrites it
         if let i = model.settings.hostedConnections.firstIndex(where: { $0.id == draft.id }) { model.settings.hostedConnections[i] = draft }
         else { model.settings.hostedConnections.append(draft) }
         model.settings.hostedRuntime = runtime

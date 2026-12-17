@@ -15,11 +15,12 @@ extension AppModel {
         for item in items {
             guard let orch = item.session.orchestration, orch.adversarialReviewEnabled else { continue }
             switch orch.reviewPhase {
-            case .awaitingDeliverable, .fixing:
+            // ONR-83: a settled change (passed / needs decision) keeps watching: the session's next change is reviewed too.
+            case .awaitingDeliverable, .fixing, .passed, .needsDecision:
                 maybeTriggerAdversarialReview(item, orch: orch)
             case .reviewing:
                 pollActiveAdversarialReview(item, orch: orch)
-            case .inactive, .passed, .needsDecision, .paused:
+            case .inactive, .paused:
                 continue
             }
         }
@@ -37,7 +38,7 @@ extension AppModel {
         let known = knownBaselines(orch)
         let fallback = orch.baselineHead ?? orch.initialCommit
         let fallbackRepo = fallbackReviewRepo(item, orch)
-        let keys = ReviewDiff.commitKeys(ticket: item.session.ticket, workstream: item.session.workstream)
+        let keys = ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream)   // review R3 #2: ticket first
         let start = item.session.repoPath.isEmpty ? Workspace.projectsRoot : item.session.repoPath
         let launchedAt = item.session.launchedAt, initial = orch.initialCommit
         DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -47,16 +48,18 @@ extension AppModel {
             for repo in targets where baselines[repo] == nil {
                 baselines[repo] = Self.baseline(repo: repo, isStartRepo: false, launchedAt: launchedAt, initialCommit: initial, keys: keys)
             }
-            let snaps = Self.inspectTargets(targets, baselines: baselines, fallbackBase: fallback, fallbackRepo: fallbackRepo, keys: keys)
+            let snaps = Self.inspectTargets(targets, baselines: baselines, fallbackBase: fallback, fallbackRepo: fallbackRepo, keys: keys,
+                                            since: launchedAt)
             let changed = ReviewTargets.changed(snaps, baselines: baselines)
             let c = ReviewTargets.combined(changed.isEmpty ? snaps : changed)
             DispatchQueue.main.async {
                 Self.reviewDiffChecksInFlight.remove(sessionId)
-                guard let self, let fresh = self.item(sessionId),
-                      fresh.session.orchestration?.canStartReviewRound == true else { return }
+                guard let self, let fresh = self.item(sessionId), let o = fresh.session.orchestration else { return }
                 let fp = c.fingerprint.isEmpty ? "manual-\(Int(Date().timeIntervalSince1970))" : c.fingerprint
+                let kind = o.manualRound(fingerprint: c.fingerprint)   // ONR-83 review R2 #4
+                guard kind != .refused else { return }
                 self.startAdversarialReviewRound(for: fresh, repo: changed.first?.repo ?? targets.first ?? start,
-                                                 fingerprint: fp, diffSummary: c.summary)
+                                                 fingerprint: fp, diffSummary: c.summary, sameChange: kind == .sameChange)
             }
         }
     }
@@ -74,7 +77,7 @@ extension AppModel {
         update(item) { s in
             guard var orch = s.orchestration, orch.adversarialReviewEnabled else { return }
             if orch.reviewPhase == .paused {
-                orch.reviewPhase = orch.currentRound == 0 ? .awaitingDeliverable : .fixing
+                orch.reviewPhase = orch.phaseOnResume
             } else if !orch.reviewPhase.isTerminal {
                 orch.reviewPhase = .paused
             }
@@ -99,14 +102,14 @@ extension AppModel {
               let last = orch.rounds.last,
               !last.details.isEmpty else { return }
         let msg = OrchestrationPlanner.coderFixPrompt(
-            round: last.round,
+            round: orch.roundsThisChange,
             maxRounds: orch.maxReviewRounds,
             reviewerAgent: last.reviewerAgent,
             verdictBody: last.details
         )
         deliverOrQueueToCoder(item, text: msg)
         update(item) { s in
-            s.orchestration?.reviewPhase = .fixing
+            s.orchestration?.ownerSendsFindingsOn()   // ONR-83 review R2 #3: a capped change opens a new cycle
         }
     }
 
@@ -119,8 +122,33 @@ extension AppModel {
         // it worked in, linked worktrees included).
         let targets = reviewTargets(for: item)
         guard !targets.isEmpty else { return }
-        let keys = ReviewDiff.commitKeys(ticket: item.session.ticket, workstream: item.session.workstream)
+        let keys = ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream)   // review R3 #2: ticket first
         let known = knownBaselines(orch)
+        // ONR-83: a session that commits in a linked worktree (<repo>/.worktrees/<unit>) is reviewed there, not in the
+        // main checkout, whose HEAD never moves. Found by this session's own commits since launch, every 30 s at most.
+        let claimKeys = ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream)
+        if let since = item.session.launchedAt, !claimKeys.isEmpty,
+           Date().timeIntervalSince(Self.worktreeScanAt[sessionId] ?? .distantPast) > 30 {
+            Self.worktreeScanAt[sessionId] = Date()
+            Self.reviewDiffChecksInFlight.insert(sessionId)
+            let repos = targets, skip = Set(targets)
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let found = Self.worktreesWithOwnCommits(repos: repos, skip: skip, keys: claimKeys, since: since)
+                DispatchQueue.main.async {
+                    Self.reviewDiffChecksInFlight.remove(sessionId)
+                    guard !found.isEmpty, let self, let fresh = self.item(sessionId) else { return }
+                    for wt in found.keys.sorted() { NSLog("One Roof: \(fresh.session.name) works in \(wt); its review covers it (ONR-83)") }
+                    self.update(fresh) { s in
+                        guard var o = s.orchestration else { return }
+                        var all = o.reviewBaselines ?? self.knownBaselines(o)
+                        for (k, v) in found where all[k] == nil { all[k] = v }
+                        o.reviewBaselines = all
+                        s.orchestration = o
+                    }
+                }
+            }
+            return
+        }
         let missing = targets.filter { known[$0] == nil }
         if !missing.isEmpty {
             // ONR-19 / ONR-65: what each repo looked like before this session's work, so earlier dirt never counts.
@@ -155,8 +183,10 @@ extension AppModel {
         Self.reviewDiffChecksInFlight.insert(sessionId)
         let fallback = orch.baselineHead ?? orch.initialCommit
         let fallbackRepo = fallbackReviewRepo(item, orch)
+        let launchedAt = item.session.launchedAt
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let snaps = Self.inspectTargets(targets, baselines: known, fallbackBase: fallback, fallbackRepo: fallbackRepo, keys: keys)
+            let snaps = Self.inspectTargets(targets, baselines: known, fallbackBase: fallback, fallbackRepo: fallbackRepo, keys: keys,
+                                            since: launchedAt)
             let changed = ReviewTargets.changed(snaps, baselines: known)
             let c = ReviewTargets.combined(changed)
             DispatchQueue.main.async {
@@ -164,7 +194,7 @@ extension AppModel {
                 guard let self, let fresh = self.item(sessionId),
                       let latestOrch = fresh.session.orchestration,
                       latestOrch.adversarialReviewEnabled,
-                      latestOrch.reviewPhase == .awaitingDeliverable || latestOrch.reviewPhase == .fixing else { return }
+                      [.awaitingDeliverable, .fixing, .passed, .needsDecision].contains(latestOrch.reviewPhase) else { return }
                 guard !changed.isEmpty, latestOrch.canStartReviewRound,
                       ReviewDiff.isNewDeliverable(current: c.fingerprint, baseline: nil,
                                                   lastReviewed: latestOrch.lastReviewedFingerprint) else { return }
@@ -173,10 +203,48 @@ extension AppModel {
         }
     }
 
-    /// ONR-65 · the repos this session's review covers.
+    /// ONR-65 · the repos this session's review covers, plus (ONR-83) the worktrees found holding its commits.
     func reviewTargets(for item: BoardItem) -> [String] {
-        ReviewTargets.repos(startFolder: item.session.repoPath, workRepo: item.workRepo, lastRepo: item.session.lastRepo,
-                            writtenFiles: item.session.writtenFiles, repoRoot: { Workspace.repoRoot(for: $0) })
+        var t = ReviewTargets.repos(startFolder: item.session.repoPath, workRepo: item.workRepo, lastRepo: item.session.lastRepo,
+                                    writtenFiles: item.session.writtenFiles, repoRoot: { Workspace.repoRoot(for: $0) })
+        for k in (item.session.orchestration?.reviewBaselines ?? [:]).keys.sorted() where !t.contains(k) { t.append(k) }
+        return t
+    }
+
+    /// ONR-83 · when each session last looked for the worktrees it commits in.
+    private static var worktreeScanAt: [String: Date] = [:]
+
+    /// ONR-83 · the linked worktrees of `repos` whose branch carries this session's own commits (subject names one of
+    /// `keys`) made since `since` and not on the main checkout's HEAD, each with its baseline (its commit at launch).
+    private static func worktreesWithOwnCommits(repos: [String], skip: Set<String>, keys: [String],
+                                                since: Date) -> [String: ReviewTargets.Baseline] {
+        var out: [String: ReviewTargets.Baseline] = [:]
+        for repo in repos {
+            guard let list = gitOutput(repo, ["worktree", "list", "--porcelain"]) else { continue }
+            let mainHead = gitOutput(repo, ["rev-parse", "HEAD"]) ?? ""
+            for wt in ReviewTargets.linkedWorktrees(porcelain: list, main: repo)
+            where !skip.contains(wt) && out[wt] == nil && FileManager.default.fileExists(atPath: wt + "/.git") {
+                var args = ["log", "--since=@\(Int(since.timeIntervalSince1970))", "--format=%h %s", "-n", "50", "HEAD"]
+                if !mainHead.isEmpty { args.append("^" + mainHead) }
+                let log = (gitOutput(wt, args) ?? "").split(separator: "\n").map(String.init)
+                guard !ReviewDiff.ownCommits(log, keys: keys).isEmpty else { continue }
+                out[wt] = baseline(repo: wt, isStartRepo: false, launchedAt: since, initialCommit: nil, keys: keys)
+            }
+        }
+        return out
+    }
+
+    /// `git -C repo <args>` trimmed, or nil when git fails.
+    private static func gitOutput(_ repo: String, _ args: [String]) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        p.arguments = ["-C", repo] + args
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = Pipe()
+        do { try p.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else { return nil }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The repo the pre-ONR-65 single baseline (baselineHead / initialCommit) belongs to: the saved baseline repo, else
@@ -195,10 +263,11 @@ extension AppModel {
     /// `fallbackBase` (the start repo's commit from before ONR-65) applies only to `fallbackRepo`, never to another
     /// repo (review R1 #3a: another repo got the start repo's SHA and read as "moved").
     private static func inspectTargets(_ repos: [String], baselines: [String: ReviewTargets.Baseline], fallbackBase: String?,
-                                       fallbackRepo: String?, keys: [String]) -> [ReviewTargets.Snapshot] {
+                                       fallbackRepo: String?, keys: [String], since: Date?) -> [ReviewTargets.Snapshot] {
         repos.map { repo in
             let base = baselines[repo]?.head ?? (repo == fallbackRepo ? fallbackBase : nil)
-            let s = inspectGitDiff(repoPath: repo, base: base, keys: keys)
+            let s = inspectGitDiff(repoPath: repo, base: base, keys: keys, since: since,
+                                   excluding: Set(baselines[repo]?.deletedBefore ?? []))
             return ReviewTargets.Snapshot(repo: repo, hasChanges: s.hasChanges, fingerprint: s.fingerprint, summary: s.summary)
         }
     }
@@ -207,11 +276,27 @@ extension AppModel {
     /// launched and no fingerprint, so the session's own earlier edits there still count.
     private static func baseline(repo: String, isStartRepo: Bool, launchedAt: Date?, initialCommit: String?,
                                  keys: [String]) -> ReviewTargets.Baseline {
+        let gone = deletedBeforeLaunch(repo: repo, since: launchedAt)   // review R3 #5
         if isStartRepo {
-            let snap = inspectGitDiff(repoPath: repo, base: initialCommit, keys: keys)
-            return .init(head: snap.head.isEmpty ? nil : snap.head, fingerprint: snap.fingerprint)
+            let snap = inspectGitDiff(repoPath: repo, base: initialCommit, keys: keys, since: launchedAt, excluding: Set(gone))
+            return .init(head: snap.head.isEmpty ? nil : snap.head, fingerprint: snap.fingerprint, deletedBefore: gone)
         }
-        return .init(head: gitHead(repoPath: repo, before: launchedAt) ?? currentGitHead(repoPath: repo), fingerprint: nil)
+        return .init(head: gitHead(repoPath: repo, before: launchedAt) ?? currentGitHead(repoPath: repo), fingerprint: nil,
+                     deletedBefore: gone)
+    }
+
+    /// ONR-83 review R3 #5 · tracked files missing from the work tree whose folder last changed before `since`.
+    private static func deletedBeforeLaunch(repo: String, since: Date?) -> [String] {
+        guard let since, let out = gitOutput(repo, ["-c", "core.quotePath=false", "diff", "HEAD", "--name-only", "--no-renames",
+                                                    "--diff-filter=D"]) else { return [] }
+        let paths = out.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+        let dated = paths.map { rel in
+            (path: rel, modified: ReviewTargets.evidenceDate(rel, in: repo) { full in
+                (try? FileManager.default.attributesOfItem(atPath: full))?[.modificationDate] as? Date
+            })
+        }
+        let session = Set(ReviewTargets.sessionPaths(dated, since: since))
+        return paths.filter { !session.contains($0) }
     }
 
     /// Short id of the commit HEAD was on at `date` (nil when unknown).
@@ -235,9 +320,12 @@ extension AppModel {
     /// ONR-44 / ONR-48: one round = one or two reviewers (two different vendors when the session asks for two). Each
     /// reviewer goes back and forth in the same session round after round; a new reviewer session opens only for a
     /// `ReviewSessionReason`, which is recorded on the round and shown in the popover and Agent Analysis.
-    private func startAdversarialReviewRound(for item: BoardItem, repo: String, fingerprint: String, diffSummary: String) {
-        guard var orch = item.session.orchestration, orch.canStartReviewRound else { return }
+    private func startAdversarialReviewRound(for item: BoardItem, repo: String, fingerprint: String, diffSummary: String,
+                                             sameChange: Bool = false) {
+        guard var orch = item.session.orchestration, sameChange || orch.canStartReviewRound else { return }
         let nextRound = orch.currentRound + 1
+        var counted = orch; counted.beginRound(sameChange: sameChange)   // ONR-83: the round number within this change
+        let roundInChange = counted.roundsThisChange
         let first = orch.reviewerAgent
             ?? OrchestrationPlanner.pickAdversarialReviewer(
                 coder: item.session.agent,
@@ -270,7 +358,7 @@ extension AppModel {
                 repoPath: repo,
                 objective: item.session.objective.isEmpty ? item.session.name : item.session.objective,
                 doneWhen: item.session.notes,
-                round: nextRound,
+                round: roundInChange,
                 maxRounds: orch.maxReviewRounds,
                 verdictPath: verdictPath,
                 diffSummary: diffSummary
@@ -295,7 +383,9 @@ extension AppModel {
             case .reuse(let sid):
                 // Same reviewer, next round: the new round's prompt goes into its live conversation.
                 if let rev = self.item(sid) {
-                    deliverOrQueueToCoder(rev, text: "Round \(nextRound): the coder has worked on your findings. Review the CURRENT state again.\n\n" + prompt)
+                    deliverOrQueueToCoder(rev, text: (roundInChange == 1
+                        ? "A new change by the coder is ready. Review the CURRENT state.\n\n"
+                        : "Round \(roundInChange): the coder has worked on your findings. Review the CURRENT state again.\n\n") + prompt)
                 }
                 parts.append(ReviewerVerdict(agent: agent, sessionId: sid, verdictPath: verdictPath, sessionNote: decision.note))
             case .newSession:
@@ -306,7 +396,7 @@ extension AppModel {
                     account: revDefaults.account,
                     repoPath: repo,
                     workstream: item.session.workstream,
-                    objective: "Adversarial review round \(nextRound)/\(orch.maxReviewRounds) for \(item.session.name)",
+                    objective: "Adversarial review round \(roundInChange)/\(orch.maxReviewRounds) for \(item.session.name)",
                     openingMessage: prompt,
                     tags: ["review", "adversarial"],
                     lifecycle: .next,
@@ -339,15 +429,17 @@ extension AppModel {
             finishedAt: nil,
             reviewers: parts
         )
+        var rec = record
+        rec.change = counted.changeCount; rec.roundInChange = roundInChange
         orch.reviewerAgent = first
-        orch.currentRound = nextRound
+        orch.beginRound(sameChange: sameChange)
         orch.goOnWithVerdictsInHand = nil   // review R2: a new round starts waiting again
         orch.reviewPhase = .reviewing
         orch.activeReviewerSessionId = parts.first?.sessionId
         orch.activeVerdictPath = parts.first?.verdictPath
         orch.lastReviewedFingerprint = fingerprint
         orch.freshReviewerNext = nil
-        orch.rounds.append(record)
+        orch.rounds.append(rec)
         update(item) { $0.orchestration = orch }
     }
 
@@ -398,7 +490,7 @@ extension AppModel {
             return
         }
         let revAgent = parts.first(where: { $0.verdict == .findings })?.agent ?? orch.reviewerAgent ?? .codex
-        let roundNum = orch.currentRound
+        let roundNum = orch.roundsThisChange
 
         update(item) { s in
             guard var o = s.orchestration else { return }
@@ -413,14 +505,7 @@ extension AppModel {
             o.activeVerdictPath = nil
             o.goOnWithVerdictsInHand = nil   // ONR-67: one round's "go on" only
 
-            switch merged.kind {
-            case .pass:
-                o.reviewPhase = .passed
-            case .findings:
-                o.reviewPhase = o.currentRound < o.maxReviewRounds ? .fixing : .needsDecision
-            case .pending, .error:
-                o.reviewPhase = .needsDecision
-            }
+            o.reviewPhase = o.phaseAfter(merged.kind)   // ONR-83: the cap counts this change's rounds
             s.orchestration = o
         }
 
@@ -464,7 +549,8 @@ extension AppModel {
         let summary: String
     }
 
-    private static func inspectGitDiff(repoPath: String, base initialCommit: String? = nil, keys: [String] = []) -> GitDiffSnapshot {
+    private static func inspectGitDiff(repoPath: String, base initialCommit: String? = nil, keys: [String] = [],
+                                       since: Date? = nil, excluding: Set<String> = []) -> GitDiffSnapshot {
         let fm = FileManager.default
         guard fm.fileExists(atPath: (repoPath as NSString).appendingPathComponent(".git")) else {
             return GitDiffSnapshot(hasChanges: false, fingerprint: "", summary: "")
@@ -476,16 +562,32 @@ extension AppModel {
             let pipe = Pipe()
             p.standardOutput = pipe
             p.standardError = Pipe()
-            do { try p.run(); p.waitUntilExit() } catch { return "" }
-            guard p.terminationStatus == 0 else { return "" }
+            do { try p.run() } catch { return "" }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0 else { return "" }
             return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        func lines(_ out: String) -> [String] { out.split(separator: "\n").map(String.init).filter { !$0.isEmpty } }
+        func dated(_ paths: [String]) -> [(path: String, modified: Date?)] {
+            paths.map { rel in
+                // ONR-83 review R2 #5: a deleted file has no date of its own; its folder's is the evidence of when.
+                (rel, ReviewTargets.evidenceDate(rel, in: repoPath) { full in
+                    (try? fm.attributesOfItem(atPath: full))?[.modificationDate] as? Date
+                })
+            }
+        }
         let head = git(["rev-parse", "--short", "HEAD"])
-        let status = git(["status", "--porcelain"])
-        let stat = git(["diff", "--stat"])
-        let cachedStat = git(["diff", "--cached", "--stat"])
-        let dirty = !status.isEmpty
+        // ONR-83: only the edits made since the session started are its work; older dirt in the repo is not.
+        let tracked = ReviewTargets.sessionPaths(dated(lines(git(["-c", "core.quotePath=false", "diff", "HEAD", "--name-only", "--no-renames"]))), since: since)
+            .filter { !excluding.contains($0) }
+        let untrackedPaths = ReviewTargets.sessionPaths(
+            dated(lines(git(["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"]))), since: since)
+        let scope = tracked + untrackedPaths
+        let status = scope.isEmpty ? "" : git(["status", "--porcelain", "--"] + scope)
+        let stat = tracked.isEmpty ? "" : git(["diff", "--stat", "--"] + tracked)
+        let cachedStat = tracked.isEmpty ? "" : git(["diff", "--cached", "--stat", "--"] + tracked)
+        let dirty = !scope.isEmpty
         let base = initialCommit ?? ""
         let headMoved = !head.isEmpty && !base.isEmpty && head != base
         let fullLog = headMoved ? git(["log", "--format=%h %s", "\(base)..\(head)"]) : ""
@@ -495,8 +597,7 @@ extension AppModel {
         let hasChanges = ReviewDiff.hasDeliverable(dirty: dirty, own: own)   // ONR-65 review R1 #3b
         // ONR-19: a content digest (full patch + untracked file hashes), stable across launches; `hashValue` was
         // reseeded every launch and `--stat` missed same-count edits.
-        let patch = head.isEmpty ? "" : git(["diff", "HEAD", "--binary"])
-        let untrackedPaths = git(["ls-files", "--others", "--exclude-standard"]).split(separator: "\n").map(String.init)
+        let patch = head.isEmpty || tracked.isEmpty ? "" : git(["diff", "HEAD", "--binary", "--"] + tracked)
         let untrackedHashes = untrackedPaths.isEmpty ? [] : gitHashObjects(repoPath: repoPath, paths: untrackedPaths)
         let fp = ReviewDiff.fingerprint(head: commitLog, trackedPatch: patch, untracked: untrackedHashes)
         var parts: [String] = []
@@ -504,7 +605,7 @@ extension AppModel {
         if !commitLog.isEmpty { parts.append("new commits:\n\(commitLog)") }
         if !status.isEmpty {
             let lines = status.components(separatedBy: .newlines).prefix(25).joined(separator: "\n")
-            parts.append("git status:\n\(lines)")
+            parts.append("git status (changed since the session started):\n\(lines)")
         }
         if !stat.isEmpty { parts.append("unstaged diff --stat:\n\(stat)") }
         if !cachedStat.isEmpty { parts.append("staged diff --stat:\n\(cachedStat)") }
