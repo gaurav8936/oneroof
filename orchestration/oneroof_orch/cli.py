@@ -1,0 +1,161 @@
+"""CLI bridge & side-by-side demo for One Roof's Multi-SDK Orchestration Switcher."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+from .contract import (
+    FactoryRecipeSpec,
+    InboxDecision,
+    ObjectivePlanSpec,
+    OrchestrationConfig,
+    ReviewerSpec,
+    ReviewLoopSpec,
+    SDKBackend,
+    VerdictKind,
+)
+from .executors import RoofdSessionExecutor, ScriptedExecutor
+from .switcher import OrchestrationSwitcher, resolve_backend
+
+
+def run_demo() -> dict[str, object]:
+    """Run the concrete One Roof use case on BOTH OpenAI SDK and LangGraph backends.
+
+    Use case: Claude leads a feature edit; Codex + Antigravity review in parallel.
+    Round 1 finds a missing edge-case test -> loops back to Claude -> Round 2 passes ->
+    suspends at the Inbox gate -> survives a simulated process restart on SQLite -> owner approves.
+    """
+    spec = ReviewLoopSpec(
+        task="Add retry backoff to webhook dispatcher",
+        lead_agent="claude",
+        reviewers=[
+            ReviewerSpec(role="reviewer", agent="codex"),
+            ReviewerSpec(role="security", agent="agy"),
+        ],
+        max_rounds=3,
+        require_owner_approval=True,
+    )
+    script = {
+        (1, "codex"): (
+            VerdictKind.FINDINGS,
+            "Missing unit test for 429 Retry-After header",
+            ["Add unit test covering 429 Retry-After jitter cap in webhook_tests"],
+        ),
+        (1, "agy"): (VerdictKind.PASS, "No secret leakage or SSRF risks", []),
+        (2, "codex"): (VerdictKind.PASS, "429 Retry-After test added and green", []),
+        (2, "agy"): (VerdictKind.PASS, "Security checks still green", []),
+    }
+
+    report: dict[str, object] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = str(Path(tmp) / "oneroof-checkpoints.sqlite")
+        for backend in (SDKBackend.OPENAI_SDK, SDKBackend.LANGGRAPH):
+            executor = ScriptedExecutor(coder_diffs=["sha-r1-a1b2", "sha-r2-c3d4"], reviewer_script=script)
+            thread_id = f"demo-{backend.value}"
+            switcher = OrchestrationSwitcher(
+                OrchestrationConfig(backend=backend, thread_id=thread_id, checkpoint_db=db_path),
+                executor,
+            )
+            paused = switcher.run_review_loop(spec)
+            assert paused.pending_gate is not None
+
+            # Simulate app restart: construct a brand-new switcher against the same SQLite checkpoint store.
+            restarted_switcher = OrchestrationSwitcher(
+                OrchestrationConfig(backend=backend, thread_id=thread_id, checkpoint_db=db_path),
+                executor,
+            )
+            resumed = restarted_switcher.resume_review_loop(
+                spec,
+                InboxDecision(
+                    action="approve",
+                    expected_diff_fingerprint=paused.pending_gate.diff_fingerprint,
+                    note="Shipped after clean Round 2",
+                ),
+            )
+            report[backend.value] = {
+                "paused_status": paused.status.value,
+                "gate_id": paused.pending_gate.gate_id,
+                "final_status": resumed.status.value,
+                "rounds_completed": resumed.rounds_completed,
+                "diff_fingerprint": resumed.diff_fingerprint,
+                "trace_nodes": [t.node for t in resumed.trace],
+                "checkpoint_history": restarted_switcher.inspect_history(),
+            }
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="oneroof-orch", description="One Roof Multi-SDK Orchestration CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("demo", help="Run the concrete review-loop use case on both OpenAI SDK and LangGraph")
+
+    run_p = sub.add_parser("run", help="Run a JSON flow spec from stdin")
+    run_p.add_argument("--backend", default=None, help="openai_sdk or langgraph")
+    run_p.add_argument("--flow", required=True, choices=["review_loop", "objective_plan", "factory_recipe"])
+    run_p.add_argument("--thread-id", required=True)
+    run_p.add_argument("--checkpoint-db", default=":memory:")
+    run_p.add_argument("--workspace", default=".")
+    run_p.add_argument("--dry-run", action="store_true", help="Use ScriptedExecutor instead of live roofd sessions")
+
+    res_p = sub.add_parser("resume", help="Resume a paused review_loop Inbox gate from JSON stdin")
+    res_p.add_argument("--backend", default=None)
+    res_p.add_argument("--thread-id", required=True)
+    res_p.add_argument("--checkpoint-db", required=True)
+    res_p.add_argument("--workspace", default=".")
+    res_p.add_argument("--dry-run", action="store_true")
+
+    hist_p = sub.add_parser("history", help="Inspect LangGraph checkpoint history for a thread")
+    hist_p.add_argument("--thread-id", required=True)
+    hist_p.add_argument("--checkpoint-db", required=True)
+
+    args = parser.parse_args(argv)
+
+    if args.cmd == "demo":
+        print(json.dumps(run_demo(), indent=2))
+        return 0
+
+    if args.cmd == "history":
+        sw = OrchestrationSwitcher(
+            OrchestrationConfig(backend=SDKBackend.LANGGRAPH, thread_id=args.thread_id, checkpoint_db=args.checkpoint_db),
+            ScriptedExecutor(),
+        )
+        print(json.dumps(sw.inspect_history(), indent=2))
+        return 0
+
+    payload = json.loads(sys.stdin.read())
+    executor = ScriptedExecutor() if args.dry_run else RoofdSessionExecutor(args.workspace)
+    cfg = OrchestrationConfig(
+        backend=resolve_backend(args.backend),
+        thread_id=args.thread_id,
+        checkpoint_db=args.checkpoint_db,
+        workspace_path=args.workspace,
+    )
+    sw = OrchestrationSwitcher(cfg, executor)
+
+    if args.cmd == "run":
+        if args.flow == "review_loop":
+            res = sw.run_review_loop(ReviewLoopSpec(**payload))
+        elif args.flow == "objective_plan":
+            res = sw.run_objective_plan(ObjectivePlanSpec(**payload))
+        else:
+            res = sw.run_factory_recipe(FactoryRecipeSpec(**payload))
+        print(res.model_dump_json(indent=2))
+        return 0
+
+    if args.cmd == "resume":
+        spec = ReviewLoopSpec(**payload["spec"])
+        decision = InboxDecision(**payload["decision"])
+        res = sw.resume_review_loop(spec, decision)
+        print(res.model_dump_json(indent=2))
+        return 0
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

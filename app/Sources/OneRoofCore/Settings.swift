@@ -128,6 +128,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// launches agents into (`AgentTrust`) and starts every agent prompt-free inside its role fence (`RoleProfile`).
     /// Off (default, owner 2026-12-17): launches behave exactly as before. The stuck-prompt watchdog runs either way.
     public var noWaitingTrustAndFences: Bool
+    /// ONR-128 (ONR-LANGGRAPH Phase 1) · Multi-SDK Switcher: chooses whether new orchestration runs use the native
+    /// OpenAI-SDK-modeled Swift orchestrator (default) or the local LangGraph StateGraph runtime.
+    public var orchestrationSDK: OrchestrationSDKBackend
     /// The look, or nil when the panels were customised one by one.
     public var look: Look? {
         get { Look(rawValue: lookName) }
@@ -149,6 +152,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         removedAccounts = []
         enableGeminiCLI = false
         noWaitingTrustAndFences = false
+        orchestrationSDK = .openaiSDK
         stepReview = false
         alwaysShowComposer = false
         terminalApprovalCard = false
@@ -273,6 +277,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         removedAccounts = (try? c.decodeIfPresent([String].self, forKey: .removedAccounts)) ?? []
         enableGeminiCLI = (try? c.decodeIfPresent(Bool.self, forKey: .enableGeminiCLI)) ?? false
         noWaitingTrustAndFences = (try? c.decodeIfPresent(Bool.self, forKey: .noWaitingTrustAndFences)) ?? false
+        orchestrationSDK = (try? c.decodeIfPresent(OrchestrationSDKBackend.self, forKey: .orchestrationSDK)) ?? .openaiSDK
         permissionDefaultsVersion = (try? c.decodeIfPresent(Int.self, forKey: .permissionDefaultsVersion)) ?? 0
         // LAB-1935 (owner 10-31): Antigravity moves to Full once, even where Auto was saved; a later choice stays.
         if permissionDefaultsVersion < 1 {

@@ -463,6 +463,19 @@ struct SettingsView: View {
                 Text("On: when an agent needs a command only you may run, it can send it with `roof ask --script` as a Shell card (Mac, iPhone, iPad): the exact script, why, Allow once or Deny. One Roof runs it once, as you, if it is unchanged, and the agent carries on. Off: nothing changes; agents hand you the command as text. Applies to sessions started after you change it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            // ONR-128 (ONR-LANGGRAPH Phase 1) · Multi-SDK Switcher (independent of trust & fences).
+            Section("Orchestration SDK") {
+                Picker("Runtime", selection: $model.settings.orchestrationSDK) {
+                    ForEach(OrchestrationSDKBackend.allCases) { backend in
+                        Text(backend.displayName).tag(backend)
+                    }
+                }
+                .accessibilityLabel("Orchestration SDK")
+                Text(model.settings.orchestrationSDK.summary)
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Applies to new orchestration runs only; in-flight runs keep the engine they started on. If the local LangGraph sidecar is unavailable, One Roof falls back safely to native orchestration.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             ForEach(AgentKind.allCases.filter { $0.isAgent && model.settings.isAgentEnabled($0) }) { agent in
                 Section(agent.displayName) {
                     Picker("Mode", selection: Binding(
