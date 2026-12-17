@@ -10,14 +10,7 @@ enum OpenURL {
     /// `<roofd folder>/bin/roof-open`, a link to this roofd binary (made by each holder before it starts its program).
     static var linkPath: String { Paths.dir + "/bin/roof-open" }
 
-    static func ensureLink() -> String? {
-        let exe = (Bundle.main.executablePath ?? CommandLine.arguments[0])
-        let fm = FileManager.default
-        try? fm.createDirectory(atPath: Paths.dir + "/bin", withIntermediateDirectories: true)
-        if (try? fm.destinationOfSymbolicLink(atPath: linkPath)) == exe { return linkPath }
-        try? fm.removeItem(atPath: linkPath)
-        return (try? fm.createSymbolicLink(atPath: linkPath, withDestinationPath: exe)) != nil ? linkPath : nil
-    }
+    static func ensureLink() -> String? { RoofCommand.ensureLink(linkPath) }
 
     static func run(_ args: [String]) -> Never {
         guard let url = args.first(where: { !$0.hasPrefix("-") }), !url.isEmpty else {
