@@ -75,6 +75,9 @@ rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' ../examples/mcp-
 # The eval engine (LAB-EVALS): a Python launcher + pinned requirements; `roof eval setup` installs Inspect beside the
 # app's data, never into the bundle.
 rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' Resources/evals/ "$APP/Contents/Resources/evals/"
+# ONR-89: QA › Run's bundled plans (copied into One Roof's QA folder the first time; a plan edited there is kept).
+mkdir -p "$APP/Contents/Resources/qa"
+rsync -a --delete --exclude '.DS_Store' Resources/qa/ "$APP/Contents/Resources/qa/"
 # LAB-3019 · `roof ship` (Ship targets) runs from the app too.
 rsync -a --delete --exclude '.DS_Store' --exclude '__pycache__' Resources/ship/ "$APP/Contents/Resources/ship/"
 # Scenarios H3 (LAB-2556): the file contracts X9 checks (SchemaStore.defaultDirectory reads Resources/schemas).

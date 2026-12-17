@@ -63,7 +63,7 @@ public struct HostedModel: Equatable, Identifiable, Sendable {
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/kimi-k3", displayName: "Kimi K3", inputPerMillion: 3, outputPerMillion: 15, verified: "2026-12-16",
                     priceSource: "https://fireworks.ai/models/fireworks/kimi-k3"),
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/deepseek-v4p1-flash", displayName: "DeepSeek V4.1 Flash", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-12-16",
-                    priceSource: "https://fireworks.ai/models/fireworks/deepseek-v4p1-flash"),
+                    priceSource: "https://fireworks.ai/models/deepseek-ai/deepseek-v4p1-flash"),
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/minimax-m3", displayName: "MiniMax M3", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-12-16",
                     priceSource: "https://fireworks.ai/models/fireworks/minimax-m3"),
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/minimax-m3p1-flash", displayName: "MiniMax M3.1 Flash", inputPerMillion: 0.15, outputPerMillion: 0.6, verified: "2026-12-16",
