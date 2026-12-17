@@ -24,11 +24,13 @@ struct MacAnswer: Codable {
     let steps: [MacPlanStep]?
     let fingerprint: String?
     let replayed: Bool?
+    /// R3: Check again found no record of the operation (never sent, or its answer was swept after a day).
+    var unknown: Bool? = nil
     var text: String { message ?? (ok ? "Done." : "The Mac could not do that.") }
 }
 
 /// What the owner typed in + New › Work….
-struct WorkDraft: Equatable {
+struct WorkDraft: Equatable, Codable {
     var objective = ""
     var doneWhen = ""
     var repo = "~/Projects"
@@ -50,6 +52,10 @@ struct WorkPreview: Equatable {
         self.draft = draft; self.steps = steps; self.fingerprint = fp; self.op = op
     }
 
+    init(pending p: PendingStart) {
+        draft = p.draft; steps = p.steps; fingerprint = p.fingerprint; op = p.op
+    }
+
     /// Still the plan on screen: the fields are exactly what was planned.
     func matches(_ current: WorkDraft) -> Bool { current == draft }
 
@@ -63,9 +69,31 @@ struct WorkPreview: Equatable {
     }
 }
 
-/// Where a Start stands: nothing yet, sent and waiting on the Mac (only "Check again" with the same op), or answered.
+/// R3: a Start that was sent (or is being sent) and not answered yet, kept across the sheet closing (UserDefaults),
+/// so a lost answer is reconciled with the same op and never becomes a second Start.
+struct PendingStart: Codable, Equatable {
+    let draft: WorkDraft
+    let steps: [MacPlanStep]
+    let fingerprint: String
+    let op: String
+    static let key = "work.pendingStart"
+
+    init(_ p: WorkPreview) { draft = p.draft; steps = p.steps; fingerprint = p.fingerprint; op = p.op }
+
+    func save(_ d: UserDefaults = .standard) { d.set(try? JSONEncoder().encode(self), forKey: Self.key) }
+    static func load(_ d: UserDefaults = .standard) -> PendingStart? {
+        d.data(forKey: key).flatMap { try? JSONDecoder().decode(PendingStart.self, from: $0) }
+    }
+    static func clear(_ d: UserDefaults = .standard) { d.removeObject(forKey: key) }
+}
+
+/// Where a Start stands: nothing yet, sent and waiting on the Mac (only "Check again", which never sends a Start),
+/// answered (started or refused), or unknown to the Mac (nothing to reconcile: plan again).
 enum WorkStartState: Equatable {
-    case idle, pending, started, refused
+    case idle, pending, started, refused, unknown
+
+    /// Plan is open again after a refusal or an unknown Start (R3: never while one is pending or started).
+    static func canPlan(_ s: WorkStartState, busy: Bool) -> Bool { !busy && [.idle, .refused, .unknown].contains(s) }
 
     /// The Start button: only for an idle, current, startable preview.
     static func canStart(_ s: WorkStartState, preview: WorkPreview?, current: WorkDraft, busy: Bool) -> Bool {
@@ -75,6 +103,7 @@ enum WorkStartState: Equatable {
 
     /// What an answer to Start means for the button.
     static func after(_ a: MacAnswer) -> WorkStartState {
+        if a.unknown == true { return .unknown }
         if a.queued == true { return .pending }
         return a.ok ? .started : .refused
     }

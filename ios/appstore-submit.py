@@ -110,13 +110,35 @@ def _item_version(item):
     return ((item.get("relationships") or {}).get("appStoreVersion") or {}).get("data", {}) or {}
 
 
+def _all(call, path, limit=20):
+    """Every page of a list (R3 #9: follows links.next). Raises RuntimeError when the pages do not end."""
+    out, nxt = [], path
+    for _ in range(limit):
+        r = call("GET", nxt)
+        out += r.get("data", []) or []
+        nxt = ((r.get("links") or {}).get("next") or "")
+        if not nxt:
+            return out
+        if nxt.startswith(API):
+            nxt = nxt[len(API):]
+    raise RuntimeError("more than %d pages at %s" % (limit, path))
+
+
 def submit_version(call, vid, ver, say=print):
     """Review R1/R2 (Codex #3/#4): submit the draft that holds this version and only that one, and report success only
     when App Store Connect says the version is waiting for (or in) review. Returns an exit status (0 = submitted)."""
-    drafts = call("GET", "/v1/reviewSubmissions?filter[app]=%s&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW" % APP).get("data", [])
+    try:
+        return _submit(call, vid, ver, say)
+    except RuntimeError as e:   # never submit on a partial view of the drafts
+        say("✗ could not read every review draft item (%s): not submitting" % e)
+        return 1
+
+
+def _submit(call, vid, ver, say):
+    drafts = _all(call, "/v1/reviewSubmissions?filter[app]=%s&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW" % APP)
     sub = None
     for d in drafts:
-        items = call("GET", "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % d["id"]).get("data", [])
+        items = _all(call, "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % d["id"])
         held = {_item_version(i).get("id") for i in items}
         if not items or held == {vid}:
             sub = d
@@ -127,12 +149,12 @@ def submit_version(call, vid, ver, say=print):
     if sub is None:
         sub = call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions",
                    "attributes": {"platform": "IOS"}, "relationships": {"app": {"data": {"type": "apps", "id": APP}}}}})["data"]
-    items = call("GET", "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % sub["id"]).get("data", [])
+    items = _all(call, "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % sub["id"])
     if not items:
         call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
              "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": sub["id"]}},
              "appStoreVersion": {"data": {"type": "appStoreVersions", "id": vid}}}}})
-        items = call("GET", "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % sub["id"]).get("data", [])
+        items = _all(call, "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % sub["id"])
     if {_item_version(i).get("id") for i in items} != {vid}:
         say("✗ review draft %s does not hold exactly version %s: not submitting" % (sub["id"], ver))
         return 1

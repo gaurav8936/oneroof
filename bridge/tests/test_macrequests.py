@@ -183,6 +183,55 @@ class MacRequestsTest(unittest.TestCase):
         code, out = mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op=op)
         self.assertEqual((code, out.get("replayed")), (200, True))
 
+    def test_op_with_a_trailing_newline_is_refused(self):
+        """R3 (Antigravity #3): Python's $ matches before a final newline; the app's validId refuses it."""
+        _app(self.support)
+        self.assertEqual(mr.ask(self.support, "work.start", None, {"objective": "x"}, op="abcdefgh\n")[0], 400)
+        self.assertEqual(_requests(self.support), [])
+
+    def test_check_never_creates_a_request(self):
+        """R3 (Codex #6): Check again with no request and no answer (never sent, or swept) writes nothing."""
+        _app(self.support)
+        code, out = mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op="op-unknown1", check=True)
+        self.assertEqual((code, out.get("unknown")), (200, True))
+        self.assertEqual(_requests(self.support), [])
+
+    def test_check_waits_on_and_replays_the_same_operation(self):
+        _app(self.support)
+        op = "op-check-123"
+        self.assertEqual(mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op=op)[0], 202)
+        self.assertEqual(mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op=op, check=True)[0], 202)
+        self.assertEqual(_requests(self.support), [op + ".json"])
+        app = self.fake(lambda req: {"ok": True, "message": "Started"}, delay=0.02)
+        code, out = mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=4, op=op, check=True)
+        self.assertEqual((code, out["message"]), (200, "Started"))
+        self.assertEqual(len(app.acted), 1)
+        # after the result is swept (a day later), a check still creates nothing
+        os.remove(os.path.join(mr.folder(self.support), op + ".result.json"))
+        code, out = mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op=op, check=True)
+        self.assertEqual((code, out.get("unknown")), (200, True))
+        self.assertEqual(_requests(self.support), [])
+        self.assertEqual(len(app.acted), 1)
+
+    def test_concurrent_retries_of_one_op_write_one_request(self):
+        """R3 (Codex #7): overlapping calls with one id: both get a valid response, exactly one request exists."""
+        _app(self.support)
+        op, results = "op-race-1234", []
+        gate = threading.Barrier(8)
+
+        def go():
+            gate.wait()
+            results.append(mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.2, op=op))
+        ts = [threading.Thread(target=go) for _ in range(8)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(5)
+        self.assertEqual(len(results), 8)
+        self.assertTrue(all(code == 202 and out["request"] == op for code, out in results))
+        self.assertEqual(_requests(self.support), [op + ".json"])
+        self.assertFalse([n for n in os.listdir(mr.folder(self.support)) if n.endswith(".tmp")])
+
     def test_mac_row_prefers_the_saved_id(self):
         self.assertEqual(mr.mac_row("rt1", lambda sid: {"id": "UUID-1"}), "UUID-1")
         self.assertEqual(mr.mac_row("rt2", lambda sid: None), "rt2")

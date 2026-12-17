@@ -50,5 +50,28 @@ a.reset(for: "sysB")
 check(!a.accept("LATE", key: "sysA", token: t3) && a.value == nil, "late answer after switching systems dropped")
 check(!a.accept("OLD", key: "sysB", token: t2), "older token dropped")
 
+// R3: a refusal (or a Start the Mac never heard of) opens Plan again; pending and started never do.
+check(WorkStartState.canPlan(.idle, busy: false) && WorkStartState.canPlan(.refused, busy: false) && WorkStartState.canPlan(.unknown, busy: false), "plan after idle/refused/unknown")
+check(!WorkStartState.canPlan(.pending, busy: false) && !WorkStartState.canPlan(.started, busy: false), "no plan while pending or started")
+check(!WorkStartState.canPlan(.idle, busy: true), "no plan while busy")
+// refused → re-plan → a fresh preview starts again
+var st = WorkStartState.after(MacAnswer(ok: false, message: "changed", queued: nil, session: nil, steps: nil, fingerprint: nil, replayed: nil))
+check(st == .refused && WorkStartState.canPlan(st, busy: false), "refused can re-plan")
+st = .idle   // plan() resets it
+let p2 = WorkPreview(draft: draft, answer: planned, op: "op-second-123")!
+check(WorkStartState.canStart(st, preview: p2, current: draft, busy: false), "re-planned preview starts")
+check(WorkStartState.after(MacAnswer(ok: false, message: "no record", queued: nil, session: nil, steps: nil, fingerprint: nil, replayed: nil, unknown: true)) == .unknown, "unknown op")
+
+// R3: a pending Start survives the sheet closing, with the same op and draft (a lost answer is reconciled, not resent).
+let d = UserDefaults(suiteName: "mac-actions-tests-\(getpid())")!
+PendingStart.clear(d)
+check(PendingStart.load(d) == nil, "nothing pending")
+PendingStart(p).save(d)
+let back = PendingStart.load(d)
+check(back?.op == "op-0123456789" && back?.draft == draft && back?.fingerprint == "f1", "pending restored with the same op")
+check(WorkPreview(pending: back!).startBody == p.startBody, "restored preview sends the same body")
+PendingStart.clear(d)
+check(PendingStart.load(d) == nil, "cleared after an answer")
+
 if failures > 0 { print("mac actions: \(failures) failed"); exit(1) }
 print("mac actions: all passed")

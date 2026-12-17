@@ -27,7 +27,7 @@ ARG_KEYS = {
     "work.start": ("objective", "doneWhen", "repo", "budget", "fingerprint"),   # review R2: the previewed plan
 }
 MAX_ARG = 8000
-OP_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+OP_RE = re.compile(r"\A[A-Za-z0-9-]{8,64}\Z")   # R3: \Z, so "abcdefgh\n" is refused (Swift's validId refuses it)
 
 
 def folder(support):
@@ -87,16 +87,38 @@ def _answer(path, rid):
     return body
 
 
-def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, now=time.time, op=None):
+def _publish(d, rid, req):
+    """Writes <rid>.json only if it is not there yet (R3 #7: concurrent retries of one op): each caller writes its own
+    temporary file, then hard-links it into place, which fails for everyone but the first. True when this call wrote it."""
+    tmp = os.path.join(d, ".%s.%s.tmp" % (rid, uuid.uuid4().hex))
+    with open(tmp, "w") as f:
+        json.dump(req, f)
+    try:
+        os.link(tmp, os.path.join(d, rid + ".json"))
+        return True
+    except FileExistsError:
+        return False
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, now=time.time, op=None, check=False):
     """Hands one action to the app. Returns (http status, body): 200 with the app's answer, 409 when the app is not
     reading (nothing written), 202 when it has not answered yet (it acts within two minutes or never).
 
     Review R2 (Codex #3): `op` is the caller's operation id (one per confirmed Start). It becomes the request id, so a
-    retry never writes a second request: it waits on the first, or replays the first answer, which is kept."""
+    retry never writes a second request: it waits on the first, or replays the first answer, which is kept.
+    R3 (Codex #6): `check=True` (the iPad's "Check again") never writes anything: the answer, still waiting (202), or
+    404 when the Mac has no record of the operation (never sent, or its answer was swept after a day)."""
     if action not in SESSION_ACTIONS + OTHER_ACTIONS:
         return 400, {"error": "unknown action %s" % action}
     if action in SESSION_ACTIONS and not session:
         return 400, {"error": "%s needs a session" % action}
+    if check and not op:
+        return 400, {"error": "check needs op"}
     if op is not None and not OP_RE.match(str(op)):
         return 400, {"error": "op is 8-64 letters, digits or dashes"}
     try:
@@ -110,6 +132,13 @@ def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, n
         body = _answer(res, rid)
         if body is not None:
             return 200, dict(body, replayed=True)
+    if check and not os.path.exists(req_path):
+        if os.path.exists(res):
+            body = _answer(res, rid)
+            if body is not None:
+                return 200, dict(body, replayed=True)
+        return 200, {"ok": False, "unknown": True, "request": rid,
+                     "message": "The Mac has no record of this Start (answers are kept for a day). Check its Work window before planning again."}
     if not (op and os.path.exists(req_path)):   # a retry of a waiting operation writes nothing new
         st = app_status(support, now())
         if not st["reading"]:
@@ -117,11 +146,7 @@ def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, n
         if action not in st["actions"]:
             return 409, {"ok": False, "error": "This Mac's One Roof (%s) can't do that yet: update it." % (st["version"] or "?"), "app": st}
         os.makedirs(d, exist_ok=True)
-        req = {"id": rid, "action": action, "session": session, "args": a, "created": now()}
-        tmp = os.path.join(d, ".%s.tmp" % rid)
-        with open(tmp, "w") as f:
-            json.dump(req, f)
-        os.replace(tmp, req_path)   # atomic: the app never reads half a request
+        _publish(d, rid, {"id": rid, "action": action, "session": session, "args": a, "created": now()})   # atomic, first wins
     end = now() + wait
     while now() < end:
         if os.path.exists(res):

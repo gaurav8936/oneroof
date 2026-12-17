@@ -11,8 +11,9 @@ _s.loader.exec_module(sub)
 
 
 class FakeASC:
-    def __init__(self, drafts, items, state_after="WAITING_FOR_REVIEW"):
+    def __init__(self, drafts, items, state_after="WAITING_FOR_REVIEW", page2=None, endless=False):
         self.drafts, self.items, self.state_after, self.calls = drafts, items, state_after, []
+        self.page2, self.endless = page2 or {}, endless
 
     def __call__(self, method, path, body=None):
         self.calls.append((method, path))
@@ -20,7 +21,13 @@ class FakeASC:
             return {"data": [{"id": d} for d in self.drafts]}
         if method == "GET" and "/items" in path:
             sid = path.split("/")[3]
-            return {"data": [{"relationships": {"appStoreVersion": {"data": {"id": v}}}} for v in self.items.get(sid, [])]}
+            row = lambda v: {"relationships": {"appStoreVersion": {"data": {"id": v}}}}
+            if "cursor=2" in path:
+                return {"data": [row(v) for v in self.page2.get(sid, [])]}
+            out = {"data": [row(v) for v in self.items.get(sid, [])]}
+            if sid in self.page2 or self.endless:
+                out["links"] = {"next": sub.API + "/v1/reviewSubmissions/%s/items?cursor=%s" % (sid, "x" if self.endless else "2")}
+            return out
         if method == "POST" and path == "/v1/reviewSubmissions":
             self.drafts.append("new")
             return {"data": {"id": "new"}}
@@ -65,6 +72,20 @@ class SubmitTests(unittest.TestCase):
         api = FakeASC([], {})
         self.assertEqual(self.run_it(api)[0], 0)
         self.assertEqual(api.patched(), ["/v1/reviewSubmissions/new"])
+
+    def test_an_unrelated_item_on_page_two_blocks_submission(self):
+        """R3 (Codex #9): items on a second page count."""
+        api = FakeASC(["d1"], {"d1": ["V141"]}, page2={"d1": ["OTHER"]})
+        rc, _ = self.run_it(api)
+        self.assertEqual(rc, 1)
+        self.assertEqual(api.patched(), [])
+
+    def test_pages_that_never_end_block_submission(self):
+        api = FakeASC(["d1"], {"d1": ["V141"]}, endless=True)
+        rc, said = self.run_it(api)
+        self.assertEqual(rc, 1)
+        self.assertEqual(api.patched(), [])
+        self.assertIn("not submitting", said[-1])
 
     def test_unchanged_state_is_not_success(self):
         api = FakeASC(["d1"], {"d1": ["V141"]}, state_after="PREPARE_FOR_SUBMISSION")

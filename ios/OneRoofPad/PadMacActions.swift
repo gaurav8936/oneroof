@@ -202,6 +202,8 @@ struct MacReviewSection: View {
                     Picker("Reviewer", selection: $choice.reviewer) {
                         ForEach(MacReviewers.choices(lead: lead), id: \.0) { Text($0.1).tag($0.0) }
                     }
+                    .onAppear { choice.reviewer = MacReviewers.valid(choice.reviewer, lead: lead) }
+                    .onChange(of: lead) { choice.reviewer = MacReviewers.valid(choice.reviewer, lead: lead) }   // R3: never a stale tag
                     Stepper("Up to \(choice.rounds) round\(choice.rounds == 1 ? "" : "s") per change", value: $choice.rounds, in: 1...5)
                     Toggle("Two reviewers", isOn: $choice.two)
                 }
@@ -277,8 +279,8 @@ struct PadWorkSheet: View {
                 }
                 if state == .pending {
                     Section {
-                        Button("Check again") { start() }.disabled(busy)
-                    } footer: { Text("The Mac has this Start; asking again never starts it twice.") }
+                        Button("Check again") { checkAgain() }.disabled(busy)
+                    } footer: { Text("Sent to the Mac. Check again only asks what happened; it never starts the work twice.") }
                 }
             }
             .navigationTitle("New work")
@@ -287,7 +289,7 @@ struct PadWorkSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(state == .started ? "Done" : "Cancel") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button(busy && state == .idle ? "Planning…" : "Plan") { plan() }
-                        .disabled(busy || state != .idle || !draft.plannable || status?.can("work.plan") != true)
+                        .disabled(!WorkStartState.canPlan(state, busy: busy) || !draft.plannable || status?.can("work.plan") != true)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") { confirm = true }.bold()
@@ -297,7 +299,14 @@ struct PadWorkSheet: View {
             .confirmationDialog("Start \(preview?.steps.count ?? 0) steps on the Mac?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Start") { start() }
             } message: { Text("Each step starts as a session and uses its seat's quota.") }
-            .task { status = try? await model.client?.macActions() }
+            .task {
+                // R3: a Start sent earlier and not answered comes back as pending (same op), never as a fresh plan.
+                if preview == nil, let p = PendingStart.load() {
+                    draft = p.draft; preview = WorkPreview(pending: p); steps = p.steps; state = .pending
+                    message = "A Start sent earlier is waiting for the Mac's answer."
+                }
+                status = try? await model.client?.macActions()
+            }
         }
     }
 
@@ -305,29 +314,48 @@ struct PadWorkSheet: View {
         guard let c = model.client else { return }
         let asked = draft
         busy = true
-        preview = nil
+        preview = nil; steps = nil; state = .idle   // R3: a refused or unknown Start can be planned again
         Task {
             do {
                 let a = try await c.workPlan(asked.body)
                 steps = a.steps; message = a.text
                 preview = WorkPreview(draft: asked, answer: a)   // tied to the fields as they were when asked
-            } catch { message = MacActions.explain(error) }
+            } catch { message = MacActions.explain(error); steps = nil }
             busy = false
         }
     }
 
-    /// Start (or Check again): the previewed draft, its fingerprint and the preview's one operation id.
+    /// Start: pending (and remembered) BEFORE it is sent, so a lost answer is reconciled with the same op, never resent
+    /// as new work (R3). Only an answer moves it on; a failure to hear back stays pending.
     private func start() {
         guard let c = model.client, let p = preview else { return }
+        state = .pending
+        PendingStart(p).save()
+        let body: [String: Any] = p.startBody
+        send { try await c.workStart(body) }
+    }
+
+    /// Check again: asks about the same op and never creates a request (the helper's check mode).
+    private func checkAgain() {
+        guard let c = model.client, let p = preview else { return }
+        var body: [String: Any] = p.startBody
+        body["check"] = true
+        send { try await c.workStart(body) }
+    }
+
+    private func send(_ call: @escaping () async throws -> MacAnswer) {
         busy = true
         Task {
             do {
-                let a = try await c.workStart(p.startBody)
+                let a = try await call()
                 message = a.text
                 state = WorkStartState.after(a)
-                if state == .refused { preview = nil }   // a changed plan needs a new preview
+                if state != .pending { PendingStart.clear() }
+                if state == .refused || state == .unknown { preview = nil }   // a new preview is needed
                 if let s = a.steps { steps = s }
-            } catch { message = MacActions.explain(error) }
+            } catch {
+                message = MacActions.explain(error) + " The Start may have reached the Mac: Check again before anything else."
+            }
             busy = false
             await model.refresh()
         }
