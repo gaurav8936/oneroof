@@ -8,6 +8,44 @@ import Foundation
 /// was in, and the repo of every file it wrote (linked worktrees anywhere count as their own checkout).
 public enum ReviewTargets {
     /// Ordered, unique repo roots. `repoRoot` maps a path to its repo (nil outside one); injected for tests.
+    /// ONR-116 · every git repo in the workspace (a folder holding a `.git` folder), at most `depth` levels below
+    /// `root`, never inside `.worktrees`, `node_modules`, build or hidden folders. The review looks in them for this
+    /// session's own commits, so work done with `git -C` or absolute paths, outside the start folder, is reviewed too.
+    public static func workspaceRepos(root: String, depth: Int = 3, fm: FileManager = .default) -> [String] {
+        var out: [String] = []
+        func walk(_ dir: String, _ level: Int) {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: dir + "/.git", isDirectory: &isDir), isDir.boolValue { out.append(dir); return }
+            guard level < depth, let kids = try? fm.contentsOfDirectory(atPath: dir) else { return }
+            for k in kids.sorted() where !k.hasPrefix(".") && !["node_modules", "build", "DerivedData", "Vendor", "scratchpad"].contains(k) {
+                let p = (dir as NSString).appendingPathComponent(k)
+                if fm.fileExists(atPath: p, isDirectory: &isDir), isDir.boolValue { walk(p, level + 1) }
+            }
+        }
+        walk((root as NSString).standardizingPath, 0)
+        return out
+    }
+
+    /// ONR-116 · a repo's git activity since `since`: its HEAD log, or any linked worktree's, changed after it.
+    public static func touched(repo: String, since: Date, fm: FileManager = .default) -> Bool {
+        func newer(_ p: String) -> Bool {
+            ((try? fm.attributesOfItem(atPath: p))?[.modificationDate] as? Date).map { $0 >= since } ?? false
+        }
+        if newer(repo + "/.git/logs/HEAD") { return true }
+        let wts = repo + "/.git/worktrees"
+        return ((try? fm.contentsOfDirectory(atPath: wts)) ?? []).contains { newer(wts + "/" + $0 + "/logs/HEAD") }
+    }
+
+    /// ONR-116 · the Crew header's line while the companions have no repo to check yet.
+    public static let waitingNote = "Companions are waiting: this session has not worked in a git repo One Roof can see yet. Work in a repo (or commit with the session's project code) and the review starts."
+
+    /// ONR-115 · the companions to start on standby: the wanted agents that have no live review session yet.
+    public static func standbyMissing(wanted: [AgentKind], liveReviewers: [AgentKind]) -> [AgentKind] {
+        var seen = Set<AgentKind>(), out: [AgentKind] = []
+        for a in wanted where !liveReviewers.contains(a) && seen.insert(a).inserted { out.append(a) }
+        return out
+    }
+
     public static func repos(startFolder: String?, workRepo: String?, lastRepo: String?, writtenFiles: [String],
                              repoRoot: (String) -> String?) -> [String] {
         var out: [String] = []
@@ -100,5 +138,17 @@ public enum ReviewTargets {
         if sorted.count == 1 { return (fp, sorted[0].summary) }
         let summary = sorted.map { "### Repo \($0.repo)\n\n\($0.summary)" }.joined(separator: "\n\n")
         return (fp, "This session changed \(sorted.count) repositories. Review every one.\n\n" + summary)
+    }
+}
+
+/// ONR-115 · a companion started with its lead, before there is anything to check (owner 2026-12-17: "the companion
+/// team should get created along with the main session"). It waits; the first round's prompt goes into this session.
+public enum CompanionStandby {
+    public static func brief(roleTitle: String, leadName: String, leadAgent: String, repo: String) -> String {
+        """
+        You are the \(roleTitle) for the One Roof session "\(leadName)" (\(leadAgent)), which works in \(repo).
+        One Roof will send you each change to check, with its round number and the file to write your verdict to.
+        Until then, wait: read nothing, run nothing, change nothing. Reply only: Ready.
+        """
     }
 }

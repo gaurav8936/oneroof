@@ -14,6 +14,11 @@ extension AppModel {
     func tickAdversarialReviewLoops() {
         for item in items {
             guard let orch = item.session.orchestration, orch.adversarialReviewEnabled else { continue }
+            // ONR-115: the crew starts with the lead (once), not at its first change.
+            if orch.standbyStartedAt == nil, item.liveAgent != nil, !item.adopted,
+               [.awaitingDeliverable, .fixing, .passed, .needsDecision].contains(orch.reviewPhase) {
+                startStandbyCompanions(item, orch)
+            }
             switch orch.reviewPhase {
             // ONR-83: a settled change (passed / needs decision) keeps watching: the session's next change is reviewed too.
             case .awaitingDeliverable, .fixing, .passed, .needsDecision:
@@ -24,6 +29,90 @@ extension AppModel {
                 continue
             }
         }
+    }
+
+    /// ONR-115 · the companions that check each change, as a round would start them (agent, role, model, id).
+    func companionPlan(_ item: BoardItem, _ orch: SessionOrchestration) -> [(agent: AgentKind, role: CompanionRole, model: String?, id: String?)] {
+        let roles = CompanionRoles.load()
+        if let crew = orch.crew {
+            return crew.active(lead: item.session.agent, enabled: { self.settings.isAgentEnabled($0) }, roles: roles).map {
+                (agent: $0.agent, role: CompanionRoles.role($0.role, in: roles), model: ($0.model ?? "").isEmpty ? nil : $0.model, id: $0.id)
+            }
+        }
+        let first = orch.reviewerAgent ?? OrchestrationPlanner.pickAdversarialReviewer(
+            coder: item.session.agent, policy: routingPolicy(), usage: seats, settings: settings).agent
+        var out: [(agent: AgentKind, role: CompanionRole, model: String?, id: String?)] = [(first, .reviewer, orch.reviewerModel, nil)]
+        if orch.dualReview == true {
+            let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
+            if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled),
+               second != first { out.append((second, .reviewer, nil, nil)) }
+        }
+        return out
+    }
+
+    /// ONR-115 (owner 2026-12-17) · a lead's companions start with it, on standby, as visible sessions under it, so the
+    /// crew is there from the first second. The first round's prompt then goes into the same session (ONR-56 reuse).
+    /// Once per session; a companion that ends later is started again by the next round as before.
+    private func startStandbyCompanions(_ item: BoardItem, _ orch: SessionOrchestration) {
+        update(item) { s in s.orchestration?.standbyStartedAt = Date() }
+        let liveReviewers = items.filter { $0.session.parentSessionId == item.id && ReviewFold.isReview($0.session) && $0.liveAgent != nil }
+            .map(\.session.agent)
+        let plan = companionPlan(item, orch)
+        let missing = ReviewTargets.standbyMissing(wanted: plan.map(\.agent), liveReviewers: liveReviewers)
+        guard !missing.isEmpty else { return }
+        let repo = Workspace.repoRoot(for: item.session.repoPath) ?? (item.session.repoPath.isEmpty ? Workspace.projectsRoot : item.session.repoPath)
+        let fenced = settings.noWaitingTrustAndFences
+        let sessionData = (settings.projectsFolder as NSString).appendingPathComponent("labs/oneroof/scratchpad/review-loops/\(item.id)")
+        for p in plan where missing.contains(p.agent) {
+            let scratch = RoleProfile.scratchFolder(sessionData: sessionData, companionId: p.id ?? "reviewer-\(p.agent.rawValue)")
+            let fence = RoleProfile.companion(agent: p.agent, leadTree: repo, scratch: scratch, verdictFolder: sessionData)
+            if fenced, fence.unavailable != nil { continue }   // the round says why (e.g. Kimi has no fence)
+            let brief = CompanionStandby.brief(roleTitle: p.role.title, leadName: item.session.name,
+                                               leadAgent: item.session.agent.displayName, repo: repo)
+            let prompt = fenced ? RoleProfile.companionBrief(leadTree: repo, scratch: scratch) + "\n\n" + brief : brief
+            let s = launchCompanionSession(for: item, agent: p.agent, role: p.role, repo: repo,
+                                           objective: "\(p.role.title) for \(item.session.name): waiting for the first change",
+                                           prompt: prompt, model: p.model, fence: fenced ? fence : nil, scratch: scratch)
+            NSLog("One Roof: \(s.name) started on standby with its lead (ONR-115)")
+        }
+    }
+
+    /// One companion session under `item` (a round's reviewer, or ONR-115's standby companion).
+    @discardableResult
+    func launchCompanionSession(for item: BoardItem, agent: AgentKind, role: CompanionRole, repo: String, objective: String,
+                                prompt: String, model: String?, fence: RoleFence?, scratch: String) -> Session {
+        let revDefaults = settings.defaults(for: agent)
+        var revSession = Session(
+            // ONR-87: one row per companion, named by its role (the same session takes every round).
+            name: "\(role.title) · \(agent.displayName): \(item.session.name)",
+            agent: agent,
+            account: revDefaults.account,
+            repoPath: repo,
+            workstream: item.session.workstream,
+            objective: objective,
+            openingMessage: prompt,
+            tags: ["review", "adversarial"],
+            lifecycle: .next,
+            startInRepo: true,
+            model: model ?? (revDefaults.model.isEmpty ? nil : revDefaults.model),
+            ticket: item.session.ticket,
+            ticketId: item.session.ticketId,
+            ticketTeam: item.session.ticketTeam
+        )
+        revSession.parentSessionId = item.id
+        // Read-only review runs in Auto/Full so it doesn't stall on every `git diff` command.
+        revSession.permissionMode = agent.isHosted ? .manual : .auto
+        if let fence {
+            // ONR-108: the fence's flags set the mode (no prompts); the agent starts in its scratch folder.
+            try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
+            revSession.agentArgs = fence.args
+            revSession.workFolder = scratch
+            revSession.fenceRole = .companion
+        }
+        // ONR-19: the reviewer lives in its coder's window and never takes the selection away.
+        placeInWorkspace(revSession.id, of: item)
+        createPlanned(revSession, launchNow: true, select: false)
+        return revSession
     }
 
     // MARK: Manual controls (Session banner)
@@ -124,7 +213,9 @@ extension AppModel {
         // ONR-65: every repo this session changed, wherever it started (a session at ~/Projects reviews the repos
         // it worked in, linked worktrees included).
         let targets = reviewTargets(for: item)
-        guard !targets.isEmpty else { return }
+        // ONR-116: no known repo yet still looks for this session's own commits across the workspace (below).
+        guard !targets.isEmpty || !ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream).isEmpty
+        else { return }
         let keys = ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream)   // review R3 #2: ticket first
         let known = knownBaselines(orch)
         // ONR-83: a session that commits in a linked worktree (<repo>/.worktrees/<unit>) is reviewed there, not in the
@@ -134,8 +225,11 @@ extension AppModel {
            Date().timeIntervalSince(Self.worktreeScanAt[sessionId] ?? .distantPast) > 30 {
             Self.worktreeScanAt[sessionId] = Date()
             Self.reviewDiffChecksInFlight.insert(sessionId)
-            let repos = targets, skip = Set(targets)
+            let skip = Set(targets), root = settings.projectsFolder
             DispatchQueue.global(qos: .utility).async { [weak self] in
+                // ONR-116: also every workspace repo with git activity since launch, so this session's commits are
+                // found wherever it made them (git -C, absolute paths), not only in the folder it started in.
+                let repos = targets + Self.workspaceReposTouched(root: root, since: since).filter { !skip.contains($0) }
                 let found = Self.worktreesWithOwnCommits(repos: repos, skip: skip, keys: claimKeys, since: since)
                 DispatchQueue.main.async {
                     Self.reviewDiffChecksInFlight.remove(sessionId)
@@ -223,6 +317,12 @@ extension AppModel {
                                                 since: Date) -> [String: ReviewTargets.Baseline] {
         var out: [String: ReviewTargets.Baseline] = [:]
         for repo in repos {
+            // ONR-116: a repo outside the known targets whose own checkout carries this session's commits since launch.
+            if !skip.contains(repo), out[repo] == nil,
+               let log = gitOutput(repo, ["log", "--since=@\(Int(since.timeIntervalSince1970))", "--format=%h %s", "-n", "50", "HEAD"]),
+               !ReviewDiff.ownCommits(log.split(separator: "\n").map(String.init), keys: keys).isEmpty {
+                out[repo] = baseline(repo: repo, isStartRepo: false, launchedAt: since, initialCommit: nil, keys: keys)
+            }
             guard let list = gitOutput(repo, ["worktree", "list", "--porcelain"]) else { continue }
             let mainHead = gitOutput(repo, ["rev-parse", "HEAD"]) ?? ""
             for wt in ReviewTargets.linkedWorktrees(porcelain: list, main: repo)
@@ -235,6 +335,20 @@ extension AppModel {
             }
         }
         return out
+    }
+
+    /// ONR-116 · workspace repos touched since `since` (the repo list is read at most every 10 minutes).
+    private static var workspaceRepoCache: (at: Date, root: String, repos: [String])?
+    private static let workspaceRepoLock = NSLock()
+    static func workspaceReposTouched(root: String, since: Date) -> [String] {
+        workspaceRepoLock.lock()
+        var repos = workspaceRepoCache.flatMap { $0.root == root && Date().timeIntervalSince($0.at) < 600 ? $0.repos : nil }
+        if repos == nil {
+            repos = ReviewTargets.workspaceRepos(root: root)
+            workspaceRepoCache = (Date(), root, repos!)
+        }
+        workspaceRepoLock.unlock()
+        return (repos ?? []).filter { ReviewTargets.touched(repo: $0, since: since) }.map { ($0 as NSString).standardizingPath }
     }
 
     /// `git -C repo <args>` trimmed, or nil when git fails.
@@ -422,38 +536,10 @@ extension AppModel {
                 }
                 parts.append(ReviewerVerdict(agent: agent, sessionId: sid, verdictPath: verdictPath, sessionNote: decision.note))
             case .newSession:
-                let revDefaults = settings.defaults(for: agent)
-                var revSession = Session(
-                    // ONR-87: one row per companion, named by its role (the same session takes every round).
-                    name: "\((roleOf[agent] ?? .reviewer).title) · \(agent.displayName): \(item.session.name)",
-                    agent: agent,
-                    account: revDefaults.account,
-                    repoPath: repo,
-                    workstream: item.session.workstream,
-                    objective: "Adversarial review round \(roundInChange)/\(orch.roundLimit) for \(item.session.name)",
-                    openingMessage: prompt,
-                    tags: ["review", "adversarial"],
-                    lifecycle: .next,
-                    startInRepo: true,
-                    model: modelOf[agent] ?? (agent == orch.reviewerAgent ? (orch.reviewerModel ?? (revDefaults.model.isEmpty ? nil : revDefaults.model))
-                        : (revDefaults.model.isEmpty ? nil : revDefaults.model)),
-                    ticket: item.session.ticket,
-                    ticketId: item.session.ticketId,
-                    ticketTeam: item.session.ticketTeam
-                )
-                revSession.parentSessionId = item.id
-                // Read-only review runs in Auto/Full so it doesn't stall on every `git diff` command.
-                revSession.permissionMode = agent.isHosted ? .manual : .auto
-                if fenced {
-                    // ONR-108: the fence's flags set the mode (no prompts); the agent starts in its scratch folder.
-                    try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
-                    revSession.agentArgs = fence.args
-                    revSession.workFolder = scratch
-                    revSession.fenceRole = .companion
-                }
-                // ONR-19: the reviewer lives in its coder's window and never takes the selection away.
-                placeInWorkspace(revSession.id, of: item)
-                createPlanned(revSession, launchNow: true, select: false)
+                let revSession = launchCompanionSession(for: item, agent: agent, role: roleOf[agent] ?? .reviewer, repo: repo,
+                    objective: "Adversarial review round \(roundInChange)/\(orch.roundLimit) for \(item.session.name)", prompt: prompt,
+                    model: modelOf[agent] ?? (agent == orch.reviewerAgent ? orch.reviewerModel : nil),
+                    fence: fenced ? fence : nil, scratch: scratch)
                 parts.append(ReviewerVerdict(agent: agent, sessionId: revSession.id, verdictPath: verdictPath, sessionNote: decision.note))
             }
         }

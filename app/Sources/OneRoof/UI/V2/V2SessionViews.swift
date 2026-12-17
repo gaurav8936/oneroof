@@ -286,6 +286,10 @@ struct CrewHeader: View {
             }
             if s.companions.isEmpty {
                 Text("No companions: nobody checks this session's work.").ui(11.5).foregroundStyle(t.text3.color)
+            } else if orch.currentRound == 0, model.reviewTargets(for: item).isEmpty {
+                // ONR-116: never a silent crew. Nothing to review yet because no repo with this session's work is known.
+                Text(ReviewTargets.waitingNote).ui(11.5).foregroundStyle(t.text2.color)
+                    .accessibilityLabel(ReviewTargets.waitingNote)
             }
             let kids = model.sessionKids()
             let reviews = (kids[item.id] ?? []).filter { ReviewFold.isReview($0.session) }

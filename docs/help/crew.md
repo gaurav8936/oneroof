@@ -54,3 +54,10 @@ Each agent fills at most one per-change role in a session. Roles are defined in 
 ## The Crew tab
 
 A session's **Crew** tab shows the lead with "Subagents n of cap" and "Change k · round r of N", each companion with what it is doing now and its latest verdict, then the subagent cards. In Sessions › All sessions, **View** opens a finished session on this tab without starting anything.
+
+## When companions start
+
+Companions start **with the lead**: the moment a session with a crew starts, each companion opens on standby under it in the session list and waits. When the lead makes its first change, that change goes to the same companion session, and every later round continues there.
+
+One Roof reviews the work wherever the session does it: the folder it started in, any repo it moves into, and any workspace repo where it commits with the session's project code. Until there is something to check, the Crew tab says the companions are waiting and why. Helpers the lead starts with `roof session run` or `roof session delegate` end with the lead, like its companions.
+

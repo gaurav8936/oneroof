@@ -146,6 +146,8 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var secondReviewerAgent: AgentKind?
     /// ONR-44: the next round opens a fresh reviewer session even if the current one could continue.
     public var freshReviewerNext: Bool?
+    /// ONR-115: when One Roof started this session's companions on standby (with the lead, before the first change).
+    public var standbyStartedAt: Date?
     /// ONR-85 · the session's Crew (companions, rounds per change, subagent policy). Nil on sessions saved before:
     /// `crewSetup` then builds it from the fields above.
     /// Review R6 #2 · the one round limit every check reads: a saved Crew's rounds per change, else the session's own
