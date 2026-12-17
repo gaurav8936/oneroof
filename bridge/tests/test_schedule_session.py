@@ -27,10 +27,32 @@ class ParseTime(unittest.TestCase):
             self.assertIsNone(schedule.parse_time(t), t)
 
 
+def load_with_env(env):
+    """schedule.py loaded fresh under exactly these variables (review: the old test leaned on the ambient environment)."""
+    saved = {k: os.environ.get(k) for k in ("ONEROOF_DATA", "ONEROOF_SUPPORT")}
+    try:
+        for k in saved:
+            os.environ.pop(k, None)
+        os.environ.update(env)
+        sp = importlib.util.spec_from_file_location("schedule_env", os.path.join(HERE, "..", "..", "skills", "schedule-session", "schedule.py"))
+        m = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(m)
+        return m.SUPPORT
+    finally:
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+
 class AppFolder(unittest.TestCase):
-    def test_reads_the_apps_own_folder_not_ONEROOF_DATA(self):
+    def test_ignores_ONEROOF_DATA_and_uses_the_apps_own_folder(self):
         # On a One Roof Mac ONEROOF_DATA names the release data folder; the app reads requests in Application Support.
-        self.assertTrue(schedule.SUPPORT.endswith("Library/Application Support/One Roof") or "ONEROOF_SUPPORT" in os.environ)
+        self.assertEqual(load_with_env({"ONEROOF_DATA": "/tmp/release-data"}),
+                         os.path.expanduser("~/Library/Application Support/One Roof"))
+
+    def test_ONEROOF_SUPPORT_overrides(self):
+        self.assertEqual(load_with_env({"ONEROOF_DATA": "/tmp/release-data", "ONEROOF_SUPPORT": "/tmp/app-folder"}), "/tmp/app-folder")
 
 
 class HelperArgs(unittest.TestCase):
