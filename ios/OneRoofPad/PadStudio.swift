@@ -338,7 +338,7 @@ struct PadIntake: View {
         case .examples:   // ONR-100 · Intake › Examples (PadBuildParked.swift)
             PadIntakeExamplesSections(system: systemId)
         case .preview:
-            PadIntakePreviewSections(system: systemId)
+            PadIntakePreviewSections(system: systemId).id(systemId)   // review R1/R2: fresh state per system
         case .capabilities:
             PadCapabilitySections(place: "intake", system: systemId)
         case .overview:

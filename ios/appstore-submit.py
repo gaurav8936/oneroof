@@ -100,19 +100,50 @@ def main():
     if dry:
         print("dry run: nothing changed. Add --submit to do it.")
         return
-    subs = call("GET", "/v1/reviewSubmissions?filter[app]=%s&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW" % APP).get("data", [])
-    sub = subs[0] if subs else call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions",
-                 "attributes": {"platform": "IOS"}, "relationships": {"app": {"data": {"type": "apps", "id": APP}}}}})["data"]
-    items = call("GET", "/v1/reviewSubmissions/%s/items" % sub["id"]).get("data", [])
+    sys.exit(submit_version(call, vid, ver))
+
+
+SUBMITTED = {"WAITING_FOR_REVIEW", "IN_REVIEW"}
+
+
+def _item_version(item):
+    return ((item.get("relationships") or {}).get("appStoreVersion") or {}).get("data", {}) or {}
+
+
+def submit_version(call, vid, ver, say=print):
+    """Review R1/R2 (Codex #3/#4): submit the draft that holds this version and only that one, and report success only
+    when App Store Connect says the version is waiting for (or in) review. Returns an exit status (0 = submitted)."""
+    drafts = call("GET", "/v1/reviewSubmissions?filter[app]=%s&filter[platform]=IOS&filter[state]=READY_FOR_REVIEW" % APP).get("data", [])
+    sub = None
+    for d in drafts:
+        items = call("GET", "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % d["id"]).get("data", [])
+        held = {_item_version(i).get("id") for i in items}
+        if not items or held == {vid}:
+            sub = d
+            break
+        say("✗ review draft %s holds other items (%s), not only %s: remove them in App Store Connect first"
+            % (d["id"], ", ".join(sorted(x or "?" for x in held)), ver))
+        return 1   # one draft per platform: never submit someone else's items, never open a second draft
+    if sub is None:
+        sub = call("POST", "/v1/reviewSubmissions", {"data": {"type": "reviewSubmissions",
+                   "attributes": {"platform": "IOS"}, "relationships": {"app": {"data": {"type": "apps", "id": APP}}}}})["data"]
+    items = call("GET", "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % sub["id"]).get("data", [])
     if not items:
         call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems", "relationships": {
              "reviewSubmission": {"data": {"type": "reviewSubmissions", "id": sub["id"]}},
              "appStoreVersion": {"data": {"type": "appStoreVersions", "id": vid}}}}})
+        items = call("GET", "/v1/reviewSubmissions/%s/items?include=appStoreVersion" % sub["id"]).get("data", [])
+    if {_item_version(i).get("id") for i in items} != {vid}:
+        say("✗ review draft %s does not hold exactly version %s: not submitting" % (sub["id"], ver))
+        return 1
     call("PATCH", "/v1/reviewSubmissions/" + sub["id"],
          {"data": {"type": "reviewSubmissions", "id": sub["id"], "attributes": {"submitted": True}}})
     after = call("GET", "/v1/appStoreVersions/" + vid)["data"]["attributes"]["appStoreState"]
-    print("✓ %s submitted for App Store review (state %s)" % (ver, after))
-
+    if after not in SUBMITTED:
+        say("✗ %s was sent for review but its state is still %s: check App Store Connect" % (ver, after))
+        return 1
+    say("✓ %s submitted for App Store review (state %s)" % (ver, after))
+    return 0
 
 if __name__ == "__main__":
     main()

@@ -518,9 +518,11 @@ struct PadIntakePreviewSections: View {
     @State private var sender = ""
     @State private var text = ""
     @State private var sending = false
-    @State private var answer: [String: Any]?
+    /// Review R1/R2: the answer belongs to one send for one system (a failure or another system shows no old decision).
+    @State private var slot = KeyedAnswer<[String: Any]>()
     @State private var error: String?
     private var look: Look { Look(stored: lookName) }
+    private var answer: [String: Any]? { slot.key == system ? slot.value : nil }
 
     var body: some View {
         Group {
@@ -551,16 +553,20 @@ struct PadIntakePreviewSections: View {
                 }
             }
         }
+        .onChange(of: system) { slot.reset(for: system); error = nil }
     }
 
     private func send() async {
         guard let c = model.client else { return }
         sending = true; defer { sending = false }
+        let sys = system, token = slot.send(for: sys)   // the old answer goes now
+        error = nil
         do {
-            let r = try await c.intakePreview(system: system.isEmpty ? nil : system, channel: channel, sender: sender, text: text)
-            answer = r.answer.raw as? [String: Any] ?? ["answer": r.answer.raw]
-            error = nil
-        } catch { self.error = BuildParked.explain(error) }
+            let r = try await c.intakePreview(system: sys.isEmpty ? nil : sys, channel: channel, sender: sender, text: text)
+            _ = slot.accept(r.answer.raw as? [String: Any] ?? ["answer": r.answer.raw], key: sys, token: token)
+        } catch {
+            if slot.accept(nil, key: sys, token: token) { self.error = BuildParked.explain(error) }
+        }
     }
 }
 

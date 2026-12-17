@@ -41,7 +41,7 @@ set -e
 echo
 echo "screenshots: $OUT"
 REPORT="$OUT/tour.txt"; [ "${PT_TEST:-test_tour}" = test_tabs ] && REPORT="$OUT/tabs.txt"; [ "${PT_TEST:-}" = test_parked ] && REPORT="$OUT/parked.txt"
-if [ $rc -ne 0 ] || [ ! -f "$REPORT" ] || grep -q '^MISSING\|^FAIL\|^BLANK' "$REPORT"; then
+if [ $rc -ne 0 ] || [ ! -f "$REPORT" ] || grep -q '^MISSING\|^FAIL\|^BLANK\|^NOROW\|^NOTAB\|^PARTIAL' "$REPORT"; then
   grep -E "error:|failed|XCTAssert" "$OUT/xcodebuild.log" | head -10
   echo "✗ tour failed (xcodebuild exit $rc; log $OUT/xcodebuild.log)" >&2; exit 1
 fi

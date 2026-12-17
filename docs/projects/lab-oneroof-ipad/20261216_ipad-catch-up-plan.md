@@ -29,7 +29,7 @@
 
 ## Out of scope tonight (decision ONR-98)
 
-G-02 Go on / Stop, G-09 review strip, G-18 Start and G-15 rename / stickers need the Mac app to pick up a request, so they need a Mac release too, and `ganarasi/live` holds another session's unreleased Mac work. The iPad shows their state read-only with an "On the Mac" note. Follow-up: a request file the app watches, shipped with the next Mac release.
+G-02 Go on / Stop, G-09 review strip, G-18 Start and G-15 rename / stickers need the Mac app to pick up a request, so they need a Mac release too, and the working branch holds another session's unreleased Mac work. The iPad shows their state read-only with an "On the Mac" note. Follow-up: a request file the app watches, shipped with the next Mac release.
 
 **Done in ONR-98 (owner 12-17: "go ahead with ONR-98, ship the other session's work too").** The app reads `~/Library/Application Support/One Roof/phone-requests/` every second (`OneRoofCore/PhoneRequests.swift`, `AppModel+PhoneRequests.swift`) and writes `app.json` (version, actions) as a heartbeat. Helper 0.23.0 (`bridge/macrequests.py`) writes one request, waits up to 8 s for `<id>.result.json`, and refuses (409, nothing written) when the app is not reading or does not list the action; a request older than 2 minutes is answered "expired", never acted on. Routes: `GET /api/mac/actions`, `POST /api/sessions/:id/{review,rename,sticker,issue}`, `POST /api/mac/session`, `POST /api/work/{plan,start}`. iPad: the hold bar on an open session (G-02), its ⋯ menu (G-15), New Session's Review and helpers section (G-09), + › New work… (G-18). Each action calls the function the Mac's own button calls. Ships as One Roof for Mac 2.2.6 with iPad 1.4.1 (1.4.0 was never uploaded, so 1.4.1 carries it).
 

@@ -59,7 +59,7 @@ def _plan(d, file_id):
 
 
 def _results(path):
-    out = []
+    out = {}
     try:
         f = open(path)
     except OSError:
@@ -75,9 +75,10 @@ def _results(path):
                 continue
             if not isinstance(r, dict) or not isinstance(r.get("scenario"), str) or r.get("verdict") not in VERDICTS:
                 continue   # QAStore skips lines it cannot decode the same way
-            out.append({"scenario": r["scenario"], "verdict": r["verdict"], "summary": _s(r.get("summary"), 2000),
-                        "evidence": _s(r.get("evidence"), 1000) or None, "at": _s(r.get("at"), 40) or None})
-    return out
+            row = {"scenario": r["scenario"], "verdict": r["verdict"], "summary": _s(r.get("summary"), 2000),
+                   "evidence": _s(r.get("evidence"), 1000) or None, "at": _s(r.get("at"), 40) or None}
+            out[r["scenario"]] = row   # review R1 #7: a re-test replaces the first (QARun), in first-seen order
+    return list(out.values())
 
 
 def qa(support, project=None, initiative=None, plan=None, area=None, verdict=None):
@@ -130,11 +131,16 @@ def router_folder(project_root, support):
     """RouterStore.folder: the project's train/registry when it is writable and not read_only, else One Roof's copy."""
     reg = os.path.join(project_root, "train/registry")
     ro = False
-    try:
-        with open(os.path.join(project_root, "system.yaml")) as f:
-            ro = any(l.split("#")[0].strip().replace(" ", "").lower() in ("read_only:true", "read_only:yes") for l in f)
-    except OSError:
-        pass
+    d = _read_json(os.path.join(project_root, "system.yaml"))   # review R1 #5: system.yaml is usually JSON
+    if isinstance(d, dict):
+        ro = d.get("read_only") is True or str(d.get("read_only")).lower() in ("true", "yes")
+    else:
+        try:
+            with open(os.path.join(project_root, "system.yaml")) as f:
+                ro = any(l.split("#")[0].strip().replace(" ", "").replace('"', "").rstrip(",").lower()
+                         in ("read_only:true", "read_only:yes") for l in f)
+        except OSError:
+            pass
     if not ro and project_root and os.access(project_root, os.W_OK):
         return reg
     return os.path.join(support, "studio-train/router", os.path.basename(project_root.rstrip("/")))

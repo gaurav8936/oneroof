@@ -81,4 +81,50 @@ final class PhoneRequestsTests: XCTestCase {
         XCTAssertEqual(PhoneRequests.subagents("3"), 3)
         XCTAssertEqual(PhoneRequests.subagents("4"), 0)
     }
+
+    // MARK: Review R1/R2
+
+    private func step(_ seat: String = "Claude1", mode: String = "Auto") -> PhoneRequestStep {
+        PhoneRequestStep(id: "s1", title: "Build it", kind: "code", seat: seat, model: nil, reason: "fits", mode: mode, after: [])
+    }
+    private func fp(_ steps: [PhoneRequestStep], repo: String = "/p/a", objective: String = "x", doneWhen: String = "", budget: String = "") -> String {
+        PhoneRequests.fingerprint(steps, repo: repo, objective: objective, doneWhen: doneWhen, budget: budget)
+    }
+
+    func test_fingerprint_sameInputsSameValue() {
+        XCTAssertEqual(fp([step()]), fp([step()]))
+    }
+
+    func test_fingerprint_changesWithSeatModeFolderAndWork() {
+        let base = fp([step()])
+        XCTAssertNotEqual(base, fp([step("Codex1")]), "seat")
+        XCTAssertNotEqual(base, fp([step(mode: "Full")]), "permission mode")
+        XCTAssertNotEqual(base, fp([step()], repo: "/p/b"), "folder")
+        XCTAssertNotEqual(base, fp([step()], objective: "y"), "objective")
+        XCTAssertNotEqual(base, fp([step()], doneWhen: "tests pass"), "done when")
+        XCTAssertNotEqual(base, fp([step()], budget: "1h"), "budget")
+        XCTAssertNotEqual(base, fp([step(), PhoneRequestStep(id: "s2", title: "Test", kind: "test", seat: "Claude1", model: nil, reason: nil, mode: "Auto", after: ["s1"])]), "a step added")
+    }
+
+    func test_reviewerOverride_neverTheLead() {
+        XCTAssertNil(PhoneRequests.reviewerOverride("claude", lead: "claude"))
+        XCTAssertNil(PhoneRequests.reviewerOverride("Claude", lead: "claude"))
+        XCTAssertNil(PhoneRequests.reviewerOverride("auto", lead: "claude"))
+        XCTAssertNil(PhoneRequests.reviewerOverride("", lead: "claude"))
+        XCTAssertEqual(PhoneRequests.reviewerOverride("codex", lead: "claude"), "codex")
+    }
+
+    func test_queue_skipsARequestInFlightUntilFinished() {
+        write("aaaaaaaa-1.json", ["id": "aaaaaaaa-1", "action": "session.issue", "session": "s1", "args": ["issue": "ONR-1"], "created": 10.0])
+        let q = PhoneRequestQueue()
+        XCTAssertEqual(q.take(folder: dir).map(\.id), ["aaaaaaaa-1"])
+        XCTAssertTrue(q.take(folder: dir).isEmpty, "the next read while the lookup runs takes nothing")
+        q.finish(folder: dir, .init(id: "aaaaaaaa-1", ok: true, message: "attached", done: 11))
+        XCTAssertTrue(q.inFlight.isEmpty)
+        XCTAssertTrue(q.take(folder: dir).isEmpty, "answered once: the result file keeps it from being taken again")
+    }
+
+    func test_resultsAreKeptLongEnoughForARetryToReplay() {
+        XCTAssertGreaterThanOrEqual(PhoneRequests.resultAge, 3600)
+    }
 }

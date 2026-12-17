@@ -46,10 +46,14 @@ public struct PhoneRequestResult: Codable, Equatable, Sendable {
     public var session: String?
     /// A work plan's steps (work.plan).
     public var steps: [PhoneRequestStep]?
+    /// Review R1 (Codex #1): the plan's fingerprint; work.start runs only when the plan it makes still has it.
+    public var fingerprint: String?
     public var done: Double
 
-    public init(id: String, ok: Bool, message: String, session: String? = nil, steps: [PhoneRequestStep]? = nil, done: Double) {
-        self.id = id; self.ok = ok; self.message = message; self.session = session; self.steps = steps; self.done = done
+    public init(id: String, ok: Bool, message: String, session: String? = nil, steps: [PhoneRequestStep]? = nil,
+                fingerprint: String? = nil, done: Double) {
+        self.id = id; self.ok = ok; self.message = message; self.session = session; self.steps = steps
+        self.fingerprint = fingerprint; self.done = done
     }
 }
 
@@ -60,8 +64,9 @@ public enum PhoneRequests {
                                  "session.new", "work.plan", "work.start"]
     /// A request older than this is answered "expired" and never acted on (the iPad stopped waiting long ago).
     public static let maxAge: Double = 120
-    /// Results nobody collected are removed after this long.
-    public static let resultAge: Double = 600
+    /// Results are kept this long (review R1, Codex #2): a retried request with the same id gets the first answer
+    /// back instead of acting twice, so they outlive any retry.
+    public static let resultAge: Double = 86_400
 
     public static func folder(support: String = Workspace.appSupport) -> String {
         (support as NSString).appendingPathComponent(folderName)
@@ -120,6 +125,26 @@ public enum PhoneRequests {
         }
     }
 
+    /// Review R1/R2 (Codex #1, #2): what a work plan commits to: every input the start runs with (the resolved folder,
+    /// the objective, done-when and budget) and each step with its seat, model and permission mode. A Start whose fresh
+    /// plan differs from the previewed one is refused. FNV-1a 64 over the fields, hex.
+    public static func fingerprint(_ steps: [PhoneRequestStep], repo: String, objective: String, doneWhen: String, budget: String) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        let head = [repo, objective, doneWhen, budget].joined(separator: "\u{1f}")
+        let body = steps.map { [$0.id, $0.title, $0.kind, $0.seat ?? "-", $0.model ?? "-", $0.mode ?? "-",
+                                $0.after.joined(separator: ",")].joined(separator: "\u{1f}") }
+            .joined(separator: "\u{1e}")
+        for b in (head + "\u{1d}" + body).utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return String(h, radix: 16)
+    }
+
+    /// Review R1 (Antigravity #2): an explicit reviewer is never the lead itself (an adversarial review of yourself).
+    /// Nil = Auto (the planner's pick from another family).
+    public static func reviewerOverride(_ raw: String, lead: String) -> String? {
+        let r = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        return r.isEmpty || r == "auto" || r == lead.lowercased() ? nil : r
+    }
+
     /// A sticker name the iPad may toggle: a built-in sticker other than the status ones, or a short custom one.
     public static func stickerAllowed(_ tag: String) -> Bool {
         let t = tag.trimmingCharacters(in: .whitespaces)
@@ -139,4 +164,25 @@ public enum PhoneRequests {
     /// Review rounds and subagent caps as the New Session sheet offers them.
     public static func rounds(_ s: String) -> Int { max(1, min(5, Int(s) ?? 3)) }
     public static func subagents(_ s: String) -> Int { [0, 2, 3, 5].contains(Int(s) ?? 0) ? (Int(s) ?? 0) : 0 }
+}
+
+/// Review R1 (Antigravity #1): requests being handled. The app reads the folder every second; an action that answers
+/// later (a Linear lookup) must not be taken again on the next read, so a request is in flight from the read that
+/// takes it until its result is written. Main-thread use only.
+public final class PhoneRequestQueue {
+    public private(set) var inFlight: Set<String> = []
+    public init() {}
+
+    /// Waiting requests not already being handled, now marked in flight.
+    public func take(folder: String) -> [PhoneRequest] {
+        let out = PhoneRequests.pending(folder: folder).filter { !inFlight.contains($0.id) }
+        for r in out { inFlight.insert(r.id) }
+        return out
+    }
+
+    /// Writes the result and lets the id go (its result file keeps it from being read again).
+    public func finish(folder: String, _ r: PhoneRequestResult) {
+        PhoneRequests.finish(folder: folder, r)
+        inFlight.remove(r.id)
+    }
 }

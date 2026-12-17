@@ -9,6 +9,7 @@ app closed (or an older app) nothing is written and the iPad is told why.
 """
 import json
 import os
+import re
 import time
 import uuid
 
@@ -23,9 +24,10 @@ ARG_KEYS = {
     "session.issue": ("issue",),
     "session.new": ("agent", "folder", "name", "prompt", "doneWhen", "review", "reviewer", "rounds", "two", "subagents"),
     "work.plan": ("objective", "doneWhen", "repo", "budget"),
-    "work.start": ("objective", "doneWhen", "repo", "budget"),
+    "work.start": ("objective", "doneWhen", "repo", "budget", "fingerprint"),   # review R2: the previewed plan
 }
 MAX_ARG = 8000
+OP_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
 def folder(support):
@@ -71,49 +73,67 @@ def clean_args(action, args):
     return out
 
 
-def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, now=time.time):
+def _answer(path, rid):
+    """The app's result file as the helper's body (None while it is half written)."""
+    try:
+        with open(path) as f:
+            out = json.load(f)
+    except (OSError, ValueError):
+        return None
+    body = {"ok": bool(out.get("ok")), "message": out.get("message") or "", "request": rid}
+    for k in ("session", "steps", "fingerprint"):
+        if out.get(k) is not None:
+            body[k] = out[k]
+    return body
+
+
+def ask(support, action, session=None, args=None, wait=WAIT, sleep=time.sleep, now=time.time, op=None):
     """Hands one action to the app. Returns (http status, body): 200 with the app's answer, 409 when the app is not
-    reading (nothing written), 202 when it has not answered yet (it acts within two minutes or never)."""
+    reading (nothing written), 202 when it has not answered yet (it acts within two minutes or never).
+
+    Review R2 (Codex #3): `op` is the caller's operation id (one per confirmed Start). It becomes the request id, so a
+    retry never writes a second request: it waits on the first, or replays the first answer, which is kept."""
     if action not in SESSION_ACTIONS + OTHER_ACTIONS:
         return 400, {"error": "unknown action %s" % action}
     if action in SESSION_ACTIONS and not session:
         return 400, {"error": "%s needs a session" % action}
+    if op is not None and not OP_RE.match(str(op)):
+        return 400, {"error": "op is 8-64 letters, digits or dashes"}
     try:
         a = clean_args(action, args)
     except ValueError as e:
         return 400, {"error": str(e)}
-    st = app_status(support, now())
-    if not st["reading"]:
-        return 409, {"ok": False, "error": st["note"], "app": st}
-    if action not in st["actions"]:
-        return 409, {"ok": False, "error": "This Mac's One Roof (%s) can't do that yet: update it." % (st["version"] or "?"), "app": st}
     d = folder(support)
-    os.makedirs(d, exist_ok=True)
-    rid = uuid.uuid4().hex
-    req = {"id": rid, "action": action, "session": session, "args": a, "created": now()}
-    tmp = os.path.join(d, ".%s.tmp" % rid)
-    with open(tmp, "w") as f:
-        json.dump(req, f)
-    os.replace(tmp, os.path.join(d, rid + ".json"))   # atomic: the app never reads half a request
-    res = os.path.join(d, rid + ".result.json")
+    rid = str(op) if op else uuid.uuid4().hex
+    req_path, res = os.path.join(d, rid + ".json"), os.path.join(d, rid + ".result.json")
+    if op and os.path.exists(res):   # a retry of an answered operation: the same answer, nothing done again
+        body = _answer(res, rid)
+        if body is not None:
+            return 200, dict(body, replayed=True)
+    if not (op and os.path.exists(req_path)):   # a retry of a waiting operation writes nothing new
+        st = app_status(support, now())
+        if not st["reading"]:
+            return 409, {"ok": False, "error": st["note"], "app": st}
+        if action not in st["actions"]:
+            return 409, {"ok": False, "error": "This Mac's One Roof (%s) can't do that yet: update it." % (st["version"] or "?"), "app": st}
+        os.makedirs(d, exist_ok=True)
+        req = {"id": rid, "action": action, "session": session, "args": a, "created": now()}
+        tmp = os.path.join(d, ".%s.tmp" % rid)
+        with open(tmp, "w") as f:
+            json.dump(req, f)
+        os.replace(tmp, req_path)   # atomic: the app never reads half a request
     end = now() + wait
     while now() < end:
         if os.path.exists(res):
-            try:
-                with open(res) as f:
-                    out = json.load(f)
-            except (OSError, ValueError):
+            body = _answer(res, rid)
+            if body is None:
                 sleep(0.1)
                 continue
-            try:
-                os.remove(res)
-            except OSError:
-                pass
-            body = {"ok": bool(out.get("ok")), "message": out.get("message") or "", "request": rid}
-            if out.get("session"):
-                body["session"] = out["session"]
-            if out.get("steps") is not None:
-                body["steps"] = out["steps"]
+            if not op:   # an operation's answer is kept for retries (the app sweeps it after a day)
+                try:
+                    os.remove(res)
+                except OSError:
+                    pass
             return 200, body
         sleep(0.1)
     return 202, {"ok": True, "queued": True, "request": rid,

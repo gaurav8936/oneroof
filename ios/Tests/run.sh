@@ -29,3 +29,7 @@ PATH=/usr/bin:/bin:$PATH swiftc -O -o "$out/roof-seal" ../bridge/seal/roof-seal.
 cp OneRoofPhone/Bridge.swift OneRoofPhone/BridgeV5.swift OneRoofPhone/BridgeKeys.swift OneRoofPhone/Seal.swift OneRoofPhone/RelayTransport.swift OneRoofNotify/SealedAlert.swift OneRoofPhone/DemoMac.swift OneRoofPhone/CleanCommand.swift "$out/seal/"
 cp Tests/seal_tests.swift "$out/seal/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -o "$out/s" "$out/seal/"*.swift && ROOF_BRIDGE_DIR="$(cd ../bridge && pwd)" ROOF_SEAL="$out/roof-seal" "$out/s"
+mkdir -p "$out/macactions"   # ONR-98 review R1/R2
+cp OneRoofPad/MacActionsLogic.swift "$out/macactions/"
+cp Tests/mac_actions_tests.swift "$out/macactions/main.swift"
+PATH=/usr/bin:/bin:$PATH swiftc -o "$out/m" "$out/macactions/"*.swift && "$out/m"

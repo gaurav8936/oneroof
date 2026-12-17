@@ -133,7 +133,7 @@ struct NewSessionView: View {
                         }
                     } header: { Text("First message (optional)") }
                 }
-                if !terminal { MacReviewSection(choice: $review, status: macStatus) }
+                if !terminal { MacReviewSection(choice: $review, status: macStatus, lead: seat?.agent ?? agent) }
                 Section("Folder") {
                     TextField("Search folders", text: $search)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()

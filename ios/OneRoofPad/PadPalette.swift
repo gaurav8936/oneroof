@@ -16,6 +16,9 @@ struct PadPalette: View {
     // ONR-94 · the same remote actions as the desk, including deep links into Learn.
     @Environment(\.openURL) private var openURL
     @State private var remoteProjects: [String: URL] = [:]
+    /// Review R1/R2: each project's "<workspace>|<code>", as Projects selects it (a secondary workspace's project
+    /// must not open with ?workspace=primary).
+    @State private var projectSelection: [String: String] = [:]
     @State private var cards: [LearnCard] = []
     @State private var creating = false
     @State private var terminal = false
@@ -34,7 +37,7 @@ struct PadPalette: View {
     private func openProject(_ project: RoadProject) {
         // The native Projects detail uses the primary Mac's Linear connection.
         if let url = remoteProjects[project.id] { openURL(url) }
-        else { pick(.project(project.code)) }
+        else { pick(.project(projectSelection[project.id] ?? project.code)) }
     }
 
     private func perform(_ action: String) {
@@ -136,12 +139,15 @@ struct PadPalette: View {
                 projects = []
                 for (index, client) in model.allClients.enumerated() {
                     guard let r = try? await client.roadmap() else { continue }
-                    for project in r.teams.flatMap(\.projects) where seen.insert(project.id).inserted {
-                        if index > 0 {
-                            guard let url = project.url.flatMap(URL.init(string:)), url.scheme == "https" else { continue }
-                            remoteProjects[project.id] = url
+                    for team in r.teams {
+                        for project in team.projects where seen.insert((team.workspace ?? "primary") + "|" + project.id).inserted {
+                            if index > 0 {
+                                guard let url = project.url.flatMap(URL.init(string:)), url.scheme == "https" else { continue }
+                                remoteProjects[project.id] = url
+                            }
+                            if index == 0 { projectSelection[project.id] = team.selection(project.code) }
+                            projects.append(project)
                         }
-                        projects.append(project)
                     }
                 }
             }

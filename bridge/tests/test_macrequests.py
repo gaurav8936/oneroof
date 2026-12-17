@@ -1,9 +1,11 @@
-"""0.23.0 · ONR-98 · the helper's side of the app's request folder."""
+"""0.23.0 · ONR-98 · the helper's side of the app's request folder (stdlib unittest, as the rest of bridge/tests)."""
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
+import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import macrequests as mr  # noqa: E402
@@ -17,101 +19,174 @@ def _app(support, actions=None, at=None, pid=None):
                    "at": time.time() if at is None else at, "pid": pid if pid is not None else os.getpid()}, f)
 
 
-def _answer_once(support, reply, delay=0.2):
-    """A stand-in for the app: takes the first request and writes its result."""
-    def run():
-        d = mr.folder(support)
-        end = time.time() + 5
-        while time.time() < end:
+def _requests(support):
+    return sorted(n for n in os.listdir(mr.folder(support)) if n.endswith(".json") and not n.endswith(".result.json") and n != "app.json")
+
+
+class FakeApp:
+    """A stand-in for the One Roof app: answers each request once (as PhoneRequestQueue does), counting actions."""
+
+    def __init__(self, support, reply, delay=0.2):
+        self.support, self.reply, self.delay, self.acted = support, reply, delay, []
+        self.stop = threading.Event()
+        self.t = threading.Thread(target=self.run, daemon=True)
+        self.t.start()
+
+    def run(self):
+        d = mr.folder(self.support)
+        while not self.stop.is_set():
             for n in os.listdir(d):
                 if n.endswith(".json") and not n.endswith(".result.json") and n != "app.json":
+                    rid = n[:-5]
+                    if os.path.exists(os.path.join(d, rid + ".result.json")):
+                        continue
                     with open(os.path.join(d, n)) as f:
                         req = json.load(f)
-                    time.sleep(delay)
-                    out = dict(reply(req), id=req["id"], done=time.time())
-                    with open(os.path.join(d, req["id"] + ".result.json"), "w") as f:
+                    time.sleep(self.delay)
+                    self.acted.append(req)
+                    out = dict(self.reply(req), id=req["id"], done=time.time())
+                    with open(os.path.join(d, rid + ".result.json"), "w") as f:
                         json.dump(out, f)
                     os.remove(os.path.join(d, n))
-                    return
-            time.sleep(0.05)
-    t = threading.Thread(target=run, daemon=True)
-    t.start()
-    return t
+            time.sleep(0.03)
+
+    def close(self):
+        self.stop.set()
+        self.t.join(2)
 
 
-def test_status_without_app_says_open_or_update(tmp_path):
-    st = mr.app_status(str(tmp_path))
-    assert st["reading"] is False and st["actions"] == [] and "One Roof" in st["note"]
+class MacRequestsTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.support = self._tmp.name
+        self.apps = []
+
+    def tearDown(self):
+        for a in self.apps:
+            a.close()
+        self._tmp.cleanup()
+
+    def fake(self, reply, delay=0.2):
+        a = FakeApp(self.support, reply, delay)
+        self.apps.append(a)
+        return a
+
+    def test_status_without_app_says_open_or_update(self):
+        st = mr.app_status(self.support)
+        self.assertFalse(st["reading"])
+        self.assertEqual(st["actions"], [])
+        self.assertIn("One Roof", st["note"])
+
+    def test_status_stale_heartbeat_is_not_reading(self):
+        _app(self.support, at=time.time() - 60)
+        st = mr.app_status(self.support)
+        self.assertFalse(st["reading"])
+        self.assertEqual(st["actions"], [])
+
+    def test_status_dead_pid_is_not_reading(self):
+        _app(self.support, pid=999999)
+        self.assertFalse(mr.app_status(self.support)["reading"])
+
+    def test_ask_writes_nothing_when_app_not_reading(self):
+        code, out = mr.ask(self.support, "review.stop", "s1", {}, wait=0.2)
+        self.assertEqual(code, 409)
+        self.assertFalse(out["ok"])
+        d = mr.folder(self.support)
+        self.assertTrue(not os.path.isdir(d) or os.listdir(d) == [])
+
+    def test_ask_refuses_an_action_the_app_does_not_list(self):
+        _app(self.support, actions=["review.stop"])
+        code, out = mr.ask(self.support, "session.rename", "s1", {"name": "x"}, wait=0.2)
+        self.assertEqual(code, 409)
+        self.assertIn("update", out["error"])
+
+    def test_ask_validates(self):
+        _app(self.support)
+        self.assertEqual(mr.ask(self.support, "rm.rf", "s1", {})[0], 400)
+        self.assertEqual(mr.ask(self.support, "review.stop", None, {})[0], 400)
+        self.assertEqual(mr.ask(self.support, "session.rename", "s1", {"name": "x" * 9000})[0], 400)
+        self.assertEqual(mr.ask(self.support, "work.start", None, {"objective": "x"}, op="../../x")[0], 400)
+
+    def test_ask_round_trip_with_only_the_actions_keys(self):
+        _app(self.support)
+        app = self.fake(lambda req: {"ok": True, "message": "Renamed to %s." % req["args"]["name"]})
+        code, out = mr.ask(self.support, "session.rename", "abc", {"name": "New name", "evil": "x"}, wait=4)
+        self.assertEqual(code, 200)
+        self.assertEqual(out["message"], "Renamed to New name.")
+        self.assertEqual(app.acted[0]["args"], {"name": "New name"})
+        self.assertEqual(app.acted[0]["session"], "abc")
+        self.assertEqual(os.listdir(mr.folder(self.support)), ["app.json"])   # request and result both gone
+
+    def test_plan_returns_steps_and_fingerprint(self):
+        _app(self.support)
+        self.fake(lambda req: {"ok": True, "message": "2 steps", "steps": [{"id": "s1"}, {"id": "s2"}], "fingerprint": "abc123"})
+        code, out = mr.ask(self.support, "work.plan", None, {"objective": "x", "budget": 5}, wait=4)
+        self.assertEqual(code, 200)
+        self.assertEqual(len(out["steps"]), 2)
+        self.assertEqual(out["fingerprint"], "abc123")
+        self.assertNotIn("session", out)
+
+    def test_start_carries_the_previewed_fingerprint(self):
+        _app(self.support)
+        app = self.fake(lambda req: {"ok": True, "message": "Started"})
+        code, _ = mr.ask(self.support, "work.start", None, {"objective": "x", "repo": "~/p", "fingerprint": "abc123", "op": "zz"},
+                         wait=4, op="0123456789abcdef")
+        self.assertEqual(code, 200)
+        self.assertEqual(app.acted[0]["args"], {"objective": "x", "repo": "~/p", "fingerprint": "abc123"})
+        self.assertEqual(app.acted[0]["id"], "0123456789abcdef")
+
+    def test_booleans_become_on_off(self):
+        _app(self.support)
+        app = self.fake(lambda req: {"ok": True, "message": "", "session": "S"})
+        code, out = mr.ask(self.support, "session.new", None, {"agent": "claude", "review": True, "two": False, "rounds": 3}, wait=4)
+        self.assertEqual((code, out["session"]), (200, "S"))
+        self.assertEqual(app.acted[0]["args"], {"agent": "claude", "review": "on", "two": "off", "rounds": "3"})
+
+    def test_no_answer_is_202_queued(self):
+        _app(self.support)
+        code, out = mr.ask(self.support, "review.goOn", "s1", {}, wait=0.3)
+        self.assertEqual(code, 202)
+        self.assertTrue(out["queued"])
+        self.assertEqual(_requests(self.support), [out["request"] + ".json"])
+
+    def test_two_calls_without_op_are_two_requests(self):
+        _app(self.support)
+        mr.ask(self.support, "work.plan", None, {"objective": "x"}, wait=0)
+        mr.ask(self.support, "work.plan", None, {"objective": "x"}, wait=0)
+        self.assertEqual(len(_requests(self.support)), 2)
+
+    def test_retries_of_one_start_act_once_and_replay_the_answer(self):
+        """Review R2 (Codex #3): the Mac answers after the helper stopped waiting; the iPad retries twice."""
+        _app(self.support)
+        op = "op-0123456789"
+        body = {"objective": "x", "fingerprint": "f1"}
+        code1, out1 = mr.ask(self.support, "work.start", None, body, wait=0.2, op=op)   # app not answering yet
+        self.assertEqual(code1, 202)
+        code2, _ = mr.ask(self.support, "work.start", None, body, wait=0.1, op=op)     # retry while still waiting
+        self.assertEqual(code2, 202)
+        self.assertEqual(_requests(self.support), [op + ".json"])                     # never a second request
+        app = self.fake(lambda req: {"ok": True, "message": "Started 2 steps"}, delay=0.05)
+        code3, out3 = mr.ask(self.support, "work.start", None, body, wait=4, op=op)
+        self.assertEqual((code3, out3["message"]), (200, "Started 2 steps"))
+        code4, out4 = mr.ask(self.support, "work.start", None, body, wait=0.1, op=op)  # after the answer: replayed
+        self.assertEqual((code4, out4["message"], out4.get("replayed")), (200, "Started 2 steps", True))
+        self.assertEqual(len(app.acted), 1)                                            # exactly one objective
+        self.assertTrue(os.path.exists(os.path.join(mr.folder(self.support), op + ".result.json")))
+
+    def test_replay_works_with_the_app_closed(self):
+        _app(self.support)
+        self.fake(lambda req: {"ok": True, "message": "Started"}, delay=0.05)
+        op = "op-abcdefgh"
+        self.assertEqual(mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=4, op=op)[0], 200)
+        self.apps[0].close()
+        _app(self.support, at=time.time() - 600)   # the app has stopped reading
+        code, out = mr.ask(self.support, "work.start", None, {"objective": "x"}, wait=0.1, op=op)
+        self.assertEqual((code, out.get("replayed")), (200, True))
+
+    def test_mac_row_prefers_the_saved_id(self):
+        self.assertEqual(mr.mac_row("rt1", lambda sid: {"id": "UUID-1"}), "UUID-1")
+        self.assertEqual(mr.mac_row("rt2", lambda sid: None), "rt2")
 
 
-def test_status_stale_heartbeat_is_not_reading(tmp_path):
-    _app(str(tmp_path), at=time.time() - 60)
-    st = mr.app_status(str(tmp_path))
-    assert st["reading"] is False and st["actions"] == []
-
-
-def test_status_dead_pid_is_not_reading(tmp_path):
-    _app(str(tmp_path), pid=999999)
-    assert mr.app_status(str(tmp_path))["reading"] is False
-
-
-def test_ask_writes_nothing_when_app_not_reading(tmp_path):
-    code, out = mr.ask(str(tmp_path), "review.stop", "s1", {}, wait=0.2)
-    assert code == 409 and not out["ok"]
-    assert not os.path.isdir(mr.folder(str(tmp_path))) or os.listdir(mr.folder(str(tmp_path))) == []
-
-
-def test_ask_refuses_an_action_the_app_does_not_list(tmp_path):
-    _app(str(tmp_path), actions=["review.stop"])
-    code, out = mr.ask(str(tmp_path), "session.rename", "s1", {"name": "x"}, wait=0.2)
-    assert code == 409 and "update" in out["error"]
-
-
-def test_ask_validates(tmp_path):
-    _app(str(tmp_path))
-    assert mr.ask(str(tmp_path), "rm.rf", "s1", {})[0] == 400
-    assert mr.ask(str(tmp_path), "review.stop", None, {})[0] == 400
-    assert mr.ask(str(tmp_path), "session.rename", "s1", {"name": "x" * 9000})[0] == 400
-
-
-def test_ask_round_trip_with_only_the_actions_keys(tmp_path):
-    _app(str(tmp_path))
-    seen = {}
-
-    def reply(req):
-        seen.update(req)
-        return {"ok": True, "message": "Renamed to %s." % req["args"]["name"]}
-    _answer_once(str(tmp_path), reply)
-    code, out = mr.ask(str(tmp_path), "session.rename", "abc", {"name": "New name", "evil": "x"}, wait=4)
-    assert code == 200 and out["ok"] and out["message"] == "Renamed to New name."
-    assert seen["args"] == {"name": "New name"} and seen["session"] == "abc"
-    assert os.listdir(mr.folder(str(tmp_path))) == ["app.json"]   # request and result both gone
-
-
-def test_ask_passes_steps_and_session_back(tmp_path):
-    _app(str(tmp_path))
-    _answer_once(str(tmp_path), lambda req: {"ok": True, "message": "2 steps", "steps": [{"id": "s1"}, {"id": "s2"}], "session": None})
-    code, out = mr.ask(str(tmp_path), "work.plan", None, {"objective": "x", "budget": 5}, wait=4)
-    assert code == 200 and len(out["steps"]) == 2 and "session" not in out
-
-
-def test_ask_booleans_become_on_off(tmp_path):
-    _app(str(tmp_path))
-    got = {}
-    _answer_once(str(tmp_path), lambda req: got.update(req) or {"ok": True, "message": "", "session": "S"})
-    code, out = mr.ask(str(tmp_path), "session.new", None, {"agent": "claude", "review": True, "two": False, "rounds": 3}, wait=4)
-    assert code == 200 and out["session"] == "S"
-    assert got["args"] == {"agent": "claude", "review": "on", "two": "off", "rounds": "3"}
-
-
-def test_ask_no_answer_is_202_queued(tmp_path):
-    _app(str(tmp_path))
-    code, out = mr.ask(str(tmp_path), "review.goOn", "s1", {}, wait=0.3)
-    assert code == 202 and out["queued"]
-    left = [n for n in os.listdir(mr.folder(str(tmp_path))) if n != "app.json"]
-    assert left == [out["request"] + ".json"]
-
-
-def test_mac_row_prefers_the_saved_id():
-    assert mr.mac_row("rt1", lambda sid: {"id": "UUID-1"}) == "UUID-1"
-    assert mr.mac_row("rt2", lambda sid: None) == "rt2"
+if __name__ == "__main__":
+    unittest.main()

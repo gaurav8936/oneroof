@@ -35,6 +35,17 @@ class QATests(unittest.TestCase):
         w(os.path.join(q, "runs/r2/run.json"), {"id": "r2", "planId": "p1", "planTitle": "Plan one", "project": "OTHER",
                                                  "startedAt": "2026-12-16T12:00:00Z", "scenarioCount": 2})
 
+    def test_a_retest_replaces_the_first_result(self):
+        """Review R1 #7: QARun keeps the last line per scenario; counts and rows follow it."""
+        w(os.path.join(self.t, "qa/runs/r3/run.json"), {"id": "r3", "planId": "p1", "startedAt": "2026-12-16T11:00:00Z",
+                                                         "scenarioCount": 1, "scenarios": [{"id": "a", "title": "A", "area": "resume"}]})
+        w(os.path.join(self.t, "qa/runs/r3/results.jsonl"),
+          '{"scenario":"a","verdict":"fail","summary":"first"}\n{"scenario":"a","verdict":"pass","summary":"retest"}\n')
+        run = next(r for r in buildmore.qa(self.t)["runs"] if r["id"] == "r3")
+        self.assertEqual(len(run["results"]), 1)
+        self.assertEqual(run["results"][0]["summary"], "retest")
+        self.assertEqual((run["counts"]["pass"], run["counts"]["fail"], run["pending"]), (1, 0, 0))
+
     def test_plans_runs_counts(self):
         out = buildmore.qa(self.t)
         self.assertEqual([p["id"] for p in out["plans"]], ["p1"])
@@ -102,6 +113,15 @@ class RouterTests(unittest.TestCase):
 
 
 class DesignRunTests(unittest.TestCase):
+    def test_read_only_json_system_yaml_uses_support_copy(self):
+        """Review R1 #5: references write system.yaml as JSON ("read_only": true,)."""
+        t = tempfile.mkdtemp()
+        proj = os.path.join(t, "acme")
+        w(os.path.join(proj, "system.yaml"), '{\n  "name": "acme",\n  "read_only": true,\n  "x": 1\n}\n')
+        self.assertEqual(buildmore.router_folder(proj, t), os.path.join(t, "studio-train/router/acme"))
+        w(os.path.join(proj, "system.yaml"), '{"read_only": false}')
+        self.assertEqual(buildmore.router_folder(proj, t), os.path.join(proj, "train/registry"))
+
     def test_runs(self):
         t = tempfile.mkdtemp()
         w(os.path.join(t, "agent-design-runs/run-1/run.json"), {"title": "Support bot", "state": "staged"})

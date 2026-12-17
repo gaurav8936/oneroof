@@ -88,13 +88,13 @@ final class PadTour: XCTestCase {
                 if t == "@first" {
                     // the first session row of the middle column (the rail is the first collection view)
                     let cell = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'ONR:'")).firstMatch
-                    if cell.waitForExistence(timeout: 6) { cell.tap(); sleep(5) } else { ok = false; lines.append("NOROW \(place)") }
+                    if cell.waitForExistence(timeout: 6) { cell.tap(); sleep(5) } else { ok = false; lines.append("NOROW \(place)"); XCTFail("no session row in \(place)") }
                     continue
                 }
                 let optional = t.hasPrefix("?"), label = optional ? String(t.dropFirst()) : t   // "?" = only when it is there
                 let b = app.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", label, label + " ")).firstMatch   // "Crew 6"
                 let e = b.waitForExistence(timeout: optional ? 2 : 5) ? b : app.staticTexts[label].firstMatch
-                if e.waitForExistence(timeout: 2) { e.tap(); sleep(4) } else if !optional { ok = false; lines.append("NOTAB \(place) › \(label)") }
+                if e.waitForExistence(timeout: 2) { e.tap(); sleep(4) } else if !optional { ok = false; lines.append("NOTAB \(place) › \(label)"); XCTFail("no \(label) in \(place)") }   // review R1/R2: a required miss fails
             }
             dismissAlerts()
             let name = ([place] + taps.filter { $0 != "@first" && !$0.hasPrefix("?") }).joined(separator: "-")

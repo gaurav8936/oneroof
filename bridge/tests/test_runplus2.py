@@ -1,4 +1,9 @@
 """ONR-95 · Mac-shaped fixtures only. No app, live store, browser or kit."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(__file__), ".."))
+_sys.path.insert(0, _os.path.dirname(__file__))
+from _cases import cases, raises  # noqa: E402,F401  (stdlib unittest; review R1 #4)
 from datetime import datetime
 import json
 from pathlib import Path
@@ -7,7 +12,6 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import runplus2 as plus
@@ -16,8 +20,7 @@ import tabs
 NOW = datetime(2026, 12, 15, 12).timestamp()
 
 
-@pytest.fixture(autouse=True)
-def isolate(monkeypatch, tmp_path):
+def fixture_isolate(monkeypatch, tmp_path):
     monkeypatch.delenv("ONEROOF_TELEMETRY_DIR", raising=False)
     monkeypatch.delenv("AE_CONFIG", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -32,7 +35,7 @@ def rows(page, index=0):
     return page["sections"][index]["rows"]
 
 
-def test_empty_and_broken(tmp_path):
+def check_empty_and_broken(tmp_path):
     put(tmp_path/"telemetry/settings.json", [])
     put(tmp_path/"targets.json", {"targets": "oops"})
     put(tmp_path/"telemetry/agent-traces.json", {"spans": {"x": [None, {}]}})
@@ -43,7 +46,7 @@ def test_empty_and_broken(tmp_path):
     assert rows(plus.settings(tmp_path))[0]["subtitle"] == "14"
 
 
-def test_settings_allowlist(tmp_path):
+def check_settings_allowlist(tmp_path):
     put(tmp_path/"telemetry/settings.json", dict(export=dict(enabled=True, publicKey="hidden", baseURL="hidden"),
         alerts=dict(errorsPerHour=3), redaction=dict(custom=["hidden"]), sampleRate=.25))
     page = plus.settings(tmp_path)
@@ -58,7 +61,7 @@ def span(sid, start, duration, parent=None, **attrs):
                 end=(NOW+start+duration)*1000, source="agent", name=sid, attributes=attrs)
 
 
-def test_agent_cache_and_waterfall(tmp_path):
+def check_agent_cache_and_waterfall(tmp_path):
     root = span("root", -20, 20, **{"oneroof.cost_usd": 2, "oneroof.account": "seat"})
     child = span("chat", -10, 5, "root", **{"gen_ai.operation.name": "chat", "oneroof.cost_usd": 2,
                                          "gen_ai.usage.output_tokens": 22})
@@ -73,7 +76,7 @@ def test_agent_cache_and_waterfall(tmp_path):
     assert plus.analytics(tmp_path, NOW)[0]["rows"][0]["subtitle"] == "$2.0000"
 
 
-def test_tools_and_quota(tmp_path):
+def check_tools_and_quota(tmp_path):
     d = tmp_path/"telemetry"
     d.mkdir()
     calls = [span(str(n), -100, n, **{"gen_ai.tool.name": "test"}) for n in (2, 3, 9)]
@@ -88,7 +91,7 @@ def test_tools_and_quota(tmp_path):
     assert "+12.0% / h" in str(parts[4])
 
 
-def test_targets(tmp_path):
+def check_targets(tmp_path):
     put(tmp_path/"targets.json", {"targets": {"z": {"kind": "engine-direct", "token": "secret"}, "../bad": {}}})
     put(tmp_path/"state/z.json", dict(health=dict(healthy=False, package=dict(version="v2")),
         rollouts=[dict(kind="deploy", status="old"), dict(kind="rollback", status="new")],
@@ -99,7 +102,7 @@ def test_targets(tmp_path):
     assert "new" in rows(result)[1]["title"] and "abc" in str(result)
 
 
-def test_promote_checks_and_bundles(tmp_path):
+def check_promote_checks_and_bundles(tmp_path):
     system = dict(id="test", up=True, package={"manifest": {"images": {"worker": "a:latest"}}},
                   evals={"sets": [dict(id="math", must_pass={"failure_max": 0, "score": 1},
                                        last_run={"metrics": {"failure": {"k": 1, "n": 10}}})]})
@@ -112,7 +115,7 @@ def test_promote_checks_and_bundles(tmp_path):
     assert "Mocked" in str(plus.exam_checks(system))
 
 
-def test_project_trials(tmp_path):
+def check_project_trials(tmp_path):
     put(tmp_path/"package/manifest.yaml", dict(version="v3", env={"key": "hidden"}, models={"chat": "m"}))
     put(tmp_path/"ship/environments.yaml", dict(environments=[dict(id="prod", kind="cluster")]))
     with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1, b"ship-gate: stale")) as run:
@@ -121,8 +124,7 @@ def test_project_trials(tmp_path):
     assert "hidden" not in str(page) and "stale" in str(page) and "cluster" in str(page)
 
 
-@pytest.fixture
-def ledger(tmp_path):
+def fixture_ledger(tmp_path):
     path = tmp_path/"loops/ledger.sqlite"
     path.parent.mkdir()
     with sqlite3.connect(path) as db:
@@ -132,16 +134,22 @@ def ledger(tmp_path):
     return str(path)
 
 
-def test_today_and_missed(ledger):
+def check_today_and_missed(ledger):
     loops = [dict(name="task", on=True, schedule="0 * * * *")]
     today = plus.runs(ledger, None, "today", NOW, loops)
     assert len(rows(today)) == 3
     assert "Missed" in str(today) and "kit2" not in str(today)
     assert "kit2" in str(plus.runs(ledger, None, "24h", NOW, loops))
     assert not plus.slots("*/0 * * * *", NOW, NOW+3600)
+    # review R1 #6: kit loops write "cron <5 fields>"; the same slots, and the loop counts as missed/tonight the same way
+    assert plus.slots("cron 0 * * * *", NOW, NOW+7200) == plus.slots("0 * * * *", NOW, NOW+7200)
+    assert plus.slots("cron 0 * * * *", NOW, NOW+7200)
+    cron = [dict(name="task", on=True, schedule="cron 0 * * * *")]
+    with_cron = plus.runs(ledger, None, "today", NOW, cron)
+    assert len(rows(with_cron)) == len(rows(today)) and "Missed" in str(with_cron)
 
 
-def test_tonight(tmp_path, ledger):
+def check_tonight(tmp_path, ledger):
     dbpath = tmp_path/"sessions.sqlite"
     with sqlite3.connect(dbpath) as db:
         db.execute("create table schedules(session_id,kind,hour,minute,last_run)")
@@ -151,7 +159,7 @@ def test_tonight(tmp_path, ledger):
     assert [r["title"] for r in rows(page)] == ["task", "late"]
 
 
-def test_reports_and_running(tmp_path, ledger):
+def check_reports_and_running(tmp_path, ledger):
     journal = tmp_path/"journal"
     put(journal/"runs/a.md", "findings")
     put(journal/"secret.md", "private")
@@ -164,7 +172,7 @@ def test_reports_and_running(tmp_path, ledger):
     assert "checked" in str(plus.report(ledger, "roofd-live-a"))
 
 
-def test_browsers():
+def check_browsers():
     def fake(args, timeout=None):
         if "pgrep" in args[0]:
             return (0 if args[-1] in ("Safari", "Google Chrome") else 1), "", ""
@@ -178,7 +186,7 @@ def test_browsers():
         assert "Remote" in str(plus.browser_tabs())
 
 
-def test_paired_routes(tmp_path, ledger, monkeypatch):
+def check_paired_routes(tmp_path, ledger, monkeypatch):
     import roof_bridge as rb
     monkeypatch.setattr(rb, "SUPPORT", str(tmp_path))
     monkeypatch.setattr(rb, "STORE", str(tmp_path/"sessions.sqlite"))
@@ -203,3 +211,6 @@ def test_paired_routes(tmp_path, ledger, monkeypatch):
         json.dumps(page, allow_nan=False)
     h.path = "/api/loops/runs/not-found"
     assert h.route("GET")[0] == 404
+
+
+TestRunPlus2 = cases(globals(), autouse=('isolate',))

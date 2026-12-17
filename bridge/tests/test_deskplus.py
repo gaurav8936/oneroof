@@ -1,4 +1,9 @@
 """ONR-94 · fixtures never consult a real Mac's desk or kit."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(__file__), ".."))
+_sys.path.insert(0, _os.path.dirname(__file__))
+from _cases import cases, raises  # noqa: E402,F401  (stdlib unittest; review R1 #4)
 import json
 from pathlib import Path
 import sqlite3
@@ -13,7 +18,7 @@ def write(p, data):
     p.write_text(json.dumps(data))
 
 
-def test_inbox(tmp_path):
+def check_inbox(tmp_path):
     path = tmp_path / "store"
     with sqlite3.connect(path) as c:
         c.execute("create table decisions(id, session_id, asked_at, answered_at, pattern, choices_json, why)")
@@ -29,7 +34,7 @@ def test_inbox(tmp_path):
         "e": ("finished", 2), "f": ("waiting", 2), "plan:o": ("plan", 0)}
 
 
-def test_decided(tmp_path):
+def check_decided(tmp_path):
     path = tmp_path / "db"
     with sqlite3.connect(path) as c:
         c.execute("create table decisions(id, answered_at, session_name, chosen, answer)")
@@ -40,7 +45,7 @@ def test_decided(tmp_path):
     assert not result["ledger"]
 
 
-def test_loops(tmp_path):
+def check_loops(tmp_path):
     for name, data in [("bad", dict(state="failed")), ("seen", dict(state="failed", failureSeenAt=1)),
                        ("ask", dict(state="needsYou", run=dict(active=dict(runtimeId="s", sessionId="saved"))))]:
         write(tmp_path / name / "loop.json", dict(id=name))
@@ -58,7 +63,7 @@ def test_loops(tmp_path):
     assert not dp.missed("manual", [1], time.time())
 
 
-def test_digest(tmp_path):
+def check_digest(tmp_path):
     root = tmp_path / "flashback/digest"
     write(root / "2026-12-15.json", dict(items=[dict(text="Released", section="shipped", sources=[dict(ref="s")])]))
     write(root / "2026-12-14.json", ["bad"])
@@ -67,7 +72,7 @@ def test_digest(tmp_path):
     assert not dp.flashback(tmp_path, "../secret")["items"]
 
 
-def test_seats_and_stories(tmp_path):
+def check_seats_and_stories(tmp_path):
     write(tmp_path / "usage/Claude1.json", dict(updated=time.time(), rate_limits=dict(
         five_hour=dict(used_percentage=0), seven_day=dict(used_percentage=95))))
     write(tmp_path / ".codex-2/sessions/log.jsonl", dict(payload=dict(rate_limits=dict(primary=dict(used_percent=23)))))
@@ -78,7 +83,7 @@ def test_seats_and_stories(tmp_path):
     assert [(s["name"], s["five"], s["week"]) for s in page["seats"]] == [("Claude1", 0, 95), ("Codex2", 23, None)]
 
 
-def test_bad_files(tmp_path):
+def check_bad_files(tmp_path):
     db = tmp_path / "bad"
     db.write_text("bad sqlite")
     write(tmp_path / "usage/bad.json", dict(rate_limits=42))
@@ -88,7 +93,7 @@ def test_bad_files(tmp_path):
     assert not dp.flashback(tmp_path)["days"]
 
 
-def test_saved_ids_and_headlines(tmp_path):
+def check_saved_ids_and_headlines(tmp_path):
     store = tmp_path / "sessions.sqlite"
     with sqlite3.connect(store) as c:
         c.execute("create table sessions(json)")
@@ -105,7 +110,7 @@ def test_saved_ids_and_headlines(tmp_path):
     assert digest["items"][0]["sources"][0]["ref"] == "runtime"
 
 
-def test_routes(tmp_path):
+def check_routes(tmp_path):
     import roof_bridge as rb
     from types import SimpleNamespace
     req = SimpleNamespace(authorized=lambda: True)
@@ -118,3 +123,6 @@ def test_routes(tmp_path):
             req.path = "/api/" + path
             code, data = rb.Handler.route(req, "GET")
             assert code == 200 and key in data
+
+
+TestDeskPlus = cases(globals())

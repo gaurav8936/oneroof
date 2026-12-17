@@ -13,26 +13,6 @@ struct MacAppStatus: Codable, Equatable {
     func can(_ a: String) -> Bool { reading && actions.contains(a) }
 }
 
-struct MacPlanStep: Codable, Hashable, Identifiable {
-    let id: String
-    let title: String
-    let kind: String
-    let seat: String?
-    let model: String?
-    let reason: String?
-    let mode: String?
-    let after: [String]
-}
-
-struct MacAnswer: Codable {
-    let ok: Bool
-    let message: String?
-    let queued: Bool?
-    let session: String?
-    let steps: [MacPlanStep]?
-    var text: String { message ?? (ok ? "Done." : "The Mac could not do that.") }
-}
-
 extension BridgeClient {
     func macActions() async throws -> MacAppStatus { try await request("GET", "/api/mac/actions") }
     func review(_ id: String, _ action: String) async throws -> MacAnswer {
@@ -67,8 +47,6 @@ enum MacActions {
                            ("low", "Low"), ("shipped", "Shipped")]
     /// Review phases where the loop is still running (Stop reviews applies).
     static func running(_ phase: String) -> Bool { !["inactive", "passed", "needsDecision", "stopped"].contains(phase) }
-    static let reviewers = [("auto", "Auto · different family"), ("claude", "Claude"), ("codex", "Codex"), ("gemini", "Gemini"),
-                            ("agy", "Antigravity"), ("kimi", "Kimi")]
 }
 
 // MARK: - G-02 · the hold bar
@@ -213,6 +191,8 @@ struct MacReviewChoice: Equatable {
 struct MacReviewSection: View {
     @Binding var choice: MacReviewChoice
     let status: MacAppStatus?
+    /// The lead agent picked above: never offered as its own reviewer (review R1/R2).
+    var lead: String = ""
 
     var body: some View {
         if let s = status, s.can("session.new") {
@@ -220,7 +200,7 @@ struct MacReviewSection: View {
                 Toggle("Adversarial review", isOn: $choice.on)
                 if choice.on {
                     Picker("Reviewer", selection: $choice.reviewer) {
-                        ForEach(MacActions.reviewers, id: \.0) { Text($0.1).tag($0.0) }
+                        ForEach(MacReviewers.choices(lead: lead), id: \.0) { Text($0.1).tag($0.0) }
                     }
                     Stepper("Up to \(choice.rounds) round\(choice.rounds == 1 ? "" : "s") per change", value: $choice.rounds, in: 1...5)
                     Toggle("Two reviewers", isOn: $choice.two)
@@ -238,7 +218,7 @@ struct MacReviewSection: View {
     }
 
     static func body(_ c: MacReviewChoice, agent: String, folder: String, name: String, prompt: String) -> [String: Any] {
-        ["agent": agent, "folder": folder, "name": name, "prompt": prompt, "review": c.on, "reviewer": c.reviewer,
+        ["agent": agent, "folder": folder, "name": name, "prompt": prompt, "review": c.on, "reviewer": MacReviewers.valid(c.reviewer, lead: agent),
          "rounds": c.rounds, "two": c.two, "subagents": c.helpers]
     }
 }
@@ -249,18 +229,17 @@ struct MacReviewSection: View {
 struct PadWorkSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var objective = ""
-    @State private var doneWhen = ""
-    @State private var repo = "~/Projects"
-    @State private var budget = ""
+    @State private var draft = WorkDraft()
+    @State private var preview: WorkPreview?
     @State private var steps: [MacPlanStep]?
     @State private var message: String?
     @State private var busy = false
     @State private var confirm = false
-    @State private var started = false
+    @State private var state = WorkStartState.idle
     @State private var status: MacAppStatus?
 
-    private var body_: [String: Any] { ["objective": objective, "doneWhen": doneWhen, "repo": repo, "budget": budget] }
+    /// Review R1/R2: the preview on screen is for exactly these fields; an edit drops it (a new Plan is needed).
+    private var stale: Bool { preview.map { !$0.matches(draft) } ?? false }
 
     var body: some View {
         NavigationStack {
@@ -269,13 +248,15 @@ struct PadWorkSheet: View {
                     Section { Text(s.reading ? "This Mac's One Roof can't plan work yet: update it." : (s.note ?? "Open One Roof on the Mac.")).foregroundStyle(.secondary) }
                 }
                 Section("The work") {
-                    TextField("What should get done?", text: $objective, axis: .vertical).lineLimit(2...6)
-                    TextField("Done when (optional)", text: $doneWhen, axis: .vertical).lineLimit(1...4)
-                    TextField("Folder", text: $repo).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Budget (optional, e.g. 2h or $5)", text: $budget).textInputAutocapitalization(.never)
+                    TextField("What should get done?", text: $draft.objective, axis: .vertical).lineLimit(2...6)
+                    TextField("Done when (optional)", text: $draft.doneWhen, axis: .vertical).lineLimit(1...4)
+                    TextField("Folder", text: $draft.repo).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Budget (optional, e.g. 2h or $5)", text: $draft.budget).textInputAutocapitalization(.never)
                 }
+                .disabled(state == .pending || state == .started)
                 if let message { Section { Text(message).font(.footnote) } }
-                if let steps {
+                if stale { Section { Text("You changed the work after planning: Plan again before Start.").font(.footnote).foregroundStyle(.orange) } }
+                if let steps, !stale {
                     Section {
                         ForEach(steps) { s in
                             VStack(alignment: .leading, spacing: 3) {
@@ -294,21 +275,26 @@ struct PadWorkSheet: View {
                         Text("A dry run: nothing has started and no quota is spent. Start makes it agentless work on the Mac; each step starts in your permission mode for its agent.")
                     }
                 }
+                if state == .pending {
+                    Section {
+                        Button("Check again") { start() }.disabled(busy)
+                    } footer: { Text("The Mac has this Start; asking again never starts it twice.") }
+                }
             }
             .navigationTitle("New work")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(started ? "Done" : "Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(state == .started ? "Done" : "Cancel") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
-                    Button(busy ? "Planning…" : "Plan") { plan() }
-                        .disabled(busy || started || objective.trimmingCharacters(in: .whitespaces).isEmpty || status?.can("work.plan") != true)
+                    Button(busy && state == .idle ? "Planning…" : "Plan") { plan() }
+                        .disabled(busy || state != .idle || !draft.plannable || status?.can("work.plan") != true)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") { confirm = true }.bold()
-                        .disabled(busy || started || steps?.isEmpty != false || steps?.contains { $0.seat == nil } == true || status?.can("work.start") != true)
+                        .disabled(!WorkStartState.canStart(state, preview: preview, current: draft, busy: busy) || status?.can("work.start") != true)
                 }
             }
-            .confirmationDialog("Start \(steps?.count ?? 0) steps on the Mac?", isPresented: $confirm, titleVisibility: .visible) {
+            .confirmationDialog("Start \(preview?.steps.count ?? 0) steps on the Mac?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Start") { start() }
             } message: { Text("Each step starts as a session and uses its seat's quota.") }
             .task { status = try? await model.client?.macActions() }
@@ -317,24 +303,29 @@ struct PadWorkSheet: View {
 
     private func plan() {
         guard let c = model.client else { return }
+        let asked = draft
         busy = true
+        preview = nil
         Task {
             do {
-                let a = try await c.workPlan(body_)
+                let a = try await c.workPlan(asked.body)
                 steps = a.steps; message = a.text
+                preview = WorkPreview(draft: asked, answer: a)   // tied to the fields as they were when asked
             } catch { message = MacActions.explain(error) }
             busy = false
         }
     }
 
+    /// Start (or Check again): the previewed draft, its fingerprint and the preview's one operation id.
     private func start() {
-        guard let c = model.client else { return }
+        guard let c = model.client, let p = preview else { return }
         busy = true
         Task {
             do {
-                let a = try await c.workStart(body_)
+                let a = try await c.workStart(p.startBody)
                 message = a.text
-                if a.ok && a.queued != true { started = true }
+                state = WorkStartState.after(a)
+                if state == .refused { preview = nil }   // a changed plan needs a new preview
                 if let s = a.steps { steps = s }
             } catch { message = MacActions.explain(error) }
             busy = false

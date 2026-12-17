@@ -14,14 +14,20 @@ extension AppModel {
             PhoneRequests.heartbeat(folder: folder, version: version, now: t)
         }
         if Int(t) % 60 == 0 { PhoneRequests.sweep(folder: folder, now: t) }
-        for r in PhoneRequests.pending(folder: folder) {
+        let queue = Self.phoneQueue
+        for r in queue.take(folder: folder) {   // review R1 (Antigravity #1): a request still being handled is skipped
             if PhoneRequests.expired(r, now: t) {
-                PhoneRequests.finish(folder: folder, .init(id: r.id, ok: false, message: "Expired: One Roof was not reading requests when it was sent.", done: t))
+                queue.finish(folder: folder, .init(id: r.id, ok: false, message: "Expired: One Roof was not reading requests when it was sent.", done: t))
                 continue
             }
-            handlePhoneRequest(r) { result in PhoneRequests.finish(folder: folder, result) }
+            handlePhoneRequest(r) { result in
+                if Thread.isMainThread { queue.finish(folder: folder, result) }
+                else { DispatchQueue.main.async { queue.finish(folder: folder, result) } }
+            }
         }
     }
+
+    static let phoneQueue = PhoneRequestQueue()
 
     static var phoneRequestsFolder: String {
         ProcessInfo.processInfo.environment["ONEROOF_PHONE_REQUESTS_DIR"] ?? PhoneRequests.folder()
@@ -34,8 +40,9 @@ extension AppModel {
     }
 
     func handlePhoneRequest(_ r: PhoneRequest, done: @escaping (PhoneRequestResult) -> Void) {
-        func answer(_ ok: Bool, _ msg: String, session: String? = nil, steps: [PhoneRequestStep]? = nil) {
-            done(.init(id: r.id, ok: ok, message: msg, session: session, steps: steps, done: Date().timeIntervalSince1970))
+        func answer(_ ok: Bool, _ msg: String, session: String? = nil, steps: [PhoneRequestStep]? = nil, fingerprint: String? = nil) {
+            done(.init(id: r.id, ok: ok, message: msg, session: session, steps: steps, fingerprint: fingerprint,
+                       done: Date().timeIntervalSince1970))
         }
         let sessionActions: Set<String> = ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue"]
         var target: BoardItem?
@@ -100,8 +107,14 @@ extension AppModel {
                                         reason: a?.reason, mode: a?.seat.map { settings.permissionMode(for: $0.agent).label(for: $0.agent) },
                                         after: s.depends)
             }
+            let fp = PhoneRequests.fingerprint(steps, repo: repo, objective: objective, doneWhen: r.arg("doneWhen"), budget: r.arg("budget"))
             if r.action == "work.plan" {
-                return answer(true, "\(steps.count) steps planned (a dry run: nothing started, no quota spent).", steps: steps)
+                return answer(true, "\(steps.count) steps planned (a dry run: nothing started, no quota spent).", steps: steps, fingerprint: fp)
+            }
+            // Review R1 (Codex #1): only the plan the owner previewed starts; a changed seat, step or model needs a new preview.
+            guard !r.arg("fingerprint").isEmpty, r.arg("fingerprint") == fp else {
+                return answer(false, "The plan changed since you previewed it (a step, seat, model, permission mode or the work itself). Plan again, then Start.",
+                              steps: steps, fingerprint: fp)
             }
             guard WorkCenter.shared.startNow(self, plan: p) else {
                 return answer(false, "A step has no seat that can take it, so nothing started.", steps: steps)
@@ -114,22 +127,28 @@ extension AppModel {
 
     /// G-09 · a session started from the iPad with the New Session sheet's review strip and delegation, so the review
     /// orchestrator exists for it (a session the helper starts by itself has none).
-    private func newSessionFromPhone(_ r: PhoneRequest, answer: (Bool, String, String?, [PhoneRequestStep]?) -> Void) {
+    private func newSessionFromPhone(_ r: PhoneRequest, answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
         guard let agent = AgentKind(rawValue: r.arg("agent")), agent.isAgent, !agent.isHosted else {
-            return answer(false, "Choose a coding agent (Claude, Codex, Gemini …).", nil, nil)
+            return answer(false, "Choose a coding agent (Claude, Codex, Gemini …).", nil, nil, nil)
         }
-        guard settings.isAgentEnabled(agent) else { return answer(false, "\(agent.displayName) is turned off in Settings.", nil, nil) }
+        guard settings.isAgentEnabled(agent) else { return answer(false, "\(agent.displayName) is turned off in Settings.", nil, nil, nil) }
         let repo = r.arg("folder").isEmpty ? Workspace.projectsRoot : Workspace.expand(r.arg("folder"))
-        guard Workspace.folderExists(repo) else { return answer(false, "That folder is not on this Mac.", nil, nil) }
+        guard Workspace.folderExists(repo) else { return answer(false, "That folder is not on this Mac.", nil, nil, nil) }
         let review = r.arg("review") == "on"
         let rounds = PhoneRequests.rounds(r.arg("rounds"))
         let cap = PhoneRequests.subagents(r.arg("subagents"))
         let two = r.arg("two") == "on"
         let reviewer: (agent: AgentKind, model: String?) = {
-            if let ov = AgentKind(rawValue: r.arg("reviewer")), ov.isAgent, !ov.isHosted, settings.isAgentEnabled(ov) { return (ov, nil) }
+            // Review R1 (Antigravity #2): never the lead itself; Auto (another family) instead.
+            if let raw = PhoneRequests.reviewerOverride(r.arg("reviewer"), lead: agent.rawValue), let ov = AgentKind(rawValue: raw),
+               ov.isAgent, !ov.isHosted, settings.isAgentEnabled(ov) { return (ov, nil) }
             let s = OrchestrationPlanner.pickAdversarialReviewer(coder: agent, policy: routingPolicy(), usage: seats, settings: settings)
             return (s.agent, s.model)
         }()
+        // Review R2 (Codex #7): the reviewer must be another agent that is turned on; never fall back to a disabled one.
+        if review, reviewer.agent == agent || !settings.isAgentEnabled(reviewer.agent) || reviewer.agent.isHosted {
+            return answer(false, "No other agent is turned on to review \(agent.displayName). Turn one on in Settings, or start without a review.", nil, nil, nil)
+        }
         var o = SessionOrchestration(
             maxSubagents: cap, allowMeteredSubagents: false,
             delegationRoster: OrchestrationPlanner.buildDelegationRoster(lead: agent, maxSubagents: cap, allowMeteredAPI: false,
@@ -164,6 +183,6 @@ extension AppModel {
         s.permissionFlags = settings.permissionFlags(for: agent, mode: mode)
         createPlanned(s, launchNow: true, select: false)
         let what = review ? "with \(reviewer.agent.displayName) reviewing, up to \(rounds) round\(rounds == 1 ? "" : "s")" : "with no review"
-        answer(true, "Started \(s.name) on \(agent.displayName) \(what).", s.id, nil)
+        answer(true, "Started \(s.name) on \(agent.displayName) \(what).", s.id, nil, nil)
     }
 }

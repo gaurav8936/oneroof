@@ -1,4 +1,9 @@
 """ONR-97 · All data and credentials are fixtures."""
+import os as _os
+import sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(__file__), ".."))
+_sys.path.insert(0, _os.path.dirname(__file__))
+from _cases import cases, raises  # noqa: E402,F401  (stdlib unittest; review R1 #4)
 import json
 import re
 import sys
@@ -6,7 +11,6 @@ import time
 from pathlib import Path
 from unittest.mock import Mock
 
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import parity
@@ -20,8 +24,7 @@ def put(path, value):
     return path
 
 
-@pytest.fixture
-def workspace(tmp_path, monkeypatch):
+def fixture_workspace(tmp_path, monkeypatch):
     primary = put(tmp_path / ".config/linear-commit-hook/api-key", "first")
     put(tmp_path / "secret", "second")
     put(tmp_path / ".config/oneroof/linear-workspaces.json", [
@@ -41,7 +44,7 @@ def request(path, method="GET"):
     return code, result, handler
 
 
-def test_collision_cache_and_search(workspace, monkeypatch):
+def check_collision_cache_and_search(workspace, monkeypatch):
     def response(req, timeout):
         source = "B" if "second" in req.get_header("Authorization") else "A"
         data = {"i0": {"identifier": "LAB-1", "title": source},
@@ -62,7 +65,7 @@ def test_collision_cache_and_search(workspace, monkeypatch):
     assert request("issues?q=LAB-1")[1]["issues"][0]["title"] == "B"
 
 
-def test_workspace_routes_and_audit(workspace, monkeypatch):
+def check_workspace_routes_and_audit(workspace, monkeypatch):
     calls = []
     def linear(query, variables=None, ttl=60, key_path=None):
         calls.append(key_path)
@@ -81,7 +84,7 @@ def test_workspace_routes_and_audit(workspace, monkeypatch):
     assert len(calls) == 3
 
 
-def test_settings(workspace, tmp_path):
+def check_settings(workspace, tmp_path):
     put(tmp_path / ".config/oneroof/linear-mapping.json", {"states": {"QA": "Review"}})
     out = parity.settings({"settings": {"shellCards": True, "enableGeminiCLI": True, "hostedRuntime": {"kitDirectory": "/kit"}}},
                           str(workspace), str(tmp_path))
@@ -93,7 +96,7 @@ def test_settings(workspace, tmp_path):
     assert "secret" not in panes["Linear"] and "second" not in panes["Linear"]
 
 
-def test_sign_in(tmp_path):
+def check_sign_in(tmp_path):
     def state(agent, number=1):
         return work.signed_in(tmp_path, agent, number)
     assert state("claude") is False and state("gemini") is None and state("agy") is None
@@ -111,7 +114,7 @@ def test_sign_in(tmp_path):
     assert state("kimi")
 
 
-def test_options(tmp_path):
+def check_options(tmp_path):
     put(tmp_path / "evals/providers.json", {"fireworks": {"key_file": "~/key"}})
     put(tmp_path / "key", "never-return")
     put(tmp_path / "usage-history.json", [None, dict(seat="Codex", window="fiveHour", at=time.time()-1, percent=32),
@@ -128,13 +131,13 @@ def test_options(tmp_path):
     assert not mine["hasKey"] and "qwen4-max" not in str(mine)
 
 
-def test_matches_mac_catalog():
+def check_matches_mac_catalog():
     source = (Path(__file__).resolve().parents[2] / "app/Sources/OneRoofCore/HostedConnections.swift").read_text()
     assert set(re.findall(r'HostedModel\(provider: \.(\w+), id: "([^"]+)", displayName: "([^"]+)"', source)) == {
         (provider, key, value) for provider, models in work.CATALOG.items() for key, value in models.items()}
 
 
-def test_cases(tmp_path):
+def check_cases(tmp_path):
     put(tmp_path / "system.yaml", {"customer": "Lab", "purpose": "Assist", "archetypes": ["Desk"]})
     for sub in ("agents", "recipes", "evals/sets"):
         put(tmp_path / sub / "one.yaml", {})
@@ -146,14 +149,14 @@ def test_cases(tmp_path):
     assert work.usecases(projects)["cases"][0]["purpose"] == ""
 
 
-def test_launch():
+def check_launch():
     assert work.launch_model({"model": "opus"}, "claude", "sonnet") == "opus"
     for body in ({"model": "--bad"}, {"connection": "paid"}, {"model": "a;touch"}):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             work.launch_model(body, "claude", "")
 
 
-def test_env_key_and_hidden_teams(workspace, tmp_path):
+def check_env_key_and_hidden_teams(workspace, tmp_path):
     workspace.write_text("# ignored\nLINEAR_API_KEY='lin_api_example'\n")
     assert work.linear_key(workspace) == "lin_api_example"
     put(tmp_path / ".config/oneroof/linear-mapping.json", {"hiddenTeams": ["other::LAB"]})
@@ -162,7 +165,7 @@ def test_env_key_and_hidden_teams(workspace, tmp_path):
     assert [r["workspace"] for r in result["teams"]] == ["primary"]
 
 
-def test_create_cli_model_and_audit(tmp_path, monkeypatch):
+def check_create_cli_model_and_audit(tmp_path, monkeypatch):
     daemon = Mock(return_value={})
     for name, result in {"settings": {}, "resolve_cwd": str(tmp_path), "session_env": {}, "board": [],
                          "_remember_phone_seat": None, "summary": {"id": "mock"}}.items():
@@ -173,3 +176,6 @@ def test_create_cli_model_and_audit(tmp_path, monkeypatch):
     assert bridge.Handler.route(handler, "POST")[0] == 200
     assert "claude --model sonnet" in daemon.call_args_list[0].args[1]["argv"][-1]
     handler.audit.assert_called_once()
+
+
+TestWorkPlus = cases(globals())

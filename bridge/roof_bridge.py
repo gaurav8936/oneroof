@@ -3976,7 +3976,7 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("mac-" + act, sid, summary=out.get("message") or out.get("error") or "")
             return code, out
         act = {"session": "session.new", "plan": "work.plan", "start": "work.start"}[parts[1]]
-        code, out = macrequests.ask(SUPPORT, act, None, b)
+        code, out = macrequests.ask(SUPPORT, act, None, b, op=b.get("op") or None)   # review R2: one id per Start
         if act != "work.plan":
             self.audit("mac-" + act, out.get("session") or "", summary=out.get("message") or out.get("error") or "")
         return code, out

@@ -473,7 +473,10 @@ def cron_field(field, lo, hi):
 
 def slots(spec, start, end):
     try:
-        m, h, d, mo, w = str(spec).split()
+        text = str(spec).strip()
+        if text.lower().startswith("cron "):   # review R1 #6: kit loops write "cron <5 fields>" (LoopFiles)
+            text = text[5:]
+        m, h, d, mo, w = text.split()
         minutes, hours = cron_field(m, 0, 59), cron_field(h, 0, 23)
         days, months, weekdays = cron_field(d, 1, 31), cron_field(mo, 1, 12), cron_field(w, 0, 7)
     except ValueError:
