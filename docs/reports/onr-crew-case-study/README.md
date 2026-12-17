@@ -2,7 +2,7 @@
 
 **Status:** FINAL (171 graded runs; 21 Kimi runs could not run: quota) · **Date:** 2026-12-17 · **Workstream:** ONR-99 (ONR-BUGS-AND-ASKS)
 
-> **One line:** on 11 hard tasks graded by hidden tests, today's strong coding agents finish alone, so One Roof's Crew added 2–4× time and 3–5× tokens with no measurable quality gain (0 of 89 reviewed runs improved within the run, 1 got worse); its real value was elsewhere: real-but-untested defects, a spec contradiction, and a second chance for a model that stalls.
+> **One line:** on 11 hard tasks graded by hidden tests, today's strong coding agents finish alone, so One Roof's Crew added about 2× time and 2–5× tokens with no measurable quality gain (0 of 89 reviewed runs improved within the run, 1 got worse); its real value was elsewhere: real-but-untested defects, a spec contradiction, and a second chance for a model that stalls.
 
 ## 1. The question
 
@@ -61,9 +61,9 @@ Leads accepted almost every finding: in 55 fix turns answering Codex, Claude cal
 
 | Lead | Median minutes solo → crew | Tokens per run solo → crew | API-equivalent $ solo → crew (22 runs each) |
 |---|---|---|---|
-| Claude | 3 → 7 | 1.0M → 3.8M | $27.62 → $86.10 (CLI list price; billed to the subscription) |
-| Codex | 2 → 5 | 0.33M → 1.7M | Codex reports tokens only |
-| Antigravity | 10 → 15 | 2.0M → 4.9M | — |
+| Claude | 3.2 → 6.8 (2.2×) | 1.0M → 3.8M | $27.62 → $86.10 (CLI list price; billed to the subscription) |
+| Codex | 2.2 → 4.7 (2.1×) | 0.33M → 1.7M | Codex reports tokens only |
+| Antigravity | 10 → 15.2 (1.5×) | 2.0M → 4.9M | — |
 
 Claude and Codex never used a subagent (built-in or managed) on these tasks: each task fits in one agent's head.
 
@@ -82,7 +82,7 @@ A companion helps only when the lead cannot see its own mistake. These tasks gav
 
 ## 6. Recommendations for One Roof
 
-1. **Make companions a choice by risk, not a default.** For well-specified work with tests, a reviewer from another vendor costs 2–4× time and 3–5× tokens for no measured gain. Default it on for security-sensitive or unverified work, and off for well-tested routine changes.
+1. **Make companions a choice by risk, not a default.** For well-specified work with tests, a reviewer from another vendor costs about 2× time and 2–5× tokens for no measured gain. Default it on for security-sensitive or unverified work, and off for well-tested routine changes.
 2. **After every fix round, re-run the first round's checks, not only the new findings.** That would have caught the security regression (a verifier that re-runs the whole suite plus the earlier repros).
 3. **Add a stall watchdog.** When a lead ends a turn with no change, send one "continue". This is cheap, and it is the only intervention that moved a score in this study.
 4. **Prefer an executable check to a second opinion.** Give the lead the oracle or test suite and a verifier role that runs it. Keep the adversarial reviewer for what cannot be executed (specs, security reasoning).
