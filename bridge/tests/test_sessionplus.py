@@ -104,7 +104,8 @@ class TabsTests(unittest.TestCase):
 class CrewTests(unittest.TestCase):
     def test_roles_file_matches_the_mac(self):
         roles = sp.load_roles(os.path.join(REPO, "app/Resources/agent-routing/companions.json"))
-        self.assertEqual([r["id"] for r in roles], ["reviewer", "verifier", "test-writer", "security", "plan-reviewer"])
+        self.assertEqual([r["id"] for r in roles], ["reviewer", "verifier", "test-writer", "security", "plan-reviewer",
+                                                     "qa-tester", "docs", "performance", "ux", "wrap-up"])   # ONR-118
         swift = open(os.path.join(REPO, "app/Sources/OneRoofCore/Crew.swift")).read()
         for raw, label in sp.TRIGGER_LABEL.items():
             self.assertRegex(swift, r'case \.%s: return "%s"' % (raw, re.escape(label)))

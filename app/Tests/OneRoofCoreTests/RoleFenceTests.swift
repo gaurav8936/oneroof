@@ -120,7 +120,7 @@ final class RoleFenceTests: XCTestCase {
     let claudeTrust = """
     ╭──────────────────────────────────────────╮
     │ Do you trust the files in this folder?    │
-    │ /Users/me/Projects/wt                     │
+    │ /Volumes/disk/space/wt                    │
     │ ❯ 1. Yes, I trust this folder             │
     │   2. No, exit                             │
     ╰──────────────────────────────────────────╯

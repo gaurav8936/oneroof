@@ -91,6 +91,10 @@ When you are creating an issue or a project, the button says **Create issue, lau
 
 **Save as planned** keeps it as a planned row whatever When says. **Cancel** (Esc) closes the sheet. Launch a planned session later with the Launch button in the centre or the plan panel, the session menu, or ⌘↩.
 
+## Schedule one from an agent
+
+Ask any agent "schedule this for 11 pm" and it uses the **schedule-session** skill: it writes a brief (what to do, what is already approved, when it is done; its first step is where-are-we) into the repo's `scratchpad/scheduled/` folder, and One Roof saves a **new** session that starts by itself at that time. The row reads **Scheduled · 11:00 PM** and the session sits in Board › Tonight, where you can change the time, start it now or remove it. By default the lead is Claude and a reviewer from another family checks its work. Waking the Mac needs your password, so the skill gives you a one-line script to run; a Mac asleep at the start time runs nothing and shows the session as missed.
+
 ## What happens at launch
 
 1. One Roof checks the startup check is not red (or you chose Launch anyway).

@@ -60,7 +60,7 @@ public struct PhoneRequestResult: Codable, Equatable, Sendable {
 public enum PhoneRequests {
     public static let folderName = "phone-requests"
     /// What this app can do (the helper reads it from app.json and the iPad shows only these buttons).
-    public static let actions = ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue",
+    public static let actions = ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue", "session.schedule",
                                  "session.new", "work.plan", "work.start"]
     /// A request older than this is answered "expired" and never acted on (the iPad stopped waiting long ago).
     public static let maxAge: Double = 120

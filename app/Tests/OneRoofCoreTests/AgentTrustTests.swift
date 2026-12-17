@@ -118,12 +118,12 @@ final class AgentTrustTests: XCTestCase {
     // MARK: Gemini / Antigravity
 
     func test_gemini_addsLowercasedTrustFolder_keepsRules() throws {
-        try write(".gemini/trustedFolders.json", #"{"/users/me/projects": "TRUST_PARENT", "/no": "DO_NOT_TRUST"}"#)
-        XCTAssertTrue(AgentTrust.register(folder: "/Users/Me/Projects/WT", agent: .gemini, account: nil, home: home).isTrusted)
+        try write(".gemini/trustedFolders.json", #"{"/volumes/disk/space": "TRUST_PARENT", "/no": "DO_NOT_TRUST"}"#)
+        XCTAssertTrue(AgentTrust.register(folder: "/Volumes/Disk/Space/WT", agent: .gemini, account: nil, home: home).isTrusted)
         let j = try json(".gemini/trustedFolders.json")
-        XCTAssertEqual(j["/users/me/projects"] as? String, "TRUST_PARENT")
-        XCTAssertEqual(j["/users/me/projects/wt"] as? String, "TRUST_FOLDER")
-        XCTAssertEqual(AgentTrust.register(folder: "/Users/Me/Projects/WT", agent: .gemini, account: nil, home: home),
+        XCTAssertEqual(j["/volumes/disk/space"] as? String, "TRUST_PARENT")
+        XCTAssertEqual(j["/volumes/disk/space/wt"] as? String, "TRUST_FOLDER")
+        XCTAssertEqual(AgentTrust.register(folder: "/Volumes/Disk/Space/WT", agent: .gemini, account: nil, home: home),
                        .alreadyTrusted(file: home + "/.gemini/trustedFolders.json"))
         if case .skipped = AgentTrust.register(folder: "/no", agent: .gemini, account: nil, home: home) {} else { XCTFail("DO_NOT_TRUST stays") }
     }
@@ -141,10 +141,11 @@ final class AgentTrustTests: XCTestCase {
     // MARK: Kimi
 
     func test_kimiKey_matchesRecordsSeenOnThisMac() {
-        // File names Kimi itself wrote on this Mac (2026-12-17), for these roots.
-        XCTAssertEqual(AgentTrust.kimiKey("/Users/gauravnarasimhan/Projects/_common"), "wd__common_fae181a26d81")
-        XCTAssertEqual(AgentTrust.kimiKey("/Users/gauravnarasimhan/Projects"), "wd_projects_864725284b0c")
-        XCTAssertEqual(AgentTrust.kimiKey("/Users/gauravnarasimhan/Projects/labs/oneroof"), "wd_oneroof_1c771be84c4e")
+        // The rule Kimi uses for its file names (checked 2026-12-17 against names Kimi wrote): the folder's last part,
+        // slugged, then the first 12 hex of SHA-256 of the full path. Neutral paths, so no home folder is in the repo.
+        XCTAssertEqual(AgentTrust.kimiKey("/Volumes/disk/ws/_common"), "wd__common_e37ad5d083df")
+        XCTAssertEqual(AgentTrust.kimiKey("/Volumes/disk/ws"), "wd_ws_9f1da4638b7a")
+        XCTAssertEqual(AgentTrust.kimiKey("/Volumes/disk/ws/labs/oneroof/"), "wd_oneroof_00d4a2bcd6ab")
         XCTAssertTrue(AgentTrust.kimiKey("/x/My Folder!!").hasPrefix("wd_my-folder_"))
     }
 

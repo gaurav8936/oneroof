@@ -95,6 +95,8 @@ extension AppModel {
             }
         case "session.new":
             newSessionFromPhone(r, answer: answer)
+        case "session.schedule":
+            scheduleSessionFromRequest(r, answer: answer)
         case "work.plan", "work.start":
             let objective = r.arg("objective")
             guard !objective.isEmpty else { return answer(false, "Say what the work is.") }
@@ -127,7 +129,8 @@ extension AppModel {
 
     /// G-09 · a session started from the iPad with the New Session sheet's review strip and delegation, so the review
     /// orchestrator exists for it (a session the helper starts by itself has none).
-    private func newSessionFromPhone(_ r: PhoneRequest, answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
+    private func newSessionFromPhone(_ r: PhoneRequest, launch: Bool = true,
+                                     answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
         guard let agent = AgentKind(rawValue: r.arg("agent")), agent.isAgent, !agent.isHosted else {
             return answer(false, "Choose a coding agent (Claude, Codex, Gemini …).", nil, nil, nil)
         }
@@ -173,16 +176,47 @@ extension AppModel {
         let block = OrchestrationPlanner.delegationPromptBlock(for: o)
         if !block.isEmpty { opening = opening.isEmpty ? block : opening + "\n\n" + block }
         let title = r.arg("name").isEmpty ? String(r.arg("prompt").prefix(48)) : r.arg("name")
-        var s = Session(name: title.isEmpty ? agent.displayName + " (iPad)" : title, agent: agent,
+        var s = Session(name: title.isEmpty ? agent.displayName + (launch ? " (iPad)" : " (scheduled)") : title, agent: agent,
                         account: settings.defaults(for: agent).account ?? AccountResolver.choices(for: agent).first,
                         repoPath: repo, workstream: Workspace.workstream(in: title), objective: r.arg("doneWhen"),
                         openingMessage: opening, lifecycle: .next, startInRepo: repo != Workspace.projectsRoot)
         s.orchestration = o
-        let launch = settings.launchPermission(for: agent)   // ONR-112
-        s.permissionMode = launch.mode
-        s.permissionFlags = launch.flags
-        createPlanned(s, launchNow: true, select: false)
+        let perm = settings.launchPermission(for: agent)   // ONR-112
+        s.permissionMode = perm.mode
+        s.permissionFlags = perm.flags
+        if !r.arg("issue").isEmpty { s.ticket = r.arg("issue") }   // ONR-111: the Linear issue the work belongs to
+        if !r.arg("workstream").isEmpty { s.workstream = r.arg("workstream") }
+        createPlanned(s, launchNow: launch, select: false)
         let what = review ? "with \(reviewer.agent.displayName) reviewing, up to \(rounds) round\(rounds == 1 ? "" : "s")" : "with no review"
-        answer(true, "Started \(s.name) on \(agent.displayName) \(what).", s.id, nil, nil)
+        answer(true, "\(launch ? "Started" : "Saved") \(s.name) on \(agent.displayName) \(what).", s.id, nil, nil)
+    }
+
+    /// ONR-111 (owner 2026-12-17) · "schedule this for 11 pm": a NEW session for one task, saved now and started by the
+    /// schedule at `at` (next occurrence of that clock time). Defaults: Claude as lead on its first seat, a reviewer
+    /// from another family (`review` "off" for none). The brief is the opening message. Shown as "Scheduled · 11:00 PM".
+    private func scheduleSessionFromRequest(_ r: PhoneRequest, answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
+        guard let at = ScheduleTime.parse(r.arg("at")) else {
+            return answer(false, "Say when, as a time: 23:00, 11pm or 11:30 PM.", nil, nil, nil)
+        }
+        guard !r.arg("prompt").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return answer(false, "Say what the scheduled session should do (its brief).", nil, nil, nil)
+        }
+        var args = r.args
+        if (args["agent"] ?? "").isEmpty { args["agent"] = AgentKind.claude.rawValue }
+        if (args["review"] ?? "").isEmpty { args["review"] = "on" }
+        var req = r; req.args = args
+        var made: String? = nil
+        var failed: String? = nil
+        newSessionFromPhone(req, launch: false) { ok, text, id, _, _ in
+            if ok { made = id } else { failed = text }
+        }
+        guard let id = made, let item = item(id) else { return answer(false, failed ?? "The session could not be saved.", nil, nil, nil) }
+        schedule(item, hour: at.hour, minute: at.minute, nightly: false)
+        if let why = lastError, scheduleRecords[id] == nil { return answer(false, why, id, nil, nil) }
+        let when = ScheduleTime.when(hour: at.hour, minute: at.minute)
+        let clock = Schedule.clock(at.hour, at.minute)
+        NSLog("One Roof: \(item.session.name) scheduled for \(clock) \(when) (ONR-111)")
+        answer(true, "Scheduled \(item.session.name) for \(clock) \(when) on \(item.session.agent.displayName). It shows as Scheduled · \(clock) and starts by itself.",
+               id, nil, nil)
     }
 }
