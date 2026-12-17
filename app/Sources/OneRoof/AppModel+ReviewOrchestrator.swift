@@ -305,6 +305,8 @@ extension AppModel {
         var t = ReviewTargets.repos(startFolder: item.session.repoPath, workRepo: item.workRepo, lastRepo: item.session.lastRepo,
                                     writtenFiles: item.session.writtenFiles, repoRoot: { Workspace.repoRoot(for: $0) })
         for k in (item.session.orchestration?.reviewBaselines ?? [:]).keys.sorted() where !t.contains(k) { t.append(k) }
+        // ONR-116: a session started inside a worktree is reviewed in that worktree (where it commits).
+        if let wt = ReviewTargets.worktreeRoot(of: item.session.repoPath), !t.contains(wt) { t.append(wt) }
         return t
     }
 

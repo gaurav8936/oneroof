@@ -64,4 +64,16 @@ final class CompanionStandbyTests: XCTestCase {
         XCTAssertTrue(ReviewTargets.waitingNote.contains("waiting"))
         XCTAssertTrue(ReviewTargets.waitingNote.contains("git repo"))
     }
+
+    func test_ONR116_worktreeRoot_findsTheWorktreeNotTheMainCheckout() throws {
+        let root = NSTemporaryDirectory() + "onr116w-\(UUID().uuidString)"
+        let fm = FileManager.default
+        try fm.createDirectory(atPath: root + "/repo/.git", withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: root + "/repo/.worktrees/unit/sub", withIntermediateDirectories: true)
+        fm.createFile(atPath: root + "/repo/.worktrees/unit/.git", contents: Data("gitdir: x".utf8))
+        defer { try? fm.removeItem(atPath: root) }
+        let std = (root as NSString).standardizingPath
+        XCTAssertEqual(ReviewTargets.worktreeRoot(of: root + "/repo/.worktrees/unit/sub"), std + "/repo/.worktrees/unit")
+        XCTAssertNil(ReviewTargets.worktreeRoot(of: root + "/repo"))   // a main checkout is not a worktree
+    }
 }

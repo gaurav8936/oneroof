@@ -8,6 +8,19 @@ import Foundation
 /// was in, and the repo of every file it wrote (linked worktrees anywhere count as their own checkout).
 public enum ReviewTargets {
     /// Ordered, unique repo roots. `repoRoot` maps a path to its repo (nil outside one); injected for tests.
+    /// ONR-116 (validation 2026-12-17) · the git worktree a folder sits in (the folder holding a `.git` FILE, walking up),
+    /// or nil. A session started inside a worktree commits there; `Workspace.repoRoot` maps it to its main checkout
+    /// (right for grouping), so the review adds the worktree itself.
+    public static func worktreeRoot(of path: String, fm: FileManager = .default) -> String? {
+        var p = (path as NSString).standardizingPath
+        while p.count > 1 {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: p + "/.git", isDirectory: &isDir) { return isDir.boolValue ? nil : p }
+            p = (p as NSString).deletingLastPathComponent
+        }
+        return nil
+    }
+
     /// ONR-116 · every git repo in the workspace (a folder holding a `.git` folder), at most `depth` levels below
     /// `root`, never inside `.worktrees`, `node_modules`, build or hidden folders. The review looks in them for this
     /// session's own commits, so work done with `git -C` or absolute paths, outside the start folder, is reviewed too.
