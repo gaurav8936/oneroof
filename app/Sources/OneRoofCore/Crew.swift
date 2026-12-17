@@ -149,6 +149,8 @@ public struct CrewSummary: Equatable, Sendable {
         public var now: String
         /// Its latest verdict: "PASSED", "FINDINGS", "ERROR", or nil before its first.
         public var verdict: String?
+        /// ONR-108: its fence when "No waiting: trust and fences" is on ("read-only · scratch"), else nil.
+        public var fence: String? = nil
     }
     public var companions: [CompanionLine]
     /// "Subagents 1 of 3 (managed)" or "Subagents: the agent's own, unlimited".
@@ -156,8 +158,10 @@ public struct CrewSummary: Equatable, Sendable {
     /// "Change 2 · round 1 of 3" (nil before the first round).
     public var rounds: String?
 
-    /// `delegated`: helpers this session started through One Roof's door.
-    public static func of(_ o: SessionOrchestration, roles: [CompanionRole], delegated: Int) -> CrewSummary {
+    /// `delegated`: helpers this session started through One Roof's door. ONR-108: `stuck` = sessions the stuck-prompt
+    /// watchdog reported (a companion among them is "waiting for you"); `fenced` = the setting is on.
+    public static func of(_ o: SessionOrchestration, roles: [CompanionRole], delegated: Int,
+                          stuck: Set<String> = [], fenced: Bool = false) -> CrewSummary {
         let crew = o.crewSetup
         let last = o.rounds.last
         let lines = crew.companions.map { c -> CompanionLine in
@@ -167,11 +171,16 @@ public struct CrewSummary: Equatable, Sendable {
                 switch p.verdict { case .pass: return "PASSED"; case .findings: return "FINDINGS"; case .error: return "ERROR"; case .pending: return nil }
             }
             let now: String
-            if !role.trigger.isRunNow { now = "not run yet (\(role.trigger.label))" }
+            if let sid = part?.sessionId, stuck.contains(sid) { now = "waiting for you" }
+            else if !role.trigger.isRunNow { now = "not run yet (\(role.trigger.label))" }
             else if o.reviewPhase == .reviewing, part?.verdict == .pending { now = "checking change \(o.changeCount ?? 1)" }
             else if !o.adversarialReviewEnabled || o.reviewPhase == .inactive { now = "off" }
             else { now = "waiting for the next change" }
-            return CompanionLine(title: role.title, agent: c.agent, now: now, verdict: verdict)
+            let fence: String? = fenced
+                ? (RoleProfile.companion(agent: c.agent, leadTree: "", scratch: "", verdictFolder: "").unavailable == nil
+                   ? RoleProfile.label(.companion) : "cannot be fenced")
+                : nil
+            return CompanionLine(title: role.title, agent: c.agent, now: now, verdict: verdict, fence: fence)
         }
         let subs = crew.subagents.mode == .managed
             ? "Subagents \(delegated) of \(crew.subagents.cap) (managed)"

@@ -1091,14 +1091,19 @@ final class AppModel: ObservableObject {
         case .success(var sp):
             sp.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)   // LAB-2311
             if settings.shellCards, s.agent.isAgent { sp.env[AskPolicy.shellCardsEnv] = "1" }   // ONR-20
+            if settings.noWaitingTrustAndFences, s.agent.isAgent, !s.agent.isHosted { sp.env[Delegation.noWaitingEnv] = "1" }   // ONR-108
             spec = sp
         }
         lastError = nil
         busy.insert(s.id)
+        let trustFirst = settings.noWaitingTrustAndFences && s.agent.isAgent && !s.agent.isHosted && !SelfTest.isActive
         let briefRuntime = InterimBrief.needsOpeningBrief(s.agent) && !SelfTest.isActive ? settings.hostedRuntime : nil
         queue.async { [weak self] in
             guard let self else { return }
             var spec = spec
+            // ONR-108: "No waiting: trust and fences" on: the folder this agent starts in goes into its tool's own trust
+            // list first, so it never stops on "trust this folder?" (only folders One Roof launches into).
+            if trustFirst { AgentTrust.register(folder: spec.cwd, agent: s.agent, account: s.account) }
             // LAB-1971: OpenCode and Goose have no session-start hook; the interim brief rides in the opening message.
             if let r = briefRuntime { spec.opening = InterimBrief.opening(brief: InterimBrief.fetch(runtime: r, cwd: (s.repoPath as NSString).expandingTildeInPath), opening: spec.opening) }
             do { self.finishLaunch(s, .success(try self.runtime.start(spec))) }

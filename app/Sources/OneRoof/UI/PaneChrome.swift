@@ -164,6 +164,7 @@ struct PaneHeader: View {
         var parts = [i.account ?? i.session.agent.displayName]
         if let m = i.session.model, !m.isEmpty { parts.append(m.capitalized) }
         if let mode = PermissionBadge.label(for: i.session) { parts.append(mode) }   // LAB-1600
+        if let fence = RoleProfile.rowLabel(for: i.session, on: model.settings.noWaitingTrustAndFences) { parts.append(fence) }   // ONR-108
         if let b = model.repoStats[i.session.repoPath]?.branch { parts.append(b) } else { parts.append(i.repoLabel) }
         return parts.joined(separator: " · ")
     }

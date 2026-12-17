@@ -23,7 +23,8 @@ public enum Delegation {
     }
 
     /// Why this helper may not start (nil: it may). `started`: helpers this session already started through the door.
-    public static func refusal(policy: SubagentPolicy?, agent: AgentKind, started: Int) -> String? {
+    /// ONR-108: `fenced` = "No waiting: trust and fences" is on: a helper that cannot be fenced to its worktree is refused.
+    public static func refusal(policy: SubagentPolicy?, agent: AgentKind, started: Int, fenced: Bool = false) -> String? {
         guard let p = policy, p.mode == .managed else {
             return "This session's subagents are not managed by One Roof (Crew › Subagents is Off): use your own helpers."
         }
@@ -31,6 +32,7 @@ public enum Delegation {
         if !p.allowed.isEmpty, !p.allowed.contains(agent) {
             return "\(agent.displayName) is not one of this session's allowed helpers (\(p.allowed.map(\.displayName).joined(separator: ", ")))."
         }
+        if fenced, let why = RoleProfile.helper(agent: agent).unavailable { return why }
         if started >= p.cap { return "This session may start at most \(p.cap) helper\(p.cap == 1 ? "" : "s"); \(started) already started." }
         return nil
     }
@@ -44,6 +46,10 @@ public enum Delegation {
     public static func session(runtime id: String, in sessions: [Session]) -> Session? {
         sessions.first { Session.runtimeName(for: $0.id) == id || $0.runtimeId == id || $0.id == id }
     }
+
+    /// ONR-108: set in a lead's environment when "No waiting: trust and fences" was on at its launch; the delegate door
+    /// then fences helpers and registers trust for their folder.
+    public static let noWaitingEnv = "ONEROOF_NO_WAITING"
 
     /// The label a delegated helper gets (how the door counts them): "delegate-<agent>-<n>".
     public static func label(agent: AgentKind, n: Int) -> String { "delegate-\(agent.rawValue)-\(n)" }

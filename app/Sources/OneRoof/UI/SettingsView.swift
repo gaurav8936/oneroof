@@ -430,6 +430,17 @@ struct SettingsView: View {
                     }
                 }
             }
+            // ONR-108 · off by default (owner 2026-12-17).
+            Section("Trust and fences") {
+                Toggle("No waiting: trust and fences", isOn: $model.settings.noWaitingTrustAndFences)
+                    .accessibilityLabel("No waiting: trust and fences")
+                Text("One Roof answers 'trust this folder?' for folders it launches agents into, and starts every agent without prompts inside its fence. Off: agents may stop and ask you.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if model.settings.noWaitingTrustAndFences {
+                    Text("Fences: lead · session folder · helper · own worktree · companion · read-only · scratch. Kimi cannot be a companion or a helper while this is on (no fence for it yet). Applies to agents started after you change it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Optional / legacy CLI agents") {
                 Toggle("Enable Gemini CLI (legacy)", isOn: $model.settings.enableGeminiCLI)
                     .onChange(of: model.settings.enableGeminiCLI) { _, _ in model.refreshSeats(facts: true) }

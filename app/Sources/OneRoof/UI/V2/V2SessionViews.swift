@@ -239,6 +239,18 @@ struct V2SubagentsHost: View {
     }
 }
 
+/// ONR-108 · an agent's fence ("read-only · scratch", "own worktree", "session folder") as a small mono chip.
+struct FenceChip: View {
+    @Environment(\.theme) private var t
+    let text: String
+    var body: some View {
+        Text(text).ui(10.5, .medium, mono: true).foregroundStyle(t.text2.color)
+            .padding(.horizontal, 6).padding(.vertical, 1.5)
+            .background(Capsule().stroke(t.border.color, lineWidth: 1))
+            .accessibilityLabel("Fence: \(text)")
+    }
+}
+
 /// ONR-87 · the top of the Crew tab: the lead with both counters. ONR-109: then the session's agents in the same four
 /// groups as its card (Companions · Subagents · Helpers · Background), closed by default; a companion's line keeps
 /// its role, agent, what it does now and its verdict.
@@ -254,12 +266,17 @@ struct CrewHeader: View {
     var body: some View {
         // Helpers started through One Roof's door show as this session's children named "delegate-…".
         let delegated = model.sessionItems.filter { $0.session.parentSessionId == item.id && Delegation.isDelegated(label: $0.session.name) }.count
-        let s = CrewSummary.of(orch, roles: CompanionRoles.load(), delegated: delegated)
+        // ONR-108: companions the stuck-prompt watchdog reported say "waiting for you"; fences show when the setting is on.
+        let fenced = model.settings.noWaitingTrustAndFences
+        let stuck = Set(model.decisions.filter { $0.isOpen && $0.isStuck }.map(\.sessionId))
+        let s = CrewSummary.of(orch, roles: CompanionRoles.load(), delegated: delegated, stuck: stuck, fenced: fenced)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 AgentBadge(SeatMark(agent: item.session.agent, number: AgentAccounts.number(item.session.account, agent: item.session.agent)), size: 20)
                 Text("Lead · \(item.session.agent.displayName)").ui(13, .semibold).foregroundStyle(t.text.color)
-                Text(s.subagents).ui(11.5, .medium, mono: true).foregroundStyle(t.text2.color)
+                if fenced { FenceChip(text: RoleProfile.label(.lead)) }
+                Text(s.subagents + (fenced && orch.crewSetup.subagents.mode == .managed ? " · " + RoleProfile.label(.helper) : ""))
+                    .ui(11.5, .medium, mono: true).foregroundStyle(t.text2.color)
                 if let r = s.rounds { Text(r).ui(11.5, .medium, mono: true).foregroundStyle(t.text2.color) }
                 Spacer()
                 Text("Ask me after \(orch.roundLimit) round\(orch.roundLimit == 1 ? "" : "s") on one change").ui(11).foregroundStyle(t.text3.color)
@@ -272,7 +289,8 @@ struct CrewHeader: View {
             let companions = s.companions.enumerated().map { n, c in
                 SessionAgentGroups.CompanionInput(
                     id: "\(n)", title: "\(c.title) · \(c.agent.displayName)", agent: c.agent,
-                    status: CompanionStatus.from(verdict: c.verdict, now: c.now), detail: c.now,
+                    status: CompanionStatus.from(verdict: c.verdict, now: c.now),
+                    detail: c.fence.map { "\(c.now) · \($0)" } ?? c.now,   // ONR-108: the fence shows with what it does now
                     // Its latest review session, if it ran (clicking opens it, as its row in the list does).
                     sessionId: reviews.last { $0.session.agent == c.agent }?.id)
             }

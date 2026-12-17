@@ -52,6 +52,9 @@ final class EngineHub {
     private var scannedStatus: [String: SessionStatus] = [:]
     private var subagents: [String: [Subagent]] = [:]
     private var lastCaption: [String: Caption] = [:]
+    /// ONR-108 · the stuck-prompt watchdog: per-session timers and when each session's screen was last checked.
+    private var stuckWatch = StuckPromptWatch()
+    private var lastStuckCheck: [String: Date] = [:]
     /// LAB-2046 · History: what was last written to `history_sessions` per session (name, launch), the sessions in the
     /// last tick, those already recorded closed, and the handover events seen this run (so a tick writes nothing new).
     private var historyKnown: [String: (name: String, launched: Date?)] = [:]
@@ -151,6 +154,7 @@ final class EngineHub {
                 revisions[s.id] = r
             }
         }
+        if watchStuckPrompts(live, now: now) { changed = true }
         let due = scheduler.take(now: now)
         let byId = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for id in due {
@@ -168,6 +172,58 @@ final class EngineHub {
             if scanSubagents(s, now: now) { changed = true }
         }
         if changed { publishAll() }
+    }
+
+    // MARK: Stuck-prompt watchdog (ONR-108)
+
+    /// Every session One Roof launched that shows a trust or permission prompt for more than 20 s becomes ONE Inbox
+    /// card (unless it already has an open ask). The card leaves when the prompt does. It never answers anything.
+    /// Screens are read every 5 s per session, only while it is not working (or in its first 3 minutes, when a trust
+    /// prompt shows up).
+    private func watchStuckPrompts(_ live: [Live], now: Date) -> Bool {
+        var changed = false
+        let ids = Set(live.map(\.id))
+        for id in stuckWatch.watched where !ids.contains(id) { _ = stuckWatch.forget(id); lastStuckCheck[id] = nil }
+        for s in live where s.agent.isAgent && !s.isLoop && s.launchedAt != nil && s.pane != nil {
+            if [.exited, .doNotUse, .planned, .next].contains(s.status) {
+                if case .cleared? = stuckWatch.forget(s.id), let open = openDecision[s.id], decisions.first(where: { $0.id == open })?.isStuck == true {
+                    closeDecision(open, answeredInTerminal: false, session: s); changed = true
+                }
+                continue
+            }
+            let young = now.timeIntervalSince(s.launchedAt ?? now) < 180
+            guard s.status != .running || young, now.timeIntervalSince(lastStuckCheck[s.id] ?? .distantPast) >= 5 else { continue }
+            lastStuckCheck[s.id] = now
+            let seen = StuckPrompt.read(text(s, lines: 60), agent: s.agent)
+            switch stuckWatch.observe(sessionId: s.id, seen: seen, now: now) {
+            case .report(let r)?:
+                if fileStuck(r, s, now: now) { changed = true }
+            case .cleared?:
+                if let open = openDecision[s.id], decisions.first(where: { $0.id == open })?.isStuck == true {
+                    closeDecision(open, answeredInTerminal: true, session: s); changed = true
+                }
+            case nil:
+                // A card left open from before a restart, its prompt gone: close it.
+                if seen == nil, let open = openDecision[s.id], decisions.first(where: { $0.id == open })?.isStuck == true {
+                    closeDecision(open, answeredInTerminal: true, session: s); changed = true
+                }
+                // Its card was closed by a status change while the prompt is still there: file it again.
+                if let seen, stuckWatch.isReported(s.id), openDecision[s.id] == nil,
+                   fileStuck(StuckPrompt.Report(sessionId: s.id, kind: seen.kind, question: seen.question, since: now), s, now: now) {
+                    changed = true
+                }
+            }
+        }
+        return changed
+    }
+
+    private func fileStuck(_ r: StuckPrompt.Report, _ s: Live, now: Date) -> Bool {
+        guard openDecision[s.id] == nil else { return false }   // it already has a card in the Inbox
+        let d = StuckPrompt.decision(r, name: s.name, agent: s.agent, repo: s.repoPath, now: now)
+        decisions.append(d)
+        openDecision[s.id] = d.id
+        store?.save(d, sessionName: s.name)
+        return true
     }
 
     // MARK: Captions (ENGINES §1)

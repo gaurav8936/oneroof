@@ -139,7 +139,9 @@ enum SessionCtl {
             throw Failure(code: .notFound, message: "this session (\(caller)) is not in One Roof's records")
         }
         let started = try list().filter { ($0["parent"] as? String) == caller && Delegation.isDelegated(label: $0["label"] as? String ?? "") }.count
-        if let why = Delegation.refusal(policy: lead.orchestration?.crew?.subagents, agent: agent, started: started) {
+        // ONR-108: the lead was launched with "No waiting: trust and fences" on: fence the helper, trust its folder.
+        let fenced = ProcessInfo.processInfo.environment[Delegation.noWaitingEnv] == "1"
+        if let why = Delegation.refusal(policy: lead.orchestration?.crew?.subagents, agent: agent, started: started, fenced: fenced) {
             throw Failure(code: .denied, message: why)
         }
         guard let argv = Delegation.command(agent: agent, model: model, task: task) else {
@@ -147,6 +149,13 @@ enum SessionCtl {
         }
         var runOpts = ["--label", Delegation.label(agent: agent, n: started + 1)]
         if let cwd = value(opts, "--cwd") { runOpts += ["--cwd", cwd] }
+        if fenced {
+            let env = ProcessInfo.processInfo.environment
+            let here = FileManager.default.currentDirectoryPath
+            let given = value(opts, "--cwd") ?? here
+            let cwd = given.hasPrefix("/") || given.hasPrefix("~") ? given : (here as NSString).appendingPathComponent(given)
+            AgentTrust.register(folder: cwd, agent: agent, accountHome: AgentTrust.accountHome(agent: agent, env: env))
+        }
         return try start(runOpts + ["--"] + argv, json: json)
     }
 

@@ -91,6 +91,7 @@ public struct Decision: Codable, Equatable, Identifiable, Sendable {
     /// What the card says: the engine's title, or the agent's own question when the prompt was not recognised.
     /// (Moved from the app for the Inbox, LAB-2042.)
     public var headline: String {
+        if isStuck { return String(pattern.dropFirst(StuckPrompt.decisionPrefix.count)) }   // ONR-108
         if isQuestion { return "\(agent.displayName) asked: " + pattern.dropFirst(Decision.questionPrefix.count) }
         if isFinished { return "\(agent.displayName) finished · waiting for you" }
         if pattern.hasPrefix("ask:") { return "\(agent.displayName) is asking: " + pattern.dropFirst(4) }

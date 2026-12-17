@@ -341,6 +341,7 @@ extension AppModel {
         let roles = CompanionRoles.load()
         var roleOf: [AgentKind: CompanionRole] = [:]
         var modelOf: [AgentKind: String] = [:]
+        var companionIdOf: [AgentKind: String] = [:]   // ONR-108: each companion's scratch folder is named by its id
         if let crew = orch.crew {
             // Review R5 #3: with a saved Crew only its per-change companions check a change; none (plan-only, empty,
             // all switched off) means no round at all — the old reviewer is only for sessions without a Crew.
@@ -350,6 +351,7 @@ extension AppModel {
             for c in each {
                 roleOf[c.agent] = CompanionRoles.role(c.role, in: roles)
                 if let m = c.model, !m.isEmpty { modelOf[c.agent] = m }   // review R5 #4: the companion's own model
+                companionIdOf[c.agent] = c.id
             }
         } else if orch.dualReview == true {
             let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
@@ -365,11 +367,21 @@ extension AppModel {
         let previous = orch.rounds.isEmpty ? [] : orch.activeReviewers
 
         var parts: [ReviewerVerdict] = []
+        // ONR-108: "No waiting: trust and fences" on: companions start in their own scratch folder, read-only on the lead's
+        // tree; a tool that cannot be fenced (Kimi) does not start, and its slot says why.
+        let fenced = settings.noWaitingTrustAndFences
+        let sessionData = (reviewDir as NSString).deletingLastPathComponent
         for agent in agents {
             let file = agents.count == 1 ? "verdict.md" : "verdict-\(agent.rawValue).md"
             let verdictPath = (reviewDir as NSString).appendingPathComponent(file)
+            let scratch = RoleProfile.scratchFolder(sessionData: sessionData, companionId: companionIdOf[agent] ?? "reviewer-\(agent.rawValue)")
+            let fence = RoleProfile.companion(agent: agent, leadTree: repo, scratch: scratch, verdictFolder: reviewDir)
+            if fenced, let why = fence.unavailable {
+                parts.append(ReviewerVerdict(agent: agent, sessionId: nil, verdictPath: verdictPath, verdict: .error, summary: why))
+                continue
+            }
             try? FileManager.default.removeItem(atPath: verdictPath)
-            let prompt = OrchestrationPlanner.reviewerPrompt(
+            let basePrompt = OrchestrationPlanner.reviewerPrompt(
                 coderName: item.session.name,
                 coderAgent: item.session.agent,
                 repoPath: repo,
@@ -381,6 +393,7 @@ extension AppModel {
                 diffSummary: diffSummary,
                 role: roleOf[agent] ?? .reviewer
             )
+            let prompt = fenced ? RoleProfile.companionBrief(leadTree: repo, scratch: scratch) + "\n\n" + basePrompt : basePrompt
             // ONR-56: the standing reviewer of this agent for this primary, from any earlier run, not just this one.
             let prevId = ReviewSessionPolicy.standingReviewer(
                 for: agent, rounds: orch.rounds,
@@ -430,6 +443,13 @@ extension AppModel {
                 revSession.parentSessionId = item.id
                 // Read-only review runs in Auto/Full so it doesn't stall on every `git diff` command.
                 revSession.permissionMode = agent.isHosted ? .manual : .auto
+                if fenced {
+                    // ONR-108: the fence's flags set the mode (no prompts); the agent starts in its scratch folder.
+                    try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
+                    revSession.agentArgs = fence.args
+                    revSession.workFolder = scratch
+                    revSession.fenceRole = .companion
+                }
                 // ONR-19: the reviewer lives in its coder's window and never takes the selection away.
                 placeInWorkspace(revSession.id, of: item)
                 createPlanned(revSession, launchNow: true, select: false)

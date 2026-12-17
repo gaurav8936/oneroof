@@ -124,6 +124,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var removedAccounts: [String]
     /// LAB-3134: Gemini CLI is off by default (Antigravity replaces it for Google models); turn on in Settings if needed.
     public var enableGeminiCLI: Bool
+    /// ONR-108 · Settings › Agents › "No waiting: trust and fences". On: One Roof registers trust for the folders it
+    /// launches agents into (`AgentTrust`) and starts every agent prompt-free inside its role fence (`RoleProfile`).
+    /// Off (default, owner 2026-12-17): launches behave exactly as before. The stuck-prompt watchdog runs either way.
+    public var noWaitingTrustAndFences: Bool
     /// The look, or nil when the panels were customised one by one.
     public var look: Look? {
         get { Look(rawValue: lookName) }
@@ -144,6 +148,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         accounts = []
         removedAccounts = []
         enableGeminiCLI = false
+        noWaitingTrustAndFences = false
         stepReview = false
         alwaysShowComposer = false
         terminalApprovalCard = false
@@ -248,6 +253,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         accounts = (try? c.decodeIfPresent([AgentAccount].self, forKey: .accounts)) ?? []
         removedAccounts = (try? c.decodeIfPresent([String].self, forKey: .removedAccounts)) ?? []
         enableGeminiCLI = (try? c.decodeIfPresent(Bool.self, forKey: .enableGeminiCLI)) ?? false
+        noWaitingTrustAndFences = (try? c.decodeIfPresent(Bool.self, forKey: .noWaitingTrustAndFences)) ?? false
         permissionDefaultsVersion = (try? c.decodeIfPresent(Int.self, forKey: .permissionDefaultsVersion)) ?? 0
         // LAB-1935 (owner 10-31): Antigravity moves to Full once, even where Auto was saved; a later choice stays.
         if permissionDefaultsVersion < 1 {
