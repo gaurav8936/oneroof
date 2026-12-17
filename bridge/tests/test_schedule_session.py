@@ -27,6 +27,12 @@ class ParseTime(unittest.TestCase):
             self.assertIsNone(schedule.parse_time(t), t)
 
 
+class AppFolder(unittest.TestCase):
+    def test_reads_the_apps_own_folder_not_ONEROOF_DATA(self):
+        # On a One Roof Mac ONEROOF_DATA names the release data folder; the app reads requests in Application Support.
+        self.assertTrue(schedule.SUPPORT.endswith("Library/Application Support/One Roof") or "ONEROOF_SUPPORT" in os.environ)
+
+
 class HelperArgs(unittest.TestCase):
     def test_schedule_is_an_action_with_its_keys(self):
         self.assertIn("session.schedule", macrequests.OTHER_ACTIONS)

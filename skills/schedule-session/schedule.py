@@ -21,7 +21,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "bridge"))
 import macrequests  # noqa: E402
 
-SUPPORT = os.environ.get("ONEROOF_DATA") or os.path.expanduser("~/Library/Application Support/One Roof")
+# The app's own folder (where it reads requests). Not ONEROOF_DATA: on a One Roof Mac that names the release data folder
+# (2026-12-17 validation: the command looked there, found no app.json and said One Roof was not open).
+SUPPORT = os.environ.get("ONEROOF_SUPPORT") or os.path.expanduser("~/Library/Application Support/One Roof")
 
 
 def parse_time(text):
