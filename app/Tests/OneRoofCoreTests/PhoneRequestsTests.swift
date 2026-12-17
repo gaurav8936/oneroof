@@ -79,6 +79,7 @@ final class PhoneRequestsTests: XCTestCase {
         XCTAssertEqual(PhoneRequests.rounds("9"), 5)
         XCTAssertEqual(PhoneRequests.rounds("x"), 3)
         XCTAssertEqual(PhoneRequests.subagents("3"), 3)
+        XCTAssertEqual(PhoneRequests.subagents("1"), 1)   // offered on the Mac (Up to 1)
         XCTAssertEqual(PhoneRequests.subagents("4"), 0)
     }
 

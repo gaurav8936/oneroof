@@ -163,7 +163,9 @@ public enum PhoneRequests {
 
     /// Review rounds and subagent caps as the New Session sheet offers them.
     public static func rounds(_ s: String) -> Int { max(1, min(5, Int(s) ?? 3)) }
-    public static func subagents(_ s: String) -> Int { [0, 2, 3, 5].contains(Int(s) ?? 0) ? (Int(s) ?? 0) : 0 }
+    /// The helper caps New Session offers (Up to 1 · 2 · 3 · 5), or 0 (off). 2026-12-17 validation: "1" (offered on the
+    /// Mac) was read as off, so a request for one helper silently got none.
+    public static func subagents(_ s: String) -> Int { [0, 1, 2, 3, 5].contains(Int(s) ?? 0) ? (Int(s) ?? 0) : 0 }
 }
 
 /// Review R1 (Antigravity #1): requests being handled. The app reads the folder every second; an action that answers
