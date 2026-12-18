@@ -52,6 +52,9 @@ final class EngineHub {
     private var decisions: [Decision] = []
     private var chapters: [String: [Chapter]] = [:]
     private var lastSubagentScan: [String: Date] = [:]
+    /// ONR-186: each Codex session's own thread id, and every rollout's meta read so far (nil: not a subagent's).
+    private var codexThreads: [String: String] = [:]
+    private var codexMetas: [String: CodexSubagents.Meta?] = [:]
     private var scannedStatus: [String: SessionStatus] = [:]
     private var subagents: [String: [Subagent]] = [:]
     private var lastCaption: [String: Caption] = [:]
@@ -174,6 +177,12 @@ final class EngineHub {
             scannedStatus[s.id] = statuses[s.id]
             lastSubagentScan[s.id] = now
             if scanSubagents(s, now: now) { changed = true }
+        }
+        // ONR-186: Codex subagents (its multi-agent tools, its guardian reviewer), from rollouts naming the lead's thread.
+        for s in live where s.agent == .codex && s.status.isLive
+            && now.timeIntervalSince(lastSubagentScan[s.id] ?? .distantPast) > (s.visible ? 5 : 20) {
+            lastSubagentScan[s.id] = now
+            if scanCodexSubagents(s, now: now) { changed = true }
         }
         if changed { publishAll() }
     }
@@ -592,6 +601,34 @@ final class EngineHub {
         let started = list.filter { !before.contains($0.id) && $0.ended == nil }.map(\.name)
         if !started.isEmpty, let e = FeedSignals.subagentsStarted(sessionId: s.id, names: started, at: now) { add(e) }
         guard list != subagents[s.id] ?? [] else { return false }
+        subagents[s.id] = list
+        return true
+    }
+
+    /// ONR-186: a Codex lead's subagents. Its thread is found once (as Resume finds it: folder, launch time, account);
+    /// rollout metas are read once per file and kept; a child's tail is read each scan for its status and words.
+    private func scanCodexSubagents(_ s: Live, now: Date) -> Bool {
+        guard let launched = s.launchedAt else { return false }
+        let number = AgentAccounts.number(s.account, agent: .codex)
+        if codexThreads[s.id] == nil,
+           let id = AgentResume.find(.codex, folder: s.launchDirectory, launchedAt: launched, number: number) { codexThreads[s.id] = id }
+        guard let lead = codexThreads[s.id] else { return false }
+        let fm = FileManager.default
+        var metas: [CodexSubagents.Meta] = []
+        for dir in CodexSubagents.dayFolders(home: AgentAccounts.folder(.codex, number), from: launched, to: now) {
+            for f in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where f.hasPrefix("rollout-") && f.hasSuffix(".jsonl") {
+                let path = dir + "/" + f
+                if codexMetas[path] == nil { codexMetas[path] = .some(CodexSubagents.readMeta(path).flatMap { $0.parent == nil ? nil : $0 }) }
+                if case .some(.some(let m)) = codexMetas[path] { metas.append(m) }
+            }
+        }
+        let list = CodexSubagents.subagents(lead: lead, metas: metas, sessionId: s.id, now: now,
+            tail: { String(decoding: Self.tail($0, bytes: 512 << 10) ?? Data(), as: UTF8.self) },
+            modified: { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date })
+        guard list != subagents[s.id] ?? [] else { return false }
+        let before = Set((subagents[s.id] ?? []).map(\.id))
+        let started = list.filter { !before.contains($0.id) && $0.ended == nil }.map(\.name)
+        if !started.isEmpty, let e = FeedSignals.subagentsStarted(sessionId: s.id, names: started, at: now) { add(e) }
         subagents[s.id] = list
         return true
     }

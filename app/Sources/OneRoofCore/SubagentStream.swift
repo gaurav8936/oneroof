@@ -44,8 +44,13 @@ public enum SubagentStream {
             out.append(SubagentStreamLine(id: out.count, kind: kind, text: t, at: at))
         }
         for raw in jsonl.split(separator: "\n", omittingEmptySubsequences: true) {
-            guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-                  let message = obj["message"] as? [String: Any], let role = message["role"] as? String else { continue }
+            guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { continue }
+            // ONR-186: a Codex rollout line (`type` + `payload`).
+            if let payload = obj["payload"] as? [String: Any], obj["message"] == nil {
+                codexLine(obj["type"] as? String, payload, at: (obj["timestamp"] as? String).flatMap(ClaudeTranscript.date), add: add)
+                continue
+            }
+            guard let message = obj["message"] as? [String: Any], let role = message["role"] as? String else { continue }
             let at = (obj["timestamp"] as? String).flatMap(ClaudeTranscript.date)
             if let text = message["content"] as? String {
                 add(role == "assistant" ? .said : .asked, text, at)
@@ -73,6 +78,66 @@ public enum SubagentStream {
             }
         }
         return out
+    }
+
+    // MARK: Codex (ONR-186)
+
+    /// One Codex rollout line: its own words, what it was asked (not the instructions Codex prepends), each tool call and
+    /// the first lines of its output, and the final message when its task completes. Reasoning and settings are not shown.
+    static func codexLine(_ type: String?, _ p: [String: Any], at: Date?, add: (SubagentStreamLine.Kind, String, Date?) -> Void) {
+        switch (type, p["type"] as? String) {
+        case ("response_item", "message"):
+            let text = codexText(p["content"])
+            switch p["role"] as? String {
+            case "assistant": add(.said, text, at)
+            case "user": if isRequest(text) { add(.asked, text, at) }
+            default: break   // developer instructions
+            }
+        case ("response_item", let t?) where t == "function_call" || t == "custom_tool_call" || t == "local_shell_call":
+            add(.tool, codexToolLine(p), at)
+        case ("response_item", let t?) where t.hasSuffix("_call_output"):
+            let out = codexOutput(p["output"])
+            add(out.error ? .error : .result, clip(out.text), at)
+        case ("event_msg", "task_complete"):
+            if let m = p["last_agent_message"] as? String { add(.handback, m, at) }
+        default:
+            break
+        }
+    }
+
+    /// The text of a Codex message's content parts.
+    public static func codexText(_ content: Any?) -> String {
+        if let s = content as? String { return s }
+        return (content as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+    }
+
+    /// A user message that is a request, not the context Codex prepends (AGENTS.md, environment, permissions).
+    public static func isRequest(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return false }
+        return !(t.hasPrefix("<") || t.hasPrefix("# AGENTS.md") || t.hasPrefix("<environment_context>"))
+    }
+
+    static func codexToolLine(_ p: [String: Any]) -> String {
+        let name = p["name"] as? String ?? (p["type"] as? String == "local_shell_call" ? "shell" : "tool")
+        var input: [String: Any] = [:]
+        if let a = p["arguments"] as? String, let d = a.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { input = o }
+        else if let a = p["arguments"] as? [String: Any] { input = a }
+        if let cmd = input["command"] as? [String] { input["command"] = cmd.joined(separator: " ") }
+        if let action = p["action"] as? [String: Any], let cmd = action["command"] as? [String] { input["command"] = cmd.joined(separator: " ") }
+        if input.isEmpty, let raw = p["input"] as? String { input["command"] = raw }
+        return toolLine(name: name, input: input)
+    }
+
+    static func codexOutput(_ v: Any?) -> (text: String, error: Bool) {
+        if let s = v as? String {
+            if let d = s.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                let code = (o["metadata"] as? [String: Any])?["exit_code"] as? Int
+                return ((o["output"] as? String) ?? s, (code ?? 0) != 0)
+            }
+            return (s, false)
+        }
+        return (codexText(v), false)
     }
 
     /// "Bash(git status)", "Read(path/to/file.swift)", "Edit(file.swift)", "Grep(pattern)".
