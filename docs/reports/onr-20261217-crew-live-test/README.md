@@ -45,6 +45,23 @@ and the other found a real defect, ONR-161, which is fixed on live in `bdb4af13`
 - Worktree paths are made absolute.
 - The verdict-delivered check reads the lead's queue, because the lead's screen always mentions "verdict".
 
+## Rerun · 20:18 · dev 2.2.6-dev.17+723d3004 (includes ONR-161)
+
+| Case | Passed | Notes |
+|---|---|---|
+| C1 | 16 / 17 | **Both reviewers answered**, the Antigravity one included (it received round 1: ONR-161 fixed). It reviewed only the worktree commit (scope fix). The one miss was a test gap: Antigravity's headless mode prints only its final reply, so its run ID was not on screen. Subagents now put the RUN= line in their reply. |
+| C2 | 17 / 17 | Antigravity lead with a Claude and a Codex subagent. Round 1 started at once, and both verdicts came back. |
+
+**Found by the rerun (ONR-163):** a lead is told to stop and wait for the review result, but a PASS, or findings on the last allowed round, sent it nothing. Both leads waited forever, which is the "static" crew the owner saw. Fixed in `88d4a94f`: every settled round now tells the lead how it ended.
+
+**Reviews of the suite (Codex rounds 2 and 3, forwarded by the ONR-149 lane), fixed in `953fd590` and `88d4a94f`:**
+- The cache copy now stages every file before publishing.
+- The timings are now completion-driven: copy plus OpenCode start takes 0.99 s.
+- Delivery needs proof, not just an empty queue.
+- A failed `roof ls` is never read as "nothing running".
+- The first subagent proves `git status` succeeded by writing a marker.
+- Another worktree's write is not a main-checkout write.
+
 ## Next
 
-Rerun C1 and C2 on a build with `bdb4af13`. Done when both reviewers return verdicts, and the Antigravity lead receives its verdict and ends with its crew.
+Run C1 to C4 on a build with `88d4a94f`. Done when every lead receives its outcome and ends with its crew.
