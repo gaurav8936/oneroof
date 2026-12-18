@@ -137,3 +137,20 @@ final class ClaudeReviewFixTests: XCTestCase {
         XCTAssertTrue(Session.agyBusy(busy)); XCTAssertFalse(Session.agyBusy(idle))
     }
 }
+
+/// ONR-171: a reviewer reused for a later round could not write its verdict when its fence named one round's folder.
+final class VerdictFenceTests: XCTestCase {
+    func test_ONR171_roundOnlyFenceIsRecognised_sessionFolderIsNot() {
+        let base = "/w/labs/oneroof/scratchpad/review-loops/B2E26436-B9AE"
+        XCTAssertTrue(RoleProfile.roundOnlyFence(args: ["--add-dir", base + "/companions/reviewer-2", "--add-dir", base + "/round-3"], writable: []))
+        XCTAssertTrue(RoleProfile.roundOnlyFence(args: [], writable: [base + "/round-12/"]))
+        XCTAssertFalse(RoleProfile.roundOnlyFence(args: ["--add-dir", base + "/companions/reviewer-2", "--add-dir", base], writable: []))
+        XCTAssertFalse(RoleProfile.roundOnlyFence(args: [], writable: []))
+    }
+
+    func test_ONR171_theSessionFolderFenceCoversEveryRound() {
+        let base = "/w/scratchpad/review-loops/S1"
+        let f = RoleProfile.companion(agent: .agy, leadTree: "/w", scratch: base + "/companions/c", verdictFolder: base)
+        XCTAssertTrue(f.writable.contains(base), "every round-N folder lies inside the session folder")
+    }
+}

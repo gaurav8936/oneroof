@@ -115,6 +115,11 @@ public enum RoleProfile {
     }
 
     /// Read-only shell commands a Claude companion may run without asking (everything else is refused, not asked).
+    /// ONR-171 · a companion whose write fence names one round's folder (`…/round-3`) as its only verdict folder.
+    public static func roundOnlyFence(args: [String], writable: [String]) -> Bool {
+        (args + writable).contains { $0.range(of: #"/review-loops/[^/]+/round-\d+/?$"#, options: .regularExpression) != nil }
+    }
+
     public static let claudeReadOnlyBash: [String] = [
         "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(git status*)", "Bash(git blame*)",
         "Bash(git -C * diff*)", "Bash(git -C * log*)", "Bash(git -C * show*)", "Bash(git -C * status*)",

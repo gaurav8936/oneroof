@@ -538,7 +538,9 @@ extension AppModel {
             let file = agents.count == 1 ? "verdict.md" : "verdict-\(agent.rawValue).md"
             let verdictPath = (reviewDir as NSString).appendingPathComponent(file)
             let scratch = RoleProfile.scratchFolder(sessionData: sessionData, companionId: companionIdOf[agent] ?? "reviewer-\(agent.rawValue)")
-            let fence = RoleProfile.companion(agent: agent, leadTree: repo, scratch: scratch, verdictFolder: reviewDir)
+            // ONR-171: fenced to the session's whole review folder, not this round's: a reviewer is reused for later
+            // rounds (round-N+1/…), and a round-only fence refused its next verdict (as standby companions never were).
+            let fence = RoleProfile.companion(agent: agent, leadTree: repo, scratch: scratch, verdictFolder: sessionData)
             if fenced, let why = fence.unavailable {
                 parts.append(ReviewerVerdict(agent: agent, sessionId: nil, verdictPath: verdictPath, verdict: .error, summary: why))
                 continue
@@ -566,6 +568,10 @@ extension AppModel {
                           alive: $0.liveAgent != nil && $0.status != .exited, startedAt: $0.session.launchedAt)
                 }) ?? previous.first(where: { $0.agent == agent })?.sessionId
             let prevItem = prevId.flatMap { self.item($0) }
+            // ONR-171: a reviewer started (before this fix) with a single round's folder as its fence cannot write a
+            // later round's verdict; it is replaced by a fresh one instead of being reused.
+            let roundOnlyFence = prevItem.map { RoleProfile.roundOnlyFence(args: $0.session.agentArgs,
+                                                                          writable: $0.session.openCodeRun?.writable ?? []) } ?? false
             let decision = ReviewSessionPolicy.decide(.init(
                 reviewerSessionId: prevId,
                 reviewerAlive: prevItem.map { $0.liveAgent != nil && $0.status != .exited } ?? false,
@@ -573,7 +579,7 @@ extension AppModel {
                 wantedAgent: agent,
                 roundsWithReviewer: prevId.map { ReviewSessionPolicy.roundsReviewed(by: $0, in: orch.rounds) } ?? 0,
                 deadlocked: ReviewSessionPolicy.isDeadlocked(orch.rounds, reviewer: agent),
-                ownerAskedFresh: orch.freshReviewerNext == true,
+                ownerAskedFresh: orch.freshReviewerNext == true || roundOnlyFence,
                 reviewerModel: prevItem?.session.model, wantedModel: modelOf[agent]))   // review R6 #3
             switch decision {
             case .reuse(let sid):
