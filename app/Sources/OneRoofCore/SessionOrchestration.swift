@@ -148,6 +148,23 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var freshReviewerNext: Bool?
     /// ONR-115: when One Roof started this session's companions on standby (with the lead, before the first change).
     public var standbyStartedAt: Date?
+    /// ONR-149 · the engine this session's review loop decides on, pinned when the session starts (wire value:
+    /// native | openai_agents | langgraph). Nil on sessions saved before = native.
+    public var engine: String?
+    /// ONR-149 · every decision the engine made for this session (newest last; the opt-in engines also keep their own).
+    public var engineDecisions: [EngineDecision]?
+    /// ONR-149 · why the session is not on the engine chosen in Settings, or why its review paused (runtime missing).
+    public var engineNotice: String?
+
+    /// The pinned engine (native when none was pinned, or the saved value is unknown).
+    public var pinnedEngine: OrchestrationSDKBackend { engine.flatMap(OrchestrationSDKBackend.init(wire:)) ?? .native }
+
+    /// Records a decision, keeping the newest 200.
+    public mutating func record(_ d: EngineDecision) {
+        var all = engineDecisions ?? []
+        all.append(d)
+        engineDecisions = Array(all.suffix(200))
+    }
     /// ONR-85 · the session's Crew (companions, rounds per change, subagent policy). Nil on sessions saved before:
     /// `crewSetup` then builds it from the fields above.
     /// Review R6 #2 · the one round limit every check reads: a saved Crew's rounds per change, else the session's own

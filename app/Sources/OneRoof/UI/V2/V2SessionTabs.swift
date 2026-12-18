@@ -168,6 +168,10 @@ struct V2SessionTabs: View {
                     .font(.system(size: 11, weight: .semibold))
                 if !compact {
                     Text(shortText).ui(11, .semibold).lineLimit(1)
+                    // ONR-149: the engine this session's review loop decides on.
+                    if orch.adversarialReviewEnabled {
+                        Text("· \(orch.pinnedEngine.shortName)").ui(11).lineLimit(1)
+                    }
                 }
             }
             .foregroundStyle(tint)
@@ -177,6 +181,7 @@ struct V2SessionTabs: View {
             .fixedSize()
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Review \(shortText), engine \(orch.pinnedEngine.shortName)")
         .help(orch.statusLine.isEmpty ? "Session orchestration & adversarial review loop" : orch.statusLine)
         .popover(isPresented: $showOrchestratorPopover, arrowEdge: .bottom) {
             orchestratorPopover(item: item, orch: orch)
@@ -193,6 +198,16 @@ struct V2SessionTabs: View {
                     .foregroundStyle(orch.reviewPhase == .passed ? t.statusDone.color : orch.reviewPhase == .needsDecision ? t.needsText.color : t.accentText.color)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Capsule().fill(t.card.color))
+            }
+            if orch.adversarialReviewEnabled {
+                // ONR-149: which engine decides this session's review loop, and its latest decisions.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("ENGINE · \(orch.pinnedEngine.displayName.uppercased())").ui(10, .semibold).foregroundStyle(t.text3.color)
+                    if let n = orch.engineNotice { Text(n).ui(11).foregroundStyle(t.needsText.color) }
+                    ForEach(Array((orch.engineDecisions ?? []).suffix(4).enumerated()), id: \.offset) { _, d in
+                        Text("\(d.event) → \(d.decision): \(d.reason)").ui(11).foregroundStyle(t.text2.color).lineLimit(2)
+                    }
+                }
             }
             if let why = orch.routingReason, !why.isEmpty {
                 Text("Auto-routed: \(why)").ui(11.5).foregroundStyle(t.text2.color)

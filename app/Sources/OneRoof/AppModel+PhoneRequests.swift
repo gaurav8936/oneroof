@@ -180,6 +180,7 @@ extension AppModel {
         }
         o.crew = CrewSetup(companions: companions, roundsPerChange: rounds,
                            subagents: SubagentPolicy(mode: cap > 0 ? .managed : .off, cap: cap, allowed: o.delegationRoster.map(\.agent)))
+        pinEngine(&o)   // ONR-149
         var opening = r.arg("prompt")
         let block = OrchestrationPlanner.delegationPromptBlock(for: o)
         if !block.isEmpty { opening = opening.isEmpty ? block : opening + "\n\n" + block }

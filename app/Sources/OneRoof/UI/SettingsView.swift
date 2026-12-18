@@ -463,19 +463,8 @@ struct SettingsView: View {
                 Text("On: when an agent needs a command only you may run, it can send it with `roof ask --script` as a Shell card (Mac, iPhone, iPad): the exact script, why, Allow once or Deny. One Roof runs it once, as you, if it is unchanged, and the agent carries on. Off: nothing changes; agents hand you the command as text. Applies to sessions started after you change it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            // ONR-128 (ONR-LANGGRAPH Phase 1) · Multi-SDK Switcher (independent of trust & fences).
-            Section("Orchestration SDK") {
-                Picker("Runtime", selection: $model.settings.orchestrationSDK) {
-                    ForEach(OrchestrationSDKBackend.allCases) { backend in
-                        Text(backend.displayName).tag(backend)
-                    }
-                }
-                .accessibilityLabel("Orchestration SDK")
-                Text(model.settings.orchestrationSDK.summary)
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Applies to new orchestration runs only; in-flight runs keep the engine they started on. If the local LangGraph sidecar is unavailable, One Roof falls back safely to native orchestration.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            // ONR-148/149 · Orchestration engine: native (default) · OpenAI Agents SDK · LangGraph.
+            OrchestrationEngineSection(model: model)
             ForEach(AgentKind.allCases.filter { $0.isAgent && model.settings.isAgentEnabled($0) }) { agent in
                 Section(agent.displayName) {
                     Picker("Mode", selection: Binding(
@@ -708,5 +697,38 @@ final class SettingsWindowController: NSWindowController {
         w.isReleasedWhenClosed = false
         self.init(window: w)
         w.center()
+    }
+}
+
+/// ONR-149 · Settings › Permissions › Orchestration engine (three-way; native is the default).
+struct OrchestrationEngineSection: View {
+    @ObservedObject var model: AppModel
+    @State private var runtime: ReviewEngineRuntimeStatus? = AppModel.engineRuntime
+
+    var body: some View {
+        Section("Orchestration engine") {
+            Picker("Engine", selection: $model.settings.orchestrationSDK) {
+                ForEach(OrchestrationSDKBackend.allCases) { engine in
+                    Text(engine.displayName).tag(engine)
+                }
+            }
+            .accessibilityLabel("Orchestration engine")
+            Text(model.settings.orchestrationSDK.summary)
+                .font(.caption).foregroundStyle(.secondary)
+            Text(availability)
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityLabel("Engine availability: \(availability)")
+            Text("Applies to sessions started after you change it: a running session keeps the engine it started on. Every engine starts the same visible lead and reviewer sessions; only who decides the review loop's next step changes. If the opt-in engines' runtime is missing, new sessions start on One Roof native with a notice.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear { model.refreshEngineRuntime { runtime = $0 } }
+        .onChange(of: model.settings.orchestrationSDK) { _, _ in model.refreshEngineRuntime { runtime = $0 } }
+    }
+
+    private var availability: String {
+        let e = model.settings.orchestrationSDK
+        guard e.needsRuntime else { return "Available: built into One Roof." }
+        guard let r = runtime else { return "Checking the runtime…" }
+        return r.available ? "Available: runtime \(r.detail)." : "Not available: \(r.detail). New sessions start on One Roof native."
     }
 }

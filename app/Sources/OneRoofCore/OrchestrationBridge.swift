@@ -5,30 +5,71 @@ import Foundation
 // optional local LangGraph / OpenAI-reference runtime exchange typed JSON over stdio without
 // linking Python into One Roof.
 
-/// Selectable orchestration runtime behind One Roof's Multi-SDK Switcher.
+/// ONR-148 · The orchestration engine a session runs on (Settings › Permissions › Orchestration engine).
+/// `native` is One Roof's own Swift engine (the default; it uses no SDK). The two opt-in engines run in the optional
+/// Python runtime (`orchestration/`, `oneroof-orch`) and only make the review loop's decisions; Swift still does the
+/// work on screen. A session keeps the engine it started on (`SessionOrchestration.engine`).
 public enum OrchestrationSDKBackend: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// Default: existing native Swift orchestration modeled on OpenAI Agents SDK primitives.
-    case openaiSDK = "openai_sdk"
-    /// Optional local LangGraph StateGraph runtime (SQLite checkpoints, Send() fan-out, interrupt() Inbox gates).
+    case native = "native"
+    case openAIAgents = "openai_agents"
     case langGraph = "langgraph"
 
     public var id: String { rawValue }
 
+    /// The Phase 1 picker saved "openai_sdk" for what was really the native engine; it reads back as native.
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        guard let v = OrchestrationSDKBackend(wire: raw) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown engine \(raw)"))
+        }
+        self = v
+    }
+
+    /// A wire value, including the legacy "openai_sdk" (= native). Nil for anything else.
+    public init?(wire: String) {
+        if wire == "openai_sdk" { self = .native; return }
+        guard let v = OrchestrationSDKBackend(rawValue: wire) else { return nil }
+        self = v
+    }
+
     public var displayName: String {
         switch self {
-        case .openaiSDK: return "OpenAI SDK (Native Swift)"
-        case .langGraph: return "LangGraph (StateGraph)"
+        case .native: return "One Roof native (default)"
+        case .openAIAgents: return "OpenAI Agents SDK"
+        case .langGraph: return "LangGraph"
         }
     }
 
-    public var summary: String {
+    /// The short name the review banner shows.
+    public var shortName: String {
         switch self {
-        case .openaiSDK:
-            return "Runs One Roof's built-in Swift orchestrator modeled on OpenAI Agents SDK loops. No Python sidecar needed."
-        case .langGraph:
-            return "Runs flows on a local LangGraph StateGraph with SQLite checkpoints, parallel Send() reviewers, and durable Inbox interrupts—aligned with localhost LangGraph deployments."
+        case .native: return "Native"
+        case .openAIAgents: return "OpenAI Agents SDK"
+        case .langGraph: return "LangGraph"
         }
     }
+
+    /// Needs the optional Python runtime (`oneroof-orch`).
+    public var needsRuntime: Bool { self != .native }
+
+    public var summary: String {
+        switch self {
+        case .native:
+            return "One Roof's own Swift engine, as today. No Python, no SDK."
+        case .openAIAgents:
+            return "The review loop's decisions are made by the OpenAI Agents SDK (an Agent with decision tools, Runner, an output guardrail, a SQLite session), with no API calls: its model is a One Roof policy. Reviewers and the lead stay visible One Roof sessions."
+        case .langGraph:
+            return "The review loop's decisions are made by a LangGraph StateGraph with SQLite checkpoints, so every decision is kept and can be replayed. Reviewers and the lead stay visible One Roof sessions."
+        }
+    }
+}
+
+/// The Phase 1 prototype bridge's backends (`oneroof-orch run|resume`, scripted flows). `openai_sdk` there is a Python
+/// copy of the native engine (a parity reference), not the OpenAI Agents SDK.
+public enum OrchPrototypeBackend: String, Codable, CaseIterable, Identifiable, Sendable {
+    case nativeReference = "openai_sdk"
+    case langGraph = "langgraph"
+    public var id: String { rawValue }
 }
 
 public enum OrchFlowKind: String, Codable, Equatable, Sendable {
@@ -325,7 +366,7 @@ public struct OrchResumeEnvelope: Codable, Equatable, Sendable {
 public struct OrchTraceEvent: Codable, Equatable, Sendable {
     public var step: Int
     public var node: String
-    public var backend: OrchestrationSDKBackend
+    public var backend: OrchPrototypeBackend
     public var detail: String
     public var stateSnapshot: [String: OrchJSONValue]
 
@@ -337,7 +378,7 @@ public struct OrchTraceEvent: Codable, Equatable, Sendable {
     public init(
         step: Int,
         node: String,
-        backend: OrchestrationSDKBackend,
+        backend: OrchPrototypeBackend,
         detail: String,
         stateSnapshot: [String: OrchJSONValue] = [:]
     ) {
@@ -351,7 +392,7 @@ public struct OrchTraceEvent: Codable, Equatable, Sendable {
 
 public struct OrchRunResult: Codable, Equatable, Sendable {
     public var threadId: String
-    public var backend: OrchestrationSDKBackend
+    public var backend: OrchPrototypeBackend
     public var flow: OrchFlowKind
     public var status: OrchRunStatus
     public var roundsCompleted: Int
@@ -542,7 +583,7 @@ public struct OrchestrationBridge: Sendable {
 
     public func runReviewLoop(
         _ spec: OrchReviewLoopSpec,
-        backend: OrchestrationSDKBackend,
+        backend: OrchPrototypeBackend,
         threadID: String
     ) throws -> OrchRunResult {
         guard (1...5).contains(spec.maxRounds) else {
@@ -557,7 +598,7 @@ public struct OrchestrationBridge: Sendable {
     public func resumeReviewLoop(
         _ spec: OrchReviewLoopSpec,
         decision: OrchInboxDecision,
-        backend: OrchestrationSDKBackend,
+        backend: OrchPrototypeBackend,
         threadID: String
     ) throws -> OrchRunResult {
         guard ["approve", "reject", "fix_again"].contains(decision.action) else {
@@ -581,7 +622,7 @@ public struct OrchestrationBridge: Sendable {
 
     public func runObjectivePlan(
         _ spec: OrchObjectivePlanSpec,
-        backend: OrchestrationSDKBackend,
+        backend: OrchPrototypeBackend,
         threadID: String
     ) throws -> OrchRunResult {
         guard !spec.steps.isEmpty else {
@@ -592,7 +633,7 @@ public struct OrchestrationBridge: Sendable {
 
     public func runFactoryRecipe(
         _ spec: OrchFactoryRecipeSpec,
-        backend: OrchestrationSDKBackend,
+        backend: OrchPrototypeBackend,
         threadID: String
     ) throws -> OrchRunResult {
         guard (1...5).contains(spec.maxRounds) else {
@@ -621,7 +662,7 @@ public struct OrchestrationBridge: Sendable {
     private func invokeRun<T: Encodable>(
         _ spec: T,
         flow: OrchFlowKind,
-        backend: OrchestrationSDKBackend,
+        backend: OrchPrototypeBackend,
         threadID: String
     ) throws -> OrchRunResult {
         let stdin = try JSONEncoder().encode(spec)
@@ -665,7 +706,7 @@ public struct OrchestrationBridge: Sendable {
     private func verifyIdentity(
         _ result: OrchRunResult,
         expectedThreadID: String,
-        expectedBackend: OrchestrationSDKBackend,
+        expectedBackend: OrchPrototypeBackend,
         expectedFlow: OrchFlowKind
     ) throws {
         if result.threadId != expectedThreadID {

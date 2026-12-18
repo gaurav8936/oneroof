@@ -1,16 +1,19 @@
 # One Roof orchestration migration plan (ONR-127)
 
-**Status:** Plan · **Date:** 2026-12-17 · **Workstream:** ONR-LANGGRAPH
+**Status:** Plan · **Date:** 2026-12-17 (three-way switch: 2026-12-17, see [00](00_three-way-engine-switch.md)) · **Workstream:** ONR-LANGGRAPH
 
-> **One line:** Ship a native-default SDK picker and tested bridge first, then move one workflow at a time to the same checkpointed graph that runs on localhost.
+> **One line:** Ship a native-default three-way engine picker (native Swift · OpenAI Agents SDK · LangGraph) and a tested bridge first, then move one workflow at a time onto each opt-in engine, proving no regression on native.
+
+> **Update 2026-12-17 · three-way switch.** This plan first described a two-way `openai_sdk ⇄ langgraph` switch whose "OpenAI SDK" default was really One Roof's native Swift engine: One Roof does not use the OpenAI Agents SDK anywhere. The decision in [00_three-way-engine-switch.md](00_three-way-engine-switch.md) replaces that with three engines. Native Swift (`native`) is the default and must not regress, the **real** OpenAI Agents SDK (`openai_agents`) is opt-in, and LangGraph (`langgraph`) is opt-in. Wherever this plan says "both backends" or "both adapters", read "both opt-in engines, compared against native".
 
 ## Executive decision
 
-Adopt a **Multi-SDK Switcher**. Keep Swift in charge of settings, permission policy, the board and Inbox. Choose one transition engine at run creation. Keep every agent visible as a One Roof session under `roofd`, with the same account selection and subscription quotas. The target is $0 marginal API spend on eligible subscription seats. Seats still consume quota. Queue when capacity runs out.
+Adopt a **three-way engine switch**. Keep Swift in charge of settings, permission policy, the board and Inbox. Choose one transition engine at run creation. Keep every agent visible as a One Roof session under `roofd`, with the same account selection and subscription quotas. The target is $0 marginal API spend on eligible subscription seats. Seats still consume quota. Queue when capacity runs out.
 
 | Settings.orchestrationSDK | Wire value | Execution |
 |---|---|---|
-| `openaiSDK` (default) | `openai_sdk` | Existing native Swift orchestration modeled on OpenAI Agents SDK concepts. No Python or provider SDK required. The Python implementation is a parity reference available through the bridge. |
+| `native` (**default**) | `native` | Today's native Swift orchestration (designed in the style of OpenAI Agents SDK concepts, but it uses no SDK). No Python, no bridge, no provider SDK. Must not regress. A saved legacy `openai_sdk` value decodes to `native`. |
+| `openAIAgents` | `openai_agents` | The real `openai-agents` Python package (`Agent`, `Runner`, agents as tools, guardrails, `RunState`) in the optional sidecar. Its turns run on visible `roofd` sessions through a custom SDK `Model` provider, so seats stay at $0 extra (see [00](00_three-way-engine-switch.md)). |
 | `langGraph` | `langgraph` | Swift launches an optional local executable like `llama-server`. A Python StateGraph decides the next step and persists state. Swift links no Python runtime. |
 | Future `pydanticAI` or `claudeSDK` | Reserve until supported | Register an adapter only after it passes the same capability, billing, recovery and visibility tests. No placeholder picker options. |
 
@@ -22,9 +25,10 @@ Read [framework comparison](01_research-graph-frameworks.md), [Swift audit](02_r
 
 | Existing implementation | Migration boundary |
 |---|---|
-| `orchestration/oneroof_orch/contract.py`, `orchestration/oneroof_orch/switcher.py` | Mirror Pydantic DTOs and `RunResult`. Always pass an explicit backend. Python defaults to LangGraph and accepts environment selection. Neither may override the Mac setting. |
-| `orchestration/oneroof_orch/cli.py`, `orchestration/oneroof_orch/executors.py` | Separate JSON transport, scripted replay and authorized live execution. Today omitting `--dry-run` selects live execution. |
-| `orchestration/oneroof_orch/backends/openai_backend.py`, `orchestration/oneroof_orch/backends/langgraph_backend.py` | Compare sequential review and saved pause state against parallel review, reducers, SQLite interrupts and history. Never interchange their serialized states. |
+| `orchestration/oneroof_orch/contract.py`, `orchestration/oneroof_orch/switcher.py` | Mirror Pydantic DTOs and `RunResult`. Always pass an explicit backend (`openai_agents` or `langgraph`; `native` never reaches Python). Today Python defaults to LangGraph and accepts environment selection: remove the default. Neither may override the Mac setting. |
+| `orchestration/oneroof_orch/cli.py`, `orchestration/oneroof_orch/executors.py` | Separate JSON transport, scripted replay and authorized live execution. Today omitting `--dry-run` selects live execution. The live executor must leave finished helper sessions visible (no `roof session kill`). |
+| `orchestration/oneroof_orch/backends/openai_backend.py` | Today a hand-written imitation of the OpenAI Agents SDK that calls no SDK. Rename it to a **native-parity reference** (a Python copy of the Swift behavior, test oracle only). Add `openai_agents_backend.py` on the real `openai-agents` package. |
+| `orchestration/oneroof_orch/backends/langgraph_backend.py` | Compare against the native-parity reference: parallel review, reducers, SQLite interrupts and history. Never interchange serialized states between engines. |
 
 ## Flow ownership and translation
 
@@ -91,16 +95,16 @@ Run these baseline commands from the repository root at every phase. The first P
 
 Capture anonymized native inputs, decisions, selected wires, assignments, retries, gates and terminal evidence. Include saved rows without orchestration, legacy Crew settings and in-progress reviews. Record cold start, idle memory, checkpoint size and latency, restore time and seat minutes on the same Mac. Define supported graph versions and a per-flow admission flag, initially off. Separate intentional policy changes from parity failures.
 
-**Gate.** Run `(cd app && swift test --filter SessionOrchestrationTests)` and `(cd orchestration && uv run pytest -v tests/test_switcher_and_langgraph.py)`. Reproduce the 20-case baseline and demo's findings → second round → waiting → restart → approved sequence on both backends. Verify scripted tests create no live sessions. Freeze fixtures alongside ONR-128 development.
+**Gate.** Run `(cd app && swift test --filter SessionOrchestrationTests)` and `(cd orchestration && uv run pytest -v tests/test_switcher_and_langgraph.py)`. Reproduce the 20-case baseline and demo's findings → second round → waiting → restart → approved sequence on the native-parity reference and LangGraph (the OpenAI Agents SDK engine joins once it exists). Verify scripted tests create no live sessions. Freeze fixtures alongside ONR-128 development.
 
 ### Phase 1 · ONR-128 immediate kickoff — setting, contract and bridge
 
-1. Add `OrchestrationSDKBackend: String, Codable, CaseIterable, Sendable` in proposed `app/Sources/OneRoofCore/OrchestrationBridge.swift`. Set explicit raw values from the decision table. In `app/Sources/OneRoofCore/Settings.swift` the concrete Settings type is `AppSettings`. Add `orchestrationSDK` to its fresh initializer and tolerant keyed decoder. Missing, malformed or unknown preferences select `.openaiSDK` without resetting other settings. Unknown pinned engines require recovery.
+1. Add `OrchestrationSDKBackend: String, Codable, CaseIterable, Sendable` in proposed `app/Sources/OneRoofCore/OrchestrationBridge.swift`. Set explicit raw values from the decision table. In `app/Sources/OneRoofCore/Settings.swift` the concrete Settings type is `AppSettings`. Add `orchestrationSDK` to its fresh initializer and tolerant keyed decoder. Cases are `.native` (default), `.openAIAgents` and `.langGraph`. Missing, malformed or unknown preferences, and the legacy Phase 1 value `openai_sdk`, select `.native` without resetting other settings. `.native` never starts the bridge. Unknown pinned engines require recovery.
 2. Use `app/Sources/OneRoof/Prefs.swift` and `app/Sources/OneRoof/AppModel.swift` unchanged where possible. `Prefs.loadSettings()` loads the blob and the published property's didSet saves JSON under `settings` outside self-test. In `app/Sources/OneRoof/UI/SettingsView.swift` add an Orchestration section to the shared Permissions view, binding a Picker to `$model.settings.orchestrationSDK`. Explain new-run scope, availability and native fallback. Keep trust and fences independent. Show unavailable or pilot-only status until enabled.
 3. Define Codable request, result, trace, gate, decision, history and typed JSON value DTOs with explicit snake-case coding keys. Validate flow-specific inputs and result identity. Add a version/capabilities probe before activation. Refuse unsupported schemas, mismatched thread/backend/flow, unknown statuses and invalid round limits. Preserve extensible output values.
 4. Implement an asynchronous injectable `OrchestrationBridge` process runner. Resolve a trusted executable, pass argv directly, restrict inherited environment, write one UTF-8 JSON document then close stdin. Drain bounded stdout and stderr concurrently off the main actor. Decode the entire stdout document, including pretty-printed JSON. On timeout, cancellation, nonzero exit or malformed reply report a redacted error and reconcile outstanding effects before retry. Cancelling the bridge does not prove child cancellation.
 
-Current CLI forms for bridge fixtures follow. Substitute either `langgraph` or `openai_sdk` for BACKEND. Use the same DB and thread for a run and its resume. The history subcommand is LangGraph-only.
+Current CLI forms for bridge fixtures follow. Substitute `langgraph` or `openai_agents` for BACKEND (today the CLI still accepts `openai_sdk`, the native-parity reference, until the rename lands). Use the same DB and thread for a run and its resume. The history subcommand is LangGraph-only.
 
 ```text
 oneroof-orch run --backend BACKEND --flow review_loop --thread-id THREAD --checkpoint-db DB --workspace ROOT --dry-run
@@ -110,7 +114,7 @@ oneroof-orch history --thread-id THREAD --checkpoint-db DB
 
 Run stdin is the bare spec, also for `objective_plan` and `factory_recipe`. Resume stdin is `{"spec":{...},"decision":{...}}`. History returns an array. Negotiate later extensions explicitly because an older decoder may ignore extra fields. Production native dispatch bypasses this process. Phase 1 bridge calls use scripted execution only.
 
-**Gate.** Add `app/Tests/OneRoofCoreTests/OrchestrationBridgeTests.swift` and `orchestration/tests/test_bridge_contract.py`. Run `(cd app && swift test --filter OrchestrationBridgeTests)` and `(cd orchestration && uv run pytest -q tests/test_bridge_contract.py)`. Exchange golden JSON in both directions for all flows, decisions, nulls, Unicode, nested outputs and history. Assert exact argv for both backends with conflicting environment, no native process spawn, settings persistence across relaunch, unavailable binary, truncated output, timeout and wrong-thread failures. Exercise the actual dry-run CLI against a temporary DB. Verify both Settings layouts show the same choice.
+**Gate.** Add `app/Tests/OneRoofCoreTests/OrchestrationBridgeTests.swift` and `orchestration/tests/test_bridge_contract.py`. Run `(cd app && swift test --filter OrchestrationBridgeTests)` and `(cd orchestration && uv run pytest -q tests/test_bridge_contract.py)`. Exchange golden JSON in both directions for all flows, decisions, nulls, Unicode, nested outputs and history. Assert exact argv for both opt-in engines with conflicting environment, no native process spawn, settings persistence across relaunch, unavailable binary, truncated output, timeout and wrong-thread failures. Exercise the actual dry-run CLI against a temporary DB. Verify both Settings layouts show the same choice.
 
 ### Phase 2 · Adversarial review and Crew
 
@@ -155,7 +159,7 @@ Add the following harnesses before their respective cutovers. These commands def
 (cd orchestration && uv run pytest -q tests/test_parity_soak.py)
 ```
 
-Use 1,000 deterministic seeds per flow with shuffled completions, repeated receipts, crash points before and after launch acknowledgement and gate commit, stale evidence and exhausted seats. Compare native recorded traces and both adapters by logical outcome, required roles, side-effect count, selected wires and remaining budgets. Follow with a 24-hour shadow soak. Require zero unexplained mismatches, duplicate writes, hidden children or metered fallbacks. Report sample counts, latency, memory, store growth and seat minutes against Phase 0. An empty soak cannot pass.
+Use 1,000 deterministic seeds per flow with shuffled completions, repeated receipts, crash points before and after launch acknowledgement and gate commit, stale evidence and exhausted seats. Compare native recorded traces with both opt-in engines (OpenAI Agents SDK and LangGraph) by logical outcome, required roles, side-effect count, selected wires and remaining budgets. Follow with a 24-hour shadow soak. Require zero unexplained mismatches, duplicate writes, hidden children or metered fallbacks. Report sample counts, latency, memory, store growth and seat minutes against Phase 0. An empty soak cannot pass.
 
 For the live smoke use a disposable Git repository, isolated daemon profile, explicitly eligible subscription seats and a bounded task. Observe `roof events` and the One Roof tree. Launch a lead and two reviewers through the picker, force one finding then a pass, restart the sidecar at Inbox, edit a tracked file without changing its status and confirm stale approval fails. Review again and race two approvals. Confirm one terminal receipt, matching child IDs, no orphan reservations and zero additional edits. Repeat with no eligible seats and with the SDK flipped during a gate. Record evidence without raw prompts. A scripted demo cannot satisfy this gate.
 
@@ -168,6 +172,6 @@ For the live smoke use a disposable Git repository, isolated daemon profile, exp
 | Concurrent Inbox, stale diff or delayed mobile command | Claim by revision, check evidence again, expire obsolete cards and retain decision receipts. | Two clients produce one transition. An old answer cannot unlock a later gate. |
 | Seat exhaustion, runaway fan-out or missing fences | Enforce global and per-lead limits before Send, queue eligible work and block unfenced reviewers. No automatic API substitution. | Reconcile reservations and visible children after cancellation, rotation and restart. |
 | Event or replay regression | Disable event admission for affected runs, reconcile from durable receipts and restore the compatible graph driver under one lease. Disable replay independently. | Gap and overlap tests pass with identical checkpoint order. |
-| Parity regression or operator rollback | Flip to `openaiSDK` immediately for new runs. Disable affected graph admissions, checkpoint or pause existing threads and allow already running effects to settle. Keep graph-owned rows excluded from native ticks. | Start a native run with the sidecar absent, restore the pinned runtime and resume the original thread exactly once. |
+| Parity regression or operator rollback | Flip to `native` immediately for new runs. Disable affected graph admissions, checkpoint or pause existing threads and allow already running effects to settle. Keep graph-owned rows excluded from native ticks. | Start a native run with the sidecar absent, restore the pinned runtime and resume the original thread exactly once. |
 
 **Zero-loss rollback means preserving ownership and evidence.** Do not translate an in-flight Python stack into a guessed Swift phase. If the sidecar is unavailable, show the last confirmed state and a pending recovery action. Keep the database, evidence, bindings and decision receipts intact. Resume with a compatible runtime or explicitly close and fork from verified outputs after all effects are reconciled. Re-enable one flow at a time after its gate passes.

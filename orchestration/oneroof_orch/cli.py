@@ -88,6 +88,15 @@ def run_demo() -> dict[str, object]:
     return report
 
 
+def runtime_version() -> dict[str, object]:
+    from importlib.metadata import version as v
+
+    from .review_step import PROTOCOL_VERSION
+    return {"protocol": PROTOCOL_VERSION, "engines": ["openai_agents", "langgraph"],
+            "versions": {"oneroof-orchestration": v("oneroof-orchestration"), "langgraph": v("langgraph"),
+                         "openai-agents": v("openai-agents")}}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="oneroof-orch", description="One Roof Multi-SDK Orchestration CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -109,6 +118,17 @@ def main(argv: list[str] | None = None) -> int:
     res_p.add_argument("--workspace", default=".")
     res_p.add_argument("--dry-run", action="store_true")
 
+    sub.add_parser("version", help="Protocol version and the engines this runtime serves (JSON)")
+
+    step_p = sub.add_parser("review-step", help="ONR-149: one live review-loop decision; StepRequest JSON on stdin")
+    step_p.add_argument("--engine", required=True, choices=["openai_agents", "langgraph"])
+    step_p.add_argument("--checkpoint-db", required=True)
+
+    rh_p = sub.add_parser("review-history", help="ONR-149: a session's recorded review decisions for one engine")
+    rh_p.add_argument("--engine", required=True, choices=["openai_agents", "langgraph"])
+    rh_p.add_argument("--session-id", required=True)
+    rh_p.add_argument("--checkpoint-db", required=True)
+
     hist_p = sub.add_parser("history", help="Inspect LangGraph checkpoint history for a thread")
     hist_p.add_argument("--thread-id", required=True)
     hist_p.add_argument("--checkpoint-db", required=True)
@@ -118,6 +138,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "demo":
         print(json.dumps(run_demo(), indent=2))
         return 0
+
+    if args.cmd == "version":
+        print(json.dumps(runtime_version()))
+        return 0
+
+    if args.cmd in ("review-step", "review-history"):
+        from . import engines
+        from .review_step import Engine, StepRequest
+        eng = Engine(args.engine)
+        try:
+            if args.cmd == "review-history":
+                print(json.dumps(engines.history(eng, args.session_id, args.checkpoint_db)))
+            else:
+                req = StepRequest.model_validate_json(sys.stdin.read())
+                print(engines.step(eng, req, args.checkpoint_db).model_dump_json())
+            return 0
+        except Exception as exc:  # one JSON line the app can show; never a traceback on stdout
+            print(json.dumps({"error": f"{type(exc).__name__}: {exc}"[:500]}))
+            return 3
 
     if args.cmd == "history":
         sw = OrchestrationSwitcher(

@@ -6,10 +6,15 @@ final class OrchestrationBridgeTests: XCTestCase {
 
     // MARK: - Settings persistence & tolerant decoding
 
-    func testSettingsDefaultsToOpenAISDKAndRoundTripsLangGraph() throws {
+    func testSettingsDefaultsToNativeAndRoundTripsEveryEngine() throws {
         let fresh = AppSettings()
-        XCTAssertEqual(fresh.orchestrationSDK, .openaiSDK)
-        XCTAssertEqual(fresh.orchestrationSDK.rawValue, "openai_sdk")
+        XCTAssertEqual(fresh.orchestrationSDK, .native)
+        XCTAssertEqual(fresh.orchestrationSDK.rawValue, "native")
+        XCTAssertEqual(OrchestrationSDKBackend.allCases.map(\.rawValue), ["native", "openai_agents", "langgraph"])
+        for engine in OrchestrationSDKBackend.allCases {
+            var s = fresh; s.orchestrationSDK = engine
+            XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(s)).orchestrationSDK, engine)
+        }
 
         var updated = fresh
         updated.orchestrationSDK = .langGraph
@@ -23,14 +28,18 @@ final class OrchestrationBridgeTests: XCTestCase {
         // Missing key (pre-ONR-128 saved settings)
         let minimal = Data(#"{"dockBadge":false}"#.utf8)
         let fromMinimal = try JSONDecoder().decode(AppSettings.self, from: minimal)
-        XCTAssertEqual(fromMinimal.orchestrationSDK, .openaiSDK)
+        XCTAssertEqual(fromMinimal.orchestrationSDK, .native)
         XCTAssertEqual(fromMinimal.dockBadge, false)
 
         // Unknown / future backend string falls back safely without losing other settings
         let unknown = Data(#"{"dockBadge":false,"orchestrationSDK":"future_sdk_v9"}"#.utf8)
         let fromUnknown = try JSONDecoder().decode(AppSettings.self, from: unknown)
-        XCTAssertEqual(fromUnknown.orchestrationSDK, .openaiSDK)
+        XCTAssertEqual(fromUnknown.orchestrationSDK, .native)
         XCTAssertEqual(fromUnknown.dockBadge, false)
+
+        // ONR-148: the Phase 1 picker saved "openai_sdk" for what was the native engine.
+        let legacy = Data(#"{"dockBadge":false,"orchestrationSDK":"openai_sdk"}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(AppSettings.self, from: legacy).orchestrationSDK, .native)
     }
 
     // MARK: - Golden JSON DTO round-trips (including nulls, Unicode, nested outputs)
@@ -117,7 +126,7 @@ final class OrchestrationBridgeTests: XCTestCase {
     }
 
     func testBridgePassesExplicitArgvForBothBackendsAndValidatesIdentity() throws {
-        for backend in OrchestrationSDKBackend.allCases {
+        for backend in OrchPrototypeBackend.allCases {
             let tid = OrchestrationBridge.makeThreadID(flow: .reviewLoop, entityID: "sess-42", runID: "r1")
             let runner = RecordingRunner { _, _, _ in
                 let reply = """
@@ -276,7 +285,7 @@ final class OrchestrationBridgeTests: XCTestCase {
                 OrchPlanStepSpec(id: "s2", title: "Build", agent: "codex", prompt: "build", depends: ["s1"]),
             ]
         )
-        for backend in OrchestrationSDKBackend.allCases {
+        for backend in OrchPrototypeBackend.allCases {
             let otid = OrchestrationBridge.makeThreadID(flow: .objectivePlan, entityID: backend.rawValue, runID: "1")
             let ores = try bridge.runObjectivePlan(plan, backend: backend, threadID: otid)
             XCTAssertEqual(ores.status, .completed)
@@ -291,7 +300,7 @@ final class OrchestrationBridgeTests: XCTestCase {
             task: "Split and merge",
             roles: ["splitter": "claude", "worker": "codex", "merger": "claude"]
         )
-        for backend in OrchestrationSDKBackend.allCases {
+        for backend in OrchPrototypeBackend.allCases {
             let ftid = OrchestrationBridge.makeThreadID(flow: .factoryRecipe, entityID: backend.rawValue, runID: "1")
             let fres = try bridge.runFactoryRecipe(recipe, backend: backend, threadID: ftid)
             XCTAssertEqual(fres.status, .completed)

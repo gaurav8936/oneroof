@@ -216,7 +216,9 @@ extension AppModel {
             verdictBody: last.details
         )
         deliverOrQueueToCoder(item, text: msg)
-        update(item) { s in
+        // ONR-149 review R3 #5: deliverOrQueueToCoder may have queued the message; save from a fresh copy so it stays.
+        guard let fresh = self.item(item.id) else { return }
+        update(fresh) { s in
             s.orchestration?.ownerSendsFindingsOn()   // ONR-83 review R2 #3: a capped change opens a new cycle
         }
     }
@@ -314,10 +316,24 @@ extension AppModel {
                       let latestOrch = fresh.session.orchestration,
                       latestOrch.adversarialReviewEnabled,
                       [.awaitingDeliverable, .fixing, .passed, .needsDecision].contains(latestOrch.reviewPhase) else { return }
+                // ONR-149: a session on an opt-in engine asks it (once per change) whether this change starts a round.
+                if latestOrch.pinnedEngine.needsRuntime {
+                    guard !changed.isEmpty else { return }
+                    // Review R2 #2: start only what the engine approved, if it is still the diff seen now.
+                    if self.takeApprovedStart(fresh, latestOrch, fingerprint: c.fingerprint) {
+                        self.startAdversarialReviewRound(for: fresh, repo: changed[0].repo, fingerprint: c.fingerprint, diffSummary: c.summary)
+                        return
+                    }
+                    self.askEngineAboutChange(fresh, latestOrch, fingerprint: c.fingerprint)
+                    return
+                }
                 guard !changed.isEmpty, latestOrch.canStartReviewRound,
                       ReviewDiff.isNewDeliverable(current: c.fingerprint, baseline: nil,
                                                   lastReviewed: latestOrch.lastReviewedFingerprint) else { return }
-                self.startAdversarialReviewRound(for: fresh, repo: changed[0].repo, fingerprint: c.fingerprint, diffSummary: c.summary)
+                self.recordEngineDecision(fresh, EngineDecision(engine: "native", event: "change", decision: "start_round",
+                                                                reason: "new change: start a review round", round: latestOrch.currentRound + 1))
+                guard let now = self.item(sessionId) else { return }   // update() saves from the copy it is given
+                self.startAdversarialReviewRound(for: now, repo: changed[0].repo, fingerprint: c.fingerprint, diffSummary: c.summary)
             }
         }
     }
@@ -605,6 +621,7 @@ extension AppModel {
     private static let reviewerGrace: TimeInterval = 90
 
     private func pollActiveAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
+        guard !Self.engineVerdictInFlight.contains(item.id) else { return }   // ONR-149: its engine is deciding
         guard let round = orch.rounds.last else { return }
         var parts = orch.activeReviewers
         guard !parts.isEmpty else { return }
@@ -637,7 +654,8 @@ extension AppModel {
                 break
             }
         }
-        guard changed else { return }
+        // Review R1 #1: an opt-in engine's round with every answer in but nothing settled is decided again.
+        guard changed || ReviewEngine.needsVerdictDecision(orch) else { return }
         let merged = ReviewMerge.combine(parts)
         if merged.kind == .pending {
             update(item) { s in
@@ -649,6 +667,23 @@ extension AppModel {
         let revAgent = parts.first(where: { $0.verdict == .findings })?.agent ?? orch.reviewerAgent ?? .codex
         let roundNum = orch.roundsThisChange
 
+        // ONR-149: a session on an opt-in engine keeps the verdicts now, then lets the engine decide what they lead to.
+        if orch.pinnedEngine.needsRuntime {
+            update(item) { s in
+                guard let n = s.orchestration?.rounds.indices.last else { return }
+                s.orchestration?.rounds[n].reviewers = parts
+            }
+            askEngineAboutVerdicts(item, orch, merged: merged.kind, parts: parts) { [weak self] phase, sendFix in
+                guard let self, let fresh = self.item(item.id) else { return }
+                self.settleRound(fresh, parts: parts, merged: merged, phase: phase)
+                if sendFix {
+                    let fixText = OrchestrationPlanner.coderFixPrompt(round: roundNum, maxRounds: orch.roundLimit,
+                                                                      reviewerAgent: revAgent, verdictBody: merged.body)
+                    if let now = self.item(item.id) { self.deliverOrQueueToCoder(now, text: fixText) }
+                }
+            }
+            return
+        }
         update(item) { s in
             guard var o = s.orchestration else { return }
             if !o.rounds.isEmpty {
@@ -663,6 +698,11 @@ extension AppModel {
             o.goOnWithVerdictsInHand = nil   // ONR-67: one round's "go on" only
 
             o.reviewPhase = o.phaseAfter(merged.kind)   // ONR-83: the cap counts this change's rounds
+            // ONR-149: native's decision is logged like the opt-in engines' (no change to what it decides).
+            o.record(EngineDecision(engine: "native", event: "verdicts",
+                                    decision: o.reviewPhase == .passed ? "pass" : o.reviewPhase == .fixing ? "fix" : "ask_owner",
+                                    reason: "native rules (\(ReviewEngine.wire(merged.kind)), round \(roundNum) of \(orch.roundLimit))",
+                                    round: o.currentRound))
             s.orchestration = o
         }
 
@@ -679,12 +719,32 @@ extension AppModel {
         }
     }
 
+    /// ONR-149 · records a finished round exactly as native does, with the phase the session's engine chose.
+    func settleRound(_ item: BoardItem, parts: [ReviewerVerdict], merged: (kind: ReviewVerdictKind, summary: String, body: String),
+                     phase: ReviewLoopPhase) {
+        update(item) { s in
+            guard var o = s.orchestration else { return }
+            if !o.rounds.isEmpty {
+                let n = o.rounds.count - 1
+                o.rounds[n].verdict = merged.kind
+                o.rounds[n].summary = merged.summary
+                o.rounds[n].details = merged.body
+                o.rounds[n].reviewers = parts
+                o.rounds[n].finishedAt = Date()
+            }
+            o.activeVerdictPath = nil
+            o.goOnWithVerdictsInHand = nil
+            o.reviewPhase = phase
+            s.orchestration = o
+        }
+    }
+
     /// ONR-44 · the owner's "Fresh reviewer next round": the next round opens new reviewer sessions.
     func requestFreshReviewer(_ item: BoardItem, _ on: Bool = true) {
         update(item) { s in s.orchestration?.freshReviewerNext = on ? true : nil }
     }
 
-    private func deliverOrQueueToCoder(_ item: BoardItem, text: String) {
+    func deliverOrQueueToCoder(_ item: BoardItem, text: String) {
         guard let agent = item.liveAgent, item.session.agent.isAgent else {
             update(item) { $0.pendingMessages.append(text) }
             return
@@ -693,8 +753,19 @@ extension AppModel {
             update(item) { $0.pendingMessages.append(text) }
             return
         }
-        let r = runtime
-        DispatchQueue.global().async { try? r.submit(agent, text: text) }
+        let r = runtime, id = item.id
+        DispatchQueue.global().async { [weak self] in
+            do { try submitOnce(r, agent, text: text) } catch is SubmitEnterNotSent {
+                NSLog("One Roof: the fix prompt was typed in but Enter failed twice; not retyped (ONR-149 review R3 #4)")
+            } catch {
+                // Review R1 #7 (ONR-149): a failed delivery is queued for the next chance, not lost.
+                NSLog("One Roof: could not type into the lead (\(error)); queued for its next turn")
+                DispatchQueue.main.async {
+                    guard let self, let fresh = self.item(id) else { return }
+                    self.update(fresh) { $0.pendingMessages.append(text) }
+                }
+            }
+        }
     }
 
     // MARK: Lightweight Git Diff Fingerprint (runs off main thread)

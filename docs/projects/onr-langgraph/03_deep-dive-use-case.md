@@ -4,13 +4,17 @@
 
 > **One line:** One Roof's three live orchestration flows (Lead + Crew Review Loop, Objectives DAG, and all 5 Factory Recipe patterns) now run behind a pluggable `OrchestrationSwitcher` (`openai_sdk` ↔ `langgraph`) over a shared `SessionExecutor` seam, verified by 20/20 parity and crash-recovery tests.
 
+> **Update 2026-12-17 · three-way switch ([00](00_three-way-engine-switch.md)).** Read this doc as a description of the **Python prototype** only. Two corrections:
+> 1. **`openai_sdk` here is not the OpenAI Agents SDK.** `backends/openai_backend.py` is a hand-written Python copy of One Roof's native Swift behavior and calls no SDK. It will be renamed to a native-parity reference, and a real `openai-agents` engine will be added.
+> 2. **The app's flows do not run through the switcher yet.** The Mac app still runs every flow on its native Swift engine; the Phase 1 picker is saved but not wired to any flow. The engine switch is now three-way: **native Swift (default)**, **OpenAI Agents SDK** and **LangGraph**.
+
 ## 1. What was built
 
 Location: `orchestration/` in `labs/oneroof` (`oneroof-orchestration` Python package, Python 3.12, `langgraph 1.3.4`, `langgraph-checkpoint-sqlite 3.2.0`, `pydantic 2.14.4`).
 
 | Module | Role |
 |---|---|
-| `oneroof_orch/contract.py` | SDK-neutral Pydantic models mirroring Swift `SessionOrchestration`, `CrewSetup`, `Objective`, `AgentRecipe`, plus `SDKBackend` (`openai_sdk` \| `langgraph`) and `SessionExecutor` protocol. |
+| `oneroof_orch/contract.py` | SDK-neutral Pydantic models mirroring Swift `SessionOrchestration`, `CrewSetup`, `Objective`, `AgentRecipe`, plus `SDKBackend` (`openai_sdk` \| `langgraph` today; becomes `openai_agents` \| `langgraph`, with native kept in Swift) and `SessionExecutor` protocol. |
 | `oneroof_orch/executors.py` | `RoofdSessionExecutor` (runs visible child sessions via `roof session run/wait/capture/kill`, preserving flat-rate subscription seats) and `ScriptedExecutor` (deterministic test/demo double). |
 | `oneroof_orch/backends/openai_backend.py` | OpenAI Agents SDK–modeled backend (`Runner` loop, sequential output-guardrail reviewers, serialized paused `RunState` for Inbox resume). |
 | `oneroof_orch/backends/langgraph_backend.py` | Real LangGraph `StateGraph` backend: `Send()` parallel fan-out, commutative `merge_verdicts` reducer, `Annotated[bool, operator.or_]` failure channel, `interrupt()` + `Command(resume=...)` Inbox gate on `SqliteSaver`, Objectives DAG compiler, all 5 Factory Recipe compilers, and `inspect_history()` checkpoint reader. |

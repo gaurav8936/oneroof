@@ -152,7 +152,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         removedAccounts = []
         enableGeminiCLI = false
         noWaitingTrustAndFences = false
-        orchestrationSDK = .openaiSDK
+        orchestrationSDK = .native
         stepReview = false
         alwaysShowComposer = false
         terminalApprovalCard = false
@@ -277,7 +277,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         removedAccounts = (try? c.decodeIfPresent([String].self, forKey: .removedAccounts)) ?? []
         enableGeminiCLI = (try? c.decodeIfPresent(Bool.self, forKey: .enableGeminiCLI)) ?? false
         noWaitingTrustAndFences = (try? c.decodeIfPresent(Bool.self, forKey: .noWaitingTrustAndFences)) ?? false
-        orchestrationSDK = (try? c.decodeIfPresent(OrchestrationSDKBackend.self, forKey: .orchestrationSDK)) ?? .openaiSDK
+        orchestrationSDK = (try? c.decodeIfPresent(OrchestrationSDKBackend.self, forKey: .orchestrationSDK)) ?? .native
         permissionDefaultsVersion = (try? c.decodeIfPresent(Int.self, forKey: .permissionDefaultsVersion)) ?? 0
         // LAB-1935 (owner 10-31): Antigravity moves to Full once, even where Auto was saved; a later choice stays.
         if permissionDefaultsVersion < 1 {

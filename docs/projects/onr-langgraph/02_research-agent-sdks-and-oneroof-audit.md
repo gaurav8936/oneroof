@@ -115,6 +115,8 @@ Following the house rule (*a code-read risk is "unproven" until a test or soak s
 
 The design doc says it directly: *"One Roof mirrors OpenAI Agents SDK primitives (Lead Orchestrator, Agents-as-Tools multi-model delegation with a subscription-first billing guard, and a bounded cross-family adversarial review loop) natively over `roofd`"* (`docs/architecture/20261212_session-orchestrator-and-adversarial-review.md:5`, decision at `:21-25`).
 
+> **"Mirrors" means imitates, not uses (2026-12-17).** One Roof has no dependency on the OpenAI Agents SDK: no Swift package and no Python package. The SDK's ideas were re-implemented in Swift. That native engine stays the default in the three-way switch (native · OpenAI Agents SDK · LangGraph); see [00_three-way-engine-switch.md](00_three-way-engine-switch.md).
+
 ### 3.1 Lead orchestrator ≈ `Agent` + `Runner`
 
 - The "lead" is an ordinary One Roof session (a CLI agent in a `roofd` PTY). Its orchestration state hangs off the session as `Session.orchestration: SessionOrchestration?` (`app/Sources/OneRoofCore/Session.swift:216`), a ~30-field Codable struct (`app/Sources/OneRoofCore/SessionOrchestration.swift:114-165`).

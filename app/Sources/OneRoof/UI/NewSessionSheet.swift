@@ -2167,6 +2167,8 @@ struct NewSessionSheet: View {
             ) : nil
             // ONR-87: the session's Crew (companions, rounds per change, subagent policy) is saved with it.
             if a.isAgent, var o = orch { o.crew = crewToSave; orch = o }
+            // ONR-149: the review loop's engine is pinned now (Settings › Permissions › Orchestration engine).
+            if a.isAgent, var o = orch { model.pinEngine(&o); orch = o }
             // LAB-248: a new issue's real key replaces the placeholder (the template is rebuilt unless edited).
             let several = ticket != nil && ticket?.id == useTicket?.id && !moreTickets.isEmpty
             if several {
