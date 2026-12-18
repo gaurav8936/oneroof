@@ -426,6 +426,16 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     /// A waiting message can go in now: the agent is at its prompt (not working, not on a permission question).
     public static func canDeliver(_ status: SessionStatus) -> Bool { status == .idle || status == .done }
 
+    /// ONR-161 (live crew test 2026-12-17): roofd can report an Antigravity session as working while it sits at its
+    /// prompt (a standby reviewer stayed "working" 25 min with no output), so its queued round never went out. An
+    /// Antigravity session that is ready and has written nothing for `quietSeconds` counts as at its prompt.
+    public static let quietSeconds: TimeInterval = 60
+    public static func canDeliver(_ status: SessionStatus, agent: AgentKind, ready: Bool, lastOutput: Date?, now: Date = Date()) -> Bool {
+        if canDeliver(status) { return true }
+        guard agent == .agy, status == .running, ready, let last = lastOutput else { return false }
+        return now.timeIntervalSince(last) >= quietSeconds
+    }
+
     /// Every issue this session works on, the first one first (LAB-474).
     public var allTickets: [SessionIssue] {
         (ticket.map { [SessionIssue(key: $0, id: ticketId, team: ticketTeam)] } ?? []) + moreTickets

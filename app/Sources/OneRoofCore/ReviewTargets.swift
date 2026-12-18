@@ -11,6 +11,20 @@ public enum ReviewTargets {
     /// ONR-116 (validation 2026-12-17) · the git worktree a folder sits in (the folder holding a `.git` FILE, walking up),
     /// or nil. A session started inside a worktree commits there; `Workspace.repoRoot` maps it to its main checkout
     /// (right for grouping), so the review adds the worktree itself.
+    /// ONR-161 · the main checkout of `worktree` (`<repo>/.worktrees/<unit>` → `<repo>`) leaves `targets` unless one of
+    /// `writtenFiles` is inside it (outside the worktree).
+    public static func dropMainCheckout(_ targets: [String], worktree: String, writtenFiles: [String]) -> [String] {
+        let wt = (worktree as NSString).standardizingPath
+        let parent = (wt as NSString).deletingLastPathComponent
+        guard parent.hasSuffix("/.worktrees") else { return targets }
+        let main = (parent as NSString).deletingLastPathComponent
+        let wroteInMain = writtenFiles.contains {
+            let f = ($0 as NSString).standardizingPath
+            return f.hasPrefix(main + "/") && !f.hasPrefix(wt + "/")
+        }
+        return wroteInMain ? targets : targets.filter { ($0 as NSString).standardizingPath != main }
+    }
+
     public static func worktreeRoot(of path: String, fm: FileManager = .default) -> String? {
         var p = (path as NSString).standardizingPath
         while p.count > 1 {

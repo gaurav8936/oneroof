@@ -177,11 +177,11 @@ def crew_case(case, lead_agent, w):
     before = git(w, "rev-parse", "HEAD")
     prompt = (
         "Live crew test %s for One Roof (ONR-147). Do exactly this, nothing else, and report each output:\n"
-        "1. Start two managed subagents, one after the other:\n"
-        "   roof session delegate --agent claude --cwd %s -- \"Run: echo RUN=$ONEROOF_RUN_ID PARENT=$ONEROOF_PARENT_RUN_ID; "
-        "then run: git -C %s status --short; reply DONE.\"\n"
-        "   roof session delegate --agent codex --cwd %s -- \"Run: echo RUN=$ONEROOF_RUN_ID; then reply DONE.\"\n"
-        "2. Start a third the same way with --agent codex and copy its exact error (the cap is 2).\n"
+        "1. Start two managed subagents from two DIFFERENT agents in your allowed list (listed below), one after the other:\n"
+        "   roof session delegate --agent <first allowed agent> --cwd %s -- \"Run: echo RUN=$ONEROOF_RUN_ID "
+        "PARENT=$ONEROOF_PARENT_RUN_ID; then run: git -C %s status --short; reply DONE.\"\n"
+        "   roof session delegate --agent <second allowed agent> --cwd %s -- \"Run: echo RUN=$ONEROOF_RUN_ID; then reply DONE.\"\n"
+        "2. Start a third the same way and copy its exact error (the cap is 2).\n"
         "3. Wait until both subagents have finished (roof session wait <id> for each).\n"
         "4. Append the line '%s crew line' to crew-live-test.txt in %s and commit only that file with the subject "
         "'ONR-147 · [onr-crew-live-test] %s crew line'.\n"
@@ -202,8 +202,10 @@ def crew_case(case, lead_agent, w):
     t = wait_for(lambda: turns(sid), 120)
     record(case, bool(t), "the lead's first turn is recorded (trace_id)", {"turns": t})
     led = wait_for(lambda: len(ledger(sid)) >= 2 and ledger(sid), 600, every=5)
-    record(case, bool(led) and {e.get("agent") for e in led} == {"claude", "codex"},
-           "both subagents started (Claude and Codex) and are in the lead's record", {"ledger": led})
+    allowed = ((orch(sid).get("crew") or {}).get("subagents") or {}).get("allowed") or []
+    record(case, bool(led) and all(e.get("agent") in allowed for e in led),
+           "both subagents started and are in the lead's record (agents from its allowed list: %s)" % ",".join(allowed),
+           {"ledger": led})
     if led:
         record(case, all((e.get("task") or "").startswith("Run: echo RUN=") for e in led),
                "each subagent row has its task (what the lead asked)", {"tasks": [e.get("task") for e in led]})
@@ -213,10 +215,10 @@ def crew_case(case, lead_agent, w):
             seen = wait_for(lambda h=h, want=want: want in capture(h, 200), 300, every=5)
             record(case, bool(seen), "%s subagent carries its run_id (= the one its More information shows)" % e.get("agent"),
                    {"helper": h, "run_id": want})
-        claude_h = next((h for e, h in zip(led, helper_ids) if e.get("agent") == "claude"), None)
-        if claude_h:
-            ran = wait_for(lambda: "crew-live-test" in capture(claude_h, 300) or "DONE" in capture(claude_h, 300), 300, every=5)
-            record(case, bool(ran), "the Claude subagent ran a shell command (git status) without being refused", {})
+        first = helper_ids[0] if helper_ids else None
+        if first:
+            ran = wait_for(lambda: "DONE" in capture(first, 300) and "denied" not in capture(first, 300).lower(), 300, every=5)
+            record(case, bool(ran), "the first subagent (%s) ran its shell commands without being refused" % led[0].get("agent"), {})
     refused = wait_for(lambda: "at most 2" in capture(rid(sid), 600), 600, every=5)
     record(case, bool(refused), "the third subagent is refused by the cap", {})
     finished = wait_for(lambda: all(h not in live() or "exited" in live().get(h, "") or "unknown" in live().get(h, "")
@@ -234,9 +236,11 @@ def crew_case(case, lead_agent, w):
                "round 1 went to the standby companions (no new reviewer sessions)", {"reviewers": parts})
         v = wait_for(lambda: (round1(sid) or {}).get("verdict") not in (None, "pending") and round1(sid), 1200, every=10)
         record(case, bool(v), "a verdict came back from the reviewers", {"verdict": (v or {}).get("verdict")})
-        back = wait_for(lambda: "PASS" in capture(rid(sid), 200) or "FINDINGS" in capture(rid(sid), 200)
-                        or "verdict" in capture(rid(sid), 200).lower(), 600, every=10)
-        record(case, bool(back), "the verdict went back to the lead (back and forth)", {})
+        # The lead's queue empties when the verdict is typed into it (words on its screen prove nothing: its own
+        # instructions mention the verdict).
+        back = wait_for(lambda: not (rows().get(sid, {}).get("pendingMessages") or []), 600, every=10)
+        record(case, bool(back), "the verdict was delivered to the lead (its queue emptied: back and forth)",
+               {"queued": len(rows().get(sid, {}).get("pendingMessages") or [])})
     ids = set(children(sid)) | {sid}
     record(case, not stuck(ids), "nobody in the crew is stuck on a trust or permission prompt", {"stuck": stuck(ids)})
     ended = wait_for(lambda: rid(sid) not in live() or "exited" in live().get(rid(sid), ""), 900, every=10)
@@ -248,7 +252,7 @@ def open_weight_case(case, scratch):
     """C3: an OpenCode lead on Fireworks GLM starts fast, asks nothing, finishes a small task."""
     os.makedirs(scratch, exist_ok=True)
     prompt = ("Live test %s (ONR-147). Create the file %s/c3.txt containing the single line OK, then run `ls %s`, "
-              "then reply DONE." % (case, scratch, scratch))
+              "then reply DONE, then end this session: roof session kill self" % (case, scratch, scratch))
     t0 = time.time()
     sid, body = new_session("CREW %s open-weight GLM" % case, PROJECTS, prompt, agent="opencode", model="glm", review="off")
     if not record(case, sid is not None, "open-weight lead created on a GLM model (Fireworks first)",
@@ -266,7 +270,6 @@ def open_weight_case(case, scratch):
     rec = stop_note.get("recordPath")
     stopped = rec and os.path.exists(rec + ".status.json")
     record(case, not stopped, "the provider accepted it (no stop note)", {"stop_note": bool(stopped)})
-    roof("kill", rid(sid))
 
 
 def schedule_case(case, w):
@@ -274,7 +277,8 @@ def schedule_case(case, w):
     at = (dt.datetime.now() + dt.timedelta(minutes=3)).replace(second=0, microsecond=0)
     brief = os.path.join(OUT, "c4-brief.md")
     with open(brief, "w") as f:
-        f.write("Live test C4 (ONR-147). Reply with the single line: ONR-147 scheduled session started. Then stop.\n")
+        f.write("Live test C4 (ONR-147). Reply with the single line: ONR-147 scheduled session started. "
+                "Then end this session: roof session kill self\n")
     cmd = [sys.executable, os.path.join(REPO, "skills", "schedule-session", "schedule.py"), "--at", at.strftime("%H:%M"),
            "--name", "CREW C4 scheduled check", "--brief-file", brief, "--folder", w, "--reviewer", "none", "--no-wake",
            "--issue", "ONR-147"]
@@ -292,7 +296,8 @@ def schedule_case(case, w):
     if started:
         said = wait_for(lambda: "ONR-147 scheduled session started" in capture(rid(sid), 200), 300, every=10)
         record(case, bool(said), "it ran its brief", {})
-        roof("kill", rid(sid))
+        gone = wait_for(lambda: rid(sid) not in live() or "exited" in live().get(rid(sid), ""), 240, every=10)
+        record(case, bool(gone), "it ended itself after its brief", {})
 
 
 # ---------------------------------------------------------------- main
@@ -305,6 +310,7 @@ def main():
     ap.add_argument("--worktree", required=True)
     ap.add_argument("--worktree2", required=True)
     a = ap.parse_args()
+    a.worktree, a.worktree2 = os.path.abspath(a.worktree), os.path.abspath(a.worktree2)   # requests need absolute folders
     OUT = os.path.abspath(a.out)
     os.makedirs(OUT, exist_ok=True)
     st = macrequests.app_status(SUPPORT)

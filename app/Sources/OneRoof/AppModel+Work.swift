@@ -456,7 +456,9 @@ extension AppModel {
     func deliverPendingMessages() {
         for item in items where !item.session.pendingMessages.isEmpty {
             guard let agent = item.liveAgent else { continue }
-            guard Session.canDeliver(item.status) else { continue }
+            let snap = lastSnapshotSessions[agent]
+            guard Session.canDeliver(item.status, agent: item.session.agent, ready: snap?.ready ?? false,
+                                     lastOutput: snap?.activeAt) else { continue }   // ONR-161
             let text = item.session.pendingMessages.joined(separator: "\n\n")
             update(item) { $0.pendingMessages = [] }
             let r = runtime

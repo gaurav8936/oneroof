@@ -61,7 +61,8 @@ extension AppModel {
         let plan = companionPlan(item, orch)
         let missing = ReviewTargets.standbyMissing(wanted: plan.map(\.agent), liveReviewers: liveReviewers)
         guard !missing.isEmpty else { return }
-        let repo = Workspace.repoRoot(for: item.session.repoPath) ?? (item.session.repoPath.isEmpty ? Workspace.projectsRoot : item.session.repoPath)
+        // ONR-161: a lead started in a worktree is checked in that worktree, not the main checkout.
+        let repo = ReviewTargets.worktreeRoot(of: item.session.repoPath) ?? Workspace.repoRoot(for: item.session.repoPath) ?? (item.session.repoPath.isEmpty ? Workspace.projectsRoot : item.session.repoPath)
         let fenced = settings.noWaitingTrustAndFences
         let sessionData = (settings.projectsFolder as NSString).appendingPathComponent("labs/oneroof/scratchpad/review-loops/\(item.id)")
         for p in plan where missing.contains(p.agent) {
@@ -270,7 +271,8 @@ extension AppModel {
         if !missing.isEmpty {
             // ONR-19 / ONR-65: what each repo looked like before this session's work, so earlier dirt never counts.
             Self.reviewDiffChecksInFlight.insert(sessionId)
-            let startRepo = Workspace.repoRoot(for: item.session.repoPath).map { ($0 as NSString).standardizingPath }
+            let startRepo = (ReviewTargets.worktreeRoot(of: item.session.repoPath) ?? Workspace.repoRoot(for: item.session.repoPath))
+                .map { ($0 as NSString).standardizingPath }   // ONR-161
             let launchedAt = item.session.launchedAt, round0 = orch.currentRound == 0, initial = orch.initialCommit
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 var found: [String: ReviewTargets.Baseline] = [:]
@@ -326,7 +328,12 @@ extension AppModel {
                                     writtenFiles: item.session.writtenFiles, repoRoot: { Workspace.repoRoot(for: $0) })
         for k in (item.session.orchestration?.reviewBaselines ?? [:]).keys.sorted() where !t.contains(k) { t.append(k) }
         // ONR-116: a session started inside a worktree is reviewed in that worktree (where it commits).
-        if let wt = ReviewTargets.worktreeRoot(of: item.session.repoPath), !t.contains(wt) { t.append(wt) }
+        if let wt = ReviewTargets.worktreeRoot(of: item.session.repoPath) {
+            if !t.contains(wt) { t.append(wt) }
+            // ONR-161: ...and not in the main checkout the worktree belongs to (other sessions' uncommitted edits there
+            // were counted as this session's work), unless it wrote files there itself.
+            t = ReviewTargets.dropMainCheckout(t, worktree: wt, writtenFiles: item.session.writtenFiles)
+        }
         return t
     }
 
