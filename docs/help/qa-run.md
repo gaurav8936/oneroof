@@ -31,3 +31,7 @@ Results lists every run, newest first, with its tally (✓ passed, ✕ failed, �
 ## Driving the app
 
 Testers drive the running app through the macOS Accessibility API with `app/scripts/ax-drive.swift` (`menus`, `menu`, `texts`, `tree`, `press`), aimed at One Roof's pid so your own keyboard focus is never taken. One Roof needs Accessibility permission (System Settings › Privacy & Security › Accessibility) for those scenarios. Without it they come back **blocked** with that reason.
+
+**More than one window.** QA runs open their own **QA** window, and ax-drive aims at the window titled "One Roof", else the first one. Set `AX_WINDOW="QA"` (or any window title) to aim at a specific window, and bring it forward first with `menu "Window" "QA"`. A locked screen shows no windows at all, so scenarios that click need the Mac unlocked.
+
+**A lead inside a worktree.** New Session cannot pick a worktree folder. A scenario that needs a review in a throwaway worktree starts its lead with `python3 app/scripts/qa-start-lead.py <engine> <worktree>`. That is the same `session.new` request the iPad sends, and the session shows in One Roof like any other.
