@@ -43,6 +43,7 @@ extension AppModel {
             DispatchQueue.main.async {
                 Self.engineRuntime = status
                 Self.engineProbing = nil
+                NotificationCenter.default.post(name: ReviewEngine.runtimeChanged, object: nil)   // ONR-167
                 let mine = Self.engineProbeWaiters.filter { $0.path == exe }
                 Self.engineProbeWaiters.removeAll { $0.path == exe }
                 NSLog("One Roof: orchestration runtime \(status.available ? "available" : "unavailable"): \(status.detail) (ONR-149)")
@@ -70,6 +71,7 @@ extension AppModel {
         if let known = engineRuntimeNow { return known }
         let status = ReviewEngine.probe(executable: engineExecutable, timeout: 15)
         Self.engineRuntime = status
+        NotificationCenter.default.post(name: ReviewEngine.runtimeChanged, object: nil)   // ONR-167
         return status
     }
 

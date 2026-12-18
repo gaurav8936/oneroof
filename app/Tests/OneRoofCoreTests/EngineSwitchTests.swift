@@ -234,4 +234,22 @@ final class EngineSwitchTests: XCTestCase {
         rt.notReady.insert(ref.id)
         XCTAssertThrowsError(try submitOnce(rt, ref.id, text: "x")) { XCTAssertFalse($0 is SubmitEnterNotSent) }   // not typed: caller requeues
     }
+
+    // MARK: ONR-167
+
+    func test_ONR167_newSessionSaysWhichEngineTheSessionWillRunOn() {
+        let up = ReviewEngineRuntimeStatus(available: true, path: "/x", detail: "ok")
+        let down = ReviewEngineRuntimeStatus(available: false, path: "/x", detail: "missing")
+        XCTAssertEqual(ReviewEngine.newSessionLabel(chosen: .native, runtime: nil), "Engine: Native")
+        XCTAssertEqual(ReviewEngine.newSessionLabel(chosen: .native, runtime: down), "Engine: Native")
+        XCTAssertEqual(ReviewEngine.newSessionLabel(chosen: .langGraph, runtime: up), "Engine: LangGraph")
+        XCTAssertEqual(ReviewEngine.newSessionLabel(chosen: .openAIAgents, runtime: nil), "Engine: checking runtime…")
+        XCTAssertEqual(ReviewEngine.newSessionLabel(chosen: .langGraph, runtime: down), "Engine: Native (LangGraph not available: missing)")
+        // It names what pinning will do.
+        for chosen in OrchestrationSDKBackend.allCases {
+            for rt in [up, down] {
+                XCTAssertTrue(ReviewEngine.newSessionLabel(chosen: chosen, runtime: rt).hasPrefix("Engine: " + ReviewEngine.pin(chosen: chosen, runtime: rt).engine.shortName))
+            }
+        }
+    }
 }

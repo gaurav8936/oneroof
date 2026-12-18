@@ -11,6 +11,8 @@ struct NewSessionSheet: View {
     /// LAB-1571: the Project picker lists In Progress projects only, until switched off (remembered).
     @AppStorage("newSession.projectsActiveOnly") private var projectsActiveOnly = true
     @ObservedObject var model: AppModel
+    /// ONR-167 · the opt-in engines' runtime as last checked (nil until checked).
+    @State private var engineRuntime: ReviewEngineRuntimeStatus?
     @ObservedObject var win: WindowState
     var close: () -> Void
 
@@ -947,11 +949,34 @@ struct NewSessionSheet: View {
                 Spacer(minLength: 0)
             }
             .lineLimit(1)
+            // ONR-167: the engine this session's review loop will run on, on its own row so it is never cut off
+            // (review R1 #3). It follows the setting and the runtime check while the sheet is open (review R1 #1).
+            if !companions.isEmpty {
+                let engineLine = ReviewEngine.newSessionLabel(chosen: model.settings.orchestrationSDK, runtime: engineRuntime)
+                Text(engineLine).ui(11.5).foregroundStyle(t.text2.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(engineLine)
+                    .help("Settings › Permissions › Orchestration engine. A session keeps the engine it starts on.")
+            }
         }
+        .onAppear { checkEngineRuntime() }
+        .onChange(of: model.settings.orchestrationSDK) { _, _ in checkEngineRuntime() }
+        // Review R2/R3: a newer runtime check (Settings, a launch) or another projects folder replaces what is shown.
+        .onReceive(NotificationCenter.default.publisher(for: ReviewEngine.runtimeChanged)) { _ in engineRuntime = model.engineRuntimeNow }
+        .onChange(of: model.engineExecutable) { _, _ in checkEngineRuntime() }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.card.color.opacity(0.45)))
         .overlay(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(t.separator.color.opacity(0.6), lineWidth: 1))
         .sheet(isPresented: $crewEditorOpen) { crewEditor }
+    }
+
+    /// ONR-167 · the runtime check for the selected engine: the known result for the current executable, else a probe
+    /// whose answer is kept only if it is still for that executable (review R1 #1).
+    private func checkEngineRuntime() {
+        engineRuntime = model.engineRuntimeNow
+        guard model.settings.orchestrationSDK.needsRuntime, engineRuntime == nil else { return }
+        // Review R3 #2: keep an answer only if it is for the executable in use when it arrives.
+        model.refreshEngineRuntime { status in if status.path == model.engineExecutable { engineRuntime = status } }
     }
 
     private var summaryDot: some View { Text("·").ui(11.5).foregroundStyle(t.text3.color) }

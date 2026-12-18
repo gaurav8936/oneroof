@@ -112,6 +112,8 @@ public struct ReviewEngineRuntimeStatus: Equatable, Sendable {
 
 public enum ReviewEngine {
     public static let protocolVersion = 1
+    /// ONR-167 review R2 #1: posted on the main thread whenever a runtime check finishes, so open views re-read it.
+    public static let runtimeChanged = Notification.Name("OneRoofReviewEngineRuntimeChanged")
 
     public static func wire(_ v: ReviewVerdictKind) -> String {
         switch v {
@@ -159,6 +161,14 @@ public enum ReviewEngine {
             return (.native, "\(chosen.shortName) is not available on this Mac (\(runtime?.detail ?? "runtime not checked")); this session runs on One Roof native.")
         }
         return (chosen, nil)
+    }
+
+    /// ONR-167 · what New Session says about the engine a session started now will run on (same rule as `pin`).
+    /// `runtime` nil = not checked yet (review R1 #2): say it is being checked, never name an engine pinning may replace.
+    public static func newSessionLabel(chosen: OrchestrationSDKBackend, runtime: ReviewEngineRuntimeStatus?) -> String {
+        guard chosen.needsRuntime else { return "Engine: Native" }
+        guard let r = runtime else { return "Engine: checking runtime…" }   // review R2 #2
+        return r.available ? "Engine: \(chosen.shortName)" : "Engine: Native (\(chosen.shortName) not available: \(r.detail))"
     }
 
     /// One decision from an opt-in engine. Throws on a missing runtime, a timeout, an error line or a reply that does
