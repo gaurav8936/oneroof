@@ -45,7 +45,7 @@ extension AppModel {
         if orch.dualReview == true {
             // ONR-131: the auto-picked second reviewer is a subscription coding agent (never an Operator).
             let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }
-            if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled, fenced: settings.noWaitingTrustAndFences),
+            if let second = ReviewMerge.savedOrPicked(orch.secondReviewerAgent, coder: item.session.agent, first: first, enabled: enabled, fenced: settings.noWaitingTrustAndFences),
                second != first { out.append((second, .reviewer, nil, nil)) }
         }
         return out
@@ -177,6 +177,7 @@ extension AppModel {
         update(item) { s in
             guard var o = s.orchestration, o.reviewPhase == .reviewing else { return }
             o.goOnWithVerdictsInHand = true
+            o.reviewerOutUntil = nil   // Claude review #1: the owner's word lifts a usage pause
             s.orchestration = o
         }
     }
@@ -517,7 +518,7 @@ extension AppModel {
             }
         } else if orch.dualReview == true {
             let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }
-            if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled, fenced: settings.noWaitingTrustAndFences),
+            if let second = ReviewMerge.savedOrPicked(orch.secondReviewerAgent, coder: item.session.agent, first: first, enabled: enabled, fenced: settings.noWaitingTrustAndFences),
                second != first {
                 agents.append(second)
                 orch.secondReviewerAgent = second
@@ -760,7 +761,10 @@ extension AppModel {
 
     /// ONR-44 · the owner's "Fresh reviewer next round": the next round opens new reviewer sessions.
     func requestFreshReviewer(_ item: BoardItem, _ on: Bool = true) {
-        update(item) { s in s.orchestration?.freshReviewerNext = on ? true : nil }
+        update(item) { s in
+            s.orchestration?.freshReviewerNext = on ? true : nil
+            s.orchestration?.reviewerOutUntil = nil   // Claude review #1: a new reviewer is not out of usage
+        }
     }
 
     func deliverOrQueueToCoder(_ item: BoardItem, text: String) {
@@ -769,8 +773,11 @@ extension AppModel {
             return
         }
         let snap = lastSnapshotSessions[agent]
+        let quietAgy = item.session.agent == .agy && item.status == .running
+            && Date().timeIntervalSince(snap?.activeAt ?? Date()) >= Session.quietSeconds
+        let screen = quietAgy ? (try? runtime.read(pane: agent, lines: 12)) : nil   // Claude review #5
         guard Session.canDeliver(item.status, agent: item.session.agent, ready: snap?.ready ?? false,
-                                 lastOutput: snap?.activeAt) else {   // ONR-161: Antigravity at its prompt too
+                                 lastOutput: snap?.activeAt, screen: screen) else {   // ONR-161: Antigravity at its prompt too
             update(item) { $0.pendingMessages.append(text) }
             return
         }

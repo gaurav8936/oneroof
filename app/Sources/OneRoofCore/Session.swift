@@ -430,10 +430,23 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     /// prompt (a standby reviewer stayed "working" 25 min with no output), so its queued round never went out. An
     /// Antigravity session that is ready and has written nothing for `quietSeconds` counts as at its prompt.
     public static let quietSeconds: TimeInterval = 60
-    public static func canDeliver(_ status: SessionStatus, agent: AgentKind, ready: Bool, lastOutput: Date?, now: Date = Date()) -> Bool {
+    public static func canDeliver(_ status: SessionStatus, agent: AgentKind, ready: Bool, lastOutput: Date?, now: Date = Date(),
+                                  screen: String? = nil) -> Bool {
         if canDeliver(status) { return true }
         guard agent == .agy, status == .running, ready, let last = lastOutput else { return false }
+        // Claude review 2026-12-17 #5: a long silent command (swift test) is also quiet; its screen still shows the
+        // working line ("⣽ 3/5 steps · Running command…"), so a screen that shows one is never typed into.
+        if let screen, agyBusy(screen) { return false }
         return now.timeIntervalSince(last) >= quietSeconds
+    }
+
+    /// Antigravity's working line: a braille spinner, "Running …", or "esc to cancel/interrupt" in its last lines.
+    public static func agyBusy(_ screen: String) -> Bool {
+        let tail = screen.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(8)
+        return tail.contains { l in
+            l.unicodeScalars.contains { (0x2801...0x28FF).contains($0.value) }
+                || l.range(of: #"\bRunning\b|esc to (cancel|interrupt)"#, options: [.regularExpression, .caseInsensitive]) != nil
+        }
     }
 
     /// Every issue this session works on, the first one first (LAB-474).

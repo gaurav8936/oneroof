@@ -332,31 +332,47 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
 public enum ReviewerOutage {
     static let patterns = [
         #"hit your usage limit"#, #"usage limit reached"#, #"you've reached your (usage|rate) limit"#,
+        #"(5-hour|weekly|daily) limit reached"#, #"\blimit reached\b.*\bresets?\b"#,
         #"quota (exceeded|exhausted)"#, #"out of (credits|usage)"#, #"limit will reset"#,
     ]
 
+    /// Claude review 2026-12-17 #2: only the reviewer's own last lines count, never the diff it was reading (lines
+    /// that start like a diff or a quote), so a change that mentions "usage limit" is not taken for an outage.
+    static func tail(_ screen: String) -> String {
+        let lines = screen.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return lines.suffix(8).filter { l in
+            !(l.hasPrefix("+") || l.hasPrefix("-") || l.hasPrefix("@@") || l.hasPrefix(">") || l.hasPrefix("\"") || l.hasPrefix("//"))
+        }.joined(separator: "\n")
+    }
+
     /// The reason line, e.g. "Codex hit its usage limit (try again at 10:28 PM)", or nil when the screen shows none.
     public static func reason(screen: String, agent: AgentKind) -> String? {
-        let low = screen.lowercased()
-        guard patterns.contains(where: { low.range(of: $0, options: .regularExpression) != nil }) else { return nil }
-        if let t = retryTime(screen) { return "\(agent.displayName) hit its usage limit (try again at \(t))" }
+        let low = tail(screen).lowercased()
+        guard patterns.contains(where: { low.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }) else { return nil }
+        if let t = retryTime(tail(screen)) { return "\(agent.displayName) hit its usage limit (try again at \(t))" }
         return "\(agent.displayName) hit its usage limit"
     }
 
-    /// "10:28 PM" from "try again at 10:28 PM" / "resets at 22:28".
+    /// "10:28 PM" from "try again at 10:28 PM", "Resets at 22:28" or "resets 3am" (any case).
     public static func retryTime(_ screen: String) -> String? {
-        let re = try? NSRegularExpression(pattern: #"(?:try again at|resets? at)\s+(\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?)"#)
+        let re = try? NSRegularExpression(pattern: #"(?:try again at|resets?(?:\s+at)?)\s+(\d{1,2}(?::\d{2})?\s?(?:[ap]m)?)\b"#,
+                                          options: [.caseInsensitive])
         let ns = screen as NSString
         guard let m = re?.firstMatch(in: screen, range: NSRange(location: 0, length: ns.length)) else { return nil }
-        return ns.substring(with: m.range(at: 1))
+        let t = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+        return t.contains(":") || t.lowercased().hasSuffix("m") ? t : nil   // a bare number is no time
     }
 
     /// When the reviewer can try again: the next occurrence of its retry time, else one hour from now.
+    /// Claude review 2026-12-17 #1: a retry time that has just passed (up to 12 h ago) means "now", not tomorrow.
     public static func until(screen: String, now: Date = Date()) -> Date {
-        if let t = retryTime(screen), let at = ScheduleTime.parse(t) {
+        if let t = retryTime(tail(screen)), let at = ScheduleTime.parse(t) {
             var c = Calendar.current.dateComponents([.year, .month, .day], from: now)
             c.hour = at.hour; c.minute = at.minute
-            if let d = Calendar.current.date(from: c) { return d > now ? d : d.addingTimeInterval(86_400) }
+            if let d = Calendar.current.date(from: c) {
+                if d > now { return d }
+                return now.timeIntervalSince(d) <= 12 * 3600 ? now : d.addingTimeInterval(86_400)
+            }
         }
         return now.addingTimeInterval(3600)
     }

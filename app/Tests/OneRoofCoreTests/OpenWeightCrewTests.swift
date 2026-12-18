@@ -112,7 +112,12 @@ final class OpenWeightCrewTests: XCTestCase {
     func test_ONR131_delegationCommandRunsOpenCodeFencedToItsWorktree() throws {
         let setup = OpenCodeSetup(binary: "/opt/oc/opencode", keyFiles: ["fireworks": "/keys/fw.key"])
         let argv = try XCTUnwrap(Delegation.command(agent: .opencode, model: nil, task: "fix it", cwd: "/w/tree", openCode: setup, home: "/h/1"))
-        XCTAssertEqual(argv.first, "/usr/bin/sandbox-exec")
+        // Claude review #3: the key is read outside the fence, which then starts sandbox-exec around OpenCode.
+        XCTAssertEqual(argv.first, OpenCodeLauncher.shell)
+        XCTAssertTrue(argv.contains("/usr/bin/sandbox-exec"))
+        XCTAssertLessThan(argv.firstIndex(of: "/keys/fw.key")!, argv.firstIndex(of: "/usr/bin/sandbox-exec")!)
+        XCTAssertTrue(argv.contains { $0.hasPrefix("R") && $0.hasSuffix("=/keys") }, "the key file's folder is read-protected inside the fence")
+        XCTAssertTrue(argv.contains { $0.hasSuffix("/.ssh") && $0.hasPrefix("R") }, "~/.ssh is read-protected")
         XCTAssertEqual(Array(argv.suffix(9)), ["/opt/oc/opencode", "run", "--dir", "/w/tree", "--agent", "oneroof", "-m", spec, "fix it"])
         XCTAssertTrue(argv.contains("W0=/w/tree"), "the worktree is the first writable folder")
         XCTAssertTrue(argv.contains("W1=/h/1"), "then the helper's private OpenCode home")
@@ -187,7 +192,10 @@ final class OpenWeightCrewTests: XCTestCase {
         for k in ["webfetch", "websearch", "task"] { XCTAssertEqual(c.top[k] as? String, "deny", k) }
         XCTAssertEqual(c.top["external_directory"] as? String, "allow", "it reads the lead's tree; the write fence stops edits there")
         let h = try perm(.helper)
-        XCTAssertEqual(h.top["bash"] as? String, "allow")
+        let hb = try XCTUnwrap(h.top["bash"] as? [String: Any], "a helper's shell: everything except pushing and network tools")
+        XCTAssertEqual(hb["*"] as? String, "allow")
+        for c in ["git push*", "curl *", "wget *", "ssh *"] { XCTAssertEqual(hb[c] as? String, "deny", c) }
+        XCTAssertFalse(OpenCodeLauncher.readOnlyBash.contains { $0.hasPrefix("find") }, "a companion has no find (-exec)")
         XCTAssertEqual(h.top["external_directory"] as? String, "deny", "a helper stays in its worktree")
         XCTAssertEqual(h.top["task"] as? String, "deny", "no helpers of its own: the cap holds")
         XCTAssertTrue(JSON.quote("a\"b\\c\nd").hasPrefix("\"a\\\"b\\\\c\\nd"))
@@ -201,7 +209,8 @@ final class OpenWeightCrewTests: XCTestCase {
         s.openCodeRun = RoleProfile.openCodeCompanion(model: spec, setup: OpenCodeSetup(binary: "/rt/opencode"),
                                                       leadTree: s.repoPath, scratch: scratch, verdictRoot: Workspace.projectsRoot + "/labs/oneroof/scratchpad/review-loops/s1")
         guard case .success(let spec0) = LaunchPlan.spec(s, stored: [s], deliverOpening: true) else { return XCTFail("refused") }
-        XCTAssertEqual(spec0.executableOverride, "/usr/bin/sandbox-exec")
+        XCTAssertEqual(spec0.executableOverride, OpenCodeLauncher.shell)   // Claude review #3: key read outside the fence
+        XCTAssertTrue(spec0.args.contains("/usr/bin/sandbox-exec"))
         XCTAssertEqual(Array(spec0.args.suffix(6)), ["/rt/opencode", "--agent", "oneroof", "-m", spec, OpenCodeLauncher.realPath(scratch)],
                        "the TUI, so each round's prompt is typed into the same companion")
         XCTAssertEqual(spec0.cwd, scratch)

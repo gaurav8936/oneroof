@@ -75,8 +75,12 @@ public enum CrewPicker {
     /// on OpenCode). Operators (Hermes), terminals and Goose are never offered (Goose has no fenced headless run yet).
     /// `excluded`: agents that may not be picked here (the lead's own, ones already checking each change).
     public static func groups(enabled: [AgentKind], excluded: Set<AgentKind> = [],
-                              models: [HostedModel] = OpenWeightModels.offered) -> [CrewPickGroup] {
-        let subs = enabled.filter { $0.isCodingAgent && !$0.isHosted && !excluded.contains($0) }.map { CrewPick(agent: $0) }
+                              models: [HostedModel] = OpenWeightModels.offered, fencedCompanion: Bool = false) -> [CrewPickGroup] {
+        // Claude review 2026-12-17 #4: under "No waiting" a companion must be an agent One Roof can fence (never Kimi).
+        let canFence: (AgentKind) -> Bool = { a in
+            !fencedCompanion || RoleProfile.companion(agent: a, leadTree: "/", scratch: "/", verdictFolder: "/").unavailable == nil
+        }
+        let subs = enabled.filter { $0.isCodingAgent && !$0.isHosted && !excluded.contains($0) && canFence($0) }.map { CrewPick(agent: $0) }
         let open = excluded.contains(.opencode) ? [] : models.map { CrewPick(agent: .opencode, model: OpenWeightModels.spec($0)) }
         return [CrewPickGroup(title: subscriptions, picks: subs), CrewPickGroup(title: openWeight, picks: open)].filter { !$0.picks.isEmpty }
     }
@@ -136,8 +140,10 @@ public enum OpenCodeLauncher {
     public static var homeBase: String { NSHomeDirectory() + "/Library/Application Support/One Roof/opencode" }
 
     /// Read-only shell commands a companion may run (the same list as a fenced Claude companion).
+    /// Claude review 2026-12-17 #3: without `find`, whose `-exec`/`-delete` run or remove anything (OpenCode's pattern
+    /// cannot tell); `rg --files` and `ls` cover listing.
     public static var readOnlyBash: [String] {
-        RoleProfile.claudeReadOnlyBash.map { String($0.dropFirst("Bash(".count).dropLast()) }
+        RoleProfile.claudeReadOnlyBash.map { String($0.dropFirst("Bash(".count).dropLast()) }.filter { !$0.hasPrefix("find") }
     }
 
     // MARK: Config
@@ -158,7 +164,11 @@ public enum OpenCodeLauncher {
             p.append(("bash", JSON.o(bash)))
             p.append(("external_directory", .s("allow")))
         case .helper, .lead:
-            p.append(("bash", .s("allow")))
+            // Claude review 2026-12-17 #3: a helper works in its worktree; it never pushes or reaches out over the
+            // network itself (last matching pattern wins: "*" first, the refusals after).
+            var bash: [(String, JSON)] = [("*", JSON.s("allow"))]
+            for c in helperDeniedBash { bash.append((c, JSON.s("deny"))) }
+            p.append(("bash", JSON.o(bash)))
             p.append(("external_directory", .s("deny")))
         }
         p += [("webfetch", .s("deny")), ("websearch", .s("deny")), ("codesearch", .s("deny")), ("task", .s("deny")),
@@ -172,19 +182,39 @@ public enum OpenCodeLauncher {
                        ("permission", perm), ("agent", .o([(agentName, agent)]))]).render()
     }
 
-    /// The macOS write fence: everything is allowed except writing outside the `W<n>` folders, temp and devices.
-    public static func sandboxProfile(writableCount n: Int) -> String {
+    /// Shell commands a helper may never run (Claude review 2026-12-17 #3).
+    public static let helperDeniedBash = ["git push*", "curl *", "wget *", "ssh *", "scp *", "sftp *", "rsync *", "nc *"]
+
+    /// The macOS fence: everything is allowed except writing outside the `W<n>` folders, temp and devices, and
+    /// (Claude review 2026-12-17 #3) reading the `R<n>` folders that hold credentials.
+    public static func sandboxProfile(writableCount n: Int, protectedCount r: Int = 0) -> String {
         let mine = (0..<n).map { "(subpath (param \"W\($0)\"))" }.joined(separator: " ")
+        let secret = (0..<r).map { "(subpath (param \"R\($0)\"))" }.joined(separator: " ")
         return """
         (version 1)
         (allow default)
         (deny file-write*)
         (allow file-write* \(mine) (subpath "/private/var/folders") (subpath "/private/tmp") (regex #"^/dev/"))
-        """
+        """ + (r > 0 ? "\n(deny file-read* \(secret))" : "")
+    }
+
+    /// Folders an OpenCode crew member may not read: credentials and One Roof's private runtime (keys, connections,
+    /// Evals keys), plus each saved key file's folder. A folder that holds one of the run's own folders is left out.
+    public static func protectedReads(setup: OpenCodeSetup, fence: [String], home: String = NSHomeDirectory()) -> [String] {
+        let support = home + "/Library/Application Support/One Roof"
+        var out = [home + "/.ssh", home + "/.aws", home + "/.gnupg", home + "/.config/gh", home + "/Library/Keychains",
+                   support + "/HostedRuntime/private", support + "/evals"]
+        out += setup.keyFiles.values.filter { !$0.isEmpty }.map { ($0 as NSString).deletingLastPathComponent }
+        var seen: [String] = []
+        for p in out.map(realPath) where !seen.contains(p) && p.count > 1
+            && !fence.contains(where: { $0 == p || $0.hasPrefix(p + "/") }) { seen.append(p) }
+        return seen
     }
 
     /// The launch shell: reads the key file into the provider's variable, points OpenCode at its private home and inline
     /// config, then becomes OpenCode. $1 key file ("" = none) · $2 key variable · $3 config · $4 home · $5 cache.
+    /// Claude review 2026-12-17 #3: this shell runs OUTSIDE the fence (it reads the key file, which the fence then hides),
+    /// and becomes the fenced OpenCode: the rest of the arguments start with sandbox-exec.
     static let script = """
     if [ -n "$1" ]; then k=$(cat -- "$1") || { echo "One Roof: the provider key file cannot be read" >&2; exit 78; }; export "$2=$k"; fi
     mkdir -p "$4/config" "$4/data" "$4/state" "$5" || exit 73
@@ -218,10 +248,13 @@ public enum OpenCodeLauncher {
         for f in [work] + writable.filter({ !$0.isEmpty }).map({ realPath($0) }) + [homeDir, cacheDir] where !fence.contains(f) {
             fence.append(f)
         }
-        var out: [String] = [sandbox]
-        for (i, f) in fence.enumerated() { out += ["-D", "W\(i)=\(f)"] }
-        out += ["-p", sandboxProfile(writableCount: fence.count), shell, "-c", script, "oneroof-opencode"]
+        let secret = protectedReads(setup: setup, fence: fence)
+        var out: [String] = [shell, "-c", script, "oneroof-opencode"]
         out += [setup.keyFile(for: route.provider) ?? "", OpenWeightModels.keyVariable(route.provider), config(role: role), homeDir, cacheDir]
+        out.append(sandbox)
+        for (i, f) in fence.enumerated() { out += ["-D", "W\(i)=\(f)"] }
+        for (i, f) in secret.enumerated() { out += ["-D", "R\(i)=\(f)"] }
+        out += ["-p", sandboxProfile(writableCount: fence.count, protectedCount: secret.count)]
         if let task {
             out += [setup.binary, "run", "--dir", work, "--agent", agentName, "-m", spec, task]
         } else {

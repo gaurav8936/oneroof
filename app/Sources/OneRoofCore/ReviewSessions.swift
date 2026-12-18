@@ -178,6 +178,15 @@ public struct ReviewerVerdict: Codable, Equatable, Identifiable, Sendable {
 public enum ReviewMerge {
     /// The second reviewer for a two-reviewer round: a vendor different from the coder and from the first reviewer,
     /// else any other enabled agent, else none (the round runs with one reviewer).
+    /// Claude review 2026-12-17 #4: a second reviewer saved before "No waiting" was turned on is used only while it can
+    /// still be fenced; otherwise the fence-aware pick.
+    public static func savedOrPicked(_ saved: AgentKind?, coder: AgentKind, first: AgentKind, enabled: [AgentKind], fenced: Bool) -> AgentKind? {
+        if let saved, !fenced || RoleProfile.companion(agent: saved, leadTree: "/", scratch: "/", verdictFolder: "/").unavailable == nil {
+            return saved
+        }
+        return secondReviewer(coder: coder, first: first, enabled: enabled, fenced: fenced)
+    }
+
     public static func secondReviewer(coder: AgentKind, first: AgentKind, enabled: [AgentKind], fenced: Bool = false) -> AgentKind? {
         let order: [AgentKind] = [.codex, .claude, .agy, .kimi]
         // ONR-165: under "No waiting: trust and fences" only agents One Roof can fence read-only.

@@ -457,8 +457,12 @@ extension AppModel {
         for item in items where !item.session.pendingMessages.isEmpty && !Self.pendingDeliveryInFlight.contains(item.id) {
             guard let agent = item.liveAgent else { continue }
             let snap = lastSnapshotSessions[agent]
+            // Claude review #5: only for a quiet Antigravity session marked working is its screen read.
+            let quietAgy = item.session.agent == .agy && item.status == .running
+                && Date().timeIntervalSince(snap?.activeAt ?? Date()) >= Session.quietSeconds
+            let screen = quietAgy ? (try? runtime.read(pane: agent, lines: 12)) : nil
             guard Session.canDeliver(item.status, agent: item.session.agent, ready: snap?.ready ?? false,
-                                     lastOutput: snap?.activeAt) else { continue }   // ONR-161
+                                     lastOutput: snap?.activeAt, screen: screen) else { continue }   // ONR-161
             let batch = item.session.pendingMessages
             let text = batch.joined(separator: "\n\n")
             update(item) { $0.pendingMessages = [] }

@@ -98,3 +98,42 @@ final class ReviewerOutageTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(SessionOrchestration.self, from: JSONEncoder().encode(SessionOrchestration())).reviewerOutUntil)
     }
 }
+
+/// Claude review 2026-12-17 (findings 1, 2, 4, 5).
+final class ClaudeReviewFixTests: XCTestCase {
+    let cal = Calendar.current
+    func at(_ h: Int, _ m: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: h, minute: m))! }
+
+    func test_1_aRetryTimeJustPassedMeansNowNotTomorrow() {
+        XCTAssertEqual(ReviewerOutage.until(screen: "You've hit your usage limit … try again at 9:39 PM.", now: at(21, 40)), at(21, 40))
+        XCTAssertEqual(ReviewerOutage.until(screen: "You've hit your usage limit … try again at 10:28 PM.", now: at(21, 40)), at(22, 28))
+    }
+
+    func test_2_matchingIsCaseFree_coversResetStyles_andIgnoresTheDiff() {
+        XCTAssertEqual(ReviewerOutage.retryTime("Try again at 10:28 PM"), "10:28 PM")
+        XCTAssertEqual(ReviewerOutage.retryTime("5-hour limit reached ∙ resets 3am"), "3am")
+        XCTAssertEqual(ReviewerOutage.reason(screen: "5-hour limit reached ∙ resets 3am", agent: .claude),
+                       "Claude hit its usage limit (try again at 3am)")
+        let diff = "+        #\"hit your usage limit\"#, #\"usage limit reached\"#,\n-    old line\n@@ -1 +1 @@\n> Ask anything"
+        XCTAssertNil(ReviewerOutage.reason(screen: diff, agent: .codex), "text inside the diff under review is no outage")
+    }
+
+    func test_4_savedSecondReviewerAndPickerRespectTheFence() {
+        XCTAssertEqual(ReviewMerge.savedOrPicked(.kimi, coder: .claude, first: .codex, enabled: [.claude, .codex, .agy, .kimi], fenced: true),
+                       AgentKind.agy, "a saved Kimi is replaced under No waiting")
+        XCTAssertEqual(ReviewMerge.savedOrPicked(.kimi, coder: .claude, first: .codex, enabled: [.claude, .codex, .agy, .kimi], fenced: false),
+                       AgentKind.kimi)
+        let fenced = CrewPicker.groups(enabled: [.kimi, .codex], models: [], fencedCompanion: true).flatMap(\.picks).map(\.agent)
+        XCTAssertFalse(fenced.contains(.kimi)); XCTAssertTrue(fenced.contains(.codex))
+        XCTAssertTrue(CrewPicker.groups(enabled: [.kimi, .codex], models: []).flatMap(\.picks).map(\.agent).contains(.kimi))
+    }
+
+    func test_5_aBusyAntigravityScreenIsNeverTypedInto() {
+        let now = Date(), quiet = now.addingTimeInterval(-120)
+        let busy = "⣽  3/5 steps · Running command... 2s\n  ⎿  ✓ Create lead"
+        let idle = "  Ready.\n────────\n>\n────────\n[Gemini] not-logged-in"
+        XCTAssertFalse(Session.canDeliver(.running, agent: .agy, ready: true, lastOutput: quiet, now: now, screen: busy))
+        XCTAssertTrue(Session.canDeliver(.running, agent: .agy, ready: true, lastOutput: quiet, now: now, screen: idle))
+        XCTAssertTrue(Session.agyBusy(busy)); XCTAssertFalse(Session.agyBusy(idle))
+    }
+}

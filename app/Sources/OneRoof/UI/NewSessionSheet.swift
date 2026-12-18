@@ -1002,7 +1002,8 @@ struct NewSessionSheet: View {
 
     /// ONR-131 · the companion picker, grouped: Subscriptions, then Open-weight (each verified model on OpenCode).
     private func pickGroups(for role: CompanionRole, except: Companion? = nil) -> [CrewPickGroup] {
-        CrewPicker.groups(enabled: enabledCrewAgents, excluded: busyAgents(for: role, except: except).union([resolvedLeadAgent]))
+        CrewPicker.groups(enabled: enabledCrewAgents, excluded: busyAgents(for: role, except: except).union([resolvedLeadAgent]),
+                          fencedCompanion: model.settings.noWaitingTrustAndFences)   // Claude review #4
     }
 
     private func addCompanion(_ role: CompanionRole) {
