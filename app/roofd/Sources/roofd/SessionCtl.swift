@@ -232,6 +232,8 @@ enum SessionCtl {
         // The child's environment: this one, without this session's markers; roofd's holder sets its own.
         var env = env0.filter { !$0.key.hasPrefix("ONEROOF_") }
         if let caller { env["ONEROOF_PARENT"] = caller }
+        // ONR-151: the lead's thread, the turn it starts in, its own run and its parent's run (LangSmith naming).
+        for (k, v) in TraceEnv.child(parentEnv: env0, childId: id, turns: { TraceTurns.load(thread: $0) }) { env[k] = v }
         if env["TERM"] == nil || env["TERM"] == "dumb" { env["TERM"] = "xterm-256color" }
         var params: [String: Any] = ["id": id, "label": label, "cwd": cwd, "argv": argv, "env": env, "cols": 120, "rows": 40]
         // ONR-HERMES-POC: `--kind hermes` starts a session whose own process owns the terminal (`roof hermes`).

@@ -208,6 +208,17 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
 }
 
 public extension Array where Element == HostedConnection {
+    /// ONR-147 · a request names an open-weight model by a short name ("glm", "deepseek", "kimi"): the saved connection
+    /// that can run a verified model whose id contains it, Fireworks first (ONR-139), then the cheapest. Nil when none.
+    func picking(model name: String) -> HostedConnection? {
+        let q = name.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return nil }
+        let options = flatMap { c -> [HostedConnection] in
+            ([c.model] + c.provider.verifiedModels.map(\.id)).filter { $0.lowercased().contains(q) }.compactMap { c.choosing(model: $0) }
+        }
+        return options.min { ($0.provider.preference, $0.inputPerMillion) < ($1.provider.preference, $1.inputPerMillion) }
+    }
+
     /// The saved connection `id` with the session's model chosen (LAB-1930); nil when either is unknown.
     func resolved(id: String?, model: String?) -> HostedConnection? {
         first(where: { $0.id == id })?.choosing(model: model)
@@ -286,7 +297,7 @@ public enum HostedPreparation {
     public static func plan(connection c: HostedConnection, runtime r: HostedRuntimeConfiguration,
                             agent: AgentKind, repo: String, sharedDocs: String, now: Date = Date(),
                             workspace: String = Workspace.projectsRoot, otherKeyFiles: [String] = [],
-                            kitDenyRules: [[String: String]]? = nil) throws -> HostedPreparationPlan {
+                            kitDenyRules: [[String: String]]? = nil, unattended: Bool = false) throws -> HostedPreparationPlan {
         var errors = c.configurationErrors(now: now)
         if !agent.isHosted { errors.append("Choose OpenCode or Goose for a hosted connection.") }
         guard let native = r.nativeExecutables[agent.rawValue], native.hasPrefix("/") else {
@@ -331,11 +342,14 @@ public enum HostedPreparation {
         let run = connectionDir + "/runs/" + UUID().uuidString
         let home = run + "/home", profilePath = run + "/hosted.json", configPath = run + "/ae.config.json"
         let record = run + "/usage.json", docs = fullPath(sharedDocs)
-        let profile: [String: Any] = ["provider": c.provider.rawValue, "model": c.model, "key_file": credential,
+        var profile: [String: Any] = ["provider": c.provider.rawValue, "model": c.model, "key_file": credential,
             "input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion, "price_checked": c.effectivePriceChecked(now),
             "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "ledger": run + "/phase-ledger.json",
             "shared_ledger": connectionDir + "/aggregate-ledger.json", "max_requests": c.maxRequests,
             "max_output_tokens": c.maxOutputTokens, "max_request_bytes": c.maxRequestBytes, "max_turns": c.maxTurns]
+        // ONR-143: "No waiting: trust and fences" on: the open-weight agent runs shell and edits without asking; the
+        // kit's guard plugin still refuses anything outside its roots, protected paths and compound commands.
+        if unattended { profile["unattended"] = true }
         var agents: [String: Any] = [:]
         for name in ["claude", "codex", "gemini", "kimi", "antigravity", "opencode", "goose"] {
             agents[name] = ["enabled": name == agent.rawValue, "bin": native]

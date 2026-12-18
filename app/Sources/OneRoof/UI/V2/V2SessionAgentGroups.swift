@@ -21,6 +21,8 @@ struct SessionAgentGroupsView: View {
     /// as a tree under the card: tree lines, a smaller size per level, compact two-line agent rows, and long groups cut
     /// to three with "+ n more · show all".
     var tree = false
+    /// ONR-151: each row's "More information" button (its IDs).
+    var info: ((SessionAgentMember, SessionAgentGroupKind) -> TraceInfo)? = nil
     let open: (SessionAgentMember.Target) -> Void
     @State private var showAll: Set<String> = []
     /// Rows a tree group shows before "+ n more" (top-level members; their own children come with them).
@@ -79,6 +81,7 @@ struct SessionAgentGroupsView: View {
                     if m.depth > 1 { Color.clear.frame(width: CGFloat(m.depth - 1) * 14) }
                     connector
                     treeMember(m)
+                    if let info { TraceInfoButton(info: { info(m, g.kind) }, size: 10) }
                 }
             }
             if hidden > 0 {
@@ -147,7 +150,14 @@ struct SessionAgentGroupsView: View {
                 if isOpen {
                     if let x = extra(g.kind) { x.padding(.leading, 16) }
                     if !membersElsewhere.contains(g.kind) {
-                        VStack(alignment: .leading, spacing: 1) { ForEach(g.members) { member($0) } }
+                        VStack(alignment: .leading, spacing: 1) {
+                            ForEach(g.members) { m in
+                                HStack(spacing: 2) {
+                                    member(m)
+                                    if let info { TraceInfoButton(info: { info(m, g.kind) }, size: 10) }
+                                }
+                            }
+                        }
                             .padding(.leading, 14)
                     }
                 }

@@ -66,6 +66,8 @@ struct SessionRow: View {
     var closeHelp = "Close"
     /// ONR-66: an extra line inside the card, under everything else (the parent's "▾ 2 reviewers" pill).
     var footer: AnyView? = nil
+    /// ONR-151: the "More information" button (the IDs for debugging).
+    var info: (() -> TraceInfo)? = nil
     @State private var editing = false
     @State private var hovering = false
     @Environment(\.colorSchemeContrast) private var contrast
@@ -138,6 +140,7 @@ struct SessionRow: View {
                     if let s = row.scheduled { StatusPill(status: row.status, scheduled: s) }
                     else if [.next, .planned, .doNotUse].contains(row.status) { StatusPill(status: row.status) }
                     Text(row.age).ui(11).foregroundStyle(t.text3.color)
+                    if let info { TraceInfoButton(info: info, size: 10) }
                     if let onClose {
                         let show = hovering || selected
                         Button(action: onClose) {

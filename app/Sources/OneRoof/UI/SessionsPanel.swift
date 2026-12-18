@@ -170,7 +170,8 @@ struct SessionsPanel: View {
         private func row(_ item: BoardItem, now: Date, listed: Set<String> = []) -> some View {
             SessionRow(row: model.rowData(item, now: now), density: .full, selected: win.selectedId == item.id, ring: t.sidebar,
                        onRename: { model.rename(item, $0) }, onClose: closeAction(item),
-                       closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
+                       closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)",
+                       info: { model.traceInfo(lead: item) })
                 .modifier(RunTerminalIndent(isRun: ReviewFold.isIndented(parentId: item.session.parentSessionId, listed: listed), colour: t.text2.color))
                 .onTapGesture { win.selectedId = item.id; model.show(.workspace, in: win) }
                 .contextMenu { SessionContextMenu(model: model, item: item, win: win, editStickers: { popoverFor = item.id }) }

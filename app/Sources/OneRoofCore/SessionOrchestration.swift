@@ -551,13 +551,36 @@ public enum ReviewDiff {
     /// The commits (`<sha> <subject>` lines) that belong to this session: their subject names one of its keys (its
     /// ticket key, e.g. `ONR-19`, or its workstream tag, e.g. `[lab-oneroof-bugs]`). Another session's commit on a
     /// shared branch moves HEAD but is not this coder's deliverable. No keys = no commit can be attributed.
+    ///
+    /// ONR-129 (2026-12-17): several sessions share a project tag, so a tag alone claimed other sessions' commits. A commit
+    /// made inside a One Roof session carries `One-Roof-Thread: <thread_id>` (the commit hook adds it from the session's
+    /// ONEROOF_THREAD_ID); such a commit belongs to that session only. Logs read with `logFormat` carry the trailer after
+    /// a tab; a `thread:<id>` entry in `keys` names this session's thread. Commits without the trailer keep the key rule.
     public static func ownCommits(_ log: [String], keys: [String]) -> [String] {
-        let ks = keys.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
-        guard !ks.isEmpty else { return [] }
-        return log.filter { line in
+        let (thread, rest) = splitThread(keys)
+        let ks = rest.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        return log.compactMap { raw -> String? in
+            let (line, trailers) = splitTrailers(raw)
+            if !trailers.isEmpty { return thread.map { trailers.contains($0) } == true ? line : nil }
+            guard !ks.isEmpty else { return nil }
             let subject = line.split(separator: " ", maxSplits: 1).dropFirst().first.map { String($0).lowercased() } ?? ""
-            return ks.contains { containsKey(subject, $0) }
+            return ks.contains { containsKey(subject, $0) } ? line : nil
         }
+    }
+
+    /// `git log --format` that adds the session trailer after a tab (empty when the commit has none).
+    public static let logFormat = "%h %s%x09%(trailers:key=One-Roof-Thread,valueonly,separator=%x2C)"
+    public static func threadKey(session: String) -> String { "thread:" + TraceIDs.threadId(session: session) }
+
+    static func splitThread(_ keys: [String]) -> (String?, [String]) {
+        let t = keys.first { $0.hasPrefix("thread:") }.map { String($0.dropFirst("thread:".count)).lowercased() }
+        return (t, keys.filter { !$0.hasPrefix("thread:") })
+    }
+
+    static func splitTrailers(_ raw: String) -> (String, [String]) {
+        guard let tab = raw.firstIndex(of: "\t") else { return (raw, []) }
+        let t = raw[raw.index(after: tab)...].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        return (String(raw[..<tab]), t)
     }
 
     /// Review R2 #2 · a ticket key ("onr-5") matches only as a whole token, never inside "onr-56"; a bracketed workstream
@@ -579,8 +602,16 @@ public enum ReviewDiff {
     /// with no keys to tell, every one (reviewing other sessions' commits beats reviewing nothing, which is what a
     /// keyless session got: R1's Codex PASS covered an empty scope).
     public static func deliverableCommits(_ log: [String], keys: [String]) -> [String] {
-        let hasKeys = keys.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        return hasKeys ? ownCommits(log, keys: keys) : log.filter { !$0.isEmpty }
+        let (thread, rest) = splitThread(keys)
+        let hasKeys = rest.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if hasKeys { return ownCommits(log, keys: keys) }
+        // ONR-129: no keys: every commit, except those another session's trailer names.
+        return log.compactMap { raw -> String? in
+            let (line, trailers) = splitTrailers(raw)
+            guard !line.isEmpty else { return nil }
+            if !trailers.isEmpty { return thread.map { trailers.contains($0) } == true ? line : nil }
+            return line
+        }
     }
 
     /// Something to review: uncommitted edits, or this session's own commits. A HEAD moved only by other sessions'

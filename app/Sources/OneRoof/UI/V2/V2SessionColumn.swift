@@ -388,7 +388,8 @@ private struct V2SessionList: View {
         let groups = model.agentGroups(for: item, companions: companions, kids: kids)
         guard !groups.isEmpty else { return nil }
         return AnyView(SessionAgentGroupsView(groups: groups, place: "card", sessionId: item.id,
-                                              compact: true, tree: true) { target in
+                                              compact: true, tree: true,
+                                              info: { m, g in model.traceInfo(lead: item, member: m, group: g) }) { target in
             model.openAgentGroupTarget(target, in: win)
             controller.v2Open(.sessions)
             if overlay { controller.v2HideEdgeReveal() }
@@ -433,7 +434,8 @@ private struct V2SessionList: View {
         return SessionRow(row: model.rowData(item, now: now), density: .full, selected: sel, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
                    closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)",
-                   footer: kids.flatMap { agentGroups(item, reviewers: reviewers, kids: $0, now: now) })
+                   footer: kids.flatMap { agentGroups(item, reviewers: reviewers, kids: $0, now: now) },
+                   info: { model.traceInfo(lead: item) })
             .modifier(RunTerminalIndent(isRun: ReviewFold.isIndented(parentId: item.session.parentSessionId, listed: listed), colour: t.text2.color))
             .overlay(alignment: .bottomTrailing) {
                 if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)

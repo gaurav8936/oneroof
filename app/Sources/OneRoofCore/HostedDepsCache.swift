@@ -42,7 +42,14 @@ public enum HostedDepsCache {
         guard isReady(cache, fm: fm), fm.fileExists(atPath: config + "/plugins"),
               existing == nil || samePackage(existing, fm.contents(atPath: cache + "/package.json")),
               !fm.fileExists(atPath: config + "/node_modules") else { return false }
-        guard clone(cache + "/node_modules", config + "/node_modules") else { return false }
+        // Review (Codex, 2026-12-17): a clone that fails halfway must never leave a partial node_modules that OpenCode
+        // would take as installed. Clone into a temporary name, then rename into place in one step.
+        let tmp = config + "/.node_modules.onr141-" + UUID().uuidString
+        guard clone(cache + "/node_modules", tmp), fm.fileExists(atPath: tmp + "/@opencode-ai/plugin/package.json") else {
+            makeWritable(tmp, fm: fm); try? fm.removeItem(atPath: tmp); return false
+        }
+        do { try fm.moveItem(atPath: tmp, toPath: config + "/node_modules") }
+        catch { makeWritable(tmp, fm: fm); try? fm.removeItem(atPath: tmp); return false }
         if existing == nil { _ = clone(cache + "/package.json", config + "/package.json") }
         if fm.fileExists(atPath: cache + "/package-lock.json") { _ = clone(cache + "/package-lock.json", config + "/package-lock.json") }
         for f in ["package.json", "package-lock.json"] { makeWritable(config + "/" + f, fm: fm) }

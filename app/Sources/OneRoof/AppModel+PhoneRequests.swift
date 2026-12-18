@@ -131,8 +131,16 @@ extension AppModel {
     /// orchestrator exists for it (a session the helper starts by itself has none).
     private func newSessionFromPhone(_ r: PhoneRequest, launch: Bool = true,
                                      answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
-        guard let agent = AgentKind(rawValue: r.arg("agent")), agent.isCodingAgent, !agent.isHosted else {   // ONR-131: no Operators
-            return answer(false, "Choose a coding agent (Claude, Codex, Gemini …).", nil, nil, nil)
+        guard let agent = AgentKind(rawValue: r.arg("agent")), agent.isCodingAgent else {   // ONR-131: no Operators
+            return answer(false, "Choose a coding agent (Claude, Codex, Gemini, OpenCode …).", nil, nil, nil)
+        }
+        // ONR-147: an open-weight lead (OpenCode / Goose) names its model; the saved connection that runs it, Fireworks first.
+        var hosted: HostedConnection? = nil
+        if agent.isHosted {
+            guard let c = settings.hostedConnections.picking(model: r.arg("model")) else {
+                return answer(false, "Name an open-weight model a saved connection can run (model: glm, deepseek, kimi …).", nil, nil, nil)
+            }
+            hosted = c
         }
         guard settings.isAgentEnabled(agent) else { return answer(false, "\(agent.displayName) is turned off in Settings.", nil, nil, nil) }
         let repo = r.arg("folder").isEmpty ? Workspace.projectsRoot : Workspace.expand(r.arg("folder"))
@@ -181,6 +189,7 @@ extension AppModel {
                         repoPath: repo, workstream: Workspace.workstream(in: title), objective: r.arg("doneWhen"),
                         openingMessage: opening, lifecycle: .next, startInRepo: repo != Workspace.projectsRoot)
         s.orchestration = o
+        if let hosted { s.hostedConnectionID = hosted.id; s.model = hosted.model }   // ONR-147
         let perm = settings.launchPermission(for: agent)   // ONR-112
         s.permissionMode = perm.mode
         s.permissionFlags = perm.flags

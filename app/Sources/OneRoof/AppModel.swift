@@ -300,7 +300,7 @@ final class AppModel: ObservableObject {
             ticks += 1
             // LAB-1323: with no window on screen (hidden, minimised or covered), poll every 3 s instead of every second.
             if ticks % 3 == 0 || Self.anyWindowOnScreen { self?.queue.async { self?.poll() } }
-            if ticks % 3 == 0 { self?.tickObjectives(); self?.tickFactory(); self?.deliverPendingMessages(); self?.applyIssueRequests(); self?.tickAdversarialReviewLoops() }
+            if ticks % 3 == 0 { self?.tickObjectives(); self?.tickFactory(); self?.deliverPendingMessages(); self?.applyIssueRequests(); self?.tickAdversarialReviewLoops(); self?.tickTraceTurns() }
             if ticks % 30 == 1 { self?.refreshSeats() }
             if ticks % 10 == 2 { self?.refreshRepoStats() }
             if ticks % 30 == 5 { self?.tickSchedules() }
@@ -1115,6 +1115,7 @@ final class AppModel: ObservableObject {
             sp.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)   // LAB-2311
             if settings.shellCards, s.agent.isAgent { sp.env[AskPolicy.shellCardsEnv] = "1" }   // ONR-20
             if settings.noWaitingTrustAndFences, s.agent.isAgent, !s.agent.isHosted { sp.env[Delegation.noWaitingEnv] = "1" }   // ONR-108
+            for (k, v) in traceEnv(for: s) { sp.env[k] = v }   // ONR-151: thread / trace / run / parent run
             spec = sp
         }
         lastError = nil

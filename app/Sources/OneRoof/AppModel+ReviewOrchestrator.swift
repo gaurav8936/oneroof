@@ -145,6 +145,7 @@ extension AppModel {
         let fallback = orch.baselineHead ?? orch.initialCommit
         let fallbackRepo = fallbackReviewRepo(item, orch)
         let keys = ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream)   // review R3 #2: ticket first
+            + [ReviewDiff.threadKey(session: item.id)]   // ONR-129: its own commits by session trailer
         let start = item.session.repoPath.isEmpty ? Workspace.projectsRoot : item.session.repoPath
         let launchedAt = item.session.launchedAt, initial = orch.initialCommit
         DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -234,10 +235,12 @@ extension AppModel {
         guard !targets.isEmpty || !ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream).isEmpty
         else { return }
         let keys = ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream)   // review R3 #2: ticket first
+            + [ReviewDiff.threadKey(session: item.id)]   // ONR-129: its own commits by session trailer
         let known = knownBaselines(orch)
         // ONR-83: a session that commits in a linked worktree (<repo>/.worktrees/<unit>) is reviewed there, not in the
         // main checkout, whose HEAD never moves. Found by this session's own commits since launch, every 30 s at most.
         let claimKeys = ReviewDiff.worktreeKeys(ticket: item.session.ticket, workstream: item.session.workstream)
+            + [ReviewDiff.threadKey(session: item.id)]   // ONR-129
         if let since = item.session.launchedAt, !claimKeys.isEmpty,
            Date().timeIntervalSince(Self.worktreeScanAt[sessionId] ?? .distantPast) > 30 {
             Self.worktreeScanAt[sessionId] = Date()
@@ -338,7 +341,7 @@ extension AppModel {
         for repo in repos {
             // ONR-116: a repo outside the known targets whose own checkout carries this session's commits since launch.
             if !skip.contains(repo), out[repo] == nil,
-               let log = gitOutput(repo, ["log", "--since=@\(Int(since.timeIntervalSince1970))", "--format=%h %s", "-n", "50", "HEAD"]),
+               let log = gitOutput(repo, ["log", "--since=@\(Int(since.timeIntervalSince1970))", "--format=" + ReviewDiff.logFormat, "-n", "50", "HEAD"]),
                !ReviewDiff.ownCommits(log.split(separator: "\n").map(String.init), keys: keys).isEmpty {
                 out[repo] = baseline(repo: repo, isStartRepo: false, launchedAt: since, initialCommit: nil, keys: keys)
             }
@@ -346,7 +349,7 @@ extension AppModel {
             let mainHead = gitOutput(repo, ["rev-parse", "HEAD"]) ?? ""
             for wt in ReviewTargets.linkedWorktrees(porcelain: list, main: repo)
             where !skip.contains(wt) && out[wt] == nil && FileManager.default.fileExists(atPath: wt + "/.git") {
-                var args = ["log", "--since=@\(Int(since.timeIntervalSince1970))", "--format=%h %s", "-n", "50", "HEAD"]
+                var args = ["log", "--since=@\(Int(since.timeIntervalSince1970))", "--format=" + ReviewDiff.logFormat, "-n", "50", "HEAD"]
                 if !mainHead.isEmpty { args.append("^" + mainHead) }
                 let log = (gitOutput(wt, args) ?? "").split(separator: "\n").map(String.init)
                 guard !ReviewDiff.ownCommits(log, keys: keys).isEmpty else { continue }
@@ -737,7 +740,7 @@ extension AppModel {
         let dirty = !scope.isEmpty
         let base = initialCommit ?? ""
         let headMoved = !head.isEmpty && !base.isEmpty && head != base
-        let fullLog = headMoved ? git(["log", "--format=%h %s", "\(base)..\(head)"]) : ""
+        let fullLog = headMoved ? git(["log", "--format=" + ReviewDiff.logFormat, "\(base)..\(head)"]) : ""
         // ONR-19: only this session's own commits are its deliverable; another session's commit on a shared branch is not.
         let own = ReviewDiff.deliverableCommits(fullLog.split(separator: "\n").map(String.init), keys: keys)
         let commitLog = own.joined(separator: "\n")

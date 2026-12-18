@@ -22,7 +22,9 @@ ARG_KEYS = {
     "session.rename": ("name",),
     "session.sticker": ("sticker",),
     "session.issue": ("issue",),
-    "session.new": ("agent", "folder", "name", "prompt", "doneWhen", "review", "reviewer", "rounds", "two", "subagents"),
+    # ONR-147: `model` names an open-weight model for an OpenCode / Goose lead (glm, deepseek, kimi …).
+    "session.new": ("agent", "folder", "name", "prompt", "doneWhen", "review", "reviewer", "rounds", "two", "subagents",
+                    "model", "issue", "workstream"),
     # ONR-111: a new session saved now and started at `at` (23:00, 11pm, 11:30 PM).
     "session.schedule": ("agent", "folder", "name", "prompt", "doneWhen", "at", "review", "reviewer", "rounds", "two",
                          "subagents", "issue", "workstream"),

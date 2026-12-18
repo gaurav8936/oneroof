@@ -112,11 +112,33 @@ final class HostedKeyAdoptionTests: XCTestCase {
         let p = try HostedPreparation.plan(connection: c, runtime: runtime, agent: .opencode, repo: repo.path,
                                            sharedDocs: root.appendingPathComponent("shared").path)
         XCTAssertEqual(p.profile["price_checked"] as? String, HostedConnection.today())
+        // ONR-143: asks stay on unless "No waiting" launches it unattended.
+        XCTAssertNil(p.profile["unattended"])
+        let u = try HostedPreparation.plan(connection: c, runtime: runtime, agent: .opencode, repo: repo.path,
+                                           sharedDocs: root.appendingPathComponent("shared").path, unattended: true)
+        XCTAssertEqual(u.profile["unattended"] as? Bool, true)
         let ready = try HostedPreparation.apply(p) { _, _, _, _ in
             (0, "{\"ready\":true,\"agent\":\"opencode\",\"provider\":\"openrouter\",\"model\":\"\(c.model)\",\"version\":\"1.19.5\"}")
         }
         XCTAssertTrue(ready.isCurrent(connection: c, runtime: runtime))
         var own = c; own.inputPerMillion += 0.01; own.priceChecked = "2000-01-01"
         XCTAssertEqual(own.effectivePriceChecked(), "2000-01-01")
+    }
+}
+
+/// ONR-147: a request names an open-weight model by a short name; the connection that runs it, Fireworks first.
+final class HostedPickTests: XCTestCase {
+    func test_ONR147_pickingByShortName_fireworksFirst() {
+        let all = [HostedConnection(name: "or", provider: .openrouter, model: HostedProvider.openrouter.testedModel, keyFile: "/k/or"),
+                   HostedConnection(name: "fw", provider: .fireworks, model: HostedProvider.fireworks.testedModel, keyFile: "/k/fw")]
+        for q in ["glm", "deepseek", "kimi"] {
+            let fw = HostedProvider.fireworks.verifiedModels.contains { $0.id.lowercased().contains(q) }
+            let or = HostedProvider.openrouter.verifiedModels.contains { $0.id.lowercased().contains(q) }
+            let p = all.picking(model: q)
+            if fw { XCTAssertEqual(p?.provider, .fireworks, q) } else if or { XCTAssertEqual(p?.provider, .openrouter, q) } else { XCTAssertNil(p, q) }
+            if let p { XCTAssertTrue(p.model.lowercased().contains(q), p.model) }
+        }
+        XCTAssertNil(all.picking(model: ""))
+        XCTAssertNil(all.picking(model: "no-such-model-xyz"))
     }
 }

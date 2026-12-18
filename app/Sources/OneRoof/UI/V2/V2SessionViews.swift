@@ -302,7 +302,8 @@ struct CrewHeader: View {
                     sessionId: reviews.last { $0.session.agent == c.agent }?.id)
             }
             SessionAgentGroupsView(groups: model.agentGroups(for: item, companions: companions, kids: kids),
-                                   place: "crew", sessionId: item.id) { target in
+                                   place: "crew", sessionId: item.id,
+                                   info: { m, g in model.traceInfo(lead: item, member: m, group: g) }) { target in
                 model.openAgentGroupTarget(target, in: win)
             }
         }
@@ -321,7 +322,8 @@ struct CrewGroupsOnly: View {
     var body: some View {
         let groups = model.agentGroups(for: item, companions: [], kids: model.sessionKids())
         if !groups.isEmpty {
-            SessionAgentGroupsView(groups: groups, place: "crew", sessionId: item.id) { model.openAgentGroupTarget($0, in: win) }
+            SessionAgentGroupsView(groups: groups, place: "crew", sessionId: item.id,
+                                   info: { m, g in model.traceInfo(lead: item, member: m, group: g) }) { model.openAgentGroupTarget($0, in: win) }
                 .padding(.horizontal, 16).padding(.vertical, 10)
             Hairline()
         }

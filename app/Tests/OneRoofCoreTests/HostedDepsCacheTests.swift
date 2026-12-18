@@ -46,6 +46,18 @@ final class HostedDepsCacheTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: h + "/.config/opencode/node_modules"))
     }
 
+    func test_ONR141_aCloneThatFailsHalfwayLeavesNothingBehind() {
+        let c = fakeCache("1.19.5"), h = runHome("1.19.5")
+        let failing: (String, String) -> Bool = { _, to in
+            try? FileManager.default.createDirectory(atPath: to + "/partial", withIntermediateDirectories: true)
+            return false
+        }
+        XCTAssertFalse(HostedDepsCache.apply(cache: c, home: h, clone: failing))
+        let left = (try? fm.contentsOfDirectory(atPath: h + "/.config/opencode")) ?? []
+        XCTAssertFalse(left.contains("node_modules"), "OpenCode installs it itself, as before")
+        XCTAssertFalse(left.contains { $0.hasPrefix(".node_modules.") }, "no temporary folder left: \(left)")
+    }
+
     func test_ONR141_samePackage_ignoresFormatting() {
         XCTAssertTrue(HostedDepsCache.samePackage(HostedDepsCache.packageJSON(version: "1.19.5"),
                                                   Data("{\"dependencies\":{\"@opencode-ai/plugin\":\"1.19.5\"}}".utf8)))

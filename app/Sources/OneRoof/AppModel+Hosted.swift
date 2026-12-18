@@ -31,10 +31,12 @@ extension AppModel {
         // ONR-78 review R1 #1: every key file One Roof knows, so each credential folder stays off limits.
         let otherKeys = HostedKeyAdoption.knownKeyFiles(connections: settings.hostedConnections, evalsDirectory: Self.evalsDirectory)
         busy.insert(session.id)
+        let unattended = settings.noWaitingTrustAndFences   // ONR-143
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { () throws -> HostedPreparedLaunch in
                 let plan = try HostedPreparation.plan(connection: connection, runtime: runtime,
-                    agent: session.agent, repo: session.repoPath, sharedDocs: shared, otherKeyFiles: otherKeys)
+                    agent: session.agent, repo: session.repoPath, sharedDocs: shared, otherKeyFiles: otherKeys,
+                    unattended: unattended)
                 return try HostedPreparation.apply(plan, baseMCP: runtime.baseConfigPath)
             }
             DispatchQueue.main.async {
