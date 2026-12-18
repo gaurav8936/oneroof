@@ -98,10 +98,38 @@ def live():
     return {l.split("\t")[0]: l for l in out.splitlines() if l.startswith("roof-")} if code == 0 else None
 
 
+def status_of(line):
+    """The status column of a `roof ls` row (id, label, agent, status, …); never a match anywhere in the line."""
+    cols = line.split("\t")
+    return cols[3].strip() if len(cols) > 3 else ""
+
+
+def process_alive(runtime):
+    code, out = roof("info", runtime)
+    try:
+        pid = int(json.loads(out).get("pid") or 0) if code == 0 else 0
+    except (ValueError, AttributeError):
+        return True   # cannot tell: never counted as ended
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
 def exited(runtime):
-    """True only when one valid listing shows `runtime` gone or exited; a failed listing proves nothing."""
+    """True only on proof: a successful listing without it, its status column says exited, or its process is gone.
+    A failed listing, a label containing "exited" or an "unknown" status alone prove nothing (review R2 #2)."""
     snap = live()
-    return snap is not None and (runtime not in snap or "exited" in snap[runtime] or "\tunknown\t" in snap[runtime])
+    if snap is None:
+        return False
+    if runtime not in snap:
+        return True
+    return status_of(snap[runtime]) == "exited" or not process_alive(runtime)
 
 
 def capture(runtime, lines=300):
@@ -240,10 +268,11 @@ def crew_case(case, lead_agent, w):
     originals = [e.get("runtime") for e in led or []]
     finished = wait_for(lambda: len(originals) == 2 and all(h and exited(h) for h in originals), 600, every=10)
     # Review R2 (Codex): retention only counts once both distinct subagents are confirmed finished.
-    runtimes = {e.get("runtime") for e in ledger(sid) if e.get("runtime")}
-    record(case, bool(finished) and len(runtimes) == 2 and len(ledger(sid)) == 2,
-           "after both finished, both subagents are still listed (2 of 2), not dropped",
-           {"ledger_count": len(ledger(sid)), "distinct_runtimes": len(runtimes), "finished": bool(finished)})
+    # Review R2 #3: the final record holds exactly the two original subagents (not replacements, not duplicates).
+    final = [e.get("runtime") for e in ledger(sid)]
+    same = len(set(originals)) == 2 and None not in originals and sorted(final) == sorted(originals)
+    record(case, bool(finished) and same, "after both finished, the same two subagents are still listed (2 of 2), not dropped",
+           {"originals": originals, "final": final, "finished": bool(finished)})
     committed = wait_for(lambda: git(w, "rev-parse", "HEAD") != before, 900, every=5)
     record(case, bool(committed), "the lead committed its change", {"log": git(w, "log", "-1", "--format=%s")})
     r = wait_for(lambda: round1(sid), 420, every=5)
@@ -259,21 +288,25 @@ def crew_case(case, lead_agent, w):
         # instructions mention the verdict).
         # An empty queue alone is no proof (One Roof empties it before typing). Findings must show the round's header
         # on the lead's screen; a PASS sends nothing back, so it only needs the lead row with nothing left queued.
+        # Review R2 #1: text typed but never submitted also shows the header. Proof the lead got it: its queue is empty,
+        # the round's header is on its screen, and the lead started a NEW turn afterwards (it acted on the message).
+        # Since ONR-163 a PASS is sent to the lead too, so the rule is the same for every verdict.
         verdict = (round1(sid) or {}).get("verdict")
+        turns_at_verdict = len(turns(sid))
         def delivered():
             row = rows().get(sid)
             if row is None or (row.get("pendingMessages") or []):
                 return False
-            return verdict == "pass" or "Adversarial Review Round 1/" in capture(rid(sid), 400)
+            return "Adversarial Review Round 1/" in capture(rid(sid), 400) and len(turns(sid)) > turns_at_verdict
         back = wait_for(delivered, 600, every=10)
-        record(case, bool(back), "the verdict reached the lead (findings typed in, or PASS with nothing pending)",
-               {"verdict": verdict, "queued": len((rows().get(sid) or {}).get("pendingMessages") or [])})
+        record(case, bool(back), "the verdict reached the lead and it acted on it (new turn after the verdict)",
+               {"verdict": verdict, "turns": len(turns(sid)), "turns_at_verdict": turns_at_verdict})
     ids = set(children(sid)) | {sid}
     record(case, not stuck(ids), "nobody in the crew is stuck on a trust or permission prompt", {"stuck": stuck(ids)})
     ended = wait_for(lambda: exited(rid(sid)), 900, every=10)
     def crew_gone():
         snap = live()
-        return snap is not None and not [k for k, l in snap.items() if ("parent " + rid(sid)) in l and "exited" not in l]
+        return snap is not None and all(exited(k) for k, l in snap.items() if ("parent " + rid(sid)) in l)
     gone = wait_for(crew_gone, 300, every=10) if ended else None
     record(case, bool(ended) and bool(gone), "the lead ended and its whole crew closed within 5 minutes", {})
 
