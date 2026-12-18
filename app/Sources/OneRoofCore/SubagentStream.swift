@@ -43,8 +43,18 @@ public enum SubagentStream {
             guard !t.isEmpty else { return }
             out.append(SubagentStreamLine(id: out.count, kind: kind, text: t, at: at))
         }
+        // ONR-187: a Gemini chat (header line with sessionId + kind): its messages, each id once at its latest version.
+        if let first = jsonl.split(separator: "\n", maxSplits: 1).first, GeminiSubagents.header(String(first)) != nil {
+            for m in GeminiSubagents.messages(jsonl) { geminiMessage(m, add: add) }
+            return out
+        }
         for raw in jsonl.split(separator: "\n", omittingEmptySubsequences: true) {
             guard let obj = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { continue }
+            // ONR-187: a Kimi wire line (`agentId` + `type`).
+            if obj["agentId"] != nil, obj["message"] == nil || obj["type"] as? String == "context.append_message" {
+                kimiLine(obj, add: add)
+                continue
+            }
             // ONR-186: a Codex rollout line (`type` + `payload`).
             if let payload = obj["payload"] as? [String: Any], obj["message"] == nil {
                 codexLine(obj["type"] as? String, payload, at: (obj["timestamp"] as? String).flatMap(ClaudeTranscript.date), add: add)
@@ -78,6 +88,62 @@ public enum SubagentStream {
             }
         }
         return out
+    }
+
+    // MARK: Gemini (ONR-187)
+
+    static func geminiMessage(_ m: [String: Any], add: (SubagentStreamLine.Kind, String, Date?) -> Void) {
+        let at = (m["timestamp"] as? String).flatMap(ClaudeTranscript.date)
+        let text = geminiText(m["content"])
+        switch m["type"] as? String {
+        case "user": if isRequest(text) { add(.asked, text, at) }
+        case "gemini":
+            add(.said, text, at)
+            for c in m["toolCalls"] as? [[String: Any]] ?? [] {
+                add(.tool, toolLine(name: c["name"] as? String ?? "tool", input: c["args"] as? [String: Any] ?? [:]), at)
+                let result = geminiText(c["resultDisplay"] ?? c["result"])
+                if !result.isEmpty { add(c["status"] as? String == "error" ? .error : .result, clip(result), at) }
+            }
+        case "error": add(.error, text, at)
+        default: break   // info, warnings, thoughts
+        }
+    }
+
+    /// Gemini content: a string, `[{text}]`, or parts with functionResponse output.
+    public static func geminiText(_ v: Any?) -> String {
+        if let s = v as? String { return s }
+        if let o = v as? [String: Any] { return (o["text"] ?? o["output"]).flatMap { $0 as? String } ?? "" }
+        return (v as? [Any] ?? []).map { geminiText($0) }.filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    // MARK: Kimi (ONR-187)
+
+    static func kimiLine(_ j: [String: Any], add: (SubagentStreamLine.Kind, String, Date?) -> Void) {
+        let at = (j["time"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+        switch j["type"] as? String {
+        case "turn.prompt": add(.asked, kimiText(j["input"]), at)
+        case "context.append_loop_event":
+            guard let e = j["event"] as? [String: Any] else { return }
+            switch e["type"] as? String {
+            case "content.part":
+                if let p = e["part"] as? [String: Any], p["type"] as? String == "text" { add(.said, p["text"] as? String ?? "", at) }
+            case "tool.call":
+                add(.tool, toolLine(name: e["name"] as? String ?? "tool", input: e["args"] as? [String: Any] ?? [:]), at)
+            case "tool.result":
+                let r = e["result"] as? [String: Any] ?? [:]
+                let text = (r["output"] as? String) ?? (r["error"] as? String) ?? geminiText(r["content"])
+                add(r["isError"] as? Bool == true || r["error"] != nil ? .error : .result, clip(text), at)
+            default: break   // thinking, steps
+            }
+        case "prompt.completed", "turn.ended": break
+        default: break
+        }
+    }
+
+    /// Kimi input/content parts: `[{type: text, text}]` or a string.
+    public static func kimiText(_ v: Any?) -> String {
+        if let s = v as? String { return s }
+        return (v as? [[String: Any]] ?? []).compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
     }
 
     // MARK: Codex (ONR-186)

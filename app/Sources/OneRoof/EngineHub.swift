@@ -55,6 +55,8 @@ final class EngineHub {
     /// ONR-186: each Codex session's own thread id, and every rollout's meta read so far (nil: not a subagent's).
     private var codexThreads: [String: String] = [:]
     private var codexMetas: [String: CodexSubagents.Meta?] = [:]
+    /// ONR-187: a Gemini lead's chat session id, or a Kimi lead's session folder.
+    private var otherLeads: [String: String] = [:]
     private var scannedStatus: [String: SessionStatus] = [:]
     private var subagents: [String: [Subagent]] = [:]
     private var lastCaption: [String: Caption] = [:]
@@ -179,10 +181,14 @@ final class EngineHub {
             if scanSubagents(s, now: now) { changed = true }
         }
         // ONR-186: Codex subagents (its multi-agent tools, its guardian reviewer), from rollouts naming the lead's thread.
-        for s in live where s.agent == .codex && s.status.isLive
+        // ONR-187: Gemini (chats/<lead>/) and Kimi (agents/agent-<n>/) the same way.
+        for s in live where [.codex, .gemini, .kimi].contains(s.agent) && s.status.isLive
             && now.timeIntervalSince(lastSubagentScan[s.id] ?? .distantPast) > (s.visible ? 5 : 20) {
             lastSubagentScan[s.id] = now
-            if scanCodexSubagents(s, now: now) { changed = true }
+            switch s.agent {
+            case .codex: if scanCodexSubagents(s, now: now) { changed = true }
+            default: if scanOtherSubagents(s, now: now) { changed = true }
+            }
         }
         if changed { publishAll() }
     }
@@ -625,6 +631,45 @@ final class EngineHub {
         let list = CodexSubagents.subagents(lead: lead, metas: metas, sessionId: s.id, now: now,
             tail: { String(decoding: Self.tail($0, bytes: 512 << 10) ?? Data(), as: UTF8.self) },
             modified: { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date })
+        guard list != subagents[s.id] ?? [] else { return false }
+        let before = Set((subagents[s.id] ?? []).map(\.id))
+        let started = list.filter { !before.contains($0.id) && $0.ended == nil }.map(\.name)
+        if !started.isEmpty, let e = FeedSignals.subagentsStarted(sessionId: s.id, names: started, at: now) { add(e) }
+        subagents[s.id] = list
+        return true
+    }
+
+    /// ONR-187: a Gemini or Kimi lead's subagents. The lead's own record is found once and kept.
+    private func scanOtherSubagents(_ s: Live, now: Date) -> Bool {
+        guard let launched = s.launchedAt else { return false }
+        let fm = FileManager.default
+        let read: (String) -> String = { p in
+            let cap = 4 << 20
+            guard let h = FileHandle(forReadingAtPath: p) else { return "" }
+            defer { try? h.close() }
+            return String(decoding: h.readData(ofLength: cap), as: UTF8.self)
+        }
+        let modified: (String) -> Date? = { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }
+        var list: [Subagent] = []
+        switch s.agent {
+        case .gemini:
+            guard let project = GeminiSubagents.projectDir(for: s.launchDirectory) else { return false }
+            let chats = project + "/chats"
+            if otherLeads[s.id] == nil { otherLeads[s.id] = GeminiSubagents.leadSession(chats: chats, launchedAt: launched) }
+            guard let lead = otherLeads[s.id] else { return false }
+            list = GeminiSubagents.subagents(chats: chats, lead: lead, sessionId: s.id, now: now, read: read, modified: modified)
+        case .kimi:
+            let number = AgentAccounts.number(s.account, agent: .kimi)
+            let account = AgentAccounts.folder(.kimi, number)
+            if otherLeads[s.id] == nil,
+               let id = AgentResume.find(.kimi, folder: s.launchDirectory, launchedAt: launched, number: number) {
+                otherLeads[s.id] = KimiSubagents.sessionDir(index: account + "/session_index.jsonl", sessionId: id)
+            }
+            guard let dir = otherLeads[s.id] else { return false }
+            list = KimiSubagents.subagents(sessionDir: dir, sessionId: s.id, now: now, read: read, modified: modified)
+        default:
+            return false
+        }
         guard list != subagents[s.id] ?? [] else { return false }
         let before = Set((subagents[s.id] ?? []).map(\.id))
         let started = list.filter { !before.contains($0.id) && $0.ended == nil }.map(\.name)
