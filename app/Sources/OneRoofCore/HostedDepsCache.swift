@@ -42,18 +42,36 @@ public enum HostedDepsCache {
         guard isReady(cache, fm: fm), fm.fileExists(atPath: config + "/plugins"),
               existing == nil || samePackage(existing, fm.contents(atPath: cache + "/package.json")),
               !fm.fileExists(atPath: config + "/node_modules") else { return false }
-        // Review (Codex, 2026-12-17): a clone that fails halfway must never leave a partial node_modules that OpenCode
-        // would take as installed. Clone into a temporary name, then rename into place in one step.
-        let tmp = config + "/.node_modules.onr141-" + UUID().uuidString
-        guard clone(cache + "/node_modules", tmp), fm.fileExists(atPath: tmp + "/@opencode-ai/plugin/package.json") else {
-            makeWritable(tmp, fm: fm); try? fm.removeItem(atPath: tmp); return false
+        // Review (Codex, 2026-12-17, rounds 1–2): nothing is published until every file is staged, checked and made
+        // writable; then the manifests move in, node_modules last (OpenCode takes node_modules as "installed"). Any
+        // failure removes only what this call added, so a later run can try again.
+        let stage = config + "/.onr141-" + UUID().uuidString
+        func cleanUp(_ placed: [String]) {
+            _ = makeWritable(stage, fm: fm); try? fm.removeItem(atPath: stage)
+            for f in placed { try? fm.removeItem(atPath: config + "/" + f) }
         }
-        do { try fm.moveItem(atPath: tmp, toPath: config + "/node_modules") }
-        catch { makeWritable(tmp, fm: fm); try? fm.removeItem(atPath: tmp); return false }
-        if existing == nil { _ = clone(cache + "/package.json", config + "/package.json") }
-        if fm.fileExists(atPath: cache + "/package-lock.json") { _ = clone(cache + "/package-lock.json", config + "/package-lock.json") }
-        for f in ["package.json", "package-lock.json"] { makeWritable(config + "/" + f, fm: fm) }
-        makeWritable(config + "/node_modules", fm: fm)   // the run's own copy is its own; the cache stays read-only
+        do { try fm.createDirectory(atPath: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]) }
+        catch { return false }
+        var manifests: [String] = []
+        if existing == nil { manifests.append("package.json") }
+        if fm.fileExists(atPath: cache + "/package-lock.json"), !fm.fileExists(atPath: config + "/package-lock.json") {
+            manifests.append("package-lock.json")
+        }
+        guard clone(cache + "/node_modules", stage + "/node_modules"),
+              fm.fileExists(atPath: stage + "/node_modules/@opencode-ai/plugin/package.json") else { cleanUp([]); return false }
+        for f in manifests {
+            guard clone(cache + "/" + f, stage + "/" + f), fm.fileExists(atPath: stage + "/" + f) else { cleanUp([]); return false }
+        }
+        // The run's own copy is its own (writable); the cache stays read-only.
+        guard makeWritable(stage, fm: fm) else { cleanUp([]); return false }
+        var placed: [String] = []
+        for f in manifests {
+            do { try fm.moveItem(atPath: stage + "/" + f, toPath: config + "/" + f); placed.append(f) }
+            catch { cleanUp(placed); return false }
+        }
+        do { try fm.moveItem(atPath: stage + "/node_modules", toPath: config + "/node_modules") }
+        catch { cleanUp(placed); return false }
+        try? fm.removeItem(atPath: stage)
         return true
     }
 
@@ -61,7 +79,7 @@ public enum HostedDepsCache {
     /// home so it installs the package itself. Returns true when the cache is ready.
     @discardableResult
     public static func seedIfNeeded(storage: String, version: String, opencode: String, fm: FileManager = .default,
-                                    run: (String, [String], String, [String: String]) -> Int32 = HostedDepsCache.runProcess) -> Bool {
+                                    run: (String, [String], String, [String: String]) -> Int32 = { HostedDepsCache.runProcess($0, $1, $2, $3) }) -> Bool {
         let cache = cacheDirectory(storage: storage, version: version)
         if isReady(cache, fm: fm) { return true }
         guard fm.isExecutableFile(atPath: opencode) else { return false }
@@ -114,20 +132,23 @@ public enum HostedDepsCache {
         runProcess("/bin/cp", ["-cR", from, to], (to as NSString).deletingLastPathComponent, [:]) == 0
     }
 
-    public static func runProcess(_ exe: String, _ args: [String], _ cwd: String, _ env: [String: String]) -> Int32 {
+    public static func runProcess(_ exe: String, _ args: [String], _ cwd: String, _ env: [String: String],
+                                  timeout: TimeInterval = 300) -> Int32 {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: exe)
         p.arguments = args
         p.currentDirectoryURL = URL(fileURLWithPath: cwd)
         if !env.isEmpty { p.environment = env }
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        // Review R2 (Codex): completion-driven, not 200 ms polling (each of several short steps lost up to 200 ms).
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
         do { try p.run() } catch { return -1 }
-        let deadline = Date().addingTimeInterval(300)
-        while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
-        if p.isRunning { p.terminate(); return -1 }
+        if done.wait(timeout: .now() + timeout) == .timedOut { p.terminate(); return -1 }
         return p.terminationStatus
     }
 
     static func makeReadOnly(_ path: String, fm: FileManager) { _ = runProcess("/bin/chmod", ["-R", "a-w", path], "/", [:]) }
-    static func makeWritable(_ path: String, fm: FileManager) { _ = runProcess("/bin/chmod", ["-R", "u+w", path], "/", [:]) }
+    @discardableResult
+    static func makeWritable(_ path: String, fm: FileManager) -> Bool { runProcess("/bin/chmod", ["-R", "u+w", path], "/", [:]) == 0 }
 }

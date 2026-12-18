@@ -223,8 +223,11 @@ def crew_case(case, lead_agent, w):
     record(case, bool(refused), "the third subagent is refused by the cap", {})
     finished = wait_for(lambda: all(h not in live() or "exited" in live().get(h, "") or "unknown" in live().get(h, "")
                                     for h in [e.get("runtime") for e in ledger(sid)] if h), 600, every=10)
-    record(case, len(ledger(sid)) == 2, "after they finish, both subagents are still listed (2 of 2), not dropped",
-           {"ledger_count": len(ledger(sid)), "finished": bool(finished)})
+    # Review R2 (Codex): retention only counts once both distinct subagents are confirmed finished.
+    runtimes = {e.get("runtime") for e in ledger(sid) if e.get("runtime")}
+    record(case, bool(finished) and len(runtimes) == 2 and len(ledger(sid)) == 2,
+           "after both finished, both subagents are still listed (2 of 2), not dropped",
+           {"ledger_count": len(ledger(sid)), "distinct_runtimes": len(runtimes), "finished": bool(finished)})
     committed = wait_for(lambda: git(w, "rev-parse", "HEAD") != before, 900, every=5)
     record(case, bool(committed), "the lead committed its change", {"log": git(w, "log", "-1", "--format=%s")})
     r = wait_for(lambda: round1(sid), 420, every=5)
@@ -261,8 +264,14 @@ def open_weight_case(case, scratch):
     up = wait_for(lambda: rid(sid) in live() and len(capture(rid(sid), 60).strip()) > 40, 60, every=1)
     secs = round(time.time() - t0, 1)
     record(case, bool(up) and secs <= 20, "its screen is up within 20 s (was 82 s)", {"seconds": secs})
-    done = wait_for(lambda: os.path.exists(os.path.join(scratch, "c3.txt")), 300, every=5)
-    record(case, bool(done), "it finished the task (file written)", {})
+    def wrote_ok():
+        try:
+            with open(os.path.join(scratch, "c3.txt")) as f:
+                return f.read().strip() == "OK"
+        except OSError:
+            return False
+    done = wait_for(wrote_ok, 300, every=5)
+    record(case, bool(done), "it finished the task (the file holds the single line OK)", {})
     screen = capture(rid(sid), 400)
     record(case, "Permission required" not in screen and not stuck({sid}), "it asked nothing (No waiting)",
            {"permission_prompt_on_screen": "Permission required" in screen})
@@ -319,7 +328,8 @@ def main():
         log("One Roof is not reading requests: stop")
         return 2
     fns = {"C1": lambda: crew_case("C1", "claude", a.worktree), "C2": lambda: crew_case("C2", "agy", a.worktree2),
-           "C3": lambda: open_weight_case("C3", os.path.join(OUT, "c3-scratch")), "C4": lambda: schedule_case("C4", a.worktree)}
+           # Review R2 (Codex): a fresh folder per run, so an earlier run's file never passes.
+           "C3": lambda: open_weight_case("C3", os.path.join(OUT, "c3-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S"))), "C4": lambda: schedule_case("C4", a.worktree)}
     threads = []
     for c in a.cases.split(","):
         def run(c=c):

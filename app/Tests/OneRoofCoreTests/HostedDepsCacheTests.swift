@@ -55,7 +55,25 @@ final class HostedDepsCacheTests: XCTestCase {
         XCTAssertFalse(HostedDepsCache.apply(cache: c, home: h, clone: failing))
         let left = (try? fm.contentsOfDirectory(atPath: h + "/.config/opencode")) ?? []
         XCTAssertFalse(left.contains("node_modules"), "OpenCode installs it itself, as before")
-        XCTAssertFalse(left.contains { $0.hasPrefix(".node_modules.") }, "no temporary folder left: \(left)")
+        XCTAssertFalse(left.contains { $0.hasPrefix(".onr141-") }, "no staging folder left: \(left)")
+    }
+
+    // Review R2 (Codex): node_modules cloned fine, then a manifest copy fails: nothing is published, files that were
+    // there stay as they were, and a retry succeeds.
+    func test_ONR141_aFailedManifestCopyPublishesNothing_andARetrySucceeds() throws {
+        let c = fakeCache("1.19.5"); let h = root + "/fresh/home"; let cfg = h + "/.config/opencode"
+        try fm.createDirectory(atPath: cfg + "/plugins", withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: URL(fileURLWithPath: cfg + "/plugins/p.js"))
+        let failManifest: (String, String) -> Bool = { from, to in
+            from.hasSuffix("package.json") && !from.contains("node_modules") ? false : HostedDepsCache.cloneTree(from, to)
+        }
+        XCTAssertFalse(HostedDepsCache.apply(cache: c, home: h, clone: failManifest))
+        let left = try fm.contentsOfDirectory(atPath: cfg).sorted()
+        XCTAssertEqual(left, ["plugins"], "no node_modules, no manifest, no staging folder: \(left)")
+        XCTAssertEqual(fm.contents(atPath: cfg + "/plugins/p.js"), Data("mine".utf8), "existing files untouched")
+        XCTAssertTrue(HostedDepsCache.apply(cache: c, home: h), "a retry succeeds")
+        XCTAssertTrue(fm.fileExists(atPath: cfg + "/node_modules/@opencode-ai/plugin/package.json"))
+        XCTAssertTrue(fm.fileExists(atPath: cfg + "/package.json"))
     }
 
     func test_ONR141_samePackage_ignoresFormatting() {
@@ -93,14 +111,15 @@ final class HostedDepsCacheRealTests: XCTestCase {
         // A fresh run home as One Roof prepares it: local plugins, no package.json, no node_modules.
         try FileManager.default.createDirectory(atPath: home + "/.config/opencode/plugins", withIntermediateDirectories: true)
         try Data("export const P = async () => ({})\n".utf8).write(to: URL(fileURLWithPath: home + "/.config/opencode/plugins/p.js"))
+        // Review R2 (Codex): measured from before the copy through OpenCode's start, against the 1 s goal.
+        let t0 = Date()
         XCTAssertTrue(HostedDepsCache.apply(cache: HostedDepsCache.cacheDirectory(storage: root, version: v), home: home))
         let env = ["HOME": home, "XDG_CONFIG_HOME": home + "/.config", "XDG_DATA_HOME": home + "/.local/share",
                    "XDG_CACHE_HOME": home + "/.cache", "XDG_STATE_HOME": home + "/.local/state", "PATH": "/opt/homebrew/bin:/usr/bin:/bin"]
         try FileManager.default.createDirectory(atPath: root + "/work", withIntermediateDirectories: true)
-        let t0 = Date()
         XCTAssertEqual(HostedDepsCache.runProcess(oc, ["debug", "config"], root + "/work", env), 0)
         let secs = Date().timeIntervalSince(t0)
-        print("ONR-141 real: opencode \(v) started from a cloned home in \(String(format: "%.1f", secs)) s")
-        XCTAssertLessThan(secs, 10)
+        print("ONR-141 real: copy + opencode \(v) start from the cloned home in \(String(format: "%.2f", secs)) s")
+        XCTAssertLessThan(secs, 2, "the goal is about 1 s; 2 s leaves room for a busy machine")
     }
 }
