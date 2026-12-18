@@ -62,6 +62,16 @@ and the other found a real defect, ONR-161, which is fixed on live in `bdb4af13`
 - The first subagent proves `git status` succeeded by writing a marker.
 - Another worktree's write is not a main-checkout write.
 
-## Next
+## Final run · 22:55 · dev 2.2.6-dev.19+fbe807b2 (everything from tonight) · 45 / 46
 
-Run C1 to C4 on a build with `88d4a94f`. Done when every lead receives its outcome and ends with its crew.
+| Case | Passed | Notes |
+|---|---|---|
+| C1 | 17 / 18 | Claude lead, two fenced reviewers (Antigravity PASS; Codex's session closed without a verdict, near its weekly limit). The one miss: the lead had already ended itself, so the "could not finish" outcome had no lead to reach. That is test timing, not a delivery bug. |
+| C2 | 18 / 18 | Antigravity lead, Claude and Codex subagents: review back and forth, outcome delivered, the lead and its crew closed. |
+| C3 | 5 / 5 | Open-weight GLM lead on Fireworks: up in seconds, asked nothing, finished. |
+| C4 | 5 / 5 | Scheduled session started on time, ran its brief, ended itself. |
+
+Fixed between runs and proven here: ONR-163 (outcome to the lead), ONR-165 (fenced reviewers only), ONR-166 (reviewer outage),
+ONR-168 (Claude review fixes) and ONR-171 (reused reviewers can write their verdicts). The run held the install lock (ONR-170).
+
+Follow-up: ONR-173. Sessions a lead starts (QA runs) are not yet tied to it.
