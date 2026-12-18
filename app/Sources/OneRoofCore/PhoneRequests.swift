@@ -252,6 +252,32 @@ public enum PhoneRequests {
     }
 }
 
+public extension PhoneRequests {
+    /// Review R8 (Codex #1) · the orchestration a phone Crew launch saves: review loop from the per-change companions,
+    /// the Crew, and the engine pinned from Settings exactly as every other new session (ONR-149: the chosen engine
+    /// when its runtime passed its check, else native with the notice). `roster` is the delegation roster already
+    /// limited to the plan's helpers; `initialCommit` is the repo's HEAD (read only when the review loop is on).
+    static func crewOrchestration(plan: PhoneCrewPlan, roles: [CompanionRole], rounds: Int, roster: [DelegationSlot],
+                                  initialCommit: () -> String?, chosen: OrchestrationSDKBackend,
+                                  runtime: ReviewEngineRuntimeStatus?) -> SessionOrchestration {
+        let checkers = plan.eachChange(roles: roles)
+        let review = !checkers.isEmpty
+        var o = SessionOrchestration(
+            maxSubagents: plan.cap, allowMeteredSubagents: false, delegationRoster: roster,
+            adversarialReviewEnabled: review,
+            reviewerAgent: checkers.first?.agent, reviewerModel: checkers.first?.model,
+            maxReviewRounds: rounds, reviewPhase: review ? .awaitingDeliverable : .inactive,
+            initialCommit: review ? initialCommit() : nil,
+            dualReview: review ? checkers.filter { $0.role == CompanionRole.reviewer.id }.count > 1 : nil)
+        o.crew = CrewSetup(companions: plan.companions, roundsPerChange: rounds,
+                           subagents: SubagentPolicy(mode: plan.mode, cap: plan.cap, allowed: plan.allowed))
+        let pinned = ReviewEngine.pin(chosen: chosen, runtime: runtime)
+        o.engine = pinned.engine.rawValue
+        o.engineNotice = pinned.notice
+        return o
+    }
+}
+
 /// ONR-154 · what `PhoneRequests.crewPlan` decided: the companions (in order; the first per-change one is the review
 /// loop's reviewer) and the subagent policy.
 public struct PhoneCrewPlan: Equatable, Sendable {

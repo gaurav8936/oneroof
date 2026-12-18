@@ -58,15 +58,19 @@ extension AppModel {
     /// once per app run), and a missing or incompatible runtime starts the session on native with a notice.
     func pinEngine(_ o: inout SessionOrchestration) {
         let chosen = settings.orchestrationSDK
-        guard chosen.needsRuntime else { o.engine = OrchestrationSDKBackend.native.rawValue; o.engineNotice = nil; return }
-        let status: ReviewEngineRuntimeStatus
-        if let known = engineRuntimeNow { status = known } else {
-            status = ReviewEngine.probe(executable: engineExecutable, timeout: 15)
-            Self.engineRuntime = status
-        }
-        let pinned = ReviewEngine.pin(chosen: chosen, runtime: status)
+        let pinned = ReviewEngine.pin(chosen: chosen, runtime: engineRuntimeForPin(chosen))
         o.engine = pinned.engine.rawValue
         o.engineNotice = pinned.notice
+    }
+
+    /// ONR-153 review R8 · the runtime status `pinEngine` decides with (nil for native, which needs none); shared with the
+    /// phone's Crew launch so both paths pin the same way.
+    func engineRuntimeForPin(_ chosen: OrchestrationSDKBackend) -> ReviewEngineRuntimeStatus? {
+        guard chosen.needsRuntime else { return nil }
+        if let known = engineRuntimeNow { return known }
+        let status = ReviewEngine.probe(executable: engineExecutable, timeout: 15)
+        Self.engineRuntime = status
+        return status
     }
 
     /// Records a decision on the session (all engines). Saves from a fresh copy.

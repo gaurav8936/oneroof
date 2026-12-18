@@ -216,6 +216,30 @@ final class PhoneRequestsTests: XCTestCase {
                         "Antigravity takes no CLI model, as the helper's rule")
     }
 
+    /// Review R8 (Codex #1): a Reviewed phone launch pins the engine like every new session: LangGraph with a runtime
+    /// that passed its check; native plus the fallback notice when it did not; native when Settings says native.
+    func test_crewOrchestration_pinsTheEngineFromSettings() throws {
+        let p = try plan("reviewed").get()
+        func make(_ chosen: OrchestrationSDKBackend, _ rt: ReviewEngineRuntimeStatus?) -> SessionOrchestration {
+            PhoneRequests.crewOrchestration(plan: p, roles: roles, rounds: 2, roster: [], initialCommit: { "abc123" },
+                                            chosen: chosen, runtime: rt)
+        }
+        let ok = ReviewEngineRuntimeStatus(available: true, path: "/x/python3", detail: "langgraph 1.3.4")
+        let lg = make(.langGraph, ok)
+        XCTAssertEqual(lg.engine, OrchestrationSDKBackend.langGraph.rawValue); XCTAssertNil(lg.engineNotice)
+        let bad = ReviewEngineRuntimeStatus(available: false, path: "/x/python3", detail: "langgraph missing")
+        let fb = make(.langGraph, bad)
+        XCTAssertEqual(fb.engine, OrchestrationSDKBackend.native.rawValue)
+        XCTAssertEqual(fb.engineNotice, ReviewEngine.pin(chosen: .langGraph, runtime: bad).notice, "the same notice as the legacy path")
+        XCTAssertNotNil(fb.engineNotice)
+        let nat = make(.native, nil)
+        XCTAssertEqual(nat.engine, OrchestrationSDKBackend.native.rawValue); XCTAssertNil(nat.engineNotice)
+        // The rest of the orchestration is the plan's.
+        XCTAssertTrue(lg.adversarialReviewEnabled); XCTAssertEqual(lg.reviewerAgent, .codex)
+        XCTAssertEqual(lg.initialCommit, "abc123"); XCTAssertEqual(lg.crew?.companions.map(\.agent), [.codex])
+        XCTAssertEqual(lg.maxReviewRounds, 2)
+    }
+
     func test_crew_isAnnouncedInTheHeartbeat() {
         XCTAssertTrue(PhoneRequests.actions.contains(PhoneRequests.crewAction))
     }

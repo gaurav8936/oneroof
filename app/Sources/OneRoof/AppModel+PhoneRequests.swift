@@ -229,21 +229,15 @@ extension AppModel {
         case .success(let p): pick = p
         }
         let rounds = PhoneRequests.rounds(r.arg("rounds"))
-        let checkers = plan.eachChange(roles: roles)
-        let review = !checkers.isEmpty
-        let first = checkers.first
-        var o = SessionOrchestration(
-            maxSubagents: plan.cap, allowMeteredSubagents: false,
-            delegationRoster: OrchestrationPlanner.buildDelegationRoster(lead: agent, maxSubagents: plan.cap, allowMeteredAPI: false,
-                                                                         settings: settings, usage: seats)
+        // Review R8 (Codex #1): built in OneRoofCore with the engine pinned from Settings, as every new session.
+        let chosen = settings.orchestrationSDK
+        let o = PhoneRequests.crewOrchestration(
+            plan: plan, roles: roles, rounds: rounds,
+            roster: OrchestrationPlanner.buildDelegationRoster(lead: agent, maxSubagents: plan.cap, allowMeteredAPI: false,
+                                                               settings: settings, usage: seats)
                 .filter { plan.allowed.isEmpty || plan.allowed.contains($0.agent) },
-            adversarialReviewEnabled: review,
-            reviewerAgent: first?.agent, reviewerModel: first?.model,
-            maxReviewRounds: rounds, reviewPhase: review ? .awaitingDeliverable : .inactive,
-            initialCommit: review ? AppModel.currentGitHead(repoPath: repo) : nil,
-            dualReview: review ? checkers.filter { $0.role == CompanionRole.reviewer.id }.count > 1 : nil)
-        o.crew = CrewSetup(companions: plan.companions, roundsPerChange: rounds,
-                           subagents: SubagentPolicy(mode: plan.mode, cap: plan.cap, allowed: plan.allowed))
+            initialCommit: { AppModel.currentGitHead(repoPath: repo) },
+            chosen: chosen, runtime: engineRuntimeForPin(chosen))
         var opening = r.arg("prompt")
         let block = OrchestrationPlanner.delegationPromptBlock(for: o)
         if !block.isEmpty { opening = opening.isEmpty ? block : opening + "\n\n" + block }
