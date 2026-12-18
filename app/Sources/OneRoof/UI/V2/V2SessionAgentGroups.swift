@@ -294,10 +294,12 @@ extension AppModel {
         case .session(let id), .lead(let id):
             win.selectedId = id   // as clicking a companion row does: the session, on its own tab
         case .subagent(let sessionId, let id):
+            // ONR-182 (owner 2026-12-18): like a companion row. The session panel shows this subagent's own stream;
+            // the Subagents trace stays one click away on the session's tabs, focused on it.
             win.selectedId = sessionId
+            win.selectedSubagent = sessionId + "/" + id
             win.traceFocus = sessionId + "/" + id
-            win.v2Trace = true
-            show(.subagents, in: win)
+            if win.centre == .subagents { show(.workspace, in: win) }
         }
     }
 }

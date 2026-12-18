@@ -137,6 +137,7 @@ final class TerminalAreaController: NSViewController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _, _, _, _ in self?.update() }
             .store(in: &bag)
+        win.$selectedSubagent.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.update() }.store(in: &bag)
         win.$layout.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] l in self?.applyLayout(l) }.store(in: &bag)
         model.$decisions.combineLatest(EngineState.shared.$subagents).receive(on: DispatchQueue.main)   // LAB-1338
             .sink { [weak self] _, _ in self?.update() }
@@ -222,6 +223,12 @@ final class TerminalAreaController: NSViewController {
         updateColumn(theme: theme)
     }
 
+    /// ONR-182: the subagent selected in the session list, when this pane shows its lead.
+    private func subagentShown(in item: BoardItem) -> Subagent? {
+        guard let key = win.selectedSubagent, item.id == win.selectedId else { return nil }
+        return model.subagents[item.id]?.first { item.id + "/" + $0.id == key }
+    }
+
     private func render(theme: ThemeName) {
         let tokens = theme.tokens
         let multi = tree.leaves.count > 1
@@ -261,7 +268,15 @@ final class TerminalAreaController: NSViewController {
             pv.layer?.borderWidth = multi && focused ? 1 : 0
             pv.layer?.borderColor = tokens.accent.nsColor.cgColor
             pv.layer?.backgroundColor = tokens.terminal.background.nsColor.cgColor
-            if let item, let agent = item.liveAgent, !model.poppedOut.contains(agent), (refused[agent] ?? 0) >= 2 {
+            if let item, let sub = subagentShown(in: item) {
+                // ONR-182: a selected subagent's own stream, where the lead's terminal is (the terminal stays cached).
+                pv.setBottom(nil)
+                pv.setOverlay(nil)
+                pv.setFloat(nil)
+                pv.setFormatted(nil)
+                pv.show(placeholder: AnyView(SubagentPanelView(sub: sub, lead: item,
+                                                               onBack: { [weak self] in self?.win.selectedSubagent = nil }).themed(theme)))
+            } else if let item, let agent = item.liveAgent, !model.poppedOut.contains(agent), (refused[agent] ?? 0) >= 2 {
                 pv.setBottom(nil)
                 pv.setOverlay(nil)
                 pv.setFloat(nil)

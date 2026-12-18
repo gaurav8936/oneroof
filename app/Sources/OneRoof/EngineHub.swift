@@ -558,7 +558,7 @@ final class EngineHub {
             let tail = Self.tail(path, bytes: tailBytes).map { String(decoding: $0, as: UTF8.self) } ?? ""
             // A long file's tail misses its first line (start time, prompt): read that separately.
             let head = fs.size > UInt64(tailBytes) ? Self.firstLine(path, bytes: 256 << 10) : ""
-            let file = SubagentFile(meta: meta, head: head, tail: tail, modified: fs.modified)
+            let file = SubagentFile(meta: meta, head: head, tail: tail, modified: fs.modified, path: path)
             seen[path] = (fs, file)
             files.append(file)
         }

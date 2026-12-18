@@ -36,13 +36,17 @@ public struct Subagent: Codable, Equatable, Identifiable, Sendable {
     public var depth: Int
     /// Its own latest words, for its caption.
     public var lastText: String?
+    /// ONR-182: its own transcript file (Claude `<session>/subagents/agent-<id>.jsonl`), shown in the session's panel
+    /// when its row is selected; nil for inferred subagents and for older Claude Code without per-agent files.
+    public var transcript: String? = nil
 
     public init(id: String, parentId: String? = nil, sessionId: String, name: String, model: String = "", asked: String = "",
                 caption: String = "", tokens: Int = 0, started: Date, ended: Date? = nil, status: SessionStatus = .running,
-                inferred: Bool = false, touched: [FileTouch] = [], depth: Int = 1, lastText: String? = nil) {
+                inferred: Bool = false, touched: [FileTouch] = [], depth: Int = 1, lastText: String? = nil, transcript: String? = nil) {
         self.id = id; self.parentId = parentId; self.sessionId = sessionId; self.name = name; self.model = model; self.asked = asked
         self.caption = caption; self.tokens = tokens; self.started = started; self.ended = ended; self.status = status
         self.inferred = inferred; self.touched = touched; self.depth = depth; self.lastText = lastText
+        self.transcript = transcript
     }
 
     public var isRunning: Bool { ended == nil && status == .running }
@@ -63,7 +67,7 @@ public enum ClaudeTranscript {
 
     static let taskTools: Set<String> = ["Task", "Agent"]
     /// The tool a background subagent calls last to hand its report back (its tool_result = the agent is finished).
-    static let handbackTools: Set<String> = ["SubagentHandback"]
+    public static let handbackTools: Set<String> = ["SubagentHandback"]
 
     /// LAB-652 done rule, quiet part: a subagent file whose last entry is the agent's own words (no tool call waiting)
     /// and that has not grown for this long is finished.
@@ -83,6 +87,7 @@ public enum ClaudeTranscript {
         var tokens = 0
         var assigned = false
         var lastText: String?
+        var transcript: String?
         var touched: [String: FileTouch] = [:]
         var order: [String] = []
         init(id: String, owner: String?, name: String, asked: String, model: String, started: Date) {
@@ -170,6 +175,9 @@ public enum ClaudeTranscript {
                                  model: input["model"] as? String ?? "", started: at)
                         } else if ClaudeTranscript.handbackTools.contains(name), let g = forced ?? group {
                             handbacks[id] = g
+                        } else if name == "Bash", let g = group, let t = tasks[g], let cmd = input["command"] as? String {
+                            // ONR-182: a helper that writes through the shell (>, >>, tee, sed -i) changed those files too.
+                            for path in ClaudeTranscript.shellWrites(cmd) { t.touch(path) }
                         } else if let g = group, let t = tasks[g], let path = (input["file_path"] ?? input["notebook_path"]) as? String {
                             switch name {
                             case "Read": t.touch(path, read: true)
@@ -239,6 +247,7 @@ public enum ClaudeTranscript {
             let first = firstEntry(f.head.isEmpty ? f.tail : f.head)
             b.task(id: m.toolUseId, owner: nil, name: m.description ?? m.agentType ?? "subagent", asked: first?.asked ?? "",
                            model: m.model ?? "", started: first?.at ?? f.modified ?? now)
+            b.tasks[m.toolUseId]?.transcript = f.path
             seeded.append((f, m.toolUseId))
         }
         b.consume(main)
@@ -271,7 +280,8 @@ public enum ClaudeTranscript {
         return ordered.map { t in
             Subagent(id: t.id, parentId: t.owner, sessionId: sessionId, name: t.name, model: t.model, asked: t.asked,
                      tokens: t.tokens, started: t.started, ended: t.ended, status: t.ended == nil ? .running : .done,
-                     touched: t.order.compactMap { t.touched[$0] }, depth: depth(t), lastText: t.lastText)
+                     touched: t.order.compactMap { t.touched[$0] }, depth: depth(t), lastText: t.lastText,
+                     transcript: t.transcript)
         }
     }
 
@@ -320,12 +330,44 @@ public enum ClaudeTranscript {
         return nil
     }
 
+    /// ONR-182: files a shell command writes, best effort: `> f`, `>> f`, `tee [-a] f`, `sed -i … f`. Variables,
+    /// globs and /dev/* are skipped; a path in quotes is unquoted.
+    public static func shellWrites(_ cmd: String) -> [String] {
+        var out: [String] = []
+        func add(_ raw: Substring) {
+            var p = String(raw).trimmingCharacters(in: CharacterSet(charactersIn: "\"';)"))
+            if p.hasPrefix("&") { p.removeFirst() }
+            guard !p.isEmpty, !p.hasPrefix("/dev/"), !p.contains("$"), !p.contains("*"), !p.hasPrefix("-"),
+                  !p.contains("<"), !out.contains(p) else { return }
+            out.append(p)
+        }
+        for segment in cmd.split(whereSeparator: { $0 == "\n" || $0 == ";" || $0 == "|" || $0 == "&" }) {
+            let words = segment.split(separator: " ", omittingEmptySubsequences: true)
+            var i = 0
+            while i < words.count {
+                let w = words[i]
+                if (w == ">" || w == ">>"), i + 1 < words.count { add(words[i + 1]); i += 2; continue }
+                if w.hasPrefix(">>"), w.count > 2 { add(w.dropFirst(2)) }
+                else if w.hasPrefix(">"), w.count > 1, !w.hasPrefix(">&") { add(w.dropFirst()) }
+                if w == "tee" {
+                    var j = i + 1
+                    while j < words.count, words[j].hasPrefix("-") { j += 1 }
+                    if j < words.count { add(words[j]) }
+                }
+                i += 1
+            }
+            if let first = words.first, first == "sed", words.contains(where: { $0 == "-i" || $0.hasPrefix("-i") }), let last = words.last,
+               words.count > 2 { add(last) }
+        }
+        return out
+    }
+
     static func lineCount(_ s: String?) -> Int {
         guard let s, !s.isEmpty else { return 0 }
         return s.split(separator: "\n", omittingEmptySubsequences: false).count
     }
 
-    static func date(_ s: String) -> Date? {
+    public static func date(_ s: String) -> Date? {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = f.date(from: s) { return d }
@@ -379,12 +421,14 @@ public struct SubagentMeta: Equatable, Sendable {
 /// One subagent transcript as read for a scan: its meta (nil = an older Claude Code without one), the first line (start
 /// time and prompt, which a tail read of a long file misses), the tail, and when the file last changed.
 public struct SubagentFile: Sendable {
+    /// ONR-182: where the transcript is, so the session panel can follow it.
+    public var path: String?
     public var meta: SubagentMeta?
     public var head: String
     public var tail: String
     public var modified: Date?
-    public init(meta: SubagentMeta?, head: String = "", tail: String, modified: Date? = nil) {
-        self.meta = meta; self.head = head; self.tail = tail; self.modified = modified
+    public init(meta: SubagentMeta?, head: String = "", tail: String, modified: Date? = nil, path: String? = nil) {
+        self.meta = meta; self.head = head; self.tail = tail; self.modified = modified; self.path = path
     }
 }
 
