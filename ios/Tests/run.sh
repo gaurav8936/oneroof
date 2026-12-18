@@ -33,3 +33,7 @@ mkdir -p "$out/macactions"   # ONR-98 review R1/R2
 cp OneRoofPad/MacActionsLogic.swift "$out/macactions/"
 cp Tests/mac_actions_tests.swift "$out/macactions/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -o "$out/m" "$out/macactions/"*.swift && "$out/m"
+mkdir -p "$out/crew"   # ONR-155 · the iPhone's Crew choice
+cp OneRoofPhone/CrewLogic.swift "$out/crew/"
+cp Tests/crew_tests.swift "$out/crew/main.swift"
+PATH=/usr/bin:/bin:$PATH swiftc -o "$out/c" "$out/crew/"*.swift && "$out/c"

@@ -174,7 +174,19 @@ struct SessionsView: View {
                                     .listRowBackground(look.surface)
                                     .listRowSeparator(.hidden, edges: .top)
                                 if isOpen(s.id) {
-                                    ForEach(k) { c in row(c, child: true, last: c.id == k.last?.id) }
+                                    // ONR-157: grouped as the Mac's tree (Companions · Helpers · Subagents) once it has more than one kind
+                                    let groups = AgentGroupKind.allCases.map { g in (g, k.filter { AgentGroupKind.of(reviewer: $0.reviewer, name: $0.displayName) == g }) }
+                                        .filter { !$0.1.isEmpty }
+                                    if groups.count > 1 {
+                                        ForEach(groups, id: \.0) { g, members in
+                                            Text("\(g.title.uppercased()) · \(members.count)").font(.caption2.weight(.bold)).foregroundStyle(look.text3)
+                                                .padding(.leading, 28)
+                                                .listRowBackground(look.surface).listRowSeparator(.hidden)
+                                            ForEach(members) { c in row(c, child: true, last: c.id == members.last?.id) }
+                                        }
+                                    } else {
+                                        ForEach(k) { c in row(c, child: true, last: c.id == k.last?.id) }
+                                    }
                                 }
                             }
                         }
@@ -508,7 +520,11 @@ struct FamilyStrip: View {
             let k = children.filter { $0.review?.state == "findings" }.count
             return "\(n) reviewer\(n == 1 ? "" : "s")" + (!open && k > 0 ? " · \(k) with findings" : "")
         }
-        return reviews ? (n == 1 ? "1 review round" : "\(n) review rounds") : (n == 1 ? "1 sub-session" : "\(n) sub-sessions")
+        if reviews { return n == 1 ? "1 review round" : "\(n) review rounds" }
+        // ONR-157: helpers and subagents (and companions mixed in) by group, as the Mac's tree heads them
+        var counts: [AgentGroupKind: Int] = [:]
+        for c in children { counts[AgentGroupKind.of(reviewer: c.reviewer, name: c.displayName), default: 0] += 1 }
+        return AgentGroupKind.summary(counts)
     }
     private var waiting: Int { children.filter(\.wantsYou).count }
 

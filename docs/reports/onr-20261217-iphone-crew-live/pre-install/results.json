@@ -1,0 +1,25 @@
+{
+ "path": "session.new + crew (iPhone 1.5.0)",
+ "checks": [
+  {
+   "check": "V0 the Mac advertises session.new.crew and the helper returns crewArgs=true",
+   "pass": false,
+   "evidence": {
+    "version": "2.2.6-dev.16+fcc2b315",
+    "actions": [
+     "review.goOn",
+     "review.stop",
+     "session.rename",
+     "session.sticker",
+     "session.issue",
+     "session.schedule",
+     "session.new",
+     "work.plan",
+     "work.start"
+    ],
+    "crewArgs": null,
+    "roles": 0
+   }
+  }
+ ]
+}

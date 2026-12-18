@@ -9,6 +9,8 @@
 # Without either, the helper runs in token mode only and says so in /api/hello. 0.9.0 also copies roofrelay.py (LAB-2807).
 # 0.12.0 copies machine.py and runplace.py (the iPad's Resources, the localhost list, Loops, Trace, Ship: LAB-ONEROOF-IPAD v3).
 # 0.23.1 adds GET /api/mac/requests/<op>: a read-only status for one iPad operation (ONR-105 review R4).
+# 0.23.2 (ONR-154) passes the iPhone's Crew on with session.new (crew, companions, helpers, issue) and lists the
+# Mac's companion roles in GET /api/mac/actions.
 # 0.23.0 copies macrequests.py (ONR-98: Go on / Stop reviews, rename, stickers, attach issue, a session started with
 #        review, Work plan / Start, all done by the One Roof app through its phone-requests folder).
 # 0.22.0 copies buildparked.py and buildparked.json (ONR-100: Agents › Architecture, Evals › Models, Intake › Examples and

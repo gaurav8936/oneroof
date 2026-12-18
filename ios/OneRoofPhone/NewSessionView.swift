@@ -28,8 +28,11 @@ struct NewSessionView: View {
             }
         }
     }
+    /// ONR-155: the coding agents with a seat on the Mac (all of them for a helper that lists no seats).
+    private var crewAgentsOn: [String] { seats.isEmpty ? CrewAgents.all : CrewAgents.on(seats: seats.map(\.agent)) }
     private var canStart: Bool {
-        terminal || (seats.isEmpty ? track != .open : candidates.contains { $0.id == seat?.id })
+        if !terminal, macStatus?.crewReady == true, crew.problem(lead: seat?.agent ?? agent, roles: macStatus?.crewRoles ?? [], on: crewAgentsOn) != nil { return false }
+        return terminal || (seats.isEmpty ? track != .open : candidates.contains { $0.id == seat?.id })
     }
     private func selectBest() {
         seat = candidates.min { $0.fitRank < $1.fitRank }
@@ -54,6 +57,7 @@ struct NewSessionView: View {
     @State private var images: [Data] = []
     @State private var attach = AttachModel()
     @State private var review = MacReviewChoice()          // ONR-98 · G-09
+    @State private var crew = CrewChoice()                 // ONR-155 · the Mac's Crew (Mac 2.2.6-dev.15 + helper 0.23.2)
     @State private var macStatus: MacAppStatus?
 
     private var client: BridgeClient? { model.clients.indices.contains(macIndex) ? model.clients[macIndex] : model.client }
@@ -133,7 +137,16 @@ struct NewSessionView: View {
                         }
                     } header: { Text("First message (optional)") }
                 }
-                if !terminal { MacReviewSection(choice: $review, status: macStatus, lead: seat?.agent ?? agent) }
+                if !terminal {
+                    if let st = macStatus, st.crewReady {
+                        CrewSection(choice: $crew, status: st, lead: seat?.agent ?? agent, on: crewAgentsOn)
+                    } else {
+                        MacReviewSection(choice: $review, status: macStatus, lead: seat?.agent ?? agent)
+                        if let st = macStatus, st.can("session.new"), !st.crewReady {
+                            Section { Text("Crews (Reviewed + verified, Team, Custom) need One Roof 2.2.6-dev.15 and helper 0.23.2 on the Mac.").font(.footnote).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
                 Section("Folder") {
                     TextField("Search folders", text: $search)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -213,7 +226,20 @@ struct NewSessionView: View {
         Task {
             do {
                 let s: RemoteSession
-                if !terminal, review.viaMac, macStatus?.can("session.new") == true {
+                if !terminal, crew.viaMac, let st = macStatus, st.crewReady {
+                    // ONR-155: the Mac's app starts it with the Crew (companions, helpers), as its own New Session does.
+                    let words = [issue.map { "Work on \($0.key): \($0.title)" }, prompt.isEmpty ? nil : prompt].compactMap { $0 }.joined(separator: "\n\n")
+                    let lead = seat?.agent ?? agent
+                    let a = try await c.macSession(crew.body(agent: lead, folder: folder, name: label.isEmpty ? (issue?.key ?? "") : label,
+                                                             prompt: words, issue: issue?.key, seat: seat?.id, model: modelName, on: crewAgentsOn))
+                    guard a.ok, a.queued != true, let uuid = a.session else { throw BridgeError(message: a.text) }
+                    s = try await found(uuid, c)
+                    if !images.isEmpty {   // screenshots go in once the session is up (its opening message is already sent)
+                        try? await Task.sleep(for: .seconds(2))
+                        await attach.send(images, to: s.id, client: c, typePath: true)
+                        try? await c.send(s.id, text: "These screenshots go with the task above.", submit: true)
+                    }
+                } else if !terminal, review.viaMac, macStatus?.can("session.new") == true {
                     // ONR-98 · G-09: the Mac's app starts it, so its review orchestrator and helpers exist.
                     let words = [issue.map { "Work on \($0.key): \($0.title)" }, prompt.isEmpty ? nil : prompt].compactMap { $0 }.joined(separator: "\n\n")
                     let a = try await c.macSession(MacReviewSection.body(review, agent: seat?.agent ?? agent, folder: folder,

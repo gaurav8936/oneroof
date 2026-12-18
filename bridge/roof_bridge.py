@@ -64,7 +64,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.23.1"
+VERSION = "0.23.2"
 MAC_SESSION = ("review", "rename", "sticker", "issue")   # 0.23.0 · ONR-98
 PARKED = ("architecture", "models", "intake-examples", "intake-preview", "capabilities", "parts")   # ONR-100
 HOME = os.path.expanduser("~")
@@ -3962,7 +3962,11 @@ class Handler(BaseHTTPRequestHandler):
     def mac_action(self, method, parts):
         """0.23.0 · ONR-98 · actions only the One Roof app can take, handed to it through its request folder."""
         if parts == ["mac", "actions"]:
-            return 200, dict(macrequests.app_status(SUPPORT), status=True)   # 0.23.1: GET /api/mac/requests/<op> exists
+            # 0.23.1: GET /api/mac/requests/<op> exists · 0.23.2 (ONR-154): session.new passes the Crew on; the roles
+            # are the Mac's companion roles (companions.json), for the iPhone's Edit crew screen.
+            roles = [{"id": r["id"], "title": r.get("title") or r["id"], "about": r.get("about"), "trigger": r["trigger"]}
+                     for r in sessionplus.load_roles()]
+            return 200, dict(macrequests.app_status(SUPPORT), status=True, crewArgs=True, roles=roles)
         if len(parts) == 3 and parts[:2] == ["mac", "requests"]:   # 0.23.1 · R4: read only, never a Start
             return macrequests.status(SUPPORT, parts[2])
         b = self.body()

@@ -10,6 +10,9 @@ struct MacAppStatus: Codable, Equatable {
     let version: String?
     let actions: [String]
     let note: String?
+    /// ONR-154 (helper 0.23.2): session.new passes the Crew on, and the Mac's companion roles.
+    var crewArgs: Bool? = nil
+    var roles: [CrewRole]? = nil
     func can(_ a: String) -> Bool { reading && actions.contains(a) }
 }
 

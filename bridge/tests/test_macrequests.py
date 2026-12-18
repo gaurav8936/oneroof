@@ -135,6 +135,20 @@ class MacRequestsTest(unittest.TestCase):
         self.assertEqual(app.acted[0]["args"], {"objective": "x", "repo": "~/p", "fingerprint": "abc123"})
         self.assertEqual(app.acted[0]["id"], "0123456789abcdef")
 
+    def test_session_new_passes_the_crew_on(self):
+        """ONR-154 (0.23.2): the iPhone's Crew reaches the app; unknown keys still don't."""
+        out = mr.clean_args("session.new", {"agent": "claude", "crew": "custom", "companions": "reviewer:codex,verifier:kimi",
+                                            "helpers": "codex,kimi", "issue": "ONR-153", "evil": "x"})
+        self.assertEqual(out["crew"], "custom")
+        self.assertEqual(out["companions"], "reviewer:codex,verifier:kimi")
+        self.assertEqual(out["helpers"], "codex,kimi")
+        self.assertEqual(out["issue"], "ONR-153")
+        self.assertNotIn("evil", out)
+        seat = mr.clean_args("session.new", {"seat": "Claude2", "model": "claude-opus-5-5"})   # review R2
+        self.assertEqual(seat, {"seat": "Claude2", "model": "claude-opus-5-5"})
+        sched = mr.clean_args("session.schedule", {"crew": "team", "helpers": "codex"})
+        self.assertEqual(sched, {"crew": "team", "helpers": "codex"})
+
     def test_booleans_become_on_off(self):
         _app(self.support)
         app = self.fake(lambda req: {"ok": True, "message": "", "session": "S"})

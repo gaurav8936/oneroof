@@ -156,6 +156,10 @@ extension AppModel {
             let s = OrchestrationPlanner.pickAdversarialReviewer(coder: agent, policy: routingPolicy(), usage: seats, settings: settings)
             return (s.agent, s.model)
         }()
+        // ONR-154 · the phone's Crew (preset or custom companions, helpers): worked out as the Mac's sheet does.
+        if !r.arg("crew").isEmpty {
+            return newCrewSessionFromPhone(r, agent: agent, repo: repo, reviewer: reviewer, hosted: hosted, launch: launch, answer: answer)
+        }
         // Review R2 (Codex #7): the reviewer must be another agent that is turned on; never fall back to a disabled one.
         if review, reviewer.agent == agent || !settings.isAgentEnabled(reviewer.agent) || reviewer.agent.isHosted {
             return answer(false, "No other agent is turned on to review \(agent.displayName). Turn one on in Settings, or start without a review.", nil, nil, nil)
@@ -200,6 +204,68 @@ extension AppModel {
         createPlanned(s, launchNow: launch, select: false)
         let what = review ? "with \(reviewer.agent.displayName) reviewing, up to \(rounds) round\(rounds == 1 ? "" : "s")" : "with no review"
         answer(true, "\(launch ? "Started" : "Saved") \(s.name) on \(agent.displayName) \(what).", s.id, nil, nil)
+    }
+
+    /// ONR-154 · `session.new` with a `crew`: the companions and subagent policy from `PhoneRequests.crewPlan`, saved
+    /// exactly as New Session saves them (orchestration + Crew), so the review loop and the delegate door exist.
+    private func newCrewSessionFromPhone(_ r: PhoneRequest, agent: AgentKind, repo: String,
+                                         reviewer: (agent: AgentKind, model: String?), hosted: HostedConnection? = nil, launch: Bool,
+                                         answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
+        let roles = CompanionRoles.load()
+        let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
+        let plan: PhoneCrewPlan
+        switch PhoneRequests.crewPlan(crew: r.arg("crew"), companions: r.arg("companions"), helpers: r.arg("helpers"),
+                                      subagents: r.arg("subagents"), two: r.arg("two") == "on", lead: agent,
+                                      reviewer: reviewer.agent, reviewerModel: reviewer.model, enabled: enabled, roles: roles) {
+        case .failure(let e): return answer(false, e.message, nil, nil, nil)
+        case .success(let p): plan = p
+        }
+        // Review R2 (Codex #2): the seat and model picked on the phone, or the agent's defaults when none was sent.
+        let pick: (account: String?, model: String?)
+        // ONR-147 merge: an open-weight lead's `model` picked its connection above, so it is not a CLI model here.
+        switch PhoneRequests.seatAndModel(seat: r.arg("seat"), model: hosted == nil ? r.arg("model") : "", agent: agent,
+                                          accounts: AgentAccounts.accounts(for: agent).map(\.id)) {
+        case .failure(let e): return answer(false, e.message, nil, nil, nil)
+        case .success(let p): pick = p
+        }
+        let rounds = PhoneRequests.rounds(r.arg("rounds"))
+        let checkers = plan.eachChange(roles: roles)
+        let review = !checkers.isEmpty
+        let first = checkers.first
+        var o = SessionOrchestration(
+            maxSubagents: plan.cap, allowMeteredSubagents: false,
+            delegationRoster: OrchestrationPlanner.buildDelegationRoster(lead: agent, maxSubagents: plan.cap, allowMeteredAPI: false,
+                                                                         settings: settings, usage: seats)
+                .filter { plan.allowed.isEmpty || plan.allowed.contains($0.agent) },
+            adversarialReviewEnabled: review,
+            reviewerAgent: first?.agent, reviewerModel: first?.model,
+            maxReviewRounds: rounds, reviewPhase: review ? .awaitingDeliverable : .inactive,
+            initialCommit: review ? AppModel.currentGitHead(repoPath: repo) : nil,
+            dualReview: review ? checkers.filter { $0.role == CompanionRole.reviewer.id }.count > 1 : nil)
+        o.crew = CrewSetup(companions: plan.companions, roundsPerChange: rounds,
+                           subagents: SubagentPolicy(mode: plan.mode, cap: plan.cap, allowed: plan.allowed))
+        var opening = r.arg("prompt")
+        let block = OrchestrationPlanner.delegationPromptBlock(for: o)
+        if !block.isEmpty { opening = opening.isEmpty ? block : opening + "\n\n" + block }
+        let title = r.arg("name").isEmpty ? String(r.arg("prompt").prefix(48)) : r.arg("name")
+        var s = Session(name: title.isEmpty ? agent.displayName + (launch ? " (iPhone)" : " (scheduled)") : title, agent: agent,
+                        account: pick.account ?? settings.defaults(for: agent).account ?? AccountResolver.choices(for: agent).first,
+                        repoPath: repo, workstream: Workspace.workstream(in: title), objective: r.arg("doneWhen"),
+                        openingMessage: opening, lifecycle: .next, startInRepo: repo != Workspace.projectsRoot)
+        s.orchestration = o
+        if let m = pick.model { s.model = m }   // launched with --model, as the Mac's own sheet does
+        if let hosted { s.hostedConnectionID = hosted.id; s.model = hosted.model }   // ONR-147: an open-weight lead
+        let perm = settings.launchPermission(for: agent)   // ONR-112
+        s.permissionMode = perm.mode
+        s.permissionFlags = perm.flags
+        if let key = PhoneRequests.issueKey(r.arg("issue")) { s.ticket = key }
+        if !r.arg("workstream").isEmpty { s.workstream = r.arg("workstream") }
+        unattendedLaunches.insert(s.id)   // ONR-122
+        createPlanned(s, launchNow: launch, select: false)
+        let crewLine = plan.companions.isEmpty ? "no companions" : CrewPresetPlan.line(plan.companions, roles: roles)
+        let helpers = plan.cap > 0 ? ", up to \(plan.cap) helper\(plan.cap == 1 ? "" : "s") (\(plan.allowed.map(\.displayName).joined(separator: ", ")))" : ""
+        let on = [s.account, s.model].compactMap { $0 }.joined(separator: " · ")
+        answer(true, "\(launch ? "Started" : "Saved") \(s.name) on \(on.isEmpty ? agent.displayName : on): \(crewLine)\(helpers).", s.id, nil, nil)
     }
 
     /// ONR-111 (owner 2026-12-17) · "schedule this for 11 pm": a NEW session for one task, saved now and started by the

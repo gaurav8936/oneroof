@@ -128,4 +128,99 @@ final class PhoneRequestsTests: XCTestCase {
     func test_resultsAreKeptLongEnoughForARetryToReplay() {
         XCTAssertGreaterThanOrEqual(PhoneRequests.resultAge, 3600)
     }
+
+    // MARK: ONR-154 · the phone's Crew
+
+    private let roles: [CompanionRole] = [.reviewer,
+        CompanionRole(id: "verifier", title: "Verifier", instructions: "v", trigger: .eachChange),
+        CompanionRole(id: "plan-reviewer", title: "Plan reviewer", instructions: "p", trigger: .plan)]
+    private let on: [AgentKind] = [.claude, .codex, .kimi, .agy, .gemini]
+
+    private func plan(_ crew: String, companions: String = "", helpers: String = "", subagents: String = "", two: Bool = false,
+                      lead: AgentKind = .claude, reviewer: AgentKind = .codex, enabled: [AgentKind]? = nil) -> Result<PhoneCrewPlan, PhoneCrewError> {
+        PhoneRequests.crewPlan(crew: crew, companions: companions, helpers: helpers, subagents: subagents, two: two, lead: lead,
+                               reviewer: reviewer, reviewerModel: nil, enabled: enabled ?? on, roles: roles)
+    }
+
+    func test_crew_solo_hasNoCompanionsAndNoHelpers() throws {
+        let p = try plan("solo").get()
+        XCTAssertTrue(p.companions.isEmpty); XCTAssertEqual(p.cap, 0); XCTAssertEqual(p.mode, .off)
+    }
+
+    func test_crew_reviewed_isTheReviewerOnly() throws {
+        let p = try plan("reviewed").get()
+        XCTAssertEqual(p.companions.map(\.agent), [.codex]); XCTAssertEqual(p.companions.map(\.role), ["reviewer"])
+    }
+
+    func test_crew_verified_addsAVerifierFromAThirdVendor_sameAsTheMacSheet() throws {
+        let p = try plan("verified").get()
+        let mac = CrewPresetPlan.companions(verified: true, lead: .claude, reviewer: .codex, reviewerModel: nil, twoReviewers: false, enabled: on)
+        XCTAssertEqual(p.companions, mac)
+        XCTAssertEqual(p.companions.last?.role, "verifier"); XCTAssertEqual(p.companions.last?.agent, .kimi)
+    }
+
+    func test_crew_team_isReviewedPlusThreeManagedHelpers() throws {
+        let p = try plan("team", helpers: "codex,kimi").get()
+        XCTAssertEqual(p.companions.map(\.agent), [.codex])
+        XCTAssertEqual(p.cap, 3); XCTAssertEqual(p.mode, .managed); XCTAssertEqual(Set(p.allowed), [.codex, .kimi])
+        let none = try plan("team").get()
+        XCTAssertEqual(Set(none.allowed), Set(on), "no helper list sent: every switched-on agent, as on the Mac")
+    }
+
+    func test_crew_custom_keepsOrderAndRoles() throws {
+        let p = try plan("custom", companions: "reviewer:codex, verifier:kimi, plan-reviewer:codex").get()
+        XCTAssertEqual(p.companions.map(\.role), ["reviewer", "verifier", "plan-reviewer"])
+        XCTAssertEqual(p.eachChange(roles: roles).map(\.agent), [.codex, .kimi], "the plan role is saved but not in the loop")
+    }
+
+    func test_crew_custom_refusesTheLeadADisabledAgentAnUnknownRoleAndADoubleCheck() {
+        XCTAssertNotNil(plan("custom", companions: "reviewer:claude").failureMessage)
+        XCTAssertNotNil(plan("custom", companions: "reviewer:gemini", enabled: [.claude, .codex]).failureMessage)
+        XCTAssertNotNil(plan("custom", companions: "chef:codex").failureMessage)
+        XCTAssertNotNil(plan("custom", companions: "reviewer:codex,verifier:codex").failureMessage)
+        XCTAssertNotNil(plan("custom", companions: "reviewer:goose").failureMessage)
+    }
+
+    func test_crew_refusesAReviewWithNobodyToReview_andAnUnknownPreset() {
+        XCTAssertNotNil(plan("reviewed", reviewer: .claude).failureMessage)
+        XCTAssertNotNil(plan("reviewed", enabled: [.claude]).failureMessage)
+        XCTAssertNotNil(plan("everyone").failureMessage)
+    }
+
+    func test_crew_helpersOnlyWithACap_andOnlyEnabledOnes() throws {
+        XCTAssertEqual(try plan("solo", helpers: "codex").get().allowed, [], "no cap: no helpers")
+        XCTAssertEqual(try plan("solo", helpers: "codex,gemini", subagents: "2", enabled: [.claude, .codex]).get().allowed, [.codex])
+        XCTAssertNotNil(plan("solo", helpers: "gemini", subagents: "2", enabled: [.claude, .codex]).failureMessage)
+    }
+
+    /// Review R1 (Codex #2): an explicit helper list is never widened to every agent; an omitted one still is.
+    func test_crew_team_explicitHelpersNoneEnabled_failsBeforeLaunch_omittedMeansAll() throws {
+        XCTAssertNotNil(plan("team", helpers: "kimi", enabled: [.claude, .codex]).failureMessage)
+        XCTAssertEqual(Set(try plan("team", enabled: [.claude, .codex]).get().allowed), [.claude, .codex])
+        XCTAssertNotNil(plan("team", helpers: "kimi,bogus").failureMessage, "an unknown name is refused, not dropped")
+        XCTAssertNotNil(plan("solo", helpers: "goose", subagents: "2").failureMessage, "a hosted agent is no helper")
+        XCTAssertEqual(try plan("team", helpers: "kimi,codex", enabled: [.claude, .codex]).get().allowed, [.codex],
+                       "the asked-for agents that are on")
+    }
+
+    /// Review R2 (Codex #2): the phone's seat and model reach the launch, or are refused with the reason.
+    func test_seatAndModel_nondefaultSeatAndModelKept_unknownRefused_emptyIsDefault() throws {
+        let accts = ["Claude1", "Claude2"]
+        let p = try PhoneRequests.seatAndModel(seat: "Claude2", model: "claude-sonnet-5-5", agent: .claude, accounts: accts).get()
+        XCTAssertEqual(p.account, "Claude2"); XCTAssertEqual(p.model, "claude-sonnet-5-5")
+        let d = try PhoneRequests.seatAndModel(seat: "", model: "", agent: .claude, accounts: accts).get()
+        XCTAssertNil(d.account); XCTAssertNil(d.model)
+        XCTAssertNotNil(PhoneRequests.seatAndModel(seat: "Claude3", model: "", agent: .claude, accounts: accts).failureMessage)
+        XCTAssertNotNil(PhoneRequests.seatAndModel(seat: "", model: "x; rm -rf ~", agent: .claude, accounts: accts).failureMessage)
+        XCTAssertNotNil(PhoneRequests.seatAndModel(seat: "", model: "m", agent: .agy, accounts: []).failureMessage,
+                        "Antigravity takes no CLI model, as the helper's rule")
+    }
+
+    func test_crew_isAnnouncedInTheHeartbeat() {
+        XCTAssertTrue(PhoneRequests.actions.contains(PhoneRequests.crewAction))
+    }
+}
+
+private extension Result where Failure == PhoneCrewError {
+    var failureMessage: String? { if case .failure(let e) = self { return e.message } else { return nil } }
 }

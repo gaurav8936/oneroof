@@ -23,11 +23,12 @@ ARG_KEYS = {
     "session.sticker": ("sticker",),
     "session.issue": ("issue",),
     # ONR-147: `model` names an open-weight model for an OpenCode / Goose lead (glm, deepseek, kimi …).
+    # ONR-154 (helper 0.23.2): the iPhone's Crew (crew preset, custom companions, helper agents) and the Linear issue.
     "session.new": ("agent", "folder", "name", "prompt", "doneWhen", "review", "reviewer", "rounds", "two", "subagents",
-                    "model", "issue", "workstream"),
+                    "model", "issue", "workstream", "crew", "companions", "helpers", "seat"),   # R2: + seat (model: CLI or open-weight)
     # ONR-111: a new session saved now and started at `at` (23:00, 11pm, 11:30 PM).
     "session.schedule": ("agent", "folder", "name", "prompt", "doneWhen", "at", "review", "reviewer", "rounds", "two",
-                         "subagents", "issue", "workstream"),
+                         "subagents", "issue", "workstream", "crew", "companions", "helpers", "seat", "model"),
     "work.plan": ("objective", "doneWhen", "repo", "budget"),
     "work.start": ("objective", "doneWhen", "repo", "budget", "fingerprint"),   # review R2: the previewed plan
 }

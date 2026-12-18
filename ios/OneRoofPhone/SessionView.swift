@@ -28,6 +28,8 @@ struct SessionView: View {
     @State private var showVoice = false               // LAB-2663
     @State private var showChanges = false             // LAB-2661
     @State private var showFiles = false               // LAB-2828
+    @State private var showCrew = false                // ONR-156: the session's Crew (lead, companions, helpers)
+    @State private var showAgents = false              // ONR-156: the whole agent tree it belongs to
     @State private var viewer: SessionViewerRequest?
     @State private var viewerAfterSelection: URL?
     @State private var showSnippets = false            // LAB-2781
@@ -187,6 +189,14 @@ struct SessionView: View {
                         }
                         Button { live?.hideKeyboard(); showChanges = true } label: { Label("Changes", systemImage: "plusminus") }
                         Button { live?.hideKeyboard(); showFiles = true } label: { Label("Files", systemImage: "doc.on.doc") }
+                    }
+                    Section("Crew") {   // ONR-156 (needs helper 0.18+ for the session tabs)
+                        Button { live?.hideKeyboard(); showCrew = true } label: { Label("Crew and helpers", systemImage: "person.3") }
+                            .accessibilityIdentifier("session.crew")
+                        Button { live?.hideKeyboard(); showAgents = true } label: { Label("Agent tree", systemImage: "point.3.connected.trianglepath.dotted") }
+                            .accessibilityIdentifier("session.agents")
+                    }
+                    Section {
                         if !session.exited {
                             Button { live?.hideKeyboard(); showVoice = true } label: { Label("Speak", systemImage: "mic") }
                         }
@@ -236,6 +246,18 @@ struct SessionView: View {
             SelectSheet(text: p.text, session: session, fontSize: fontSize) {
                 viewerAfterSelection = $0
                 selectText = nil
+            }
+        }
+        .sheet(isPresented: $showCrew) {
+            NavigationStack {
+                PadCrewTab(session: session)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showCrew = false } } }
+            }
+        }
+        .sheet(isPresented: $showAgents) {
+            NavigationStack {
+                PadAgentsTab(sessionId: session.id)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showAgents = false } } }
             }
         }
         .sheet(isPresented: $showVoice) {

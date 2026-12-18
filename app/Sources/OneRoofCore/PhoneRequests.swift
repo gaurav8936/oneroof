@@ -61,7 +61,7 @@ public enum PhoneRequests {
     public static let folderName = "phone-requests"
     /// What this app can do (the helper reads it from app.json and the iPad shows only these buttons).
     public static let actions = ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue", "session.schedule",
-                                 "session.new", "work.plan", "work.start"]
+                                 "session.new", "work.plan", "work.start", crewAction]
     /// A request older than this is answered "expired" and never acted on (the iPad stopped waiting long ago).
     public static let maxAge: Double = 120
     /// Results are kept this long (review R1, Codex #2): a retried request with the same id gets the first answer
@@ -166,6 +166,109 @@ public enum PhoneRequests {
     /// The helper caps New Session offers (Up to 1 · 2 · 3 · 5), or 0 (off). 2026-12-17 validation: "1" (offered on the
     /// Mac) was read as off, so a request for one helper silently got none.
     public static func subagents(_ s: String) -> Int { [0, 1, 2, 3, 5].contains(Int(s) ?? 0) ? (Int(s) ?? 0) : 0 }
+
+    /// Review R2 (Codex #2) · the seat (account) and model picked on the phone, for a launch the app makes: the seat must
+    /// be one of this agent's accounts on the Mac ("Claude2", the helper's seat ids), the model a plain CLI model id (the
+    /// helper's own rule, workplus.launch_model). Empty = the agent's default account / model. Nil values mean default.
+    public static func seatAndModel(seat: String, model: String, agent: AgentKind,
+                                    accounts: [String]) -> Result<(account: String?, model: String?), PhoneCrewError> {
+        var account: String? = nil
+        if !seat.isEmpty {
+            guard let a = accounts.first(where: { $0.caseInsensitiveCompare(seat) == .orderedSame }) else {
+                return .failure(.init("\(seat) is not a \(agent.displayName) seat on this Mac."))
+            }
+            account = a
+        }
+        guard !model.isEmpty else { return .success((account, nil)) }
+        guard [AgentKind.claude, .codex, .gemini, .kimi].contains(agent),
+              model.range(of: #"\A[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,149}\z"#, options: .regularExpression) != nil else {
+            return .failure(.init("\(model) can't be set as the model for \(agent.displayName) from the iPhone."))
+        }
+        return .success((account, model))
+    }
+
+    /// ONR-154 · the action the app adds to its heartbeat when `session.new` takes a crew (`crew`, `companions`, `helpers`).
+    public static let crewAction = "session.new.crew"
+    public static let crewPresets = ["solo", "reviewed", "verified", "team", "custom"]
+
+    /// ONR-154 · New Session's Crew, as asked for from the iPhone or iPad, worked out with the same plan the Mac's sheet
+    /// uses (CrewPresetPlan), so a preset means the same agents on both.
+    ///   crew        solo · reviewed · verified (Reviewed + verified) · team · custom
+    ///   companions  custom only: "role:agent,role:agent" (e.g. "reviewer:codex,verifier:kimi"), in order
+    ///   helpers     agents the lead may hand work to ("codex,kimi"); none = every switched-on agent
+    ///   subagents   the helper cap (0 · 1 · 2 · 3 · 5); Team defaults to 3
+    /// Returns the crew to save, or the reason it can't be started (said to the person, nothing started).
+    public static func crewPlan(crew: String, companions: String, helpers: String, subagents: String, two: Bool,
+                                lead: AgentKind, reviewer: AgentKind, reviewerModel: String?,
+                                enabled: [AgentKind], roles: [CompanionRole]) -> Result<PhoneCrewPlan, PhoneCrewError> {
+        let preset = crew.lowercased()
+        guard crewPresets.contains(preset) else { return .failure(.init("Crew is one of Solo, Reviewed, Reviewed + verified, Team or Custom.")) }
+        let usable = enabled.filter { $0.isAgent && !$0.isHosted }
+        var list: [Companion] = []
+        switch preset {
+        case "solo":
+            break
+        case "reviewed", "verified", "team":
+            guard reviewer != lead, usable.contains(reviewer) else {
+                return .failure(.init("No other agent is turned on to review \(lead.displayName). Turn one on in Settings, or pick Solo."))
+            }
+            list = CrewPresetPlan.companions(verified: preset == "verified", lead: lead, reviewer: reviewer,
+                                             reviewerModel: reviewerModel, twoReviewers: two, enabled: usable)
+        default:   // custom
+            var n: [String: Int] = [:]
+            var perChange = Set<AgentKind>()
+            for part in companions.split(separator: ",") {
+                let bits = part.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+                guard bits.count == 2, !bits[0].isEmpty else { return .failure(.init("A companion is written role:agent (\(part)).")) }
+                guard let role = roles.first(where: { $0.id == bits[0] }) else { return .failure(.init("This Mac has no companion role \(bits[0]).")) }
+                guard let a = AgentKind(rawValue: bits[1].lowercased()), a.isAgent, !a.isHosted else {
+                    return .failure(.init("\(bits[1]) can't be a companion: pick a coding agent."))
+                }
+                guard a != lead else { return .failure(.init("\(a.displayName) leads this session, so it can't also be its \(role.title.lowercased()).")) }
+                guard usable.contains(a) else { return .failure(.init("\(a.displayName) is turned off in Settings on the Mac.")) }
+                // As on the Mac's Crew screen: one agent checks each change once (it may still have a plan or end role).
+                if role.trigger == .eachChange, !perChange.insert(a).inserted {
+                    return .failure(.init("\(a.displayName) already checks each change; pick another agent for the \(role.title.lowercased())."))
+                }
+                n[role.id, default: 0] += 1
+                list.append(Companion(id: "\(role.id)-\(n[role.id]!)", role: role.id, agent: a))
+                guard list.count <= 6 else { return .failure(.init("Up to six companions.")) }
+            }
+        }
+        // Review R1 (Codex #2): an omitted list means every switched-on agent; an explicit list is kept as asked (an
+        // unknown name or a list with none switched on is refused, Team included: never widened to every agent).
+        let names = helpers.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        var wanted = Set<AgentKind>()
+        for n in names {
+            guard let a = AgentKind(rawValue: n), a.isAgent, !a.isHosted else { return .failure(.init("\(n) can't be a helper: pick a coding agent.")) }
+            wanted.insert(a)
+        }
+        var cap = Self.subagents(subagents)
+        if preset == "team", cap == 0 { cap = 3 }
+        let allowed: [AgentKind] = names.isEmpty ? usable : usable.filter { wanted.contains($0) }
+        if cap > 0, allowed.isEmpty { return .failure(.init("None of the helper agents picked is turned on on the Mac.")) }
+        return .success(PhoneCrewPlan(companions: list, cap: cap, allowed: cap > 0 ? allowed : [],
+                                      mode: cap > 0 ? .managed : .off))
+    }
+}
+
+/// ONR-154 · what `PhoneRequests.crewPlan` decided: the companions (in order; the first per-change one is the review
+/// loop's reviewer) and the subagent policy.
+public struct PhoneCrewPlan: Equatable, Sendable {
+    public var companions: [Companion]
+    public var cap: Int
+    public var allowed: [AgentKind]
+    public var mode: SubagentMode
+
+    /// The companions that check each change, one per agent (what the review loop runs).
+    public func eachChange(roles: [CompanionRole]) -> [Companion] {
+        CrewSetup(companions: companions).eachChange(roles: roles)
+    }
+}
+
+public struct PhoneCrewError: Error, Equatable, Sendable {
+    public var message: String
+    public init(_ m: String) { message = m }
 }
 
 /// Review R1 (Antigravity #1): requests being handled. The app reads the folder every second; an action that answers
