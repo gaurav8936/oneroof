@@ -18,7 +18,9 @@ struct SubagentPanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Rectangle().fill(t.separator.color).frame(height: 1)
-            if sub.transcript == nil {
+            if sub.transcript == nil, let screen = sub.screen {
+                savedScreen(screen)
+            } else if sub.transcript == nil {
                 noTranscript
             } else {
                 stream
@@ -100,11 +102,31 @@ struct SubagentPanelView: View {
         .padding(.vertical, 4)
     }
 
+    /// ONR-185: a finished managed helper (any agent): its last screen, saved by One Roof while it ran.
+    private func savedScreen(_ path: String) -> some View {
+        let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Its last screen, saved by One Roof while it ran.").ui(11.5).foregroundStyle(t.text3.color)
+                    if !sub.asked.isEmpty { labelled("Asked", sub.asked, t.text2.color) }
+                    Text(text.isEmpty ? "The saved screen is empty." : text).ui(12, mono: true)
+                        .foregroundStyle(t.terminal.foreground.color).fixedSize(horizontal: false, vertical: true)
+                    Color.clear.frame(height: 1).id("end")
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .textSelection(.enabled)
+            }
+            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+        }
+    }
+
     /// Inferred subagents (Codex, Kimi, Gemini children seen as new panes) and older Claude Code have no per-agent file.
     private var noTranscript: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(sub.inferred ? "This subagent was seen as a new pane under the session; its agent keeps no transcript of its own."
-                              : "This Claude version keeps no separate transcript for its subagents.")
+            Text(sub.id.hasPrefix("helper:") ? "This helper finished before One Roof saved its screen (it ran on an older version, or ended within seconds)."
+                 : sub.inferred ? "This subagent was seen as a new pane under the session; its agent keeps no transcript of its own."
+                 : "This Claude version keeps no separate transcript for its subagents.")
                 .ui(12.5).foregroundStyle(t.text2.color)
             if !sub.asked.isEmpty { labelled("Asked", sub.asked, t.text2.color) }
             if let last = sub.lastText, !last.isEmpty { labelled("Latest words", last, t.text2.color) }

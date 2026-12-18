@@ -226,7 +226,18 @@ final class TerminalAreaController: NSViewController {
     /// ONR-182: the subagent selected in the session list, when this pane shows its lead.
     private func subagentShown(in item: BoardItem) -> Subagent? {
         guard let key = win.selectedSubagent, item.id == win.selectedId else { return nil }
+        let helperPrefix = item.id + "/helper:"
+        if key.hasPrefix(helperPrefix) { return finishedHelper(String(key.dropFirst(helperPrefix.count)), lead: item) }
         return model.subagents[item.id]?.first { item.id + "/" + $0.id == key }
+    }
+
+    /// ONR-185: a finished managed helper, from the lead's helper record and its saved last screen.
+    private func finishedHelper(_ helperId: String, lead: BoardItem) -> Subagent? {
+        guard let e = AppModel.delegationEntries(lead: lead.id).first(where: { $0.helperId == helperId }) else { return nil }
+        var sub = Subagent(id: "helper:" + helperId, sessionId: lead.id, name: "Subagent · \(e.agent.displayName)",
+                           model: e.model ?? e.agent.displayName, asked: e.task ?? "", started: e.at, ended: e.at, status: .done)
+        sub.screen = HelperScreens.existing([e.runtime, e.intended, helperId]).map { HelperScreens.path($0) }
+        return sub
     }
 
     private func render(theme: ThemeName) {

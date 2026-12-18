@@ -36,6 +36,9 @@ final class EngineHub {
     }
 
     private let q = DispatchQueue(label: "oneroof.engines", qos: .utility)
+    /// ONR-185: when each running managed helper's screen was last copied to HelperScreens.
+    private var lastHelperShot: [String: Date] = [:]
+    private var prunedHelperScreens = false
     private weak var model: AppModel?
     private let store: SessionStore?
     private let runtime: SessionRuntime
@@ -118,6 +121,7 @@ final class EngineHub {
             setTranscript(id, nil)
         }
         var changed = false
+        keepHelperScreens(live, now: now)
         for s in live {
             let old = statuses[s.id]
             if old != s.status {
@@ -224,6 +228,23 @@ final class EngineHub {
         openDecision[s.id] = d.id
         store?.save(d, sessionName: s.name)
         return true
+    }
+
+    // MARK: Helper screens (ONR-185)
+
+    /// Copies each running managed helper's screen to disk every `HelperScreens.interval`, under its session id and its
+    /// runtime id, so its row still shows its own work after the helper's session is gone.
+    private func keepHelperScreens(_ live: [Live], now: Date) {
+        if !prunedHelperScreens { prunedHelperScreens = true; HelperScreens.prune(now: now) }
+        let ids = Set(live.map(\.id))
+        for id in lastHelperShot.keys where !ids.contains(id) { lastHelperShot[id] = nil }
+        for s in live where Delegation.isDelegated(label: s.name) {
+            guard let pane = s.pane, now.timeIntervalSince(lastHelperShot[s.id] ?? .distantPast) >= HelperScreens.interval else { continue }
+            lastHelperShot[s.id] = now
+            let screen = text(s, lines: 2000)
+            HelperScreens.save(screen, for: s.id)
+            if pane != s.id { HelperScreens.save(screen, for: pane) }
+        }
     }
 
     // MARK: Captions (ENGINES §1)

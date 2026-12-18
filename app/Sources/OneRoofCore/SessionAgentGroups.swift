@@ -102,6 +102,8 @@ public struct SessionAgentMember: Identifiable, Equatable, Sendable {
         case subagent(sessionId: String, id: String)
         /// Something only the lead's screen knows about (a monitor): the lead.
         case lead(String)
+        /// ONR-185: a managed helper that finished and whose session is gone: its own last screen, in the lead's panel.
+        case finishedHelper(leadId: String, helperId: String)
     }
     public enum Tone: Equatable, Sendable { case working, good, needs, muted, normal }
 
@@ -283,7 +285,9 @@ public enum SessionAgentGroups {
                 // ONR-144: the runtime no longer lists it (it finished and its shell was cleared); it stays under its lead.
                 subs.append(SessionAgentMember(id: "managed:" + (e.helperId ?? "n\(e.n)"), title: "Subagent · \(e.agent.displayName)",
                                                detail: e.task ?? "", state: "done", tone: .good, tag: "Managed", depth: 1,
-                                               agent: e.agent, companion: nil, target: .lead(lead.id), startedAt: e.at))
+                                               agent: e.agent, companion: nil,
+                                               target: e.helperId.map { .finishedHelper(leadId: lead.id, helperId: $0) } ?? .lead(lead.id),
+                                               startedAt: e.at))
             }
         }
         for c in managed where !delegated.contains(where: { matches(c, $0) }) {

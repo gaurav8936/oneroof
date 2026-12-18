@@ -84,7 +84,7 @@ extension AppModel {
             return TraceInfo.member(leadSessionId: lead.id, member: "auto:" + sid, title: "\(m.title) · subagent (the agent's own)",
                                     role: "subagent", agent: lead.session.agent.displayName, model: nil, runtime: nil,
                                     agentSessionId: sid, startedAt: m.startedAt, turns: turns, project: traceProject)
-        case .lead:
+        case .lead, .finishedHelper:   // ONR-185: a finished helper keeps the IDs it had as a managed row
             let member = m.id.hasPrefix("managed:") ? String(m.id.dropFirst("managed:".count)) : m.id
             return TraceInfo.member(leadSessionId: lead.id, member: member, title: "\(m.title) · \(role)", role: role,
                                     agent: m.agent?.displayName, model: nil, runtime: member.hasPrefix("roof-") ? member : nil,

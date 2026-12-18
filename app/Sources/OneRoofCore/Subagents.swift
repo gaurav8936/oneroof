@@ -39,6 +39,8 @@ public struct Subagent: Codable, Equatable, Identifiable, Sendable {
     /// ONR-182: its own transcript file (Claude `<session>/subagents/agent-<id>.jsonl`), shown in the session's panel
     /// when its row is selected; nil for inferred subagents and for older Claude Code without per-agent files.
     public var transcript: String? = nil
+    /// ONR-185: a finished managed helper's last screen (HelperScreens), shown when there is no transcript.
+    public var screen: String? = nil
 
     public init(id: String, parentId: String? = nil, sessionId: String, name: String, model: String = "", asked: String = "",
                 caption: String = "", tokens: Int = 0, started: Date, ended: Date? = nil, status: SessionStatus = .running,

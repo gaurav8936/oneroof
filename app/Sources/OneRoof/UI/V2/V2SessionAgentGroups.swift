@@ -293,6 +293,11 @@ extension AppModel {
         switch target {
         case .session(let id), .lead(let id):
             win.selectedId = id   // as clicking a companion row does: the session, on its own tab
+        case .finishedHelper(let leadId, let helperId):
+            // ONR-185: its session is gone; the lead's panel shows the helper's own last screen.
+            win.selectedId = leadId
+            win.selectedSubagent = leadId + "/helper:" + helperId
+            if win.centre == .subagents { show(.workspace, in: win) }
         case .subagent(let sessionId, let id):
             // ONR-182 (owner 2026-12-18): like a companion row. The session panel shows this subagent's own stream;
             // the Subagents trace stays one click away on the session's tabs, focused on it.
