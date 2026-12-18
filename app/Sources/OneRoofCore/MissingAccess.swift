@@ -143,7 +143,7 @@ public extension HostedRoutePicker {
     /// Review R1 #5 · the family's default route: the cheapest that can really start, else the old order.
     static func bestUsable(_ routes: [HostedModel], in connections: [HostedConnection], now: Date = Date(),
                            keyReadable: (String) -> Bool = HostedRoutePicker.keyReadable) -> HostedModel? {
-        routes.sorted { $0.inputPerMillion < $1.inputPerMillion }
+        routes.sorted(by: HostedProvider.preferred)   // Fireworks first (owner 2026-12-17), then OpenRouter, then Together
             .first { access($0, in: connections, now: now, keyReadable: keyReadable) == .ready }
             ?? best(routes, in: connections, now: now)
     }

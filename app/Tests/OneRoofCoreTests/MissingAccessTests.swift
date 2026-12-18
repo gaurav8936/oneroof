@@ -179,4 +179,23 @@ final class MissingAccessTests: XCTestCase {
         XCTAssertEqual(state(.kimi, 1, files: ["/Users/x/.kimi-code/credentials/kimi-code.json": "not json"],
                              dirs: home.merging(["/Users/x/.kimi-code/credentials": ["kimi-code.json"]]) { a, _ in a }), .unknown)
     }
+
+    /// Owner 2026-12-17: Fireworks is primary. A model on Fireworks and OpenRouter defaults to Fireworks when it can
+    /// start, even when OpenRouter is cheaper; OpenRouter only when Fireworks cannot.
+    func test_fireworksFirst_openRouterFallback() {
+        let fam = HostedModel.verified.filter { $0.displayName == "DeepSeek V4.1 Flash" }
+        guard let fw = fam.first(where: { $0.provider == .fireworks }), let orr = fam.first(where: { $0.provider == .openrouter }) else {
+            return XCTFail("DeepSeek V4.1 Flash needs a Fireworks and an OpenRouter route for this test")
+        }
+        let readable: (String) -> Bool = { $0 != "/gone" }
+        var fwConn = conn(key: "/k/fw"); fwConn.model = fw.id; fwConn.inputPerMillion = fw.inputPerMillion; fwConn.outputPerMillion = fw.outputPerMillion
+        var orConn = HostedConnection(name: "o", provider: .openrouter, model: orr.id, keyFile: "/k/or")
+        orConn.inputPerMillion = orr.inputPerMillion; orConn.outputPerMillion = orr.outputPerMillion
+        XCTAssertLessThanOrEqual(orr.inputPerMillion, fw.inputPerMillion, "OpenRouter is the cheaper route, so price alone would pick it")
+        XCTAssertEqual(HostedRoutePicker.bestUsable(fam, in: [orConn, fwConn], keyReadable: readable)?.provider, .fireworks)
+        fwConn.keyFile = "/gone"
+        XCTAssertEqual(HostedRoutePicker.bestUsable(fam, in: [orConn, fwConn], keyReadable: readable)?.provider, .openrouter)
+        XCTAssertLessThan(HostedProvider.fireworks.preference, HostedProvider.openrouter.preference)
+        XCTAssertLessThan(HostedProvider.openrouter.preference, HostedProvider.together.preference)
+    }
 }

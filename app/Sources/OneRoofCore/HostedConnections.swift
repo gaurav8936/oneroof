@@ -5,6 +5,15 @@ import CryptoKit
 public enum HostedProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     case together, fireworks, openrouter
     public var id: String { rawValue }
+    /// Owner 2026-12-17: Fireworks is the primary open-weight provider; OpenRouter is the fallback, then Together. A model
+    /// offered by several providers defaults to the first one that can start, in this order; price decides only within one.
+    public var preference: Int {
+        switch self { case .fireworks: return 0; case .openrouter: return 1; case .together: return 2 }
+    }
+    /// Routes in the default order: provider preference, then price.
+    public static func preferred(_ a: HostedModel, _ b: HostedModel) -> Bool {
+        (a.provider.preference, a.inputPerMillion) < (b.provider.preference, b.inputPerMillion)
+    }
     public var displayName: String {
         switch self { case .together: return "Together AI"; case .fireworks: return "Fireworks"; case .openrouter: return "OpenRouter" }
     }
@@ -666,9 +675,10 @@ public enum HostedRoutePicker {
         return errors(route, c, now).first
     }
 
-    /// The route a family defaults to: the cheapest launchable one, else the cheapest with a saved connection, else the cheapest.
+    /// The route a family defaults to: the first launchable one, else the first with a saved connection, else the first,
+    /// in provider preference order (Fireworks, OpenRouter, Together), cheapest first within a provider.
     public static func best(_ routes: [HostedModel], in connections: [HostedConnection], now: Date = Date()) -> HostedModel? {
-        let sorted = routes.sorted { $0.inputPerMillion < $1.inputPerMillion }
+        let sorted = routes.sorted(by: HostedProvider.preferred)
         return sorted.first { isLaunchable($0, in: connections, now: now) }
             ?? sorted.first { r in connections.contains { $0.provider == r.provider } }
             ?? sorted.first
