@@ -1,0 +1,50 @@
+# Live crew test · 2026-12-17 · dev 2.2.6-dev.16+fcc2b315
+
+**What:** the first run of `tools/crew-live-test.py` (ONR-147): real One Roof sessions started through the request
+folder, checked against what the owner sees. **Result: 41 of 43 checks passed.** One failure was a mistake in the test,
+and the other found a real defect, ONR-161, which is fixed on live in `bdb4af13`.
+
+## Results
+
+| Case | What it runs | Passed | Notes |
+|---|---|---|---|
+| C1 | Claude lead · 2 reviewers on standby · 2 managed subagents · cap 2 | 15 / 16 | The test expected a Claude subagent; a Claude lead may delegate only to other families (Codex, Antigravity), so the lead used Codex twice. Test fixed. |
+| C2 | Antigravity lead · the same crew (the owner's earlier test) | 17 / 18 | The lead never received its verdict and so never ended: ONR-161 (below). |
+| C3 | Open-weight lead · OpenCode on Fireworks GLM | 5 / 5 | Screen up in **7.2 s** (was 82 s). Asked nothing. Finished its task. |
+| C4 | Session scheduled 3 minutes out | 4 / 4 | Started by itself at its time and ran its brief. |
+
+## What passed, per fix
+
+| Fix | Evidence from the run |
+|---|---|
+| ONR-115 companions start with the lead | Both reviewers were on screen 4 s after the lead, before any change (C1, C2). |
+| ONR-151 IDs | The first turn's `trace_id` was recorded. Each subagent printed `ONEROOF_RUN_ID` equal to the id its More information pop-up shows (4 of 4 subagents). |
+| ONR-144/145 subagents stay, named | Both subagents were in the lead's record with their tasks, and were still listed (2 of 2) after they finished. |
+| ONR-146 subagents run commands | The Claude subagent ran `git status` without being refused (C2). |
+| Cap | The third subagent was refused (C1, C2). |
+| ONR-152 review while at rest | Round 1 started 15 s after the commit and went to the standby companions; no new reviewer sessions (C1, C2). |
+| ONR-141 / ONR-143 / ONR-138 open-weight | 7.2 s to screen, no permission prompt, no stop note (C3). |
+| ONR-111 scheduling | Started on time and ran its brief (C4). |
+
+## Defects the run found
+
+- **ONR-161: Antigravity sessions never received queued messages.**
+  - roofd reported them as "working" while they sat at their prompt (silent for 25 minutes, ready).
+  - So C1's standby Antigravity reviewer never got round 1, and C2's Antigravity lead never got its verdict.
+  - Fixed: an Antigravity session that is ready and silent for 60 s counts as at its prompt.
+- **ONR-161: worktree sessions were reviewed in the main checkout.**
+  - A lead started in a worktree had its standby brief and review targets pointing at the main checkout.
+  - So another session's uncommitted edit there was reviewed as its work.
+  - Fixed: the worktree only; the main checkout only when the session wrote files there.
+- **ONR-129: two sessions with the same project tag claimed each other's commits.** The `One-Roof-Thread` commit trailer fixes this once the owner's commit-hook script is installed.
+
+## Test fixes (in `bdb4af13`)
+
+- Subagents come from each lead's allowed list.
+- C3 and C4 end their own sessions, because a session may close only itself and what it started.
+- Worktree paths are made absolute.
+- The verdict-delivered check reads the lead's queue, because the lead's screen always mentions "verdict".
+
+## Next
+
+Rerun C1 and C2 on a build with `bdb4af13`. Done when both reviewers return verdicts, and the Antigravity lead receives its verdict and ends with its crew.
