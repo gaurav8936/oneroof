@@ -249,6 +249,26 @@ final class PhoneRequestsTests: XCTestCase {
         XCTAssertNotNil(plan("solo", helpers: "hermes", subagents: "2", enabled: withHermes).failureMessage)
     }
 
+    /// Review (Codex loop 6 #2): the iPhone's fixed agent list (ios/OneRoofPhone/CrewLogic.swift, CrewAgents.all) is
+    /// exactly the Mac's coding agents that can check or help: never an Operator, a hosted agent or a terminal. A new
+    /// AgentKind (or a new Operator) fails here until the phone's list follows.
+    func test_phoneCrewAgentList_matchesTheMacsCodingAgents() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../ios/OneRoofPhone/CrewLogic.swift").standardizedFileURL
+        let src = try String(contentsOf: file, encoding: .utf8)
+        guard let r = src.range(of: #"static let all = \[([^\]]*)\]"#, options: .regularExpression) else {
+            return XCTFail("CrewAgents.all not found in \(file.path)")
+        }
+        let phone = src[r].split(separator: "[")[1].split(separator: "]")[0]
+            .split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"")) }
+        let mac = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted }.map(\.rawValue)
+        XCTAssertEqual(Set(phone), Set(mac))
+        for raw in phone {
+            let k = try XCTUnwrap(AgentKind(rawValue: raw), raw)
+            XCTAssertFalse(k.isOperator || k.isHosted || !k.isAgent, "\(raw) can't be on the phone's crew list")
+        }
+    }
+
     func test_crew_isAnnouncedInTheHeartbeat() {
         XCTAssertTrue(PhoneRequests.actions.contains(PhoneRequests.crewAction))
     }

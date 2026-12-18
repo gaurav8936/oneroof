@@ -212,5 +212,31 @@ for p in [CrewPreset.solo, .reviewed, .verified] {
     check(!pv.line(lead: "claude", on: on, roles: roles).contains("helpers"), "\(p) preview while Team is on: \(pv.line(lead: "claude", on: on, roles: roles))")
 }
 
+// Review (Antigravity round 26 #1): re-picking the selected row or Custom keeps Manual helpers.
+for p in [CrewPreset.solo, .reviewed, .verified] {
+    var k = CrewChoice(); k.pick(p); k.manual = true; k.pick(p)
+    check(k.manual, "\(p) re-picked keeps manual")
+}
+var cu = CrewChoice(); cu.pick(.team); cu.beginCustom(lead: "claude", on: on); cu.pick(.custom)
+check(cu.manual && cu.preset == .custom, "custom re-picked keeps manual")
+// Review (Antigravity round 26 #2): Team → every helper off → Solo → Team comes back launchable.
+var tm = CrewChoice(); tm.pick(.team); tm.helpers = []; tm.pick(.solo); tm.pick(.team)
+check(tm.helpers == nil && tm.problem(lead: "claude", roles: roles, on: on) == nil, "team re-picked has helpers: \(String(describing: tm.helpers))")
+// Review (Codex loop 6 #1): Codex picked for Claude, then Codex becomes the lead; through Custom and Reviewed nothing
+// names the lead or names an agent twice, and preview and request agree.
+var lc = CrewChoice(); lc.pick(.reviewed); lc.reviewer = "codex"
+lc.beginCustom(lead: "claude", on: on)                      // Custom: reviewer codex
+lc.reconcile(lead: "codex", on: on)                          // the lead changes to Codex
+check(!lc.companions.contains { $0.agent == "codex" }, "custom drops the new lead: \(lc.companions)")
+check(lc.reviewer == "auto", "stored reviewer reconciled")
+lc.pick(.reviewed)
+check(lc.line(lead: "codex", on: on, roles: roles).hasPrefix("Reviewer · Auto"), "preview Auto")
+check(lc.body(agent: "codex", folder: "", name: "", prompt: "", issue: nil, on: on)["reviewer"] as? String == "auto", "request auto")
+lc.two = true; lc.beginCustom(lead: "codex", on: on)
+let lcAgents = lc.companions.map(\.agent)
+check(!lcAgents.contains("codex") && Set(lcAgents).count == lcAgents.count, "converted: no lead, no duplicate \(lcAgents)")
+var hl = CrewChoice(); hl.manual = true; hl.helpers = ["kimi", "codex"]; hl.reconcile(lead: "claude", on: ["claude", "codex"])
+check(hl.helpers == ["codex"], "helpers keep only agents that are on")
+
 if failures > 0 { print("crew: \(failures) failed"); exit(1) }
 print("crew: all passed")

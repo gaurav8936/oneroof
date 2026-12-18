@@ -97,9 +97,20 @@ struct CrewChoice: Equatable {
     /// Team means Manual helpers, as on the Mac.
     /// Review (Antigravity round 16): as the Mac's applyPreset, every preset resets Subagents: Team is Manual (3),
     /// any other is the model's own (a Team pick never leaves helpers on under Solo or Reviewed).
+    /// Review (Antigravity round 26): re-picking the selected row changes nothing; Custom keeps every setting (it is
+    /// the Edit crew result, as the Mac's Custom chip); Team always comes back launchable (an emptied helper list goes
+    /// back to every agent that is on, as the Mac's CrewPresetPlan.teamHelpers).
     mutating func pick(_ p: CrewPreset) {
+        guard p != preset else { return }
         preset = p
-        if p == .team { manual = true; if cap == 0 { cap = 3 } } else { manual = false }
+        switch p {
+        case .custom: break
+        case .team:
+            manual = true
+            if cap == 0 { cap = 3 }
+            if helpers?.isEmpty == true { helpers = nil }
+        default: manual = false
+        }
     }
 
     /// Anything beyond a bare session needs the Mac's app (its review loop and delegate door); a helper start has neither.
@@ -211,7 +222,14 @@ struct CrewChoice: Equatable {
     }
 
     /// Keeps the stored pick in step with what is offered (a reviewer turned off, or now the lead, goes back to Auto).
-    mutating func reconcile(lead: String, on: [String]) { reviewer = resolvedReviewer(lead: lead, on: on) }
+    /// Review (Codex loop 6 #1): run whenever the lead or the agents that are on change, whatever row is showing: the
+    /// reviewer pick and the custom companions never name the lead or an agent that is off (preview, request and Edit
+    /// crew then agree), and the helper list keeps only agents that are on.
+    mutating func reconcile(lead: String, on: [String]) {
+        reviewer = resolvedReviewer(lead: lead, on: on)
+        companions.removeAll { $0.agent == lead || !on.contains($0.agent) }
+        if let h = helpers { helpers = h.filter { on.contains($0) } }
+    }
 
     /// Starts Custom from what the preset shows (as the Mac's "Edit crew…"), with "auto" resolved to the first free agent.
     mutating func beginCustom(lead: String, on: [String]) {

@@ -55,8 +55,6 @@ struct CrewSection: View {
                     ForEach(CrewChoice.reviewerChoices(lead: lead, on: on), id: \.0) { Text($0.1).tag($0.0) }
                 }
                 .onAppear { choice.reconcile(lead: lead, on: on) }
-                .onChange(of: lead) { choice.reconcile(lead: lead, on: on) }
-                .onChange(of: on) { choice.reconcile(lead: lead, on: on) }
                 Toggle("Two reviewers", isOn: $choice.two)
             }
             if choice.preset != .solo {
@@ -64,6 +62,11 @@ struct CrewSection: View {
             }
         } header: {
             Text("Crew")
+                // Review (Codex loop 6 #1): on the section, so a lead change is reconciled under every preset (the
+                // reviewer picker is hidden on Solo and Custom).
+                .onChange(of: lead) { choice.reconcile(lead: lead, on: on) }
+                .onChange(of: on) { choice.reconcile(lead: lead, on: on) }
+                .onAppear { choice.reconcile(lead: lead, on: on) }
         } footer: {
             if let p = choice.problem(lead: lead, roles: roles, on: on) {
                 Text(p).foregroundStyle(.orange)
