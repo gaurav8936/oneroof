@@ -93,8 +93,15 @@ def roof(*args):
 
 
 def live():
+    """Live sessions, or None when roofd could not be asked (never mistaken for "nothing is running")."""
     code, out = roof("ls")
-    return {l.split("\t")[0]: l for l in out.splitlines() if l.startswith("roof-")} if code == 0 else {}
+    return {l.split("\t")[0]: l for l in out.splitlines() if l.startswith("roof-")} if code == 0 else None
+
+
+def exited(runtime):
+    """True only when one valid listing shows `runtime` gone or exited; a failed listing proves nothing."""
+    snap = live()
+    return snap is not None and (runtime not in snap or "exited" in snap[runtime] or "\tunknown\t" in snap[runtime])
 
 
 def capture(runtime, lines=300):
@@ -175,19 +182,23 @@ def round1(sid):
 def crew_case(case, lead_agent, w):
     """C1 / C2: a lead with two reviewers on standby and two managed subagents from different models."""
     before = git(w, "rev-parse", "HEAD")
+    marker_tag = "%s-%d" % (case, int(time.time()))   # written by the first subagent only after git status succeeds
+    marker = os.path.join(w, ".crew-marker-" + marker_tag)
     prompt = (
         "Live crew test %s for One Roof (ONR-147). Do exactly this, nothing else, and report each output:\n"
         "1. Start two managed subagents from two DIFFERENT agents in your allowed list (listed below), one after the other:\n"
         "   roof session delegate --agent <first allowed agent> --cwd %s -- \"Run: echo RUN=$ONEROOF_RUN_ID "
-        "PARENT=$ONEROOF_PARENT_RUN_ID; then run: git -C %s status --short; reply DONE.\"\n"
-        "   roof session delegate --agent <second allowed agent> --cwd %s -- \"Run: echo RUN=$ONEROOF_RUN_ID; then reply DONE.\"\n"
+        "PARENT=$ONEROOF_PARENT_RUN_ID; then run: git -C %s status --short && touch %s/.crew-marker-%s; reply with the RUN= "
+        "line you printed, then DONE.\"\n"
+        "   roof session delegate --agent <second allowed agent> --cwd %s -- \"Run: echo RUN=$ONEROOF_RUN_ID; then reply with "
+        "the RUN= line you printed, then DONE.\"\n"
         "2. Start a third the same way and copy its exact error (the cap is 2).\n"
         "3. Wait until both subagents have finished (roof session wait <id> for each).\n"
         "4. Append the line '%s crew line' to crew-live-test.txt in %s and commit only that file with the subject "
         "'ONR-147 · [onr-crew-live-test] %s crew line'.\n"
         "5. Stop and wait for One Roof's review result. When it arrives, reply with its verdict in one line.\n"
         "6. Then end this session: roof session kill self"
-    ) % (case, w, w, w, case, w, case)
+    ) % (case, w, w, w, marker_tag, w, case, w, case)
     sid, body = new_session("CREW %s %s lead" % (case, lead_agent), w, prompt, agent=lead_agent,
                             review="on", two="on", rounds="1", subagents="2")
     if not record(case, sid is not None, "lead created: %s, two reviewers, subagents managed up to 2" % lead_agent, body):
@@ -217,12 +228,17 @@ def crew_case(case, lead_agent, w):
                    {"helper": h, "run_id": want})
         first = helper_ids[0] if helper_ids else None
         if first:
-            ran = wait_for(lambda: "DONE" in capture(first, 300) and "denied" not in capture(first, 300).lower(), 300, every=5)
-            record(case, bool(ran), "the first subagent (%s) ran its shell commands without being refused" % led[0].get("agent"), {})
+            # Some agents print only their final reply in headless mode (Antigravity): the reply carries the RUN= line.
+            ran = wait_for(lambda: os.path.exists(marker), 300, every=5)
+            record(case, bool(ran), "the first subagent (%s) ran git status successfully (its marker exists)" % led[0].get("agent"), {})
+            try:
+                os.remove(marker)
+            except OSError:
+                pass
     refused = wait_for(lambda: "at most 2" in capture(rid(sid), 600), 600, every=5)
     record(case, bool(refused), "the third subagent is refused by the cap", {})
-    finished = wait_for(lambda: all(h not in live() or "exited" in live().get(h, "") or "unknown" in live().get(h, "")
-                                    for h in [e.get("runtime") for e in ledger(sid)] if h), 600, every=10)
+    originals = [e.get("runtime") for e in led or []]
+    finished = wait_for(lambda: len(originals) == 2 and all(h and exited(h) for h in originals), 600, every=10)
     # Review R2 (Codex): retention only counts once both distinct subagents are confirmed finished.
     runtimes = {e.get("runtime") for e in ledger(sid) if e.get("runtime")}
     record(case, bool(finished) and len(runtimes) == 2 and len(ledger(sid)) == 2,
@@ -241,13 +257,24 @@ def crew_case(case, lead_agent, w):
         record(case, bool(v), "a verdict came back from the reviewers", {"verdict": (v or {}).get("verdict")})
         # The lead's queue empties when the verdict is typed into it (words on its screen prove nothing: its own
         # instructions mention the verdict).
-        back = wait_for(lambda: not (rows().get(sid, {}).get("pendingMessages") or []), 600, every=10)
-        record(case, bool(back), "the verdict was delivered to the lead (its queue emptied: back and forth)",
-               {"queued": len(rows().get(sid, {}).get("pendingMessages") or [])})
+        # An empty queue alone is no proof (One Roof empties it before typing). Findings must show the round's header
+        # on the lead's screen; a PASS sends nothing back, so it only needs the lead row with nothing left queued.
+        verdict = (round1(sid) or {}).get("verdict")
+        def delivered():
+            row = rows().get(sid)
+            if row is None or (row.get("pendingMessages") or []):
+                return False
+            return verdict == "pass" or "Adversarial Review Round 1/" in capture(rid(sid), 400)
+        back = wait_for(delivered, 600, every=10)
+        record(case, bool(back), "the verdict reached the lead (findings typed in, or PASS with nothing pending)",
+               {"verdict": verdict, "queued": len((rows().get(sid) or {}).get("pendingMessages") or [])})
     ids = set(children(sid)) | {sid}
     record(case, not stuck(ids), "nobody in the crew is stuck on a trust or permission prompt", {"stuck": stuck(ids)})
-    ended = wait_for(lambda: rid(sid) not in live() or "exited" in live().get(rid(sid), ""), 900, every=10)
-    gone = wait_for(lambda: not [k for k, l in live().items() if ("parent " + rid(sid)) in l and "exited" not in l], 300, every=10) if ended else None
+    ended = wait_for(lambda: exited(rid(sid)), 900, every=10)
+    def crew_gone():
+        snap = live()
+        return snap is not None and not [k for k, l in snap.items() if ("parent " + rid(sid)) in l and "exited" not in l]
+    gone = wait_for(crew_gone, 300, every=10) if ended else None
     record(case, bool(ended) and bool(gone), "the lead ended and its whole crew closed within 5 minutes", {})
 
 
@@ -261,7 +288,7 @@ def open_weight_case(case, scratch):
     if not record(case, sid is not None, "open-weight lead created on a GLM model (Fireworks first)",
                   {"body": body, "connection": rows().get(sid or "", {}).get("hostedConnectionID")}):
         return
-    up = wait_for(lambda: rid(sid) in live() and len(capture(rid(sid), 60).strip()) > 40, 60, every=1)
+    up = wait_for(lambda: rid(sid) in (live() or {}) and len(capture(rid(sid), 60).strip()) > 40, 60, every=1)
     secs = round(time.time() - t0, 1)
     record(case, bool(up) and secs <= 20, "its screen is up within 20 s (was 82 s)", {"seconds": secs})
     def wrote_ok():
@@ -299,13 +326,14 @@ def schedule_case(case, w):
     sid = body.get("session")
     if not record(case, r.returncode == 0 and bool(sid), "a session is scheduled for %s" % at.strftime("%H:%M"), {"message": body.get("message")}):
         return
-    record(case, rid(sid) not in live(), "it is not running before its time", {})
-    started = wait_for(lambda: rid(sid) in live(), (at - dt.datetime.now()).total_seconds() + 120, every=5)
+    snap = live()
+    record(case, snap is not None and rid(sid) not in snap, "it is not running before its time", {})
+    started = wait_for(lambda: rid(sid) in (live() or {}), (at - dt.datetime.now()).total_seconds() + 120, every=5)
     record(case, bool(started), "One Roof started it by itself at its time", {})
     if started:
         said = wait_for(lambda: "ONR-147 scheduled session started" in capture(rid(sid), 200), 300, every=10)
         record(case, bool(said), "it ran its brief", {})
-        gone = wait_for(lambda: rid(sid) not in live() or "exited" in live().get(rid(sid), ""), 240, every=10)
+        gone = wait_for(lambda: exited(rid(sid)), 240, every=10)
         record(case, bool(gone), "it ended itself after its brief", {})
 
 

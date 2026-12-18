@@ -23,7 +23,24 @@ final class WorktreeTargetTests: XCTestCase {
         XCTAssertEqual(ReviewTargets.dropMainCheckout([main, wt], worktree: wt, writtenFiles: [wt + "/a.txt"]), [wt])
         XCTAssertEqual(ReviewTargets.dropMainCheckout([main, wt], worktree: wt, writtenFiles: [main + "/tools/x.py"]), [main, wt],
                        "it wrote in the main checkout itself: still reviewed there")
+        // Review R3: targets [main, A, B]: a write only in B keeps [A, B]; a write in main keeps all three.
+        let b = main + "/.worktrees/other"
+        XCTAssertEqual(ReviewTargets.dropMainCheckout([main, wt, b], worktree: wt, writtenFiles: [b + "/f.swift"]), [wt, b])
+        XCTAssertEqual(ReviewTargets.dropMainCheckout([main, wt, b], worktree: wt, writtenFiles: [b + "/f.swift", main + "/g.swift"]),
+                       [main, wt, b])
         XCTAssertEqual(ReviewTargets.dropMainCheckout(["/w/r", "/w/other"], worktree: "/w/other", writtenFiles: []), ["/w/r", "/w/other"],
                        "not a .worktrees folder: unchanged")
+    }
+}
+
+/// ONR-163: a PASS, or findings on the last round, tells the lead how the review ended (it was told to wait for it).
+final class SettledMessageTests: XCTestCase {
+    func test_ONR162_passAndLastRoundFindingsBothReachTheLead() {
+        let p = OrchestrationPlanner.coderSettledMessage(round: 1, maxRounds: 1, passed: true, summary: "clean one-line change")
+        XCTAssertTrue(p.contains("Adversarial Review Round 1/1 — PASS"))
+        XCTAssertTrue(p.contains("You may finish") && p.contains("Do not push or merge"))
+        let f = OrchestrationPlanner.coderSettledMessage(round: 3, maxRounds: 3, passed: false, summary: "")
+        XCTAssertTrue(f.contains("Adversarial Review Round 3/3 — FINDINGS, round limit reached"))
+        XCTAssertTrue(f.contains("the owner decides"))
     }
 }

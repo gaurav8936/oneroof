@@ -18,9 +18,10 @@ public enum ReviewTargets {
         let parent = (wt as NSString).deletingLastPathComponent
         guard parent.hasSuffix("/.worktrees") else { return targets }
         let main = (parent as NSString).deletingLastPathComponent
+        // Review R3 (Codex): a file in another worktree of the same repo (<repo>/.worktrees/B) is not a main-checkout write.
         let wroteInMain = writtenFiles.contains {
             let f = ($0 as NSString).standardizingPath
-            return f.hasPrefix(main + "/") && !f.hasPrefix(wt + "/")
+            return f.hasPrefix(main + "/") && !f.hasPrefix(main + "/.worktrees/")
         }
         return wroteInMain ? targets : targets.filter { ($0 as NSString).standardizingPath != main }
     }

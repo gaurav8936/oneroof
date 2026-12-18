@@ -680,6 +680,9 @@ extension AppModel {
                     let fixText = OrchestrationPlanner.coderFixPrompt(round: roundNum, maxRounds: orch.roundLimit,
                                                                       reviewerAgent: revAgent, verdictBody: merged.body)
                     if let now = self.item(item.id) { self.deliverOrQueueToCoder(now, text: fixText) }
+                } else if phase.isSettled, let now = self.item(item.id) {   // ONR-163: tell the lead how it ended
+                    self.deliverOrQueueToCoder(now, text: OrchestrationPlanner.coderSettledMessage(
+                        round: roundNum, maxRounds: orch.roundLimit, passed: phase == .passed, summary: merged.summary))
                 }
             }
             return
@@ -716,6 +719,10 @@ extension AppModel {
             if let fresh = self.item(item.id) {
                 deliverOrQueueToCoder(fresh, text: fixText)
             }
+        } else if let fresh = self.item(item.id), fresh.session.orchestration?.reviewPhase.isSettled == true {
+            // ONR-163: a PASS, or findings on the last round, still tells the lead how it ended.
+            deliverOrQueueToCoder(fresh, text: OrchestrationPlanner.coderSettledMessage(
+                round: roundNum, maxRounds: orch.roundLimit, passed: merged.kind == .pass, summary: merged.summary))
         }
     }
 
@@ -749,7 +756,9 @@ extension AppModel {
             update(item) { $0.pendingMessages.append(text) }
             return
         }
-        guard Session.canDeliver(item.status) else {
+        let snap = lastSnapshotSessions[agent]
+        guard Session.canDeliver(item.status, agent: item.session.agent, ready: snap?.ready ?? false,
+                                 lastOutput: snap?.activeAt) else {   // ONR-161: Antigravity at its prompt too
             update(item) { $0.pendingMessages.append(text) }
             return
         }

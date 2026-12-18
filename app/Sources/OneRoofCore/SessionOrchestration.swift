@@ -530,6 +530,28 @@ public enum OrchestrationPlanner {
         return now.timeIntervalSince(m) >= settle
     }
 
+    /// ONR-163 (live crew test 2026-12-17): the lead is told to STOP and WAIT for the review result, but a PASS, or
+    /// FINDINGS on the last allowed round (the owner decides), sent it nothing, so it waited forever ("static"). Now
+    /// every settled round tells the lead its outcome.
+    public static func coderSettledMessage(round: Int, maxRounds: Int, passed: Bool, summary: String) -> String {
+        let s = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        if passed {
+            return """
+            [One Roof Orchestrator · Adversarial Review Round \(round)/\(maxRounds) — PASS]
+
+            The review passed\(s.isEmpty ? "." : ": " + s)
+            You may finish this task. Do not push or merge.
+            """
+        }
+        return """
+        [One Roof Orchestrator · Adversarial Review Round \(round)/\(maxRounds) — FINDINGS, round limit reached]
+
+        The review found issues\(s.isEmpty ? "." : ": " + s)
+        This was the last round One Roof runs on its own: the owner decides what happens next. Change nothing more until
+        they answer, and do not push or merge.
+        """
+    }
+
     /// Structured feedback message sent automatically into the live primary coding agent when a review returns FINDINGS.
     public static func coderFixPrompt(
         round: Int,
