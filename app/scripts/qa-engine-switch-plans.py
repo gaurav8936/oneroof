@@ -42,19 +42,18 @@ def plan(wire: str, label: str, short: str) -> dict:
         evidence="The orchestrationSDK value (never print anything that looks like a key)."))
     s.append(dict(id="loop-01", area="review-loop", issue="ONR-149", drivesUI=True, mayChange=True,
         title=f"A real review loop runs end to end on {label}, with visible sessions",
-        steps=[f"Make a throwaway worktree for the lead (never git init): bash ~/Projects/_common/scripts/worktree/wt-new.sh ONR-QA {unit} ~/Projects/labs/oneroof --no-install   (it prints the worktree path, expected {wt}).",
-               "With ax-drive: open File › New Session. Agent: Claude. Folder: the worktree path above. Crew: a preset with at least one reviewer on another family (Codex or Antigravity); use \"Edit crew\" if needed. Name: \"QA engine " + wire + "\".",
-               "Opening message (paste exactly): \"Create qa-scratch/stats.py with a function mean(xs) that returns the arithmetic mean of a list of numbers, plus qa-scratch/test_stats.py with two pytest tests. Commit both with the message 'ONR-149 · [onr-qa] engine " + wire + " stats'. Touch nothing else. When a reviewer sends findings, fix them and commit again.\"",
-               "Press Start. Watch the session row and the left tree for up to 20 minutes: dump `texts` of the session's review banner every ~2 minutes (it shows the engine, the phase and the round).",
-               "Read-only: sqlite3 -readonly ~/Library/Application\\ Support/One\\ Roof/sessions.sqlite \"select json from sessions where json like '%QA engine " + wire + "%'\" | python3 -c \"import sys,json; o=json.loads(sys.stdin.read()).get('orchestration',{}); print({k:o.get(k) for k in ['engine','engineThread','reviewPhase','currentRound','engineDecisions']})\""],
-        expected=f"The banner names the engine \"{short}\". The lead's commit starts a review round: reviewer session(s) appear in the left tree under the lead and stay visible. Every decision (start round, findings back to the lead, pass, or ask the owner) is recorded in orchestration.engineDecisions with engine \"{wire}\" and engine \"{wire}\" is pinned on the session. The loop ends in Passed or Needs decision within the round limit. No reviewer session is closed by the engine. For native, engineDecisions may be empty: the native loop is unchanged; record the phases you saw.",
-        evidence="The banner dumps (phase + round over time), the left-tree lines, and the orchestration fields."))
+        steps=[f"Make a throwaway worktree for the lead (never git init): bash ~/Projects/_common/scripts/worktree/wt-new.sh ONR-QA {unit} ~/Projects/labs/oneroof --no-install   (it prints the path, expected {wt}; if it exists, add -2, -3 …).",
+               f"Start the lead INSIDE that worktree (New Session cannot pick a worktree folder; this is the iPad's session.new request, and the session shows in One Roof like any other): python3 ~/Projects/labs/oneroof/app/scripts/qa-start-lead.py {wire} <worktree path>. It must print 200 and ok.",
+               "Watch 'QA engine " + wire + "' for up to 25 minutes: every ~2 minutes dump texts (AX_WINDOW=\"<window title>\" " + AX.replace("<pid>", "<pid>") + " texts aims at one window; titles are in the Window menu) and note the review pill (phase, round, engine).",
+               "Read-only: sqlite3 -readonly ~/Library/Application\\ Support/One\\ Roof/sessions.sqlite \"select json from sessions where json like '%QA engine " + wire + "%'\" and print orchestration engine, reviewPhase, currentRound, engineDecisions, engineNotice for the lead."],
+        expected=f"The pill names the engine \"{short}\". The lead's commit in its worktree starts a review round; the reviewers show under the lead and stay visible. Every decision is in orchestration.engineDecisions with engine \"{wire}\", which is pinned on the session. The loop ends in Passed or Needs decision within the round limit. A reviewer out of usage or signed out gives ERROR and the decision 'ask_owner' (Needs decision): that still counts as the engine deciding; record which reviewer failed and why.",
+        evidence="The pill dumps over time, the left-tree lines, and the orchestration fields."))
     s.append(dict(id="loop-02", area="review-loop", issue="ONR-149", drivesUI=True, mayChange=True,
-        title="Owner decision from the banner is applied once",
-        steps=["If loop-01 ended in Needs decision: with ax-drive press the banner's \"Go on\" (use verdicts in hand) once, dump texts, then read the orchestration fields as in loop-01.",
-               "If loop-01 ended in Passed: make one more tiny change as the owner would ask: send the lead the message \"Add a docstring to mean() and commit.\" (type it in the session), wait for the next round, and record what the loop did."],
-        expected="Either the decision is applied exactly once (one new decision line, phase leaves Needs decision), or the new change starts a new review round on the same engine and ends Passed or Needs decision.",
-        evidence="Before/after phase, round and the new decision lines."))
+        title="The owner's next step after a settled round is applied once, on the same engine",
+        steps=["Open the lead's review popover (its review pill) and press \"Run review now\" once (it exists in Needs decision and Passed).",
+               "Wait up to 10 minutes, then read the orchestration fields as in loop-01."],
+        expected=f"Exactly one new round starts on engine \"{wire}\" and ends in Passed or Needs decision; one new set of decision lines.",
+        evidence="Before/after phase, round and decision lines."))
     s.append(dict(id="switch-01", area="engine-switch", issue="ONR-149", drivesUI=True, mayChange=True,
         title="Flipping the switch does not move a running session",
         steps=[f"With the loop-01 session still open, open Settings › Permissions and select \"{other_label}\". Close Settings.",
@@ -86,6 +85,7 @@ def plan(wire: str, label: str, short: str) -> dict:
         summary=f"The same scenarios run once per orchestration engine. This plan tests {label}. Native must match its 'before' baseline exactly; the two opt-in engines must reach the same outcomes.",
         project="ONR-LANGGRAPH", initiative="One Roof", issues=["ONR-148", "ONR-149"], agent="claude", skill="verifier",
         context=[
+            "Reviewers may be out of usage or signed out: record it, never try to fix accounts.",
             "YOUR ONLY JOB IS THIS PLAN. Skip the usual session-start routine (no where-are-we, no handoff reading, no weekly goals, no Slack): start at scenario build-01 right away and finish with one results line per scenario.",
             "The app under test is /Applications/One Roof.app; its source is ~/Projects/labs/oneroof (decision: docs/projects/onr-langgraph/00_three-way-engine-switch.md, build plan: 05_build-plan.md).",
             f"Engine under test: {label} (wire value {wire}). The three engines: One Roof native (default, Swift), OpenAI Agents SDK (opt-in, Python sidecar), LangGraph (opt-in, Python sidecar).",
