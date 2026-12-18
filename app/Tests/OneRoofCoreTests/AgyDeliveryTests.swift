@@ -64,3 +64,37 @@ final class FencedReviewerTests: XCTestCase {
         XCTAssertNil(RoleProfile.companion(agent: r.agent, leadTree: "/", scratch: "/", verdictFolder: "/").unavailable)
     }
 }
+
+/// ONR-166: a reviewer out of usage is named as such, the lead is told the review could not finish (not "findings"),
+/// and no new round starts before the reviewer can try again.
+final class ReviewerOutageTests: XCTestCase {
+    let codexScreen = """
+    ■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more
+    credits or try again at 10:28 PM.
+    › Ask Codex to do anything
+    """
+
+    func test_ONR166_usageLimitIsNamedWithItsRetryTime() {
+        XCTAssertEqual(ReviewerOutage.reason(screen: codexScreen, agent: .codex), "Codex hit its usage limit (try again at 10:28 PM)")
+        XCTAssertNil(ReviewerOutage.reason(screen: "VERDICT: PASS\nSUMMARY: fine", agent: .codex))
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 21, minute: 40))!
+        let until = ReviewerOutage.until(screen: codexScreen, now: now)
+        XCTAssertEqual(Calendar.current.dateComponents([.hour, .minute], from: until), DateComponents(hour: 22, minute: 28))
+        XCTAssertEqual(ReviewerOutage.until(screen: "", now: now), now.addingTimeInterval(3600))
+    }
+
+    func test_ONR166_aFailedReviewIsNotCalledFindings() {
+        let m = OrchestrationPlanner.coderSettledMessage(round: 1, maxRounds: 3, passed: false,
+                                                         summary: "Codex hit its usage limit (try again at 10:28 PM)", failed: true)
+        XCTAssertTrue(m.contains("REVIEW COULD NOT FINISH"))
+        XCTAssertFalse(m.contains("FINDINGS") || m.contains("round limit reached"))
+        XCTAssertTrue(m.contains("Codex hit its usage limit"))
+    }
+
+    func test_ONR166_outageFieldRoundTrips() throws {
+        var o = SessionOrchestration(); o.reviewerOutUntil = Date(timeIntervalSince1970: 1_800_000_000)
+        let back = try JSONDecoder().decode(SessionOrchestration.self, from: JSONEncoder().encode(o))
+        XCTAssertEqual(back.reviewerOutUntil, o.reviewerOutUntil)
+        XCTAssertNil(try JSONDecoder().decode(SessionOrchestration.self, from: JSONEncoder().encode(SessionOrchestration())).reviewerOutUntil)
+    }
+}

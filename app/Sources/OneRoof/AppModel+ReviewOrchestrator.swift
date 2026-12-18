@@ -227,6 +227,8 @@ extension AppModel {
 
     private func maybeTriggerAdversarialReview(_ item: BoardItem, orch: SessionOrchestration) {
         let sessionId = item.id
+        // ONR-166: a reviewer is out of usage: no new round (each would fail the same way) until it can try again.
+        if let until = orch.reviewerOutUntil, Date() < until { return }
         // Review R6 (Antigravity): a saved Crew with nobody to check each change never inspects git every tick.
         if let crew = orch.crew,
            crew.active(lead: item.session.agent, enabled: { self.settings.isAgentEnabled($0) }).isEmpty { return }   // review R7
@@ -644,7 +646,15 @@ extension AppModel {
                 if let parsed { parts[k].verdict = parsed.kind; parts[k].summary = parsed.summary; parts[k].details = parsed.body; changed = true }
             case .finishedWithoutVerdict:
                 parts[k].verdict = .error
-                parts[k].summary = "\(parts[k].agent.displayName) finished without writing its verdict — inspect the reviewer session"
+                // ONR-166: its screen says why (a usage limit and when it resets), and no new round starts before then.
+                let screen = (rev?.liveAgent).flatMap { try? runtime.read(pane: $0, lines: 40) } ?? ""
+                if let why = ReviewerOutage.reason(screen: screen, agent: parts[k].agent) {
+                    parts[k].summary = why
+                    let until = ReviewerOutage.until(screen: screen)
+                    update(item) { s in s.orchestration?.reviewerOutUntil = until }
+                } else {
+                    parts[k].summary = "\(parts[k].agent.displayName) finished without writing its verdict — inspect the reviewer session"
+                }
                 changed = true
             case .stopWaiting:   // ONR-67 + review R2 #1: also when a partial file sits there
                 parts[k].verdict = .error
@@ -682,7 +692,8 @@ extension AppModel {
                     if let now = self.item(item.id) { self.deliverOrQueueToCoder(now, text: fixText) }
                 } else if phase.isSettled, let now = self.item(item.id) {   // ONR-163: tell the lead how it ended
                     self.deliverOrQueueToCoder(now, text: OrchestrationPlanner.coderSettledMessage(
-                        round: roundNum, maxRounds: orch.roundLimit, passed: phase == .passed, summary: merged.summary))
+                        round: roundNum, maxRounds: orch.roundLimit, passed: phase == .passed, summary: merged.summary,
+                        failed: merged.kind == .error))   // ONR-166
                 }
             }
             return
@@ -722,7 +733,8 @@ extension AppModel {
         } else if let fresh = self.item(item.id), fresh.session.orchestration?.reviewPhase.isSettled == true {
             // ONR-163: a PASS, or findings on the last round, still tells the lead how it ended.
             deliverOrQueueToCoder(fresh, text: OrchestrationPlanner.coderSettledMessage(
-                round: roundNum, maxRounds: orch.roundLimit, passed: merged.kind == .pass, summary: merged.summary))
+                round: roundNum, maxRounds: orch.roundLimit, passed: merged.kind == .pass, summary: merged.summary,
+                failed: merged.kind == .error))   // ONR-166
         }
     }
 

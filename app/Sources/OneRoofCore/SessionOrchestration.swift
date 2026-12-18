@@ -139,6 +139,8 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var reviewerTimeoutMinutes: Int?
     /// ONR-67: the owner's "Go on with the verdicts in hand": the round stops waiting for reviewers still at work.
     public var goOnWithVerdictsInHand: Bool?
+    /// ONR-166: a reviewer ran out of usage; no new round starts before this time (its own "try again at").
+    public var reviewerOutUntil: Date?
     public var rounds: [ReviewRoundRecord]
     /// ONR-48: two different agents review each round at the same time (nil on sessions saved before: one reviewer).
     public var dualReview: Bool?
@@ -324,6 +326,42 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
 }
 
 /// Pure, unit-testable planning, roster construction, prompt generation, and verdict parsing for `SessionOrchestration`.
+/// ONR-166 (2026-12-17): a reviewer that ran out of usage wrote no verdict, and One Roof only said "finished without
+/// writing its verdict", then started a new round for every change, each failing the same way. The reviewer's own
+/// screen says why and when it can try again.
+public enum ReviewerOutage {
+    static let patterns = [
+        #"hit your usage limit"#, #"usage limit reached"#, #"you've reached your (usage|rate) limit"#,
+        #"quota (exceeded|exhausted)"#, #"out of (credits|usage)"#, #"limit will reset"#,
+    ]
+
+    /// The reason line, e.g. "Codex hit its usage limit (try again at 10:28 PM)", or nil when the screen shows none.
+    public static func reason(screen: String, agent: AgentKind) -> String? {
+        let low = screen.lowercased()
+        guard patterns.contains(where: { low.range(of: $0, options: .regularExpression) != nil }) else { return nil }
+        if let t = retryTime(screen) { return "\(agent.displayName) hit its usage limit (try again at \(t))" }
+        return "\(agent.displayName) hit its usage limit"
+    }
+
+    /// "10:28 PM" from "try again at 10:28 PM" / "resets at 22:28".
+    public static func retryTime(_ screen: String) -> String? {
+        let re = try? NSRegularExpression(pattern: #"(?:try again at|resets? at)\s+(\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?)"#)
+        let ns = screen as NSString
+        guard let m = re?.firstMatch(in: screen, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        return ns.substring(with: m.range(at: 1))
+    }
+
+    /// When the reviewer can try again: the next occurrence of its retry time, else one hour from now.
+    public static func until(screen: String, now: Date = Date()) -> Date {
+        if let t = retryTime(screen), let at = ScheduleTime.parse(t) {
+            var c = Calendar.current.dateComponents([.year, .month, .day], from: now)
+            c.hour = at.hour; c.minute = at.minute
+            if let d = Calendar.current.date(from: c) { return d > now ? d : d.addingTimeInterval(86_400) }
+        }
+        return now.addingTimeInterval(3600)
+    }
+}
+
 public enum OrchestrationPlanner {
 
     /// Pick a cross-family adversarial reviewer for `coder`, respecting live quota, routing policy, and Gemini opt-in.
@@ -540,8 +578,19 @@ public enum OrchestrationPlanner {
     /// ONR-163 (live crew test 2026-12-17): the lead is told to STOP and WAIT for the review result, but a PASS, or
     /// FINDINGS on the last allowed round (the owner decides), sent it nothing, so it waited forever ("static"). Now
     /// every settled round tells the lead its outcome.
-    public static func coderSettledMessage(round: Int, maxRounds: Int, passed: Bool, summary: String) -> String {
+    public static func coderSettledMessage(round: Int, maxRounds: Int, passed: Bool, summary: String,
+                                           failed: Bool = false) -> String {
         let s = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        // ONR-166: a review that could not finish (a reviewer wrote nothing, ran out of usage) is not "findings".
+        if failed {
+            return """
+            [One Roof Orchestrator · Adversarial Review Round \(round)/\(maxRounds) — REVIEW COULD NOT FINISH]
+
+            \(s.isEmpty ? "A reviewer did not answer." : s)
+            Nothing was found or approved. The owner decides whether to run the review again. Change nothing more until
+            they answer, and do not push or merge.
+            """
+        }
         if passed {
             return """
             [One Roof Orchestrator · Adversarial Review Round \(round)/\(maxRounds) — PASS]
