@@ -95,9 +95,11 @@ struct CrewChoice: Equatable {
     var helpers: Set<String>? = nil
 
     /// Team means Manual helpers, as on the Mac.
+    /// Review (Antigravity round 16): as the Mac's applyPreset, every preset resets Subagents: Team is Manual (3),
+    /// any other is the model's own (a Team pick never leaves helpers on under Solo or Reviewed).
     mutating func pick(_ p: CrewPreset) {
         preset = p
-        if p == .team { manual = true; if cap == 0 { cap = 3 } }
+        if p == .team { manual = true; if cap == 0 { cap = 3 } } else { manual = false }
     }
 
     /// Anything beyond a bare session needs the Mac's app (its review loop and delegate door); a helper start has neither.

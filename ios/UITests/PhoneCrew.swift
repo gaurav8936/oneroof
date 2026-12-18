@@ -50,6 +50,15 @@ final class PhoneCrew: XCTestCase {
         try step(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'helpers through One Roof'")).firstMatch.waitForExistence(timeout: 4),
                  "Subagents is Manual with helpers", "04-team")
 
+        // Review (Antigravity round 16): while Team is picked, Solo's preview borrows no helpers; Solo resets to Model.
+        if !app.buttons["crew-solo"].isHittable { app.swipeDown() }
+        let soloRow = app.buttons["crew-solo"]
+        try step(!soloRow.label.contains("helpers"), "while Team is on, Solo previews no helpers: \(soloRow.label)")
+        soloRow.tap()
+        try step(app.buttons["crew-solo"].label.contains("selected") && app.buttons["crew-solo"].label.contains("the model's own"),
+                 "Solo after Team: subagents back to the model's own", "04b-solo-after-team")
+        app.buttons["crew-team"].tap()   // back to Team for the rest of the walk
+
         // Edit crew: change companions one by one, add a test writer, remove it.
         let edit = app.buttons["crew-edit"]
         if !edit.isHittable { app.swipeDown() }

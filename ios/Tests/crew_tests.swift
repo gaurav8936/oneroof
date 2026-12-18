@@ -202,5 +202,15 @@ for mask in 1..<(1 << CrewAgents.all.count) {
 check(bad == 0, "exhaustive preview→Custom: \(bad) of \(cases) cases differ")
 print("crew sweep: \(cases) cases")
 
+// Review (Antigravity round 16): leaving Team resets Subagents to the model's own; previews never borrow Team's helpers.
+for p in [CrewPreset.solo, .reviewed, .verified] {
+    var t = CrewChoice(); t.pick(.team); t.pick(p)
+    check(!t.manual, "\(p) after team: manual off")
+    check(p != .solo || !t.viaMac, "solo after team: not through the Mac")
+    var team = CrewChoice(); team.pick(.team)
+    var pv = team; pv.pick(p)   // what CrewSection.previewLine does while Team is selected
+    check(!pv.line(lead: "claude", on: on, roles: roles).contains("helpers"), "\(p) preview while Team is on: \(pv.line(lead: "claude", on: on, roles: roles))")
+}
+
 if failures > 0 { print("crew: \(failures) failed"); exit(1) }
 print("crew: all passed")

@@ -240,6 +240,15 @@ final class PhoneRequestsTests: XCTestCase {
         XCTAssertEqual(lg.maxReviewRounds, 2)
     }
 
+    /// Review (Antigravity round 16): an Operator (Hermes) never fills a companion or helper slot (ONR-131).
+    func test_crew_operatorNeverACompanionOrHelper() throws {
+        let withHermes = on + [.hermes]
+        XCTAssertFalse(try plan("team", enabled: withHermes).get().allowed.contains(.hermes), "Team's helpers leave Hermes out")
+        XCTAssertNotNil(plan("custom", companions: "reviewer:hermes", enabled: withHermes).failureMessage)
+        XCTAssertNotNil(plan("team", helpers: "hermes", enabled: withHermes).failureMessage)
+        XCTAssertNotNil(plan("solo", helpers: "hermes", subagents: "2", enabled: withHermes).failureMessage)
+    }
+
     func test_crew_isAnnouncedInTheHeartbeat() {
         XCTAssertTrue(PhoneRequests.actions.contains(PhoneRequests.crewAction))
     }

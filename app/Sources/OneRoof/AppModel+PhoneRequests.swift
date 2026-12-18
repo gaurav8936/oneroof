@@ -212,7 +212,7 @@ extension AppModel {
                                          reviewer: (agent: AgentKind, model: String?), hosted: HostedConnection? = nil, launch: Bool,
                                          answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
         let roles = CompanionRoles.load()
-        let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
+        let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }   // ONR-131
         let plan: PhoneCrewPlan
         switch PhoneRequests.crewPlan(crew: r.arg("crew"), companions: r.arg("companions"), helpers: r.arg("helpers"),
                                       subagents: r.arg("subagents"), two: r.arg("two") == "on", lead: agent,

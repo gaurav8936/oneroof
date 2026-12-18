@@ -203,7 +203,7 @@ public enum PhoneRequests {
                                 enabled: [AgentKind], roles: [CompanionRole]) -> Result<PhoneCrewPlan, PhoneCrewError> {
         let preset = crew.lowercased()
         guard crewPresets.contains(preset) else { return .failure(.init("Crew is one of Solo, Reviewed, Reviewed + verified, Team or Custom.")) }
-        let usable = enabled.filter { $0.isAgent && !$0.isHosted }
+        let usable = enabled.filter { $0.isCodingAgent && !$0.isHosted }   // ONR-131: never an Operator
         var list: [Companion] = []
         switch preset {
         case "solo":
@@ -221,7 +221,7 @@ public enum PhoneRequests {
                 let bits = part.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
                 guard bits.count == 2, !bits[0].isEmpty else { return .failure(.init("A companion is written role:agent (\(part)).")) }
                 guard let role = roles.first(where: { $0.id == bits[0] }) else { return .failure(.init("This Mac has no companion role \(bits[0]).")) }
-                guard let a = AgentKind(rawValue: bits[1].lowercased()), a.isAgent, !a.isHosted else {
+                guard let a = AgentKind(rawValue: bits[1].lowercased()), a.isCodingAgent, !a.isHosted else {
                     return .failure(.init("\(bits[1]) can't be a companion: pick a coding agent."))
                 }
                 guard a != lead else { return .failure(.init("\(a.displayName) leads this session, so it can't also be its \(role.title.lowercased()).")) }
@@ -240,7 +240,7 @@ public enum PhoneRequests {
         let names = helpers.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         var wanted = Set<AgentKind>()
         for n in names {
-            guard let a = AgentKind(rawValue: n), a.isAgent, !a.isHosted else { return .failure(.init("\(n) can't be a helper: pick a coding agent.")) }
+            guard let a = AgentKind(rawValue: n), a.isCodingAgent, !a.isHosted else { return .failure(.init("\(n) can't be a helper: pick a coding agent.")) }
             wanted.insert(a)
         }
         var cap = Self.subagents(subagents)
