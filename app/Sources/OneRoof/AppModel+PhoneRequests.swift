@@ -177,7 +177,7 @@ extension AppModel {
             companions.append(Companion(id: "reviewer-1", role: "reviewer", agent: reviewer.agent, model: reviewer.model))
             if two {
                 let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }
-                if let second = ReviewMerge.secondReviewer(coder: agent, first: reviewer.agent, enabled: enabled), second != reviewer.agent {
+                if let second = ReviewMerge.secondReviewer(coder: agent, first: reviewer.agent, enabled: enabled, fenced: settings.noWaitingTrustAndFences), second != reviewer.agent {
                     companions.append(Companion(id: "reviewer-2", role: "reviewer", agent: second))
                 }
             }

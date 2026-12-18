@@ -44,3 +44,23 @@ final class SettledMessageTests: XCTestCase {
         XCTAssertTrue(f.contains("the owner decides"))
     }
 }
+
+/// ONR-165: with "No waiting: trust and fences" on, reviewers are only agents One Roof can fence read-only (never Kimi).
+final class FencedReviewerTests: XCTestCase {
+    func test_ONR164_secondReviewerSkipsAnAgentWithNoFence() {
+        let enabled: [AgentKind] = [.claude, .codex, .kimi]
+        XCTAssertEqual(ReviewMerge.secondReviewer(coder: .claude, first: .codex, enabled: enabled), AgentKind.kimi, "unfenced: unchanged")
+        XCTAssertNil(ReviewMerge.secondReviewer(coder: .claude, first: .codex, enabled: enabled, fenced: true),
+                     "fenced: none rather than Kimi")
+        XCTAssertEqual(ReviewMerge.secondReviewer(coder: .claude, first: .codex, enabled: enabled + [.agy], fenced: true), AgentKind.agy)
+    }
+
+    func test_ONR164_firstReviewerIsFenceableUnderNoWaiting() {
+        var s = AppSettings(); s.noWaitingTrustAndFences = true
+        // The router's first choice for review is Kimi (as in the crew run); fenced, the pick must move on.
+        let kimiFirst = RoutingPolicy(kinds: ["review": [.init(agent: .kimi), .init(agent: .codex)]], skipFiveHour: 90, skipSevenDay: 95)
+        let r = OrchestrationPlanner.pickAdversarialReviewer(coder: .claude, policy: kimiFirst, usage: [], settings: s, claudeSeats: [])
+        XCTAssertNotEqual(r.agent, AgentKind.kimi)
+        XCTAssertNil(RoleProfile.companion(agent: r.agent, leadTree: "/", scratch: "/", verdictFolder: "/").unavailable)
+    }
+}

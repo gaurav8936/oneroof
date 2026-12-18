@@ -342,12 +342,19 @@ public enum OrchestrationPlanner {
             avoid: coder,
             claudeSeats: claudeSeats
         )
-        if settings.isAgentEnabled(suggestion.agent), suggestion.agent.vendorFamily != coder.vendorFamily {
+        // ONR-165 (crew run 3, 2026-12-17): with "No waiting: trust and fences" on, a reviewer must be an agent One
+        // Roof can fence read-only. The router picked Kimi (free capacity), which has no fence, so round 1 errored and
+        // the crew had one reviewer instead of two.
+        let fenceable: (AgentKind) -> Bool = { a in
+            !settings.noWaitingTrustAndFences
+                || RoleProfile.companion(agent: a, leadTree: "/", scratch: "/", verdictFolder: "/").unavailable == nil
+        }
+        if settings.isAgentEnabled(suggestion.agent), suggestion.agent.vendorFamily != coder.vendorFamily, fenceable(suggestion.agent) {
             return suggestion
         }
         // Fallback across enabled subscription seats in a different vendor family.
         let fallbacks: [AgentKind] = [.codex, .claude, .agy, .kimi]
-            .filter { settings.isAgentEnabled($0) && $0.vendorFamily != coder.vendorFamily }
+            .filter { settings.isAgentEnabled($0) && $0.vendorFamily != coder.vendorFamily && fenceable($0) }
         let pick = fallbacks.first ?? (coder == .claude ? .codex : .claude)
         return RouteSuggestion(agent: pick, account: pick == .claude ? claudeSeats.first : nil, model: nil,
                                reason: "cross-family adversarial reviewer for \(coder.displayName)")

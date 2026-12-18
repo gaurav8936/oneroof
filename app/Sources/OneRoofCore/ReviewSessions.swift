@@ -178,9 +178,11 @@ public struct ReviewerVerdict: Codable, Equatable, Identifiable, Sendable {
 public enum ReviewMerge {
     /// The second reviewer for a two-reviewer round: a vendor different from the coder and from the first reviewer,
     /// else any other enabled agent, else none (the round runs with one reviewer).
-    public static func secondReviewer(coder: AgentKind, first: AgentKind, enabled: [AgentKind]) -> AgentKind? {
+    public static func secondReviewer(coder: AgentKind, first: AgentKind, enabled: [AgentKind], fenced: Bool = false) -> AgentKind? {
         let order: [AgentKind] = [.codex, .claude, .agy, .kimi]
-        let pool = order.filter { enabled.contains($0) && $0 != first && $0 != coder }
+        // ONR-165: under "No waiting: trust and fences" only agents One Roof can fence read-only.
+        let pool = order.filter { enabled.contains($0) && $0 != first && $0 != coder
+            && (!fenced || RoleProfile.companion(agent: $0, leadTree: "/", scratch: "/", verdictFolder: "/").unavailable == nil) }
         return pool.first { $0.vendorFamily != coder.vendorFamily && $0.vendorFamily != first.vendorFamily }
             ?? pool.first { $0.vendorFamily != coder.vendorFamily }
             ?? pool.first

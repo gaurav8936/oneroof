@@ -45,7 +45,7 @@ extension AppModel {
         if orch.dualReview == true {
             // ONR-131: the auto-picked second reviewer is a subscription coding agent (never an Operator).
             let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }
-            if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled),
+            if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled, fenced: settings.noWaitingTrustAndFences),
                second != first { out.append((second, .reviewer, nil, nil)) }
         }
         return out
@@ -515,7 +515,7 @@ extension AppModel {
             }
         } else if orch.dualReview == true {
             let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }
-            if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled),
+            if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled, fenced: settings.noWaitingTrustAndFences),
                second != first {
                 agents.append(second)
                 orch.secondReviewerAgent = second
