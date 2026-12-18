@@ -4,7 +4,7 @@
 
 > **One line:** Keep CLI execution in roofd and test LangGraph on one bounded Factory review loop where a restart must preserve the exact pending decision.
 
-ONR-123 · Related work ZIB-2130
+ONR-123 · Related work the Zibajoon blog post
 
 ## Decision and evidence
 

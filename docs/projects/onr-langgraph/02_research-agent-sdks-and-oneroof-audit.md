@@ -4,7 +4,7 @@
 
 > **One line:** One Roof already copies the OpenAI Agents SDK's ideas (a lead, agents as tools, a bounded review loop) and already has most of a graph engine (`TransitionEngine`, `DagRunner`, the Factory canvas, a LangGraph importer). But its control flow is split across at least six hand-written state machines, all driven by one 1-second timer and by files on disk. The migration should merge them into one checkpointed graph runtime with LangGraph semantics. It should not add a vendor SDK.
 
-Linear: ONR-124 (project ONR-LANGGRAPH), cross-linked to ZIB-2130 (Zibajoon blog).
+Linear: ONR-124 (project ONR-LANGGRAPH), cross-linked to the Zibajoon blog post.
 Companion docs in this folder: `01_*` (Research Subagent 1, if present). This is `02`.
 
 ---
@@ -14,7 +14,7 @@ Companion docs in this folder: `01_*` (Research Subagent 1, if present). This is
 | Part | Source | Verified how |
 |---|---|---|
 | §3–§5 One Roof audit | The code in this worktree (branch `wt/onr-langgraph/graph-migration`, HEAD `d3e3face`) | Every finding cites `repo-relative/path:line`, read on 2026-12-17 |
-| §1–§2 SDK deep dives, §6 graph-framework facts | Public docs of each SDK | **Not re-checked live on 2026-12-17.** WebSearch and WebFetch were refused in this session (a researcher subagent was refused too). These sections are written from the SDKs' public documentation as of mid-2026. Version numbers are left out on purpose. Every fact marked ⚑ must be checked against the URL in §8 before ZIB-2130 quotes it. |
+| §1–§2 SDK deep dives, §6 graph-framework facts | Public docs of each SDK | **Not re-checked live on 2026-12-17.** WebSearch and WebFetch were refused in this session (a researcher subagent was refused too). These sections are written from the SDKs' public documentation as of mid-2026. Version numbers are left out on purpose. Every fact marked ⚑ must be checked against the URL in §8 before the Zibajoon blog post quotes it. |
 
 Following the house rule (*a code-read risk is "unproven" until a test or soak shows it*), every bug or friction point in §5 is labelled **Proven** (the code itself shows it, e.g. two copies of the same logic) or **Unproven** (found by reading the code; needs a test). None is given a severity of "High".
 
@@ -266,7 +266,7 @@ There are also **four separate "wait for a session to finish" signals**:
 
 ## 7. Synthesis: mapping table and migration plan
 
-### 7.1 Primitive mapping (for ZIB-2130 and the migration)
+### 7.1 Primitive mapping (for the Zibajoon blog post and the migration)
 
 Graph column: **LangGraph** (`StateGraph`) · **Pydantic AI** (`pydantic-graph`). ⚑ = check the API name against current docs (§8).
 
@@ -328,7 +328,7 @@ Graph column: **LangGraph** (`StateGraph`) · **Pydantic AI** (`pydantic-graph`)
 
 **Why not adopt an SDK as the runtime:** both SDKs (§1.4, §2.4) put control flow inside the model's loop in one vendor's process, bill per API token, and hide sub-agents. One Roof's value is the opposite: visible sessions, any vendor's subscription CLI, and deterministic bounds. The SDKs are good **vocabulary** (lead, agents as tools, guardrail) for the blog, but they are not the engine.
 
-### 7.4 Angle for ZIB-2130 (blog)
+### 7.4 Angle for the Zibajoon blog post
 
 - **Thesis:** "Agent SDKs put the workflow inside the model's loop. Long-running, multi-vendor crews need the workflow *outside* the model, as a graph you can see, cap and resume."
 - **Evidence from a real product:** One Roof grew six repeat-until-pass loops and four "is it finished?" signals in Swift, each correct after many review rounds, and none composable (§4.2, §5.1). The fix is not a better prompt; it is a graph.
