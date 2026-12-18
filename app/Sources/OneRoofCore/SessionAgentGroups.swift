@@ -227,7 +227,8 @@ public enum SessionAgentGroups {
     /// - captions: latest caption per session id.
     /// - leadScreen: the lead's latest screen line or caption, read for monitors.
     public static func build(lead: BoardItem, companions: [CompanionInput], items: [BoardItem], subagents: [Subagent],
-                             captions: [String: String] = [:], leadScreen: String? = nil, now: Date = Date()) -> [SessionAgentGroup] {
+                             captions: [String: String] = [:], leadScreen: String? = nil, now: Date = Date(),
+                             delegated: [DelegationLedger.Entry] = []) -> [SessionAgentGroup] {
         let childrenOf = Dictionary(grouping: items.filter { $0.session.parentSessionId != nil }, by: { $0.session.parentSessionId! })
         let children = childrenOf[lead.id] ?? []
         var groups: [SessionAgentGroup] = []
@@ -257,20 +258,44 @@ public enum SessionAgentGroups {
                 startedAt: s.started))
         }
         let managed = children.filter { kind(ofChild: $0) == .subagents }
-        func managedMember(_ c: BoardItem, depth: Int) -> SessionAgentMember {
-            SessionAgentMember(id: "managed:" + c.id, title: c.session.name, detail: work(c, captions: captions),
-                               state: stateWord(c.status), tone: tone(c.status), tag: "Managed", depth: depth,
-                               agent: c.session.agent, companion: nil, target: .session(c.id), startedAt: c.session.launchedAt)
+        // ONR-144/145: a managed subagent is named by its agent and task ("Subagent · Codex", what it was asked), with
+        // its agent's badge; a one-shot helper at rest has finished ("done"), it does not sit at a prompt.
+        func managedMember(_ c: BoardItem, depth: Int, entry: DelegationLedger.Entry? = nil) -> SessionAgentMember {
+            let agent = entry?.agent ?? Delegation.agent(ofLabel: c.session.name) ?? (c.session.agent.isAgent ? c.session.agent : nil)
+            let state = c.status == .running ? "working" : c.status == .needsYou ? "needs you" : "done"
+            let detail = [entry?.task, work(c, captions: captions)].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+            return SessionAgentMember(id: "managed:" + c.id, title: agent.map { "Subagent · \($0.displayName)" } ?? c.session.name,
+                                      detail: detail, state: state, tone: c.status == .running ? .working : c.status == .needsYou ? .needs : .good,
+                                      tag: "Managed", depth: depth, agent: agent, companion: nil, target: .session(c.id),
+                                      startedAt: c.session.launchedAt ?? entry?.at)
         }
-        for c in managed {
+        func matches(_ c: BoardItem, _ e: DelegationLedger.Entry) -> Bool {
+            guard let h = e.helperId else { return false }
+            return c.id == h || c.session.runtimeId == h
+        }
+        var shownManaged = 0
+        for e in delegated.sorted(by: { $0.n < $1.n }) {
+            shownManaged += 1
+            if let c = managed.first(where: { matches($0, e) }) {
+                subs.append(managedMember(c, depth: 1, entry: e))
+                for g in (childrenOf[c.id] ?? []) where Delegation.isDelegated(label: g.session.name) { subs.append(managedMember(g, depth: 2)) }
+            } else {
+                // ONR-144: the runtime no longer lists it (it finished and its shell was cleared); it stays under its lead.
+                subs.append(SessionAgentMember(id: "managed:" + (e.helperId ?? "n\(e.n)"), title: "Subagent · \(e.agent.displayName)",
+                                               detail: e.task ?? "", state: "done", tone: .good, tag: "Managed", depth: 1,
+                                               agent: e.agent, companion: nil, target: .lead(lead.id), startedAt: e.at))
+            }
+        }
+        for c in managed where !delegated.contains(where: { matches(c, $0) }) {
+            shownManaged += 1
             subs.append(managedMember(c, depth: 1))
             for g in (childrenOf[c.id] ?? []) where Delegation.isDelegated(label: g.session.name) { subs.append(managedMember(g, depth: 2)) }
         }
         if !subs.isEmpty {
-            let working = autos.filter(\.isRunning).count + managed.filter { isLive($0.status) && $0.status != .idle && $0.status != .done }.count
+            let working = autos.filter(\.isRunning).count + managed.filter { $0.status == .running || $0.status == .needsYou }.count
             var parts: [String] = []
-            parts.append([autos.isEmpty ? nil : "auto", managed.isEmpty ? nil : "managed"].compactMap { $0 }.joined(separator: " + "))
-            if let p = lead.session.orchestration?.crewSetup.subagents, p.mode == .managed { parts.append("\(managed.count) of \(p.cap)") }
+            parts.append([autos.isEmpty ? nil : "auto", shownManaged == 0 ? nil : "managed"].compactMap { $0 }.joined(separator: " + "))
+            if let p = lead.session.orchestration?.crewSetup.subagents, p.mode == .managed { parts.append("\(shownManaged) of \(p.cap)") }
             parts.append(working == 0 ? "all done" : "\(working) working")
             let tokens = autos.reduce(0) { $0 + $1.tokens }
             if tokens > 0 { parts.append(tokenLabel(tokens) + " tokens") }

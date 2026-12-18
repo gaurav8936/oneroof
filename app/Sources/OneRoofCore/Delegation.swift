@@ -10,16 +10,32 @@ import Foundation
 
 public enum Delegation {
     /// The headless command that runs `task` on `agent` (nil: that agent cannot be a subagent).
-    public static func command(agent: AgentKind, model: String?, task: String) -> [String]? {
+    /// ONR-131: OpenCode runs an open-weight model (`model` = "provider/model", default `OpenWeightModels.defaultSpec`)
+    /// with `opencode run --dir <cwd>`, fenced to `cwd` (OpenCodeRun.swift); `openCode` says where OpenCode and the
+    /// provider key are, `home` is the helper's private OpenCode home. Goose and Operators (Hermes) have no runner.
+    public static func command(agent: AgentKind, model: String?, task: String, cwd: String? = nil,
+                               openCode: OpenCodeSetup? = nil, home: String? = nil) -> [String]? {
         let m = model?.trimmingCharacters(in: .whitespaces).nilIfEmpty
         switch agent {
-        case .claude: return ["claude", "-p", task, "--permission-mode", "acceptEdits"] + (m.map { ["--model", $0] } ?? [])
+        // ONR-146 (2026-12-17): helpers build AND test in their own worktree. acceptEdits refused every shell command (a
+        // Claude helper could not run swift test); auto runs them, its safety check still stops risky actions.
+        case .claude: return ["claude", "-p", task, "--permission-mode", "auto"] + (m.map { ["--model", $0] } ?? [])
         case .codex: return ["codex", "exec", "--sandbox", "workspace-write"] + (m.map { ["-m", $0] } ?? []) + [task]
         case .kimi: return ["kimi", "--yolo"] + (m.map { ["-m", $0] } ?? []) + ["-p", task]
         case .gemini: return ["gemini", "--approval-mode", "auto_edit"] + (m.map { ["-m", $0] } ?? []) + ["-p", task]
-        case .agy: return ["agy", "--mode", "accept-edits"] + (m.map { ["--model", $0] } ?? []) + ["-p", task]
-        default: return nil
+        case .agy: return ["agy", "--mode", "auto"] + (m.map { ["--model", $0] } ?? []) + ["-p", task]   // ONR-146: as Claude
+        case .opencode:
+            let work = cwd ?? FileManager.default.currentDirectoryPath
+            return try? OpenCodeLauncher.argv(role: .helper, model: m ?? OpenWeightModels.defaultSpec, setup: openCode ?? OpenCodeSetup(),
+                                              workFolder: work, writable: [],
+                                              home: home ?? OpenCodeLauncher.homeBase + "/helpers/unnamed", task: task).get()
+        case .goose, .hermes, .shell: return nil
         }
+    }
+
+    /// ONR-131 · the private OpenCode home of one delegated helper (by its session id).
+    public static func openCodeHome(helper id: String) -> String {
+        OpenCodeLauncher.homeBase + "/helpers/" + id.replacingOccurrences(of: "[^A-Za-z0-9._-]+", with: "-", options: .regularExpression)
     }
 
     /// Why this helper may not start (nil: it may). `started`: helpers this session already started through the door.
@@ -28,6 +44,7 @@ public enum Delegation {
         guard let p = policy, p.mode == .managed else {
             return "This session's subagents are not managed by One Roof (Subagents: Model): use your own helpers."
         }
+        if let why = CrewSetup.unavailable(agent) { return why }   // ONR-131: Operators, terminals, Goose
         guard command(agent: agent, model: nil, task: "") != nil else { return "\(agent.displayName) cannot run as a subagent." }
         // Review R7: an empty list allows nobody (clearing every agent never widens permission).
         if p.allowed.isEmpty { return "No helper agents are allowed for this session." }
@@ -91,17 +108,33 @@ public enum Delegation {
     /// The label a delegated helper gets (how the door counts them): "delegate-<agent>-<n>".
     public static func label(agent: AgentKind, n: Int) -> String { "delegate-\(agent.rawValue)-\(n)" }
     public static func isDelegated(label: String) -> Bool { label.hasPrefix("delegate-") }
+    /// ONR-145: the agent a helper label names ("delegate-codex-2" → Codex), or nil.
+    public static func agent(ofLabel label: String) -> AgentKind? {
+        guard isDelegated(label: label) else { return nil }
+        let parts = label.split(separator: "-")
+        return parts.count >= 3 ? AgentKind(rawValue: String(parts[1])) : nil
+    }
+    /// ONR-145: the task's first non-empty line, at most 200 characters.
+    public static func shortTask(_ task: String) -> String {
+        let line = task.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+        return line.count > 200 ? String(line.prefix(199)) + "…" : line
+    }
 
     /// What the lead's opening message says when delegation is managed.
     public static func brief(_ p: SubagentPolicy) -> [String] {
         guard p.mode == .managed else { return [] }
         let allowed = p.allowed.isEmpty ? "none" : p.allowed.map(\.rawValue).joined(separator: ", ")
-        return [
+        var lines = [
             "Subagents (Manual, through One Roof): you may start at most \(p.cap) helper\(p.cap == 1 ? "" : "s"), from: \(allowed).",
             "- Start one only with: roof session delegate --agent <agent>[:model] [--cwd <worktree>] -- \"<the task, self-contained>\"",
             "- It prints the helper's id. Then: roof session wait <id> --for-exit; roof session capture <id> to read its report.",
             "- Give each helper its own worktree when it edits files; merge its diff yourself. Your built-in subagent tool is off for this session.",
         ]
+        // ONR-131: an open-weight helper runs on OpenCode; its model is "provider/model".
+        if p.allowed.contains(.opencode), let m = p.model(for: .opencode) {
+            lines.append("- Open-weight helper: --agent opencode (\(OpenWeightModels.label(m)), the default) or opencode:<provider/model>, e.g. opencode:\(m). It may write only in its --cwd.")
+        }
+        return lines
     }
 }
 
@@ -127,6 +160,11 @@ public struct DelegationLedger: Sendable {
         public var at: Date
         /// The session id the helper was to get (set at reservation, before the launch).
         public var intended: String?
+        /// ONR-145: what the lead asked it to do (first line, cut to 200 characters) and the model, for its row.
+        public var task: String? = nil
+        public var model: String? = nil
+        /// The helper's session id: confirmed, else the one it was to get.
+        public var helperId: String? { runtime ?? intended }
     }
 
     private func path(_ lead: String) -> String { dir + "/" + lead.replacingOccurrences(of: "/", with: "_") + ".json" }
@@ -166,12 +204,13 @@ public struct DelegationLedger: Sendable {
     /// `runtime(n)`: the session id the helper will get, recorded with the reservation (review R8: an uncertain launch
     /// is checked against it before the slot is ever given back). `fenced` (ONR-108): "No waiting" is on.
     public func reserve(lead: String, agent: AgentKind, policy: SubagentPolicy?, fenced: Bool = false, now: Date = Date(),
-                        runtime: ((Int) -> String)? = nil) throws -> Result<Int, DelegationRefusal> {
+                        runtime: ((Int) -> String)? = nil, task: String? = nil, model: String? = nil) throws -> Result<Int, DelegationRefusal> {
         try locked(lead) { list in
             // ONR-108: with "No waiting" on, an agent with no helper fence (Kimi) is refused too.
             if let why = Delegation.refusal(policy: policy, agent: agent, started: list.count, fenced: fenced) { return .failure(DelegationRefusal(why)) }
             let n = (list.map(\.n).max() ?? 0) + 1
-            list.append(Entry(n: n, agent: agent, runtime: nil, at: now, intended: runtime?(n)))
+            list.append(Entry(n: n, agent: agent, runtime: nil, at: now, intended: runtime?(n),
+                              task: task.map(Delegation.shortTask), model: model))
             return .success(n)
         }
     }

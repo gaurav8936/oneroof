@@ -30,7 +30,7 @@ NAMES = {"claude": "Claude", "codex": "Codex", "gemini": "Gemini", "agy": "Antig
          "opencode": "OpenCode", "goose": "Goose", "hermes": "Hermes", "shell": "Terminal"}
 HOSTED = ("opencode", "goose")
 # Delegation.command: the agents that can run as a managed helper
-DELEGABLE = ("claude", "codex", "kimi", "gemini", "agy")
+DELEGABLE = ("claude", "codex", "kimi", "gemini", "agy", "opencode")   # ONR-131: open-weight helpers on OpenCode
 TRIGGER_LABEL = {"plan": "on the plan", "eachChange": "after each change", "end": "at the end"}
 REVIEWER = {"id": "reviewer", "title": "Reviewer", "trigger": "eachChange",
             "about": "Finds what is wrong with each change before you see it.",

@@ -113,11 +113,13 @@ final class CrewTests: XCTestCase {
         XCTAssertEqual(decide(running: "gpt-a", wanted: nil), .reuse(sessionId: "r1"), "no model asked: the live reviewer stays")
     }
 
-    func test_R6_terminalsAndHostedAgentsAreNeverCompanions() {
+    func test_R6_ONR131_terminalsOperatorsAndGooseAreNeverCompanionsOpenCodeIs() {
         let roles = CompanionRoles.load(path: shipped)
         let crew = CrewSetup(companions: [Companion(role: "reviewer", agent: .shell), Companion(role: "reviewer", agent: .opencode),
+                                          Companion(role: "reviewer", agent: .hermes), Companion(role: "reviewer", agent: .goose),
                                           Companion(role: "reviewer", agent: .codex)])
-        XCTAssertEqual(crew.eachChange(roles: roles).map(\.agent), [.codex])
+        XCTAssertEqual(crew.eachChange(roles: roles).map(\.agent), [.opencode, .codex],
+                       "ONR-131: an open-weight model on OpenCode checks each change; Hermes (an Operator), Goose and a terminal never do")
     }
 
     func test_ONR87_crewTabSummaryShowsLeadCountersAndEachCompanion() {

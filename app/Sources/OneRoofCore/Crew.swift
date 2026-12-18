@@ -73,6 +73,8 @@ public struct Companion: Codable, Equatable, Identifiable, Sendable {
     public init(id: String = UUID().uuidString, role: String, agent: AgentKind, model: String? = nil) {
         self.id = id; self.role = role; self.agent = agent; self.model = model
     }
+    /// ONR-131: an OpenCode companion is named by its open-weight model; any other by its agent.
+    public var displayName: String { agent == .opencode ? OpenWeightModels.label(model) : agent.displayName }
 }
 
 public enum SubagentMode: String, Codable, CaseIterable, Sendable {
@@ -91,8 +93,23 @@ public struct SubagentPolicy: Codable, Equatable, Sendable {
     public var allowed: [AgentKind]
     /// Auto (One Roof's routing picks per piece of work) comes later; until then the lead picks.
     public var auto: Bool
-    public init(mode: SubagentMode = .off, cap: Int = 0, allowed: [AgentKind] = [], auto: Bool = false) {
+    /// ONR-131 · the model a helper on an agent gets when the lead names none (`AgentKind.rawValue` → model); for OpenCode
+    /// an open-weight spec ("fireworks-ai/accounts/fireworks/models/glm-5p3-flash"). Nil on crews saved before.
+    public var models: [String: String]?
+    /// ONR-131 · where OpenCode and the provider keys are (paths only), copied from Settings when the crew was saved, so
+    /// the delegate door (roofd, which cannot read the app's settings) can start an open-weight helper.
+    public var openCode: OpenCodeSetup?
+
+    public init(mode: SubagentMode = .off, cap: Int = 0, allowed: [AgentKind] = [], auto: Bool = false,
+                models: [String: String]? = nil, openCode: OpenCodeSetup? = nil) {
         self.mode = mode; self.cap = max(0, cap); self.allowed = allowed; self.auto = auto
+        self.models = models; self.openCode = openCode
+    }
+
+    /// The model a helper on `agent` runs when the lead names none (OpenCode: the default open-weight model).
+    public func model(for agent: AgentKind) -> String? {
+        if let m = models?[agent.rawValue], !m.isEmpty { return m }
+        return agent == .opencode ? OpenWeightModels.defaultSpec : nil
     }
 }
 
@@ -117,9 +134,22 @@ public struct CrewSetup: Codable, Equatable, Sendable {
 
     public func eachChange(roles: [CompanionRole]) -> [Companion] {
         var seen = Set<AgentKind>()
-        // Review R6 (Antigravity): a companion is a subscription coding agent; terminals and hosted agents never are.
-        return companions.filter { $0.agent.isAgent && !$0.agent.isHosted
+        // ONR-131 (was review R6): a companion is any coding agent One Roof can run as one, subscription or open-weight
+        // (OpenCode); never an Operator (Hermes), a terminal, or Goose (no fenced run yet).
+        return companions.filter { Self.unavailable($0.agent) == nil
             && CompanionRoles.role($0.role, in: roles).trigger == .eachChange && seen.insert($0.agent).inserted }
+    }
+
+    /// ONR-131 · why `agent` can never fill a companion or helper slot (nil: it can).
+    public static func unavailable(_ agent: AgentKind) -> String? {
+        if agent.isOperator {
+            return "\(agent.displayName) is an Operator (it acts in the world), not a coding agent: it cannot be a companion or a helper."
+        }
+        if !agent.isAgent { return "A plain terminal cannot be a companion or a helper." }
+        if agent == .goose {
+            return "Goose cannot be a companion or a helper yet: One Roof has no fenced headless run for it. Use OpenCode for an open-weight model."
+        }
+        return nil
     }
 
     /// A session saved before ONR-85, as a Crew: its reviewer (and second reviewer), its round limit, its helpers.
@@ -136,9 +166,9 @@ public struct CrewSetup: Codable, Equatable, Sendable {
                          subagents: SubagentPolicy(mode: .off, cap: o.maxSubagents, allowed: helpers))
     }
 
-    /// "Reviewer · Codex + Verifier · Kimi" for headers and lists.
+    /// "Reviewer · Codex + Verifier · Kimi" for headers and lists (an OpenCode companion by its model: "GLM-5.3-Flash · Fireworks").
     public func summary(roles: [CompanionRole]) -> String {
-        companions.map { "\(CompanionRoles.role($0.role, in: roles).title) · \($0.agent.displayName)" }.joined(separator: " + ")
+        companions.map { "\(CompanionRoles.role($0.role, in: roles).title) · \($0.displayName)" }.joined(separator: " + ")
     }
 }
 
@@ -175,6 +205,9 @@ public struct CrewSummary: Equatable, Sendable {
         let running = Set(crew.eachChange(roles: roles).map(\.id))   // review R7: one companion per agent actually runs
         let lines = crew.companions.map { c -> CompanionLine in
             let role = CompanionRoles.role(c.role, in: roles)
+            if let why = CrewSetup.unavailable(c.agent) {
+                return CompanionLine(title: role.title, agent: c.agent, now: "not run: \(why)", verdict: nil)
+            }
             if role.trigger.isRunNow, !running.contains(c.id) {
                 return CompanionLine(title: role.title, agent: c.agent, now: "not run (\(c.agent.displayName) already checks each change)", verdict: nil)
             }
@@ -232,8 +265,8 @@ public enum CrewPresetPlan {
         var parts: [String] = []
         for c in companions {
             let title = CompanionRoles.role(c.role, in: roles).title
-            if let i = parts.indices.last, parts[i].hasPrefix(title + " · ") { parts[i] += " + \(c.agent.displayName)" }
-            else { parts.append("\(title) · \(c.agent.displayName)") }
+            if let i = parts.indices.last, parts[i].hasPrefix(title + " · ") { parts[i] += " + \(c.displayName)" }
+            else { parts.append("\(title) · \(c.displayName)") }
         }
         return parts.joined(separator: " · ")
     }

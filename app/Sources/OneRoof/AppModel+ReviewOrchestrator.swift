@@ -43,7 +43,8 @@ extension AppModel {
             coder: item.session.agent, policy: routingPolicy(), usage: seats, settings: settings).agent
         var out: [(agent: AgentKind, role: CompanionRole, model: String?, id: String?)] = [(first, .reviewer, orch.reviewerModel, nil)]
         if orch.dualReview == true {
-            let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
+            // ONR-131: the auto-picked second reviewer is a subscription coding agent (never an Operator).
+            let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }
             if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled),
                second != first { out.append((second, .reviewer, nil, nil)) }
         }
@@ -69,18 +70,22 @@ extension AppModel {
             if fenced, fence.unavailable != nil { continue }   // the round says why (e.g. Kimi has no fence)
             let brief = CompanionStandby.brief(roleTitle: p.role.title, leadName: item.session.name,
                                                leadAgent: item.session.agent.displayName, repo: repo)
-            let prompt = fenced ? RoleProfile.companionBrief(leadTree: repo, scratch: scratch) + "\n\n" + brief : brief
+            // ONR-131: an OpenCode companion is always fenced, so it is always told its fence.
+            let toldFence = fenced || p.agent == .opencode
+            let prompt = toldFence ? RoleProfile.companionBrief(leadTree: repo, scratch: scratch) + "\n\n" + brief : brief
             let s = launchCompanionSession(for: item, agent: p.agent, role: p.role, repo: repo,
                                            objective: "\(p.role.title) for \(item.session.name): waiting for the first change",
-                                           prompt: prompt, model: p.model, fence: fenced ? fence : nil, scratch: scratch)
+                                           prompt: prompt, model: p.model, fence: fenced ? fence : nil, scratch: scratch,
+                                           verdictRoot: sessionData)
             NSLog("One Roof: \(s.name) started on standby with its lead (ONR-115)")
         }
     }
 
     /// One companion session under `item` (a round's reviewer, or ONR-115's standby companion).
     @discardableResult
+    /// `verdictRoot`: the session's review folder (every round's verdict folder is inside it).
     func launchCompanionSession(for item: BoardItem, agent: AgentKind, role: CompanionRole, repo: String, objective: String,
-                                prompt: String, model: String?, fence: RoleFence?, scratch: String) -> Session {
+                                prompt: String, model: String?, fence: RoleFence?, scratch: String, verdictRoot: String) -> Session {
         let revDefaults = settings.defaults(for: agent)
         var revSession = Session(
             // ONR-87: one row per companion, named by its role (the same session takes every round).
@@ -102,7 +107,19 @@ extension AppModel {
         revSession.parentSessionId = item.id
         // Read-only review runs in Auto/Full so it doesn't stall on every `git diff` command.
         revSession.permissionMode = agent.isHosted ? .manual : .auto
-        if let fence {
+        if agent == .opencode {
+            // ONR-131: an open-weight companion runs OpenCode directly with its model, always fenced (OpenCode's own
+            // permission config + a macOS write fence on the scratch and review folders), starting in its scratch folder.
+            let run = RoleProfile.openCodeCompanion(model: model, setup: OpenCodeSetup.from(connections: settings.hostedConnections,
+                                                                                           runtime: settings.hostedRuntime),
+                                                    leadTree: repo, scratch: scratch, verdictRoot: verdictRoot)
+            try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
+            revSession.openCodeRun = run
+            revSession.model = run.model
+            revSession.agentArgs = []
+            revSession.workFolder = scratch
+            revSession.fenceRole = .companion
+        } else if let fence {
             // ONR-108: the fence's flags set the mode (no prompts); the agent starts in its scratch folder.
             try? FileManager.default.createDirectory(atPath: scratch, withIntermediateDirectories: true)
             revSession.agentArgs = fence.args
@@ -274,7 +291,7 @@ extension AppModel {
         }
         guard item.session.openingSent,
               item.session.pendingMessages.isEmpty,
-              item.status == .done,
+              ReviewGate.atRest(item.status),   // ONR-152: Ready or Idle (looking at a session turns Ready into Idle)
               orch.canStartReviewRound else { return }
 
         Self.reviewDiffChecksInFlight.insert(sessionId)
@@ -471,7 +488,7 @@ extension AppModel {
                 companionIdOf[c.agent] = c.id
             }
         } else if orch.dualReview == true {
-            let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
+            let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }
             if let second = orch.secondReviewerAgent ?? ReviewMerge.secondReviewer(coder: item.session.agent, first: first, enabled: enabled),
                second != first {
                 agents.append(second)
@@ -510,7 +527,8 @@ extension AppModel {
                 diffSummary: diffSummary,
                 role: roleOf[agent] ?? .reviewer
             )
-            let prompt = fenced ? RoleProfile.companionBrief(leadTree: repo, scratch: scratch) + "\n\n" + basePrompt : basePrompt
+            let toldFence = fenced || agent == .opencode   // ONR-131: OpenCode companions are always fenced
+            let prompt = toldFence ? RoleProfile.companionBrief(leadTree: repo, scratch: scratch) + "\n\n" + basePrompt : basePrompt
             // ONR-56: the standing reviewer of this agent for this primary, from any earlier run, not just this one.
             let prevId = ReviewSessionPolicy.standingReviewer(
                 for: agent, rounds: orch.rounds,
@@ -541,7 +559,7 @@ extension AppModel {
                 let revSession = launchCompanionSession(for: item, agent: agent, role: roleOf[agent] ?? .reviewer, repo: repo,
                     objective: "Adversarial review round \(roundInChange)/\(orch.roundLimit) for \(item.session.name)", prompt: prompt,
                     model: modelOf[agent] ?? (agent == orch.reviewerAgent ? orch.reviewerModel : nil),
-                    fence: fenced ? fence : nil, scratch: scratch)
+                    fence: fenced ? fence : nil, scratch: scratch, verdictRoot: sessionData)
                 parts.append(ReviewerVerdict(agent: agent, sessionId: revSession.id, verdictPath: verdictPath, sessionNote: decision.note))
             }
         }
@@ -587,7 +605,7 @@ extension AppModel {
             let path = parts[k].verdictPath
             guard !path.isEmpty else { continue }
             let rev = parts[k].sessionId.flatMap { self.item($0) }
-            let finished = (rev == nil || rev?.status == .done || rev?.status == .exited) && age > Self.reviewerGrace
+            let finished = (rev == nil || rev.map { ReviewGate.atRest($0.status) || $0.status == .exited } == true) && age > Self.reviewerGrace
             let raw = FileManager.default.fileExists(atPath: path) ? (try? String(contentsOfFile: path, encoding: .utf8)) : nil
             let hasText = !(raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date

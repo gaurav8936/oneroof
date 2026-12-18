@@ -1086,7 +1086,9 @@ final class AppModel: ObservableObject {
             return
         }
         AppTelemetry.shared.sessionLaunched(item)   // LAB-2994
-        if s.agent.isHosted {
+        // ONR-131: an OpenCode companion runs OpenCode directly in its fence (LaunchPlan), not through a hosted connection.
+        let viaHostedLauncher = s.agent.isHosted && s.openCodeRun == nil
+        if viaHostedLauncher {
             // ONR-79 review R2 #1: a model left out says so before anything else.
             if let m = s.model, HostedModel.notOffered[m] != nil { lastError = HostedModel.unavailableReason(m); return }
             guard let connection = settings.hostedConnections.resolved(id: s.hostedConnectionID, model: s.model),
@@ -1095,7 +1097,7 @@ final class AppModel: ObservableObject {
                 return
             }
         }
-        if s.agent.isHosted {
+        if viaHostedLauncher {
             guard let runtime = settings.hostedRuntime,
                   let connection = settings.hostedConnections.resolved(id: s.hostedConnectionID, model: s.model) else {
                 lastError = "Configure the hosted runtime and connection in Settings › Seats & accounts."
@@ -1118,7 +1120,7 @@ final class AppModel: ObservableObject {
         lastError = nil
         busy.insert(s.id)
         let trustFirst = settings.noWaitingTrustAndFences && s.agent.isAgent && !s.agent.isHosted && !SelfTest.isActive
-        let briefRuntime = InterimBrief.needsOpeningBrief(s.agent) && !SelfTest.isActive ? settings.hostedRuntime : nil
+        let briefRuntime = InterimBrief.needsOpeningBrief(s.agent) && viaHostedLauncher && !SelfTest.isActive ? settings.hostedRuntime : nil
         queue.async { [weak self] in
             guard let self else { return }
             var spec = spec

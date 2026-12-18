@@ -521,6 +521,15 @@ public extension HostedPreparation {
               object["provider"] as? String == p.provider.rawValue, object["model"] as? String == p.model else {
             throw HostedSetupError.failed("Hosted setup did not verify the guard, pinned agent and remaining reservation budget. Check the runtime installation, current prices and connection limits.")
         }
+        // ONR-141: OpenCode's plugin package comes from One Roof's read-only cache (built once per version), cloned into
+        // this run's own home, instead of a 55 s install on first start. No cache yet: OpenCode installs it as before.
+        if p.agent == .opencode, let v = object["version"] as? String {
+            var storage = p.runDirectory as NSString   // <storage>/connections/<id>/runs/<run>
+            for _ in 0..<4 { storage = storage.deletingLastPathComponent as NSString }
+            if HostedDepsCache.apply(cache: HostedDepsCache.cacheDirectory(storage: storage as String, version: v), home: p.homeDirectory) {
+                NSLog("One Roof: OpenCode %@ plugin package cloned from the cache into the run home (ONR-141)", v)
+            }
+        }
         return HostedPreparedLaunch(connectionID: p.connectionID, agent: p.agent, provider: p.provider, model: p.model,
             executable: p.executable, arguments: p.arguments, environment: p.environment, homeDirectory: p.homeDirectory,
             profilePath: p.profilePath, recordPath: p.recordPath, preparedAt: Date(), nativeVersion: object["version"] as? String,

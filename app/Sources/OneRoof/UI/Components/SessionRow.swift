@@ -254,7 +254,9 @@ struct InlineRenameField: NSViewRepresentable {
             w.makeFirstResponder(f)
             if let editor = f.currentEditor() as? NSTextView {
                 editor.insertionPointColor = caretColor
-                editor.selectAll(nil)
+                // ONR-150: caret at the end, nothing selected. A selection hides the caret (owner: "impossible to
+                // know where you are"); ⌘A still selects all.
+                editor.setSelectedRange(NSRange(location: (f.stringValue as NSString).length, length: 0))
             }
         }
         return f
@@ -337,14 +339,22 @@ enum SessionRenameDialog {
         a.addButton(withTitle: "Cancel")
         a.layout()
         a.window.initialFirstResponder = f
-        DispatchQueue.main.async {
+        // ONR-150: after the modal window is on screen, focus the field with a visible caret at the end of the name
+        // and nothing selected (a selection hides the caret). Runs in the modal run loop mode so it fires.
+        RunLoop.main.perform(inModes: [.modalPanel, .common]) {
             a.window.makeFirstResponder(f)
-            if let editor = f.currentEditor() as? NSTextView {
-                editor.insertionPointColor = .controlAccentColor
-                editor.selectAll(nil)
-            }
+            SessionRenameDialog.placeCaretAtEnd(f)
         }
         guard a.runModal() == .alertFirstButtonReturn else { return nil }
         return f.stringValue
+    }
+
+    /// ONR-150: the caret is visible (accent colour) at the end of the text, with no selection.
+    @MainActor
+    static func placeCaretAtEnd(_ f: NSTextField) {
+        guard let editor = f.currentEditor() as? NSTextView else { return }
+        editor.insertionPointColor = .controlAccentColor
+        editor.setSelectedRange(NSRange(location: (f.stringValue as NSString).length, length: 0))
+        editor.updateInsertionPointStateAndRestartTimer(true)
     }
 }

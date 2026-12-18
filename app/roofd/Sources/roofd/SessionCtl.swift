@@ -142,8 +142,18 @@ enum SessionCtl {
         guard let lead = Delegation.session(runtime: caller, in: stored) else {
             throw Failure(code: .notFound, message: "this session (\(caller)) is not in One Roof's records")
         }
-        guard let argv = Delegation.command(agent: agent, model: model, task: task) else {
-            throw Failure(code: .usage, message: "\(agent.displayName) cannot run as a subagent")
+        // ONR-131: an open-weight helper (OpenCode) runs the model the lead names, else the crew's; where OpenCode and the
+        // provider key are comes from the crew (saved from Settings), since roofd cannot read the app's settings.
+        let crewPolicy = lead.orchestration?.crew?.subagents
+        let helperModel = model ?? crewPolicy?.model(for: agent)
+        let openCode = crewPolicy?.openCode ?? OpenCodeSetup()
+        if agent == .opencode, let why = OpenCodeLauncher.problem(model: helperModel ?? "", setup: openCode,
+                                                                  env: ProcessInfo.processInfo.environment) {
+            throw Failure(code: .denied, message: why)
+        }
+        guard Delegation.command(agent: agent, model: helperModel, task: task) != nil else {
+            // ONR-131: Operators (Hermes) and Goose say why.
+            throw Failure(code: .usage, message: CrewSetup.unavailable(agent) ?? "\(agent.displayName) cannot run as a subagent")
         }
         // ONR-108: the lead was launched with "No waiting: trust and fences" on: fence the helper, trust its folder.
         let fenced = ProcessInfo.processInfo.environment[Delegation.noWaitingEnv] == "1"
@@ -155,7 +165,7 @@ enum SessionCtl {
         let n: Int
         do {
             switch try ledger.reserve(lead: lead.id, agent: agent, policy: lead.orchestration?.crew?.subagents, fenced: fenced,
-                                      runtime: intendedId) {
+                                      runtime: intendedId, task: task, model: helperModel) {
             case .failure(let why): throw Failure(code: .denied, message: why.description)
             case .success(let slot): n = slot
             }
@@ -163,6 +173,11 @@ enum SessionCtl {
             throw Failure(code: .denied, message: u.description)
         }
         let id = ledger.intended(lead: lead.id, n: n) ?? intendedId(n)
+        guard let argv = Delegation.command(agent: agent, model: helperModel, task: task, cwd: cwd, openCode: openCode,
+                                            home: Delegation.openCodeHome(helper: id)) else {
+            try? ledger.release(lead: lead.id, n: n)
+            throw Failure(code: .usage, message: "\(agent.displayName) cannot run as a subagent")
+        }
         if fenced {
             AgentTrust.register(folder: cwd, agent: agent, accountHome: AgentTrust.accountHome(agent: agent, env: ProcessInfo.processInfo.environment))
         }

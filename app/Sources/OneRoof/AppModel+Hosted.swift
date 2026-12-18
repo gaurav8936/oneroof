@@ -66,8 +66,24 @@ extension AppModel {
 
     /// At launch and every 10 minutes: adopt the keys saved in Evals › Setup as hosted connections (by reference, the
     /// same key file), and the hosted runtime from its default place when none is saved. Writes settings only on change.
+    /// ONR-141: one background build of OpenCode's plugin package cache at a time.
+    private static var depsSeeding = false
+
     func adoptHostedKeys() {
         guard !SelfTest.isActive else { return }
+        // ONR-141: build OpenCode's plugin package cache in the background (once per OpenCode version), so a new
+        // OpenCode session starts in about a second instead of installing it for a minute.
+        if let r = settings.hostedRuntime, let oc = r.nativeExecutables["opencode"], !Self.depsSeeding {
+            Self.depsSeeding = true
+            let storage = (r.storageDirectory as NSString).expandingTildeInPath, binary = (oc as NSString).expandingTildeInPath
+            DispatchQueue.global(qos: .utility).async {
+                if let v = HostedDepsCache.version(of: binary), !HostedDepsCache.isReady(HostedDepsCache.cacheDirectory(storage: storage, version: v)) {
+                    let ok = HostedDepsCache.seedIfNeeded(storage: storage, version: v, opencode: binary)
+                    NSLog("One Roof: OpenCode %@ plugin package cache %@ (ONR-141)", v, ok ? "ready" : "could not be built; sessions install it themselves")
+                }
+                DispatchQueue.main.async { Self.depsSeeding = false }
+            }
+        }
         let keys = HostedKeyAdoption.evalsKeyFiles(FileManager.default.contents(atPath: Self.evalsDirectory + "/providers.json"))
         let conns = HostedKeyAdoption.adopt(saved: settings.hostedConnections, evalsKeyFiles: keys)
         if conns != settings.hostedConnections {

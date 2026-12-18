@@ -43,6 +43,10 @@ struct NewSessionSheet: View {
     /// LAB-3139: Closed-loop adversarial review orchestrator (coder -> cross-family reviewer -> fix -> re-verify).
     @State private var adversarialReview: Bool = true
     @State private var reviewerOverride: AgentKind? = nil
+    /// ONR-131: the open-weight model of the first reviewer when it was picked on OpenCode.
+    @State private var reviewerModelOverride: String? = nil
+    /// ONR-131: the open-weight model an OpenCode helper runs when the lead names none.
+    @State private var helperOpenModel: String = OpenWeightModels.defaultSpec
     @State private var maxReviewRounds: Int = 3
     /// ONR-87 · Crew: companions added beyond the reviewer(s), and the subagent policy (Off · Managed).
     @State private var extraCompanions: [Companion] = []
@@ -156,6 +160,7 @@ struct NewSessionSheet: View {
                     autoRoutingSelector
                 case .closed:
                     closedWeightSelector
+                    operatorsGroup   // ONR-131: Operators apart from the coding agents
                 case .openWeight:
                     openWeightSelector
                 case .terminal:
@@ -793,7 +798,7 @@ struct NewSessionSheet: View {
 
     private var activeReviewerSuggestion: (agent: AgentKind, model: String?) {
         if let ov = reviewerOverride, ov != resolvedLeadAgent, model.settings.isAgentEnabled(ov) {
-            return (ov, nil)
+            return (ov, ov == .opencode ? (reviewerModelOverride ?? OpenWeightModels.defaultSpec) : nil)   // ONR-131
         }
         let s = OrchestrationPlanner.pickAdversarialReviewer(
             coder: resolvedLeadAgent,
@@ -849,7 +854,8 @@ struct NewSessionSheet: View {
     /// Kimi, Claude, Gemini order).
     private var nextCompanionAgent: AgentKind? {
         let used = Set(crewToSave.companions.map(\.agent)).union([resolvedLeadAgent])
-        return [AgentKind.codex, .agy, .kimi, .claude, .gemini].first { !used.contains($0) && model.settings.isAgentEnabled($0) }
+        // ONR-131: an open-weight model on OpenCode when every subscription agent already checks.
+        return [AgentKind.codex, .agy, .kimi, .claude, .gemini, .opencode].first { !used.contains($0) && model.settings.isAgentEnabled($0) }
     }
 
     enum CrewPreset: String, CaseIterable { case solo, reviewed, verified, team
@@ -867,7 +873,7 @@ struct NewSessionSheet: View {
         if p == .team {
             // Review R11: Team never saves an empty helper list (that would refuse every helper).
             subagentMode = .managed; subagentCap = 3
-            subagentAllowed = CrewPresetPlan.teamHelpers(allowed: subagentAllowed, enabled: enabledCrewAgents)
+            subagentAllowed = CrewPresetPlan.teamHelpers(allowed: subagentAllowed, enabled: helperAgents)
         }
     }
 
@@ -883,7 +889,7 @@ struct NewSessionSheet: View {
     private func presetLine(_ p: CrewPreset) -> String {
         let line = CrewPresetPlan.line(presetCompanions(p), roles: companionRoles)
         guard p == .team else { return line }
-        let helpers = CrewPresetPlan.teamHelpers(allowed: subagentAllowed, enabled: enabledCrewAgents)
+        let helpers = CrewPresetPlan.teamHelpers(allowed: subagentAllowed, enabled: helperAgents)
         return line + (helpers.isEmpty ? " · no helper agent is switched on" : " · up to 3 helpers via One Roof")
     }
 
@@ -964,7 +970,7 @@ struct NewSessionSheet: View {
     private func companionChip(_ c: Companion) -> some View {
         HStack(spacing: 4) {
             AgentBadge(SeatMark(agent: c.agent, number: 1), size: 14)
-            Text("\(CompanionRoles.role(c.role, in: companionRoles).title) · \(c.agent.displayName)").ui(11, .medium).foregroundStyle(t.text.color)
+            Text("\(CompanionRoles.role(c.role, in: companionRoles).title) · \(c.displayName)").ui(11, .medium).foregroundStyle(t.text.color)
         }
         .padding(.leading, 3).padding(.trailing, 7).padding(.vertical, 2)
         .background(Capsule().fill(t.surface.color))
@@ -973,25 +979,40 @@ struct NewSessionSheet: View {
 
     // MARK: Crew screen (Edit crew…)
 
+    /// The switched-on subscription coding agents (ONR-131: never an Operator such as Hermes, never a terminal).
     private var enabledCrewAgents: [AgentKind] {
-        AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
+        AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
     }
 
-    /// Agents a companion in `role` may use: on, not the lead, and (for a per-change role) not already checking each change
-    /// (`except`: the companion being edited keeps its own agent as a choice).
+    /// ONR-131 · the agents a helper may run on: the subscription agents, then OpenCode (an open-weight model).
+    private var helperAgents: [AgentKind] { enabledCrewAgents + [.opencode] }
+
+    /// The agents busy checking each change (`except`: the companion being edited keeps its own agent as a choice).
+    private func busyAgents(for role: CompanionRole, except: Companion? = nil) -> Set<AgentKind> {
+        guard role.trigger == .eachChange else { return [] }
+        return Set(crewToSave.eachChange(roles: companionRoles).filter { $0.id != except?.id }.map(\.agent))
+    }
+
+    /// Agents a companion in `role` may use: on, not the lead, and (for a per-change role) not already checking each change;
+    /// ONR-131: OpenCode (an open-weight model) last.
     private func freeAgents(for role: CompanionRole, except: Companion? = nil) -> [AgentKind] {
-        let busy = Set(crewToSave.eachChange(roles: companionRoles).filter { $0.id != except?.id }.map(\.agent))
-        return enabledCrewAgents.filter { $0 != resolvedLeadAgent && !(role.trigger == .eachChange && busy.contains($0)) }
+        let busy = busyAgents(for: role, except: except).union([resolvedLeadAgent])
+        return (enabledCrewAgents + [.opencode]).filter { !busy.contains($0) }
+    }
+
+    /// ONR-131 · the companion picker, grouped: Subscriptions, then Open-weight (each verified model on OpenCode).
+    private func pickGroups(for role: CompanionRole, except: Companion? = nil) -> [CrewPickGroup] {
+        CrewPicker.groups(enabled: enabledCrewAgents, excluded: busyAgents(for: role, except: except).union([resolvedLeadAgent]))
     }
 
     private func addCompanion(_ role: CompanionRole) {
         beginCustom()
         if role.id == CompanionRole.reviewer.id, !adversarialReview { adversarialReview = true; twoReviewers = false; return }
-        let order: [AgentKind] = [.codex, .agy, .kimi, .claude, .gemini]
+        let order: [AgentKind] = [.codex, .agy, .kimi, .claude, .gemini, .opencode]
         let free = freeAgents(for: role)
         guard let a = order.first(where: { free.contains($0) }) ?? free.first else { return }
         adversarialReview = true
-        extraCompanions.append(Companion(role: role.id, agent: a))
+        extraCompanions.append(Companion(role: role.id, agent: a, model: a == .opencode ? OpenWeightModels.defaultSpec : nil))
     }
 
     private func removeCompanion(_ c: Companion) {
@@ -999,9 +1020,10 @@ struct NewSessionSheet: View {
         switch c.id {
         case "reviewer-1":
             if twoReviewers, let second = crewToSave.companions.first(where: { $0.id == "reviewer-2" }) {
-                twoReviewers = false; reviewerOverride = second.agent          // the second reviewer becomes the first
+                twoReviewers = false; reviewerOverride = second.agent; reviewerModelOverride = second.model   // the second becomes the first
             } else if let i = extraCompanions.firstIndex(where: { $0.role == CompanionRole.reviewer.id }) {
-                reviewerOverride = extraCompanions[i].agent; extraCompanions.remove(at: i)
+                reviewerOverride = extraCompanions[i].agent; reviewerModelOverride = extraCompanions[i].model
+                extraCompanions.remove(at: i)
             } else {
                 adversarialReview = false; extraCompanions = []
             }
@@ -1010,16 +1032,19 @@ struct NewSessionSheet: View {
         }
     }
 
-    private func setAgent(_ a: AgentKind?, for c: Companion) {
+    /// ONR-131: a pick is an agent, and for OpenCode its open-weight model (nil: "Auto" for the first reviewer).
+    private func setPick(_ p: CrewPick?, for c: Companion) {
         beginCustom()
         switch c.id {
-        case "reviewer-1": reviewerOverride = a
+        case "reviewer-1": reviewerOverride = p?.agent; reviewerModelOverride = p?.model
         case "reviewer-2":
             // The paired second reviewer is picked for you; choosing one makes it an ordinary added reviewer.
             twoReviewers = false
-            if let a { extraCompanions.insert(Companion(role: CompanionRole.reviewer.id, agent: a), at: 0) }
+            if let p { extraCompanions.insert(Companion(role: CompanionRole.reviewer.id, agent: p.agent, model: p.model), at: 0) }
         default:
-            if let a, let i = extraCompanions.firstIndex(where: { $0.id == c.id }) { extraCompanions[i].agent = a }
+            if let p, let i = extraCompanions.firstIndex(where: { $0.id == c.id }) {
+                extraCompanions[i].agent = p.agent; extraCompanions[i].model = p.model
+            }
         }
     }
 
@@ -1096,27 +1121,28 @@ struct NewSessionSheet: View {
                         Text("Up to \(subagentCap) helper\(subagentCap == 1 ? "" : "s") over the session").ui(12, .medium).foregroundStyle(t.text.color)
                     }
                     .fixedSize()
+                    // ONR-131: any coding model as a helper, grouped: Subscriptions, then Open-weight (on OpenCode).
+                    Text(CrewPicker.subscriptions).ui(11, .semibold).foregroundStyle(t.text3.color)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
-                        ForEach(enabledCrewAgents, id: \.self) { a in
-                            let on = subagentAllowed.contains(a)
-                            Button {
-                                beginCustom()
-                                if on { subagentAllowed.remove(a) } else { subagentAllowed.insert(a) }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 12))
-                                        .foregroundStyle((on ? t.accentText : t.text3).color)
-                                    AgentBadge(SeatMark(agent: a, number: 1), size: 15)
-                                    Text(a.displayName).ui(12, on ? .semibold : .medium).foregroundStyle((on ? t.text : t.text2).color)
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.horizontal, 8).padding(.vertical, 6)
-                                .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
-                                .contentShape(Rectangle())
+                        ForEach(enabledCrewAgents, id: \.self) { a in helperToggle(a, title: a.displayName) }
+                    }
+                    Text(CrewPicker.openWeight).ui(11, .semibold).foregroundStyle(t.text3.color)
+                    HStack(spacing: 8) {
+                        helperToggle(.opencode, title: "OpenCode").frame(width: 140)
+                        Menu {
+                            ForEach(OpenWeightModels.offered, id: \.routeKey) { m in
+                                Button(OpenWeightModels.label(OpenWeightModels.spec(m))) { beginCustom(); helperOpenModel = OpenWeightModels.spec(m) }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(a.displayName) as a helper\(on ? ", allowed" : "")")
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(OpenWeightModels.label(helperOpenModel)).ui(11.5, .semibold).foregroundStyle(t.text.color)
+                                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(t.text3.color)
+                            }
                         }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        .disabled(!subagentAllowed.contains(.opencode))
+                        .accessibilityLabel("Open-weight helper model: \(OpenWeightModels.label(helperOpenModel))")
+                        Spacer(minLength: 0)
                     }
                     if subagentAllowed.filter({ model.settings.isAgentEnabled($0) }).isEmpty {
                         Text("No helper allowed: pick at least one.").ui(11.5).foregroundStyle(t.needsText.color)
@@ -1135,6 +1161,28 @@ struct NewSessionSheet: View {
         .padding(22)
         .frame(width: 580)
         .background(t.window.color)
+    }
+
+    /// One helper agent's on/off chip (the Subagents section of the Crew screen).
+    private func helperToggle(_ a: AgentKind, title: String) -> some View {
+        let on = subagentAllowed.contains(a)
+        return Button {
+            beginCustom()
+            if on { subagentAllowed.remove(a) } else { subagentAllowed.insert(a) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 12))
+                    .foregroundStyle((on ? t.accentText : t.text3).color)
+                AgentBadge(SeatMark(agent: a, number: 1), size: 15)
+                Text(title).ui(12, on ? .semibold : .medium).foregroundStyle((on ? t.text : t.text2).color)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) as a helper\(on ? ", allowed" : "")")
     }
 
     private func crewSection<Content: View>(_ title: String, _ caption: String, @ViewBuilder _ content: () -> Content) -> some View {
@@ -1171,26 +1219,31 @@ struct NewSessionSheet: View {
             Spacer(minLength: 8)
             Menu {
                 if c.id == "reviewer-1" {
-                    Button("Auto · different family") { setAgent(nil, for: c) }
+                    Button("Auto · different family") { setPick(nil, for: c) }
                     Divider()
                 }
-                ForEach(freeAgents(for: role, except: c), id: \.self) { a in Button(a.displayName) { setAgent(a, for: c) } }
+                // ONR-131: any coding model, grouped: Subscriptions, then Open-weight (on OpenCode).
+                ForEach(pickGroups(for: role, except: c), id: \.title) { g in
+                    Section(g.title) {
+                        ForEach(g.picks) { p in Button(p.title) { setPick(p, for: c) } }
+                    }
+                }
             } label: {
                 HStack(spacing: 5) {
-                    Text(c.id == "reviewer-1" && reviewerOverride == nil ? "Auto · \(c.agent.displayName)" : c.agent.displayName)
+                    Text(c.id == "reviewer-1" && reviewerOverride == nil ? "Auto · \(c.displayName)" : c.displayName)
                         .ui(11.5, .semibold).foregroundStyle(t.text.color)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(t.text3.color)
                 }
             }
             .menuStyle(.borderlessButton).fixedSize()
-            .accessibilityLabel("\(role.title) agent: \(c.agent.displayName)")
+            .accessibilityLabel("\(role.title) agent: \(c.displayName)")
             Button { removeCompanion(c) } label: {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(t.text3.color)
             }
             .buttonStyle(.plain)
             .disabled(lonePrimary)
             .help(lonePrimary ? "The reviewer stays while other roles check; remove them first, or pick Solo" : "Remove")
-            .accessibilityLabel("Remove \(role.title) \(c.agent.displayName)")
+            .accessibilityLabel("Remove \(role.title) \(c.displayName)")
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.surface.color))
@@ -1239,11 +1292,15 @@ struct NewSessionSheet: View {
             // Review R8: never a companion on the lead's own agent (the lead may have changed since it was picked).
             companions = companions.filter { $0.agent != resolvedLeadAgent }
         }
+        // Review R7: only agents shown and switched on are saved; none means nobody. ONR-131: OpenCode (an open-weight
+        // model) is one of them; Operators, terminals and Goose never are.
+        let allowed = helperAgents.filter { subagentAllowed.contains($0) && CrewSetup.unavailable($0) == nil }
+        let openWeight = allowed.contains(.opencode)
+        let models: [String: String]? = openWeight ? [AgentKind.opencode.rawValue: helperOpenModel] : nil
+        let setup: OpenCodeSetup? = openWeight
+            ? OpenCodeSetup.from(connections: model.settings.hostedConnections, runtime: model.settings.hostedRuntime) : nil
         return CrewSetup(companions: companions, roundsPerChange: maxReviewRounds,
-                         // Review R7: only agents shown and switched on are saved; none means nobody.
-                         subagents: SubagentPolicy(mode: subagentMode, cap: subagentCap,
-                                                   allowed: AgentKind.allCases.filter { subagentAllowed.contains($0) && $0.isAgent && !$0.isHosted
-                                                       && model.settings.isAgentEnabled($0) }))
+                         subagents: SubagentPolicy(mode: subagentMode, cap: subagentCap, allowed: allowed, models: models, openCode: setup))
     }
 
     private var closedWeightSelector: some View {
@@ -1485,6 +1542,29 @@ struct NewSessionSheet: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.card.color.opacity(0.55)))
+    }
+
+    /// ONR-131 (owner 2026-12-17) · Operators act in the world (Hermes now, OpenClaw next); they are not coding agents, so
+    /// they are listed under their own heading and never fill a companion or helper slot. Hermes starts with `roof hermes`.
+    private var operatorsGroup: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Operators").ui(12, .semibold).foregroundStyle(t.text.color)
+            ForEach(AgentKind.operators, id: \.self) { op in
+                HStack(spacing: 10) {
+                    AgentBadge(SeatMark(agent: op, number: 1), size: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(op.displayName).ui(12.5, .semibold).foregroundStyle(t.text.color)
+                        Text("Acts in the world; not a coding agent, so it never checks or shares a lead's work. Start it from a terminal: roof hermes.")
+                            .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.surface.color))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Operator \(op.displayName): acts in the world, not a coding agent. Start it with roof hermes.")
+            }
+        }
     }
 
     private var terminalBanner: some View {

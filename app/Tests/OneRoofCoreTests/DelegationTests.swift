@@ -19,11 +19,12 @@ final class DelegationTests: XCTestCase {
     }
 
     func test_ONR86_eachAgentRunsHeadlessOnTheTask() {
-        XCTAssertEqual(Delegation.command(agent: .claude, model: "haiku", task: "t"), ["claude", "-p", "t", "--permission-mode", "acceptEdits", "--model", "haiku"])
+        XCTAssertEqual(Delegation.command(agent: .claude, model: "haiku", task: "t"), ["claude", "-p", "t", "--permission-mode", "auto", "--model", "haiku"])
         XCTAssertEqual(Delegation.command(agent: .codex, model: nil, task: "t"), ["codex", "exec", "--sandbox", "workspace-write", "t"])
         XCTAssertEqual(Delegation.command(agent: .kimi, model: "k3", task: "t"), ["kimi", "--yolo", "-m", "k3", "-p", "t"])
         XCTAssertEqual(Delegation.command(agent: .gemini, model: nil, task: "t"), ["gemini", "--approval-mode", "auto_edit", "-p", "t"])
-        XCTAssertEqual(Delegation.command(agent: .agy, model: nil, task: "t"), ["agy", "--mode", "accept-edits", "-p", "t"])
+        XCTAssertEqual(Delegation.command(agent: .agy, model: nil, task: "t"), ["agy", "--mode", "auto", "-p", "t"])   // ONR-146
+        XCTAssertFalse((Delegation.command(agent: .claude, model: nil, task: "t") ?? []).contains("acceptEdits"), "ONR-146: a helper must be able to run tests")
         XCTAssertNil(Delegation.command(agent: .shell, model: nil, task: "t"))
     }
 

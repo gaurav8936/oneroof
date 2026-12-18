@@ -131,7 +131,7 @@ extension AppModel {
     /// orchestrator exists for it (a session the helper starts by itself has none).
     private func newSessionFromPhone(_ r: PhoneRequest, launch: Bool = true,
                                      answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
-        guard let agent = AgentKind(rawValue: r.arg("agent")), agent.isAgent, !agent.isHosted else {
+        guard let agent = AgentKind(rawValue: r.arg("agent")), agent.isCodingAgent, !agent.isHosted else {   // ONR-131: no Operators
             return answer(false, "Choose a coding agent (Claude, Codex, Gemini …).", nil, nil, nil)
         }
         guard settings.isAgentEnabled(agent) else { return answer(false, "\(agent.displayName) is turned off in Settings.", nil, nil, nil) }
@@ -144,7 +144,7 @@ extension AppModel {
         let reviewer: (agent: AgentKind, model: String?) = {
             // Review R1 (Antigravity #2): never the lead itself; Auto (another family) instead.
             if let raw = PhoneRequests.reviewerOverride(r.arg("reviewer"), lead: agent.rawValue), let ov = AgentKind(rawValue: raw),
-               ov.isAgent, !ov.isHosted, settings.isAgentEnabled(ov) { return (ov, nil) }
+               ov.isCodingAgent, !ov.isHosted, settings.isAgentEnabled(ov) { return (ov, nil) }
             let s = OrchestrationPlanner.pickAdversarialReviewer(coder: agent, policy: routingPolicy(), usage: seats, settings: settings)
             return (s.agent, s.model)
         }()
@@ -164,7 +164,7 @@ extension AppModel {
         if review {
             companions.append(Companion(id: "reviewer-1", role: "reviewer", agent: reviewer.agent, model: reviewer.model))
             if two {
-                let enabled = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && settings.isAgentEnabled($0) }
+                let enabled = AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && settings.isAgentEnabled($0) }
                 if let second = ReviewMerge.secondReviewer(coder: agent, first: reviewer.agent, enabled: enabled), second != reviewer.agent {
                     companions.append(Companion(id: "reviewer-2", role: "reviewer", agent: second))
                 }

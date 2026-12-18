@@ -13,6 +13,13 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var isAgent: Bool { self != .shell }
     public var isHosted: Bool { self == .opencode || self == .goose }
+    /// ONR-131 (owner 2026-12-17) · an Operator acts in the world (Hermes now, OpenClaw next); it is not a coding agent,
+    /// so it never fills a companion or helper slot (docs/architecture/20261212_01_agents-that-do-things-hermes-openclaw.md).
+    public var isOperator: Bool { self == .hermes }
+    /// Any coding agent: subscription CLIs and the open-weight harnesses (OpenCode, Goose); not Operators, not a terminal.
+    public var isCodingAgent: Bool { isAgent && !isOperator }
+    /// The Operators New Session lists under their own heading.
+    public static let operators: [AgentKind] = allCases.filter(\.isOperator)
     /// The process roofd starts owns the session's terminal for its whole life (a supervisor or host, not a CLI in a
     /// shell): roofd treats this kind as the foreground agent while that process lives.
     public var ownsTerminal: Bool { isHosted || self == .hermes }
@@ -258,6 +265,9 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     /// ONR-108: where the agent process starts when it is not `repoPath` (a fenced companion starts in its scratch
     /// folder and reads `repoPath`); nil = as before.
     public var workFolder: String?
+    /// ONR-131: an OpenCode companion run directly (not through the hosted launcher), fenced by its own permission config
+    /// and a macOS write fence; the argv is rebuilt from this at every launch (data, never a stored command).
+    public var openCodeRun: OpenCodeRun?
 
     /// Everything after the agent command: the model flag, then any extra arguments, then the permission mode's flags.
     public var launchArgs: [String] {
@@ -342,7 +352,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
              createdAt, launchedAt, startInRepo, openingSent, agentArgs, model, icon, color, pinned, ticket, ticketId, ticketTeam,
              moreTickets, reviewedTickets, pendingMessages, lastRepo, writtenFiles, parentSessionId,
              conversationId, conversationPath, archived, permissionMode, permissionFlags, hostedConnectionID, hostedLaunch, orchestration,
-             fenceRole, workFolder
+             fenceRole, workFolder, openCodeRun
         // Renamed in LAB-15 (herdr → runtime); the stored keys stay, so old rows load unchanged.
         case runtimeId = "herdrAgent", runtimeGroup = "herdrWorkspace"
     }
@@ -391,6 +401,7 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         permissionFlags = try? c.decodeIfPresent([String].self, forKey: .permissionFlags)
         fenceRole = try? c.decodeIfPresent(AgentRole.self, forKey: .fenceRole)
         workFolder = try? c.decodeIfPresent(String.self, forKey: .workFolder)
+        openCodeRun = try? c.decodeIfPresent(OpenCodeRun.self, forKey: .openCodeRun)
     }
 
     /// LAB-1516: the launch fields roofd owns when it starts a session (Scheduler, Loops). Saving a row keeps the newer

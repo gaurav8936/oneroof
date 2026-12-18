@@ -59,11 +59,11 @@ public enum PermissionMode: String, Codable, CaseIterable, Identifiable, Sendabl
         case (.auto, .kimi): return "Routine edits and commands run; risky actions still ask."
         case (.auto, .gemini): return "Approves every tool on its own."
         case (.auto, .agy): return "Works on its own in the CLI's auto mode."
-        case (.auto, .opencode), (.auto, .goose): return "Requires a configured guarded launcher; unattended approval is unavailable here."
+        case (.auto, .opencode), (.auto, .goose): return "A lead requires the guarded launcher; unattended approval is unavailable here. As a companion or helper, OpenCode runs inside One Roof's fence (ONR-131)."
         case (.auto, .shell): return ""
         case (.plan, .hermes), (.auto, .hermes), (.full, .hermes): return "Every action with consequences is a card in the Inbox; this setting does not change that."
         case (.full, .codex): return "Never asks and runs without the sandbox. Every edit and command goes ahead."
-        case (.full, .opencode), (.full, .goose): return "Requires a configured guarded launcher; unattended approval is unavailable here."
+        case (.full, .opencode), (.full, .goose): return "A lead requires the guarded launcher; unattended approval is unavailable here. As a companion or helper, OpenCode runs inside One Roof's fence (ONR-131)."
         case (.full, .shell): return ""
         case (.full, _): return "Never asks. Every edit and command goes ahead without a prompt."
         }
@@ -89,7 +89,7 @@ public enum PermissionMode: String, Codable, CaseIterable, Identifiable, Sendabl
         case (.codex, .full): return ["--dangerously-bypass-approvals-and-sandbox"]
         case (.kimi, .full): return ["--auto"]
         case (.gemini, .full): return ["--approval-mode", "yolo"]
-        case (.opencode, _), (.goose, _): return [] // supervised launcher owns approval mode
+        case (.opencode, _), (.goose, _): return [] // supervised launcher owns approval mode (ONR-131: a companion's or helper's fence is OpenCodeRun.swift)
         case (.hermes, _): return [] // One Roof's ACP host owns approvals: every consequence is a card
         case (.shell, _): return []
         }

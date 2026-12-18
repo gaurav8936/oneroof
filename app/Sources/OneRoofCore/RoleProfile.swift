@@ -84,10 +84,24 @@ public enum RoleProfile {
             f.args = ["--dangerously-skip-permissions", "--sandbox"] + writable.flatMap { ["--add-dir", $0] } + ["--settings", settings]
         case .kimi:
             f.unavailable = kimiCompanionReason
-        case .opencode, .goose, .hermes, .shell:
-            f.unavailable = "\(agent.displayName) cannot be a fenced companion."
+        case .opencode:
+            // ONR-131: always fenced, setting on or off: OpenCode's own permission config (read-only shell, web off) and a
+            // macOS write fence on the scratch and verdict folders. The argv comes from `OpenCodeLauncher` (the session's
+            // `openCodeRun`), not from flags.
+            break
+        case .goose, .hermes, .shell:
+            f.unavailable = CrewSetup.unavailable(agent) ?? "\(agent.displayName) cannot be a fenced companion."
         }
         return f
+    }
+
+    /// ONR-131 · an OpenCode companion's run: read `leadTree`, write only `scratch` and `verdictRoot` (the session's
+    /// review folder, which holds every round's verdict folder, so a companion kept across rounds can still answer).
+    public static func openCodeCompanion(model: String?, setup: OpenCodeSetup, leadTree: String, scratch: String,
+                                         verdictRoot: String) -> OpenCodeRun {
+        let m = (model ?? "").trimmingCharacters(in: .whitespaces)
+        return OpenCodeRun(role: .companion, model: m.isEmpty ? OpenWeightModels.defaultSpec : m, setup: setup,
+                           readTree: leadTree, writable: [scratch, verdictRoot].filter { !$0.isEmpty })
     }
 
     /// The lines a fenced companion's prompt starts with: where it is, what it may read and write.
@@ -111,7 +125,10 @@ public enum RoleProfile {
     public static func helper(agent: AgentKind) -> RoleFence {
         var f = RoleFence(role: .helper, agent: agent, args: [], workFolder: nil, writable: [], unavailable: nil)
         if agent == .kimi { f.unavailable = kimiHelperReason }
+        else if let why = CrewSetup.unavailable(agent) { f.unavailable = why }
         else if Delegation.command(agent: agent, model: nil, task: "") == nil { f.unavailable = "\(agent.displayName) cannot run as a subagent." }
+        // ONR-131: an OpenCode helper is always fenced to its worktree (OpenCode's permission config: no edits outside it,
+        // web off; and a macOS write fence on the worktree), whether the setting is on or off.
         return f
     }
 

@@ -259,7 +259,18 @@ extension AppModel {
         for c in related { captions[c.id] = caption(for: c).text }
         return SessionAgentGroups.build(lead: item, companions: companions, items: [item] + related,
                                         subagents: subagents[item.id] ?? [], captions: captions,
-                                        leadScreen: caption(for: item).text)
+                                        leadScreen: caption(for: item).text, delegated: Self.delegationEntries(lead: item.id))
+    }
+
+    /// ONR-144 · the lead's helper record (every helper it started, finished ones too), re-read when the file changes.
+    private static var ledgerCache: [String: (Date, [DelegationLedger.Entry])] = [:]
+    static func delegationEntries(lead: String) -> [DelegationLedger.Entry] {
+        let path = DelegationLedger.defaultDir + "/" + lead.replacingOccurrences(of: "/", with: "_") + ".json"
+        guard let m = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { return [] }
+        if let c = ledgerCache[lead], c.0 == m { return c.1 }
+        let e = DelegationLedger().entries(lead: lead)
+        ledgerCache[lead] = (m, e)
+        return e
     }
 
     /// Every session by parent id.
