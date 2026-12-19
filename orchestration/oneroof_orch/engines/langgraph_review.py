@@ -1,22 +1,53 @@
 """ONR-149 · LangGraph engine for the live review loop's decisions.
 
 A real ``StateGraph``: the event enters at START, conditional edges route it (change → start a round or wait;
-verdicts → pass, fix or ask the owner), and a terminal node records the decision. A ``SqliteSaver`` checkpoints every
+verdicts → pass, fix or ask the owner), and a terminal node records the decision. A checkpointer saves every
 superstep under the session's thread, so the decision log (``decisions``, an append reducer) survives app restarts and
 can be replayed with ``history``.
+
+ONR-190 · Built in the shape of the Veylan agents repo's graphs, so it can move there unchanged:
+
+* a factory ``build_review_graph(checkpointer=None, store=None) -> CompiledStateGraph`` and a module-level compiled
+  ``review`` graph that ``langgraph.json`` registers (``langgraph dev`` can serve it);
+* ``StateGraph(state, input_schema=…, output_schema=…, context_schema=…)``: callers send ``ReviewInput`` and get
+  ``ReviewOutput``; who is running (``ReviewContext``) travels in the run's context, never in the saved state;
+* storage comes from ``oneroof_orch.checkpoint.get_checkpointer`` (memory, SQLite or Postgres by URL).
+
+The saved state keys are unchanged, so checkpoints written before ONR-190 still load.
 """
 
 from __future__ import annotations
 
 import operator
-import sqlite3
-from pathlib import Path
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated, Any, TypedDict
 
-from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.store.base import BaseStore
 
-from ..review_step import Engine, StepRequest, StepResult, thread_id_for
+from oneroof_orch.checkpoint import get_checkpointer
+from oneroof_orch.review_step import Engine, StepRequest, StepResult, thread_id_for
+
+GRAPH_NAME = "review"
+
+
+class ReviewInput(TypedDict):
+    """What a caller sends: one review-loop event (``ChangeEvent`` or ``VerdictsEvent`` as a dict)."""
+
+    event: dict[str, Any]
+
+
+class ReviewOutput(TypedDict, total=False):
+    """What a caller gets back: the decision and the whole decision log of the thread."""
+
+    decision: str
+    next_phase: str
+    send_fix_to_lead: bool
+    reason: str
+    decisions: list[dict[str, Any]]
 
 
 class ReviewState(TypedDict, total=False):
@@ -26,6 +57,14 @@ class ReviewState(TypedDict, total=False):
     send_fix_to_lead: bool
     reason: str
     decisions: Annotated[list[dict[str, Any]], operator.add]
+
+
+@dataclass(frozen=True)
+class ReviewContext:
+    """Who the run is for. Passed per run as ``context=``; never written to the checkpoint."""
+
+    session_id: str
+    engine: str = Engine.LANGGRAPH.value
 
 
 def _route_event(state: ReviewState) -> str:
@@ -50,7 +89,9 @@ def _route_verdicts(state: ReviewState) -> str:
     return "ask_owner"
 
 
-def _record(decision: str, phase: str, fix: bool, reason_of) -> Any:
+def _record(
+    decision: str, phase: str, fix: bool, reason_of: Callable[[dict[str, Any]], str]
+) -> Callable[[ReviewState], ReviewState]:
     def node(state: ReviewState) -> ReviewState:
         e = state["event"]
         reason = reason_of(e)
@@ -75,43 +116,65 @@ def _wait_reason(e: dict[str, Any]) -> str:
     return f"round limit {e['round_limit']} reached for this change"
 
 
-def build_graph() -> StateGraph:
-    g = StateGraph(ReviewState)
-    g.add_node("on_change", lambda s: {})
-    g.add_node("on_verdicts", lambda s: {})
-    g.add_node("start_round", _record("start_round", "reviewing", False, lambda e: "new change: start a review round"))
-    g.add_node("wait", _record("wait", "unchanged", False, _wait_reason))
-    g.add_node("pass_change", _record("pass", "passed", False, lambda e: "every reviewer passed"))
-    g.add_node("fix", _record("fix", "fixing", True,
-                              lambda e: f"findings in round {e['rounds_this_change']} of {e['round_limit']}: back to the lead"))
-    g.add_node("ask_owner", _record("ask_owner", "needsDecision", False,
-                                    lambda e: (f"findings after the round limit ({e['round_limit']}): the owner decides"
-                                               if e["merged"] == "FINDINGS"
-                                               else "a reviewer errored or never answered: the owner decides")))
-    g.add_conditional_edges(START, _route_event, ["on_change", "on_verdicts"])
-    g.add_conditional_edges("on_change", _route_change, ["start_round", "wait"])
-    g.add_conditional_edges("on_verdicts", _route_verdicts, ["pass_change", "fix", "ask_owner"])
+def _ask_owner_reason(e: dict[str, Any]) -> str:
+    if e["merged"] == "FINDINGS":
+        return f"findings after the round limit ({e['round_limit']}): the owner decides"
+    return "a reviewer errored or never answered: the owner decides"
+
+
+def build_review_graph(
+    checkpointer: BaseCheckpointSaver | None = None,
+    store: BaseStore | None = None,
+) -> CompiledStateGraph:
+    """Build the compiled review-decision graph.
+
+    Args:
+        checkpointer: where each superstep is saved (``get_checkpointer(url)``); None for a stateless run.
+        store: optional long-term store, passed through as Veylan's graph factories do.
+    """
+    graph = StateGraph(
+        ReviewState,
+        input_schema=ReviewInput,
+        output_schema=ReviewOutput,
+        context_schema=ReviewContext,
+    )
+    graph.add_node("on_change", lambda _s: {})
+    graph.add_node("on_verdicts", lambda _s: {})
+    graph.add_node("start_round", _record("start_round", "reviewing", False, lambda _e: "new change: start a review round"))
+    graph.add_node("wait", _record("wait", "unchanged", False, _wait_reason))
+    graph.add_node("pass_change", _record("pass", "passed", False, lambda _e: "every reviewer passed"))
+    graph.add_node("fix", _record("fix", "fixing", True,
+                                  lambda e: f"findings in round {e['rounds_this_change']} of {e['round_limit']}: back to the lead"))
+    graph.add_node("ask_owner", _record("ask_owner", "needsDecision", False, _ask_owner_reason))
+
+    graph.add_conditional_edges(START, _route_event, ["on_change", "on_verdicts"])
+    graph.add_conditional_edges("on_change", _route_change, ["start_round", "wait"])
+    graph.add_conditional_edges("on_verdicts", _route_verdicts, ["pass_change", "fix", "ask_owner"])
     for n in ("start_round", "wait", "pass_change", "fix", "ask_owner"):
-        g.add_edge(n, END)
-    return g
+        graph.add_edge(n, END)
+    return graph.compile(checkpointer=checkpointer, store=store, name=GRAPH_NAME)
 
 
-def _saver(db_path: str) -> SqliteSaver:
-    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    return SqliteSaver(sqlite3.connect(db_path, check_same_thread=False))
+def _config(session_id: str) -> dict[str, Any]:
+    return {"configurable": {"thread_id": thread_id_for(Engine.LANGGRAPH, session_id)}}
 
 
 def step(req: StepRequest, db_path: str) -> StepResult:
-    thread = thread_id_for(Engine.LANGGRAPH, req.session_id)
-    app = build_graph().compile(checkpointer=_saver(db_path))
-    out = app.invoke({"event": req.event.model_dump()}, config={"configurable": {"thread_id": thread}})
-    return StepResult(engine=Engine.LANGGRAPH, thread_id=thread, event=req.event.kind, decision=out["decision"],
-                      next_phase=out["next_phase"], send_fix_to_lead=out["send_fix_to_lead"], reason=out["reason"],
+    app = build_review_graph(checkpointer=get_checkpointer(db_path))
+    out = app.invoke(ReviewInput(event=req.event.model_dump()), config=_config(req.session_id),
+                     context=ReviewContext(session_id=req.session_id))
+    return StepResult(engine=Engine.LANGGRAPH, thread_id=thread_id_for(Engine.LANGGRAPH, req.session_id),
+                      event=req.event.kind, decision=out["decision"], next_phase=out["next_phase"],
+                      send_fix_to_lead=out["send_fix_to_lead"], reason=out["reason"],
                       decisions_recorded=len(out.get("decisions", [])))
 
 
 def history(session_id: str, db_path: str) -> list[dict[str, Any]]:
-    thread = thread_id_for(Engine.LANGGRAPH, session_id)
-    app = build_graph().compile(checkpointer=_saver(db_path))
-    state = app.get_state({"configurable": {"thread_id": thread}})
+    app = build_review_graph(checkpointer=get_checkpointer(db_path))
+    state = app.get_state(_config(session_id))
     return list((state.values or {}).get("decisions", []))
+
+
+# Module-level compiled graph for `langgraph dev` / LangGraph Platform (registered in orchestration/langgraph.json);
+# the platform supplies its own checkpointer, as it does for Veylan's `react`.
+review = build_review_graph()
