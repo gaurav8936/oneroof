@@ -2,6 +2,8 @@
 # surface, checking the live zoom percentage via zoomexpect / wbexpect.
 # Window 1440×900 at (40, 40). @DIR@ is the run's scratch folder.
 frame 40 40 1440 900
+# ONR-198: pin the rail to its default width; the profile copies whatever width the owner left it at.
+railwidth 66
 wait 4
 fixture @DIR@/acme
 wait 1
@@ -11,7 +13,8 @@ place agents
 wait 2
 key cmd+1
 wait 1.5
-mclick 350,76
+# ONR-198: Check mode's tab row moved down (y 95) when the header grew; Architecture is at x 361.
+mclick 361,95
 wait 2.5
 wheel 700,500 -60 0 6
 wait 1
@@ -201,7 +204,8 @@ place agents
 wait 1.5
 key cmd+1
 wait 1.5
-mclick 670,75
+# ONR-198: Capabilities moved with the tab row (y 95, x 690).
+mclick 690,95
 wait 2
 zoommark studio.capmap z0
 mclick zoom:studio.capmap.in

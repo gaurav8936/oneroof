@@ -4,6 +4,9 @@
 # Window 1440×900 at (40, 40); points are window points from the top-left. @DIR@ is the run's scratch folder.
 # Run: app/scripts/test/ui-gestures.sh <One Roof.app>   (or oneroof-test --suite ui)
 frame 40 40 1440 900
+# ONR-198: the profile is a copy of the owner's preferences, so the rail can start at any width (66…132) and move every
+# point below. Pin it to the default the journeys are measured against.
+railwidth 66
 wait 4
 fixture @DIR@/acme
 wait 1
