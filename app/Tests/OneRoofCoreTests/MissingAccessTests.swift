@@ -59,7 +59,7 @@ final class MissingAccessTests: XCTestCase {
         XCTAssertEqual(HostedRoutePicker.access(r, in: [conn(key: "/k/fw.txt")], keyReadable: { _ in true }), .ready)
         XCTAssertTrue(HostedAccess.noConnection(.fireworks).keyIsMissing)
         XCTAssertTrue(HostedAccess.keyMissing(.fireworks, keyFile: "/k").message?.contains("Fireworks key missing") == true)
-        var bad = conn(key: "/k/fw.txt"); bad.maxTurns = 0   // ONR-200: ceilings are no longer checked; any other setup error
+        var bad = conn(key: "/k/fw.txt"); bad.maxOutputTokens = 0   // ONR-200: limits are no longer checked; any other setup error
         if case .blocked = HostedRoutePicker.access(r, in: [bad], keyReadable: { _ in true }) {} else { XCTFail("other problems keep their words") }
         // One connection without its key and one with: the route uses the one that works.
         XCTAssertEqual(HostedRoutePicker.access(r, in: [conn(key: "/gone"), conn(key: "/k/ok")], keyReadable: { $0 == "/k/ok" }), .ready)

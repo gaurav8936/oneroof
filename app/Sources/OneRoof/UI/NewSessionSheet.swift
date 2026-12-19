@@ -1549,7 +1549,7 @@ struct NewSessionSheet: View {
                         }
                         .buttonStyle(.plain)
                     } else if let c = activeConn {
-                        Text("API · no dollar ceiling (\(c.provider.displayName) key's own limit applies) · Manual approvals")
+                        Text("API · no limits of One Roof's own (\(c.provider.displayName) key's limits apply) · Manual approvals")
                             .ui(11.5).foregroundStyle(t.text2.color)
                     } else {
                         Text("No key for this provider yet. Add it in Evals › Setup (One Roof uses it here too) or in Settings › Seats & accounts.")

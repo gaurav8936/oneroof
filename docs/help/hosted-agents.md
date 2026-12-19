@@ -8,7 +8,7 @@ OpenCode and Goose run the coding session on your Mac. Together AI, OpenRouter o
 2. Enter a connection name, provider and exact model ID. Choose the path to an external credential file; never paste a key into a model, argument or name field.
 3. Open Runtime installation. Select Python 3.11+ with PyYAML, a kit containing `ae/hostedsession.py`, OpenCode 1.19.5 and Goose 1.57.0, and a private storage folder. These installations and your credential must be outside the repository the session edits.
 4. Refresh catalogue prices for Together or OpenRouter. For Fireworks, enter verified rates from its official model page. Rates are USD per million input/output tokens; verify the date today.
-5. There is no dollar ceiling (since 2.2.6-dev.24). One Roof reserves a worst-case estimate while a request is in flight, then records what the provider reports it cost; a failed request keeps its estimate. Your provider key's own spending limit is the cap. Requests per session and request size are still limited.
+5. There is no dollar ceiling (since 2.2.6-dev.24). One Roof reserves a worst-case estimate while a request is in flight, then records what the provider reports it cost; a failed request keeps its estimate. Your provider key's own limits are the only limits: One Roof sets no request count, request size, turn count or session time of its own, and one provider error fails only that request.
 6. Save connection and runtime. Optional MCP settings import only reviewed server definitions, never other agent account settings.
 
 ## Start and continue

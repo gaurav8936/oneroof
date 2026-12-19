@@ -69,7 +69,7 @@ final class HostedConnectionTests: XCTestCase {
         XCTAssertEqual(one.environment["PYTHONPATH"], root.path)
     }
 
-    func testONR200GLM53ProfileCarriesItsVerifiedContextWindowAndAMatchingByteLimit() throws {
+    func testONR200GLM53ProfileCarriesItsVerifiedContextWindow() throws {
         // ONR-200: OpenCode was told 32768 for every model, so GLM-5.3 (1,040K on Fireworks) compacted at ~19K tokens.
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -78,27 +78,17 @@ final class HostedConnectionTests: XCTestCase {
             nativeExecutables: ["opencode": "/pinned/opencode"], storageDirectory: root.appendingPathComponent("private").path)
         var glm = HostedConnection(name: "fw", provider: .fireworks, model: "accounts/fireworks/models/glm-5p3", keyFile: "/k/fw")
         glm.inputPerMillion = 1.4; glm.outputPerMillion = 4.4; glm.priceChecked = HostedConnection.today()
-        XCTAssertEqual(glm.contextTokens, HostedConnection.contextCap)
-        XCTAssertEqual(glm.effectiveMaxRequestBytes, HostedConnection.contextCap * 5)
+        XCTAssertEqual(glm.contextTokens, 1_040_000)
         let p = try HostedPreparation.plan(connection: glm, runtime: runtime, agent: .opencode,
             repo: root.appendingPathComponent("repo").path, sharedDocs: root.appendingPathComponent("shared").path)
-        XCTAssertEqual(p.profile["context_tokens"] as? Int, 131_072)
-        XCTAssertEqual(p.profile["max_request_bytes"] as? Int, 655_360)
-        // One full request's worst-case reservation stays under $1 at GLM-5.3's rates (the reason for the 128K cap).
-        let fullRequest = (Double(655_360 + 16_384) * glm.inputPerMillion + Double(glm.maxOutputTokens) * glm.outputPerMillion) / 1e6
-        XCTAssertLessThan(fullRequest, 1.0)
+        XCTAssertEqual(p.profile["context_tokens"] as? Int, 1_040_000)
         // A model with no verified window keeps the kit's default and the saved byte limit.
         var kimi = HostedConnection(name: "fw", provider: .fireworks, model: "accounts/fireworks/models/kimi-k3", keyFile: "/k/fw")
         kimi.inputPerMillion = 3; kimi.outputPerMillion = 15; kimi.priceChecked = HostedConnection.today()
         XCTAssertNil(kimi.contextTokens)
-        XCTAssertEqual(kimi.effectiveMaxRequestBytes, kimi.maxRequestBytes)
         let q = try HostedPreparation.plan(connection: kimi, runtime: runtime, agent: .opencode,
             repo: root.appendingPathComponent("repo").path, sharedDocs: root.appendingPathComponent("shared").path)
         XCTAssertNil(q.profile["context_tokens"])
-        XCTAssertEqual(q.profile["max_request_bytes"] as? Int, 180_000)
-        // A saved limit larger than the window needs is never lowered.
-        var roomy = glm; roomy.maxRequestBytes = 1_000_000
-        XCTAssertEqual(roomy.effectiveMaxRequestBytes, 1_000_000)
     }
 
     func testONR200ProfilesHaveNoDollarCeiling() throws {
@@ -117,6 +107,10 @@ final class HostedConnectionTests: XCTestCase {
             repo: root.appendingPathComponent("repo").path, sharedDocs: root.appendingPathComponent("shared").path)
         XCTAssertEqual(p.profile["uncapped"] as? Bool, true)
         XCTAssertNil(p.profile["budget_usd"]); XCTAssertNil(p.profile["shared_budget_usd"])
+        // …and no limits of One Roof's own at all (owner: the Fireworks key's limits are the only ones).
+        for k in ["max_requests", "max_request_bytes", "max_turns"] { XCTAssertNil(p.profile[k], k) }
+        c.maxRequests = 0; c.maxTurns = 0; c.maxRequestBytes = 0
+        XCTAssertTrue(c.configurationErrors().isEmpty, "\(c.configurationErrors())")
         XCTAssertTrue((p.profile["shared_ledger"] as? String ?? "").hasSuffix("/spend-ledger.json"))
     }
 

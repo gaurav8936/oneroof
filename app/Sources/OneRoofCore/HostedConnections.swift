@@ -153,13 +153,9 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
         maxRequests = 80; maxOutputTokens = 8192; maxRequestBytes = 180000; maxTurns = 12
     }
 
-    /// ONR-200 · the context window OpenCode is told for this connection's model: the verified window, capped at
-    /// `contextCap` (128K: one full request's worst-case reservation, one dollar-rate token per byte, stays under $1 at
-    /// GLM-5.3's rates). Nil for a model with no verified window (the kit then keeps 32768).
-    public static let contextCap = 131_072
-    public var contextTokens: Int? { provider.verifiedModel(model)?.contextTokens.map { min($0, Self.contextCap) } }
-    /// The bridge's per-request byte limit: large enough for that window (about 5 bytes a token), never below the saved one.
-    public var effectiveMaxRequestBytes: Int { contextTokens.map { max(maxRequestBytes, $0 * 5) } ?? maxRequestBytes }
+    /// ONR-200 · the context window OpenCode is told for this connection's model (when it summarises, not a stop): the
+    /// provider page's verified window. Nil for a model with no verified window (the kit then keeps 32768).
+    public var contextTokens: Int? { provider.verifiedModel(model)?.contextTokens }
 
     /// Models a session on this connection may use: its own model first, then its provider's verified list (LAB-1930).
     public var sessionModels: [String] {
@@ -212,7 +208,9 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
         }
         // ONR-200 · owner 2026-12-18: no dollar ceilings ("remove the ceiling entirely"), so the stored session/shared
         // ceiling values are neither checked nor used.
-        if min(maxRequests, maxOutputTokens, maxRequestBytes, maxTurns) <= 0 { errors.append("Request, output, context and turn limits must be positive.") }
+        // ONR-200 · owner 2026-12-18: no limits of One Roof's own (requests, request size, turns); the provider key's
+        // limits are the only ones. The reply length is a model setting (Fireworks defaults to 2,048 without it).
+        if maxOutputTokens <= 0 { errors.append("Reply length (output tokens per request) must be positive.") }
         return errors
     }
 }
@@ -354,12 +352,12 @@ public enum HostedPreparation {
         let record = run + "/usage.json", docs = fullPath(sharedDocs)
         var profile: [String: Any] = ["provider": c.provider.rawValue, "model": c.model, "key_file": credential,
             "input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion, "price_checked": c.effectivePriceChecked(now),
-            // ONR-200 · owner 2026-12-18: no dollar ceiling. The kit still counts requests and writes each answered
-            // request's real cost; the connection's spend goes to a fresh ledger (the old aggregate-ledger.json held
-            // never-released worst-case reservations and a capped identity).
+            // ONR-200 · owner 2026-12-18: no limits of One Roof's own ("the limits are set directly in the Fireworks
+            // API key"): no dollar ceiling, request count, request size or turn count. The kit still counts requests and
+            // writes each answered request's real cost; the connection's spend goes to a fresh ledger (the old
+            // aggregate-ledger.json held never-released worst-case reservations and a capped identity).
             "uncapped": true, "ledger": run + "/phase-ledger.json",
-            "shared_ledger": connectionDir + "/spend-ledger.json", "max_requests": c.maxRequests,
-            "max_output_tokens": c.maxOutputTokens, "max_request_bytes": c.effectiveMaxRequestBytes, "max_turns": c.maxTurns]
+            "shared_ledger": connectionDir + "/spend-ledger.json", "max_output_tokens": c.maxOutputTokens]
         if let window = c.contextTokens { profile["context_tokens"] = window }
         // ONR-143: "No waiting: trust and fences" on: the open-weight agent runs shell and edits without asking; the
         // kit's guard plugin still refuses anything outside its roots, protected paths and compound commands.
@@ -686,10 +684,9 @@ public extension HostedPreparedLaunch {
               profile["price_checked"] as? String == c.effectivePriceChecked(),
               c.effectivePriceChecked() == HostedConnection.today() else { return false }
         let expected: [String: Double] = ["input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion,
-            "max_requests": Double(c.maxRequests),
-            "max_output_tokens": Double(c.maxOutputTokens), "max_request_bytes": Double(c.effectiveMaxRequestBytes), "max_turns": Double(c.maxTurns)]
+            "max_output_tokens": Double(c.maxOutputTokens)]
         guard (profile["context_tokens"] as? Int) == c.contextTokens, profile["uncapped"] as? Bool == true,
-              profile["budget_usd"] == nil else { return false }
+              profile["budget_usd"] == nil, profile["max_requests"] == nil, profile["max_turns"] == nil else { return false }
         // Review R1: JSON brings 0.0163 back as 0.016299999999999999; compare within a rounding margin, not exactly.
         return expected.allSatisfy { e in (profile[e.key] as? Double).map { abs($0 - e.value) <= 1e-9 * max(1, abs(e.value)) } ?? false }
     }

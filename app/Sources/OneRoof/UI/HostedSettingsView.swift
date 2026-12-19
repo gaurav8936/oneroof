@@ -45,9 +45,8 @@ struct HostedSettingsView: View {
             TextField("Output USD / million tokens", value: $draft.outputPerMillion, format: .number)
             TextField("Prices verified on (YYYY-MM-DD)", text: $draft.priceChecked)
             TextField("Price source URL", text: Binding(get: { draft.priceSource ?? "" }, set: { draft.priceSource = $0 }))
-            TextField("Maximum requests / session", value: $draft.maxRequests, format: .number)
-            TextField("Maximum output tokens / request", value: $draft.maxOutputTokens, format: .number)
-            Text("No dollar ceiling: One Roof records each request's real cost as the provider reports it; the provider key's own spending limit is the cap.")
+            TextField("Reply length (output tokens per request)", value: $draft.maxOutputTokens, format: .number)
+            Text("No limits of One Roof's own (dollars, requests, turns, session time): the provider key's own limits apply. One Roof records each request's real cost as the provider reports it.")
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup("Runtime installation") {
                 TextField("Python with PyYAML", text: $python)
