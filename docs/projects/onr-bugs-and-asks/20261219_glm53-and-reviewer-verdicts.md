@@ -33,3 +33,13 @@
 - oneroof `main` is untouched (918 commits since 2026-10-20) and waits for the next prod release.
 - ONR-174: reviews still pull in an unrelated worktree that shares the commit tag.
 - ONR-201: `roof session run` gives a hosted lead only 3 s to start.
+
+## Review loop 3, round 3 (Codex) — fixed and shipped (2026-12-19 09:49)
+
+- **Spend above the estimate.** When the provider reported more than a request's reservation, the excess was not
+  counted, so capped profiles could go past their limit. The kit now charges the excess to the phase, shared and
+  per-task totals (kit `e09d37d9`, on main `f333cdef`). Uncapped profiles, which One Roof writes, are unchanged.
+- **Status line.** The Antigravity status line now reads only Antigravity's own sign-in log, so an old Gemini CLI
+  login can no longer show a false "WRONG ACCOUNT" (`_common 1540513`).
+- **Installed.** One Roof 2.2.6-dev.27+eb224aec carries both the kit fix and the session popover that shows
+  provider-reported spend apart from held estimates.
