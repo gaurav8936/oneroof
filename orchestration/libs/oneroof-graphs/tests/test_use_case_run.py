@@ -15,6 +15,7 @@ from oneroof_graphs.use_case_run.graph import (
     UseCaseRunContext,
     build_use_case_run_graph,
     run_config,
+    sign_off_pause,
 )
 
 STEPS = ["intake_gate", "extract", "match", "decide"]
@@ -108,7 +109,12 @@ async def test_sign_off_pauses_and_a_fresh_graph_resumes_it_from_the_checkpoint(
         await g.ainvoke({"case_id": "c1"}, config=cfg, context=_ctx(ex))
         snap = await g.aget_state(cfg)
     assert snap.next == (SIGN_OFF_NODE,)
-    assert snap.interrupts[0].value == {"awaiting": SIGN_OFF_NODE, "case_id": "c1", "walked": STEPS}
+    pause = snap.interrupts[0].value
+    assert pause == sign_off_pause("c1", STEPS)
+    # Veylan's HumanStep pause keys, so its resume_run can check an answer against the schema
+    assert {"step_id", "step_name", "reason", "prompt", "response_schema"} <= set(pause)
+    assert pause["reason"] == "approval"
+    assert set(pause["response_schema"]["properties"]) == {"verdict", "by", "note"}
     # a new process: a new graph object, the same file, the same thread
     async with async_checkpointer(url) as saver:
         g2 = build_use_case_run_graph(STEPS, sign_off=True, checkpointer=saver)
@@ -142,3 +148,16 @@ def test_the_run_config_names_the_component_and_the_thread() -> None:
         "configurable": {"thread_id": "t1"},
     }
     assert "configurable" not in run_config(None)
+
+
+async def test_the_named_signers_travel_with_the_pause() -> None:
+    async with async_checkpointer("memory://") as saver:
+        g = build_use_case_run_graph(STEPS, sign_off=True, checkpointer=saver)
+        cfg = run_config("t-signers")
+        await g.ainvoke(
+            {"case_id": "c9"},
+            config=cfg,
+            context=_ctx(FakeExecutor(), signers=("ap@mcclatchy.com",)),
+        )
+        snap = await g.aget_state(cfg)
+    assert snap.interrupts[0].value["recipient_user_ids"] == ["ap@mcclatchy.com"]

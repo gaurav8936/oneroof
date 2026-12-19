@@ -96,6 +96,7 @@ class UseCaseRunContext:
     executor: StepExecutor
     use_case_id: str = ""
     stop_on_hold: bool = True
+    signers: tuple[str, ...] = ()
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -121,9 +122,30 @@ def _step(key: str):  # noqa: ANN202  # a node factory, typed by LangGraph's mat
     return node
 
 
-async def _sign_off(state: UseCaseRunState) -> dict[str, Any]:
+def sign_off_pause(
+    case_id: str, walked: list[str], signers: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """The pause the graph hands its resumer, in the shape of Veylan's HumanStep pause (``workflows.executor``):
+    ``step_id``, ``step_name``, ``reason``, ``prompt`` and the answer's ``response_schema`` (what Veylan's
+    ``resume_run`` checks an answer against), plus who may sign and what the case walked."""
+    pause: dict[str, Any] = {
+        "step_id": SIGN_OFF_NODE,
+        "step_name": "Sign-off",
+        "reason": "approval",
+        "prompt": f"Sign off case {case_id}, or send it back with a note saying why.",
+        "response_schema": SignOff.model_json_schema(),
+        "awaiting": SIGN_OFF_NODE,
+        "case_id": case_id,
+        "walked": walked,
+    }
+    if signers:
+        pause["recipient_user_ids"] = list(signers)
+    return pause
+
+
+async def _sign_off(state: UseCaseRunState, runtime: Runtime[UseCaseRunContext]) -> dict[str, Any]:
     raw = interrupt(
-        {"awaiting": SIGN_OFF_NODE, "case_id": state["case_id"], "walked": state.get("walked", [])}
+        sign_off_pause(state["case_id"], state.get("walked", []), runtime.context.signers)
     )
     answer = SignOff.model_validate(raw)
     return {"sign_off": answer.model_dump()}
