@@ -639,10 +639,29 @@ public extension HostedPreparedLaunch {
 /// Small read-only usage view. Reservations are estimates; provider billing is never inferred.
 public struct HostedSessionUsage: Equatable, Sendable {
     public var requests: Int
+    /// What the ledger holds: confirmed spend plus the whole estimate of every failed or in-flight request.
     public var reservedUSD: Double
-    /// Nil: no dollar ceiling (ONR-200). `reservedUSD` is then the settled real spend plus any request in flight.
+    /// Nil: no dollar ceiling (ONR-200).
     public var ceilingUSD: Double?
     public var reportedTokens: Int?
+    /// Review (Codex, loop 3): the provider-reported cost of answered requests only (the kit's `settled_usd`); nil on a
+    /// ledger written before the kit recorded it.
+    public var settledUSD: Double? = nil
+
+    /// The one line the session popover shows. Only `settledUSD` is called spent; the rest is labelled as estimates.
+    public var line: String {
+        if let cap = ceilingUSD {
+            return String(format: "%d requests · $%.4f reserved / $%.2f session ceiling", requests, reservedUSD, cap)
+        }
+        guard let spent = settledUSD else {
+            return String(format: "%d requests · $%.4f held (estimates; provider cost not recorded) · no ceiling", requests, reservedUSD)
+        }
+        let held = max(0, reservedUSD - spent)
+        return held < 0.00005
+            ? String(format: "%d requests · $%.4f spent (provider-reported) · no ceiling", requests, spent)
+            : String(format: "%d requests · $%.4f spent (provider-reported) + $%.4f held (estimates for failed or in-flight requests) · no ceiling",
+                     requests, spent, held)
+    }
 
     public static func read(_ launch: HostedPreparedLaunch) -> HostedSessionUsage? {
         func object(_ path: String) -> [String: Any]? {
@@ -664,7 +683,7 @@ public struct HostedSessionUsage: Equatable, Sendable {
         for n in totals { let sum = total.addingReportingOverflow(n); total = sum.partialValue; overflow = overflow || sum.overflow }
         return HostedSessionUsage(requests: counters?["requests"] as? Int ?? 0,
             reservedUSD: counters?["reserved_usd"] as? Double ?? 0, ceilingUSD: cap,
-            reportedTokens: totals.isEmpty || overflow ? nil : total)
+            reportedTokens: totals.isEmpty || overflow ? nil : total, settledUSD: counters?["settled_usd"] as? Double)
     }
 }
 

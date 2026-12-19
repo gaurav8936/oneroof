@@ -114,6 +114,19 @@ final class HostedConnectionTests: XCTestCase {
         XCTAssertTrue((p.profile["shared_ledger"] as? String ?? "").hasSuffix("/spend-ledger.json"))
     }
 
+    func testONR200UsageLineCallsOnlyProviderReportedCostSpent() {
+        // Codex (review loop 3): a failed request's estimate was shown as "spent (provider-reported)".
+        let mixed = HostedSessionUsage(requests: 3, reservedUSD: 0.0456, ceilingUSD: nil, reportedTokens: 15_511, settledUSD: 0.0200)
+        XCTAssertTrue(mixed.line.contains("$0.0200 spent (provider-reported)"), mixed.line)
+        XCTAssertTrue(mixed.line.contains("$0.0256 held (estimates"), mixed.line)
+        let clean = HostedSessionUsage(requests: 2, reservedUSD: 0.0400, ceilingUSD: nil, reportedTokens: nil, settledUSD: 0.0400)
+        XCTAssertEqual(clean.line, "2 requests · $0.0400 spent (provider-reported) · no ceiling")
+        let old = HostedSessionUsage(requests: 1, reservedUSD: 0.0256, ceilingUSD: nil, reportedTokens: nil)
+        XCTAssertFalse(old.line.contains("spent"), "an older ledger without settled_usd never claims spend: \(old.line)")
+        let capped = HostedSessionUsage(requests: 1, reservedUSD: 0.1, ceilingUSD: 1, reportedTokens: nil, settledUSD: 0.02)
+        XCTAssertTrue(capped.line.contains("session ceiling"))
+    }
+
     func testApplyingSetupUsesOnlyReferencesAndChecksTheHelperResponse() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

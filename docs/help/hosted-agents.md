@@ -17,7 +17,7 @@ Open New session, choose OpenCode or Goose and the saved connection, and start a
 
 Answer native permissions in the terminal or in the Inbox. Goose's approval menu shows all four of its options there (Allow once, Always Allow, Deny, Cancel), each pressing its own key. OpenCode's allow options can only be picked in its terminal because its selection is shown by color; its Reject works from the Inbox (it sends Escape). When either agent finishes a turn, it waits in the Inbox with what it said last and a reply box. Unknown menus stay manual. The normal composer sends follow-up messages into the same live conversation.
 
-The session popover identifies provider/model and shows the request count and the spend so far (provider-reported). Reopening a running session reattaches; it does not send the opening twice. Closing or relaunching ends the live native conversation; relaunch starts a new one with retained budget counters. Save a handoff before ending important work.
+The session popover identifies provider/model and shows the request count, the spend the provider reported for answered requests, and separately the estimates still held for failed or in-flight requests. Reopening a running session reattaches; it does not send the opening twice. Closing or relaunching ends the live native conversation; relaunch starts a new one with retained budget counters. Save a handoff before ending important work.
 
 Hosted objective steps require `agent`, exact `model` and `hosted_connection_id`. Hosted loops support one bounded round with native approvals. Timed/recurring paid starts remain disabled.
 
