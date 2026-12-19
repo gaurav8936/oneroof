@@ -144,4 +144,85 @@ final class SessionContinuationTests: XCTestCase {
             XCTAssertTrue(line.contains(part), "\(part) missing from: \(line)")
         }
     }
+
+    // MARK: Review R2 (Antigravity)
+
+    private let roles: [CompanionRole] = [
+        .reviewer,
+        CompanionRole(id: "planner", title: "Planner", instructions: "check the plan", trigger: .plan),
+    ]
+
+    private func crewSource(_ companions: [Companion]) -> Session {
+        var s = source()
+        s.orchestration?.crew = CrewSetup(companions: companions, roundsPerChange: 3)
+        return s
+    }
+
+    private func makeCrew(_ src: Session, _ ov: ContinueOverrides) throws -> Session {
+        try SessionContinuation.make(from: src, opening: "go", overrides: ov, roles: roles).get()
+    }
+
+    private func active(_ s: Session) -> [AgentKind] {
+        (s.orchestration?.crew?.active(lead: s.agent, enabled: { _ in true }, roles: roles) ?? []).map(\.agent)
+    }
+
+    func test_R2_1_aReviewerOverrideChangesTheCrewThatRoundsStart() throws {
+        let src = crewSource([Companion(id: "c1", role: "reviewer", agent: .agy),
+                              Companion(id: "p1", role: "planner", agent: .codex)])
+        XCTAssertEqual(active(src), [.agy])
+        let s = try makeCrew(src, ContinueOverrides(reviewer: .codex, reviewerModel: "gpt-6"))
+        XCTAssertEqual(active(s), [.codex])
+        XCTAssertEqual(s.orchestration?.crew?.companions.first?.model, "gpt-6")
+        XCTAssertEqual(s.orchestration?.crew?.companions.count, 2)   // the plan companion stays
+        let line = SessionContinuation.summary(s, roles: roles)
+        XCTAssertTrue(line.contains("reviewer Codex · gpt-6"), line)
+        XCTAssertFalse(line.contains("Antigravity"), line)
+    }
+
+    func test_R2_1_aReviewerModelOverrideReachesTheCrewCompanion() throws {
+        let s = try makeCrew(crewSource([Companion(role: "reviewer", agent: .agy)]), ContinueOverrides(reviewerModel: "gemini-4"))
+        XCTAssertEqual(s.orchestration?.crew?.companions.first?.agent, .agy)
+        XCTAssertEqual(s.orchestration?.crew?.companions.first?.model, "gemini-4")
+    }
+
+    func test_R2_1_aCrewWithNoPerChangeCompanionGetsTheNamedReviewer() throws {
+        let s = try makeCrew(crewSource([Companion(role: "planner", agent: .codex)]), ContinueOverrides(reviewer: .agy))
+        XCTAssertEqual(active(s), [.agy])
+    }
+
+    func test_R2_1_noReviewEmptiesTheCrewAndTheSummarySaysSo() throws {
+        let s = try makeCrew(crewSource([Companion(role: "reviewer", agent: .agy), Companion(role: "planner", agent: .codex)]),
+                             ContinueOverrides(noReview: true))
+        XCTAssertEqual(s.orchestration?.adversarialReviewEnabled, false)
+        XCTAssertEqual(active(s), [])
+        XCTAssertEqual(s.orchestration?.crew?.companions.count, 0)
+        let line = SessionContinuation.summary(s, roles: roles)
+        XCTAssertTrue(line.contains("no review"), line)
+        XCTAssertFalse(line.contains("companion"), line)
+    }
+
+    func test_R2_1_aCrewThatWouldOnlyReviewWithTheLeadIsRefused() {
+        let src = crewSource([Companion(role: "reviewer", agent: .agy)])
+        guard case .failure = SessionContinuation.make(from: src, opening: "go", overrides: ContinueOverrides(agent: .agy),
+                                                       roles: roles) else { return XCTFail("the lead would review itself") }
+        guard case .failure = SessionContinuation.make(from: src, opening: "go", overrides: ContinueOverrides(reviewer: .claude),
+                                                       roles: roles) else { return XCTFail("the reviewer is the lead") }
+    }
+
+    func test_R2_2_aSessionWithoutReviewGetsTheNamedReviewer() throws {
+        var src = source()
+        src.orchestration = nil
+        let s = try SessionContinuation.make(from: src, opening: "go", overrides: ContinueOverrides(reviewer: .codex, reviewerModel: "gpt-6"),
+                                             initialCommit: "abc", roles: roles).get()
+        let o = try XCTUnwrap(s.orchestration)
+        XCTAssertTrue(o.adversarialReviewEnabled)
+        XCTAssertEqual(o.reviewerAgent, .codex)
+        XCTAssertEqual(o.reviewerModel, "gpt-6")
+        XCTAssertEqual(o.reviewPhase, .awaitingDeliverable)
+        XCTAssertEqual(o.initialCommit, "abc")
+        guard case .failure = SessionContinuation.make(from: src, opening: "go", overrides: ContinueOverrides(reviewer: .claude),
+                                                       roles: roles) else { return XCTFail("self-review must be refused") }
+        let none = try SessionContinuation.make(from: src, opening: "go", roles: roles).get()
+        XCTAssertNil(none.orchestration)   // no override: still no review set-up
+    }
 }
