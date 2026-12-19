@@ -105,7 +105,7 @@ final class EngineSwitchTests: XCTestCase {
 
     /// The real runtime, when this Mac has it: every engine answers the same sequence as native would.
     func testLiveRuntimeBothEnginesAgreeWithNativeRules() throws {
-        let exe = ReviewEngine.executablePath(projectsFolder: NSHomeDirectory() + "/Projects")
+        let exe = liveOrchExecutable()
         let status = ReviewEngine.probe(executable: exe)
         try XCTSkipUnless(status.available, "oneroof-orch runtime not installed: \(status.detail)")
         let db = NSTemporaryDirectory() + "engine-live-\(UUID().uuidString).sqlite"

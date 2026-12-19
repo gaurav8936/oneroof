@@ -88,7 +88,7 @@ final class OwnerResumeTests: XCTestCase {
 
     /// The real runtime: findings at the round limit pause the LangGraph graph; the owner's answer resumes it once.
     func testLiveRuntimeAsksTheOwnerThenTakesTheAnswerOnce() throws {
-        let exe = ReviewEngine.executablePath(projectsFolder: NSHomeDirectory() + "/Projects")
+        let exe = liveOrchExecutable()
         let status = ReviewEngine.probe(executable: exe)
         try XCTSkipUnless(status.available, "oneroof-orch runtime not installed: \(status.detail)")
         let db = NSTemporaryDirectory() + "owner-live-\(UUID().uuidString).sqlite"
@@ -115,5 +115,23 @@ final class OwnerResumeTests: XCTestCase {
                                                      executable: exe, checkpoint: db)) { e in
             XCTAssertTrue(ReviewEngine.isNothingPaused(e), "\(e)")
         }
+    }
+}
+
+/// Review R1 #2 · which runtime the live tests pick.
+final class LiveOrchRuntimeTests: XCTestCase {
+    func testTheEnvironmentWinsThenThisCheckoutThenTheAppDefault() throws {
+        XCTAssertEqual(liveOrchExecutable(env: ["ONEROOF_ORCH_BIN": "/x/oneroof-orch"]), "/x/oneroof-orch")
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("orch-\(UUID().uuidString)")
+        let bin = tmp.appendingPathComponent("orchestration/.venv/bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let exe = bin.appendingPathComponent("oneroof-orch")
+        FileManager.default.createFile(atPath: exe.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fakeTest = tmp.appendingPathComponent("app/Tests/OneRoofCoreTests/X.swift").path
+        XCTAssertEqual(liveOrchExecutable(env: [:], testFile: fakeTest), exe.path)
+        let elsewhere = tmp.appendingPathComponent("none/app/Tests/OneRoofCoreTests/X.swift").path
+        XCTAssertEqual(liveOrchExecutable(env: [:], testFile: elsewhere),
+                       ReviewEngine.executablePath(projectsFolder: NSHomeDirectory() + "/Projects", env: [:]))
     }
 }

@@ -187,3 +187,50 @@ async def test_maker_checker_stops_at_the_round_limit() -> None:
     )
     res = factory_result("T", out)
     assert (res.status, res.rounds_completed) == (RunStatus.NEEDS_DECISION, 2)
+
+
+@dataclass
+class RecordingExecutor(FakeExecutor):
+    """Records each step with the outputs it could see."""
+
+    seen: list[tuple[str, list[str]]] = field(default_factory=list)
+
+    def run_step(
+        self, *, step_id: str, agent: str, prompt: str, context: dict[str, Any]
+    ) -> tuple[bool, str]:
+        self.seen.append((step_id, sorted(context)))
+        return super().run_step(step_id=step_id, agent=agent, prompt=prompt, context=context)
+
+
+async def test_a_join_step_waits_for_every_dependency_and_runs_once() -> None:
+    """Review R1 #3: ``a -> b -> join`` and ``c -> join``: ``join`` runs once, after ``b`` and ``c``."""
+    spec = ObjectivePlanSpec(
+        title="t",
+        done_when="d",
+        steps=[
+            PlanStepSpec(id="a", title="a", agent="claude", prompt="pa"),
+            PlanStepSpec(id="b", title="b", agent="claude", prompt="pb", depends=["a"]),
+            PlanStepSpec(id="c", title="c", agent="claude", prompt="pc"),
+            PlanStepSpec(id="join", title="j", agent="claude", prompt="pj", depends=["b", "c"]),
+        ],
+    )
+    ex = RecordingExecutor()
+    out = await build_objective_plan_graph(spec).ainvoke(
+        {"outputs": {}}, context=ObjectivePlanContext(executor=ex)
+    )
+    joins = [ctx for step, ctx in ex.seen if step == "join"]
+    assert joins == [["a", "b", "c"]]
+    assert plan_result("T", out).status is RunStatus.COMPLETED
+
+
+@pytest.mark.parametrize("pattern", [RecipePattern.MAKER_CHECKER, RecipePattern.LOOP_UNTIL_CHECK])
+async def test_a_failed_first_maker_round_can_recover_in_round_two(pattern: RecipePattern) -> None:
+    """Review R1 #4: a round-1 maker failure must not latch the run as failed for every later round."""
+    maker = "maker" if pattern == RecipePattern.MAKER_CHECKER else "builder"
+    spec = FactoryRecipeSpec(id="r", name="r", pattern=pattern, task="t", roles={}, max_rounds=3)
+    ex = FakeExecutor(failing={f"{maker}-1"})
+    out = await build_factory_recipe_graph(pattern).ainvoke(
+        {"max_rounds": 3}, context=FactoryRecipeContext(spec=spec, executor=ex)
+    )
+    res = factory_result("T", out)
+    assert (res.status, res.rounds_completed) == (RunStatus.COMPLETED, 2)

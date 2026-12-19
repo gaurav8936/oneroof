@@ -57,6 +57,8 @@ class FactoryRecipeState(TypedDict):
     max_rounds: int
     round_num: int
     last_check_ok: bool
+    # Review R1 #4: this round's maker result (replaced each round); `failed` stays sticky for the other patterns.
+    last_maker_ok: bool
     parts: list[str]
     outputs: Annotated[dict[str, Any], merge_dicts]
     failed: Annotated[bool, operator.or_]
@@ -156,7 +158,7 @@ def _maker(maker_role: str) -> Node:
         return {
             "round_num": r,
             "outputs": {f"{maker_role}-{r}": out},
-            "failed": not ok,
+            "last_maker_ok": ok,
             "trace": trace_entry(maker_role, out, round=r),
         }
 
@@ -173,7 +175,7 @@ async def checker(state: FactoryRecipeState, runtime: Ctx) -> dict[str, Any]:
         f"checker round {r}: {ctx.spec.finish_check}",
         state.get("outputs", {}),
     )
-    done_ok = ok and not state.get("failed", False)
+    done_ok = ok and state.get("last_maker_ok", True)
     if done_ok:
         status = RunStatus.COMPLETED
     elif r >= state["max_rounds"]:

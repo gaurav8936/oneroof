@@ -257,3 +257,20 @@ def test_env_switcher_and_cli_demo(monkeypatch: pytest.MonkeyPatch) -> None:
     assert demo["langgraph"]["final_status"] == "approved"
     assert demo["openai_sdk"]["rounds_completed"] == demo["langgraph"]["rounds_completed"] == 2
     assert len(demo["langgraph"]["checkpoint_history"]) >= 5
+
+
+@pytest.mark.parametrize("pattern", [RecipePattern.MAKER_CHECKER, RecipePattern.LOOP_UNTIL_CHECK])
+def test_both_backends_recover_from_a_failed_first_maker_round(pattern: RecipePattern) -> None:
+    """Review R1 #4: a round-1 maker failure, then a clean round 2, completes on both backends."""
+    maker = "maker" if pattern == RecipePattern.MAKER_CHECKER else "builder"
+    spec = FactoryRecipeSpec(id="r", name="r", pattern=pattern, task="t", roles={}, max_rounds=3)
+    results = {}
+    for backend in (SDKBackend.OPENAI_SDK, SDKBackend.LANGGRAPH):
+        ex = ScriptedExecutor(step_script={f"{maker}-1": (False, "build broke")})
+        sw = OrchestrationSwitcher(
+            OrchestrationConfig(backend=backend, thread_id=f"rec-{backend.value}"), ex
+        )
+        res = sw.run_factory_recipe(spec)
+        results[backend] = (res.status, res.rounds_completed)
+    assert results[SDKBackend.OPENAI_SDK] == (RunStatus.COMPLETED, 2)
+    assert results[SDKBackend.LANGGRAPH] == results[SDKBackend.OPENAI_SDK]

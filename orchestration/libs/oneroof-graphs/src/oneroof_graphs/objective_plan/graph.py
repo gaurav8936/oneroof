@@ -108,7 +108,11 @@ def build_objective_plan_graph(
             if dep not in known:
                 msg = f"Step {s.id} depends on unknown step {dep}"
                 raise ValueError(msg)
-            graph.add_edge(dep, s.id)
+        # Review R1 #3: several dependencies are ONE join edge, so the step runs once, after all of them.
+        if len(s.depends) == 1:
+            graph.add_edge(s.depends[0], s.id)
+        elif s.depends:
+            graph.add_edge(list(s.depends), s.id)
         if not s.depends:
             graph.add_edge(START, s.id)
         if s.id not in has_dependents:
