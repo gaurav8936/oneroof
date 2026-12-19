@@ -123,6 +123,14 @@ final class HostedConnectionTests: XCTestCase {
         XCTAssertEqual(clean.line, "2 requests · $0.0400 spent (provider-reported) · no ceiling")
         let old = HostedSessionUsage(requests: 1, reservedUSD: 0.0256, ceilingUSD: nil, reportedTokens: nil)
         XCTAssertFalse(old.line.contains("spent"), "an older ledger without settled_usd never claims spend: \(old.line)")
+        // Antigravity (loop 3 R2): answer 1 cost $0.1620 (above its $0.0604 bound), request 2 failed with a $0.1416 estimate.
+        // Derived it showed $0.0400 held (or nothing); the kit's held_usd gives the exact $0.1416.
+        let over = HostedSessionUsage(requests: 2, reservedUSD: 0.2020, ceilingUSD: nil, reportedTokens: nil,
+                                      settledUSD: 0.1620, heldUSD: 0.1416)
+        XCTAssertTrue(over.line.contains("$0.1620 spent (provider-reported)") && over.line.contains("$0.1416 held"), over.line)
+        let hidden = HostedSessionUsage(requests: 2, reservedUSD: 0.2020, ceilingUSD: nil, reportedTokens: nil,
+                                        settledUSD: 0.2500, heldUSD: 0.1416)
+        XCTAssertTrue(hidden.line.contains("$0.1416 held"), "never hidden when the answer cost more: \(hidden.line)")
         let capped = HostedSessionUsage(requests: 1, reservedUSD: 0.1, ceilingUSD: 1, reportedTokens: nil, settledUSD: 0.02)
         XCTAssertTrue(capped.line.contains("session ceiling"))
     }

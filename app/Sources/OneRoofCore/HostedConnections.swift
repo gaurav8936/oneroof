@@ -647,6 +647,9 @@ public struct HostedSessionUsage: Equatable, Sendable {
     /// Review (Codex, loop 3): the provider-reported cost of answered requests only (the kit's `settled_usd`); nil on a
     /// ledger written before the kit recorded it.
     public var settledUSD: Double? = nil
+    /// Review (Antigravity, loop 3 R2): the estimates of failed and in-flight requests, as the kit records them
+    /// (`held_usd`); nil on older ledgers, where it can only be derived (inexact when an answer cost more than its bound).
+    public var heldUSD: Double? = nil
 
     /// The one line the session popover shows. Only `settledUSD` is called spent; the rest is labelled as estimates.
     public var line: String {
@@ -656,7 +659,7 @@ public struct HostedSessionUsage: Equatable, Sendable {
         guard let spent = settledUSD else {
             return String(format: "%d requests · $%.4f held (estimates; provider cost not recorded) · no ceiling", requests, reservedUSD)
         }
-        let held = max(0, reservedUSD - spent)
+        let held = heldUSD ?? max(0, reservedUSD - spent)
         return held < 0.00005
             ? String(format: "%d requests · $%.4f spent (provider-reported) · no ceiling", requests, spent)
             : String(format: "%d requests · $%.4f spent (provider-reported) + $%.4f held (estimates for failed or in-flight requests) · no ceiling",
@@ -683,7 +686,8 @@ public struct HostedSessionUsage: Equatable, Sendable {
         for n in totals { let sum = total.addingReportingOverflow(n); total = sum.partialValue; overflow = overflow || sum.overflow }
         return HostedSessionUsage(requests: counters?["requests"] as? Int ?? 0,
             reservedUSD: counters?["reserved_usd"] as? Double ?? 0, ceilingUSD: cap,
-            reportedTokens: totals.isEmpty || overflow ? nil : total, settledUSD: counters?["settled_usd"] as? Double)
+            reportedTokens: totals.isEmpty || overflow ? nil : total, settledUSD: counters?["settled_usd"] as? Double,
+            heldUSD: counters?["held_usd"] as? Double)
     }
 }
 
