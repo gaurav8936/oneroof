@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ONR-111 · schedule a NEW One Roof session for one task at a clock time (the schedule-session skill's command).
 
-    python3 schedule.py --at 23:00 --brief-file BRIEF.md --name "Production release" \
+    python3 bridge/schedule_session.py --at 23:00 --brief-file BRIEF.md --name "Production release" \
         [--agent claude] [--folder DIR] [--reviewer auto|codex|none|...] [--issue ONR-110] [--workstream CODE] \
         [--done-when TEXT] [--no-wake]
 
@@ -18,7 +18,7 @@ import shlex
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "bridge"))
+sys.path.insert(0, HERE)   # ONR-203: lives next to macrequests.py; the schedule-session skill is a card in labs-agentic-engineering
 import macrequests  # noqa: E402
 
 # The app's own folder (where it reads requests). Not ONEROOF_DATA: on a One Roof Mac that names the release data folder

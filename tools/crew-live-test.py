@@ -348,7 +348,7 @@ def schedule_case(case, w):
     with open(brief, "w") as f:
         f.write("Live test C4 (ONR-147). Reply with the single line: ONR-147 scheduled session started. "
                 "Then end this session: roof session kill self\n")
-    cmd = [sys.executable, os.path.join(REPO, "skills", "schedule-session", "schedule.py"), "--at", at.strftime("%H:%M"),
+    cmd = [sys.executable, os.path.join(REPO, "bridge", "schedule_session.py"), "--at", at.strftime("%H:%M"),
            "--name", "CREW C4 scheduled check", "--brief-file", brief, "--folder", w, "--reviewer", "none", "--no-wake",
            "--issue", "ONR-147"]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)

@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import macrequests  # noqa: E402
 
-spec = importlib.util.spec_from_file_location("schedule", os.path.join(HERE, "..", "..", "skills", "schedule-session", "schedule.py"))
+spec = importlib.util.spec_from_file_location("schedule", os.path.join(HERE, "..", "schedule_session.py"))
 schedule = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(schedule)
 
@@ -34,7 +34,7 @@ def load_with_env(env):
         for k in saved:
             os.environ.pop(k, None)
         os.environ.update(env)
-        sp = importlib.util.spec_from_file_location("schedule_env", os.path.join(HERE, "..", "..", "skills", "schedule-session", "schedule.py"))
+        sp = importlib.util.spec_from_file_location("schedule_env", os.path.join(HERE, "..", "schedule_session.py"))
         m = importlib.util.module_from_spec(sp)
         sp.loader.exec_module(m)
         return m.SUPPORT
