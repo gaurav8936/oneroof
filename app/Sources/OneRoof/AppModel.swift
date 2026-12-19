@@ -87,14 +87,23 @@ final class AppModel: ObservableObject {
     /// Sessions whose terminal is in its own window (runtime ids).
     @Published var poppedOut: Set<String> = []
     @Published var workstreams: [LinearWorkstream] = []
-    /// Usage windows per seat (Claude1, Claude2, Codex), refreshed every 30 s.
+    /// Usage windows per seat (Claude1, Claude2, Codex, Antigravity), refreshed from local feeds every 30 s and live
+    /// from provider APIs / CLIs every 3 min (plus on wake, foreground, panel open, or manual refresh).
     @Published var seats: [SeatUsage] = []
+    /// ONR-189: true while live provider usage probes are running.
+    @Published var refreshingUsage = false
+    /// ONR-189: when the last live provider usage refresh completed.
+    @Published var lastUsageRefresh: Date?
     /// LAB-1998: which agents are set up on this Mac (for the bottom bar); refreshed with the seats, at most every 10 min.
     @Published var dockFacts: DockSeats.Facts?
     /// LAB-3134: optional pre-selected model/provider/harness when opening New Session from `Evals › Models`.
     var pendingSessionPreset: NewSessionPreset?
-    private var antigravityQuotaAt = Date.distantPast
-    private var antigravityQuota: SeatUsage?
+    /// ONR-189: automatic live provider refresh interval (3 min) and wake/foreground throttle (60 s).
+    static let liveQuotaInterval: TimeInterval = 180
+    static let wakeQuotaThrottle: TimeInterval = 60
+    private var liveQuotaAt = Date.distantPast
+    private var liveQuotaInFlight = false
+    private var cachedLiveSeats: [String: SeatUsage] = [:]
     private var dockFactsAt = Date.distantPast
     /// v2 (CAP-26): the rule just learned from Always allow on a terminal's approval card, offered for Undo for 5 s.
     @Published var v2UndoRule: (decision: Decision, window: String)? = nil
@@ -278,6 +287,15 @@ final class AppModel: ObservableObject {
         DistributedNotificationCenter.default().addObserver(forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
                                                             object: nil, queue: .main) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self?.applyAppearance() }
+        }
+        // ONR-189: refresh live usage on wake from sleep and when returning to the app (throttled to 60 s).
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            self?.refreshSeats(liveIfOlderThan: Self.wakeQuotaThrottle)
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.refreshSeats(liveIfOlderThan: Self.wakeQuotaThrottle)
         }
         applyAppearance()
         resources.start(model: self)
@@ -893,29 +911,84 @@ final class AppModel: ObservableObject {
         createPlanned(s, launchNow: true)
     }
 
-    func refreshSeats(facts: Bool = false) {
+    func refreshSeats(facts: Bool = false, forceLive: Bool = false, liveIfOlderThan: TimeInterval? = nil) {
         let settings = self.settings
-        let wantFacts = facts || Date().timeIntervalSince(dockFactsAt) > 600
-        if wantFacts { dockFactsAt = Date() }
-        let shouldReadQuota = !SelfTest.isActive && Date().timeIntervalSince(antigravityQuotaAt) > 300
-            && ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_DEMO"] != "1"
-        if shouldReadQuota { antigravityQuotaAt = Date() }
+        let now = Date()
+        let wantFacts = facts || now.timeIntervalSince(dockFactsAt) > 600
+        if wantFacts { dockFactsAt = now }
+        let threshold = liveIfOlderThan ?? Self.liveQuotaInterval
+        let liveAllowed = !SelfTest.isActive && ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_DEMO"] != "1"
+        let shouldReadLive = liveAllowed && !liveQuotaInFlight && (forceLive || now.timeIntervalSince(liveQuotaAt) >= threshold)
+        if shouldReadLive {
+            liveQuotaInFlight = true
+            liveQuotaAt = now
+            refreshingUsage = true
+        }
+        let prevLive = cachedLiveSeats
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let u = Usage.all()
+            let passive = Usage.all()
             let f = wantFacts ? DockSeats.facts(settings: settings) : nil
+            let fastMerged = Usage.merge(passive: passive, live: [], previousLive: prevLive)
             DispatchQueue.main.async {
                 guard let self else { return }
-                let seats = u + [self.antigravityQuota].compactMap { $0 }
-                if self.seats != seats { self.seats = seats }
+                if self.seats != fastMerged { self.seats = fastMerged }
                 if let f, self.dockFacts != f { self.dockFacts = f }
             }
-            if shouldReadQuota, (f?.installed.contains(.agy) ?? AccountResolver.installed("agy")) {
-                let quota = Usage.antigravity()
+            guard shouldReadLive else { return }
+
+            let installed = f?.installed
+            let hasCodex = settings.isAgentEnabled(.codex) && (installed?.contains(.codex) ?? AccountResolver.installed("codex"))
+            let hasAgy = settings.isAgentEnabled(.agy) && (installed?.contains(.agy) ?? AccountResolver.installed("agy"))
+            let claudeAccounts = settings.isAgentEnabled(.claude) ? (f?.claudeAccounts ?? AccountResolver.claudeAccounts()) : []
+
+            final class LiveBox: @unchecked Sendable {
+                private let lock = NSLock()
+                var readings: [SeatUsage] = []
+                func add(_ list: [SeatUsage]) { lock.lock(); readings.append(contentsOf: list); lock.unlock() }
+                func add(_ item: SeatUsage?) { if let item { add([item]) } }
+            }
+            let box = LiveBox()
+            let group = DispatchGroup()
+
+            if hasCodex {
+                group.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    box.add(Usage.codexLiveAll())
+                    group.leave()
+                }
+            }
+            if !claudeAccounts.isEmpty {
+                group.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    box.add(Usage.claudeLive(accounts: claudeAccounts))
+                    group.leave()
+                }
+            }
+            if hasAgy {
+                group.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    box.add(Usage.antigravity())
+                    group.leave()
+                }
+            }
+
+            group.notify(queue: DispatchQueue.global(qos: .utility)) { [weak self] in
+                let freshPassive = Usage.all()
+                let freshLive = box.readings
+                let finishAt = Date()
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.antigravityQuota = quota
-                    let seats = self.seats.filter { $0.seat != AgentKind.agy.displayName } + [quota].compactMap { $0 }
-                    if self.seats != seats { self.seats = seats }
+                    for u in freshLive { self.cachedLiveSeats[u.seat] = u }
+                    let merged = Usage.merge(passive: freshPassive, live: freshLive, previousLive: self.cachedLiveSeats, now: finishAt)
+                    if self.seats != merged { self.seats = merged }
+                    if !freshLive.isEmpty { self.lastUsageRefresh = finishAt }
+                    self.refreshingUsage = false
+                    self.liveQuotaInFlight = false
+                    if !freshLive.isEmpty {
+                        DispatchQueue.global(qos: .utility).async {
+                            Usage.saveLiveSnapshot(merged, now: finishAt)
+                        }
+                    }
                 }
             }
         }

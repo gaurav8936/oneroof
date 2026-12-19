@@ -253,6 +253,7 @@ def flashback(support, date=""):
 def codex(folder):
     try:
         files = sorted((folder / "sessions").rglob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+        fallback = None
         for p in files[:40]:
             with p.open("rb") as f:
                 f.seek(max(0, p.stat().st_size - 524288))
@@ -260,24 +261,45 @@ def codex(folder):
                     if b'"rate_limits"' in line:
                         row = obj(parse(line))
                         limits = obj(row.get("payload")).get("rate_limits") or row.get("rate_limits")
-                        if isinstance(limits, dict):
-                            return limits, p.stat().st_mtime
+                        if not isinstance(limits, dict):
+                            continue
+                        primary, secondary = obj(limits.get("primary")), obj(limits.get("secondary"))
+                        if primary.get("used_percent") is None and secondary.get("used_percent") is None:
+                            continue
+                        updated = stamp(row.get("timestamp")) or p.stat().st_mtime
+                        limit_id = (limits.get("limit_id") or "").lower()
+                        if not limit_id or limit_id == "codex":
+                            return limits, updated
+                        if fallback is None:
+                            fallback = (limits, updated)
+        if fallback is not None:
+            return fallback
     except OSError:
         pass
     return {}, None
 
 
 def usage(support, home):
-    seats = []
+    now = time.time()
+    by_name = {}
+
+    def consider(name, five, week, updated):
+        ts = stamp(updated) or 0
+        if five is None and week is None:
+            return
+        cur = by_name.get(name)
+        if cur is None or ts >= cur["_ts"]:
+            by_name[name] = dict(name=name, five=five, week=week, stale=now - ts > 21600, _ts=ts)
 
     def add(name, limits, updated):
         def percent(key, alt):
             win = obj(limits.get(key) or limits.get(alt))
+            reset = stamp(win.get("resets_at") or win.get("resetsAt"))
+            if reset is not None and reset <= now:
+                return None
             v = win.get("used_percentage", win.get("used_percent"))
             return max(0, min(100, v)) if isinstance(v, (float, int)) and math.isfinite(v) else None
-        five, week = percent("five_hour", "primary"), percent("seven_day", "secondary")
-        if five is not None or week is not None:
-            seats.append(dict(name=name, five=five, week=week, stale=time.time() - (stamp(updated) or 0) > 21600))
+        consider(name, percent("five_hour", "primary"), percent("seven_day", "secondary"), updated)
 
     for p in sorted((Path(support) / "usage").glob("*.json")):
         data = obj(runplace._read_json(p))
@@ -285,6 +307,22 @@ def usage(support, home):
     for folder in Path(home).glob(".codex*"):
         if re.fullmatch(r"\.codex(-\d+)?", folder.name):
             add("Codex" + folder.name[7:], *codex(folder))
+    live = obj(runplace._read_json(Path(support) / "usage-live.json"))
+    for item in live.get("seats") if isinstance(live.get("seats"), list) else []:
+        row = obj(item)
+        name = row.get("seat")
+        if not isinstance(name, str) or not name:
+            continue
+        def live_pct(key, reset_key):
+            reset = stamp(row.get(reset_key))
+            if reset is not None and reset <= now:
+                return None
+            v = row.get(key)
+            return max(0, min(100, v)) if isinstance(v, (float, int)) and math.isfinite(v) else None
+        consider(name, live_pct("five_hour", "five_hour_resets"), live_pct("seven_day", "seven_day_resets"),
+                 row.get("updated") or live.get("updated"))
+
+    seats = [{k: v for k, v in s.items() if k != "_ts"} for s in by_name.values()]
     return dict(seats=sorted(seats, key=lambda s: -max(s["five"] or 0, s["week"] or 0)))
 
 

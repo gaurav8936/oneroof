@@ -73,14 +73,36 @@ def check_digest(tmp_path):
 
 
 def check_seats_and_stories(tmp_path):
-    write(tmp_path / "usage/Claude1.json", dict(updated=time.time(), rate_limits=dict(
-        five_hour=dict(used_percentage=0), seven_day=dict(used_percentage=95))))
-    write(tmp_path / ".codex-2/sessions/log.jsonl", dict(payload=dict(rate_limits=dict(primary=dict(used_percent=23)))))
+    now = time.time()
+    write(tmp_path / "usage/Claude1.json", dict(updated=now, rate_limits=dict(
+        five_hour=dict(used_percentage=0, resets_at=now + 3600),
+        seven_day=dict(used_percentage=95, resets_at=now + 86400))))
+    write(tmp_path / "usage/Claude2.json", dict(updated=now - 500, rate_limits=dict(
+        five_hour=dict(used_percentage=88, resets_at=now - 60),
+        seven_day=dict(used_percentage=12, resets_at=now + 86400))))
+    log = tmp_path / ".codex-2/sessions/log.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(
+        json.dumps(dict(payload=dict(rate_limits=dict(limit_id="codex", primary=dict(used_percent=23, resets_at=now + 3600))))) + "\n" +
+        json.dumps(dict(payload=dict(rate_limits=dict(limit_id="premium", primary=None, secondary=None)))) + "\n"
+    )
     with patch.object(dp.desk, "mac_vitals", return_value={}):
         page = dp.home([], tmp_path / "none", tmp_path, tmp_path, [dict(key="A-1", status="In Review", title="Ship")])
     assert page["lead"]["kind"] == "seat"
     assert page["stories"][0]["kind"] == "issue"
-    assert [(s["name"], s["five"], s["week"]) for s in page["seats"]] == [("Claude1", 0, 95), ("Codex2", 23, None)]
+    assert [(s["name"], s["five"], s["week"]) for s in page["seats"]] == [
+        ("Claude1", 0, 95), ("Codex2", 23, None), ("Claude2", None, 12)
+    ]
+    # Live snapshot overrides older passive log without duplicating Codex2 and adds Antigravity.
+    write(tmp_path / "usage-live.json", dict(updated=now + 10, seats=[
+        dict(seat="Codex2", five_hour=5, five_hour_resets=now + 3600, seven_day=40, seven_day_resets=now + 86400, updated=now + 10),
+        dict(seat="Antigravity", five_hour=3, five_hour_resets=now + 3600, seven_day=25, seven_day_resets=now + 86400, updated=now + 10),
+    ]))
+    merged = dp.usage(tmp_path, tmp_path)["seats"]
+    by_name = {s["name"]: s for s in merged}
+    assert len(merged) == 4
+    assert by_name["Codex2"]["five"] == 5 and by_name["Codex2"]["week"] == 40
+    assert by_name["Antigravity"]["week"] == 25
 
 
 def check_bad_files(tmp_path):
