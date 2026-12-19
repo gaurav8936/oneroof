@@ -5,6 +5,7 @@
 * ``objective_plan``  — an objective's steps as a dependency graph
 * ``factory_recipe``  — the five recipe patterns (pipeline, maker/checker, loop-until-check, two answers + judge,
   fan-out/merge)
+* ``use_case_run``    — one case through a use case's recipe, with a sign-off that pauses for a person (VLN-270)
 * ``checkpoint``      — checkpointers by URL (memory, SQLite, Postgres)
 
 Each graph module has a ``build_<name>_graph(..., checkpointer=None, store=None)`` factory that returns a compiled

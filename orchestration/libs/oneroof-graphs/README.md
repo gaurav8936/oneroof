@@ -9,6 +9,7 @@ dropped into that repo's `libs/` unchanged.
 | `review_loop` | coder → parallel reviewers (`Send`) → decide → owner gate | `build_review_loop_graph(checkpointer=None, store=None)` |
 | `objective_plan` | an objective's steps as a dependency graph | `build_objective_plan_graph(spec, checkpointer=None, store=None)` |
 | `factory_recipe` | pipeline · maker/checker · loop-until-check · two answers + judge · fan-out/merge | `build_factory_recipe_graph(pattern, checkpointer=None, store=None)` |
+| `use_case_run` | one case through a use case's recipe: never rules first, a node per step, a held gate ends the run, optional `sign_off` that pauses (`interrupt`) until a person signs off or sends back (`Command(resume=SignOff(...))`); the steps run through a `StepExecutor` in the context. Veylan Studio runs its use cases on it (VLN-270) | `build_use_case_run_graph(steps, sign_off=False, checkpointer=None, store=None)` |
 | `checkpoint` | `get_checkpointer(url)` and `async_checkpointer(url)` for `memory://`, SQLite and Postgres | |
 
 Every factory returns `CompiledStateGraph[State, Context, Input, Output]` with typed input, output and context

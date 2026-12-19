@@ -13,6 +13,7 @@ from oneroof_graphs.factory_recipe import graph as factory_recipe
 from oneroof_graphs.objective_plan import graph as objective_plan
 from oneroof_graphs.review_decision import graph as review_decision
 from oneroof_graphs.review_loop import graph as review_loop
+from oneroof_graphs.use_case_run import graph as use_case_run
 
 LIB = Path(__file__).resolve().parents[1]
 
@@ -25,6 +26,9 @@ BUILDERS: dict[str, Callable[[], CompiledStateGraph[Any, Any, Any, Any]]] = {
     "review_loop": review_loop.build_review_loop_graph,
     "objective_plan": lambda: objective_plan.build_objective_plan_graph(PLAN),
     "factory_recipe": lambda: factory_recipe.build_factory_recipe_graph(RecipePattern.PIPELINE),
+    "use_case_run": lambda: use_case_run.build_use_case_run_graph(
+        ["read", "decide"], sign_off=True
+    ),
 }
 
 
