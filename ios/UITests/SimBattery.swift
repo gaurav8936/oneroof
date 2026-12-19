@@ -199,9 +199,35 @@ final class SimBattery: XCTestCase {
             let bottom = app.buttons["Back to bottom"]
             check(bottom.waitForExistence(timeout: 3), "Back to bottom shows once scrolled back")
             shot("4-scrolled-back")
+            // ONR-212: Claude Code draws its own "Jump to bottom (click) ↓" line while scrolled back; the phone reads it
+            let drawsLine = agent == "claude"
+            if drawsLine {
+                check(waitFor("agent's line", timeout: 4) { ($0["marker"] ?? "-") != "-" }, "Claude's own Jump to bottom line is seen on the screen (marker \(line()["marker"] ?? "-"))")
+            }
+            let clicks0 = int("clicks")
             if bottom.exists { bottom.tap() }
             check(waitFor("home", timeout: 8) { $0["away"] == "false" }, "Back to bottom returns to the newest line (back \(int("back")))")
             check(waitFor("button gone", timeout: 3) { _ in !self.app.buttons["Back to bottom"].exists }, "Back to bottom hides at the bottom")
+            if drawsLine {
+                check(int("clicks") > clicks0, "Back to bottom clicked Claude's own line (clicks \(clicks0) → \(int("clicks")))")
+                check(waitFor("line gone", timeout: 4) { ($0["marker"] ?? "-") == "-" }, "Claude's line is gone: really at the bottom")
+                // ONR-212: a tap on Claude's own line works too (it was a dead tap: the phone never sent a click)
+                drag(from: 0.35, to: 0.75)
+                if waitFor("line again", timeout: 4, { ($0["markerat"] ?? "-") != "-" }) {
+                    let xy = (line()["markerat"] ?? "-").split(separator: ",").compactMap { Double($0) }
+                    shot("4b-line-before-tap")
+                    // Review R1 #4: the line can go between the wait and this read; never index an empty spot
+                    guard xy.count == 2 else { check(false, "Claude's line has a spot to tap (markerat \(line()["markerat"] ?? "-"))"); return }
+                    let c1 = int("clicks")
+                    app.coordinate(withNormalizedOffset: CGVector(dx: xy[0], dy: xy[1])).tap()
+                    check(waitFor("home by the line", timeout: 8) { $0["away"] == "false" && ($0["marker"] ?? "-") == "-" },
+                          "a tap on Claude's own Jump to bottom line returns to the newest line")
+                    check(int("clicks") > c1, "the tap on the line sent a click (clicks \(c1) → \(int("clicks")))")
+                    check(int("typed") == typed0, "the tap on the line typed nothing")
+                } else {
+                    check(false, "Claude's line shows again after a second swipe back")
+                }
+            }
         } else if alt, Int(line()["milestones"] ?? "0") ?? 0 > 0 {
             check(line()["inplace"] == "true", "turn bar on: full-screen agent: swipe down opens the phone's own history in place")
             if app.buttons["Back to the live terminal"].exists { app.buttons["Back to the live terminal"].tap(); usleep(400_000) }

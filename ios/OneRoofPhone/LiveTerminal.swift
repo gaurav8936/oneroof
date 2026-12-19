@@ -29,6 +29,9 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     /// ONR-71 (owner 12-15: "simple scrolling, and back to bottom"): how far the phone has scrolled the agent's own
     /// view back (wheel steps up minus down), so Back to bottom can bring it home exactly.
     @Published private(set) var scrolledBack = 0
+    /// ONR-212 · the agent's own "Jump to bottom (click) ↓" line, when its screen shows one (read after output arrives).
+    @Published private(set) var jumpMarker: BackToBottom.Marker?
+    private var markerCheckScheduled = false
     let view: TerminalView
     var onOpenViewer: ((URL) -> Void)?
     var onSelectText: (() -> Void)?
@@ -156,14 +159,17 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         let sz = sessionSize.map { "\($0.cols)x\($0.rows)" } ?? "-"
         return "state=\(state) alt=\(t.isCurrentBufferAlternate) ticks=\(ticksSent) typed=\(typedSent) " +
                "took=\(tookSizeOnOpen) holds=\(holdsSize) size=\(sz) ydisp=\(t.buffer.yDisp) offset=\(Int(view.contentOffset.y)) bottom=\(Int(max(0, view.contentSize.height - view.bounds.height))) " +
-               "feeds=\(feeds) blank=\(blankReattaches) lasttyped=\(lastTyped) sent=\(inputSent) scrollsent=\(scrollInputSent) lastscroll=\(lastScrollSent) back=\(scrolledBack) away=\(isAwayFromBottom)"
+               "feeds=\(feeds) blank=\(blankReattaches) lasttyped=\(lastTyped) sent=\(inputSent) scrollsent=\(scrollInputSent) lastscroll=\(lastScrollSent) back=\(scrolledBack) away=\(isAwayFromBottom) marker=\(jumpMarker.map { "\($0.row):\($0.col)" } ?? "-") clicks=\(clicksSent) markerat=\(markerSpot)"
     }
 
     nonisolated func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     nonisolated func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         MainActor.assumeIsolated {
-            if g === linkTap { return link(at: g.location(in: view)) != nil }   // only a tap on a link is ours
+            if g === linkTap {   // only a tap on a link, or on the agent's jump-to-bottom line (ONR-212), is ours
+                let p = g.location(in: view)
+                return tapsMarker(p) || link(at: p) != nil
+            }
             if g === pressHold { return true }
             if container.zoomScale > 1 || container.pinchGestureRecognizer?.state == .changed { return false }
             guard let pan = g as? UIPanGestureRecognizer, view.getTerminal().isCurrentBufferAlternate else { return false }
@@ -353,7 +359,9 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     @objc private func tapLink(_ g: UITapGestureRecognizer) {
-        guard g.state == .ended, let u = link(at: g.location(in: view)) else { return }
+        guard g.state == .ended else { return }
+        if tapsMarker(g.location(in: view)) { backToBottom(); return }   // ONR-212
+        guard let u = link(at: g.location(in: view)) else { return }
         if u.scheme != "mailto", let onOpenViewer { onOpenViewer(u) }
         else { UIApplication.shared.open(u) }
     }
@@ -714,7 +722,65 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             self.outBuffer.removeAll(keepingCapacity: true)
             self.feeds += 1
             self.view.feed(byteArray: bytes[...])
+            self.scheduleMarkerCheck()
         }
+    }
+
+    /// ONR-212 · look at the foot of the agent's screen for its jump-to-bottom line (at most five times a second).
+    private func scheduleMarkerCheck() {
+        guard !markerCheckScheduled else { return }
+        markerCheckScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            self.markerCheckScheduled = false
+            self.checkMarker()
+        }
+    }
+
+    private func checkMarker() {
+        let t = view.getTerminal()
+        let found: BackToBottom.Marker?
+        if t.isCurrentBufferAlternate {
+            // Review R1 #3: cell by cell (getText drops a wide character's second cell and shifts the columns)
+            let lines = (0..<t.rows).map { r in BackToBottom.row(cells: (0..<t.cols).map { t.getCharacter(col: $0, row: r) }) }
+            found = BackToBottom.marker(in: lines)
+        } else {
+            found = nil
+        }
+        let was = jumpMarker != nil, now = found != nil
+        let back = BackToBottom.stepsAfter(markerWas: was, markerIs: now, scrolledBack: scrolledBack)
+        if back != scrolledBack { scrolledBack = back }
+        pending = CGFloat(BackToBottom.pendingAfter(markerWas: was, markerIs: now, pending: Double(pending)))   // Review R1 #1
+        if was && !now && momentum < 0 { momentum = 0 }
+        if found != jumpMarker { jumpMarker = found }
+    }
+
+    /// ONR-212 · press and release the left button on the agent's jump-to-bottom line (what a click on the Mac does).
+    private func clickMarker(_ m: BackToBottom.Marker) -> Bool {
+        let t = view.getTerminal()
+        guard t.mouseMode != .off else { return false }
+        let col = min(max(0, m.center), t.cols - 1), row = min(max(0, m.row), t.rows - 1)
+        scrolling = true   // a click the phone makes for the person never takes the session's size
+        t.sendEvent(buttonFlags: t.encodeButton(button: 0, release: false, shift: false, meta: false, control: false), x: col, y: row)
+        t.sendEvent(buttonFlags: t.encodeButton(button: 0, release: true, shift: false, meta: false, control: false), x: col, y: row)
+        scrolling = false
+        clicksSent += 1
+        return true
+    }
+    private(set) var clicksSent = 0
+    /// ONR-212 (battery): the middle of the agent's jump-to-bottom line as a fraction of the window, or "-".
+    private var markerSpot: String {
+        guard let m = jumpMarker, let w = view.window, w.bounds.width > 0, w.bounds.height > 0 else { return "-" }
+        let c = cell
+        let p = view.convert(CGPoint(x: (CGFloat(m.center) + 0.5) * c.width, y: view.contentOffset.y + (CGFloat(m.row) + 0.5) * c.height), to: w)
+        return String(format: "%.4f,%.4f", p.x / w.bounds.width, p.y / w.bounds.height)
+    }
+
+    /// ONR-212 · a tap on the agent's jump-to-bottom line.
+    private func tapsMarker(_ p: CGPoint) -> Bool {
+        guard let m = jumpMarker else { return false }
+        let c = screenCell(p)
+        return BackToBottom.hit(m, row: c.row, col: c.col)
     }
 
     private func receive() {
@@ -791,8 +857,9 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     /// ONR-71 · the session is not at its newest line: the agent's view was scrolled back, or (a shell, normal screen)
     /// the phone's own scrollback is.
     var isAwayFromBottom: Bool {
-        if view.getTerminal().isCurrentBufferAlternate { return scrolledBack > 0 }
-        return view.contentOffset.y < max(0, view.contentSize.height - view.bounds.height) - 4
+        let alt = view.getTerminal().isCurrentBufferAlternate
+        return BackToBottom.away(alternate: alt, scrolledBack: scrolledBack, marker: alt ? jumpMarker : nil,
+                                 phoneAway: !alt && view.contentOffset.y < max(0, view.contentSize.height - view.bounds.height) - 4)
     }
 
     /// ONR-71 · Back to bottom: scroll the agent's view down exactly as far as the phone took it back, or jump the
@@ -800,7 +867,15 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     func backToBottom() {
         if view.getTerminal().isCurrentBufferAlternate {
             momentum = 0
-            pending = -CGFloat(scrolledBack)
+            // ONR-212: the agent's own line is the sure way home (its click goes straight to the newest line); the
+            // phone's step count is only a fallback for agents that draw no such line, and it can drift.
+            if let m = jumpMarker, clickMarker(m) {
+                pending = 0
+                scrolledBack = 0
+                scheduleMarkerCheck()
+                return
+            }
+            pending = -CGFloat(jumpMarker != nil ? max(scrolledBack, 400) : scrolledBack)
             if lastPoint == .zero { lastPoint = CGPoint(x: view.bounds.midX, y: view.bounds.midY) }
             startLink()
         } else {

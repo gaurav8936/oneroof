@@ -37,3 +37,7 @@ mkdir -p "$out/crew"   # ONR-155 · the iPhone's Crew choice
 cp OneRoofPhone/CrewLogic.swift "$out/crew/"
 cp Tests/crew_tests.swift "$out/crew/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -o "$out/c" "$out/crew/"*.swift && "$out/c"
+mkdir -p "$out/bottom"   # ONR-212 · Back to bottom from the agent's screen
+cp OneRoofPhone/BackToBottomLogic.swift "$out/bottom/"
+cp Tests/back_to_bottom_tests.swift "$out/bottom/main.swift"
+PATH=/usr/bin:/bin:$PATH swiftc -o "$out/b" "$out/bottom/"*.swift && "$out/b"
