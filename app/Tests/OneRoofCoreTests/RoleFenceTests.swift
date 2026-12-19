@@ -39,6 +39,43 @@ final class RoleFenceTests: XCTestCase {
         XCTAssertNotNil(try? JSONSerialization.jsonObject(with: Data(settings.utf8)))
     }
 
+    // ONR-199: a lead session started in ~/Projects has the review folder INSIDE its tree; Antigravity's deny beats
+    // --add-dir, so denying the whole tree refused every verdict (reproduced with agy 12-18). Deny the siblings instead.
+    func test_agyDenies_leadTreeContainsReviewFolder_keepsVerdictAndScratchWritable() {
+        let tree: [String: [String]] = [
+            "/P": ["labs", "veylan", "notes.md"],
+            "/P/labs": ["oneroof", "labs-data"],
+            "/P/labs/oneroof": ["app", "scratchpad"],
+            "/P/labs/oneroof/scratchpad": ["review-loops", "other"],
+            "/P/labs/oneroof/scratchpad/review-loops": ["S1", "S2"],
+        ]
+        let verdict = "/P/labs/oneroof/scratchpad/review-loops/S1"
+        let scratch = verdict + "/companions/reviewer-1"
+        let d = RoleProfile.agyWriteDenies(leadTree: "/P", writable: [scratch, verdict], list: { tree[$0] ?? [] })
+        XCTAssertEqual(Set(d), ["/P/veylan", "/P/notes.md", "/P/labs/labs-data", "/P/labs/oneroof/app",
+                                "/P/labs/oneroof/scratchpad/other", "/P/labs/oneroof/scratchpad/review-loops/S2"])
+        for w in [verdict, scratch, verdict + "/round-1/verdict.md"] {
+            XCTAssertFalse(d.contains { w == $0 || w.hasPrefix($0 + "/") }, "\(w) must stay writable")
+        }
+        XCTAssertFalse(d.contains("/P"), "never the whole lead tree when it holds the verdict folder")
+    }
+
+    func test_agyDenies_reviewFolderOutsideLeadTree_deniesTheTree() {
+        XCTAssertEqual(RoleProfile.agyWriteDenies(leadTree: "/r/repo/", writable: ["/s/scratch", "/s/verdict"], list: { _ in ["x"] }),
+                       ["/r/repo"])
+        XCTAssertEqual(RoleProfile.agyWriteDenies(leadTree: "/r/repo", writable: ["/r/repository/v"], list: { _ in [] }),
+                       ["/r/repo"], "a sibling that only shares a prefix is not inside")
+    }
+
+    func test_agyCompanion_settingsJSON_listsEveryDeny() {
+        let a = RoleProfile.companion(agent: .agy, leadTree: lead, scratch: scratch, verdictFolder: verdict)
+        let settings = a.args[a.args.firstIndex(of: "--settings")! + 1]
+        let obj = try? JSONSerialization.jsonObject(with: Data(settings.utf8)) as? [String: [String: [String]]]
+        let deny = obj?["permissions"]?["deny"] ?? []
+        XCTAssertEqual(deny, RoleProfile.agyWriteDenies(leadTree: lead, writable: [scratch, verdict]).map { "write_file(\($0))" })
+        XCTAssertFalse(deny.isEmpty)
+    }
+
     func test_companion_kimi_blockedWithReason() {
         let f = RoleProfile.companion(agent: .kimi, leadTree: lead, scratch: scratch, verdictFolder: verdict)
         XCTAssertEqual(f.unavailable, RoleProfile.kimiCompanionReason)

@@ -80,7 +80,10 @@ public enum RoleProfile {
             // included folders; plan-free yolo so it never asks.
             f.args = ["--approval-mode", "yolo", "--sandbox"] + (verdictFolder.isEmpty ? [] : ["--include-directories", verdictFolder])
         case .agy:
-            let settings = "{\"permissions\":{\"deny\":[\"write_file(\(leadTree))\"]}}"
+            // ONR-199: Antigravity's deny beats --add-dir, so a deny on a lead tree that CONTAINS the scratch or verdict
+            // folder (a session started in ~/Projects) refused every verdict. Deny the lead tree's other entries instead.
+            let rules = agyWriteDenies(leadTree: leadTree, writable: writable).map { "\"write_file(\($0))\"" }
+            let settings = "{\"permissions\":{\"deny\":[\(rules.joined(separator: ","))]}}"
             f.args = ["--dangerously-skip-permissions", "--sandbox"] + writable.flatMap { ["--add-dir", $0] } + ["--settings", settings]
         case .kimi:
             f.unavailable = kimiCompanionReason
@@ -93,6 +96,36 @@ public enum RoleProfile {
             f.unavailable = CrewSetup.unavailable(agent) ?? "\(agent.displayName) cannot be a fenced companion."
         }
         return f
+    }
+
+    /// ONR-199 · the paths an Antigravity companion's `write_file` is denied. The lead tree itself when no writable folder
+    /// sits inside it; otherwise every entry of the lead tree except the path down to each writable folder (each
+    /// level's other entries), so the scratch and verdict folders stay writable and the rest of the tree does not.
+    /// Its `--sandbox` shell is held to the `--add-dir` folders on its own. `list` returns a folder's entry names.
+    public static func agyWriteDenies(leadTree: String, writable: [String],
+                                      list: (String) -> [String] = { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }) -> [String] {
+        func norm(_ p: String) -> String { p.count > 1 && p.hasSuffix("/") ? String(p.dropLast()) : p }
+        let root = norm(leadTree)
+        guard !root.isEmpty else { return [] }
+        let inside = writable.map(norm).filter { $0 == root || $0.hasPrefix(root + "/") }
+        if inside.isEmpty { return [root] }
+        if inside.contains(root) { return [] }   // the lead tree is itself writable: nothing to deny inside it
+        var denies: [String] = []
+        var folders: Set<String> = [root]          // folders on the way down to a writable folder
+        for w in inside {
+            var p = w
+            while p != root { p = (p as NSString).deletingLastPathComponent; folders.insert(p) }
+        }
+        let keep = Set(inside)
+        for folder in folders.sorted() {
+            for name in list(folder).sorted() {
+                let child = folder + "/" + name
+                if folders.contains(child) || keep.contains(child) { continue }
+                if keep.contains(where: { child.hasPrefix($0 + "/") }) { continue }
+                denies.append(child)
+            }
+        }
+        return denies
     }
 
     /// ONR-131 · an OpenCode companion's run: read `leadTree`, write only `scratch` and `verdictRoot` (the session's
