@@ -153,6 +153,34 @@ public enum RoleProfile {
         (args + writable).contains { $0.range(of: #"/review-loops/[^/]+/round-\d+/?$"#, options: .regularExpression) != nil }
     }
 
+    /// ONR-171 · an Antigravity companion started before ONR-199 whose `write_file` deny covers one of its own `--add-dir`
+    /// folders (e.g. `deny write_file(~/Projects)` with the verdict folder inside it): Antigravity's deny beats
+    /// `--add-dir`, so every verdict it writes is refused. Seen 2026-12-19 on a reviewer reused across rounds.
+    public static func agyDenyBlocksOwnFolders(args: [String]) -> Bool {
+        var dirs: [String] = [], denies: [String] = []
+        var i = 0
+        while i < args.count {
+            if args[i] == "--add-dir", i + 1 < args.count { dirs.append(args[i + 1]); i += 2; continue }
+            if args[i] == "--settings", i + 1 < args.count,
+               let data = args[i + 1].data(using: .utf8),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let rules = (json["permissions"] as? [String: Any])?["deny"] as? [String] {
+                for r in rules where r.hasPrefix("write_file(") && r.hasSuffix(")") {
+                    denies.append(String(r.dropFirst("write_file(".count).dropLast()))
+                }
+                i += 2; continue
+            }
+            i += 1
+        }
+        func norm(_ p: String) -> String { p.count > 1 && p.hasSuffix("/") ? String(p.dropLast()) : p }
+        return denies.map(norm).contains { d in dirs.map(norm).contains { $0 == d || $0.hasPrefix(d + "/") } }
+    }
+
+    /// ONR-171 · the companion's fence cannot let it write a verdict in a later round.
+    public static func cannotWriteLaterVerdicts(agent: AgentKind, args: [String], writable: [String]) -> Bool {
+        roundOnlyFence(args: args, writable: writable) || (agent == .agy && agyDenyBlocksOwnFolders(args: args))
+    }
+
     public static let claudeReadOnlyBash: [String] = [
         "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)", "Bash(git status*)", "Bash(git blame*)",
         "Bash(git -C * diff*)", "Bash(git -C * log*)", "Bash(git -C * show*)", "Bash(git -C * status*)",

@@ -153,4 +153,56 @@ final class VerdictFenceTests: XCTestCase {
         let f = RoleProfile.companion(agent: .agy, leadTree: "/w", scratch: base + "/companions/c", verdictFolder: base)
         XCTAssertTrue(f.writable.contains(base), "every round-N folder lies inside the session folder")
     }
+
+    /// The live case of 2026-12-19: an Antigravity reviewer started on dev.23 (before ONR-199) with a deny over the whole
+    /// workspace; its verdict folder sits inside it, so Antigravity refused every later verdict and it was still reused.
+    func test_ONR171_agyReviewerWhoseDenyCoversItsOwnFoldersIsReplaced() {
+        let base = "/Users/x/Projects/labs/oneroof/scratchpad/review-loops/AAC8B084"
+        let stale = ["--dangerously-skip-permissions", "--sandbox", "--add-dir", base + "/companions/reviewer-2", "--add-dir", base,
+                     "--settings", #"{"permissions":{"deny":["write_file(/Users/x/Projects)"]}}"#]
+        XCTAssertFalse(RoleProfile.roundOnlyFence(args: stale, writable: []), "the old check missed it: why it was reused")
+        XCTAssertTrue(RoleProfile.agyDenyBlocksOwnFolders(args: stale))
+        XCTAssertTrue(RoleProfile.cannotWriteLaterVerdicts(agent: .agy, args: stale, writable: []))
+        // Today's fence (ONR-199) denies the lead tree's other entries, never a folder holding its own: kept.
+        let fresh = RoleProfile.companion(agent: .agy, leadTree: "/Users/x/Projects", scratch: base + "/companions/reviewer-2",
+                                          verdictFolder: base)
+        XCTAssertFalse(RoleProfile.agyDenyBlocksOwnFolders(args: fresh.args), "\(fresh.args)")
+        // A deny on an unrelated tree, a trailing slash, and an exact match.
+        XCTAssertFalse(RoleProfile.agyDenyBlocksOwnFolders(args: ["--add-dir", base, "--settings", #"{"permissions":{"deny":["write_file(/Users/x/Other)"]}}"#]))
+        XCTAssertTrue(RoleProfile.agyDenyBlocksOwnFolders(args: ["--add-dir", base + "/", "--settings", #"{"permissions":{"deny":["write_file(/Users/x/Projects/)"]}}"#]))
+        XCTAssertTrue(RoleProfile.agyDenyBlocksOwnFolders(args: ["--add-dir", base, "--settings", "{\"permissions\":{\"deny\":[\"write_file(\(base))\"]}}"]))
+        // Other agents are judged by their own rules only; garbage settings never crash.
+        XCTAssertFalse(RoleProfile.cannotWriteLaterVerdicts(agent: .codex, args: stale, writable: []))
+        XCTAssertFalse(RoleProfile.agyDenyBlocksOwnFolders(args: ["--add-dir", base, "--settings", "not json"]))
+        XCTAssertFalse(RoleProfile.agyDenyBlocksOwnFolders(args: ["--settings"]))
+    }
+
+    func test_ONR171_aReviewerThatCannotWriteItsVerdictIsNotReused() {
+        let i = ReviewSessionPolicy.Input(reviewerSessionId: "agy-1", reviewerAlive: true, reviewerAgent: .agy, wantedAgent: .agy,
+                                          roundsWithReviewer: 3, cannotWriteVerdict: true)
+        XCTAssertEqual(ReviewSessionPolicy.decide(i), .newSession(.cannotWriteVerdict))
+        var ok = i; ok.cannotWriteVerdict = false
+        XCTAssertEqual(ReviewSessionPolicy.decide(ok), .reuse(sessionId: "agy-1"), "a reviewer that can write is still kept")
+        XCTAssertTrue(ReviewSessionDecision.newSession(.cannotWriteVerdict).note.contains("could not write its verdict"))
+    }
+
+    /// Any future cause: a round whose reviewer finished without its verdict file makes the next round start fresh.
+    func test_ONR171_aLostVerdictLastRoundMeansAFreshReviewerNextRound() throws {
+        var lost = ReviewerVerdict(agent: .agy, sessionId: "agy-1", verdictPath: "/r/round-3/verdict-agy.md", verdict: .error)
+        lost.lostVerdict = true
+        let codex = ReviewerVerdict(agent: .codex, sessionId: "cx-1", verdictPath: "/r/round-3/verdict-codex.md", verdict: .pass)
+        let r3 = ReviewRoundRecord(round: 3, reviewerAgent: .codex, reviewerSessionId: "cx-1", reviewers: [codex, lost])
+        XCTAssertTrue(ReviewSessionPolicy.lostLastVerdict(by: "agy-1", in: [r3]))
+        XCTAssertFalse(ReviewSessionPolicy.lostLastVerdict(by: "cx-1", in: [r3]))
+        // A later round it wrote fine clears it; a usage-limit error (no lostVerdict) never counts.
+        let wrote = ReviewerVerdict(agent: .agy, sessionId: "agy-1", verdictPath: "/r/round-4/verdict-agy.md", verdict: .pass)
+        XCTAssertFalse(ReviewSessionPolicy.lostLastVerdict(by: "agy-1", in: [r3, ReviewRoundRecord(round: 4, reviewerAgent: .agy, reviewers: [wrote])]))
+        let outage = ReviewerVerdict(agent: .agy, sessionId: "agy-1", verdictPath: "/r/round-5/verdict-agy.md", verdict: .error, summary: "usage limit")
+        XCTAssertFalse(ReviewSessionPolicy.lostLastVerdict(by: "agy-1", in: [ReviewRoundRecord(round: 5, reviewerAgent: .agy, reviewers: [outage])]))
+        // Round records saved before this field still decode (lostVerdict = nil).
+        let old = try JSONDecoder().decode(ReviewerVerdict.self, from: Data(#"{"agent":"agy","sessionId":"s","verdictPath":"/p","verdict":"error","summary":"","details":""}"#.utf8))
+        XCTAssertNil(old.lostVerdict)
+        let reason = try JSONDecoder().decode(ReviewSessionReason.self, from: JSONEncoder().encode(ReviewSessionReason.cannotWriteVerdict))
+        XCTAssertEqual(reason, .cannotWriteVerdict)
+    }
 }

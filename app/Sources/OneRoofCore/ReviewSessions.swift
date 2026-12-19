@@ -40,6 +40,9 @@ public enum ReviewSessionReason: String, Codable, Equatable, Sendable, CaseItera
     case firstRound, reviewerGone, differentVendor, newScope, contextFull, deadlock, ownerAsked
     /// Review R6 #3: the Crew asks for a model the live reviewer is not running.
     case differentModel
+    /// ONR-171: the reviewer cannot write its verdict (its fence blocks its own verdict folder, or its last round
+    /// finished without a verdict file), so reusing it would only lose the next verdict too.
+    case cannotWriteVerdict
 
     public var label: String {
         switch self {
@@ -51,6 +54,7 @@ public enum ReviewSessionReason: String, Codable, Equatable, Sendable, CaseItera
         case .deadlock: return "the same findings came back twice (fresh judge)"
         case .ownerAsked: return "you asked for a fresh reviewer"
         case .differentModel: return "a different model was chosen for this reviewer"
+        case .cannotWriteVerdict: return "the previous reviewer could not write its verdict (fresh fence)"
         }
     }
 }
@@ -86,10 +90,13 @@ public enum ReviewSessionPolicy {
         /// Review R6 #3: the model the live reviewer runs, and the one the Crew asks for (nil: no particular model).
         public var reviewerModel: String?
         public var wantedModel: String?
+        /// ONR-171: the live reviewer cannot write its verdict (see `ReviewSessionReason.cannotWriteVerdict`).
+        public var cannotWriteVerdict: Bool
 
         public init(reviewerSessionId: String?, reviewerAlive: Bool, reviewerAgent: AgentKind?, wantedAgent: AgentKind,
                     roundsWithReviewer: Int, deadlocked: Bool = false, scopeChanged: Bool = false, ownerAskedFresh: Bool = false,
-                    reviewerModel: String? = nil, wantedModel: String? = nil) {
+                    reviewerModel: String? = nil, wantedModel: String? = nil, cannotWriteVerdict: Bool = false) {
+            self.cannotWriteVerdict = cannotWriteVerdict
             self.reviewerSessionId = reviewerSessionId; self.reviewerAlive = reviewerAlive; self.reviewerAgent = reviewerAgent
             self.wantedAgent = wantedAgent; self.roundsWithReviewer = roundsWithReviewer; self.deadlocked = deadlocked
             self.scopeChanged = scopeChanged; self.ownerAskedFresh = ownerAskedFresh
@@ -101,6 +108,7 @@ public enum ReviewSessionPolicy {
         if i.ownerAskedFresh { return .newSession(.ownerAsked) }
         guard let sid = i.reviewerSessionId else { return .newSession(.firstRound) }
         if !i.reviewerAlive { return .newSession(.reviewerGone) }
+        if i.cannotWriteVerdict { return .newSession(.cannotWriteVerdict) }
         if let a = i.reviewerAgent, a != i.wantedAgent { return .newSession(.differentVendor) }
         if let w = i.wantedModel?.trimmingCharacters(in: .whitespaces), !w.isEmpty, (i.reviewerModel ?? "") != w {
             return .newSession(.differentModel)
@@ -148,6 +156,15 @@ public enum ReviewSessionPolicy {
         return !norm(a.summary).isEmpty && norm(a.summary) == norm(b.summary)
     }
 
+    /// ONR-171 · the newest round `sessionId` took part in ended without its verdict file (it reviewed, but the write
+    /// was refused or never happened). A usage-limit outage is not this: it waits for the reset instead.
+    public static func lostLastVerdict(by sessionId: String, in rounds: [ReviewRoundRecord]) -> Bool {
+        for r in rounds.reversed() {
+            if let part = (r.reviewers ?? []).last(where: { $0.sessionId == sessionId }) { return part.lostVerdict == true }
+        }
+        return false
+    }
+
     /// How many rounds `sessionId` has reviewed so far (the reviewers listed on each round, or the round's own id).
     public static func roundsReviewed(by sessionId: String, in rounds: [ReviewRoundRecord]) -> Int {
         rounds.filter { r in r.reviewerSessionId == sessionId || (r.reviewers ?? []).contains { $0.sessionId == sessionId } }.count
@@ -167,6 +184,8 @@ public struct ReviewerVerdict: Codable, Equatable, Identifiable, Sendable {
     public var details: String
     /// Why this reviewer's session was reused or opened (ReviewSessionDecision.note).
     public var sessionNote: String?
+    /// ONR-171: the reviewer finished without writing its verdict file (nil on rounds recorded before).
+    public var lostVerdict: Bool?
 
     public init(agent: AgentKind, sessionId: String?, verdictPath: String, verdict: ReviewVerdictKind = .pending,
                 summary: String = "", details: String = "", sessionNote: String? = nil) {

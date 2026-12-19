@@ -572,10 +572,12 @@ extension AppModel {
                           alive: $0.liveAgent != nil && $0.status != .exited, startedAt: $0.session.launchedAt)
                 }) ?? previous.first(where: { $0.agent == agent })?.sessionId
             let prevItem = prevId.flatMap { self.item($0) }
-            // ONR-171: a reviewer started (before this fix) with a single round's folder as its fence cannot write a
-            // later round's verdict; it is replaced by a fresh one instead of being reused.
-            let roundOnlyFence = prevItem.map { RoleProfile.roundOnlyFence(args: $0.session.agentArgs,
-                                                                          writable: $0.session.openCodeRun?.writable ?? []) } ?? false
+            // ONR-171: a reviewer that cannot write its verdict is replaced by a fresh one instead of being reused: its
+            // fence blocks its own verdict folder (a single round's folder, or an Antigravity deny over it from before
+            // ONR-199), or its last round ended without a verdict file (any other cause, caught the next round).
+            let cannotWrite = prevItem.map { RoleProfile.cannotWriteLaterVerdicts(agent: agent, args: $0.session.agentArgs,
+                                                                                 writable: $0.session.openCodeRun?.writable ?? []) } ?? false
+                || prevId.map { ReviewSessionPolicy.lostLastVerdict(by: $0, in: orch.rounds) } ?? false
             let decision = ReviewSessionPolicy.decide(.init(
                 reviewerSessionId: prevId,
                 reviewerAlive: prevItem.map { $0.liveAgent != nil && $0.status != .exited } ?? false,
@@ -583,8 +585,9 @@ extension AppModel {
                 wantedAgent: agent,
                 roundsWithReviewer: prevId.map { ReviewSessionPolicy.roundsReviewed(by: $0, in: orch.rounds) } ?? 0,
                 deadlocked: ReviewSessionPolicy.isDeadlocked(orch.rounds, reviewer: agent),
-                ownerAskedFresh: orch.freshReviewerNext == true || roundOnlyFence,
-                reviewerModel: prevItem?.session.model, wantedModel: modelOf[agent]))   // review R6 #3
+                ownerAskedFresh: orch.freshReviewerNext == true,
+                reviewerModel: prevItem?.session.model, wantedModel: modelOf[agent],   // review R6 #3
+                cannotWriteVerdict: cannotWrite))
             switch decision {
             case .reuse(let sid):
                 // Same reviewer, next round: the new round's prompt goes into its live conversation.
@@ -665,6 +668,7 @@ extension AppModel {
                     update(item) { s in s.orchestration?.reviewerOutUntil = until }
                 } else {
                     parts[k].summary = "\(parts[k].agent.displayName) finished without writing its verdict — inspect the reviewer session"
+                    parts[k].lostVerdict = true   // ONR-171: the next round starts a fresh reviewer for this agent
                 }
                 changed = true
             case .stopWaiting:   // ONR-67 + review R2 #1: also when a partial file sits there
