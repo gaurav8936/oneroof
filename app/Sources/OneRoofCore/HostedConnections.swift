@@ -149,27 +149,17 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
                 model: String, keyFile: String) {
         self.id = id; self.name = name; self.provider = provider; self.model = model; self.keyFile = keyFile
         inputPerMillion = 0; outputPerMillion = 0; priceChecked = ""; priceSource = nil
-        sessionBudgetUSD = Self.defaultSessionBudgetUSD; sharedBudgetUSD = 10
+        sessionBudgetUSD = 1; sharedBudgetUSD = 10   // ONR-200: kept for saved settings only; no ceiling is applied
         maxRequests = 80; maxOutputTokens = 8192; maxRequestBytes = 180000; maxTurns = 12
     }
 
     /// ONR-200 · the context window OpenCode is told for this connection's model: the verified window, capped at
-    /// `contextCap` so a full request's worst-case reservation (one dollar-rate token per byte) stays well inside the
-    /// default $10 session ceiling. Nil for a model with no verified window (the kit then keeps 32768).
+    /// `contextCap` (128K: one full request's worst-case reservation, one dollar-rate token per byte, stays under $1 at
+    /// GLM-5.3's rates). Nil for a model with no verified window (the kit then keeps 32768).
     public static let contextCap = 131_072
     public var contextTokens: Int? { provider.verifiedModel(model)?.contextTokens.map { min($0, Self.contextCap) } }
     /// The bridge's per-request byte limit: large enough for that window (about 5 bytes a token), never below the saved one.
     public var effectiveMaxRequestBytes: Int { contextTokens.map { max(maxRequestBytes, $0 * 5) } ?? maxRequestBytes }
-
-    /// ONR-200 · owner 2026-12-18: a session's ceiling is $10 (was $1, which with never-released reservations ran out
-    /// after ~7 OpenCode requests). Connections that still hold the old default and were never edited by the owner move
-    /// up when settings load (never above their shared ceiling); an owner's own value is kept.
-    public static let defaultSessionBudgetUSD = 10.0
-    static let legacyDefaultSessionBudgetUSD = 1.0
-    public func upgradingLegacySessionCeiling() -> HostedConnection {
-        guard ownerEdited != true, sessionBudgetUSD == Self.legacyDefaultSessionBudgetUSD else { return self }
-        var c = self; c.sessionBudgetUSD = min(Self.defaultSessionBudgetUSD, sharedBudgetUSD); return c
-    }
 
     /// Models a session on this connection may use: its own model first, then its provider's verified list (LAB-1930).
     public var sessionModels: [String] {
@@ -220,9 +210,8 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
         if priceChecked != Self.today(now) && !pricesFromVerifiedCatalogue {
             errors.append("Verify this model's prices today before starting paid work.")
         }
-        if !sessionBudgetUSD.isFinite || !sharedBudgetUSD.isFinite || sessionBudgetUSD <= 0 || sharedBudgetUSD <= 0 || sessionBudgetUSD > sharedBudgetUSD {
-            errors.append("Set positive session/shared reservation ceilings, with the session no larger than the shared ceiling.")
-        }
+        // ONR-200 · owner 2026-12-18: no dollar ceilings ("remove the ceiling entirely"), so the stored session/shared
+        // ceiling values are neither checked nor used.
         if min(maxRequests, maxOutputTokens, maxRequestBytes, maxTurns) <= 0 { errors.append("Request, output, context and turn limits must be positive.") }
         return errors
     }
@@ -365,8 +354,11 @@ public enum HostedPreparation {
         let record = run + "/usage.json", docs = fullPath(sharedDocs)
         var profile: [String: Any] = ["provider": c.provider.rawValue, "model": c.model, "key_file": credential,
             "input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion, "price_checked": c.effectivePriceChecked(now),
-            "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "ledger": run + "/phase-ledger.json",
-            "shared_ledger": connectionDir + "/aggregate-ledger.json", "max_requests": c.maxRequests,
+            // ONR-200 · owner 2026-12-18: no dollar ceiling. The kit still counts requests and writes each answered
+            // request's real cost; the connection's spend goes to a fresh ledger (the old aggregate-ledger.json held
+            // never-released worst-case reservations and a capped identity).
+            "uncapped": true, "ledger": run + "/phase-ledger.json",
+            "shared_ledger": connectionDir + "/spend-ledger.json", "max_requests": c.maxRequests,
             "max_output_tokens": c.maxOutputTokens, "max_request_bytes": c.effectiveMaxRequestBytes, "max_turns": c.maxTurns]
         if let window = c.contextTokens { profile["context_tokens"] = window }
         // ONR-143: "No waiting: trust and fences" on: the open-weight agent runs shell and edits without asking; the
@@ -650,7 +642,8 @@ public extension HostedPreparedLaunch {
 public struct HostedSessionUsage: Equatable, Sendable {
     public var requests: Int
     public var reservedUSD: Double
-    public var ceilingUSD: Double
+    /// Nil: no dollar ceiling (ONR-200). `reservedUSD` is then the settled real spend plus any request in flight.
+    public var ceilingUSD: Double?
     public var reportedTokens: Int?
 
     public static func read(_ launch: HostedPreparedLaunch) -> HostedSessionUsage? {
@@ -661,10 +654,11 @@ public struct HostedSessionUsage: Equatable, Sendable {
             return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         }
         guard let profile = object(launch.profilePath), profile["model"] as? String == launch.model,
-              let cap = profile["budget_usd"] as? Double, let ledger = profile["ledger"] as? String else { return nil }
+              let ledger = profile["ledger"] as? String else { return nil }
+        let cap = profile["budget_usd"] as? Double
         let counters = object(ledger)
         if FileManager.default.fileExists(atPath: ledger), counters == nil { return nil }
-        guard cap.isFinite, cap > 0 else { return nil }
+        if let cap, !(cap.isFinite && cap > 0) { return nil }
         let record = object(launch.recordPath)
         let rows = record?["requests"] as? [[String: Any]] ?? []
         let totals = rows.compactMap { ($0["usage"] as? [String: Any])?["total_tokens"] as? Int }.filter { $0 >= 0 }
@@ -692,9 +686,10 @@ public extension HostedPreparedLaunch {
               profile["price_checked"] as? String == c.effectivePriceChecked(),
               c.effectivePriceChecked() == HostedConnection.today() else { return false }
         let expected: [String: Double] = ["input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion,
-            "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "max_requests": Double(c.maxRequests),
+            "max_requests": Double(c.maxRequests),
             "max_output_tokens": Double(c.maxOutputTokens), "max_request_bytes": Double(c.effectiveMaxRequestBytes), "max_turns": Double(c.maxTurns)]
-        guard (profile["context_tokens"] as? Int) == c.contextTokens else { return false }
+        guard (profile["context_tokens"] as? Int) == c.contextTokens, profile["uncapped"] as? Bool == true,
+              profile["budget_usd"] == nil else { return false }
         // Review R1: JSON brings 0.0163 back as 0.016299999999999999; compare within a rounding margin, not exactly.
         return expected.allSatisfy { e in (profile[e.key] as? Double).map { abs($0 - e.value) <= 1e-9 * max(1, abs(e.value)) } ?? false }
     }

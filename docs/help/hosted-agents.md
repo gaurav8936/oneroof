@@ -8,7 +8,7 @@ OpenCode and Goose run the coding session on your Mac. Together AI, OpenRouter o
 2. Enter a connection name, provider and exact model ID. Choose the path to an external credential file; never paste a key into a model, argument or name field.
 3. Open Runtime installation. Select Python 3.11+ with PyYAML, a kit containing `ae/hostedsession.py`, OpenCode 1.19.5 and Goose 1.57.0, and a private storage folder. These installations and your credential must be outside the repository the session edits.
 4. Refresh catalogue prices for Together or OpenRouter. For Fireworks, enter verified rates from its official model page. Rates are USD per million input/output tokens; verify the date today.
-5. Choose the session and shared connection reservation ceilings. The shared ceiling covers all sessions on this connection. Reservations are conservative estimates and remain reserved after failed requests; they do not show your provider account balance.
+5. There is no dollar ceiling (since 2.2.6-dev.24). One Roof reserves a worst-case estimate while a request is in flight, then records what the provider reports it cost; a failed request keeps its estimate. Your provider key's own spending limit is the cap. Requests per session and request size are still limited.
 6. Save connection and runtime. Optional MCP settings import only reviewed server definitions, never other agent account settings.
 
 ## Start and continue
@@ -17,13 +17,13 @@ Open New session, choose OpenCode or Goose and the saved connection, and start a
 
 Answer native permissions in the terminal or in the Inbox. Goose's approval menu shows all four of its options there (Allow once, Always Allow, Deny, Cancel), each pressing its own key. OpenCode's allow options can only be picked in its terminal because its selection is shown by color; its Reject works from the Inbox (it sends Escape). When either agent finishes a turn, it waits in the Inbox with what it said last and a reply box. Unknown menus stay manual. The normal composer sends follow-up messages into the same live conversation.
 
-The session popover identifies provider/model and shows request/reservation metadata. Reopening a running session reattaches; it does not send the opening twice. Closing or relaunching ends the live native conversation; relaunch starts a new one with retained budget counters. Save a handoff before ending important work.
+The session popover identifies provider/model and shows the request count and the spend so far (provider-reported). Reopening a running session reattaches; it does not send the opening twice. Closing or relaunching ends the live native conversation; relaunch starts a new one with retained budget counters. Save a handoff before ending important work.
 
 Hosted objective steps require `agent`, exact `model` and `hosted_connection_id`. Hosted loops support one bounded round with native approvals. Timed/recurring paid starts remain disabled.
 
 ## Verified models
 
-One connection per provider is enough. In New session, the connection's menu lists every model below for its provider; pick one per session. The connection's key, session and shared ceilings, and shared ledger stay the same; the session uses that model's listed prices. Settings › Hosted coding still accepts any exact model ID by hand.
+One connection per provider is enough. In New session, the connection's menu lists every model below for its provider; pick one per session. The connection's key and spend ledger stay the same; the session uses that model's listed prices. Settings › Hosted coding still accepts any exact model ID by hand.
 
 Only open-weight coding models are listed (published weights; no commercial or API-only ones). Each row passed a check with **both** OpenCode and Goose through the supervised hosted session. Rows verified 2026-10-31: a reply, one real tool call (reading a file), and a follow-up answered from memory. Rows verified 2026-12-16 passed the **coding check**: in a small repo with a failing test, the agent fixed the bug through tool calls without touching the test, and the unchanged test then passed when run independently. Prices are USD per million input / output tokens: Together from its live catalogue on the verified date, OpenRouter from its live catalogue on 2026-12-16, Fireworks from its pricing pages. Check today's price on the provider before relying on it.
 
@@ -69,4 +69,4 @@ Checked the same day and left out:
 
 **Not signed in.** When a subscription seat (Claude, Codex, Gemini, Kimi) has no sign-in, New session says "<Seat> is not signed in" where the seat is picked and offers **Sign in…**, which opens a terminal running that seat's own sign-in (for example `CODEX_HOME=~/.codex-2 codex login`).
 
-Check the error first. Confirm the key file is readable, the model ID matches the provider, today's rates are verified, runtime paths are executable, the kit is outside the editable repo and the budget has remaining capacity. Never delete a ledger to bypass a cap. A changed guard requires repairing the managed installation. A provider error can still consume a reservation; consult the provider for final billing.
+Check the error first. Confirm the key file is readable, the model ID matches the provider, today's rates are verified, runtime paths are executable, the kit is outside the editable repo and the session has requests left. Never delete a ledger: it is the spend record. A changed guard requires repairing the managed installation. A provider error can still consume a reservation; consult the provider for final billing.

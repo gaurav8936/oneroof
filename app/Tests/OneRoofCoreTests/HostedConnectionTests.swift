@@ -84,9 +84,9 @@ final class HostedConnectionTests: XCTestCase {
             repo: root.appendingPathComponent("repo").path, sharedDocs: root.appendingPathComponent("shared").path)
         XCTAssertEqual(p.profile["context_tokens"] as? Int, 131_072)
         XCTAssertEqual(p.profile["max_request_bytes"] as? Int, 655_360)
-        // The worst-case reservation of one full request fits well inside the default $10 session ceiling.
+        // One full request's worst-case reservation stays under $1 at GLM-5.3's rates (the reason for the 128K cap).
         let fullRequest = (Double(655_360 + 16_384) * glm.inputPerMillion + Double(glm.maxOutputTokens) * glm.outputPerMillion) / 1e6
-        XCTAssertLessThan(fullRequest, glm.sessionBudgetUSD)
+        XCTAssertLessThan(fullRequest, 1.0)
         // A model with no verified window keeps the kit's default and the saved byte limit.
         var kimi = HostedConnection(name: "fw", provider: .fireworks, model: "accounts/fireworks/models/kimi-k3", keyFile: "/k/fw")
         kimi.inputPerMillion = 3; kimi.outputPerMillion = 15; kimi.priceChecked = HostedConnection.today()
@@ -101,17 +101,23 @@ final class HostedConnectionTests: XCTestCase {
         XCTAssertEqual(roomy.effectiveMaxRequestBytes, 1_000_000)
     }
 
-    func testONR200SessionCeilingIsTenDollarsAndOldUneditedOnesMoveUp() throws {
-        // Owner 2026-12-18: "limit should be $10". New connections start there; a saved one still at the old $1 default
-        // (never edited by the owner) moves up when settings load; an owner's own value is kept.
-        XCTAssertEqual(HostedConnection(name: "n", provider: .fireworks, model: "m", keyFile: "/k").sessionBudgetUSD, 10)
-        var old = HostedConnection(name: "n", provider: .fireworks, model: "m", keyFile: "/k"); old.sessionBudgetUSD = 1
-        var mine = old; mine.ownerEdited = true
-        var small = old; small.sharedBudgetUSD = 5
-        var settings = AppSettings(); settings.hostedConnections = [old, mine, small]
-        let loaded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)).hostedConnections
-        XCTAssertEqual(loaded.map(\.sessionBudgetUSD), [10, 1, 5])
-        XCTAssertTrue(loaded.allSatisfy { $0.sessionBudgetUSD <= $0.sharedBudgetUSD })
+    func testONR200ProfilesHaveNoDollarCeiling() throws {
+        // Owner 2026-12-18: "remove the ceiling entirely". The profile is explicitly uncapped, carries no budgets, and
+        // counts into a fresh spend ledger; a connection's old ceiling values (or $0) no longer block it.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let runtime = HostedRuntimeConfiguration(pythonExecutable: "/usr/bin/python3", kitDirectory: root.path,
+            nativeExecutables: ["opencode": "/pinned/opencode"], storageDirectory: root.appendingPathComponent("private").path)
+        var c = HostedConnection(name: "fw", provider: .fireworks, model: "accounts/fireworks/models/glm-5p3", keyFile: "/k/fw")
+        c.inputPerMillion = 1.4; c.outputPerMillion = 4.4; c.priceChecked = HostedConnection.today()
+        c.sessionBudgetUSD = 0; c.sharedBudgetUSD = 0
+        XCTAssertTrue(c.configurationErrors().filter { $0.contains("ceiling") }.isEmpty)
+        let p = try HostedPreparation.plan(connection: c, runtime: runtime, agent: .opencode,
+            repo: root.appendingPathComponent("repo").path, sharedDocs: root.appendingPathComponent("shared").path)
+        XCTAssertEqual(p.profile["uncapped"] as? Bool, true)
+        XCTAssertNil(p.profile["budget_usd"]); XCTAssertNil(p.profile["shared_budget_usd"])
+        XCTAssertTrue((p.profile["shared_ledger"] as? String ?? "").hasSuffix("/spend-ledger.json"))
     }
 
     func testApplyingSetupUsesOnlyReferencesAndChecksTheHelperResponse() throws {

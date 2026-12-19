@@ -45,11 +45,9 @@ struct HostedSettingsView: View {
             TextField("Output USD / million tokens", value: $draft.outputPerMillion, format: .number)
             TextField("Prices verified on (YYYY-MM-DD)", text: $draft.priceChecked)
             TextField("Price source URL", text: Binding(get: { draft.priceSource ?? "" }, set: { draft.priceSource = $0 }))
-            TextField("Session reservation ceiling (USD)", value: $draft.sessionBudgetUSD, format: .number)
-            TextField("Shared connection ceiling (USD)", value: $draft.sharedBudgetUSD, format: .number)
             TextField("Maximum requests / session", value: $draft.maxRequests, format: .number)
             TextField("Maximum output tokens / request", value: $draft.maxOutputTokens, format: .number)
-            Text("Ceilings reserve a conservative maximum before each request; they are not a provider balance or final billed cost. The shared ceiling covers every session using this connection.")
+            Text("No dollar ceiling: One Roof records each request's real cost as the provider reports it; the provider key's own spending limit is the cap.")
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup("Runtime installation") {
                 TextField("Python with PyYAML", text: $python)
