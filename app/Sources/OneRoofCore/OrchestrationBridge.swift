@@ -16,6 +16,9 @@ public enum OrchestrationSDKBackend: String, Codable, CaseIterable, Identifiable
 
     public var id: String { rawValue }
 
+    /// ONR-196 · only LangGraph pauses its review decision for the owner (`interrupt`), so only it takes an answer.
+    public var pausesForOwner: Bool { self == .langGraph }
+
     /// The Phase 1 picker saved "openai_sdk" for what was really the native engine; it reads back as native.
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)

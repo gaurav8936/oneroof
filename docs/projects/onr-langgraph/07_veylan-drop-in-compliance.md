@@ -71,9 +71,11 @@ Two things the rehearsal caught and fixed: the newest SQLite saver would have ra
 - **Veylan's Dagger CI** (`dagger call pytest --project=…`) was not run: Dagger isn't installed on this Mac. The
   isolated per-member run is what that job checks (a member using only its declared dependencies).
 - **`langgraph dev`** was not started; a test imports every `langgraph.json` entry and checks it is a compiled graph.
-- **The app doesn't send owner answers yet.** Swift still handles "the owner decides" itself; the graph's pause is
-  dropped when the next change arrives, which matches what the app does today. Wiring the app to `review-resume`
-  is a Swift change for later.
+- **Owner answers from the app (ONR-197, done 2026-12-18):** on a LangGraph session at "Needs decision", **Send
+  findings to coder** sends `another_round` and **Stop** sends `stop` through `oneroof-orch review-resume`
+  (`ReviewEngine.resume`, `AppModel.tellEngineOwnerDecided`). It runs in the background after any engine call already
+  out for that session, never blocks the button, and lands in the session's engine decisions ("owner → …"). Running the
+  review again, or a new change, drops the pause as before. Tests: `OwnerResumeTests` (6, one against the live CLI).
+  The app needs a One Roof build to pick it up.
 - **Nothing is in Veylan's repo.** The port itself goes through Veylan's PR process, and moving One Roof code there is
   the owner's call.
-- ONR-197 (follow-up): the app calling `review-resume` when the owner acts.

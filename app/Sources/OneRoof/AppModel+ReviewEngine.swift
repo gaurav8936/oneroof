@@ -188,6 +188,51 @@ extension AppModel {
         }
     }
 
+    /// ONR-197 · the owner acted on a session waiting at "Needs decision": a LangGraph session's graph is paused at its
+    /// owner gate, so send it the owner's answer. Off the main thread, after any engine call already out for this session
+    /// (one at a time per session), and it never blocks or undoes the owner's action. A failure is logged and recorded,
+    /// never a pause of the review; "nothing paused" (a newer change already moved the graph on) is only logged.
+    func tellEngineOwnerDecided(_ item: BoardItem, _ orch: SessionOrchestration, button: ReviewEngine.OwnerButton, attempt: Int = 0) {
+        let engine = orch.pinnedEngine, sid = item.id
+        guard let action = ReviewEngine.ownerAnswer(for: button, orch) else { return }
+        if Self.engineInFlight.contains(sid) {
+            guard attempt < Self.ownerAnswerRetries else {
+                NSLog("One Roof: \(item.session.name) · \(engine.shortName) owner answer not sent: the engine stayed busy (ONR-197)")
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.tellEngineOwnerDecided(item, orch, button: button, attempt: attempt + 1)
+            }
+            return
+        }
+        Self.engineInFlight.insert(sid)
+        let round = orch.currentRound, exe = engineExecutable
+        let answer = ReviewOwnerAnswer(action: action, note: "from the One Roof app")
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = Result { try ReviewEngine.resume(engine: engine, sessionId: sid, answer: answer, executable: exe) }
+            DispatchQueue.main.async {
+                Self.engineInFlight.remove(sid)
+                guard let self, let fresh = self.item(sid) else { return }
+                switch result {
+                case .success(let r):
+                    self.recordEngineDecision(fresh, EngineDecision(engine: engine.rawValue, event: "owner", decision: r.action,
+                                                                     reason: r.reason, round: round, recorded: r.decisionsRecorded))
+                case .failure(let e) where ReviewEngine.isNothingPaused(e):
+                    NSLog("One Roof: \(fresh.session.name) · \(engine.shortName) had no paused owner decision to answer (ONR-197)")
+                case .failure(let e):
+                    let why = (e as? LocalizedError)?.errorDescription ?? "\(e)"
+                    NSLog("One Roof: \(fresh.session.name) · \(engine.shortName) could not take the owner's answer: \(why) (ONR-197)")
+                    self.recordEngineDecision(fresh, EngineDecision(engine: engine.rawValue, event: "owner", decision: "error",
+                                                                     reason: "owner's \(action.rawValue) not recorded: \(why.prefix(200))",
+                                                                     round: round))
+                }
+            }
+        }
+    }
+
+    /// How many 1 s waits an owner answer allows for an engine call already out on the same session.
+    static let ownerAnswerRetries = 30
+
     /// The runtime failed: pause this session's review with the reason (never switch engine silently). On Resume the
     /// round is decided again (review R1 #1).
     private func engineFailed(_ item: BoardItem, engine: OrchestrationSDKBackend, event: String, error: Error) {

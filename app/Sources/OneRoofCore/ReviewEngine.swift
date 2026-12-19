@@ -99,6 +99,39 @@ public struct ReviewStepResult: Codable, Equatable, Sendable {
     }
 }
 
+/// ONR-197 · the owner's answer to a LangGraph session paused at "Needs decision" (`oneroof-orch review-resume`).
+public enum ReviewOwnerAction: String, Codable, Equatable, Sendable {
+    case approve
+    case anotherRound = "another_round"
+    case stop
+}
+
+public struct ReviewOwnerAnswer: Codable, Equatable, Sendable {
+    public var action: ReviewOwnerAction
+    public var note: String
+    public init(action: ReviewOwnerAction, note: String = "") { self.action = action; self.note = note }
+}
+
+public struct ReviewOwnerResult: Codable, Equatable, Sendable {
+    public var protocolVersion: Int
+    public var engine: String
+    public var threadId: String
+    public var action: String
+    public var nextPhase: String
+    public var sendFixToLead: Bool
+    public var reason: String
+    public var decisionsRecorded: Int
+
+    enum CodingKeys: String, CodingKey {
+        case engine, action, reason
+        case protocolVersion = "protocol"
+        case threadId = "thread_id"
+        case nextPhase = "next_phase"
+        case sendFixToLead = "send_fix_to_lead"
+        case decisionsRecorded = "decisions_recorded"
+    }
+}
+
 /// Whether the opt-in engines can run on this Mac, from `oneroof-orch version`.
 public struct ReviewEngineRuntimeStatus: Equatable, Sendable {
     public var available: Bool
@@ -204,6 +237,58 @@ public enum ReviewEngine {
             throw OrchestrationBridgeError.invalidResponse("inconsistent reply: \(r.decision) → \(r.nextPhase), fix \(r.sendFixToLead)")
         }
         return r
+    }
+
+    /// ONR-197 · tells a LangGraph session's paused owner gate what the owner chose. Throws on a missing runtime, a
+    /// timeout, an error line (also "no paused owner decision") or a reply that is not for this session and answer.
+    public static func resume(engine: OrchestrationSDKBackend, sessionId: String, answer: ReviewOwnerAnswer,
+                              executable: String, checkpoint: String = checkpointPath(),
+                              runner: OrchestrationProcessRunner = LocalOrchestrationProcessRunner(),
+                              timeout: TimeInterval = 60) throws -> ReviewOwnerResult {
+        guard engine.pausesForOwner else {
+            throw OrchestrationBridgeError.invalidInput("\(engine.rawValue) does not pause for the owner")
+        }
+        let body = try JSONEncoder().encode(answer)
+        let out = try runner.run(executable: executable,
+                                 arguments: ["review-resume", "--engine", engine.rawValue, "--session-id", sessionId,
+                                             "--checkpoint-db", checkpoint],
+                                 stdinData: body, timeoutSeconds: timeout)
+        if let j = try? JSONSerialization.jsonObject(with: out.stdout) as? [String: Any], let err = j["error"] as? String {
+            throw OrchestrationBridgeError.processFailed(exitCode: out.exitCode, stderr: err)
+        }
+        guard out.exitCode == 0 else {
+            throw OrchestrationBridgeError.processFailed(exitCode: out.exitCode, stderr: String(decoding: out.stderr.prefix(400), as: UTF8.self))
+        }
+        let r: ReviewOwnerResult
+        do { r = try JSONDecoder().decode(ReviewOwnerResult.self, from: out.stdout) } catch {
+            throw OrchestrationBridgeError.invalidResponse(String(decoding: out.stdout.prefix(200), as: UTF8.self))
+        }
+        let thread = threadID(engine: engine, sessionId: sessionId)
+        guard r.protocolVersion == protocolVersion, r.engine == engine.rawValue, r.threadId == thread,
+              r.action == answer.action.rawValue else {
+            throw OrchestrationBridgeError.identityMismatch(expected: "\(engine.rawValue)/\(answer.action.rawValue)/\(thread)",
+                                                            actual: "\(r.engine)/\(r.action)/\(r.threadId)")
+        }
+        return r
+    }
+
+    /// ONR-197 · the owner's buttons at "Needs decision" that are an answer to the engine's question.
+    public enum OwnerButton: Equatable, Sendable { case sendFindingsToCoder, stop }
+
+    /// The answer a button press sends, or nil when there is nothing to answer: the session isn't on an engine that
+    /// pauses for the owner, or isn't waiting at "Needs decision".
+    public static func ownerAnswer(for button: OwnerButton, _ o: SessionOrchestration) -> ReviewOwnerAction? {
+        guard o.adversarialReviewEnabled, o.pinnedEngine.pausesForOwner, o.reviewPhase == .needsDecision else { return nil }
+        switch button {
+        case .sendFindingsToCoder: return .anotherRound
+        case .stop: return .stop
+        }
+    }
+
+    /// "Nothing is paused" from `review-resume`: the pause was already dropped by a newer event, or it predates ONR-196.
+    public static func isNothingPaused(_ error: Error) -> Bool {
+        if case OrchestrationBridgeError.processFailed(_, let stderr) = error { return stderr.contains("no paused owner decision") }
+        return false
     }
 
     /// The engine thread for a session (oneroof_graphs.review_decision.events `thread_id_for`).

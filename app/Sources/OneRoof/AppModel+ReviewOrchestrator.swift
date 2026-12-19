@@ -195,6 +195,9 @@ extension AppModel {
     }
 
     func stopAdversarialReview(_ item: BoardItem) {
+        if let before = self.item(item.id)?.session.orchestration {
+            tellEngineOwnerDecided(item, before, button: .stop)   // ONR-197: before the phase changes
+        }
         update(item) { s in
             guard var orch = s.orchestration else { return }
             orch.reviewPhase = .inactive
@@ -216,6 +219,7 @@ extension AppModel {
             reviewerAgent: last.reviewerAgent,
             verdictBody: last.details
         )
+        tellEngineOwnerDecided(item, orch, button: .sendFindingsToCoder)   // ONR-197: the owner chose another round
         deliverOrQueueToCoder(item, text: msg)
         // ONR-149 review R3 #5: deliverOrQueueToCoder may have queued the message; save from a fresh copy so it stays.
         guard let fresh = self.item(item.id) else { return }
