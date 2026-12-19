@@ -1,0 +1,7 @@
+{
+    "dependencies": ["."],
+    "graphs": {
+        "review_decision": "oneroof_graphs.review_decision.graph:review_decision",
+        "review_loop": "oneroof_graphs.review_loop.graph:review_loop"
+    }
+}

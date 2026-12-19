@@ -1,0 +1,43 @@
+[project]
+name = "oneroof-graphs"
+version = "0.1.0"
+description = "One Roof's LangGraph graphs (review decisions, review loop, objective plan, factory recipes) and checkpointers, laid out as a Veylan agents workspace library"
+readme = "README.md"
+authors = [
+    { name = "Gaurav Narasimhan", email = "107730404+gaurav8936@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "langgraph>=1.0.4",
+    "pydantic>=2.12.5",
+]
+
+[project.optional-dependencies]
+sqlite = [
+    "langgraph-checkpoint-sqlite>=3.0.0,<3.1",
+]
+postgres = [
+    "langgraph-checkpoint-postgres>=3.0.1",
+    "psycopg[binary]>=3.2",
+]
+encryption = [
+    "pycryptodome>=3.20",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.22,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+markers = [
+    "eval: tests that call real models (skip with -m 'not eval')",
+    "slow: slow-running tests (skip with -m 'not slow')",
+]
+
+[dependency-groups]
+test = [
+    "langgraph-checkpoint-sqlite>=3.0.0,<3.1",
+    "pytest>=9.0.2",
+    "pytest-asyncio>=1.3.0",
+]

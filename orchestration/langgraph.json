@@ -1,6 +1,0 @@
-{
-    "dependencies": ["."],
-    "graphs": {
-        "review": "oneroof_orch.engines.langgraph_review:review"
-    }
-}

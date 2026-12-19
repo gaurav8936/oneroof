@@ -1,6 +1,6 @@
 # One Roof LangGraph vs Veylan's agents repo: gap report and alignment plan
 
-**Project:** ONR-LANGGRAPH · **Issue:** ONR-190 (step 1) · **Date:** 2026-12-18 · **Status:** step 1 built, not landed
+**Project:** ONR-LANGGRAPH · **Issue:** ONR-190 (step 1) · **Date:** 2026-12-18 · **Status:** all steps done the same day; results in [07_veylan-drop-in-compliance.md](07_veylan-drop-in-compliance.md). File paths below are from before the move to `orchestration/libs/oneroof-graphs/`.
 
 ## Goal (owner, 2026-12-18)
 

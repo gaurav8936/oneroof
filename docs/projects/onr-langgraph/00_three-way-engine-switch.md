@@ -2,6 +2,8 @@
 
 **Status:** Decided · **Date:** 2026-12-17 · **Workstream:** ONR-LANGGRAPH · **Supersedes:** the two-way `openai_sdk ⇄ langgraph` wording in [03](03_deep-dive-use-case.md) and [04](04_migration-plan.md)
 
+> **Layout note (2026-12-18, ONR-192):** the Python code moved: LangGraph graphs to `orchestration/libs/oneroof-graphs/`, the CLI and the OpenAI Agents SDK engine to `orchestration/packages/oneroof-orchestration/`. See [07](07_veylan-drop-in-compliance.md).
+
 > **One line:** One Roof gets a three-way engine switch: **native Swift (default)**, **OpenAI Agents SDK** and **LangGraph**. Native stays exactly as it is today, and the other two are opt-in.
 
 ## Why this changed

@@ -1,7 +1,7 @@
 import Foundation
 
 // ONR-128 (ONR-LANGGRAPH Phase 1) · Multi-SDK Switcher contract and sidecar bridge.
-// Mirrors orchestration/oneroof_orch/contract.py with explicit snake_case keys so Swift and the
+// Mirrors orchestration/libs/oneroof-graphs/src/oneroof_graphs/contract.py with explicit snake_case keys so Swift and the
 // optional local LangGraph / OpenAI-reference runtime exchange typed JSON over stdio without
 // linking Python into One Roof.
 

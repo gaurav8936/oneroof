@@ -4,7 +4,7 @@ import Foundation
 // Swift does the work on screen for every engine (notice a change, launch visible reviewers, read verdicts, type into
 // the lead). Native decides in Swift, exactly as before. The two opt-in engines decide in the optional Python runtime
 // (`oneroof-orch review-step`), which keeps its own durable record per session thread. Same rules on all three:
-// orchestration/oneroof_orch/review_step.py (decide_native is the oracle) and tests/test_review_step.py.
+// orchestration/libs/oneroof-graphs/src/oneroof_graphs/review_decision/events.py (decide_native is the oracle) and its tests.
 
 /// One decision an engine made for a session, kept on the session (shown to the owner and to QA).
 public struct EngineDecision: Codable, Equatable, Sendable {
@@ -206,7 +206,7 @@ public enum ReviewEngine {
         return r
     }
 
-    /// The engine thread for a session (orchestration/oneroof_orch/review_step.py `thread_id_for`).
+    /// The engine thread for a session (oneroof_graphs.review_decision.events `thread_id_for`).
     public static func threadID(engine: OrchestrationSDKBackend, sessionId: String) -> String {
         "oneroof:v1:review_loop:\(sessionId):\(engine.rawValue)"
     }

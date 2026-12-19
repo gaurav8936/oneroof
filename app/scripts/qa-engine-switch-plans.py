@@ -70,8 +70,8 @@ def plan(wire: str, label: str, short: str) -> dict:
         evidence="The help lines and the test summary line."))
     s.append(dict(id="parity-01", area="engine-switch", issue="ONR-149",
         title="Engine parity tests pass",
-        steps=["cd ~/Projects/labs/oneroof/orchestration && uv sync --frozen --python /opt/homebrew/opt/python@3.12/bin/python3.12 >/dev/null && uv run pytest -q 2>&1 | tail -3"],
-        expected="All tests pass, including the review step tests for openai_agents and langgraph (same decisions for the same events).",
+        steps=["bash ~/Projects/labs/oneroof/orchestration/scripts/test.sh 2>&1 | tail -6"],
+        expected="Both members pass (oneroof-graphs and oneroof-orchestration), including the review step tests for openai_agents and langgraph (same decisions for the same events).",
         evidence="The pytest summary line."))
     s.append(dict(id="cleanup-01", area="housekeeping", issue="ONR-149",
         title="Leave the sessions for the owner; note the worktree",
