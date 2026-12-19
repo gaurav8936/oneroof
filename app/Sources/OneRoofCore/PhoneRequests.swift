@@ -61,7 +61,7 @@ public enum PhoneRequests {
     public static let folderName = "phone-requests"
     /// What this app can do (the helper reads it from app.json and the iPad shows only these buttons).
     public static let actions = ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue", "session.schedule",
-                                 "session.new", "work.plan", "work.start", crewAction]
+                                 "session.new", "work.plan", "work.start", crewAction, "session.continue"]
     /// A request older than this is answered "expired" and never acted on (the iPad stopped waiting long ago).
     public static let maxAge: Double = 120
     /// Results are kept this long (review R1, Codex #2): a retried request with the same id gets the first answer

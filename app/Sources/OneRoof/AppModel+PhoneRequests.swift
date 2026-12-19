@@ -44,7 +44,8 @@ extension AppModel {
             done(.init(id: r.id, ok: ok, message: msg, session: session, steps: steps, fingerprint: fingerprint,
                        done: Date().timeIntervalSince1970))
         }
-        let sessionActions: Set<String> = ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue"]
+        let sessionActions: Set<String> = ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue",
+                                           "session.continue"]   // ONR-202: the session to continue
         var target: BoardItem?
         if sessionActions.contains(r.action) {
             guard let it = phoneItem(r.session) else { return answer(false, "That session is not in One Roof on the Mac.") }
@@ -97,6 +98,8 @@ extension AppModel {
             newSessionFromPhone(r, answer: answer)
         case "session.schedule":
             scheduleSessionFromRequest(r, answer: answer)
+        case "session.continue":
+            continueSessionFromRequest(r, from: target!, answer: answer)
         case "work.plan", "work.start":
             let objective = r.arg("objective")
             guard !objective.isEmpty else { return answer(false, "Say what the work is.") }
@@ -260,6 +263,91 @@ extension AppModel {
         let helpers = plan.cap > 0 ? ", up to \(plan.cap) helper\(plan.cap == 1 ? "" : "s") (\(plan.allowed.map(\.displayName).joined(separator: ", ")))" : ""
         let on = [s.account, s.model].compactMap { $0 }.joined(separator: " · ")
         answer(true, "\(launch ? "Started" : "Saved") \(s.name) on \(on.isEmpty ? agent.displayName : on): \(crewLine)\(helpers).", s.id, nil, nil)
+    }
+
+    /// ONR-202 · "last call and continue": a NEW session with `from`'s setup (lead, seat, model, permission mode, review
+    /// and delegation set-up, Crew, engine, folder, issue), its run state fresh, opening with the handoff in `prompt`.
+    /// Overrides: `agent`/`model`/`seat` (another lead), `reviewer`/`reviewerModel` or `review` "off", `name`, `folder`.
+    /// `chain` = continuations the new session may still start (0 = it ends with a plain last call). `dryRun` "on"
+    /// answers with what it would start, and starts nothing.
+    private func continueSessionFromRequest(_ r: PhoneRequest, from it: BoardItem,
+                                            answer: (Bool, String, String?, [PhoneRequestStep]?, String?) -> Void) {
+        let src = it.session
+        var ov = ContinueOverrides(name: r.arg("name").isEmpty ? nil : r.arg("name"),
+                                   folder: r.arg("folder").isEmpty ? nil : Workspace.expand(r.arg("folder")))
+        if let f = ov.folder, !Workspace.folderExists(f) { return answer(false, "That folder is not on this Mac.", nil, nil, nil) }
+        var hosted: HostedConnection? = nil
+        if !r.arg("agent").isEmpty {
+            guard let a = AgentKind(rawValue: r.arg("agent")), a.isCodingAgent else {
+                return answer(false, "Choose a coding agent as the lead (Claude, Codex, Gemini, OpenCode …).", nil, nil, nil)
+            }
+            guard settings.isAgentEnabled(a) else { return answer(false, "\(a.displayName) is turned off in Settings.", nil, nil, nil) }
+            ov.agent = a
+        }
+        let lead = ov.agent ?? src.agent
+        if ov.changesLead(from: src.agent) || !r.arg("model").isEmpty || !r.arg("seat").isEmpty {
+            if lead.isHosted {
+                guard let c = settings.hostedConnections.picking(model: r.arg("model").isEmpty ? (src.model ?? "") : r.arg("model")) else {
+                    return answer(false, "Name an open-weight model a saved connection can run (model: glm, deepseek, kimi …).", nil, nil, nil)
+                }
+                hosted = c
+            } else {
+                switch PhoneRequests.seatAndModel(seat: r.arg("seat"), model: r.arg("model"), agent: lead,
+                                                  accounts: AgentAccounts.accounts(for: lead).map(\.id)) {
+                case .failure(let e): return answer(false, e.message, nil, nil, nil)
+                case .success(let p): ov.account = p.account; ov.model = p.model
+                }
+            }
+        }
+        if r.arg("review") == "off" { ov.noReview = true }
+        if !r.arg("reviewer").isEmpty {
+            guard let rv = AgentKind(rawValue: r.arg("reviewer")), rv.isCodingAgent, !rv.isHosted else {
+                return answer(false, "Choose a coding agent as the reviewer (Codex, Antigravity, Claude …).", nil, nil, nil)
+            }
+            guard settings.isAgentEnabled(rv) else { return answer(false, "\(rv.displayName) is turned off in Settings.", nil, nil, nil) }
+            ov.reviewer = rv
+        }
+        if !r.arg("reviewerModel").isEmpty { ov.reviewerModel = r.arg("reviewerModel") }
+        let chain = Int(r.arg("chain")) ?? 0
+        let repo = ov.folder ?? src.repoPath
+        var s: Session
+        switch SessionContinuation.make(from: src, opening: r.arg("prompt"), overrides: ov, chainLeft: chain,
+                                        initialCommit: AppModel.currentGitHead(repoPath: repo)) {
+        case .failure(let e): return answer(false, e.message, nil, nil, nil)
+        case .success(let made): s = made
+        }
+        if let hosted { s.hostedConnectionID = hosted.id; s.model = hosted.model }
+        if ov.changesLead(from: src.agent) {
+            if s.account == nil { s.account = settings.defaults(for: lead).account ?? AccountResolver.choices(for: lead).first }
+            let perm = settings.launchPermission(for: lead)   // ONR-112: the new lead's own permission mode
+            s.permissionMode = perm.mode
+            s.permissionFlags = perm.flags
+        }
+        if var o = s.orchestration {
+            if ov.changesLead(from: src.agent), o.maxSubagents > 0 {   // the helpers are chosen for the lead
+                o.delegationRoster = OrchestrationPlanner.buildDelegationRoster(lead: lead, maxSubagents: o.maxSubagents,
+                                                                               allowMeteredAPI: o.allowMeteredSubagents,
+                                                                               settings: settings, usage: seats)
+            }
+            if o.adversarialReviewEnabled, let rv = o.reviewerAgent, !settings.isAgentEnabled(rv) {
+                return answer(false, "The reviewer, \(rv.displayName), is turned off in Settings: turn it on or choose another.", nil, nil, nil)
+            }
+            // The source's engine, if its runtime is here; else native with a notice (as every new session is pinned).
+            let chosen = o.engine.flatMap(OrchestrationSDKBackend.init(wire:)) ?? settings.orchestrationSDK
+            let pinned = ReviewEngine.pin(chosen: chosen, runtime: engineRuntimeForPin(chosen))
+            o.engine = pinned.engine.rawValue
+            o.engineNotice = pinned.notice
+            let block = OrchestrationPlanner.delegationPromptBlock(for: o)
+            if !block.isEmpty { s.openingMessage += "\n\n" + block }
+            s.orchestration = o
+        }
+        let what = SessionContinuation.summary(s)
+        if r.arg("dryRun") == "on" {
+            return answer(true, "Would start \(s.name): \(what).", nil, nil, nil)
+        }
+        unattendedLaunches.insert(s.id)   // ONR-122
+        createPlanned(s, launchNow: true, select: false)
+        answer(true, "Started \(s.name), continuing \(src.name): \(what).", s.id, nil, nil)
     }
 
     /// ONR-111 (owner 2026-12-17) · "schedule this for 11 pm": a NEW session for one task, saved now and started by the

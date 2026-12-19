@@ -16,7 +16,8 @@ import uuid
 FOLDER = "phone-requests"
 FRESH = 15          # app.json older than this: the app is not reading the folder
 WAIT = 8            # seconds the helper waits for the app's answer
-SESSION_ACTIONS = ("review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue")
+SESSION_ACTIONS = ("review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue",
+                   "session.continue")   # ONR-202: the session to continue
 OTHER_ACTIONS = ("session.new", "session.schedule", "work.plan", "work.start")   # ONR-111: session.schedule
 ARG_KEYS = {
     "session.rename": ("name",),
@@ -29,6 +30,9 @@ ARG_KEYS = {
     # ONR-111: a new session saved now and started at `at` (23:00, 11pm, 11:30 PM).
     "session.schedule": ("agent", "folder", "name", "prompt", "doneWhen", "at", "review", "reviewer", "rounds", "two",
                          "subagents", "issue", "workstream", "crew", "companions", "helpers", "seat", "model"),
+    # ONR-202: a new session with this one's setup; overrides for the lead or the reviewer; `chain` continuations left.
+    "session.continue": ("prompt", "name", "folder", "agent", "model", "seat", "reviewer", "reviewerModel", "review",
+                         "chain", "dryRun"),
     "work.plan": ("objective", "doneWhen", "repo", "budget"),
     "work.start": ("objective", "doneWhen", "repo", "budget", "fingerprint"),   # review R2: the previewed plan
 }
