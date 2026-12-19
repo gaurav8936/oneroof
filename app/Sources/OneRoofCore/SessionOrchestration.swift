@@ -466,7 +466,7 @@ public enum OrchestrationPlanner {
                 if slots.count >= maxSubagents { break }
                 if addedModels.contains(hm.displayName) { continue }
                 addedModels.insert(hm.displayName)
-                let cap = Int(connByProvider[hm.provider]?.sessionBudgetUSD ?? 1)
+                let cap = Int(connByProvider[hm.provider]?.sessionBudgetUSD ?? HostedConnection.defaultSessionBudgetUSD)
                 slots.append(DelegationSlot(
                     id: "api-\(hm.provider.rawValue)-\(hm.displayName)",
                     agent: .opencode,

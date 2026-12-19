@@ -45,6 +45,9 @@ public struct HostedModel: Equatable, Identifiable, Sendable {
     public let outputPerMillion: Double
     public let verified: String
     public let priceSource: String
+    /// ONR-200 · the context window the provider's own model page states (checked 2026-12-18); nil = not verified, and
+    /// OpenCode keeps the kit's fixed 32768.
+    public var contextTokens: Int? = nil
 
     public var priceLabel: String {
         func usd(_ v: Double) -> String { v < 0.1 ? String(format: "$%.3f", v) : String(format: "$%.2f", v) }
@@ -54,7 +57,7 @@ public struct HostedModel: Equatable, Identifiable, Sendable {
     // MODEL-LIST-BEGIN (the table in docs/help/hosted-agents.md; keep in step with the kit's ae/hostedmodels.py)
     public static let verified: [HostedModel] = [
         HostedModel(provider: .together, id: "zai-org/GLM-5.3-Flash", displayName: "GLM-5.3-Flash", inputPerMillion: 0.15, outputPerMillion: 0.5, verified: "2026-10-31",
-                    priceSource: "https://api.together.ai/v1/models"),
+                    priceSource: "https://api.together.ai/v1/models", contextTokens: 1_000_000),
         HostedModel(provider: .together, id: "deepseek-ai/DeepSeek-V4.1-Flash", displayName: "DeepSeek V4.1 Flash", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-10-31",
                     priceSource: "https://api.together.ai/v1/models"),
         HostedModel(provider: .together, id: "openai/gpt-oss-120b", displayName: "gpt-oss-120b", inputPerMillion: 0.15, outputPerMillion: 0.6, verified: "2026-10-31",
@@ -66,9 +69,9 @@ public struct HostedModel: Equatable, Identifiable, Sendable {
         // (fireworks.ai/pricing, each model's page) as the lab checked them (2026-12-14/15). Not offered: Inkling 2 Mini (failed on OpenCode twice);
         // Qwen 4 Max (no published open weights: API-only, not an open-weight model).
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/glm-5p3-flash", displayName: "GLM-5.3-Flash", inputPerMillion: 0.15, outputPerMillion: 0.5, verified: "2026-12-16",
-                    priceSource: "https://fireworks.ai/models/fireworks/glm-5p3-flash"),
+                    priceSource: "https://fireworks.ai/models/fireworks/glm-5p3-flash", contextTokens: 1_040_000),
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/glm-5p3", displayName: "GLM-5.3", inputPerMillion: 1.4, outputPerMillion: 4.4, verified: "2026-12-16",
-                    priceSource: "https://fireworks.ai/models/fireworks/glm-5p3"),
+                    priceSource: "https://fireworks.ai/models/fireworks/glm-5p3", contextTokens: 1_040_000),
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/kimi-k3", displayName: "Kimi K3", inputPerMillion: 3, outputPerMillion: 15, verified: "2026-12-16",
                     priceSource: "https://fireworks.ai/models/fireworks/kimi-k3"),
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/deepseek-v4p1-flash", displayName: "DeepSeek V4.1 Flash", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-12-16",
@@ -146,8 +149,26 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
                 model: String, keyFile: String) {
         self.id = id; self.name = name; self.provider = provider; self.model = model; self.keyFile = keyFile
         inputPerMillion = 0; outputPerMillion = 0; priceChecked = ""; priceSource = nil
-        sessionBudgetUSD = 1; sharedBudgetUSD = 10
+        sessionBudgetUSD = Self.defaultSessionBudgetUSD; sharedBudgetUSD = 10
         maxRequests = 80; maxOutputTokens = 8192; maxRequestBytes = 180000; maxTurns = 12
+    }
+
+    /// ONR-200 · the context window OpenCode is told for this connection's model: the verified window, capped at
+    /// `contextCap` so a full request's worst-case reservation (one dollar-rate token per byte) stays well inside the
+    /// default $10 session ceiling. Nil for a model with no verified window (the kit then keeps 32768).
+    public static let contextCap = 131_072
+    public var contextTokens: Int? { provider.verifiedModel(model)?.contextTokens.map { min($0, Self.contextCap) } }
+    /// The bridge's per-request byte limit: large enough for that window (about 5 bytes a token), never below the saved one.
+    public var effectiveMaxRequestBytes: Int { contextTokens.map { max(maxRequestBytes, $0 * 5) } ?? maxRequestBytes }
+
+    /// ONR-200 · owner 2026-12-18: a session's ceiling is $10 (was $1, which with never-released reservations ran out
+    /// after ~7 OpenCode requests). Connections that still hold the old default and were never edited by the owner move
+    /// up when settings load (never above their shared ceiling); an owner's own value is kept.
+    public static let defaultSessionBudgetUSD = 10.0
+    static let legacyDefaultSessionBudgetUSD = 1.0
+    public func upgradingLegacySessionCeiling() -> HostedConnection {
+        guard ownerEdited != true, sessionBudgetUSD == Self.legacyDefaultSessionBudgetUSD else { return self }
+        var c = self; c.sessionBudgetUSD = min(Self.defaultSessionBudgetUSD, sharedBudgetUSD); return c
     }
 
     /// Models a session on this connection may use: its own model first, then its provider's verified list (LAB-1930).
@@ -346,7 +367,8 @@ public enum HostedPreparation {
             "input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion, "price_checked": c.effectivePriceChecked(now),
             "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "ledger": run + "/phase-ledger.json",
             "shared_ledger": connectionDir + "/aggregate-ledger.json", "max_requests": c.maxRequests,
-            "max_output_tokens": c.maxOutputTokens, "max_request_bytes": c.maxRequestBytes, "max_turns": c.maxTurns]
+            "max_output_tokens": c.maxOutputTokens, "max_request_bytes": c.effectiveMaxRequestBytes, "max_turns": c.maxTurns]
+        if let window = c.contextTokens { profile["context_tokens"] = window }
         // ONR-143: "No waiting: trust and fences" on: the open-weight agent runs shell and edits without asking; the
         // kit's guard plugin still refuses anything outside its roots, protected paths and compound commands.
         if unattended { profile["unattended"] = true }
@@ -671,7 +693,8 @@ public extension HostedPreparedLaunch {
               c.effectivePriceChecked() == HostedConnection.today() else { return false }
         let expected: [String: Double] = ["input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion,
             "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "max_requests": Double(c.maxRequests),
-            "max_output_tokens": Double(c.maxOutputTokens), "max_request_bytes": Double(c.maxRequestBytes), "max_turns": Double(c.maxTurns)]
+            "max_output_tokens": Double(c.maxOutputTokens), "max_request_bytes": Double(c.effectiveMaxRequestBytes), "max_turns": Double(c.maxTurns)]
+        guard (profile["context_tokens"] as? Int) == c.contextTokens else { return false }
         // Review R1: JSON brings 0.0163 back as 0.016299999999999999; compare within a rounding margin, not exactly.
         return expected.allSatisfy { e in (profile[e.key] as? Double).map { abs($0 - e.value) <= 1e-9 * max(1, abs(e.value)) } ?? false }
     }

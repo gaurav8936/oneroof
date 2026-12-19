@@ -231,7 +231,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let fresh = AppSettings()
         let c = try d.container(keyedBy: CodingKeys.self)
         agents = try c.decodeIfPresent([String: AgentDefaults].self, forKey: .agents) ?? fresh.agents
-        hostedConnections = try c.decodeIfPresent([HostedConnection].self, forKey: .hostedConnections) ?? []
+        hostedConnections = (try c.decodeIfPresent([HostedConnection].self, forKey: .hostedConnections) ?? [])
+            .map { $0.upgradingLegacySessionCeiling() }   // ONR-200: $1 → $10
         hostedRuntime = try c.decodeIfPresent(HostedRuntimeConfiguration.self, forKey: .hostedRuntime)
         dockBadge = try c.decodeIfPresent(Bool.self, forKey: .dockBadge) ?? fresh.dockBadge
         notifyNeedsYou = try c.decodeIfPresent(Bool.self, forKey: .notifyNeedsYou) ?? fresh.notifyNeedsYou

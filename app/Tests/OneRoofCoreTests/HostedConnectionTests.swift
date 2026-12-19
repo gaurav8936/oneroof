@@ -69,6 +69,51 @@ final class HostedConnectionTests: XCTestCase {
         XCTAssertEqual(one.environment["PYTHONPATH"], root.path)
     }
 
+    func testONR200GLM53ProfileCarriesItsVerifiedContextWindowAndAMatchingByteLimit() throws {
+        // ONR-200: OpenCode was told 32768 for every model, so GLM-5.3 (1,040K on Fireworks) compacted at ~19K tokens.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let runtime = HostedRuntimeConfiguration(pythonExecutable: "/usr/bin/python3", kitDirectory: root.path,
+            nativeExecutables: ["opencode": "/pinned/opencode"], storageDirectory: root.appendingPathComponent("private").path)
+        var glm = HostedConnection(name: "fw", provider: .fireworks, model: "accounts/fireworks/models/glm-5p3", keyFile: "/k/fw")
+        glm.inputPerMillion = 1.4; glm.outputPerMillion = 4.4; glm.priceChecked = HostedConnection.today()
+        XCTAssertEqual(glm.contextTokens, HostedConnection.contextCap)
+        XCTAssertEqual(glm.effectiveMaxRequestBytes, HostedConnection.contextCap * 5)
+        let p = try HostedPreparation.plan(connection: glm, runtime: runtime, agent: .opencode,
+            repo: root.appendingPathComponent("repo").path, sharedDocs: root.appendingPathComponent("shared").path)
+        XCTAssertEqual(p.profile["context_tokens"] as? Int, 131_072)
+        XCTAssertEqual(p.profile["max_request_bytes"] as? Int, 655_360)
+        // The worst-case reservation of one full request fits well inside the default $10 session ceiling.
+        let fullRequest = (Double(655_360 + 16_384) * glm.inputPerMillion + Double(glm.maxOutputTokens) * glm.outputPerMillion) / 1e6
+        XCTAssertLessThan(fullRequest, glm.sessionBudgetUSD)
+        // A model with no verified window keeps the kit's default and the saved byte limit.
+        var kimi = HostedConnection(name: "fw", provider: .fireworks, model: "accounts/fireworks/models/kimi-k3", keyFile: "/k/fw")
+        kimi.inputPerMillion = 3; kimi.outputPerMillion = 15; kimi.priceChecked = HostedConnection.today()
+        XCTAssertNil(kimi.contextTokens)
+        XCTAssertEqual(kimi.effectiveMaxRequestBytes, kimi.maxRequestBytes)
+        let q = try HostedPreparation.plan(connection: kimi, runtime: runtime, agent: .opencode,
+            repo: root.appendingPathComponent("repo").path, sharedDocs: root.appendingPathComponent("shared").path)
+        XCTAssertNil(q.profile["context_tokens"])
+        XCTAssertEqual(q.profile["max_request_bytes"] as? Int, 180_000)
+        // A saved limit larger than the window needs is never lowered.
+        var roomy = glm; roomy.maxRequestBytes = 1_000_000
+        XCTAssertEqual(roomy.effectiveMaxRequestBytes, 1_000_000)
+    }
+
+    func testONR200SessionCeilingIsTenDollarsAndOldUneditedOnesMoveUp() throws {
+        // Owner 2026-12-18: "limit should be $10". New connections start there; a saved one still at the old $1 default
+        // (never edited by the owner) moves up when settings load; an owner's own value is kept.
+        XCTAssertEqual(HostedConnection(name: "n", provider: .fireworks, model: "m", keyFile: "/k").sessionBudgetUSD, 10)
+        var old = HostedConnection(name: "n", provider: .fireworks, model: "m", keyFile: "/k"); old.sessionBudgetUSD = 1
+        var mine = old; mine.ownerEdited = true
+        var small = old; small.sharedBudgetUSD = 5
+        var settings = AppSettings(); settings.hostedConnections = [old, mine, small]
+        let loaded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)).hostedConnections
+        XCTAssertEqual(loaded.map(\.sessionBudgetUSD), [10, 1, 5])
+        XCTAssertTrue(loaded.allSatisfy { $0.sessionBudgetUSD <= $0.sharedBudgetUSD })
+    }
+
     func testApplyingSetupUsesOnlyReferencesAndChecksTheHelperResponse() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
