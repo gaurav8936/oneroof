@@ -1,6 +1,6 @@
 # Last call and continue: close a session, start the next one with the same setup
 
-**Date:** 2026-12-19 · **Issue:** ONR-202 · **Status:** built, landed and installed as a skill; the app side ships with the next dev release
+**Date:** 2026-12-19 · **Issue:** ONR-202 · **Status:** live on 2.2.6-dev.26+e9350800; proved end to end 2026-12-19 (dry run + one real continuation)
 
 > **One line:** "last call and continue N" runs a full last call, then One Roof starts the next session with this session's setup and the handoff as its brief; the new session may continue N − 1 more times, the last one ends with a plain last call, so a chain always ends.
 
@@ -51,13 +51,16 @@ down and is capped at 10 in both the command and the app.
 - `bridge/tests/test_continue_session.py`: 9 passed (helper allow-list, chain arithmetic for every N, the opening at
   N−1 > 0 and at 0, overrides, a stand-in app end to end, refusals that never write a request).
 - Landed: One Roof `6fceb597`, card `d8abc66e`. The skill is linked in all 15 agent skills folders.
-- Not yet: the live check from this session (`--dry-run`, then a real start). The installed app is dev.24, built before
-  this; the next dev release carries `session.continue`.
+- **Live (2026-12-19, dev.26+e9350800, installed with the full smoke: unit 910 s, gestures 37/37):** `app.json` offers
+  `session.continue`. A dry run from the ONR-176 lead session returned "Would start … · continued: lead Claude · Claude1 ·
+  reviewer Antigravity, 3 rounds per change · 1 companion · engine langgraph · permissions auto". A real continuation
+  (`--times 1`, a small test brief) started `roof-1b31d354` "ONR-202 chain test": stored as Claude · Claude1 · permission
+  auto · same folder · reviewer agy · 3 rounds · engine langgraph · 1 companion · phase awaitingDeliverable · round 0;
+  notes "Chain: this is the last session; it ends with a plain last call"; One Roof launched its Antigravity reviewer
+  session (`roof-0fe60da3`) by itself.
 
 ## Open items
 
-- **Dev release + live check** (next): install, then `continue_session.py --dry-run` from a real session, then a real
-  continuation.
 - **ONR-204:** the card's narration (pending with the other moved cards; the OpenAI key is at its spend limit).
 - `bridge/tests/test_runplace.py::Loops::test_list_merges_one_roof_and_kit_with_week` fails on the untouched checkout
   too; unrelated to this work.
