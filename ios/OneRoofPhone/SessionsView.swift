@@ -55,9 +55,16 @@ struct SessionsView: View {
         allSessions = all
     }
 
-    private func windowButton(_ name: String, rows: [RemoteSession], older: Int,
+    @ViewBuilder private func windowButton(_ name: String, rows: [RemoteSession], older: Int,
                               key: Scope?, all: Bool = false) -> some View {
         let recent = rows.filter { $0.old != true }
+        if all || !recent.isEmpty {
+            populatedWindowButton(name, recent: recent, older: older, key: key, all: all)
+        }
+    }
+
+    private func populatedWindowButton(_ name: String, recent: [RemoteSession], older: Int,
+                                       key: Scope?, all: Bool) -> some View {
         let needs = recent.filter(\.wantsYou).count
         let working = recent.filter { !$0.exited && $0.status == "working" }.count
         return Button { choose(key, all: all) } label: {
