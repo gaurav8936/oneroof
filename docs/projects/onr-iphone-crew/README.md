@@ -83,3 +83,22 @@ Reports: `docs/reports/onr-20261217-iphone-crew-live/` (pre-install NOT READY; d
 - **ONR-175 → iPhone 1.5.2**: reconcile the crew from the always-mounted Form (Antigravity round 28: an off-screen
   section header misses lead changes). f121941c's fixes are on live as 41723ed7.
 - **ONR-160** (ONR-BUGS-AND-ASKS lane): `tools/crew-live-test.py` false passes.
+
+## ONR-214 · Windows and session activity
+
+On iPhone, Sessions opens on Windows when the Mac supplies a catalog. Each window shows
+recent agent sessions, working and attention counts, and a separate older count. Choose a
+window and then a thread. Windows returns to the catalog. All Sessions and global search
+include sessions outside the selected window. Terminals keep their own tab.
+
+The bridge reads ordered workspaces and membership together from the Mac store. Each
+session contributes once to its window, even when nested. Children with an absent or
+filtered parent remain visible. A session without a known workspace stays in All Sessions
+and Unassigned. Older helpers keep the flat list.
+
+In a thread, choose Session activity and crew. Companion roles come from the Mac's launch
+labels. A QA label alone says nothing about parentage. Managed helpers come from delegation,
+Claude subagents from its transcript, and live process names from the session holder's
+descendants. Processes can include the agent itself and foreground commands. They are
+never added to agent totals. Other agents may have no native transcript evidence.
+Configured companions describe the saved plan.
