@@ -6,8 +6,8 @@
 Live is untouched", although the same code passed the full suite (2,936 tests, 0 failures) minutes earlier and
 again right after.
 
-**Why:** the "Executed N tests … 0 failures" summary is not reliably in the last three lines of `swift test`
-output (the output ends with other lines), so the `grep` finds nothing and the check fails.
+**Why (most likely; the failing output was not kept):** the "Executed N tests … 0 failures" summary is not
+always in the last three lines of `swift test` output, so the `grep` finds nothing and the check fails.
 
 **Fix:** save the whole log and check it all:
 
