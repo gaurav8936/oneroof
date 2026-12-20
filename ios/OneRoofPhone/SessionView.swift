@@ -191,7 +191,7 @@ struct SessionView: View {
                         Button { live?.hideKeyboard(); showFiles = true } label: { Label("Files", systemImage: "doc.on.doc") }
                     }
                     Section("Crew") {   // ONR-156 (needs helper 0.18+ for the session tabs)
-                        Button { live?.hideKeyboard(); showCrew = true } label: { Label("Crew and helpers", systemImage: "person.3") }
+                        Button { live?.hideKeyboard(); showCrew = true } label: { Label("Session activity and crew", systemImage: "person.3") }
                             .accessibilityIdentifier("session.crew")
                         Button { live?.hideKeyboard(); showAgents = true } label: { Label("Agent tree", systemImage: "point.3.connected.trianglepath.dotted") }
                             .accessibilityIdentifier("session.agents")

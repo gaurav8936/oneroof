@@ -47,6 +47,12 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     /// LAB-2775 (helper 0.7.0+): where the session lives: oneroof · roof-phone · tmux · terminal · iterm.
     var source: String?
     /// ONR-40 (helper 0.19.0+): the row of the session that started this one (an adversarial review round's author).
+    var windowId: String?
+    var relationship: String?
+    var roleTitle: String?
+    var familyKind: AgentGroupKind {
+        relationship.flatMap(AgentGroupKind.init(rawValue:)) ?? .of(reviewer: reviewer, name: displayName)
+    }
     var parent: String?
     /// ONR-73 (helper 0.20.0+, iPad parity G-01): the Mac's review tree (option D): a reviewer row, its badge, and a
     /// parent's review loop.
@@ -484,7 +490,16 @@ final class BridgeClient {
     var onRelay: Bool { route.onRelay }
 
     struct Older: Codable { let sessions: Int; let terminals: Int }
-    private struct SessionList: Codable { let sessions: [RemoteSession]; let older: Older? }
+    struct MacWindow: Codable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let older: Int
+    }
+    struct SessionList: Codable {
+        let sessions: [RemoteSession]
+        let older: Older?
+        let windows: [MacWindow]?
+    }
     private struct ProjectList: Codable { let projects: [Project] }
     private struct SeatList: Codable { let seats: [Seat] }
     private struct OK: Codable { let ok: Bool? }
@@ -492,9 +507,9 @@ final class BridgeClient {
     func hello() async throws -> Hello { try await request("GET", "/api/hello") }
     /// The Mac's rows; day-old exited ones only when `older` (bridge 0.4.0 counts them otherwise, to keep the poll
     /// small on cellular).
-    func sessions(older: Bool = false) async throws -> ([RemoteSession], Older?) {
+    func sessions(older: Bool = false) async throws -> SessionList {
         let l: SessionList = try await request("GET", older ? "/api/sessions?older=1" : "/api/sessions")
-        return (l.sessions, l.older)
+        return l
     }
     func projects() async throws -> [Project] { try await (request("GET", "/api/projects") as ProjectList).projects }
     func seats() async throws -> [Seat] { try await (request("GET", "/api/seats") as SeatList).seats }

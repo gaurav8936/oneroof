@@ -23,7 +23,82 @@ struct SessionsView: View {
     private var look: Look { Look(stored: lookName) }
     @State private var results: [(RemoteSession, SearchHit?)]?
 
-    private var mine: [RemoteSession] { model.sessions.filter { ($0.shell) == (kind == .terminals) } }
+    private struct Scope: Hashable {
+        let mac: String
+        let id: String
+    }
+    @State private var scope: Scope?
+    @State private var allSessions = false
+    private var catalog: [(Scope, BridgeClient.MacWindow)] {
+        model.pairings.flatMap { pairing in
+            (model.windows[pairing.name] ?? []).map { (Scope(mac: pairing.name, id: $0.id), $0) }
+        }
+    }
+    private var agents: [RemoteSession] { model.sessions.filter { !$0.shell } }
+    private var unassigned: [RemoteSession] { agents.filter { $0.windowId == nil } }
+    private var hasWindows: Bool { kind != .terminals && !catalog.isEmpty }
+    private var landing: Bool { hasWindows && scope == nil && !allSessions }
+    private var selected: BridgeClient.MacWindow? { catalog.first { $0.0 == scope }?.1 }
+    private func members(_ key: Scope) -> [RemoteSession] {
+        agents.filter { $0.mac == key.mac && $0.windowId == key.id }
+    }
+    private var mine: [RemoteSession] {
+        if kind == .terminals { return model.sessions.filter(\.shell) }
+        guard hasWindows, let scope else { return agents }
+        return scope.id.isEmpty ? unassigned : members(scope)
+    }
+
+    private func choose(_ key: Scope?, all: Bool = false) {
+        filter = .all
+        query = ""
+        scope = key
+        allSessions = all
+    }
+
+    private func windowButton(_ name: String, rows: [RemoteSession], older: Int,
+                              key: Scope?, all: Bool = false) -> some View {
+        let recent = rows.filter { $0.old != true }
+        let needs = recent.filter(\.wantsYou).count
+        let working = recent.filter { !$0.exited && $0.status == "working" }.count
+        return Button { choose(key, all: all) } label: {
+            HStack {
+                Image(systemName: all ? "square.stack" : "macwindow").foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.headline)
+                    if model.multiMac, let key, !key.mac.isEmpty { Text(key.mac).font(.caption) }
+                    Text("\(working) working · \(needs) need you" + (older > 0 ? " · \(older) older" : ""))
+                        .font(.caption).foregroundStyle(needs > 0 ? Color.orange : Color.secondary)
+                }
+                Spacer()
+                Text("\(recent.count)").font(.title3.monospacedDigit())
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }.padding(.vertical, 5).foregroundStyle(.primary)
+        }
+    }
+
+    @ViewBuilder private var windowPicker: some View {
+        if landing {
+            Section {
+                windowButton("All Sessions", rows: agents, older: model.older?.sessions ?? 0, key: nil, all: true)
+            }
+            Section("Mac windows · recent sessions") {
+                ForEach(catalog, id: \.0) { key, window in
+                    windowButton(window.name, rows: members(key), older: window.older, key: key)
+                }
+                if !unassigned.isEmpty {
+                    windowButton("Unassigned", rows: unassigned, older: 0, key: Scope(mac: "", id: ""))
+                }
+            }
+        } else if hasWindows {
+            Section {
+                HStack {
+                    Button { choose(nil) } label: { Label("Windows", systemImage: "chevron.left") }
+                    Spacer()
+                    if scope != nil { Button("All Sessions") { choose(nil, all: true) } }
+                }.buttonStyle(.borderless)
+            }
+        }
+    }
 
     private func count(_ f: ListFilter) -> Int { mine.filter { matches($0, f) }.count }
 
@@ -42,6 +117,13 @@ struct SessionsView: View {
     }
     private var olderCount: Int {
         guard filter == .all else { return 0 }
+        if hasWindows, let scope {
+            if let selected { return selected.older }
+            if scope.id.isEmpty, let total = model.older?.sessions {
+                return max(0, total - catalog.reduce(0) { $0 + $1.1.older })
+            }
+            return mine.filter { $0.old == true }.count
+        }
         if let o = model.older { return kind == .terminals ? o.terminals : o.sessions }
         return mine.filter { $0.old ?? false }.count
     }
@@ -62,12 +144,12 @@ struct SessionsView: View {
     // ONR-40 · shared with the iPad's sessions column (PadSessions.swift); the open set is one @AppStorage key.
     /// The rows that are not nested: no parent, or a parent that is not in this list.
     static func topLevel(_ rows: [RemoteSession]) -> [RemoteSession] {
-        let ids = Set(rows.map(\.id))
-        return rows.filter { $0.parent == nil || !ids.contains($0.parent!) }
+        let ids = Set(rows.map { [$0.mac ?? "", $0.id] })
+        return rows.filter { $0.parent == nil || !ids.contains([$0.mac ?? "", $0.parent!]) }
     }
     /// The sessions `s` started, oldest first (R1, R2, R3).
     static func kids(of s: RemoteSession, in rows: [RemoteSession]) -> [RemoteSession] {
-        rows.filter { $0.parent == s.id }.sorted { ($0.created ?? 0) < ($1.created ?? 0) }
+        rows.filter { $0.mac == s.mac && $0.parent == s.id }.sorted { ($0.created ?? 0) < ($1.created ?? 0) }
     }
     static func isOpen(_ id: String, _ stored: String) -> Bool { stored.split(separator: ",").contains(Substring(id)) }
     static func toggled(_ id: String, _ stored: String) -> String {
@@ -104,7 +186,7 @@ struct SessionsView: View {
         }
         func g(_ name: String) -> [RemoteSession] { rows.filter { $0.group == name } }
         let active = g("active")
-        let tiers = [("now", "Now"), ("parked", "Parked"), ("shipped", "Shipped")].map { t in (t.1, active.filter { ($0.tier ?? "now") == t.0 }) }
+        let tiers = [("now", "Now"), ("parked", "Parked"), ("shipped", "Shipped")].map { t in (t.1, active.filter { (t.0 == "now" ? !["parked", "shipped"].contains($0.tier ?? "") : $0.tier == t.0) }) }
         let present = tiers.filter { !$0.1.isEmpty }
         var out: [(String, [RemoteSession])] = [("Needs you", g("needsYou")), ("Pinned", g("pinned"))]
         if present.count >= 2 {
@@ -113,16 +195,42 @@ struct SessionsView: View {
             out.append(("Active · \(active.count)", active))
         }
         out += [("Next", g("next")), ("Planned", g("planned")), ("Exited", g("exited")), ("Do not use", g("dnu"))]
+        let known = ["needsYou", "pinned", "active", "next", "planned", "exited", "dnu"]
+        out.append(("Other", rows.filter { !known.contains($0.group ?? "") }))
         return out.filter { !$0.1.isEmpty }
+    }
+
+    private func family(_ s: RemoteSession, child: Bool = false, last: Bool = false) -> AnyView {
+        let children = kids(of: s)
+        let key = (s.mac ?? "") + ":" + s.id
+        return AnyView(Group {
+            row(s, child: child, last: last)
+            if !children.isEmpty {
+                FamilyStrip(children: children, open: isOpen(key)) { toggle(key) }
+                    .listRowBackground(look.surface)
+                if isOpen(key) {
+                    ForEach(AgentGroupKind.allCases, id: \.self) { group in
+                        let members = children.filter { $0.familyKind == group }
+                        if !members.isEmpty {
+                            Text("\(group.title) · \(members.count)").font(.caption.bold()).foregroundStyle(look.text3)
+                            ForEach(members) { c in
+                                family(c, child: true, last: c.id == members.last?.id)
+                            }
+                        }
+                    }
+                }
+            }
+        })
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                Section {
+                if query.isEmpty { windowPicker }
+                if !landing { Section {
                     chips.listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                         .listRowBackground(Color.clear)
-                }
+                } }
                 if model.pairings.contains(where: \.isDemo) {   // LAB-2745
                     Section {
                         Button {
@@ -149,7 +257,7 @@ struct SessionsView: View {
                             .foregroundStyle(.secondary).font(.footnote)
                     }
                 }
-                if model.loaded && shown.isEmpty && model.error == nil {
+                if !landing && query.isEmpty && model.loaded && shown.isEmpty && model.error == nil {
                     ContentUnavailableView(kind == .terminals ? "No terminals" : "No sessions",
                                            systemImage: kind == .terminals ? "apple.terminal" : "rectangle.stack",
                                            description: Text(filter == .all ? "Start one with +." : "None in \(filter.rawValue)."))
@@ -164,37 +272,16 @@ struct SessionsView: View {
                         }
                     } header: { Text("SEARCH · ALL SESSIONS, INCLUDING OLDER").font(.caption.weight(.semibold)) }
                 }
-                ForEach(query.isEmpty ? sections : [], id: \.0) { title, items in
+                ForEach(query.isEmpty && !landing ? sections : [], id: \.0) { title, items in
                     Section {
                         ForEach(items) { s in
-                            row(s)
-                            let k = kids(of: s)
-                            if !k.isEmpty {   // ONR-40: the sessions this one started, collapsed to one line
-                                FamilyStrip(children: k, open: isOpen(s.id)) { toggle(s.id) }
-                                    .listRowBackground(look.surface)
-                                    .listRowSeparator(.hidden, edges: .top)
-                                if isOpen(s.id) {
-                                    // ONR-157: grouped as the Mac's tree (Companions · Helpers · Subagents) once it has more than one kind
-                                    let groups = AgentGroupKind.allCases.map { g in (g, k.filter { AgentGroupKind.of(reviewer: $0.reviewer, name: $0.displayName) == g }) }
-                                        .filter { !$0.1.isEmpty }
-                                    if groups.count > 1 {
-                                        ForEach(groups, id: \.0) { g, members in
-                                            Text("\(g.title.uppercased()) · \(members.count)").font(.caption2.weight(.bold)).foregroundStyle(look.text3)
-                                                .padding(.leading, 28)
-                                                .listRowBackground(look.surface).listRowSeparator(.hidden)
-                                            ForEach(members) { c in row(c, child: true, last: c.id == members.last?.id) }
-                                        }
-                                    } else {
-                                        ForEach(k) { c in row(c, child: true, last: c.id == k.last?.id) }
-                                    }
-                                }
-                            }
+                            family(s)
                         }
                     } header: {
                         Text(title.uppercased()).font(.caption.weight(.bold)).foregroundStyle(look.text2)   // LAB-2785
                     }
                 }
-                if olderCount > 0 {
+                if !landing && query.isEmpty && olderCount > 0 {
                     Section {
                         Button("\(olderCount) older sessions → Exited") { filter = .exited }
                             .font(.callout)
@@ -220,6 +307,9 @@ struct SessionsView: View {
                 }
                 if !Task.isCancelled { results = all }
             }
+            .onChange(of: model.windows) {
+                if let scope, !scope.id.isEmpty, selected == nil { choose(nil) }
+            }
             .onChange(of: model.openSessionId) { openRequested() }
             .onAppear { openRequested() }
             .onChange(of: filter) { model.includeOlder = filter == .exited; Task { await model.refresh() } }
@@ -231,7 +321,7 @@ struct SessionsView: View {
                 }
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 0) {
-                        Text(kind == .terminals ? "Terminals" : "Sessions").font(.headline)
+                        Text(kind == .terminals ? "Terminals" : landing ? "Windows" : selected?.name ?? (scope?.id == "" ? "Unassigned" : "All Sessions")).font(.headline)
                         Text(model.multiMac ? "\(model.pairings.count) Macs" : model.pairing?.name ?? "").font(.caption).foregroundStyle(look.text2)
                     }
                 }
@@ -372,7 +462,7 @@ struct SessionRow: View {
                 if session.reviewer == true || reviewLoopText != nil {   // ONR-73 (G-01): own line, as the Mac's option D
                     HStack(spacing: 6) {
                         if session.reviewer == true {
-                            Text("REVIEWER").font(.caption2.weight(.heavy)).foregroundStyle(.purple)
+                            Text((session.roleTitle ?? "Reviewer").uppercased()).font(.caption2.weight(.heavy)).foregroundStyle(.purple)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
                                 .background(Color.purple.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
                                 .lineLimit(1).fixedSize()
@@ -518,12 +608,12 @@ struct FamilyStrip: View {
         let n = children.count
         if reviewers {
             let k = children.filter { $0.review?.state == "findings" }.count
-            return "\(n) reviewer\(n == 1 ? "" : "s")" + (!open && k > 0 ? " · \(k) with findings" : "")
+            return "\(n) companion\(n == 1 ? "" : "s")" + (!open && k > 0 ? " · \(k) with findings" : "")
         }
         if reviews { return n == 1 ? "1 review round" : "\(n) review rounds" }
         // ONR-157: helpers and subagents (and companions mixed in) by group, as the Mac's tree heads them
         var counts: [AgentGroupKind: Int] = [:]
-        for c in children { counts[AgentGroupKind.of(reviewer: c.reviewer, name: c.displayName), default: 0] += 1 }
+        for c in children { counts[c.familyKind, default: 0] += 1 }
         return AgentGroupKind.summary(counts)
     }
     private var waiting: Int { children.filter(\.wantsYou).count }

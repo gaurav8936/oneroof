@@ -20,6 +20,7 @@ final class AppModel {
     var client: BridgeClient? { clients.first }
     var allClients: [BridgeClient] { clients }
     var sessions: [RemoteSession] = []
+    var windows: [String: [BridgeClient.MacWindow]] = [:]
     var older: BridgeClient.Older?
     /// Set while a list shows its Exited chip: the poll then fetches the day-old rows too.
     var includeOlder = false
@@ -87,7 +88,7 @@ final class AppModel {
     func refresh() async {
         guard !clients.isEmpty else { return }
         let older = includeOlder
-        let results: [(Int, Result<([RemoteSession], BridgeClient.Older?), Error>)] = await withTaskGroup(of: (Int, Result<([RemoteSession], BridgeClient.Older?), Error>).self) { g in
+        let results: [(Int, Result<BridgeClient.SessionList, Error>)] = await withTaskGroup(of: (Int, Result<BridgeClient.SessionList, Error>).self) { g in
             for (i, c) in clients.enumerated() {
                 g.addTask {
                     do { return (i, .success(try await c.sessions(older: older))) } catch let e as BridgeError where !e.message.hasPrefix("Can't reach") {
@@ -99,11 +100,12 @@ final class AppModel {
                     }
                 }
             }
-            var out: [(Int, Result<([RemoteSession], BridgeClient.Older?), Error>)] = []
+            var out: [(Int, Result<BridgeClient.SessionList, Error>)] = []
             for await r in g { out.append(r) }
             return out.sorted { $0.0 < $1.0 }
         }
         var merged: [RemoteSession] = []
+        var catalog: [String: [BridgeClient.MacWindow]] = [:]
         var olderTotal: BridgeClient.Older?
         var errs: [String: String] = [:]
         var waiting = false
@@ -114,7 +116,9 @@ final class AppModel {
         for (i, r) in results {
             let name = pairings.indices.contains(i) ? pairings[i].name : "Mac"
             switch r {
-            case .success(let (list, o)):
+            case .success(let page):
+                let (list, o) = (page.sessions, page.older)
+                catalog[name] = page.windows
                 let rows = list.map { var s = $0; s.mac = name; return s }
                 merged += rows
                 addOlder(o)
@@ -127,6 +131,7 @@ final class AppModel {
                 failingSince[name] = since
                 if now.timeIntervalSince(since) < Self.giveUpAfter, let rows = lastGood[name] {
                     merged += rows
+                    catalog[name] = windows[name]
                     addOlder(lastGoodOlder[name])
                     waiting = true
                 } else {
@@ -134,6 +139,7 @@ final class AppModel {
                 }
             }
         }
+        if catalog != windows { windows = catalog }
         reconnecting = waiting
         let viaRelay = Set(clients.filter(\.onRelay).map(\.pairing.name))   // LAB-2807: the small "via relay" note
         if viaRelay != relayMacs { relayMacs = viaRelay }

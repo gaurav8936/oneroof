@@ -80,6 +80,12 @@ struct SubagentRow: Codable, Hashable, Identifiable {
     var running: Bool { ended == nil }
 }
 struct SubagentsPage: Codable {
+    struct ProcessRow: Codable {
+        let pid: Int
+        let name: String
+        let elapsed: String
+    }
+    var processes: [ProcessRow]?
     let subagents: [SubagentRow]
     let touched: [FileTouchRow]
     let summary: String
@@ -330,14 +336,44 @@ struct PadCrewTab: View {
     var body: some View {
         List {
             if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+            let children = model.sessions.filter { $0.mac == session.mac && $0.parent == session.id }
+            ForEach(AgentGroupKind.allCases, id: \.self) { kind in
+                let members = children.filter { $0.familyKind == kind && !$0.shell }
+                if !members.isEmpty && kind != .helpers {
+                    Section("Session " + kind.title) {
+                        ForEach(members) { child in
+                            if child.openable {
+                                NavigationLink { SessionView(session: child) } label: { SessionRow(session: child) }
+                            } else { SessionRow(session: child) }
+                        }
+                    }
+                }
+            }
+            if let subs {
+                SubagentSections(page: subs)
+                if let processes = subs.processes {
+                    Section {
+                        if processes.isEmpty { Text("No child processes running.") }
+                        ForEach(processes, id: \.pid) { process in
+                            LabeledContent(process.name, value: "#\(process.pid) · \(process.elapsed)")
+                        }
+                    } header: { Text("Live processes · \(processes.count)") }
+                    footer: { Text("Includes foreground and background work. Processes are not counted as agents.") }
+                }
+            }
             if let crew { CrewSections(crew: crew) }
-            if let subs { SubagentSections(page: subs) }
             Section { OnTheMac(text: "Changing the Crew, delegating a helper and asking a subagent to stop stay on the Mac.") }
         }
-        .navigationTitle("Crew")
+        .navigationTitle("Session activity")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task(id: session.id) { await load() }
+        .task(id: session.id) {
+            repeat {
+                await load()
+                guard !session.exited else { return }
+                try? await Task.sleep(for: .seconds(10))
+            } while !Task.isCancelled
+        }
     }
 
     private func load() async {
@@ -368,7 +404,7 @@ struct CrewSections: View {
             }
             .accessibilityElement(children: .combine)
         }
-        Section("COMPANIONS") {
+        Section("CONFIGURED COMPANIONS") {
             if let none = crew.noCompanions { Text(none).foregroundStyle(.secondary) }
             ForEach(Array(crew.companions.enumerated()), id: \.offset) { _, c in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {

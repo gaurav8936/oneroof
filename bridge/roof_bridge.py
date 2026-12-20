@@ -64,7 +64,7 @@ import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, device
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.23.2"
+VERSION = "0.24.0"
 MAC_SESSION = ("review", "rename", "sticker", "issue")   # 0.23.0 · ONR-98
 PARKED = ("architecture", "models", "intake-examples", "intake-preview", "capabilities", "parts")   # ONR-100
 HOME = os.path.expanduser("~")
@@ -681,6 +681,29 @@ def is_loop_round(d):
     return any(str(t).strip().lower().startswith("loop:") for t in (d.get("tags") or []))
 
 
+def window_index(rows):
+    """Attach stable workspace IDs without dropping unsaved or orphaned sessions."""
+    try:
+        db = sqlite3.connect("file:%s?mode=ro" % STORE, uri=True, timeout=2)
+        try:
+            db.execute("BEGIN")
+            windows = {wid.upper(): {"id": wid.upper(), "name": name, "older": 0}
+                       for wid, name in db.execute("SELECT id,name FROM workspaces ORDER BY ord,name")}
+            membership = {sid.upper(): wid.upper() for sid, wid in
+                          db.execute("SELECT session_id,workspace_id FROM session_workspace")}
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    for row in rows:
+        wid = membership.get((row.get("uuid") or "").upper())
+        if wid in windows:
+            row["windowId"] = wid
+            if row.get("old") and not row["isShell"]:
+                windows[wid]["older"] += 1
+    return list(windows.values())
+
+
 def board():
     """The Mac's Sessions list (Board.merge + the V2 column's rules): one row per saved session that is not archived,
     plus every live roofd session the Mac has not saved (e.g. phone- ones)."""
@@ -760,6 +783,15 @@ def board():
         # 0.20.0 · ONR-73 (iPad parity G-01): the Mac's review tree (option D): a reviewer row's REVIEWER tag; the
         # parent's review loop rides along so the reviewers' states can be read off its rounds below.
         base["reviewer"] = "review" in tl
+        if base["parentUuid"]:
+            if base["reviewer"] or d.get("fenceRole") == "companion":
+                base["relationship"] = "companions"
+                if "adversarial" in tl and " · " in (d.get("name") or ""):
+                    base["roleTitle"] = d["name"].split(" · ", 1)[0]
+            elif d.get("fenceRole") == "helper" or (d.get("name") or "").startswith("delegate-"):
+                base["relationship"] = "helpers"
+            elif not is_shell:
+                base["relationship"] = "subagents"
         base["model"] = (d.get("model") or None) if d else None   # G-13: the row's model (open-weight, Hermes, Opus…)
         base["orchestration"] = d.get("orchestration") if d else None
         return base
@@ -1494,7 +1526,16 @@ def session_tab(sid, action):
     if action == "agents":
         return sessionplus.agents(saved, rows, sid) or empty_tree
     if action == "subagents":
-        return _session_subagents(sid, d)
+        page = _session_subagents(sid, d)
+        if row and row.get("live"):
+            root = (_live_info(sid) or {}).get("pid")
+            if root and str(root).isdigit() and int(root) > 1:
+                # Only executable names, never command arguments, paths or environment.
+                procs = machine.parse_ps(machine.run(machine.PS_ARGS))
+                if int(root) in procs:
+                    page["processes"] = [{"pid": pid, "name": procs[pid]["name"], "elapsed": procs[pid]["etime"]}
+                                         for pid in sorted(machine.descendants(procs, int(root)) - {int(root)})]
+        return page
     if action == "crew":
         return _session_crew(sid, saved, rows, d)
     if action == "tabs":
@@ -4095,12 +4136,13 @@ class Handler(BaseHTTPRequestHandler):
                          "relay": relay_host(), "relayUp": bool(RELAY and RELAY.connected.is_set())}   # 0.9.0
         if method == "GET" and parts == ["sessions"]:
             rows = board()
+            windows = window_index(rows)
             if (parse_qs(url.query).get("older") or ["0"])[0] != "1":   # day-old exited rows: counted, not sent
                 old = [r for r in rows if r.get("old")]
                 rows = [r for r in rows if not r.get("old")]
-                return 200, {"sessions": rows, "older": {"sessions": sum(1 for r in old if not r["isShell"]),
+                return 200, {"sessions": rows, "windows": windows, "older": {"sessions": sum(1 for r in old if not r["isShell"]),
                                                          "terminals": sum(1 for r in old if r["isShell"])}}
-            return 200, {"sessions": rows}
+            return 200, {"sessions": rows, "windows": windows}
         if method == "GET" and parts == ["seats"]:
             return 200, workplus.options(HOME, SUPPORT, settings(), seats())  # 0.21.0 · ONR-97
         if method == "GET" and parts == ["projects"]:
