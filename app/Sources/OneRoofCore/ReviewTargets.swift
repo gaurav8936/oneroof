@@ -159,6 +159,65 @@ public enum ReviewTargets {
         return entries.filter { e in e.modified.map { $0 >= since.addingTimeInterval(-1) } ?? true }.map(\.path)
     }
 
+    /// ONR-210 · how far a repo is the session's own, which decides whose uncommitted files in it count.
+    public enum Ownership: Equatable, Sendable {
+        /// The linked worktree the session started in: nobody else writes there, every change since launch is its.
+        case worktree
+        /// The repo the session started in (a shared checkout): the files it wrote; every change since launch only
+        /// when One Roof saw it write none there (an agent whose edits One Roof cannot read).
+        case start
+        /// Any other repo it reaches (wrote a file in, committed in): only the files it wrote.
+        case other
+    }
+
+    public static func ownership(of repo: String, startFolder: String?, worktreeRoot: (String) -> String?,
+                                 repoRoot: (String) -> String?) -> Ownership {
+        let r = (repo as NSString).standardizingPath
+        guard let s = startFolder, !s.isEmpty else { return .other }
+        if let wt = worktreeRoot(s) { return (wt as NSString).standardizingPath == r ? .worktree : .other }
+        // Review R1 #2: a start folder inside `<repo>/.worktrees/<unit>` whose worktree was removed (merged, cleaned up)
+        // never makes the main checkout the session's own: that is where other sessions' edits are.
+        if ((s as NSString).standardizingPath + "/").contains("/.worktrees/") { return .other }
+        if let root = repoRoot(s), (root as NSString).standardizingPath == r { return .start }
+        return .other
+    }
+
+    /// ONR-210 · the changed paths (relative to `repo`) that are this session's own uncommitted work. Files another
+    /// process writes (a daily security scan's reports, another session's edits in a shared checkout) are not, so they
+    /// never start a round, and when that other session commits them the session's diff does not change either.
+    /// `written` holds absolute paths (the files One Roof saw the session write).
+    public static func ownPaths(_ paths: [String], repo: String, written: [String], ownership: Ownership) -> [String] {
+        if ownership == .worktree { return paths }
+        let root = (repo as NSString).standardizingPath + "/"
+        let mine = Set(written.compactMap { w -> String? in
+            let p = (w as NSString).standardizingPath
+            // Review R1 #1: a file in a linked worktree (`<repo>/.worktrees/<unit>/…`) is not a write in the checkout.
+            return p.hasPrefix(root) && !p.hasPrefix(root + ".worktrees/") ? String(p.dropFirst(root.count)) : nil
+        })
+        if ownership == .start && mine.isEmpty { return paths }
+        return paths.filter { mine.contains($0) }
+    }
+
+    /// ONR-210 · what the review needs to tell a session's own uncommitted files from everyone else's.
+    public struct SessionWork: Equatable, Sendable {
+        public var startFolder: String?
+        public var written: [String]
+        public init(startFolder: String?, written: [String]) { self.startFolder = startFolder; self.written = written }
+        /// Everything counts (tests, and callers from before ONR-210).
+        public static let everything = SessionWork(startFolder: nil, written: [], all: true)
+        private var all = false
+        private init(startFolder: String?, written: [String], all: Bool) {
+            self.startFolder = startFolder; self.written = written; self.all = all
+        }
+        public func paths(_ paths: [String], in repo: String) -> [String] {
+            if all { return paths }
+            let o = ReviewTargets.ownership(of: repo, startFolder: startFolder,
+                                            worktreeRoot: { ReviewTargets.worktreeRoot(of: $0) },
+                                            repoRoot: { Workspace.repoRoot(for: $0) })
+            return ReviewTargets.ownPaths(paths, repo: repo, written: written, ownership: o)
+        }
+    }
+
     /// One fingerprint over every changed repo (order-independent), and one summary that names each repo.
     public static func combined(_ changed: [Snapshot]) -> (fingerprint: String, summary: String) {
         let sorted = changed.sorted { $0.repo < $1.repo }

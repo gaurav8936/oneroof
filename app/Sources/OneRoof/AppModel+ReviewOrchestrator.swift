@@ -149,6 +149,7 @@ extension AppModel {
             + [ReviewDiff.threadKey(session: item.id)]   // ONR-129: its own commits by session trailer
         let start = item.session.repoPath.isEmpty ? Workspace.projectsRoot : item.session.repoPath
         let launchedAt = item.session.launchedAt, initial = orch.initialCommit
+        let work = sessionWork(item)   // ONR-210
         DispatchQueue.global(qos: .utility).async { [weak self] in
             // Review R1 #3a: a repo with no baseline yet gets one here too (the commit it was on at launch), so it is
             // never diffed against nothing or against another repo's commit.
@@ -157,7 +158,7 @@ extension AppModel {
                 baselines[repo] = Self.baseline(repo: repo, isStartRepo: false, launchedAt: launchedAt, initialCommit: initial, keys: keys)
             }
             let snaps = Self.inspectTargets(targets, baselines: baselines, fallbackBase: fallback, fallbackRepo: fallbackRepo, keys: keys,
-                                            since: launchedAt)
+                                            since: launchedAt, work: work)
             let changed = ReviewTargets.changed(snaps, baselines: baselines)
             let c = ReviewTargets.combined(changed.isEmpty ? snaps : changed)
             DispatchQueue.main.async {
@@ -283,11 +284,12 @@ extension AppModel {
             let startRepo = (ReviewTargets.worktreeRoot(of: item.session.repoPath) ?? Workspace.repoRoot(for: item.session.repoPath))
                 .map { ($0 as NSString).standardizingPath }   // ONR-161
             let launchedAt = item.session.launchedAt, round0 = orch.currentRound == 0, initial = orch.initialCommit
+            let work = sessionWork(item)   // ONR-210: the start repo's baseline counts the same files the rounds do
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 var found: [String: ReviewTargets.Baseline] = [:]
                 for repo in missing {
                     found[repo] = Self.baseline(repo: repo, isStartRepo: repo == startRepo && round0,
-                                                launchedAt: launchedAt, initialCommit: initial, keys: keys)
+                                                launchedAt: launchedAt, initialCommit: initial, keys: keys, work: work)
                 }
                 DispatchQueue.main.async {
                     Self.reviewDiffChecksInFlight.remove(sessionId)
@@ -312,9 +314,10 @@ extension AppModel {
         let fallback = orch.baselineHead ?? orch.initialCommit
         let fallbackRepo = fallbackReviewRepo(item, orch)
         let launchedAt = item.session.launchedAt
+        let work = sessionWork(item)   // ONR-210
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let snaps = Self.inspectTargets(targets, baselines: known, fallbackBase: fallback, fallbackRepo: fallbackRepo, keys: keys,
-                                            since: launchedAt)
+                                            since: launchedAt, work: work)
             let changed = ReviewTargets.changed(snaps, baselines: known)
             let c = ReviewTargets.combined(changed)
             DispatchQueue.main.async {
@@ -343,6 +346,11 @@ extension AppModel {
                 self.startAdversarialReviewRound(for: now, repo: changed[0].repo, fingerprint: c.fingerprint, diffSummary: c.summary)
             }
         }
+    }
+
+    /// ONR-210 · the session's start folder and the files One Roof saw it write: whose uncommitted files count.
+    func sessionWork(_ item: BoardItem) -> ReviewTargets.SessionWork {
+        .init(startFolder: item.session.repoPath.isEmpty ? nil : item.session.repoPath, written: item.session.writtenFiles)
     }
 
     /// ONR-65 · the repos this session's review covers, plus (ONR-83) the worktrees found holding its commits.
@@ -432,11 +440,12 @@ extension AppModel {
     /// `fallbackBase` (the start repo's commit from before ONR-65) applies only to `fallbackRepo`, never to another
     /// repo (review R1 #3a: another repo got the start repo's SHA and read as "moved").
     private static func inspectTargets(_ repos: [String], baselines: [String: ReviewTargets.Baseline], fallbackBase: String?,
-                                       fallbackRepo: String?, keys: [String], since: Date?) -> [ReviewTargets.Snapshot] {
+                                       fallbackRepo: String?, keys: [String], since: Date?,
+                                       work: ReviewTargets.SessionWork) -> [ReviewTargets.Snapshot] {
         repos.map { repo in
             let base = baselines[repo]?.head ?? (repo == fallbackRepo ? fallbackBase : nil)
             let s = inspectGitDiff(repoPath: repo, base: base, keys: keys, since: since,
-                                   excluding: Set(baselines[repo]?.deletedBefore ?? []))
+                                   excluding: Set(baselines[repo]?.deletedBefore ?? []), work: work)
             return ReviewTargets.Snapshot(repo: repo, hasChanges: s.hasChanges, fingerprint: s.fingerprint, summary: s.summary)
         }
     }
@@ -444,10 +453,10 @@ extension AppModel {
     /// The start repo at round 0: its state now (ONR-19). A repo found later: the commit it was on when the session
     /// launched and no fingerprint, so the session's own earlier edits there still count.
     private static func baseline(repo: String, isStartRepo: Bool, launchedAt: Date?, initialCommit: String?,
-                                 keys: [String]) -> ReviewTargets.Baseline {
+                                 keys: [String], work: ReviewTargets.SessionWork = .everything) -> ReviewTargets.Baseline {
         let gone = deletedBeforeLaunch(repo: repo, since: launchedAt)   // review R3 #5
         if isStartRepo {
-            let snap = inspectGitDiff(repoPath: repo, base: initialCommit, keys: keys, since: launchedAt, excluding: Set(gone))
+            let snap = inspectGitDiff(repoPath: repo, base: initialCommit, keys: keys, since: launchedAt, excluding: Set(gone), work: work)
             return .init(head: snap.head.isEmpty ? nil : snap.head, fingerprint: snap.fingerprint, deletedBefore: gone)
         }
         return .init(head: gitHead(repoPath: repo, before: launchedAt) ?? currentGitHead(repoPath: repo), fingerprint: nil,
@@ -820,7 +829,8 @@ extension AppModel {
     }
 
     private static func inspectGitDiff(repoPath: String, base initialCommit: String? = nil, keys: [String] = [],
-                                       since: Date? = nil, excluding: Set<String> = []) -> GitDiffSnapshot {
+                                       since: Date? = nil, excluding: Set<String> = [],
+                                       work: ReviewTargets.SessionWork = .everything) -> GitDiffSnapshot {
         let fm = FileManager.default
         guard fm.fileExists(atPath: (repoPath as NSString).appendingPathComponent(".git")) else {
             return GitDiffSnapshot(hasChanges: false, fingerprint: "", summary: "")
@@ -849,10 +859,13 @@ extension AppModel {
         }
         let head = git(["rev-parse", "--short", "HEAD"])
         // ONR-83: only the edits made since the session started are its work; older dirt in the repo is not.
-        let tracked = ReviewTargets.sessionPaths(dated(lines(git(["-c", "core.quotePath=false", "diff", "HEAD", "--name-only", "--no-renames"]))), since: since)
+        let trackedSince = ReviewTargets.sessionPaths(dated(lines(git(["-c", "core.quotePath=false", "diff", "HEAD", "--name-only", "--no-renames"]))), since: since)
             .filter { !excluding.contains($0) }
-        let untrackedPaths = ReviewTargets.sessionPaths(
+        let untrackedSince = ReviewTargets.sessionPaths(
             dated(lines(git(["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"]))), since: since)
+        // ONR-210: of those, only the files that are this session's own (not a scan's reports, not another session's).
+        let tracked = work.paths(trackedSince, in: repoPath)
+        let untrackedPaths = work.paths(untrackedSince, in: repoPath)
         let scope = tracked + untrackedPaths
         let status = scope.isEmpty ? "" : git(["status", "--porcelain", "--"] + scope)
         let stat = tracked.isEmpty ? "" : git(["diff", "--stat", "--"] + tracked)
