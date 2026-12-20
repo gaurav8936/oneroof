@@ -1,0 +1,18 @@
+ONR-214 · One Roof Sessions 1.5.1 (202612201328) ready for owner testing. No continuation.
+NEXT-SESSION OPENING MESSAGE — 2026-12-20 14:25
+Supersedes the 11:08 and 12:57 briefs. Owner reported empty windows on build 202612201251.
+At close before documentation commits, both repos on ganarasi/live against cached origin.
+labs/oneroof d34b3b55 clean, 3 ahead of live, 937 ahead / 905 behind develop.
+_common 4781c32f matched live, 453 ahead / 74 behind develop. Unrelated dirty files left alone.
+7c0d2f75 added window navigation and activity, cf4826bb documented it. Mac bridge 0.24.0 installed earlier.
+d34b3b55 hides windows and Unassigned when their displayed recent count is zero, even if older sessions exist.
+All Sessions stays available. TestFlight VALID 13:46:12 PST. App commits LOCAL only. No App Store release.
+Next 1. Await owner phone feedback. Expected example is one window with seven and Unassigned with one plus All Sessions.
+2. Close ONR-214 only on acceptance. No further implementation requested. ONR-175 separate.
+No independent QA or review. No push. Non-Claude native activity may lack transcript evidence.
+Verify from labs/oneroof using git status -sb and python3 ios/asc-build-state.py --build 202612201328
+Release log under labs/labs-data/oneroof/ios-release/dev-release-202612201328.log
+See docs/projects/onr-iphone-crew/README.md and ios/OneRoofPhone/SessionsView.swift.
+Rollback via previous TestFlight build 202612201251 if available. It displays empty windows.
+No outstanding credentials. For a false closed-app response see _common/docs/gotchas/20261220_oneroof_codex_pid_permission.md.
+Done when owner accepts window counts and activity. Live work https://linear.app/gaurav8936/issue/ONR-214

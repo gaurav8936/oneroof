@@ -86,7 +86,7 @@ Reports: `docs/reports/onr-20261217-iphone-crew-live/` (pre-install NOT READY; d
 
 ## ONR-214 · Windows and session activity
 
-On iPhone, Sessions opens on Windows when the Mac supplies a catalog. Each window shows
+On iPhone, Sessions opens on Windows when the Mac supplies a catalog. Only windows and Unassigned with a nonzero recent count appear. All Sessions remains available. Each visible window shows
 recent agent sessions, working and attention counts, and a separate older count. Choose a
 window and then a thread. Windows returns to the catalog. All Sessions and global search
 include sessions outside the selected window. Terminals keep their own tab.
