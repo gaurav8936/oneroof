@@ -46,15 +46,19 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     var onReadEarlier: (() -> Bool)?
     /// ONR-28 / ONR-29: what the watchdog and the size take did this open (for the owner's QA and tests).
     private(set) var blankReattaches = 0
-    private(set) var tookSizeOnOpen = false
+    /// ONR-216: per-connection size ownership + scroll recovery state (tested in PolishLogic / polish_tests).
+    private var sizeTake = TerminalSizeTake()
+    var tookSizeOnOpen: Bool { sizeTake.everTook }
     /// LAB-2841: holds the terminal; pans sideways when the session is wider than the phone at the smallest text.
     let container = LiveTerminalContainer()
     /// The session's size from the helper (0.10.1+); nil = an older helper (the view fills the screen as before).
     private(set) var sessionSize: (cols: Int, rows: Int)?
-    /// The phone holds the session's size (it typed last).
-    private(set) var holdsSize = false
+    /// The phone holds the session's size (it typed last or took it on open/reconnect).
+    var holdsSize: Bool { sizeTake.holdsSize }
     /// The owner's text size; the fit only ever goes smaller.
     private var userFontSize: CGFloat
+    /// The font size currently fitted to `sessionSize` (equals `userFontSize` when not shrunk).
+    private var fittedFontSize: CGFloat
     private let client: BridgeClient
     private let sessionId: String
     private var task: TermSocket?   // LAB-2807: a WebSocket to the Mac or a stream through the relay
@@ -65,6 +69,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         self.client = client
         self.sessionId = sessionId
         userFontSize = fontSize
+        fittedFontSize = fontSize
         view = TerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600),
                             font: UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
         super.init()
@@ -90,6 +95,8 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         let pan = UIPanGestureRecognizer(target: self, action: #selector(scrollPan(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
+        // ONR-216: observe normal-screen scrolls too so scrolling a shrunk view restores phone width.
+        view.panGestureRecognizer.addTarget(self, action: #selector(normalScrollPan(_:)))
         setUpTouchText(scrollPan: pan)
         // LAB-2662: come back at once when the network changes or the app returns to the front.
         path.pathUpdateHandler = { [weak self] p in
@@ -186,7 +193,10 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             pending = 0
             readPull = 0
             readPhase = onReadEarlier == nil ? .off : .watching
-            if readPhase == .off { startLink() }
+            if readPhase == .off {
+                userDidBeginScrolling()
+                startLink()
+            }
         case .changed:
             let dy = g.translation(in: view).y
             g.setTranslation(.zero, in: view)
@@ -211,6 +221,19 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             momentum = readPhase == .off && abs(v) > 200 ? max(-4000, min(4000, v)) : 0
         default:
             momentum = 0
+        }
+    }
+
+    @objc private func normalScrollPan(_ g: UIPanGestureRecognizer) {
+        if g.state == .began { userDidBeginScrolling() }
+    }
+
+    /// ONR-216: if the user is actively scrolling a terminal that has shrunk to the Mac's wider width,
+    /// take the size back once so the text returns to readable phone width.
+    func userDidBeginScrolling() {
+        if sizeTake.shouldTakeOnScroll(started: started, hasSocket: task != nil,
+                                       fittedFont: Double(fittedFontSize), userFont: Double(userFontSize)) {
+            sendControl("{\"type\":\"take\"}")
         }
     }
 
@@ -552,6 +575,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     }
 
     private func open(_ link: TerminalLink) {
+        sizeTake.connectionOpened()
         let task = link.socket()
         self.task = task
         channel = link
@@ -582,6 +606,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         }
         // LAB-2662: once it has been live, a drop keeps the last screen up and retries (0.5 s, 1 s, 2 s … 8 s).
         if everLive, !stopped, state == .live || state == .reconnecting {
+            sizeTake.disconnected()
             state = .reconnecting
             task = nil
             let delay = min(8, 0.5 * pow(2, Double(retries)))
@@ -620,19 +645,37 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     private var retries = 0
     private var stopped = false
     private var resetOnNextData = false
+    private var reconnectToken = 0
+    private var reconnectInFlight = false
 
     /// Reattach straight away (network back, app in front, or the retry timer). The holder sends a full redraw on
     /// attach; a terminal reset goes in front of it in the same feed, so the screen swaps in one frame, never blank.
     func reconnectNowIfDown() {
-        guard everLive, !stopped, state == .reconnecting else { return }
+        guard everLive, !stopped, state == .reconnecting, !reconnectInFlight else { return }
+        reconnectInFlight = true
+        reconnectToken += 1
+        let token = reconnectToken
         task?.cancel(with: .goingAway, reason: nil)
+        task = nil
+        sizeTake.disconnected()
         resetOnNextData = true
         attemptIndex = 0
+        // ONR-216: use the container's current natural phone size (not a stale keyboard-up size from before drop).
+        let b = container.bounds.size
+        if b.width > 0, b.height > 0 {
+            let own = cell(for: Self.mono(userFontSize))
+            let nat = TerminalFit.natural(width: b.width, height: b.height, cellW: own.width, cellH: own.height)
+            if nat.cols > 10, nat.rows > 4 { size = (nat.cols, nat.rows) }
+        }
+        let openSize = size
         Task { @MainActor in   // fresh channel keys per socket (keys mode); a refused session is made again
-            guard let links = try? await client.terminalLinks(sessionId, cols: size.0, rows: size.1), let r = links.first else {
+            defer { if self.reconnectToken == token { self.reconnectInFlight = false } }
+            guard let links = try? await client.terminalLinks(sessionId, cols: openSize.0, rows: openSize.1), let r = links.first else {
+                guard !stopped, state == .reconnecting, reconnectToken == token else { return }
                 failed(BridgeError(message: "Can't reach the Mac"))
                 return
             }
+            guard !stopped, state == .reconnecting, reconnectToken == token else { return }
             requests = links
             open(r)
         }
@@ -665,6 +708,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         guard key != laidOut else { return }
         laidOut = key
         guard let s = sessionSize else {
+            fittedFontSize = userFontSize
             view.frame = CGRect(origin: .zero, size: b)
             container.setTerminalSize(b)
             return
@@ -674,6 +718,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         if started { scheduleResize(natural.cols, natural.rows) }
         let f = CGFloat(TerminalFit.font(cols: s.cols, width: b.width, maxFont: userFontSize,
                                          cellWidth: { Double(self.cell(for: Self.mono(CGFloat($0))).width) }))
+        fittedFontSize = f
         let c = cell(for: Self.mono(f))
         let fr = TerminalFit.frame(cols: s.cols, rows: s.rows, cellW: c.width, cellH: c.height)
         // The frame first, then the font: SwiftTerm re-measures against the new frame, so no in-between size.
@@ -682,17 +727,20 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
         view.layoutIfNeeded()
         view.setNeedsDisplay()   // ONR-28: repaint at the new size, never a stale (blank) frame
         container.setTerminalSize(view.frame.size)
-        // ONR-29: a session much wider than the phone would show in tiny text (Gemini/Antigravity sessions on a wide
-        // Mac window): the phone takes the session's size once, on open (helper 0.17.1+), as if it had typed. The
-        // Mac's next keypress gives the size back. Sessions that fit (or nearly) are left alone (LAB-2841).
-        if started, !holdsSize, !tookSizeOnOpen, f < userFontSize * 0.85 {
-            tookSizeOnOpen = true
+        // ONR-29 / ONR-216: a session much wider than the phone would show in tiny text: the phone takes the
+        // session's size once per connection/reconnect once live (helper 0.17.1+). The Mac's next keypress gives
+        // the size back; sessions that fit (or nearly) are left alone (LAB-2841).
+        if sizeTake.shouldTakeOnLayout(started: started, hasSocket: task != nil,
+                                       fittedFont: Double(f), userFont: Double(userFontSize)) {
             sendControl("{\"type\":\"take\"}")
         }
     }
 
     func stop() {
         stopped = true
+        reconnectToken += 1
+        reconnectInFlight = false
+        sizeTake.disconnected()
         testFile?.invalidate()
         link?.invalidate()
         link = nil
@@ -827,11 +875,17 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
             everLive = true
             retries = 0
             state = .live
+            sizeTake.markReady()
+            if sessionSize != nil, !holdsSize, !sizeTake.tookOnConnection {
+                laidOut = nil
+                container.setNeedsLayout()
+                container.layoutIfNeeded()
+            }
             scheduleBlankCheck()
         case "size":   // LAB-2841: helper 0.10.1+: the session's size (and whether it is the phone's)
             guard let sz = TerminalFit.size(j) else { return }
-            holdsSize = sz.yours
-            if sessionSize?.cols != sz.cols || sessionSize?.rows != sz.rows {
+            sizeTake.sizeUpdated(yours: sz.yours)
+            if sessionSize?.cols != sz.cols || sessionSize?.rows != sz.rows || (!sz.yours && !sizeTake.tookOnConnection) {
                 sessionSize = (sz.cols, sz.rows)
                 laidOut = nil
                 container.setNeedsLayout()
@@ -865,6 +919,7 @@ final class LiveTerminalModel: NSObject, ObservableObject, TerminalViewDelegate,
     /// ONR-71 · Back to bottom: scroll the agent's view down exactly as far as the phone took it back, or jump the
     /// phone's own scrollback to its end.
     func backToBottom() {
+        userDidBeginScrolling()
         if view.getTerminal().isCurrentBufferAlternate {
             momentum = 0
             // ONR-212: the agent's own line is the sure way home (its click goes straight to the newest line); the
@@ -1010,6 +1065,10 @@ final class LiveTerminalContainer: UIScrollView, UIScrollViewDelegate {
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         model?.view.panGestureRecognizer.isEnabled = zoomScale <= minimumZoomScale
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        model?.userDidBeginScrolling()
     }
 
     func changeZoom(by factor: CGFloat) {

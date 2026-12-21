@@ -86,3 +86,56 @@ enum TerminalFit {
         return (c, r, j["yours"] as? Bool ?? false)
     }
 }
+
+/// ONR-216 · decides when the phone takes a wide session's size so text stays readable without fighting the Mac.
+/// - On every open/reconnect: once the socket is live (`ready`) and receives a wide, unowned size (`fittedFont < 0.85 * userFont`),
+///   takes the size once (never burned while disconnected or before `welcome`).
+/// - While connected, if the Mac takes the size back (`yours == false`), stays passive while idle (respects LAB-2841).
+/// - If the person actively scrolls on the phone while the session is shrunk (and this session previously honoured
+///   ownership, so read-only mirrors like tmux are never spammed), takes the size once to restore readable text.
+struct TerminalSizeTake: Equatable {
+    private(set) var ready = false
+    private(set) var holdsSize = false
+    private(set) var tookOnConnection = false
+    private(set) var everTook = false
+    private(set) var everHeld = false
+    private(set) var tookOnScroll = false
+
+    mutating func connectionOpened() {
+        ready = false
+        holdsSize = false
+        tookOnConnection = false
+        tookOnScroll = false
+    }
+
+    mutating func disconnected() {
+        ready = false
+        holdsSize = false
+    }
+
+    mutating func markReady() {
+        ready = true
+    }
+
+    mutating func sizeUpdated(yours: Bool) {
+        holdsSize = yours
+        if yours {
+            everHeld = true
+            tookOnScroll = false
+        }
+    }
+
+    mutating func shouldTakeOnLayout(started: Bool, hasSocket: Bool, fittedFont: Double, userFont: Double) -> Bool {
+        guard started, hasSocket, ready, !holdsSize, !tookOnConnection, fittedFont < userFont * 0.85 else { return false }
+        tookOnConnection = true
+        everTook = true
+        return true
+    }
+
+    mutating func shouldTakeOnScroll(started: Bool, hasSocket: Bool, fittedFont: Double, userFont: Double) -> Bool {
+        guard started, hasSocket, ready, !holdsSize, everHeld, !tookOnScroll, fittedFont < userFont * 0.85 else { return false }
+        tookOnScroll = true
+        everTook = true
+        return true
+    }
+}
