@@ -67,8 +67,9 @@ public enum SessionContinuation {
 
     /// The continuation of `src`. `opening` is the handoff (the new session's opening message). Refused when it is
     /// empty, or when an override makes the lead review itself.
-    /// The most continuations one chain may ask for: a chain always ends (owner 2026-12-19).
-    public static let maxChain = 10
+    /// The most continuations one chain may ask for: a chain always ends (owner 2026-12-19; raised from 10 to 100,
+    /// owner 2026-12-22, for long port chains like RUN-STUDIO-PORT).
+    public static let maxChain = 100
 
     /// `chainLeft`: how many more continuations the NEW session may start after its own work (0 = it ends the chain
     /// with a plain last call). Recorded in its notes so the owner sees where the chain is.

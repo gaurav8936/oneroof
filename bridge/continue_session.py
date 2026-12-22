@@ -9,7 +9,7 @@ The One Roof app (it must be open) copies the setup of --from (default: this ses
 seat, model and permission mode, the review and delegation set-up (reviewers, rounds, Crew, helpers, engine), folder
 and issue. It starts the new session fresh, opening with a message that points at the handoff file.
 
-The chain is bounded. --times N (default 1, at most 10) is how many sessions are still to come, counting the one this
+The chain is bounded. --times N (default 1, at most 100) is how many sessions are still to come, counting the one this
 starts. The new session is told how many it may start after itself (N-1); at 0 it ends with a plain last call. The
 count only goes down, so a chain always ends.
 
@@ -25,7 +25,7 @@ sys.path.insert(0, HERE)
 import macrequests  # noqa: E402
 
 SUPPORT = os.environ.get("ONEROOF_SUPPORT") or os.path.expanduser("~/Library/Application Support/One Roof")
-MAX_TIMES = 10   # mirrors OneRoofCore SessionContinuation.maxChain
+MAX_TIMES = 100  # owner 2026-12-22 (was 10); mirrors OneRoofCore SessionContinuation.maxChain
 PROJECTS = os.path.expanduser("~/Projects")
 
 
