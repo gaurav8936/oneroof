@@ -214,7 +214,8 @@ enum LoopEngine {
             }
             do {
                 let plan = try HostedPreparation.plan(connection: connection, runtime: runtime, agent: fresh.agent,
-                    repo: wt, sharedDocs: Workspace.sharedRoot + "/docs")
+                    repo: wt, sharedDocs: Workspace.sharedRoot + "/docs",
+                    otherKeyFiles: (fresh.hostedKeyFiles ?? []) + HostedKeyAdoption.knownKeyFiles(connections: [connection]))   // ONR-78 review R2 #1 + R3 #1
                 s.hostedLaunch = try HostedPreparation.apply(plan, baseMCP: runtime.baseConfigPath)
                 s.hostedConnectionID = connection.id; s.permissionMode = .manual
             } catch {

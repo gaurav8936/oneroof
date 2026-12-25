@@ -6,24 +6,18 @@ import AppKit
 /// every launch (and every release install) opened each window at the first-launch default size, 1700 × 1000.
 final class WindowFrameMemoryTests: XCTestCase {
 
-    /// The AppKit behaviour behind the bug, pinned: a name set on the window before the controller is lost; the
-    /// controller's own `windowFrameAutosaveName` sticks.
+    /// What the main window does, on every macOS: name the frame on the controller after `init(window:)`, then on the
+    /// window itself if the controller's name did not stick (macOS 27.2 stopped passing it on). The frame ends up named.
     @MainActor
-    func test_LAB1281_controllerKeepsOnlyItsOwnAutosaveName() {
+    func test_LAB1281_frameEndsUpNamed_onThisMacOS() {
         let name = "OneRoofTest.\(UUID().uuidString)"
         defer { UserDefaults.standard.removeObject(forKey: "NSWindow Frame " + name) }
-
-        let before = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
-        before.setFrameAutosaveName(name)
-        let lost = NSWindowController(window: before)
-        XCTAssertEqual(lost.window?.frameAutosaveName, "", "AppKit drops a name set before NSWindowController(window:)")
-        lost.close()
-
-        let after = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
-        let kept = NSWindowController(window: after)
-        kept.windowFrameAutosaveName = name
-        XCTAssertEqual(kept.window?.frameAutosaveName, name)
-        kept.close()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled, .resizable], backing: .buffered, defer: true)
+        let c = NSWindowController(window: window)
+        c.windowFrameAutosaveName = name
+        if window.frameAutosaveName != name { window.setFrameAutosaveName(name) }
+        XCTAssertEqual(c.window?.frameAutosaveName, name)
+        c.close()
     }
 
     /// The main window names its frame through the controller, after `super.init(window:)`.
@@ -34,7 +28,9 @@ final class WindowFrameMemoryTests: XCTestCase {
         let initCall = try XCTUnwrap(src.range(of: "super.init(window: window)"))
         let named = try XCTUnwrap(src.range(of: "windowFrameAutosaveName = autosave"), "the frame is named on the controller")
         XCTAssertLessThan(initCall.lowerBound, named.lowerBound)
-        XCTAssertNil(src.range(of: "window.setFrameAutosaveName("), "a name set on the window is replaced by the controller's")
+        // The window is named directly only as the fallback after the controller (macOS 27.2), never before init.
+        let direct = src.range(of: "window.setFrameAutosaveName(autosave)")
+        if let direct { XCTAssertLessThan(named.lowerBound, direct.lowerBound) }
         XCTAssertNotNil(src.range(of: "shouldCascadeWindows = false"))
     }
 }

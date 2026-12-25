@@ -37,7 +37,9 @@ final class SessionCatalogTests: XCTestCase {
         XCTAssertEqual(SessionCatalog.resume(for: s("saved", conv: "abc"), state: .history), .claude(id: "abc"))
         XCTAssertEqual(SessionCatalog.resume(for: s("saved"), state: .history), .noConversation)
         XCTAssertEqual(SessionCatalog.resume(for: s("t", agent: .shell), state: .history), .terminal)
-        if case .unsupported = SessionCatalog.resume(for: s("c", agent: .codex), state: .history) {} else { XCTFail("codex") }
+        // ONR-80: Codex (and every agent whose CLI can continue a conversation) resumes; hosted OpenCode/Goose say why not.
+        XCTAssertEqual(SessionCatalog.resume(for: s("c", agent: .codex), state: .history), .agent("Codex"))
+        if case .unsupported = SessionCatalog.resume(for: s("o", agent: .opencode), state: .history) {} else { XCTFail("opencode") }
         XCTAssertNil(SessionCatalog.Resume.noConversation.buttonTitle)
         XCTAssertNotNil(SessionCatalog.Resume.noConversation.why)
     }

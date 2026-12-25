@@ -106,6 +106,16 @@ final class WorkCenter: ObservableObject {
         refineKinds(model)
     }
 
+    /// ONR-98 · a plan for the iPad, built by the same rules, without touching the plan on the Mac's own Work window.
+    func planFor(_ model: AppModel, objective: String, doneWhen: String, repo: String, budget: String) -> WorkPlan {
+        rebuildRegistry(model)
+        var p = WorkPlanner.plan(objective: objective, doneWhen: doneWhen, repo: repo, budget: budget, registry: registry,
+                                 policy: model.routingPolicy(), forecasts: forecasts)
+        p.allocations = Allocator.allocate(p.steps, registry: registry, policy: model.routingPolicy(), forecasts: forecasts,
+                                           budget: budget, pins: [:])
+        return p
+    }
+
     /// The optional model step: the on-device classifier (LocalModel, the same as New session's suggestion) re-reads
     /// each step's kind; a step whose kind changes is re-allocated. The rules' plan is already on screen; with no model
     /// running nothing changes.
@@ -152,7 +162,7 @@ final class WorkCenter: ObservableObject {
         if dryRun {
             self.dryRun = p.steps.map { s in
                 let seat = p.allocation(s.id)?.seat
-                let mode = seat.map { model.settings.permissionMode(for: $0.agent).label(for: $0.agent) } ?? "–"
+                let mode = seat.map { model.settings.launchPermissionMode(for: $0.agent).label(for: $0.agent) } ?? "–"   // ONR-112 R1 #2
                 return WorkDryRun(stepId: s.id, title: s.title, seat: seat, mode: mode, after: s.depends)
             }
             dryRunAt = Date()
@@ -160,7 +170,16 @@ final class WorkCenter: ObservableObject {
                              reason: "\(p.steps.count) steps listed; nothing started, no quota spent"), at: 0)
             return
         }
-        guard p.allocations.allSatisfy({ $0.seat != nil }) else { return }
+        guard startNow(model, plan: p) else { return }
+        plan = nil
+        self.dryRun = []
+    }
+
+    /// Starts a plan for real (the Start button, and ONR-98's iPad Start): an agentless objective, approved at once.
+    /// False when a step has no seat (nothing starts).
+    @discardableResult
+    func startNow(_ model: AppModel, plan p: WorkPlan) -> Bool {
+        guard !p.steps.isEmpty, p.allocations.allSatisfy({ $0.seat != nil }) else { return false }
         var o = Objective(title: p.objective, doneWhen: p.doneWhen, repoPath: p.repo, workstream: Workspace.workstream(in: p.objective),
                           budget: p.budget, notes: "Planned by the work planner (+ New › Work…)")
         o.agentless = true
@@ -170,8 +189,7 @@ final class WorkCenter: ObservableObject {
         model.approve(o)
         log.insert(.init(objective: p.objective, step: "all", what: "started",
                          reason: "\(p.steps.count) steps; each starts in your permission mode for its agent"), at: 0)
-        plan = nil
-        self.dryRun = []
+        return true
     }
 
     // MARK: Watch (LAB-2977)

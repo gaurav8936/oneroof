@@ -178,12 +178,45 @@ public enum ScheduleClock {
             let next = max(everyDue(r) ?? now, now)
             return next.formatted(date: .omitted, time: .shortened) + " · every " + Schedule.every(m)
         }
-        if case .tonight = r.schedule, r.lastRun != nil { return nil }   // a one-off that has run (or was missed)
+        if case .tonight = r.schedule {
+            guard r.lastRun == nil else { return nil }   // a one-off that has run (or was missed)
+            return r.schedule.timeText.map { "Scheduled · " + $0 }   // ONR-111: the row says it is scheduled, and when
+        }
         return r.schedule.timeText
     }
 
     public static func isMissed(_ r: ScheduleRecord, now: Date, calendar: Calendar = .current) -> Bool {
         if case .missed = action(r, now: now, calendar: calendar) { return true }
         return false
+    }
+}
+
+/// ONR-111 · a start time as people and agents write it: "23:00", "2300", "11pm", "11:30 PM", "9am". 24-hour when there is
+/// no AM/PM. nil for anything else (a date, "tomorrow", out-of-range numbers): the caller says what it accepts.
+public enum ScheduleTime {
+    public static func parse(_ text: String) -> (hour: Int, minute: Int)? {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().replacingOccurrences(of: ".", with: "")
+        var half: String? = nil
+        for suffix in ["am", "pm"] where t.hasSuffix(suffix) {
+            half = suffix; t = String(t.dropLast(2)).trimmingCharacters(in: .whitespaces)
+        }
+        let parts: [String]
+        if t.contains(":") { parts = t.split(separator: ":", omittingEmptySubsequences: false).map(String.init) }
+        else if t.count >= 3 && t.count <= 4 && half == nil { parts = [String(t.dropLast(2)), String(t.suffix(2))] }
+        else { parts = [t, "0"] }
+        guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty && $0.count <= 2 && $0.allSatisfy(\.isNumber) }),
+              var h = Int(parts[0]), let m = Int(parts[1]), (0...59).contains(m) else { return nil }
+        if let half {
+            guard (1...12).contains(h) else { return nil }
+            if half == "am" { h = h == 12 ? 0 : h } else { h = h == 12 ? 12 : h + 12 }
+        }
+        guard (0...23).contains(h) else { return nil }
+        return (h, m)
+    }
+
+    /// "tonight" when the next h:m is today, "tomorrow" when it already passed (the one-off fires at the next one).
+    public static func when(hour: Int, minute: Int, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.hour, .minute], from: now)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0) < hour * 60 + minute ? "today" : "tomorrow"
     }
 }

@@ -221,8 +221,111 @@ struct V2SubagentsHost: View {
                     Hairline()
                     SubagentTraceView(model: model, win: win)
                 }
-            } else { V2SubagentsTab(model: model, win: win) }
+            } else {
+                // ONR-87 · the Crew tab: the lead, its companions and its helpers, above the subagent cards.
+                VStack(spacing: 0) {
+                    // Review R7: a trace focus is "<session>/<subagent>"; the Crew belongs to the session part.
+                    // Review R8: the selected session first (switching sessions switches the Crew too).
+                    let focus = win.selectedId ?? (win.traceFocus ?? "").split(separator: "/").first.map(String.init) ?? ""
+                    if let item = model.item(focus), let o = item.session.orchestration {
+                        CrewHeader(model: model, win: win, item: item, orch: o)
+                        Hairline()
+                    } else if let item = model.item(focus), !Board.isTerminal(item.session) {
+                        // ONR-109: a session without a Crew still shows its agents in the same groups.
+                        CrewGroupsOnly(model: model, win: win, item: item)
+                    }
+                    V2SubagentsTab(model: model, win: win)
+                }
+            }
         }
-        .onChange(of: win.selectedId) { _, _ in win.v2Trace = false }
+        .onChange(of: win.selectedId) { _, id in win.v2Trace = false; win.traceFocus = id }   // review R8
+    }
+}
+
+/// ONR-108 · an agent's fence ("read-only · scratch", "own worktree", "session folder") as a small mono chip.
+struct FenceChip: View {
+    @Environment(\.theme) private var t
+    let text: String
+    var body: some View {
+        Text(text).ui(10.5, .medium, mono: true).foregroundStyle(t.text2.color)
+            .padding(.horizontal, 6).padding(.vertical, 1.5)
+            .background(Capsule().stroke(t.border.color, lineWidth: 1))
+            .accessibilityLabel("Fence: \(text)")
+    }
+}
+
+/// ONR-87 · the top of the Crew tab: the lead with both counters. ONR-109: then the session's agents in the same four
+/// groups as its card (Companions · Subagents · Helpers · Background), closed by default; a companion's line keeps
+/// its role, agent, what it does now and its verdict.
+struct CrewHeader: View {
+    /// ONR-109: subagent traces redraw the groups.
+    @ObservedObject var engineState = EngineState.shared
+    @Environment(\.theme) private var t
+    @ObservedObject var model: AppModel
+    @ObservedObject var win: WindowState
+    let item: BoardItem
+    let orch: SessionOrchestration
+
+    var body: some View {
+        // Review R7: the count is the door's own ledger (every helper ever started; names of adopted rows vary).
+        let delegated = DelegationLedger().entries(lead: item.id).filter { $0.runtime != nil }.count
+        // ONR-108: companions the stuck-prompt watchdog reported say "waiting for you"; fences show when the setting is on.
+        let fenced = model.settings.noWaitingTrustAndFences
+        let stuck = Set(model.decisions.filter { $0.isOpen && $0.isStuck }.map(\.sessionId))
+        let s = CrewSummary.of(orch, roles: CompanionRoles.load(), delegated: delegated, stuck: stuck, fenced: fenced)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                AgentBadge(SeatMark(agent: item.session.agent, number: AgentAccounts.number(item.session.account, agent: item.session.agent)), size: 20)
+                Text("Lead · \(item.session.agent.displayName)").ui(13, .semibold).foregroundStyle(t.text.color)
+                if fenced { FenceChip(text: RoleProfile.label(.lead)) }
+                Text(s.subagents + (fenced && orch.crewSetup.subagents.mode == .managed ? " · " + RoleProfile.label(.helper) : ""))
+                    .ui(11.5, .medium, mono: true).foregroundStyle(t.text2.color)
+                if let r = s.rounds { Text(r).ui(11.5, .medium, mono: true).foregroundStyle(t.text2.color) }
+                Spacer()
+                Text("Ask me after \(orch.roundLimit) round\(orch.roundLimit == 1 ? "" : "s") on one change").ui(11).foregroundStyle(t.text3.color)
+            }
+            if s.companions.isEmpty {
+                Text("No companions: nobody checks this session's work.").ui(11.5).foregroundStyle(t.text3.color)
+            } else if orch.currentRound == 0, model.reviewTargets(for: item).isEmpty {
+                // ONR-116: never a silent crew. Nothing to review yet because no repo with this session's work is known.
+                Text(ReviewTargets.waitingNote).ui(11.5).foregroundStyle(t.text2.color)
+                    .accessibilityLabel(ReviewTargets.waitingNote)
+            }
+            let kids = model.sessionKids()
+            let reviews = (kids[item.id] ?? []).filter { ReviewFold.isReview($0.session) }
+            let companions = s.companions.enumerated().map { n, c in
+                SessionAgentGroups.CompanionInput(
+                    id: "\(n)", title: "\(c.title) · \(c.agent.displayName)", agent: c.agent,
+                    status: CompanionStatus.from(verdict: c.verdict, now: c.now),
+                    detail: c.fence.map { "\(c.now) · \($0)" } ?? c.now,   // ONR-108: the fence shows with what it does now
+                    // Its latest review session, if it ran (clicking opens it, as its row in the list does).
+                    sessionId: reviews.last { $0.session.agent == c.agent }?.id)
+            }
+            SessionAgentGroupsView(groups: model.agentGroups(for: item, companions: companions, kids: kids),
+                                   place: "crew", sessionId: item.id,
+                                   info: { m, g in model.traceInfo(lead: item, member: m, group: g) }) { target in
+                model.openAgentGroupTarget(target, in: win)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+}
+
+/// ONR-109 · the Crew tab's groups for a session saved without a Crew (no lead line, no companions): its subagents,
+/// helpers and background, when it has any.
+struct CrewGroupsOnly: View {
+    @ObservedObject var engineState = EngineState.shared
+    @ObservedObject var model: AppModel
+    @ObservedObject var win: WindowState
+    let item: BoardItem
+
+    var body: some View {
+        let groups = model.agentGroups(for: item, companions: [], kids: model.sessionKids())
+        if !groups.isEmpty {
+            SessionAgentGroupsView(groups: groups, place: "crew", sessionId: item.id,
+                                   info: { m, g in model.traceInfo(lead: item, member: m, group: g) }) { model.openAgentGroupTarget($0, in: win) }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            Hairline()
+        }
     }
 }

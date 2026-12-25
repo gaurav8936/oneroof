@@ -17,6 +17,8 @@ public final class FakeRuntime: SessionRuntime, @unchecked Sendable {
     public var running = true
     /// Agents that refuse input (`submit` throws `notReady`).
     public var notReady: Set<RuntimeID> = []
+    /// ONR-149: sessions whose next submit types the text but fails to press Enter (once).
+    public var enterFailsOnce: Set<RuntimeID> = []
     /// What `read` returns per pane.
     public var screen: [String: String] = [:]
 
@@ -89,6 +91,7 @@ public final class FakeRuntime: SessionRuntime, @unchecked Sendable {
         try locked {
             guard let i = _sessions.firstIndex(where: { $0.id == id }) else { throw RuntimeError.failed("no session \(id)") }
             _submitted.append((id, text))
+            if enterFailsOnce.contains(id) { enterFailsOnce.remove(id); throw SubmitEnterNotSent(underlying: "fake") }
             _sessions[i].status = .working
             _sessions[i].seq = (_sessions[i].seq ?? 0) + 1
         }

@@ -66,6 +66,39 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(TelemetrySettings.load(dir: dir).retentionDays, 3, "clear all keeps the settings")
     }
 
+    // MARK: ONR-101 · spans kept forever by default
+
+    func test_ONR101_spansKeptForeverByDefault() {
+        let s = TelemetrySettings()
+        XCTAssertTrue(s.keepForever)
+        XCTAssertNil(s.pruneDays, "nothing to prune: the app skips SpanStore.prune")
+        XCTAssertTrue(TelemetrySettings.load(dir: dir).keepForever, "no settings file: forever")
+        // What a launch does with the default settings: spans and metrics from 40 days ago survive.
+        let store = SpanStore(dir: dir, writer: "test")
+        let old = Date().addingTimeInterval(-40 * 86_400)
+        store.append(TraceSpan(traceId: "a", spanId: "b", name: "old", source: .app, start: old, end: old))
+        store.append(MetricPoint(name: "m", value: 1, at: old))
+        store.flush()
+        if let d = TelemetrySettings.load(dir: dir).pruneDays { store.prune(days: d) }
+        XCTAssertEqual(store.spans(since: .distantPast).map(\.name), ["old"])
+        XCTAssertEqual(store.metrics(since: .distantPast).count, 1)
+    }
+
+    func test_ONR101_oldDefault14MovesToForever_chosenValueKept() throws {
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try #"{"retentionDays":14,"sampleRate":1}"#.write(toFile: dir + "/settings.json", atomically: true, encoding: .utf8)
+        XCTAssertTrue(TelemetrySettings.load(dir: dir).keepForever, "the old default cannot be told from untouched: forever")
+        try #"{"retentionDays":60}"#.write(toFile: dir + "/settings.json", atomically: true, encoding: .utf8)
+        var s = TelemetrySettings.load(dir: dir)
+        XCTAssertFalse(s.keepForever, "a number moved with the stepper was chosen on purpose")
+        XCTAssertEqual(s.pruneDays, 60)
+        // Saved after ONR-101: the explicit flag wins, even for 14.
+        s.retentionDays = 14; s.save(dir: dir)
+        XCTAssertEqual(TelemetrySettings.load(dir: dir).pruneDays, 14, "an explicit opt-in to 14 stays")
+        s.keepForever = true; s.save(dir: dir)
+        XCTAssertNil(TelemetrySettings.load(dir: dir).pruneDays)
+    }
+
     // MARK: Tracer
 
     func test_tracer_beginEnd_parentChild() {

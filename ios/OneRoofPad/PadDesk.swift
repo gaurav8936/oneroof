@@ -59,6 +59,9 @@ struct HomePage: Codable, Hashable {
     let finished: [HomeBrief]
     let loops: HomeLoops
     let mac: HomeMac
+    // ONR-94 · optional on older helpers
+    var seats: [DeskSeat]?
+    var flash: DeskDigest?
 }
 
 struct LoopItem: Codable, Hashable, Identifiable {
@@ -74,7 +77,12 @@ struct LoopItem: Codable, Hashable, Identifiable {
     let at: String?
 }
 
-struct LoopItems: Codable { let items: [LoopItem]; let ledger: Bool }
+struct LoopItems: Codable {
+    let items: [LoopItem]
+    let ledger: Bool
+    var alerts: [DeskAlert]? // ONR-94
+    var sessions: [DeskDecision]?
+}
 
 struct RoadIssue: Codable, Hashable, Identifiable {
     let key: String
@@ -119,7 +127,9 @@ struct RoadTeam: Codable, Hashable, Identifiable {
     let key: String
     let name: String
     let projects: [RoadProject]
-    var id: String { key }
+    var workspace: String?  // ONR-97
+    var workspaceName: String?
+    var id: String { selection(key) }
 }
 
 struct Roadmap: Codable { let teams: [RoadTeam]; let linear: Bool?; let message: String? }
@@ -147,11 +157,11 @@ extension BridgeClient {
     func roadmap(team: String? = nil) async throws -> Roadmap {
         try await request("GET", "/api/roadmap" + (team.map { "?team=\($0)" } ?? ""))
     }
-    func project(_ code: String) async throws -> RoadProject {
-        try await request("GET", "/api/roadmap/\(code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code)")
+    func project(_ code: String, workspace: String = "primary") async throws -> RoadProject {
+        try await request("GET", "/api/roadmap/\(code.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? code)?workspace=\(workspace)")
     }
-    func states(_ key: String) async throws -> IssueStates { try await request("GET", "/api/issues/\(key)/states") }
-    func setState(_ key: String, _ state: String) async throws -> IssueStateChange {
-        try await request("POST", "/api/issues/\(key)/state", body: ["state": state])
+    func states(_ key: String, workspace: String = "primary") async throws -> IssueStates { try await request("GET", "/api/issues/\(key)/states?workspace=\(workspace)") }
+    func setState(_ key: String, _ state: String, workspace: String = "primary") async throws -> IssueStateChange {
+        try await request("POST", "/api/issues/\(key)/state?workspace=\(workspace)", body: ["state": state])
     }
 }

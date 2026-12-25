@@ -40,6 +40,8 @@ public struct TrialsPlaceView: View {
                 case .suites:
                     if let s = model.suitesPageModel { SuitesPage(model: s, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 case .faults: FaultsWorkbenchPage(trials: model, snapshot: snapshot)
+                case .plans, .results:   // ONR-89 · QA › Run
+                    if let q = model.qaRun { QARunPage(model: q, tab: model.tab, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 case .scenarios:   // Trials T2e
                     if let s = model.scenariosPageModel { ScenarioWorkbenchPage(model: s, snapshot: snapshot) } else { TrialsComingPage(tab: model.tab) }
                 default: TrialsComingPage(tab: model.tab)
@@ -51,7 +53,7 @@ public struct TrialsPlaceView: View {
         .environment(\.wbTheme, t)
         .environment(\.colorScheme, t.isDark ? .dark : .light)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("QA, \(model.mode == .check ? "Check" : "Build"), \(model.tab.title)")
+        .accessibilityLabel("QA, \(model.mode.title), \(model.tab.title)")
     }
 }
 
@@ -66,12 +68,13 @@ struct TrialsHeader: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 14) {
                 Text("QA").wbFont(17, .semibold).foregroundStyle(t.text.color)
-                ModeSwitch(mode: $model.mode, interactive: interactive)
+                ModeSwitch(mode: $model.mode, interactive: interactive, modes: [.check, .build, .run])   // ONR-89: + Run
                 Spacer()
-                Text("⌘1 Check · ⌘2 Build · Run all from the Overview").wbFont(11.5).foregroundStyle(t.text3.color)
+                Text(model.mode == .run ? "⌘1 Check · ⌘2 Build · ⌘3 Run · a run starts a new session" : "⌘1 Check · ⌘2 Build · ⌘3 Run · Run all from the Overview").wbFont(11.5).foregroundStyle(t.text3.color)
             }
             HStack(spacing: 20) {
-                ForEach(TrialsTab.allCases) { tab in tabButton(tab) }
+                // ONR-89: Run has its own tabs (Plans · Results); Check and Build keep theirs.
+                ForEach(TrialsTab.allCases.filter { model.mode == .run ? $0.mode == .run : $0.mode != .run }) { tab in tabButton(tab) }
                 Spacer(minLength: 12)
                 if let trailing { trailing }
             }

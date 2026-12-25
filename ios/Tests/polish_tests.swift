@@ -26,5 +26,64 @@ eq([sz?.cols ?? 0, sz?.rows ?? 0], [120, 40], "a size message")
 eq(sz?.yours ?? false, true, "whose size it is")
 eq(TerminalFit.size(["type": "size", "cols": 0, "rows": 40]) == nil, true, "a bad size is ignored")
 eq(TerminalFit.size(["type": "welcome"]) == nil, true, "other messages are not sizes")
+
+// ONR-216 · TerminalSizeTake: take on open and on reconnect, stay passive on Mac keypress, recover on phone scroll
+do {
+    var st = TerminalSizeTake()
+    st.connectionOpened()
+    // Layout before welcome must not send take or burn the per-connection budget
+    eq(st.shouldTakeOnLayout(started: true, hasSocket: true, fittedFont: 6, userFont: 13), false, "no take before welcome")
+    eq(st.tookOnConnection, false, "pre-welcome layout does not burn take budget")
+    st.markReady()
+    st.sizeUpdated(yours: false)
+    // Layout without a socket must not burn take budget either
+    eq(st.shouldTakeOnLayout(started: true, hasSocket: false, fittedFont: 6, userFont: 13), false, "no take when socket is nil")
+    eq(st.tookOnConnection, false, "nil-socket layout does not burn take budget")
+    // Live + wide: takes once
+    eq(st.shouldTakeOnLayout(started: true, hasSocket: true, fittedFont: 6, userFont: 13), true, "takes wide session on open")
+    eq(st.everTook, true, "records everTook")
+    eq(st.shouldTakeOnLayout(started: true, hasSocket: true, fittedFont: 6, userFont: 13), false, "does not double-take on same connection")
+    st.sizeUpdated(yours: true)
+    eq(st.holdsSize, true, "holdsSize true after server confirms yours")
+
+    // Mac keypress takes size back while connected: stays passive while idle (SimBattery step E)
+    st.sizeUpdated(yours: false)
+    eq(st.holdsSize, false, "holdsSize false after Mac takes size back")
+    eq(st.shouldTakeOnLayout(started: true, hasSocket: true, fittedFont: 6, userFont: 13), false, "does not auto-retake after Mac keypress")
+
+    // Active phone scroll on shrunk screen recovers once
+    eq(st.shouldTakeOnScroll(started: true, hasSocket: true, fittedFont: 6, userFont: 13), true, "active phone scroll recovers shrunk view")
+    eq(st.shouldTakeOnScroll(started: true, hasSocket: true, fittedFont: 6, userFont: 13), false, "scroll recovery does not spam before confirmation")
+    st.sizeUpdated(yours: true)
+    eq(st.holdsSize, true, "holdsSize restored after scroll recovery")
+
+    // Disconnect and reconnect (ONR-216 root cause): layout during disconnect does not burn budget;
+    // reconnecting resets budget so wide laptop size is immediately retaken
+    st.disconnected()
+    eq(st.shouldTakeOnLayout(started: true, hasSocket: false, fittedFont: 6, userFont: 13), false, "no take while disconnected")
+    st.connectionOpened()
+    st.markReady()
+    st.sizeUpdated(yours: false)
+    eq(st.shouldTakeOnLayout(started: true, hasSocket: true, fittedFont: 6, userFont: 13), true, "retakes wide session after reconnect")
+    st.sizeUpdated(yours: true)
+    eq(st.holdsSize, true, "holdsSize restored after reconnect")
+
+    // Narrow session (>= 85% of user font) never takes on open or scroll
+    var narrow = TerminalSizeTake()
+    narrow.connectionOpened()
+    narrow.markReady()
+    narrow.sizeUpdated(yours: true)
+    narrow.sizeUpdated(yours: false)
+    eq(narrow.shouldTakeOnLayout(started: true, hasSocket: true, fittedFont: 12, userFont: 13), false, "narrow session never takes on layout")
+    eq(narrow.shouldTakeOnScroll(started: true, hasSocket: true, fittedFont: 12, userFont: 13), false, "narrow session never takes on scroll")
+
+    // Read-only mirror (e.g. tmux, never confirms yours: true): tries once on open, never spams on scroll
+    var mirror = TerminalSizeTake()
+    mirror.connectionOpened()
+    mirror.markReady()
+    mirror.sizeUpdated(yours: false)
+    eq(mirror.shouldTakeOnLayout(started: true, hasSocket: true, fittedFont: 6, userFont: 13), true, "mirror tries once on open")
+    eq(mirror.shouldTakeOnScroll(started: true, hasSocket: true, fittedFont: 6, userFont: 13), false, "mirror that never confirmed ownership does not retake on scroll")
+}
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -51,12 +51,22 @@ import runplace  # noqa: E402  (0.12.0, LAB-ONEROOF-IPAD v3: Loops, Trace, Ship)
 import browse  # noqa: E402  (0.17.0, LAB-2891: the Viewer through this Mac)
 import studio  # noqa: E402  (0.13.0, LAB-ONEROOF-IPAD v4: Intake, Factory, Agents, Evals, Train)
 import sandbox  # noqa: E402  (0.14.0, LAB-ONEROOF-IPAD v5: Emulator, Trials, Learn)
+import deskplus  # noqa: E402 · ONR-94
+import runplus2  # noqa: E402 (0.21.0 · ONR-95)
+import workplus  # noqa: E402  (0.21.0 · ONR-97)
+import buildplus  # noqa: E402  (0.20.0 · ONR-IPHONE iPad parity: Tools, Experiments, Settings › Connectors)
+import buildmore  # noqa: E402  (0.21.0 · ONR-96 QA › Run, Train › Router, Factory › Agent runs)
+import macrequests  # noqa: E402  (0.23.0 · ONR-98 the iPad's Mac-only actions)
+import buildparked  # noqa: E402  (0.22.0 · ONR-100 Architecture, Evals › Models, Intake › Examples + Preview, Emulator parts, Capabilities)
 import parity  # noqa: E402  (0.15.0, LAB-ONEROOF-IPAD v6: every Settings pane, the Workbench map)
+import sessionplus  # noqa: E402  (ONR-93 · iPad lane A: the open session's Agents, Shell n, Crew, Plan tabs and View)
 import roofkeys  # noqa: E402  (LAB-2776: per-device keys, sealed frames, devices, audit)
 import roofrelay  # noqa: E402  (LAB-2807: the relay link and alerts through it)
 import artifacts  # noqa: E402  (LAB-2825: the files a session made, for the phone)
 
-VERSION = "0.17.0"
+VERSION = "0.24.0"
+MAC_SESSION = ("review", "rename", "sticker", "issue")   # 0.23.0 · ONR-98
+PARKED = ("architecture", "models", "intake-examples", "intake-preview", "capabilities", "parts")   # ONR-100
 HOME = os.path.expanduser("~")
 PROJECTS = os.path.join(HOME, "Projects")
 SUPPORT = os.path.join(HOME, "Library/Application Support/One Roof")
@@ -564,6 +574,10 @@ def badge(agent, number):
     return {"mono": mono, "fill": fill, "ink": "#1C1C1E"}
 
 
+# Owner 12-14 (ONR-52): Gemini CLI is not used ("we are just using Antigravity"): the phone and iPad never offer it.
+NOT_OFFERED = {"gemini"}
+
+
 def seats():
     """The Mac's New session cards, in its order: each agent's accounts, then Terminal (AgentAccounts.effective)."""
     st = settings()
@@ -575,12 +589,14 @@ def seats():
         by_id[sid] = {"id": sid, "agent": agent, "number": number, "label": label or sid}
 
     for k in KINDS:
+        if k in NOT_OFFERED and not st.get("enableGeminiCLI"):
+            continue
         add(k, 1)
     if os.path.isdir(os.path.join(HOME, ".claude-2")) and "Claude2" not in removed:
         add("claude", 2)
     for a in st.get("accounts") or []:
         k, n = a.get("agent"), int(a.get("number") or 1)
-        if k not in KINDS or (n > 1 and (k in SINGLE or "%s%d" % (NAMES[k], n) in removed)):
+        if k not in KINDS or (k in NOT_OFFERED and not st.get("enableGeminiCLI")) or (n > 1 and (k in SINGLE or "%s%d" % (NAMES[k], n) in removed)):
             continue
         add(k, n, a.get("label") or None)
     out = sorted(by_id.values(), key=lambda a: (KINDS.index(a["agent"]), a["number"]))
@@ -659,6 +675,35 @@ def short_place(cwd):
     return c[len("~/Projects/"):] if c.startswith("~/Projects/") else c
 
 
+def is_loop_round(d):
+    """ONR-69: a saved session that is a loop's round (tagged `loop:<id>`), kept out of the Sessions list, its older
+    count and search, as on the Mac."""
+    return any(str(t).strip().lower().startswith("loop:") for t in (d.get("tags") or []))
+
+
+def window_index(rows):
+    """Attach stable workspace IDs without dropping unsaved or orphaned sessions."""
+    try:
+        db = sqlite3.connect("file:%s?mode=ro" % STORE, uri=True, timeout=2)
+        try:
+            db.execute("BEGIN")
+            windows = {wid.upper(): {"id": wid.upper(), "name": name, "older": 0}
+                       for wid, name in db.execute("SELECT id,name FROM workspaces ORDER BY ord,name")}
+            membership = {sid.upper(): wid.upper() for sid, wid in
+                          db.execute("SELECT session_id,workspace_id FROM session_workspace")}
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+    for row in rows:
+        wid = membership.get((row.get("uuid") or "").upper())
+        if wid in windows:
+            row["windowId"] = wid
+            if row.get("old") and not row["isShell"]:
+                windows[wid]["older"] += 1
+    return list(windows.values())
+
+
 def board():
     """The Mac's Sessions list (Board.merge + the V2 column's rules): one row per saved session that is not archived,
     plus every live roofd session the Mac has not saved (e.g. phone- ones)."""
@@ -696,7 +741,9 @@ def board():
         number = account_number(agent, account)
         last = (r or {}).get("active") or launched or _iso(d.get("createdAt")) or 0
         started = launched or (r or {}).get("created") or base.get("created")
-        old = group == "exited" and not pinned and now - (launched or last or 0) > 86400
+        # ONR-39 (owner 12-14): the phone mirrors what runs on this Mac now. Every exited row (not pinned) is counted, not
+        # sent, in the main list; the Exited filter still lists them. Was: only exited rows over a day old.
+        old = group == "exited" and not pinned
         cap = caps.get(d.get("id")) if d else None
         if group == "exited":
             caption = "Exited"
@@ -718,6 +765,7 @@ def board():
             cwd = (d.get("repoPath") or "").replace(HOME, "~", 1)
         base.update({
             "name": base["label"], "uuid": d.get("id") if d else None, "group": "pinned" if pinned else group,
+            "repo": (d or {}).get("lastRepo") or (d or {}).get("repoPath"),
             "tier": tier, "tags": [sticker(t) for t in tags], "workstream": (d.get("workstream") or "") if d else "",
             "caption": caption, "badge": badge(agent, number), "seat": seat_name, "pinned": pinned, "old": old,
             "isShell": is_shell, "live": r is not None and not r.get("exited"), "place": short_place(cwd),
@@ -731,6 +779,21 @@ def board():
         if group == "exited":
             base["exited"] = True
             base["status"] = "exited"
+        base["parentUuid"] = ((d.get("parentSessionId") or "") if d else "").upper() or None   # ONR-40
+        # 0.20.0 · ONR-73 (iPad parity G-01): the Mac's review tree (option D): a reviewer row's REVIEWER tag; the
+        # parent's review loop rides along so the reviewers' states can be read off its rounds below.
+        base["reviewer"] = "review" in tl
+        if base["parentUuid"]:
+            if base["reviewer"] or d.get("fenceRole") == "companion":
+                base["relationship"] = "companions"
+                if "adversarial" in tl and " · " in (d.get("name") or ""):
+                    base["roleTitle"] = d["name"].split(" · ", 1)[0]
+            elif d.get("fenceRole") == "helper" or (d.get("name") or "").startswith("delegate-"):
+                base["relationship"] = "helpers"
+            elif not is_shell:
+                base["relationship"] = "subagents"
+        base["model"] = (d.get("model") or None) if d else None   # G-13: the row's model (open-weight, Hermes, Opus…)
+        base["orchestration"] = d.get("orchestration") if d else None
         return base
 
     for d in saved:
@@ -739,6 +802,8 @@ def board():
         if rid:
             seen.add(rid)
         if d.get("archived"):
+            continue
+        if is_loop_round(d):   # ONR-69 review R2: a loop's round lives in Loops (the Mac's SessionScope.isLoop)
             continue
         if r is not None:
             base = summary(r)
@@ -764,7 +829,50 @@ def board():
         return (GROUP_RANK.get(x["group"], 9), TIER_RANK.get(x["tier"], 9) if x["group"] in ("active", "pinned") else 0,
                 hot, x["name"].lower())
     out.sort(key=key)
+    # ONR-40: a session another one started (an adversarial review round) names its parent row, so the phone nests it.
+    by_uuid = {(x.get("uuid") or "").upper(): x["id"] for x in out if x.get("uuid")}
+    orch = {x["id"]: x.pop("orchestration", None) for x in out}
+    for x in out:
+        pu = x.pop("parentUuid", None)
+        x["parent"] = by_uuid.get(pu) if pu else None
+    for x in out:   # 0.20.0 · G-01: each reviewer's badge (ReviewHold.state) and the parent's hold (ReviewHold.showsBar)
+        o = orch.get(x["parent"]) if x["parent"] else None
+        if x.get("reviewer") and x.get("uuid"):
+            x["review"] = reviewer_state(x["uuid"], o, now)
+        mine = orch.get(x["id"])
+        if mine and mine.get("adversarialReviewEnabled") and not x.get("exited"):   # an exited parent's phase is stale
+            x["reviewLoop"] = {"phase": mine.get("reviewPhase") or "inactive", "round": mine.get("currentRound") or 0,
+                               "maxRounds": mine.get("maxReviewRounds") or 0}
     return out
+
+
+def _finding_count(body):
+    """ReviewHold.findingCount: numbered items ("1." …) in a FINDINGS body; at least 1."""
+    n = sum(1 for line in (body or "").split("\n") if re.match(r"\s*\d+\.", line))
+    return max(1, n)
+
+
+def reviewer_state(sid, o, now=None):
+    """ReviewHold.state(of:in:): what a reviewer row's badge says: working (seconds), pass, findings (n), notAnswered, idle."""
+    now = now or time.time()
+    if not o:
+        return {"state": "idle"}
+    for r in reversed(o.get("rounds") or []):
+        parts = r.get("reviewers") or [{"sessionId": r.get("reviewerSessionId"), "verdict": r.get("verdict"), "details": r.get("details")}]
+        p = next((p for p in parts if (p.get("sessionId") or "").upper() == sid.upper()), None)
+        if p is None:
+            continue
+        v = p.get("verdict")
+        if v == "pending":
+            if not o.get("adversarialReviewEnabled") or o.get("reviewPhase") != "reviewing":
+                return {"state": "idle"}
+            return {"state": "working", "seconds": int(max(0, now - (_iso(r.get("startedAt")) or now)))}
+        if v == "pass":
+            return {"state": "pass"}
+        if v == "findings":
+            return {"state": "findings", "count": _finding_count(p.get("details"))}
+        return {"state": "notAnswered"}
+    return {"state": "idle"}
 
 
 def summary(info):
@@ -863,7 +971,8 @@ def create(body):
             raise RoofdError("bad issue key")
         title = ""
         try:
-            title = (linear_issues([issue]).get(issue) or {}).get("title") or ""
+            call = workplus.scoped(workplus.workspaces(HOME, LINEAR_KEY), body["workspace"], linear) if body.get("workspace") else linear
+            title = (linear_issues([issue], call).get(issue) or {}).get("title") or ""
         except RoofdError:
             pass   # offline: the key alone still tells the agent what to work on
         prompt = ("Work on %s: %s" % (issue, title) if title else "Work on %s" % issue) + ("\n\n" + prompt if prompt else "")
@@ -877,8 +986,9 @@ def create(body):
         st = settings()
         conf = (st.get("agents") or {}).get(agent) or {}
         args = []
-        if conf.get("model"):
-            args += ["--model", conf["model"]]
+        chosen = workplus.launch_model(body, agent, conf.get("model"))
+        if chosen:
+            args += ["--model", chosen]
         if conf.get("args"):
             try:
                 args += shlex.split(conf["args"])
@@ -1093,7 +1203,9 @@ def card_question(card):
     why = (card.get("why") or "").strip()
     detail = (card.get("detail") or "").strip()
     text = head + ("\n" + why if why else "") + ("\n\n" + detail[:1500] if detail else "")
-    return {"text": text, "card": {"seq": card.get("seq"), "kind": kind, "source": card.get("source") or ""},
+    return {"text": text, "card": {"seq": card.get("seq"), "kind": kind, "source": card.get("source") or "",
+                                   # 0.20.0 · ONR-73 (G-04): the card's parts, laid out on the iPad as on the Mac
+                                   "title": card.get("title") or "", "why": why, "detail": detail[:4000]},
             "risky": kind in ("Shell", "Spend", "Account", "Unknown"),
             "choices": [{"label": "Allow once", "text": "1", "safe": kind in ("Files", "Send")},
                         {"label": "Deny", "text": "2", "safe": True}]}
@@ -1292,18 +1404,16 @@ _linear_lock = threading.Lock()
 ISSUE_FIELDS = "identifier title url state{name type} project{name}"
 
 
-def linear(query, variables=None, ttl=60):
+def linear(query, variables=None, ttl=60, key_path=None):
     """One Linear GraphQL call (cached 60 s). The key stays on the Mac: the phone only ever gets the results."""
-    ck = json.dumps([query, variables], sort_keys=True)
+    key = workplus.linear_key(key_path or LINEAR_KEY)
+    if not key:
+        raise RoofdError("no Linear key on this Mac")
+    ck = json.dumps([hashlib.sha256(key.encode()).hexdigest(), query, variables], sort_keys=True)
     with _linear_lock:
         hit = _linear_cache.get(ck)
         if hit and time.time() - hit[0] < ttl:
             return hit[1]
-    try:
-        with open(LINEAR_KEY) as f:
-            key = f.read().strip()
-    except OSError:
-        raise RoofdError("no Linear key on this Mac")
     req = urllib.request.Request(LINEAR_URL, data=json.dumps({"query": query, "variables": variables or {}}).encode(),
                                  headers={"Authorization": key, "Content-Type": "application/json",
                                           "User-Agent": "roof-bridge/" + VERSION})
@@ -1330,14 +1440,14 @@ def _issue(n):
             "project": proj.split(" · ", 1)[0], "url": n.get("url")}
 
 
-def linear_issues(keys):
+def linear_issues(keys, call=None):
     """{KEY: issue} for issue keys, in one aliased query."""
     keys = [k for k in keys if ISSUE_RE.match(k)][:25]
     if not keys:
         return {}
     q = "query(%s){%s}" % (", ".join("$k%d: String!" % i for i in range(len(keys))),
                            " ".join("i%d: issue(id: $k%d){%s}" % (i, i, ISSUE_FIELDS) for i in range(len(keys))))
-    data = linear(q, {"k%d" % i: k for i, k in enumerate(keys)})
+    data = (call or linear)(q, {"k%d" % i: k for i, k in enumerate(keys)})
     out = {}
     for i, k in enumerate(keys):
         it = _issue(data.get("i%d" % i))
@@ -1373,16 +1483,94 @@ def context(sid):
     return out
 
 
-def issues(project, q):
+# ─────────────────────────────── ONR-93 · the open session's own tabs (sessionplus.py) ───────────────────────────────
+SESSION_TABS = ("agents", "tabs", "subagents", "crew", "plan", "view")
+
+
+def _session_subagents(sid, d):
+    agent, path, _ = find_transcript(sid)
+    return sessionplus.subagents(agent or (d or {}).get("agent") or "", path)
+
+
+def _session_crew(sid, saved, rows, d):
+    row = next((r for r in rows if r["id"] == sid), None)
+    lead = d or {"agent": (row or {}).get("agent") or "shell", "model": (row or {}).get("model")}
+    helpers = sessionplus.delegated(saved, rows, sid)
+    return sessionplus.crew(lead, sessionplus.load_roles(), len(helpers), helpers)
+
+
+def _session_usage(sid):
+    info = _live_info(sid)
+    pid = (info or {}).get("pid")
+    if not pid:   # session_roots reads the holder's pid from the list
+        try:
+            pid = next((s.get("pid") for s in roofd("list").get("sessions", []) if s.get("id") == sid), None)
+        except RoofdError:
+            pid = None
+    if not pid:
+        return None
+    try:
+        return sessionplus.usage(machine.parse_ps(machine.run(machine.PS_ARGS)), int(pid))
+    except (TypeError, ValueError):
+        return None
+
+
+def session_tab(sid, action):
+    """GET /api/sessions/<id>/{agents,tabs,subagents,crew,plan,view}: the Mac's session tabs, read-only (ONR-93)."""
+    saved, _ = store()
+    rows = board()
+    d = sessionplus.find(saved, sid)
+    row = next((r for r in rows if r["id"] == sid), None)
+    empty_tree = {"root": sid, "focus": sid, "nodes": [], "events": [],
+                  "stats": {"sessions": 0, "helpers": 0, "reviewerSessions": 0, "rounds": 0, "findingsRounds": 0, "passed": False}}
+    if action == "agents":
+        return sessionplus.agents(saved, rows, sid) or empty_tree
+    if action == "subagents":
+        page = _session_subagents(sid, d)
+        if row and row.get("live"):
+            root = (_live_info(sid) or {}).get("pid")
+            if root and str(root).isdigit() and int(root) > 1:
+                # Only executable names, never command arguments, paths or environment.
+                procs = machine.parse_ps(machine.run(machine.PS_ARGS))
+                if int(root) in procs:
+                    page["processes"] = [{"pid": pid, "name": procs[pid]["name"], "elapsed": procs[pid]["etime"]}
+                                         for pid in sorted(machine.descendants(procs, int(root)) - {int(root)})]
+        return page
+    if action == "crew":
+        return _session_crew(sid, saved, rows, d)
+    if action == "tabs":
+        subs = len(_session_subagents(sid, d)["subagents"])
+        try:
+            n_changes = len(changes(sid)["files"])
+        except Exception:   # noqa: BLE001 a count on a tab is a nicety; the strip still shows
+            n_changes = 0
+        try:
+            offers = len(viewer_offers(sid)["offers"])
+        except Exception:   # noqa: BLE001
+            offers = 0
+        return sessionplus.tabs(saved, rows, sid, subs, n_changes, offers)
+    if action == "plan":
+        try:
+            ctx = context(sid)
+        except Exception:   # noqa: BLE001 Linear down: the session's own keys still show
+            ctx = None
+        return sessionplus.plan(d, row, ctx, _session_usage(sid) if row and row.get("live") else None)
+    # view (ONR-90): a finished session read-only; nothing starts or resumes
+    return sessionplus.view(d, row, timeline(sid), _session_subagents(sid, d), _session_crew(sid, saved, rows, d),
+                            sessionplus.agents(saved, rows, sid) or empty_tree)
+
+
+def issues(project, q, call=None):
+    call = call or linear
     project, q = (project or "").strip(), (q or "").strip()
     if ISSUE_RE.match(q.upper()):
-        return {"issues": list(linear_issues([q.upper()]).values())}
+        return {"issues": list(linear_issues([q.upper()], call).values())}
     f = {"state": {"type": {"nin": ["completed", "canceled", "duplicate"]}}}
     if project:
         f["project"] = {"name": {"startsWithIgnoreCase": project}}
     if q:
         f["title"] = {"containsIgnoreCase": q}
-    data = linear("query($f: IssueFilter){issues(first: 30, filter: $f, orderBy: updatedAt){nodes{%s}}}" % ISSUE_FIELDS,
+    data = call("query($f: IssueFilter){issues(first: 30, filter: $f, orderBy: updatedAt){nodes{%s}}}" % ISSUE_FIELDS,
                   {"f": f})
     return {"issues": [_issue(n) for n in (data.get("issues") or {}).get("nodes") or []]}
 
@@ -2522,6 +2710,11 @@ def find_transcript(sid):
         if best is None and loose and lb:
             best = lb
         return agent, best[1] if best else None, launched
+    if agent in ("agy", "gemini"):   # ONR-38
+        cwd = os.path.realpath(os.path.expanduser(d.get("repoPath") or _info_cwd(info) or ""))
+        if not cwd or not launched:
+            return agent, None, launched
+        return agent, (_agy_record if agent == "agy" else _gemini_record)(cwd, launched, number, loose), launched
     return agent, None, launched
 
 
@@ -2559,12 +2752,369 @@ def _codex_meta(path):
         return None
 
 
+# ── ONR-38 · Antigravity and Gemini CLI conversations (the phone's pull-down reading, the rail) ──────────────────────
+# Antigravity keeps one SQLite file per conversation (~/.gemini/antigravity-cli/conversations/<id>.db), each step a
+# protobuf: type 14 your prompt (19.2), 15 the agent's turn (20.1 reply, 20.7 tool calls: 1 id · 2 name · 3 args JSON),
+# 132 a tool's result (5.4.1 the call id), 23 a compaction, 17 an error; metadata 1.1 = when (epoch s); status 3 done,
+# 2 running. Gemini CLI writes ~/.gemini/tmp/<project>/chats/session-*.jsonl (messages, "$set" rewrites). Neither
+# grows by appending lines the way Claude/Codex do, so each is parsed whole when it changes and refs carry their text.
+AGY_DIR = os.path.join(HOME, ".gemini", "antigravity-cli")
+
+
+def _pb_varint(b, i):
+    r = sh = 0
+    while True:
+        c = b[i]
+        i += 1
+        r |= (c & 0x7F) << sh
+        sh += 7
+        if c < 0x80:
+            return r, i
+
+
+def _pb_fields(b):
+    """One level of a protobuf message: [(field, value)] — ints for varints, bytes for everything length-delimited."""
+    out, i = [], 0
+    while i < len(b):
+        k, i = _pb_varint(b, i)
+        f, t = k >> 3, k & 7
+        if t == 0:
+            v, i = _pb_varint(b, i)
+        elif t == 1:
+            v, i = b[i:i + 8], i + 8
+        elif t == 5:
+            v, i = b[i:i + 4], i + 4
+        elif t == 2:
+            n, i = _pb_varint(b, i)
+            v, i = b[i:i + n], i + n
+        else:
+            raise ValueError("wire type %d" % t)
+        out.append((f, v))
+    return out
+
+
+def _pb_all(b, *path):
+    """Every value at path (the last field may repeat)."""
+    for f in path[:-1]:
+        b = next((v for g, v in _pb_fields(b) if g == f and isinstance(v, bytes)), None)
+        if b is None:
+            return []
+    return [v for g, v in _pb_fields(b) if g == path[-1]]
+
+
+def _pb_str(b, *path):
+    v = next(iter(_pb_all(b, *path)), b"")
+    return v.decode("utf-8", "replace") if isinstance(v, bytes) else ""
+
+
+def _pb_longest_text(b, skip=(), depth=0):
+    """The longest readable string anywhere in a message (a tool's output, whatever tool it was), skipping fields."""
+    best = ""
+    try:
+        fs = _pb_fields(b)
+    except (ValueError, IndexError):
+        return best
+    for f, v in fs:
+        if f in skip or not isinstance(v, bytes) or not v:
+            continue
+        try:
+            t = v.decode("utf-8")
+            if len(t) > len(best) and sum(c.isprintable() or c in "\n\t" for c in t[:400]) >= 0.95 * min(len(t), 400):
+                best = t
+        except UnicodeDecodeError:
+            pass
+        if depth < 6:
+            sub = _pb_longest_text(v, (), depth + 1)
+            if len(sub) > len(best):
+                best = sub
+    return best
+
+
+def _agy_tool(name, a):
+    """An Antigravity tool call → (step kind, landmark or None, title, detail text)."""
+    a = a if isinstance(a, dict) else {}
+    path = a.get("Path") or a.get("AbsolutePath") or a.get("TargetFile") or ""
+    if name == "run_command":
+        cmd = a.get("CommandLine") or ""
+        return _command_kind(cmd) + ("$ " + cmd,)
+    if name in ("edit_file", "replace_file_content", "multi_replace_file_content"):
+        edits = a.get("Edits") or [{"Target": a.get("Target") or "", "Replacement": a.get("Replacement") or ""}]
+        out = [path]
+        for e in edits if isinstance(edits, list) else []:
+            e = e if isinstance(e, dict) else {}
+            out += list(difflib.unified_diff(str(e.get("Target") or e.get("TargetContent") or "").split("\n"),
+                                             str(e.get("Replacement") or e.get("ReplacementContent") or "").split("\n"),
+                                             "a/" + os.path.basename(path), "b/" + os.path.basename(path), lineterm="", n=2))
+        return "edit", None, os.path.basename(path) or name, "\n".join(out)
+    if name in ("write_file", "write_to_file"):
+        body = str(a.get("Content") or a.get("CodeContent") or "")
+        return "edit", None, os.path.basename(path) or name, "%s\n%s" % (path, "\n".join("+" + l for l in body.split("\n")))
+    text = json.dumps(a, indent=1, ensure_ascii=False)
+    if name in ("read_file", "view_file", "list_dir", "grep_search", "find_by_name", "view_file_outline"):
+        return "read", None, _short(os.path.basename(path) or a.get("Query") or a.get("Pattern") or name, 70), text
+    if name in ("search_web", "read_url_content") or name.endswith("navigate_page") or name.endswith("new_page"):
+        return "web", None, _short(a.get("query") or a.get("Url") or a.get("url") or name, 70), text
+    if name in ("invoke_subagent", "manage_subagents", "define_subagent"):
+        return "agent", None, _short(a.get("Role") or a.get("TypeName") or a.get("Action") or name, 70), text
+    if name == "update_steps":
+        steps = a.get("steps") or []
+        return "plan", None, "Plan · %d steps" % len(steps) if isinstance(steps, list) else "Plan", text
+    if name == "ask_question":
+        qs = a.get("questions") or [{}]
+        q = qs[0] if isinstance(qs, list) and qs and isinstance(qs[0], dict) else {}
+        return "question", "question", _short(q.get("question") or q.get("Question") or "Question", 90), text
+    return "tool", None, _short(a.get("toolSummary") or name.replace("mcp_", "").replace("_", " "), 70), text
+
+
+def _agy_open(path):
+    """ONR-52: Antigravity keeps its files in WAL mode and leaves no -wal/-shm behind once a conversation is closed.
+    macOS's SQLite (the helper's Python) cannot open such a file read-only ("unable to open database file": it would
+    have to create the -shm), so every finished Antigravity conversation answered 500. With no -wal there is nothing
+    pending: read the file as it is (immutable). A live conversation has its -wal and -shm: read-only as before."""
+    if os.path.exists(path + "-wal"):
+        return sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=2)
+    return sqlite3.connect("file:%s?mode=ro&immutable=1" % path, uri=True, timeout=2)
+
+
+def build_agy_timeline(path):
+    tl = Timeline("agy")
+    db = _agy_open(path)
+    try:
+        rows = db.execute("select idx, step_type, status, metadata, step_payload from steps order by idx").fetchall()
+    finally:
+        db.close()
+    calls = {}
+    for idx, ty, status, meta, p in rows:
+        try:
+            at = next((v for v in _pb_all(meta or b"", 1, 1) if isinstance(v, int)), None)
+            p = p or b""
+            if ty == 14:
+                text = (_pb_str(p, 19, 2) or _pb_str(p, 19, 3, 1)).strip()   # newer CLI: 19.2; older: 19.3.1
+                tl._at(at)
+                if text and not text.startswith(SKIP_PROMPT):
+                    tl.milestone("prompt", _first_line(text, 90) or "Prompt", at, ("t", text))
+            elif ty == 15:
+                tl._at(at)
+                reply = _pb_str(p, 20, 1).strip()
+                if reply:
+                    tl.step("reply", _first_line(reply, 90), at, True, ("t", reply))
+                for c in _pb_all(p, 20, 7):
+                    cid, name = _pb_str(c, 1), _pb_str(c, 2)
+                    try:
+                        args = json.loads(_pb_str(c, 3) or "{}")
+                    except ValueError:
+                        args = {}
+                    kind, landmark, title, text = _agy_tool(name, args)
+                    st = tl.step(kind, title, at, None, ("t", text), landmark)
+                    if cid:
+                        calls[cid] = (st, text)
+            elif ty == 132:
+                cid = _pb_str(p, 5, 4, 1)
+                hit = calls.pop(cid, None)
+                if hit:
+                    st, text = hit
+                    st["ok"] = None if status == 2 else status == 3
+                    out = _pb_longest_text(p, skip=(5,))
+                    if out:
+                        tl.refs[st["id"]] = ("t", "%s\n\n── result%s ──\n%s" % (text, "" if st["ok"] is not False else " (error)",
+                                                                              _cap(out)))
+            elif ty == 23:
+                tl._at(at)
+                tl.milestone("compact", "Conversation compacted", at)
+            elif ty == 17:
+                err = _pb_str(p, 24, 3, 1).strip()
+                if err:
+                    tl.step("reply", "⚠ " + _first_line(err, 88), at, False, ("t", err))
+        except (ValueError, IndexError, UnicodeDecodeError):   # one odd step must not wedge the map
+            continue
+    return tl
+
+
+GEMINI_SKIP = SKIP_PROMPT + ("<session_context>", "This is the Gemini CLI.",
+                             "<hook_context>")   # ONR-52: a SessionStart hook's text, stored as a user message
+
+
+
+def _gemini_text(c):
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "\n".join(x.get("text") or "" for x in c if isinstance(x, dict))
+    return ""
+
+
+def _gemini_tool(tc):
+    name, a = tc.get("name") or "", tc.get("args") if isinstance(tc.get("args"), dict) else {}
+    fp = a.get("file_path") or a.get("absolute_path") or a.get("path") or ""
+    text = "$ " + (a.get("command") or "") if name == "run_shell_command" else json.dumps(a, indent=1, ensure_ascii=False)
+    if name == "run_shell_command":
+        kind, landmark, title = _command_kind(a.get("command") or "")
+    elif name in ("replace", "write_file", "edit"):
+        kind, landmark, title = "edit", None, os.path.basename(fp) or name
+    elif name in ("read_file", "read_many_files", "glob", "search_file_content", "list_directory", "grep"):
+        kind, landmark, title = "read", None, _short(os.path.basename(fp) or a.get("pattern") or name, 70)
+    elif name in ("google_web_search", "web_fetch"):
+        kind, landmark, title = "web", None, _short(a.get("query") or a.get("prompt") or name, 70)
+    else:
+        kind, landmark, title = "tool", None, _short(tc.get("displayName") or name, 70)
+    res = tc.get("resultDisplay") if isinstance(tc.get("resultDisplay"), str) else ""
+    if not res:
+        for r in tc.get("result") or []:
+            out = ((r or {}).get("functionResponse") or {}).get("response") or {}
+            res += str(out.get("output") or out.get("error") or "")
+    if res:
+        text += "\n\n── result ──\n" + _cap(res)
+    st = tc.get("status")
+    ok = None if st in (None, "executing", "scheduled", "validating", "awaiting_approval") else st == "success"
+    return kind, landmark, title, text, ok
+
+
+def build_gemini_timeline(path):
+    msgs = {}
+    with open(path, "rb") as f:
+        for line in f:
+            try:
+                o = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(o, dict):
+                continue
+            st = o.get("$set") if isinstance(o.get("$set"), dict) else None
+            if st is not None and isinstance(st.get("messages"), list):
+                msgs = {m.get("id") or str(i): m for i, m in enumerate(st["messages"]) if isinstance(m, dict)}
+            elif o.get("type") in ("user", "gemini", "error") and o.get("id"):
+                msgs[o["id"]] = o
+    tl = Timeline("gemini")
+    for m in msgs.values():
+        at = _ts(m.get("timestamp"))
+        tl._at(at)
+        text = _gemini_text(m.get("content")).strip()
+        if m.get("type") == "user":
+            if text and not text.startswith(GEMINI_SKIP):
+                tl.milestone("prompt", _first_line(text, 90) or "Prompt", at, ("t", text))
+        elif m.get("type") == "error":
+            if text:
+                tl.step("reply", "⚠ " + _first_line(text, 88), at, False, ("t", text))
+        else:
+            if text:
+                tl.step("reply", _first_line(text, 90), at, True, ("t", text))
+            for tc in m.get("toolCalls") or []:
+                if isinstance(tc, dict):
+                    kind, landmark, title, detail, ok = _gemini_tool(tc)
+                    tl.step(kind, title, at, ok, ("t", detail), landmark)
+    return tl
+
+
+def timeline_any(path, agent):
+    """The parse for any agent: Claude/Codex grow line by line (timeline_for); Antigravity and Gemini are re-read
+    whole when the file (or Antigravity's write-ahead log) changes."""
+    if agent not in ("agy", "gemini"):
+        return timeline_for(path, "codex" if agent == "codex" else "claude")
+    sig = []
+    for q in (path, path + "-wal"):
+        try:
+            st = os.stat(q)
+            sig.append((st.st_mtime_ns, st.st_size, st.st_ino))
+        except OSError:
+            sig.append(None)
+    with _tl_lock:
+        tl = _tl_cache.get(path)
+        if tl is not None and tl.agent == agent and getattr(tl, "sig", None) == sig:
+            _tl_cache.pop(path, None)
+            _tl_cache[path] = tl
+            return tl
+    tl = (build_agy_timeline if agent == "agy" else build_gemini_timeline)(path)
+    tl.sig = sig
+    with _tl_lock:
+        _tl_cache.pop(path, None)
+        _tl_cache[path] = tl
+        while len(_tl_cache) > 12:
+            _tl_cache.pop(next(iter(_tl_cache)))
+    return tl
+
+
+def _agy_record(cwd, launched, number=1, loose=False):
+    """The Antigravity conversation a session started at `launched` in `cwd` is writing: the conversation file created
+    closest after the launch whose workspace is cwd (or not known yet); else, for a resumed one, the folder's last
+    conversation if it was written since the launch."""
+    folder = os.path.join(AGY_DIR, "conversations")
+    try:
+        with open(os.path.join(AGY_DIR, "cache", "conversation_metadata.json")) as f:
+            meta = (json.load(f) or {}).get("conversations") or {}
+    except (OSError, ValueError):
+        meta = {}
+
+    def where(cid):
+        uris = (((meta.get(cid) or {}).get("summary") or {}).get("WorkspaceURIs")) or []
+        return [os.path.realpath(urlparse(u).path) for u in uris if isinstance(u, str)]
+
+    best = None
+    for f in _listdir(folder):
+        if not f.endswith(".db"):
+            continue
+        q = os.path.join(folder, f)
+        ws = where(f[:-3])
+        if ws and cwd not in ws:
+            continue
+        try:
+            dt = _birth(q) - launched
+        except OSError:
+            continue
+        if -30 <= dt <= 900 and (best is None or dt < best[0]):
+            best = (dt, q)
+    if best:
+        return best[1]
+    try:
+        with open(os.path.join(AGY_DIR, "cache", "last_conversations.json")) as f:
+            cid = (json.load(f) or {}).get(cwd)
+        q = os.path.join(folder, "%s.db" % cid)
+        if cid and max(os.path.getmtime(q), os.path.getmtime(q + "-wal") if os.path.exists(q + "-wal") else 0) >= launched - 30:
+            return q
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def _gemini_record(cwd, launched, number=1, loose=False):
+    """The Gemini CLI chat file for a session: ~/.gemini/tmp/<project name or sha256(cwd)>/chats/session-*.jsonl,
+    created closest after the launch (the account's GEMINI_CLI_HOME first)."""
+    homes = [os.path.join(HOME, ACCOUNT_ENV["gemini"][1] % number) if number >= 2 else HOME, HOME]
+    best = None
+    for h in dict.fromkeys(homes):
+        g = os.path.join(h, ".gemini")
+        names = [hashlib.sha256(cwd.encode()).hexdigest()]
+        try:
+            with open(os.path.join(g, "projects.json")) as f:
+                n = ((json.load(f) or {}).get("projects") or {}).get(cwd)
+            if n:
+                names.insert(0, n)
+        except (OSError, ValueError, AttributeError):
+            pass
+        for n in names:
+            folder = os.path.join(g, "tmp", n, "chats")
+            for f in _listdir(folder):
+                if not (f.startswith("session-") and f.endswith(".jsonl")):
+                    continue
+                q = os.path.join(folder, f)
+                try:
+                    dt = _birth(q) - launched
+                except OSError:
+                    continue
+                if -30 <= dt <= 900 and (best is None or dt < best[0]):
+                    best = (dt, q)
+            if best is None and loose:
+                nb = _newest_since([folder], launched, lambda f: f.startswith("session-") and f.endswith(".jsonl"))
+                if nb:
+                    best = (0, nb[1])
+    return best[1] if best else None
+
+
 def timeline(sid, since=None):
     agent, path, launched = find_transcript(sid)
     if not path:
         return {"agent": agent, "started": launched, "elapsed": 0, "turns": 0, "steps": 0, "milestones": [],
                 "last": None}
-    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    tl = timeline_any(path, agent)
     with _tl_lock:
         return json.loads(json.dumps(tl.view(since, launched)))   # a snapshot: the parse may grow under us
 
@@ -2608,6 +3158,8 @@ def tool_input_text(name, inp):
 def _ref_text(path, ref):
     """The full text behind a timeline ref: a prompt, a reply, a tool call with its result, a Codex item."""
     text = ""
+    if ref and ref[0] == "t":   # ONR-38: the text itself
+        return _cap(ref[1])
     if ref:
         o = _line_at(path, ref[1])
         if ref[0] == "c-prompt":
@@ -2648,7 +3200,7 @@ def step_detail(sid, step_id):
     agent, path, _ = find_transcript(sid)
     if not path:
         raise KeyError(step_id)
-    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    tl = timeline_any(path, agent)
     with _tl_lock:
         ref = tl.refs.get(step_id)
         found = None
@@ -2672,7 +3224,7 @@ def conversation(sid, mid, around=2, compact=True):
     agent, path, launched = find_transcript(sid)
     if not path:
         return {"agent": agent, "milestones": [], "total": 0}
-    tl = timeline_for(path, "codex" if agent == "codex" else "claude")
+    tl = timeline_any(path, agent)
     with _tl_lock:
         total = len(tl.milestones)
         m = re.match(r"^m(\d+)", mid or "")
@@ -2998,6 +3550,12 @@ def _deliver(conf, jobs):
             remove_device(tok, live_activity_only=(ptype == "liveactivity"))
 
 
+# ONR-52: focus in/out from the PHONE's terminal (it reports focus for programs that ask, e.g. Gemini CLI) is not the
+# person typing: it never takes the size. (From the Mac a focus-in still counts: there it means the pane was clicked.)
+PHONE_FOCUS = (b"\x1b[I", b"\x1b[O")
+BATTERY_PREFIX = "roof-sb"   # ONR-52: ios/Tests/sim-battery.py names its throwaway sessions roof-sb<agent><hex>
+
+
 def watch_once(st, now=None):
     """One watcher beat over st = {"prev", "la", "sent"}: (conf, jobs) to deliver; nothing while push is off or no
     iPhone is registered (the state then reseeds, so turning push on sends no burst of stale alerts)."""
@@ -3012,6 +3570,8 @@ def watch_once(st, now=None):
     now = now or time.time()
     sent, jobs = st.setdefault("sent", {}), []
     for kind, row in events:
+        if row["id"].startswith(BATTERY_PREFIX):   # ONR-52: the simulator battery's throwaway sessions never alert
+            continue
         if now - sent.get((kind, row["id"]), 0) < 30:   # a flapping status: one alert, not ten
             continue
         sent[(kind, row["id"])] = now
@@ -3284,13 +3844,22 @@ class Follow:
             self._resize(self.phone)
 
     def input(self, data, scroll=False):
-        """The phone's bytes. Typed bytes (not scroll) take the size first."""
+        """The phone's bytes. Typed bytes (not scroll) take the size first. ONR-52: not a reply the phone's terminal
+        sent by itself to the program's query (SwiftTerm answers Antigravity's `ESC [ ? u` after every resize): that
+        took the size back from the Mac each time, and the two screens fought over it."""
         self._wait()
-        if not scroll and self.mode in ("holder", "emulate") and not self.yours:
+        if not scroll and standalone.keypress(data) and bytes(data) not in PHONE_FOCUS:
+            self.take()
+        self.to_holder(frame(2, data))
+
+    def take(self):
+        """0.17.1 · ONR-29: the phone takes the size without typing (it opened a session far wider than its screen,
+        whose text would be too small to read). Same as a keypress for the size; the Mac's next keypress gives it back."""
+        self._wait()
+        if self.mode in ("holder", "emulate") and not self.yours:
             self.yours = True
             self.taken += 1
             self._resize(self.phone)
-        self.to_holder(frame(2, data))
 
     def _wait(self):
         if not self.ready.wait(5) and self.mode is None:
@@ -3393,6 +3962,8 @@ def terminal(ws, sid, cols, rows, follow=False):
                 c, r = int(j.get("cols", 0)), int(j.get("rows", 0))
                 if 0 < c < 1000 and 0 < r < 1000:
                     f.resize(c, r)
+            elif j.get("type") == "take":    # 0.17.1 · ONR-29
+                f.take()
     except (EOFError, OSError):
         pass
     finally:
@@ -3428,6 +3999,72 @@ class Handler(BaseHTTPRequestHandler):
             return True
         got = self.headers.get("Authorization", "")
         return TOKEN_AUTH and got.startswith("Bearer ") and hmac.compare_digest(got[7:].strip(), self.token)
+
+    def mac_action(self, method, parts):
+        """0.23.0 · ONR-98 · actions only the One Roof app can take, handed to it through its request folder."""
+        if parts == ["mac", "actions"]:
+            # 0.23.1: GET /api/mac/requests/<op> exists · 0.23.2 (ONR-154): session.new passes the Crew on; the roles
+            # are the Mac's companion roles (companions.json), for the iPhone's Edit crew screen.
+            roles = [{"id": r["id"], "title": r.get("title") or r["id"], "about": r.get("about"), "trigger": r["trigger"]}
+                     for r in sessionplus.load_roles()]
+            return 200, dict(macrequests.app_status(SUPPORT), status=True, crewArgs=True, roles=roles)
+        if len(parts) == 3 and parts[:2] == ["mac", "requests"]:   # 0.23.1 · R4: read only, never a Start
+            return macrequests.status(SUPPORT, parts[2])
+        b = self.body()
+        if parts[0] == "sessions":
+            sid, what = parts[1], parts[2]
+            if what == "review":
+                act = {"goOn": "review.goOn", "stop": "review.stop"}.get(str(b.get("action") or ""))
+                if not act:
+                    return 400, {"error": "action is goOn or stop"}
+            else:
+                act = "session." + what
+            code, out = macrequests.ask(SUPPORT, act, macrequests.mac_row(sid, _saved_for), b)
+            self.audit("mac-" + act, sid, summary=out.get("message") or out.get("error") or "")
+            return code, out
+        act = {"session": "session.new", "plan": "work.plan", "start": "work.start"}[parts[1]]
+        if act == "work.start" and "check" in b:   # R5: an older iPad's "Check again" (check=true) only ever reads
+            if b.get("check") is not True:
+                return 400, {"error": "check must be true or absent"}
+            return macrequests.status(SUPPORT, b.get("op") or "")
+        code, out = macrequests.ask(SUPPORT, act, None, b, op=b.get("op") or None)   # review R2: one id per Start
+        if act != "work.plan":
+            self.audit("mac-" + act, out.get("session") or "", summary=out.get("message") or out.get("error") or "")
+        return code, out
+
+    def parked(self, method, what, q):
+        """0.22.0 · ONR-100 · the BUILD tabs parked from 1.4.0 (buildparked.py)."""
+        arg = lambda k: (q.get(k) or [""])[0] or None
+        try:
+            if method == "GET" and what == "architecture":
+                plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+                return 200, buildparked.architecture(plist, arg("project"))
+            if method == "GET" and what == "models":
+                st = settings()
+                opts = workplus.options(HOME, SUPPORT, st, seats())
+                return 200, buildparked.models_page(st, opts["seats"], opts["hosted"])
+            if method == "GET" and what == "intake-examples":
+                return 200, buildparked.intake_examples(studio.intake(SUPPORT, arg("system")))
+            if method == "POST" and what == "intake-preview":
+                b = self.body()
+                _, s = studio._pick(SUPPORT, b.get("system") or None, studio._get)
+                if not s:
+                    return 400, {"error": "no system is running"}
+                answer = buildparked.preview(s, str(b.get("channel") or "rest"), str(b.get("sender") or ""), str(b.get("text") or ""),
+                                             studio._post)
+                self.audit("intake-preview", summary="%s · %s" % (s["id"], str(b.get("channel") or "rest")))
+                return 200, {"system": s["id"], "answer": answer}
+            if method == "GET" and what == "capabilities":
+                _, s = studio._pick(SUPPORT, arg("system"), studio._get)
+                snap = buildparked.snapshot(s["url"], studio._get) if s else {"bodies": {}, "sampleCase": None}
+                return 200, buildparked.capabilities(arg("place") or "", s and s["id"], snap,
+                                                     buildparked.LAST_INTAKE.get(s["id"]) if s else None)
+            if method == "GET" and what == "parts":
+                plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+                return 200, buildparked.emulator_parts(plist, arg("project"), sandbox.TRIALS_BINS)
+        except ValueError as e:
+            return 400, {"error": str(e)}
+        return 404, {"error": "not found"}
 
     def audit(self, action, sid="", summary=""):
         """LAB-2778: one line in audit.log (who, what, when, from where). Never a key, a code or a token."""
@@ -3492,21 +4129,22 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"name": socket.gethostname().replace(".local", ""), "bridge": VERSION,
                          "roofd": h.get("version") if be == "roofd" else None,
                          "sessions": h.get("sessions"), "hosts": addresses(), "backend": be,
-                         "linear": os.path.exists(LINEAR_KEY),   # LAB-2749: /api/issues can answer
+                         "linear": any(workplus.linear_key(p) for _, p in workplus.workspaces(HOME, LINEAR_KEY).values()),   # LAB-2749: /api/issues can answer
                          "sources": sources_available(), "permissions": permissions(),   # 0.7.0
                          "auth": auth_modes(), "keysNote": None if keys_on() else keys().reason,   # 0.8.0
                          "you": (self.device or {}).get("id"),
                          "relay": relay_host(), "relayUp": bool(RELAY and RELAY.connected.is_set())}   # 0.9.0
         if method == "GET" and parts == ["sessions"]:
             rows = board()
+            windows = window_index(rows)
             if (parse_qs(url.query).get("older") or ["0"])[0] != "1":   # day-old exited rows: counted, not sent
                 old = [r for r in rows if r.get("old")]
                 rows = [r for r in rows if not r.get("old")]
-                return 200, {"sessions": rows, "older": {"sessions": sum(1 for r in old if not r["isShell"]),
+                return 200, {"sessions": rows, "windows": windows, "older": {"sessions": sum(1 for r in old if not r["isShell"]),
                                                          "terminals": sum(1 for r in old if r["isShell"])}}
-            return 200, {"sessions": rows}
+            return 200, {"sessions": rows, "windows": windows}
         if method == "GET" and parts == ["seats"]:
-            return 200, {"seats": seats()}
+            return 200, workplus.options(HOME, SUPPORT, settings(), seats())  # 0.21.0 · ONR-97
         if method == "GET" and parts == ["projects"]:
             return 200, {"projects": projects()}
         if method == "POST" and parts == ["sessions"]:
@@ -3550,6 +4188,21 @@ class Handler(BaseHTTPRequestHandler):
             ledger = desk.ledger_path()
             root = os.path.dirname(ledger)
             try:
+                # 0.21.0 · ONR-95 Trace, Loops and Ship (read-only)
+                if method == "GET" and parts == ["loops", "runs"]:
+                    return 200, runplus2.runs(ledger, STORE, (q.get("window") or ["today"])[0])
+                if method == "GET" and len(parts) == 3 and parts[:2] == ["loops", "runs"]:
+                    report = runplus2.report(ledger, parts[2])
+                    return (200, report) if report else (404, {"error": "Run not found"})
+                if method == "GET" and parts == ["trace", "spans"]:
+                    return 200, runplus2.spans(SUPPORT, (q.get("trace") or [""])[0], search=(q.get("q") or [""])[0])
+                if method == "GET" and parts == ["trace", "settings"]:
+                    return 200, runplus2.settings(SUPPORT)
+                if method == "GET" and parts == ["ship", "targets"]:
+                    return 200, runplus2.targets()
+                if method == "GET" and parts == ["ship", "package"]:
+                    projects = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+                    return 200, runplus2.package(projects, (q.get("project") or [""])[0])
                 if method == "GET" and parts == ["loops"]:
                     return 200, runplace.loops(root, ledger)
                 if method == "POST" and len(parts) == 3 and parts[1] == "outcomes":
@@ -3567,9 +4220,9 @@ class Handler(BaseHTTPRequestHandler):
                 if method == "GET" and parts == ["trace", "actions"]:
                     return 200, runplace.action_log(STORE)
                 if method == "GET" and parts == ["trace", "cost"]:
-                    return 200, runplace.cost(ledger)
+                    return 200, runplus2.cost(ledger, SUPPORT)
                 if method == "GET" and parts == ["ship"]:
-                    return 200, runplace.ship(SUPPORT)
+                    return 200, runplus2.ship(SUPPORT)
             except ValueError as e:
                 return 400, {"error": str(e)}
             return 404, {"error": "not found"}
@@ -3589,6 +4242,18 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, {"error": str(e)}
             self.audit("trials-run", summary="%s · %s · mock" % (out["project"], out["set"]))
             return 200, out
+        if parts == ["mac", "actions"] or (method == "GET" and len(parts) == 3 and parts[:2] == ["mac", "requests"]) or (method == "POST" and (parts in (["mac", "session"], ["work", "plan"], ["work", "start"])
+                                                                  or (len(parts) == 3 and parts[0] == "sessions" and parts[2] in MAC_SESSION))):
+            return self.mac_action(method, parts)   # 0.23.0 · ONR-98 (macrequests.py)
+        if parts[:1] in (["studio"], ["emulator"]) and len(parts) == 2 and parts[1] in PARKED:   # 0.22.0 · ONR-100 (buildparked.py)
+            return self.parked(method, parts[1], q)
+        if method == "GET" and parts == ["studio", "router"]:   # 0.21.0 · ONR-96 Train › Router
+            pid = (q.get("project") or [""])[0]
+            roots = sandbox.project_roots()
+            root = roots.get(pid) or next(iter(roots.values()), None)
+            return 200, dict(buildmore.router(SUPPORT, root), projects=sorted(roots), projectId=pid or next(iter(roots), None))
+        if method == "GET" and parts == ["studio", "design-runs"]:   # 0.21.0 · ONR-96 Factory › Agent runs
+            return 200, buildmore.design_runs(SUPPORT)
         if method == "GET" and parts[:1] == ["studio"] and len(parts) == 2:   # 0.13.0 · LAB-2874 the BUILD places (studio.py)
             sid = (q.get("system") or [""])[0] or None
             place = parts[1]
@@ -3604,11 +4269,33 @@ class Handler(BaseHTTPRequestHandler):
             if place == "train":
                 return 200, studio.train(SUPPORT)
             return 404, {"error": "not found"}
+        if method == "GET" and parts == ["usecases"]:  # 0.21.0 · ONR-97 Use Cases hub
+            return 200, workplus.usecases(buildplus.projects(sandbox.project_roots(), parity.read_defaults()))
+        if method == "GET" and parts == ["tools"]:   # 0.20.0 · ONR-IPHONE the Tools place (buildplus.py)
+            plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+            path = buildplus.project_path(plist, (q.get("project") or [""])[0])
+            return 200, dict(buildplus.tools(SUPPORT, path), projects=plist,
+                             projectId=next((p["id"] for p in plist if p["path"] == path), None))
+        if method == "GET" and parts == ["experiments"]:   # 0.20.0 · the Experiments place
+            plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+            path = buildplus.project_path(plist, (q.get("project") or [""])[0])
+            return 200, dict(buildplus.experiments(SUPPORT, path), projects=plist,
+                             projectId=next((p["id"] for p in plist if p["path"] == path), None))
+        if method == "GET" and parts[:1] == ["experiments"] and len(parts) == 2:
+            out = buildplus.experiment_run(SUPPORT, parts[1])
+            return (200, out) if out else (404, {"error": "no such run"})
+        if method == "GET" and parts == ["qa"]:   # 0.21.0 · ONR-96 QA › Run (buildmore.py)
+            f = {k: ((q.get(k) or [""])[0] or None) for k in ("project", "initiative", "plan", "area", "verdict")}
+            return 200, buildmore.qa(SUPPORT, **f)
+        if method == "GET" and parts == ["connectors"]:   # 0.20.0 · Settings › Connectors
+            return 200, buildplus.connections(SUPPORT)
         if method == "GET" and parts == ["mac-settings"]:   # 0.15.0 · LAB-2876 every Settings pane (parity.py)
             return 200, parity.settings()
         if method == "GET" and parts == ["workbench"]:   # 0.15.0 · LAB-2876 the system map for the canvas
             roots = sandbox.project_roots()
             pid = (q.get("project") or [""])[0]
+            if pid and pid not in roots:  # ONR-97 · use cases from the Mac’s project list
+                roots.update({p["id"]: p["path"] for p in buildplus.projects(roots, parity.read_defaults())})
             root = roots.get(pid) or next(iter(roots.values()), None)
             if not root:
                 return 404, {"error": "no system project on this Mac"}
@@ -3622,6 +4309,9 @@ class Handler(BaseHTTPRequestHandler):
             return 200, sandbox.learn()
         if method == "GET" and parts == ["localhost"]:   # LAB-2863 / LAB-2864
             return 200, localhost_servers((q.get("chrome") or ["0"])[0] == "1")
+        # 0.21.0 · ONR-95 Browser tabs
+        if method == "GET" and parts == ["resources", "tabs"]:
+            return 200, runplus2.browser_tabs()
         if method == "GET" and parts == ["resources"]:   # LAB-2872
             return 200, machine.resources(machine.parse_ps(machine.run(machine.PS_ARGS)), session_roots(), desk.mac_vitals())
         if method == "POST" and parts == ["resources", "end"]:   # LAB-2872: the iPad asks Face ID first
@@ -3633,37 +4323,52 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("end-process", summary="%s (%d)" % (out["name"], pid))
             return 200, out
         # 0.11.0 · LAB-ONEROOF-IPAD v2: the iPad's desk (desk.py). Reads, except one audited write (an issue's state).
+        # 0.21.0 · ONR-94 Inbox, Flashback and seat windows
+        if method == "GET" and parts == ["inbox"]:
+            return 200, deskplus.inbox(STORE, board())
+        if method == "GET" and parts == ["usage"]:
+            return 200, deskplus.usage(SUPPORT, HOME)
+        if method == "GET" and parts == ["flashback"]:
+            return 200, deskplus.flashback(SUPPORT, (q.get("date") or [""])[0])
         if method == "GET" and parts == ["home"]:   # LAB-2866
-            return 200, desk.home(board(), desk.ledger_path())
+            waiting = []
+            if os.path.exists(LINEAR_KEY):
+                try:
+                    waiting = issues("", "")["issues"]
+                except RoofdError:
+                    pass
+            return 200, deskplus.home(board(), desk.ledger_path(), SUPPORT, HOME, waiting)
         if method == "GET" and parts == ["inbox", "loops"]:   # LAB-2869
-            return 200, desk.loop_items(desk.ledger_path())
+            return 200, deskplus.loop_items(desk.ledger_path())
         if method == "GET" and parts == ["decided"]:   # LAB-2869
             days = max(1, min(int((q.get("days") or ["7"])[0]), 60))
-            return 200, desk.decided(desk.ledger_path(), days)
+            return 200, deskplus.decided(STORE, desk.ledger_path(), days)
         if parts[:1] == ["roadmap"] or (len(parts) == 3 and parts[0] == "issues"):   # LAB-2867
-            if not os.path.exists(LINEAR_KEY):
-                return 200, {"teams": [], "linear": False, "message": "Linear is not set up on this Mac"}
+            spaces = workplus.workspaces(HOME, LINEAR_KEY)  # 0.21.0 · ONR-97
+            wid = (q.get("workspace") or [""])[0]
             try:
                 if method == "GET" and parts == ["roadmap"]:
-                    return 200, desk.roadmap(linear, (q.get("team") or [""])[0] or None)
+                    return 200, workplus.roadmap(HOME, spaces, wid, linear,
+                        lambda call: desk.roadmap(call, (q.get("team") or [""])[0] or None), RoofdError)
+                call = workplus.scoped(spaces, wid or "primary", linear)
                 if method == "GET" and len(parts) == 2:
-                    p = desk.project_detail(linear, parts[1])
+                    p = desk.project_detail(call, parts[1])
                     return (200, p) if p else (404, {"error": "no such project"})
                 if method == "GET" and parts[2] == "states":
-                    return 200, desk.states_for(linear, parts[1])
+                    return 200, desk.states_for(call, parts[1])
                 if method == "POST" and parts[2] == "state":
                     want = str(self.body().get("state") or "")
-                    out = desk.set_state(linear, parts[1], want)
+                    out = desk.set_state(call, parts[1], want)
                     _linear_cache.clear()   # the roadmap shows the change at once
-                    self.audit("issue-state", summary="%s → %s" % (parts[1], out["status"]))
+                    self.audit("issue-state", summary="%s · %s → %s" % (wid or "primary", parts[1], out["status"]))
                     return 200, out
             except ValueError as e:
                 return 400, {"error": str(e)}
             return 404, {"error": "not found"}
         if method == "GET" and parts == ["issues"]:   # LAB-2665
-            if backend() == "standalone" and not os.path.exists(LINEAR_KEY):   # LAB-2749: no One Roof, no Linear
-                return 200, {"issues": [], "linear": False, "message": "Linear is not set up on this Mac"}
-            return 200, issues((q.get("project") or [""])[0], (q.get("q") or [""])[0])
+            return 200, workplus.collect(workplus.workspaces(HOME, LINEAR_KEY), (q.get("workspace") or [""])[0],
+                linear, lambda call: issues((q.get("project") or [""])[0], (q.get("q") or [""])[0], call),
+                "issues", RoofdError)
         if method == "POST" and parts == ["browse"]:   # LAB-2891: the Viewer's proxy (LAN / Tailscale only)
             if self.relayed():
                 return 409, {"error": "The Viewer needs this Mac on the same network or on Tailscale", "code": "relay"}
@@ -3737,6 +4442,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, ports(sid)
             if method == "GET" and action == "viewer":   # LAB-2892: what this session's Viewer offers
                 return 200, viewer_offers(sid)
+            if method == "GET" and action in SESSION_TABS and len(parts) == 3:   # ONR-93 (sessionplus.py)
+                return 200, session_tab(sid, action)
             if method == "GET" and action == "conversation":   # LAB-2684
                 q = parse_qs(url.query)
                 around = max(0, min(int((q.get("around") or ["2"])[0]), 10))
@@ -3804,6 +4511,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:   # a bad field from the phone (device token, port, …)
             return 400, {"error": str(e)}
         except Exception as e:  # never kill the server on one bad request
+            import traceback   # ONR-52: a 500 left no trace (the Antigravity reader failed unseen for a day)
+            log("500 %s %s: %s" % (method, self.path.split("?")[0], "".join(traceback.format_exc().splitlines(True)[-4:]).strip()))
             return 500, {"error": "bridge error: %s" % e}
 
     def relayed(self):

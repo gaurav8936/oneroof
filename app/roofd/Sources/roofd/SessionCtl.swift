@@ -24,6 +24,7 @@ enum SessionCtl {
       capture <s> [--lines N]               its screen (the bottom N lines; default all of it)
       send <s> <text> [--submit]            type into it (this session or one it started)
       run [--label L] [--cwd D] -- <argv>   start a session as a child of this one; prints its id
+      delegate --agent A[:model] [--cwd D] -- <task>   start a helper agent on a task (managed Crew; checks its cap)
       kill <s>                              end it (this session or one it started)
       wait <s> --for-text RE | --for-port | --for-idle | --for-exit [--timeout SEC]   (default 300 s)
       api list | describe <name> | call <method> [JSON | @file | -]   roofd describes itself (`roof api`)
@@ -77,6 +78,8 @@ enum SessionCtl {
             return json ? emit(["id": id, "sent": true], json: true) : ""
         case "run", "new":
             return try start(rest, json: json)
+        case "delegate":
+            return try delegate(rest, json: json)
         case "kill", "close":
             let id = try resolve(try one(rest, "kill <s>"))
             try mayChange(id)
@@ -116,6 +119,101 @@ enum SessionCtl {
         }.joined(separator: "\n")
     }
 
+    /// ONR-86 · the one door for helpers when the caller's Crew manages its subagents: allowed agent, under the cap.
+    static func delegate(_ rest: [String], json: Bool) throws -> String {
+        guard let dash = rest.firstIndex(of: "--"), dash + 1 < rest.count,
+              let spec = value(Array(rest[..<dash]), "--agent") else {
+            throw Failure(code: .usage, message: "delegate --agent A[:model] [--cwd D] -- <task>")
+        }
+        let opts = Array(rest[..<dash]), task = rest[(dash + 1)...].joined(separator: " ")
+        guard let caller = ProcessInfo.processInfo.environment["ONEROOF_SESSION"], !caller.isEmpty else {
+            throw Failure(code: .denied, message: "delegate runs from inside a One Roof session")
+        }
+        // Review R7: "", ":" and ":codex" are usage errors, never a guess.
+        guard let (agent, model) = Delegation.parseAgent(spec) else {
+            throw Failure(code: .usage, message: "--agent takes an agent name, optionally :model (e.g. codex or claude:haiku)")
+        }
+        // Review R7/R8: the real folder, inside the workspace (links followed, relative paths from here); the helper is
+        // given exactly this path.
+        guard let cwd = Delegation.resolvedFolder(value(opts, "--cwd") ?? FileManager.default.currentDirectoryPath) else {
+            throw Failure(code: .denied, message: "a helper works only in an existing folder inside the workspace (\(Workspace.projectsRoot))")
+        }
+        let stored = (try? SessionStore())?.all() ?? []
+        guard let lead = Delegation.session(runtime: caller, in: stored) else {
+            throw Failure(code: .notFound, message: "this session (\(caller)) is not in One Roof's records")
+        }
+        // ONR-131: an open-weight helper (OpenCode) runs the model the lead names, else the crew's; where OpenCode and the
+        // provider key are comes from the crew (saved from Settings), since roofd cannot read the app's settings.
+        let crewPolicy = lead.orchestration?.crew?.subagents
+        let helperModel = model ?? crewPolicy?.model(for: agent)
+        let openCode = crewPolicy?.openCode ?? OpenCodeSetup()
+        if agent == .opencode, let why = OpenCodeLauncher.problem(model: helperModel ?? "", setup: openCode,
+                                                                  env: ProcessInfo.processInfo.environment) {
+            throw Failure(code: .denied, message: why)
+        }
+        guard Delegation.command(agent: agent, model: helperModel, task: task) != nil else {
+            // ONR-131: Operators (Hermes) and Goose say why.
+            throw Failure(code: .usage, message: CrewSetup.unavailable(agent) ?? "\(agent.displayName) cannot run as a subagent")
+        }
+        // ONR-108: the lead was launched with "No waiting: trust and fences" on: fence the helper, trust its folder.
+        let fenced = ProcessInfo.processInfo.environment[Delegation.noWaitingEnv] == "1"
+        // Review R7: the slot is taken on disk under a lock before anything starts; review R8: with the id the helper
+        // will get, so a launch whose answer is lost is checked against roofd before its slot is ever given back.
+        let ledger = DelegationLedger()
+        let taken = Set(try list().compactMap { $0["id"] as? String })
+        let intendedId: (Int) -> String = { n in freshId(base: "\(caller)-\(Delegation.label(agent: agent, n: n))", taken: taken) }
+        let n: Int
+        do {
+            switch try ledger.reserve(lead: lead.id, agent: agent, policy: lead.orchestration?.crew?.subagents, fenced: fenced,
+                                      runtime: intendedId, task: task, model: helperModel) {
+            case .failure(let why): throw Failure(code: .denied, message: why.description)
+            case .success(let slot): n = slot
+            }
+        } catch let u as DelegationLedger.Unreadable {
+            throw Failure(code: .denied, message: u.description)
+        }
+        let id = ledger.intended(lead: lead.id, n: n) ?? intendedId(n)
+        guard let argv = Delegation.command(agent: agent, model: helperModel, task: task, cwd: cwd, openCode: openCode,
+                                            home: Delegation.openCodeHome(helper: id)) else {
+            try? ledger.release(lead: lead.id, n: n)
+            throw Failure(code: .usage, message: "\(agent.displayName) cannot run as a subagent")
+        }
+        if fenced {
+            AgentTrust.register(folder: cwd, agent: agent, accountHome: AgentTrust.accountHome(agent: agent, env: ProcessInfo.processInfo.environment))
+        }
+        do {
+            _ = try start(["--id", id, "--label", Delegation.label(agent: agent, n: n), "--cwd", cwd, "--"] + argv, json: false)
+            try? ledger.confirm(lead: lead.id, n: n, runtime: id)
+            return json ? emit(["id": id, "helper": n], json: true) : id
+        } catch {
+            // Review R8/R11: started after all (the reply was lost)? Then the slot stays taken. It is given back only
+            // when the helper certainly never started; when that is not known, it stays counted (on disk, so a restart
+            // keeps it) and the error says so.
+            let preSpawn: Bool = {
+                guard let f = error as? Failure else { return false }
+                return f.code == .unreachable || f.message.contains("bad id")
+            }()
+            var outcome = Delegation.AfterFailedStart.unknown
+            for attempt in 0..<6 {   // a holder that is still starting gets a few seconds to show up
+                let listed = (try? list())?.compactMap { $0["id"] as? String }
+                outcome = Delegation.afterFailedStart(id: id, preSpawn: preSpawn, listed: listed,
+                                                      socketExists: FileManager.default.fileExists(atPath: Paths.session(id)))
+                if outcome == .started || preSpawn || attempt == 5 { break }
+                usleep(500_000)
+            }
+            switch outcome {
+            case .started:
+                try? ledger.confirm(lead: lead.id, n: n, runtime: id)
+                return json ? emit(["id": id, "helper": n], json: true) : id
+            case .neverStarted:
+                try? ledger.release(lead: lead.id, n: n)
+                throw error
+            case .unknown:
+                throw Failure(code: .failed, message: "\(error) · helper \(id) may have started; its slot stays counted (check `roof session list`)")
+            }
+        }
+    }
+
     static func start(_ rest: [String], json: Bool) throws -> String {
         guard let dash = rest.firstIndex(of: "--"), dash + 1 < rest.count else {
             throw Failure(code: .usage, message: "run [--label L] [--cwd D] [--kind hermes] -- <argv>")
@@ -134,6 +232,8 @@ enum SessionCtl {
         // The child's environment: this one, without this session's markers; roofd's holder sets its own.
         var env = env0.filter { !$0.key.hasPrefix("ONEROOF_") }
         if let caller { env["ONEROOF_PARENT"] = caller }
+        // ONR-151: the lead's thread, the turn it starts in, its own run and its parent's run (LangSmith naming).
+        for (k, v) in TraceEnv.child(parentEnv: env0, childId: id, turns: { TraceTurns.load(thread: $0) }) { env[k] = v }
         if env["TERM"] == nil || env["TERM"] == "dumb" { env["TERM"] = "xterm-256color" }
         var params: [String: Any] = ["id": id, "label": label, "cwd": cwd, "argv": argv, "env": env, "cols": 120, "rows": 40]
         // ONR-HERMES-POC: `--kind hermes` starts a session whose own process owns the terminal (`roof hermes`).

@@ -4,6 +4,9 @@
 # Window 1440×900 at (40, 40); points are window points from the top-left. @DIR@ is the run's scratch folder.
 # Run: app/scripts/test/ui-gestures.sh <One Roof.app>   (or oneroof-test --suite ui)
 frame 40 40 1440 900
+# ONR-198: the profile is a copy of the owner's preferences, so the rail can start at any width (66…132) and move every
+# point below. Pin it to the default the journeys are measured against.
+railwidth 66
 wait 4
 fixture @DIR@/acme
 wait 1
@@ -122,6 +125,9 @@ snap g8-inbox
 ## G9 · LAB-3101 Loops: the details panel's edge drags
 place loops
 wait 3
+# ONR-51: the panel is in the Library view (first loop selected); the test copy may remember By kind, which has none
+mclick 1165,90
+wait 2
 scrollmark 1200,500 width lw
 mdrag 1079,500 959,500 16
 scrollexpect 1200,500 width > @lw
@@ -202,6 +208,23 @@ scrollexpect 180,500 height < @ah
 frame 40 40 1440 900
 wait 2
 scrollexpect 180,500 height = @ah
+
+## G17 · ONR-54 Sessions: the column's edge drags both ways (macOS 27.2: no divider next to a folded zero-width item)
+place sessions
+wait 2
+columnwidth 300
+wait 1
+scrollmark 160,450 width sw
+mdrag 367,450 487,450 16
+wait 1
+scrollexpect 160,450 width > @sw
+columnwidth 400
+wait 1
+scrollmark 160,450 width sw2
+mdrag 467,600 387,600 16
+wait 1
+scrollexpect 160,450 width < @sw2
+snap g17-sessions-column
 
 ## G16 · leave the places as they were found (⌘1 = Check), for whatever runs next with this test copy
 place agents

@@ -12,13 +12,18 @@ import OneRoofCore
 /// Suites, Faults (§ 1.3). Tabs a later phase brings say which.
 public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
     case overview, rig, scenarios, cast, suites, runs, efficacy, coverage, faults, impact
+    /// ONR-89 · Run: the QA plans and their runs' results.
+    case plans, results
     public var id: String { rawValue }
     public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-    public var mode: PlaceMode { [.rig, .scenarios, .cast, .suites, .faults].contains(self) ? .build : .check }
+    public var mode: PlaceMode {
+        if [.plans, .results].contains(self) { return .run }
+        return [.rig, .scenarios, .cast, .suites, .faults].contains(self) ? .build : .check
+    }
     /// nil: built now; else the Trials phase that brings it.
     public var comes: String? {
         switch self {
-        case .overview, .runs, .cast, .rig, .efficacy, .coverage, .suites, .faults: return nil
+        case .overview, .runs, .cast, .rig, .efficacy, .coverage, .suites, .faults, .plans, .results: return nil
         case .scenarios: return nil   // Trials T2e (ScenarioWorkbenchPage, LAB-2562)
         case .impact: return nil   // Trials T4 (ImpactPage)
         }
@@ -36,11 +41,17 @@ public enum TrialsTab: String, CaseIterable, Identifiable, Sendable {
         case .coverage: return "What does no scenario exercise? Blocks, wires, intents, gate answers, cast rules and fault kinds, with gaps to draft."
         case .faults: return "Does the system fail safe? Drag a fault onto a block, say what safe means, read safe or unsafe."
         case .impact: return "What did this one change do to the whole system? Better, worse, changed or same per scenario, before you save."
+        case .plans: return "What should be tested in One Roof itself? A plan's scenarios, tied to a project, an initiative and issues, run as a new session."
+        case .results: return "What did the tester find? Each run's results by scenario, filtered by project, initiative, plan and area."
         }
     }
     /// Check opens the Overview; Build opens its first built tab (Cast while Rig and Scenarios are still to come, T2g).
     public static func first(_ m: PlaceMode) -> TrialsTab {
-        m == .check ? .overview : allCases.first { $0.mode == .build && $0.comes == nil } ?? .rig
+        switch m {
+        case .check: return .overview
+        case .build: return allCases.first { $0.mode == .build && $0.comes == nil } ?? .rig
+        case .run: return .plans
+        }
     }
 }
 
@@ -77,6 +88,9 @@ public final class TrialsPlaceModel {
         get { tab.mode }
         set { if newValue != tab.mode { tab = .first(newValue) } }
     }
+
+    /// ONR-89 · QA › Run's model, given by the app (it starts the sessions).
+    public var qaRun: QARunModel?
 
     public let projectRoot: String
     public private(set) var project: SystemProject?

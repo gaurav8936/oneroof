@@ -82,7 +82,10 @@ final class TrialsPlaceViewTests: XCTestCase {
     // MARK: T1a · the shell
 
     func testTheShellHasTenTabsCheckBuildAndTheSentence() throws {
-        XCTAssertEqual(TrialsTab.allCases.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
+        // ONR-89: Check and Build keep their ten tabs; Run adds Plans and Results.
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.mode != .run }.map(\.title), ["Overview", "Rig", "Scenarios", "Cast", "Suites", "Runs", "Efficacy", "Coverage", "Faults", "Impact"])
+        XCTAssertEqual(TrialsTab.allCases.filter { $0.mode == .run }, [.plans, .results])
+        XCTAssertEqual(TrialsTab.first(.run), .plans)
         XCTAssertEqual(TrialsTab.allCases.filter { $0.comes == nil }, TrialsTab.allCases,
                        "Overview and Runs are built in T1, the Rig in T2b, Scenarios in T2e, Cast in T2g, Suites in T3b, Efficacy and Coverage in T5, Impact in T4, Faults in T6")
         XCTAssertEqual(TrialsTab.allCases.compactMap(\.comes), [])

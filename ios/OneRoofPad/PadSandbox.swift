@@ -151,7 +151,9 @@ private struct MacNote: View {
 
 // MARK: - Emulator
 
-enum EmulatorTab: String, CaseIterable { case project = "Project", map = "Map", cases = "Cases", audit = "Audit" }
+enum EmulatorTab: String, CaseIterable {   // ONR-100: The system, The dataset, Endpoints and mocks
+    case project = "Project", system = "The system", dataset = "The dataset", endpoints = "Endpoints", map = "Map", cases = "Cases", audit = "Audit"
+}
 
 struct PadEmulator: View {
     @Environment(AppModel.self) private var model
@@ -177,6 +179,9 @@ struct PadEmulator: View {
                     case .project, .map: projectSections(p)
                     case .cases: caseSections(p)
                     case .audit: auditSection(p)
+                    case .system: PadEmulatorPartsSections(part: .system, project: p.id)   // ONR-100 (PadBuildParked.swift)
+                    case .dataset: PadEmulatorPartsSections(part: .dataset, project: p.id)
+                    case .endpoints: PadEmulatorPartsSections(part: .endpoints, project: p.id)
                     }
                 }
             }
@@ -303,6 +308,18 @@ struct PadEmulator: View {
 // MARK: - Trials
 
 struct PadTrials: View {
+    @AppStorage("padQAMode") private var mode: QAMode = .trials   // ONR-96 · QA › Run (PadBuildMore.swift)
+    var body: some View {
+        switch mode {
+        case .trials: PadTrialsRuns(mode: $mode)
+        case .run: PadQARun(mode: $mode)
+        }
+    }
+}
+
+/// QA › Trials: the rig's trial runs (LAB-2875).
+struct PadTrialsRuns: View {
+    @Binding var mode: QAMode
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @State private var page: TrialsPage?
@@ -317,6 +334,7 @@ struct PadTrials: View {
     var body: some View {
         NavigationSplitView {
             List(selection: Binding(get: { key }, set: { key = $0; number = nil })) {
+                Section { PlaceTabs(tab: $mode) }.listRowBackground(Color.clear)
                 if let note = page?.note { Text(note).font(.callout).foregroundStyle(look.text2) }
                 ForEach(page?.projects ?? []) { p in
                     VStack(alignment: .leading, spacing: 3) {
@@ -331,7 +349,7 @@ struct PadTrials: View {
                     .tag(p.key)
                 }
             }
-            .navigationTitle("Trials")
+            .navigationTitle("QA")
             .refreshable { await load() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -381,7 +399,7 @@ struct PadTrials: View {
                 Section(run.project?.uppercased() ?? "SCENARIOS") {
                     ForEach(run.scenarios.filter(keep)) { s in scenario(s) }
                 }
-                Section { MacNote(text: "Run a trial, the rig, cast, suites, impact and the failure replay stay on the Mac (Trials).") }
+                Section { MacNote(text: "Run a trial, the rig, cast, suites, impact and the failure replay stay on the Mac (QA).") }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
@@ -458,6 +476,7 @@ struct PadTrials: View {
 enum LearnTab: String, CaseIterable { case cards = "Cards", page = "Radio · Writing · Player" }
 
 struct PadLearn: View {
+    var initialCard: LearnCard? = nil // ONR-94 · ⌘K
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @AppStorage("padLearnTab") private var tab: LearnTab = .cards
@@ -486,6 +505,7 @@ struct PadLearn: View {
             .navigationTitle("Learn")
             .navigationBarTitleDisplayMode(.inline)
             .task { await load() }
+            .onAppear { if let initialCard { open = initialCard } }
             .sheet(item: $open) { c in card(c) }
             .sheet(item: $useIn) { c in
                 NewSessionView(startPrompt: "/learn \(c.slug)") { started in

@@ -340,21 +340,40 @@ struct OverviewWindowsView: View {
                         }
                     }
                 }
-                MicroLabel("Seats").padding(.top, 6)
+                HStack {
+                    MicroLabel("Seats")
+                    Spacer()
+                    Button(model.refreshingUsage ? "Refreshing…" : "Refresh") {
+                        model.refreshSeats(forceLive: true)
+                    }
+                    .buttonStyle(.plain)
+                    .ui(11, .medium)
+                    .foregroundStyle(model.refreshingUsage ? t.text3.color : t.accentText.color)
+                    .disabled(model.refreshingUsage)
+                    .accessibilityLabel("Refresh agent usage")
+                }.padding(.top, 6)
                 if model.seats.isEmpty {
-                    Text("No usage data yet. Claude seats report after their next status-line refresh; Codex from its session logs.").ui(12).foregroundStyle(t.text2.color)
+                    Text("No usage data yet. Usage refreshes automatically every few minutes, or click Refresh.").ui(12).foregroundStyle(t.text2.color)
                 }
                 ForEach(model.seats, id: \.seat) { s in
                     let mark: AgentMark = s.seat == "Antigravity" ? .antigravity : s.seat == "Claude2" ? .claude2 : s.seat == "Codex" ? .codex : .claude1
+                    let resetNote: String? = {
+                        var bits: [String] = []
+                        if let r = s.fiveHourResets, r > Date() { bits.append("5h resets " + r.formatted(date: .omitted, time: .shortened)) }
+                        if let r = s.sevenDayResets, r > Date() { bits.append("7d resets " + r.formatted(date: .abbreviated, time: .shortened)) }
+                        bits.append(s.stale ? "stale · \(s.ageLabel())" : "updated \(s.ageLabel())")
+                        return bits.joined(separator: " · ")
+                    }()
                     VStack(alignment: .leading, spacing: 3) {
                         HStack {
                             Text(s.seat).ui(12.5, .semibold).foregroundStyle(t.text.color)
                             Spacer()
-                            Text([s.fiveHour.map { "5h \(Int($0))%" }, s.sevenDay.map { "7d \(Int($0))%" }].compactMap { $0 }.joined(separator: " · "))
+                            Text([s.fiveHour.map { "5h \(Int($0.rounded()))%" }, s.sevenDay.map { "7d \(Int($0.rounded()))%" }].compactMap { $0 }.joined(separator: " · "))
                                 .ui(11.5, mono: true).foregroundStyle(t.text2.color)
                         }
-                        SeatGauge(mark: mark, used: s.worst, note: s.fiveHourResets.map { "resets " + $0.formatted(date: .omitted, time: .shortened) }, style: .card)
+                        SeatGauge(mark: mark, used: s.worst, note: resetNote, style: .card)
                     }
+                    .opacity(s.stale ? 0.65 : 1)
                 }
                 Text("One Roof tracks Kimi sessions separately from quota.").ui(11.5).foregroundStyle(t.text3.color)
                 MicroLabel("Just finished").padding(.top, 6)

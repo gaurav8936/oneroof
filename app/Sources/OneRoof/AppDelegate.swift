@@ -138,6 +138,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.showSetup(nil) }
         }
         AppTelemetry.shared.start(model: model)   // LAB-2994
+        // ONR-101: every Claude account home on this Mac keeps its conversations forever (unless a limit was chosen).
+        DispatchQueue.global(qos: .utility).async { ConversationRetention.keepForever() }
         SelfTest.runIfRequested(app: self)
     }
 

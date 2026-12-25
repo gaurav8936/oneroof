@@ -10,6 +10,8 @@ import PencilKit
 // MARK: - What the helper sends
 
 struct MacSettingItem: Codable, Hashable { let key: String; let value: JSONValue?
+    /// helper 0.20.0: a name shown as written (Settings › Connectors' titles: "GitHub", "HTTP / REST").
+    var label: String?
     static func == (a: Self, b: Self) -> Bool { a.key == b.key }
     func hash(into h: inout Hasher) { h.combine(key) }
 }
@@ -125,6 +127,7 @@ struct PadMacSettings: View {
         case "Notifications": return "bell.badge"; case "On-device model": return "cpu"; case "Foundations": return "building.columns"
         case "Learn": return "graduationcap"; case "Shortcuts": return "keyboard"; case "Updates": return "arrow.down.circle"
         case "Permissions": return "lock.shield"; case "Linear": return "square.grid.2x2"; case "Evals": return "chart.bar.xaxis"
+        case "Connectors": return "point.3.connected.trianglepath.dotted"
         default: return "circle"
         }
     }
@@ -140,20 +143,21 @@ struct PadMacSettings: View {
 
     @ViewBuilder private func row(_ item: MacSettingItem) -> some View {
         let raw = item.value?.raw
+        let title = item.label ?? Self.words(item.key)
         if let b = raw as? Bool {
-            LabeledContent(Self.words(item.key)) {
+            LabeledContent(title) {
                 Image(systemName: b ? "checkmark.circle.fill" : "circle").foregroundStyle(b ? .green : look.text3)
             }
         } else if let s = raw as? String {
-            LabeledContent(Self.words(item.key), value: s.isEmpty ? "—" : s)
+            LabeledContent(title, value: s.isEmpty ? "—" : s)
         } else if let d = raw as? Double {
-            LabeledContent(Self.words(item.key), value: d == d.rounded() ? "\(Int(d))" : String(format: "%.2f", d))
+            LabeledContent(title, value: d == d.rounded() ? "\(Int(d))" : String(format: "%.2f", d))
         } else if let v = item.value {
-            DisclosureGroup(Self.words(item.key)) {
+            DisclosureGroup(title) {
                 Text(v.pretty).font(.caption.monospaced()).foregroundStyle(look.text).textSelection(.enabled)
             }
         } else {
-            LabeledContent(Self.words(item.key), value: "—")
+            LabeledContent(title, value: "—")
         }
     }
 
@@ -201,6 +205,7 @@ struct PadWorkbench: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @AppStorage("padWorkbenchRecipe") private var recipeId = "intake"
+    @AppStorage("padToolsProject") private var useCase = ""  // ONR-97
     @State private var page: WorkbenchPage?
     @State private var error: String?
     @State private var selected: WBBlock?
@@ -393,7 +398,7 @@ struct PadWorkbench: View {
 
     private func load() async {
         guard let c = model.client else { return }
-        do { page = try await c.workbench(); error = nil; loadDrawing() } catch { self.error = parityError(error) }
+        do { page = try await c.workbench(project: useCase.nilIfEmpty); error = nil; loadDrawing() } catch { self.error = parityError(error) }
     }
 }
 

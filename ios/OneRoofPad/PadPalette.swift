@@ -13,6 +13,41 @@ struct PadPalette: View {
     @State private var hits: [(RemoteSession, SearchHit?)] = []
     @State private var projects: [RoadProject] = []
 
+    // ONR-94 · the same remote actions as the desk, including deep links into Learn.
+    @Environment(\.openURL) private var openURL
+    @State private var remoteProjects: [String: URL] = [:]
+    /// Review R1/R2: each project's "<workspace>|<code>", as Projects selects it (a secondary workspace's project
+    /// must not open with ?workspace=primary).
+    @State private var projectSelection: [String: String] = [:]
+    @State private var cards: [LearnCard] = []
+    @State private var creating = false
+    @State private var terminal = false
+    @State private var learn: LearnCard?
+    @AppStorage("padInboxTab") private var inboxTab: InboxTab = .sessions
+    @AppStorage("padTraceTab") private var traceTab: TraceTab = .history
+    private var actions: [String] {
+        ["New session", "New terminal", "Decided", "Rules"].filter { q.isEmpty || $0.localizedCaseInsensitiveContains(q) }
+    }
+    private var shownCards: [LearnCard] {
+        guard !q.isEmpty else { return [] }
+        return Array(cards.filter { card in
+            [card.slug, card.title ?? "", card.name ?? "", card.subtitle ?? ""].joined(separator: " ").localizedCaseInsensitiveContains(q)
+        }.prefix(10))
+    }
+    private func openProject(_ project: RoadProject) {
+        // The native Projects detail uses the primary Mac's Linear connection.
+        if let url = remoteProjects[project.id] { openURL(url) }
+        else { pick(.project(projectSelection[project.id] ?? project.code)) }
+    }
+
+    private func perform(_ action: String) {
+        switch action {
+        case "Decided": inboxTab = .decided; pick(.place(.needsYou))
+        case "Rules": traceTab = .rules; pick(.place(.trace))
+        default: terminal = action == "New terminal"; creating = true
+        }
+    }
+
     private var q: String { query.trimmingCharacters(in: .whitespaces) }
     private var places: [PadPlace] {
         q.isEmpty ? PadPlace.allCases.filter(\.isLive) : PadPlace.allCases.filter { $0.title.localizedCaseInsensitiveContains(q) }
@@ -30,6 +65,11 @@ struct PadPalette: View {
     var body: some View {
         NavigationStack {
             List {
+                if !actions.isEmpty {
+                    Section("Actions") {
+                        ForEach(actions, id: \.self) { action in Button(action) { perform(action) } }
+                    }
+                }
                 if !places.isEmpty {
                     Section("Places") {
                         ForEach(places) { p in
@@ -57,10 +97,17 @@ struct PadPalette: View {
                         }
                     }
                 }
+                if !shownCards.isEmpty {
+                    Section("Learn") {
+                        ForEach(shownCards) { card in
+                            Button(card.title ?? card.name ?? card.slug) { learn = card }
+                        }
+                    }
+                }
                 if !shownProjects.isEmpty {
                     Section("Projects") {
                         ForEach(shownProjects) { p in
-                            Button { pick(.project(p.code)) } label: {
+                            Button { openProject(p) } label: {
                                 HStack {
                                     Text(p.code).font(.caption.monospaced().weight(.bold))
                                     Text(p.title).lineLimit(1)
@@ -72,7 +119,7 @@ struct PadPalette: View {
                     }
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Places, sessions, projects")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Actions, places, sessions, Learn, projects")
             .onSubmit(of: .search) { first() }
             .navigationTitle("Go to")
             .navigationBarTitleDisplayMode(.inline)
@@ -88,15 +135,39 @@ struct PadPalette: View {
                 if !Task.isCancelled { hits = all }
             }
             .task {
-                if let r = try? await model.client?.roadmap() { projects = r.teams.flatMap(\.projects) }
+                var seen = Set<String>()
+                projects = []
+                for (index, client) in model.allClients.enumerated() {
+                    guard let r = try? await client.roadmap() else { continue }
+                    for team in r.teams {
+                        for project in team.projects where seen.insert((team.workspace ?? "primary") + "|" + project.id).inserted {
+                            if index > 0 {
+                                guard let url = project.url.flatMap(URL.init(string:)), url.scheme == "https" else { continue }
+                                remoteProjects[project.id] = url
+                            }
+                            if index == 0 { projectSelection[project.id] = team.selection(project.code) }
+                            projects.append(project)
+                        }
+                    }
+                }
+            }
+            .task { cards = (try? await model.client?.learn().cards) ?? [] }
+            .sheet(item: $learn) { card in PadLearn(initialCard: card) }
+            .sheet(isPresented: $creating) {
+                NewSessionView(terminal: terminal) { started in
+                    creating = false
+                    Task { await model.refresh(); pick(.session(started.id)) }
+                }
             }
         }
-        .frame(minWidth: 560, minHeight: 520)
+
     }
 
     private func first() {
-        if let p = places.first, !q.isEmpty { pick(.place(p)) }
+        if let action = actions.first, !q.isEmpty { perform(action) }
+        else if let p = places.first, !q.isEmpty { pick(.place(p)) }
         else if let s = sessions.first { pick(.session(s.0.id)) }
-        else if let p = shownProjects.first { pick(.project(p.code)) }
+        else if let card = shownCards.first { learn = card }
+        else if let p = shownProjects.first { openProject(p) }
     }
 }

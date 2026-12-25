@@ -24,6 +24,9 @@ public extension SessionScope {
     static func openDecisions(_ decisions: [Decision], item: (String) -> BoardItem?) -> [Decision] {
         decisions.filter { d in
             guard d.isOpen, let i = item(d.sessionId), !isLoop(i.session) else { return false }
+            // ONR-108: a watchdog card shows while the session lives, whatever its status says (a trust prompt is often
+            // not reported as blocked).
+            if d.isStuck { return ![.exited, .doNotUse].contains(i.status) }
             return d.isFinished ? [.done, .idle].contains(i.status) : i.status == .needsYou
         }
         .sorted { $0.askedAt < $1.askedAt }

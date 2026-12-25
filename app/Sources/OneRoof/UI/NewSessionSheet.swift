@@ -11,6 +11,8 @@ struct NewSessionSheet: View {
     /// LAB-1571: the Project picker lists In Progress projects only, until switched off (remembered).
     @AppStorage("newSession.projectsActiveOnly") private var projectsActiveOnly = true
     @ObservedObject var model: AppModel
+    /// ONR-167 · the opt-in engines' runtime as last checked (nil until checked).
+    @State private var engineRuntime: ReviewEngineRuntimeStatus?
     @ObservedObject var win: WindowState
     var close: () -> Void
 
@@ -43,7 +45,32 @@ struct NewSessionSheet: View {
     /// LAB-3139: Closed-loop adversarial review orchestrator (coder -> cross-family reviewer -> fix -> re-verify).
     @State private var adversarialReview: Bool = true
     @State private var reviewerOverride: AgentKind? = nil
+    /// ONR-131: the open-weight model of the first reviewer when it was picked on OpenCode.
+    @State private var reviewerModelOverride: String? = nil
+    /// ONR-131: the open-weight model an OpenCode helper runs when the lead names none.
+    @State private var helperOpenModel: String = OpenWeightModels.defaultSpec
     @State private var maxReviewRounds: Int = 3
+    /// ONR-87 · Crew: companions added beyond the reviewer(s), and the subagent policy (Off · Managed).
+    @State private var extraCompanions: [Companion] = []
+    @State private var subagentMode: SubagentMode = .off
+    @State private var subagentCap: Int = 3
+    @State private var subagentAllowed: Set<AgentKind> = [.claude, .codex, .kimi]
+    /// ONR-87 (owner 2026-12-16, design A): the crew as one of four presets; Customize… opens the detailed editor.
+    @State private var crewPreset: CrewPreset = .reviewed
+    @State private var crewCustom = false
+    @State private var crewEditorOpen = false
+    @State private var rolePickerOpen = false
+    /// ONR-82: a missing key or sign-in is said where it is needed and fixed there.
+    @State private var addKeyFor: HostedProvider? = nil
+    @State private var pastedKey = ""
+    @State private var keyError = ""
+    @State private var signedOutSeats: Set<SeatMark> = []
+    @State private var signInStarted: Set<SeatMark> = []
+    @State private var signInTick = 0
+    /// Review R1 #4: the provider of the route picked, so a model two providers share resolves to the right one.
+    @State private var selectedRouteProvider: HostedProvider? = nil
+    /// ONR-48 (owner 2026-12-14): reviews usually run with two different agents at the same time.
+    @State private var twoReviewers: Bool = true
     @State private var modelName = ""
     @State private var hostedConnectionID = ""
     @State private var repo = Workspace.projectsRoot
@@ -135,13 +162,14 @@ struct NewSessionSheet: View {
                     autoRoutingSelector
                 case .closed:
                     closedWeightSelector
+                    operatorsGroup   // ONR-131: Operators apart from the coding agents
                 case .openWeight:
                     openWeightSelector
                 case .terminal:
                     terminalBanner
                 }
                 if modelTrack != .terminal {
-                    adversarialReviewStrip
+                    crewStrip   // ONR-87 design A: four presets, Customize… for the detail
                 }
                 if mark.mark == .gemini { geminiKeyBanner }
                 HStack(alignment: .top, spacing: 10) {
@@ -201,6 +229,9 @@ struct NewSessionSheet: View {
             .strokeBorder(dropTargeted ? t.accent.color : .clear, lineWidth: 2).allowsHitTesting(false))
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted, perform: drop)
         .onAppear(perform: appear)
+        .task(id: "\(mark)|\(modelTrack)|\(signInTick)") { await refreshSignIn() }   // ONR-82
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in signInTick += 1 }
+        .sheet(item: $addKeyFor) { p in addKeySheet(p) }   // ONR-82
         .onAppear(perform: installPaste)
         .onDisappear(perform: removePaste)
         .onDisappear { IssuePickerPanel.close() }
@@ -501,8 +532,11 @@ struct NewSessionSheet: View {
 
     /// LAB-1931: the hosted conditions, in one place for the button and its reason; ~/Projects is a valid start.
     private var hostedBlock: String? {
-        HostedSheetRules.blockedReason(hasRuntime: model.settings.hostedRuntime != nil,
-                                       connection: model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID }),
+        if let a = activeAccess, a.keyIsMissing { return a.message }   // ONR-82
+        // Review R2 #4: Start checks the connection as the session will use it (its chosen model's prices), like launch.
+        let base = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID })
+        return HostedSheetRules.blockedReason(hasRuntime: model.settings.hostedRuntime != nil,
+                                       connection: base.map { $0.choosing(model: modelName) ?? $0 },
                                        startSupported: when == .now || when == .onDemand || when == .next, repo: repo)
     }
 
@@ -765,8 +799,8 @@ struct NewSessionSheet: View {
     }
 
     private var activeReviewerSuggestion: (agent: AgentKind, model: String?) {
-        if let ov = reviewerOverride, model.settings.isAgentEnabled(ov) {
-            return (ov, nil)
+        if let ov = reviewerOverride, ov != resolvedLeadAgent, model.settings.isAgentEnabled(ov) {
+            return (ov, ov == .opencode ? (reviewerModelOverride ?? OpenWeightModels.defaultSpec) : nil)   // ONR-131
         }
         let s = OrchestrationPlanner.pickAdversarialReviewer(
             coder: resolvedLeadAgent,
@@ -810,114 +844,489 @@ struct NewSessionSheet: View {
             .padding(11)
             .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.surface.color))
             .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(t.accent.color.opacity(0.55), lineWidth: 1.2))
+            signInNotice(leadSeat)   // ONR-82: the auto-picked lead's seat, when signed out
 
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 8) {
-                    Text("Subagent delegation").ui(11.5, .semibold).foregroundStyle(t.text2.color)
-                    ForEach([0, 2, 3, 5], id: \.self) { cap in
-                        let on = maxSubagents == cap
-                        Button { maxSubagents = cap } label: {
-                            Text(cap == 0 ? "Solo (0)" : "Up to \(cap)")
-                                .ui(11.5, on ? .semibold : .medium)
-                                .foregroundStyle(on ? t.text.color : t.text2.color)
-                                .padding(.horizontal, 8).padding(.vertical, 4)
-                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? t.accent.color.opacity(0.12) : t.surface.color))
-                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? t.accent.color : t.separator.color, lineWidth: on ? 1.5 : 1))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    Spacer(minLength: 4)
-                    if maxSubagents > 0 {
-                        Toggle(isOn: $allowMeteredSubagents) {
-                            Text("Include metered API ($ cap)").ui(11.5, .medium).foregroundStyle(t.text2.color)
-                        }
-                        .toggleStyle(.checkbox)
-                        .help("Off by default: delegates only across your flat subscription seats ($0 API). Turn on to also allow configured open-weight API models under their per-session USD ceiling.")
-                    }
-                }
-                if maxSubagents > 0 {
-                    HStack(spacing: 6) {
-                        Text("Suggested helpers:").ui(11, .medium).foregroundStyle(t.text3.color)
-                            .help("Written into the lead's opening message as the helpers it may use. One Roof does not enforce the cap; the session's orchestrator popover shows the helpers it really launched.")
-                        ForEach(roster) { slot in
-                            HStack(spacing: 4) {
-                                AgentBadge(SeatMark(agent: slot.agent, number: 1), size: 13)
-                                Text(slot.label).ui(10.5, .medium).foregroundStyle(t.text2.color).lineLimit(1)
-                            }
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(t.surface.color))
-                            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(t.separator.color, lineWidth: 0.7))
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.card.color.opacity(0.55)))
+            // ONR-87: delegation moved to the Subagents row, on every tab (subagentsStrip).
         }
     }
 
-    private var adversarialReviewStrip: some View {
+    private var companionRoles: [CompanionRole] { CompanionRoles.load() }
+
+    /// The next agent for a companion: switched on, not the lead, not already checking this session (Codex, Antigravity,
+    /// Kimi, Claude, Gemini order).
+    private var nextCompanionAgent: AgentKind? {
+        let used = Set(crewToSave.companions.map(\.agent)).union([resolvedLeadAgent])
+        // ONR-131: an open-weight model on OpenCode when every subscription agent already checks.
+        return [AgentKind.codex, .agy, .kimi, .claude, .gemini, .opencode].first { !used.contains($0) && model.settings.isAgentEnabled($0) }
+    }
+
+    enum CrewPreset: String, CaseIterable { case solo, reviewed, verified, team
+        var title: String {
+            switch self { case .solo: return "Solo"; case .reviewed: return "Reviewed"; case .verified: return "Reviewed + verified"; case .team: return "Team" }
+        }
+    }
+
+    /// What a preset means, applied to the editor's settings (the editor stays the one source of what is saved).
+    private func applyPreset(_ p: CrewPreset) {
+        crewPreset = p
+        extraCompanions = []
+        subagentMode = .off
+        adversarialReview = p != .solo
+        if p == .team {
+            // Review R11: Team never saves an empty helper list (that would refuse every helper).
+            subagentMode = .managed; subagentCap = 3
+            subagentAllowed = CrewPresetPlan.teamHelpers(allowed: subagentAllowed, enabled: helperAgents)
+        }
+    }
+
+    /// Review R11 · a preset's companions for this lead, worked out live (the line shown and the crew saved agree).
+    private func presetCompanions(_ p: CrewPreset) -> [Companion] {
+        guard p != .solo else { return [] }
         let rev = activeReviewerSuggestion
-        let enabledReviewers = AgentKind.allCases.filter { $0.isAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
-        return HStack(spacing: 10) {
-            Toggle(isOn: $adversarialReview) {
-                HStack(spacing: 5) {
-                    Image(systemName: "shield.lefthalf.filled.badge.checkmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(adversarialReview ? t.accentText.color : t.text3.color)
-                    Text("Adversarial review loop").ui(12, .semibold).foregroundStyle(t.text.color)
+        return CrewPresetPlan.companions(verified: p == .verified, lead: resolvedLeadAgent, reviewer: rev.agent,
+                                         reviewerModel: rev.model, twoReviewers: twoReviewers, enabled: enabledCrewAgents)
+    }
+
+    /// The preset rows: each says, in agent names, what it will do for this lead.
+    private func presetLine(_ p: CrewPreset) -> String {
+        let line = CrewPresetPlan.line(presetCompanions(p), roles: companionRoles)
+        guard p == .team else { return line }
+        let helpers = CrewPresetPlan.teamHelpers(allowed: subagentAllowed, enabled: helperAgents)
+        return line + (helpers.isEmpty ? " · no helper agent is switched on" : " · up to 3 helpers via One Roof")
+    }
+
+    /// The first edit on the Crew screen starts from what the preset would save (its verifier included).
+    private func beginCustom() {
+        guard !crewCustom else { return }
+        extraCompanions = presetCompanions(crewPreset).filter { $0.role != CompanionRole.reviewer.id }
+        crewCustom = true
+    }
+
+    /// Crew redesign (owner 2026-12-16 "too jammed"): one calm card here (presets + a one-line summary); every detail
+    /// lives on its own Crew screen (Edit crew…).
+    private var crewStrip: some View {
+        let companions = crewToSave.companions
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "person.3.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(t.accentText.color)
+                    Text("Crew").ui(12.5, .semibold).foregroundStyle(t.text.color)
                 }
+                HStack(spacing: 2) {
+                    ForEach(CrewPreset.allCases, id: \.self) { p in
+                        presetChip(p.title, on: !crewCustom && crewPreset == p) { crewCustom = false; applyPreset(p) }
+                            .help(presetLine(p))
+                            .accessibilityLabel("Crew \(p.title): \(presetLine(p))\(!crewCustom && crewPreset == p ? ", selected" : "")")
+                    }
+                    if crewCustom { presetChip("Custom", on: true) { crewEditorOpen = true } }
+                }
+                .padding(2)
+                .background(Capsule().fill(t.surface.color))
+                .overlay(Capsule().strokeBorder(t.separator.color.opacity(0.7), lineWidth: 1))
+                Spacer(minLength: 6)
+                Button { crewEditorOpen = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "slider.horizontal.3").font(.system(size: 10.5, weight: .semibold))
+                        Text("Edit crew…").ui(11.5, .semibold)
+                    }
+                    .foregroundStyle(t.accentText.color)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Edit crew")
             }
-            .toggleStyle(.checkbox)
-
-            if adversarialReview {
-                Menu {
-                    Button("Auto · different family (\(OrchestrationPlanner.pickAdversarialReviewer(coder: resolvedLeadAgent, policy: model.routingPolicy(), usage: model.seats, settings: model.settings).agent.displayName))") {
-                        reviewerOverride = nil
-                    }
-                    Divider()
-                    ForEach(enabledReviewers, id: \.self) { a in
-                        Button(a.displayName) { reviewerOverride = a }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        AgentBadge(SeatMark(agent: rev.agent, number: 1), size: 15)
-                        Text(reviewerOverride == nil ? "Auto · \(rev.agent.displayName)" : rev.agent.displayName)
-                            .ui(11.5, .semibold).foregroundStyle(t.text.color)
-                        Text("▾").ui(10).foregroundStyle(t.text3.color)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(t.surface.color))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(t.separator.color))
+            HStack(spacing: 6) {
+                if companions.isEmpty {
+                    Text("Nobody checks the work").ui(11.5).foregroundStyle(t.text3.color)
+                } else {
+                    ForEach(companions.prefix(3)) { c in companionChip(c) }
+                    if companions.count > 3 { Text("+\(companions.count - 3)").ui(11, .semibold).foregroundStyle(t.text2.color) }
+                    summaryDot
+                    Text("asks you after \(maxReviewRounds) round\(maxReviewRounds == 1 ? "" : "s")").ui(11.5).foregroundStyle(t.text2.color)
                 }
-                .menuStyle(.borderlessButton).fixedSize()
-
-                Menu {
-                    ForEach([1, 2, 3, 5], id: \.self) { r in
-                        Button("Up to \(r) round\(r == 1 ? "" : "s")") { maxReviewRounds = r }
-                    }
-                } label: {
-                    Text("≤ \(maxReviewRounds) rounds ▾")
-                        .ui(11.5, .medium).foregroundStyle(t.text2.color)
-                        .padding(.horizontal, 7).padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(t.surface.color))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(t.separator.color))
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-
-                Spacer(minLength: 4)
-                Text("Deliver → Review → Fix → Re-verify")
-                    .ui(11).foregroundStyle(t.text3.color).lineLimit(1)
-            } else {
-                Spacer(minLength: 4)
-                Text("Off · run coder solo without automated cross-family QA")
-                    .ui(11).foregroundStyle(t.text3.color).lineLimit(1)
+                summaryDot
+                Text(subagentMode == .off ? "Subagents: the model's own" : "Subagents: up to \(subagentCap), you choose")
+                    .ui(11.5).foregroundStyle(t.text2.color)
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+            // ONR-167: the engine this session's review loop will run on, on its own row so it is never cut off
+            // (review R1 #3). It follows the setting and the runtime check while the sheet is open (review R1 #1).
+            if !companions.isEmpty {
+                let engineLine = ReviewEngine.newSessionLabel(chosen: model.settings.orchestrationSDK, runtime: engineRuntime)
+                Text(engineLine).ui(11.5).foregroundStyle(t.text2.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(engineLine)
+                    .help("Settings › Permissions › Orchestration engine. A session keeps the engine it starts on.")
             }
         }
+        .onAppear { checkEngineRuntime() }
+        .onChange(of: model.settings.orchestrationSDK) { _, _ in checkEngineRuntime() }
+        // Review R2/R3: a newer runtime check (Settings, a launch) or another projects folder replaces what is shown.
+        .onReceive(NotificationCenter.default.publisher(for: ReviewEngine.runtimeChanged)) { _ in engineRuntime = model.engineRuntimeNow }
+        .onChange(of: model.engineExecutable) { _, _ in checkEngineRuntime() }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.card.color.opacity(0.45)))
+        .overlay(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(t.separator.color.opacity(0.6), lineWidth: 1))
+        .sheet(isPresented: $crewEditorOpen) { crewEditor }
+    }
+
+    /// ONR-167 · the runtime check for the selected engine: the known result for the current executable, else a probe
+    /// whose answer is kept only if it is still for that executable (review R1 #1).
+    private func checkEngineRuntime() {
+        engineRuntime = model.engineRuntimeNow
+        guard model.settings.orchestrationSDK.needsRuntime, engineRuntime == nil else { return }
+        // Review R3 #2: keep an answer only if it is for the executable in use when it arrives.
+        model.refreshEngineRuntime { status in if status.path == model.engineExecutable { engineRuntime = status } }
+    }
+
+    private var summaryDot: some View { Text("·").ui(11.5).foregroundStyle(t.text3.color) }
+
+    private func presetChip(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).ui(11.5, on ? .semibold : .medium)
+                .foregroundStyle((on ? t.text : t.text2).color)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Capsule().fill(on ? t.accent.color.opacity(0.16) : .clear))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func companionChip(_ c: Companion) -> some View {
+        HStack(spacing: 4) {
+            AgentBadge(SeatMark(agent: c.agent, number: 1), size: 14)
+            Text("\(CompanionRoles.role(c.role, in: companionRoles).title) · \(c.displayName)").ui(11, .medium).foregroundStyle(t.text.color)
+        }
+        .padding(.leading, 3).padding(.trailing, 7).padding(.vertical, 2)
+        .background(Capsule().fill(t.surface.color))
+        .overlay(Capsule().strokeBorder(t.separator.color.opacity(0.7), lineWidth: 1))
+    }
+
+    // MARK: Crew screen (Edit crew…)
+
+    /// The switched-on subscription coding agents (ONR-131: never an Operator such as Hermes, never a terminal).
+    private var enabledCrewAgents: [AgentKind] {
+        AgentKind.allCases.filter { $0.isCodingAgent && !$0.isHosted && model.settings.isAgentEnabled($0) }
+    }
+
+    /// ONR-131 · the agents a helper may run on: the subscription agents, then OpenCode (an open-weight model).
+    private var helperAgents: [AgentKind] { enabledCrewAgents + [.opencode] }
+
+    /// The agents busy checking each change (`except`: the companion being edited keeps its own agent as a choice).
+    private func busyAgents(for role: CompanionRole, except: Companion? = nil) -> Set<AgentKind> {
+        guard role.trigger == .eachChange else { return [] }
+        return Set(crewToSave.eachChange(roles: companionRoles).filter { $0.id != except?.id }.map(\.agent))
+    }
+
+    /// Agents a companion in `role` may use: on, not the lead, and (for a per-change role) not already checking each change;
+    /// ONR-131: OpenCode (an open-weight model) last.
+    private func freeAgents(for role: CompanionRole, except: Companion? = nil) -> [AgentKind] {
+        let busy = busyAgents(for: role, except: except).union([resolvedLeadAgent])
+        return (enabledCrewAgents + [.opencode]).filter { !busy.contains($0) }
+    }
+
+    /// ONR-131 · the companion picker, grouped: Subscriptions, then Open-weight (each verified model on OpenCode).
+    private func pickGroups(for role: CompanionRole, except: Companion? = nil) -> [CrewPickGroup] {
+        CrewPicker.groups(enabled: enabledCrewAgents, excluded: busyAgents(for: role, except: except).union([resolvedLeadAgent]),
+                          fencedCompanion: model.settings.noWaitingTrustAndFences)   // Claude review #4
+    }
+
+    private func addCompanion(_ role: CompanionRole) {
+        beginCustom()
+        if role.id == CompanionRole.reviewer.id, !adversarialReview { adversarialReview = true; twoReviewers = false; return }
+        let order: [AgentKind] = [.codex, .agy, .kimi, .claude, .gemini, .opencode]
+        let free = freeAgents(for: role)
+        guard let a = order.first(where: { free.contains($0) }) ?? free.first else { return }
+        adversarialReview = true
+        extraCompanions.append(Companion(role: role.id, agent: a, model: a == .opencode ? OpenWeightModels.defaultSpec : nil))
+    }
+
+    private func removeCompanion(_ c: Companion) {
+        beginCustom()
+        switch c.id {
+        case "reviewer-1":
+            if twoReviewers, let second = crewToSave.companions.first(where: { $0.id == "reviewer-2" }) {
+                twoReviewers = false; reviewerOverride = second.agent; reviewerModelOverride = second.model   // the second becomes the first
+            } else if let i = extraCompanions.firstIndex(where: { $0.role == CompanionRole.reviewer.id }) {
+                reviewerOverride = extraCompanions[i].agent; reviewerModelOverride = extraCompanions[i].model
+                extraCompanions.remove(at: i)
+            } else {
+                adversarialReview = false; extraCompanions = []
+            }
+        case "reviewer-2": twoReviewers = false
+        default: extraCompanions.removeAll { $0.id == c.id }
+        }
+    }
+
+    /// ONR-131: a pick is an agent, and for OpenCode its open-weight model (nil: "Auto" for the first reviewer).
+    private func setPick(_ p: CrewPick?, for c: Companion) {
+        beginCustom()
+        switch c.id {
+        case "reviewer-1": reviewerOverride = p?.agent; reviewerModelOverride = p?.model
+        case "reviewer-2":
+            // The paired second reviewer is picked for you; choosing one makes it an ordinary added reviewer.
+            twoReviewers = false
+            if let p { extraCompanions.insert(Companion(role: CompanionRole.reviewer.id, agent: p.agent, model: p.model), at: 0) }
+        default:
+            if let p, let i = extraCompanions.firstIndex(where: { $0.id == c.id }) {
+                extraCompanions[i].agent = p.agent; extraCompanions[i].model = p.model
+            }
+        }
+    }
+
+    private var crewEditor: some View {
+        let companions = crewToSave.companions
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Crew").ui(17, .semibold).foregroundStyle(t.text.color)
+                HStack(spacing: 5) {
+                    Text("Who checks the work, and who shares it. Lead:").ui(12).foregroundStyle(t.text2.color)
+                    AgentBadge(SeatMark(agent: resolvedLeadAgent, number: 1), size: 14)
+                    Text(resolvedLeadAgent.displayName).ui(12, .semibold).foregroundStyle(t.text.color)
+                }
+            }
+
+            crewSection("Companions", "Stay with the session and check its work. Never on the lead's own model.") {
+                VStack(spacing: 6) {
+                    if companions.isEmpty {
+                        Text("Nobody checks this session's work.").ui(12).foregroundStyle(t.text3.color)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
+                    }
+                    ForEach(companions) { c in companionRow(c) }
+                }
+                HStack(spacing: 14) {
+                    Button { addCompanion(.reviewer) } label: {
+                        Label("Add reviewer", systemImage: "plus.circle.fill").ui(12, .semibold).foregroundStyle(t.accentText.color)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(adversarialReview && nextCompanionAgent == nil)
+                    .help(nextCompanionAgent.map { "Adds a reviewer on \($0.displayName)" } ?? "Every other agent already checks this session")
+                    Button { rolePickerOpen = true } label: {
+                        Label("Add another role…", systemImage: "square.grid.2x2").ui(12, .medium).foregroundStyle(t.text2.color)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $rolePickerOpen, arrowEdge: .bottom) { rolePicker }
+                    Spacer()
+                }
+                .padding(.top, 2)
+            }
+
+            crewSection("Review rounds", "How many back-and-forths on one change before it comes to you.") {
+                HStack(spacing: 10) {
+                    Text("Ask me after").ui(12).foregroundStyle(t.text2.color)
+                    Picker("", selection: Binding(get: { maxReviewRounds }, set: { maxReviewRounds = $0; beginCustom() })) {
+                        ForEach([1, 2, 3, 5], id: \.self) { Text("\($0)").tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 170)
+                    Text("rounds on one change").ui(12).foregroundStyle(t.text2.color)
+                    Spacer()
+                }
+                .disabled(companions.isEmpty)
+                .opacity(companions.isEmpty ? 0.45 : 1)
+            }
+
+            crewSection("Subagents", "Helpers the lead starts to share the work.") {
+                HStack(spacing: 10) {
+                    Picker("", selection: Binding(get: { subagentMode }, set: { subagentMode = $0; beginCustom() })) {
+                        ForEach(SubagentMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    // "One Roof" (owner 2026-12-16; was Auto): One Roof picks the agent for each piece. Next; not pressable.
+                    Text("One Roof · soon").ui(11.5, .medium).foregroundStyle(t.text3.color)
+                        .padding(.horizontal, 9).padding(.vertical, 3)
+                        .overlay(Capsule().strokeBorder(t.separator.color.opacity(0.7), lineWidth: 1))
+                        .help("One Roof: picks the agent for each piece of work (kind of work, seat room, cost, evals). Coming next.")
+                    Spacer()
+                }
+                Text(subagentMode == .off
+                     ? "Model: the lead uses its own helpers, with no limit. One Roof shows them on the Crew tab."
+                     : "Manual: the lead may start only the agents you allow, up to the cap, through One Roof. \(resolvedLeadAgent == .claude ? "Claude's own subagents are switched off." : "The cap is in its opening message.")")
+                    .ui(11.5).foregroundStyle(t.text3.color).fixedSize(horizontal: false, vertical: true)
+                if subagentMode == .managed {
+                    Stepper(value: Binding(get: { subagentCap }, set: { subagentCap = $0; beginCustom() }), in: 1...5) {
+                        Text("Up to \(subagentCap) helper\(subagentCap == 1 ? "" : "s") over the session").ui(12, .medium).foregroundStyle(t.text.color)
+                    }
+                    .fixedSize()
+                    // ONR-131: any coding model as a helper, grouped: Subscriptions, then Open-weight (on OpenCode).
+                    Text(CrewPicker.subscriptions).ui(11, .semibold).foregroundStyle(t.text3.color)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], alignment: .leading, spacing: 8) {
+                        ForEach(enabledCrewAgents, id: \.self) { a in helperToggle(a, title: a.displayName) }
+                    }
+                    Text(CrewPicker.openWeight).ui(11, .semibold).foregroundStyle(t.text3.color)
+                    HStack(spacing: 8) {
+                        helperToggle(.opencode, title: "OpenCode").frame(width: 140)
+                        Menu {
+                            ForEach(OpenWeightModels.offered, id: \.routeKey) { m in
+                                Button(OpenWeightModels.label(OpenWeightModels.spec(m))) { beginCustom(); helperOpenModel = OpenWeightModels.spec(m) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(OpenWeightModels.label(helperOpenModel)).ui(11.5, .semibold).foregroundStyle(t.text.color)
+                                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(t.text3.color)
+                            }
+                        }
+                        .menuStyle(.borderlessButton).fixedSize()
+                        .disabled(!subagentAllowed.contains(.opencode))
+                        .accessibilityLabel("Open-weight helper model: \(OpenWeightModels.label(helperOpenModel))")
+                        Spacer(minLength: 0)
+                    }
+                    if subagentAllowed.filter({ model.settings.isAgentEnabled($0) }).isEmpty {
+                        Text("No helper allowed: pick at least one.").ui(11.5).foregroundStyle(t.needsText.color)
+                    }
+                }
+            }
+
+            HStack {
+                Button("Reset to \(crewPreset.title)") { crewCustom = false; applyPreset(crewPreset) }
+                    .buttonStyle(.plain).ui(12).foregroundStyle(t.text2.color)
+                    .opacity(crewCustom ? 1 : 0)
+                Spacer()
+                Button("Done") { crewEditorOpen = false }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 580)
+        .background(t.window.color)
+    }
+
+    /// One helper agent's on/off chip (the Subagents section of the Crew screen).
+    private func helperToggle(_ a: AgentKind, title: String) -> some View {
+        let on = subagentAllowed.contains(a)
+        return Button {
+            beginCustom()
+            if on { subagentAllowed.remove(a) } else { subagentAllowed.insert(a) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 12))
+                    .foregroundStyle((on ? t.accentText : t.text3).color)
+                AgentBadge(SeatMark(agent: a, number: 1), size: 15)
+                Text(title).ui(12, on ? .semibold : .medium).foregroundStyle((on ? t.text : t.text2).color)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(on ? t.accent.color.opacity(0.10) : t.surface.color))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) as a helper\(on ? ", allowed" : "")")
+    }
+
+    private func crewSection<Content: View>(_ title: String, _ caption: String, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).ui(13, .semibold).foregroundStyle(t.text.color)
+                Text(caption).ui(11.5).foregroundStyle(t.text3.color)
+            }
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(t.card.color.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(t.separator.color.opacity(0.6), lineWidth: 1))
+    }
+
+    private func companionRow(_ c: Companion) -> some View {
+        let role = CompanionRoles.role(c.role, in: companionRoles)
+        let lonePrimary = c.id == "reviewer-1" && !twoReviewers
+            && !extraCompanions.contains { $0.role == CompanionRole.reviewer.id } && !extraCompanions.isEmpty
+        return HStack(spacing: 10) {
+            AgentBadge(SeatMark(agent: c.agent, number: 1), size: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(role.title).ui(12.5, .semibold).foregroundStyle(t.text.color)
+                    if !role.trigger.isRunNow {
+                        Text("\(role.trigger.label) · not run yet").ui(10.5, .medium).foregroundStyle(t.text3.color)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Capsule().fill(t.surface.color))
+                    }
+                }
+                if let about = role.about { Text(about).ui(11.5).foregroundStyle(t.text3.color).lineLimit(1) }
+            }
+            Spacer(minLength: 8)
+            Menu {
+                if c.id == "reviewer-1" {
+                    Button("Auto · different family") { setPick(nil, for: c) }
+                    Divider()
+                }
+                // ONR-131: any coding model, grouped: Subscriptions, then Open-weight (on OpenCode).
+                ForEach(pickGroups(for: role, except: c), id: \.title) { g in
+                    Section(g.title) {
+                        ForEach(g.picks) { p in Button(p.title) { setPick(p, for: c) } }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(c.id == "reviewer-1" && reviewerOverride == nil ? "Auto · \(c.displayName)" : c.displayName)
+                        .ui(11.5, .semibold).foregroundStyle(t.text.color)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(t.text3.color)
+                }
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .accessibilityLabel("\(role.title) agent: \(c.displayName)")
+            Button { removeCompanion(c) } label: {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(t.text3.color)
+            }
+            .buttonStyle(.plain)
+            .disabled(lonePrimary)
+            .help(lonePrimary ? "The reviewer stays while other roles check; remove them first, or pick Solo" : "Remove")
+            .accessibilityLabel("Remove \(role.title) \(c.displayName)")
+        }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(adversarialReview ? t.accent.color.opacity(0.06) : t.card.color.opacity(0.4)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(adversarialReview ? t.accent.color.opacity(0.35) : t.separator.color.opacity(0.6), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.surface.color))
+    }
+
+    /// Every companion role as a card: what it does and when it runs; a click adds it on a free agent.
+    private var rolePicker: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Add a companion").ui(13, .semibold).foregroundStyle(t.text.color)
+            LazyVGrid(columns: [GridItem(.fixed(220), spacing: 8), GridItem(.fixed(220), spacing: 8)], alignment: .leading, spacing: 8) {
+                ForEach(companionRoles) { role in
+                    let free = !freeAgents(for: role).isEmpty
+                    Button { addCompanion(role); rolePickerOpen = false } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(role.title).ui(12.5, .semibold).foregroundStyle(t.text.color)
+                                Spacer(minLength: 4)
+                                Text(role.trigger.isRunNow ? "each change" : "\(role.trigger.label) · soon").ui(10, .medium)
+                                    .foregroundStyle((role.trigger.isRunNow ? t.accentText : t.text3).color)
+                            }
+                            Text(role.about ?? "").ui(11).foregroundStyle(t.text2.color).lineLimit(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10).frame(width: 220, height: 84, alignment: .topLeading)
+                        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.card.color))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).strokeBorder(t.separator.color.opacity(0.6), lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!free)
+                    .opacity(free ? 1 : 0.45)
+                    .help(free ? "Adds a \(role.title.lowercased()) on a model other than the lead's" : "Every switched-on agent already checks each change")
+                }
+            }
+        }
+        .padding(14)
+    }
+
+    /// ONR-87 · the Crew this sheet saves with the session.
+    private var crewToSave: CrewSetup {
+        var companions: [Companion] = []
+        if adversarialReview {
+            // Review R11: a preset is worked out live from the lead (as its line shows); custom = its reviewers + edits.
+            companions = crewCustom ? presetCompanions(.reviewed) + extraCompanions : presetCompanions(crewPreset == .solo ? .reviewed : crewPreset)
+            // Review R8: never a companion on the lead's own agent (the lead may have changed since it was picked).
+            companions = companions.filter { $0.agent != resolvedLeadAgent }
+        }
+        // Review R7: only agents shown and switched on are saved; none means nobody. ONR-131: OpenCode (an open-weight
+        // model) is one of them; Operators, terminals and Goose never are.
+        let allowed = helperAgents.filter { subagentAllowed.contains($0) && CrewSetup.unavailable($0) == nil }
+        let openWeight = allowed.contains(.opencode)
+        let models: [String: String]? = openWeight ? [AgentKind.opencode.rawValue: helperOpenModel] : nil
+        let setup: OpenCodeSetup? = openWeight
+            ? OpenCodeSetup.from(connections: model.settings.hostedConnections, runtime: model.settings.hostedRuntime) : nil
+        return CrewSetup(companions: companions, roundsPerChange: maxReviewRounds,
+                         subagents: SubagentPolicy(mode: subagentMode, cap: subagentCap, allowed: allowed, models: models, openCode: setup))
     }
 
     private var closedWeightSelector: some View {
@@ -928,6 +1337,7 @@ struct NewSessionSheet: View {
                 }
             }
             let labSeats = seats(for: agent(mark))
+            signInNotice(mark)   // ONR-82
             if labSeats.count > 1 {
                 HStack(spacing: 8) {
                     Text("Seat").ui(11.5, .semibold).foregroundStyle(t.text2.color)
@@ -1017,7 +1427,7 @@ struct NewSessionSheet: View {
     private func openWeightCard(_ fam: OpenWeightFamily) -> some View {
         let on = selectedOpenModel == fam.displayName
         // ONR-19: green only when a route can really start now (a saved connection with today's prices), not just saved.
-        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { HostedRoutePicker.isLaunchable($0, in: model.settings.hostedConnections) }
+        let ready = fam.hasSubscriptionCLI != nil || fam.routes.contains { HostedRoutePicker.access($0, in: model.settings.hostedConnections) == .ready }
         return Button { pickOpenWeightFamily(fam) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
@@ -1071,9 +1481,9 @@ struct NewSessionSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
-                ForEach(fam.routes, id: \.id) { route in
-                    let hasKey = HostedRoutePicker.isLaunchable(route, in: model.settings.hostedConnections)
-                    let on = agent(mark).isHosted && activeConn?.provider == route.provider && modelName == route.id
+                ForEach(fam.routes, id: \.routeKey) { route in
+                    let hasKey = HostedRoutePicker.access(route, in: model.settings.hostedConnections) == .ready   // ONR-82: a real key file
+                    let on = agent(mark).isHosted && (activeConn?.provider ?? selectedRouteProvider) == route.provider && modelName == route.id
                     Button { applyOpenRoute(route, harness: selectedHarness) } label: {
                         HStack(spacing: 5) {
                             Circle().fill(hasKey ? t.statusDone.color : t.text3.color.opacity(0.4)).frame(width: 6, height: 6)
@@ -1096,8 +1506,10 @@ struct NewSessionSheet: View {
                             let savedConn = hostedConnectionID
                             let savedModel = modelName
                             select(SeatMark(agent: h, number: 1))
-                            if !savedConn.isEmpty { hostedConnectionID = savedConn }
-                            if !savedModel.isEmpty { modelName = savedModel }
+                            // Review R2 #3: keep the route as picked, an empty connection included (a shared model
+                            // id must not drift to another provider's connection).
+                            hostedConnectionID = savedConn
+                            modelName = savedModel
                             modelTrack = .openWeight
                         } label: {
                             HStack(spacing: 4) {
@@ -1113,9 +1525,19 @@ struct NewSessionSheet: View {
                     }
                 }
             }
+            if usingSub { signInNotice(mark) }   // ONR-82 review R1 #6: e.g. Kimi K2.7 Code on the Kimi subscription
             if agent(mark).isHosted {
                 HStack(spacing: 8) {
-                    if let c = activeConn, let why = hostedBlock {
+                    if let a = activeAccess, a.keyIsMissing, let route = activeRoute {
+                        // ONR-82: the key is missing — say so and take it right here.
+                        Text(a.message ?? "").ui(11.5).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button { pastedKey = ""; keyError = ""; addKeyFor = route.provider } label: {
+                            Text("Add \(route.provider.displayName) key…").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Add the \(route.provider.displayName) API key")
+                    } else if let c = activeConn, let why = hostedBlock {
                         // ONR-19: say on the route why Start is greyed (most often: prices not checked today).
                         Text("\(c.name): \(why)").ui(11.5).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
                         Spacer()
@@ -1127,10 +1549,10 @@ struct NewSessionSheet: View {
                         }
                         .buttonStyle(.plain)
                     } else if let c = activeConn {
-                        Text("API · $\(Int(c.sessionBudgetUSD)) session / $\(Int(c.sharedBudgetUSD)) shared cap · Manual approvals")
+                        Text("API · no limits of One Roof's own (\(c.provider.displayName) key's limits apply) · Manual approvals")
                             .ui(11.5).foregroundStyle(t.text2.color)
                     } else {
-                        Text("No API connection saved for this provider yet. Add your OpenRouter, Together AI, or Fireworks key file in Settings › Seats & accounts.")
+                        Text("No key for this provider yet. Add it in Evals › Setup (One Roof uses it here too) or in Settings › Seats & accounts.")
                             .ui(11.5).foregroundStyle(t.needsText.color)
                         Spacer()
                         Button {
@@ -1146,6 +1568,29 @@ struct NewSessionSheet: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(t.card.color.opacity(0.55)))
+    }
+
+    /// ONR-131 (owner 2026-12-17) · Operators act in the world (Hermes now, OpenClaw next); they are not coding agents, so
+    /// they are listed under their own heading and never fill a companion or helper slot. Hermes starts with `roof hermes`.
+    private var operatorsGroup: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Operators").ui(12, .semibold).foregroundStyle(t.text.color)
+            ForEach(AgentKind.operators, id: \.self) { op in
+                HStack(spacing: 10) {
+                    AgentBadge(SeatMark(agent: op, number: 1), size: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(op.displayName).ui(12.5, .semibold).foregroundStyle(t.text.color)
+                        Text("Acts in the world; not a coding agent, so it never checks or shares a lead's work. Start it from a terminal: roof hermes.")
+                            .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(t.surface.color))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Operator \(op.displayName): acts in the world, not a coding agent. Start it with roof hermes.")
+            }
+        }
     }
 
     private var terminalBanner: some View {
@@ -1191,9 +1636,107 @@ struct NewSessionSheet: View {
             return
         }
         // ONR-19: cheapest launchable route first, then cheapest with a saved connection, then cheapest verified.
-        if let route = HostedRoutePicker.best(fam.routes, in: model.settings.hostedConnections) {
+        if let route = HostedRoutePicker.bestUsable(fam.routes, in: model.settings.hostedConnections) {
             applyOpenRoute(route, harness: selectedHarness)
         }
+    }
+
+    /// ONR-82 · the open-weight route the sheet is on: the chosen model on the chosen connection's provider, else the
+    /// family's best route.
+    private var activeRoute: HostedModel? {
+        guard modelTrack == .openWeight || agent(mark).isHosted else { return nil }
+        let fam = activeOpenFamily
+        let conn = model.settings.hostedConnections.first { $0.id == hostedConnectionID }
+        let provider = conn?.provider ?? selectedRouteProvider
+        return fam.routes.first { $0.id == modelName && (provider == nil || provider == $0.provider) }
+            ?? HostedRoutePicker.bestUsable(fam.routes, in: model.settings.hostedConnections)
+    }
+
+    private var activeAccess: HostedAccess? {
+        guard agent(mark).isHosted, let r = activeRoute else { return nil }
+        // Review R1 #3: the exact connection the session will use, when one is chosen.
+        if let c = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID }), c.provider == r.provider {
+            return HostedRoutePicker.access(r, connection: c)
+        }
+        return HostedRoutePicker.access(r, in: model.settings.hostedConnections)
+    }
+
+    /// ONR-82 · the pasted key: saved to One Roof's private folder (owner-only file), the provider's connection uses it,
+    /// and the route is picked again so Start can go.
+    private func saveKey(_ provider: HostedProvider) {
+        do {
+            let path = try HostedKeyStore.save(pastedKey, provider: provider)   // review R1 #1: One Roof's fixed key folder
+            pastedKey = ""
+            let r = HostedKeyStore.connections(model.settings.hostedConnections, provider: provider, keyFile: path, preferred: hostedConnectionID)
+            model.settings.hostedConnections = r.all
+            NSLog("One Roof: \(provider.displayName) key added in New Session (ONR-82)")
+            addKeyFor = nil
+            if let route = activeOpenFamily.routes.first(where: { $0.provider == provider }) { applyOpenRoute(route, harness: selectedHarness) }
+        } catch {
+            pastedKey = ""
+            keyError = "\(error)"
+        }
+    }
+
+    private func addKeySheet(_ provider: HostedProvider) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Add your \(provider.displayName) API key").ui(15, .semibold).foregroundStyle(t.text.color)
+            Text("One Roof keeps it in its own key folder (a file only you can read); hosted agents are blocked from reading it. It is never shown again or written to a log.")
+                .ui(11.5).foregroundStyle(t.text2.color).fixedSize(horizontal: false, vertical: true)
+            SecureField("Paste the key", text: $pastedKey)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { saveKey(provider) }
+                .accessibilityLabel("\(provider.displayName) API key")
+            if !keyError.isEmpty { Text(keyError).ui(11.5).foregroundStyle(t.needsText.color) }
+            HStack {
+                Spacer()
+                Button("Cancel") { pastedKey = ""; addKeyFor = nil }.keyboardShortcut(.cancelAction)
+                Button("Save key") { saveKey(provider) }.keyboardShortcut(.defaultAction)
+                    .disabled(pastedKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(18)
+        .frame(width: 420)
+        .background(t.window.color)
+    }
+
+    /// ONR-82 · a subscription seat that is not signed in: said where the seat is picked, with Sign in right there.
+    @ViewBuilder private func signInNotice(_ seat: SeatMark) -> some View {
+        if signedOutSeats.contains(seat) {
+            let account = AgentAccount(agent: agent(seat), number: seat.number)
+            HStack(spacing: 8) {
+                Text("\(name(seat)) is not signed in. \(AgentAccounts.signInHint(account.agent))")
+                    .ui(11.5).foregroundStyle(t.needsText.color).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button {
+                    model.runInTerminal(AgentAccounts.signInCommand(account), title: "Sign in · \(name(seat))")
+                    signInStarted.insert(seat)   // review R1 #8: the notice stays until a re-check finds the sign-in
+                } label: {
+                    Text("Sign in…").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Sign in to \(name(seat)) in a terminal")
+                if signInStarted.contains(seat) {
+                    Button { signInTick += 1 } label: {
+                        Text("Check again").ui(11.5, .semibold).foregroundStyle(t.accentText.color)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    /// Reads the sign-in files of the seats the sheet can show (off the main thread; the Claude file is ~250 KB).
+    /// Review R1 #8: runs inside `.task(id:)`, so a newer check cancels an older one and a stale result is dropped.
+    private func refreshSignIn() async {
+        let lead = SeatMark(agent: activeAutoRoute.agent, account: activeAutoRoute.account)
+        let seats = Set(([mark, lead] + seats(for: agent(mark))).filter { agent($0).isAgent && !agent($0).isHosted })
+        let out = await Task.detached(priority: .utility) {
+            Set(seats.filter { SignInCheck.state($0.agent, $0.number) == .signedOut })
+        }.value
+        guard !Task.isCancelled else { return }
+        signedOutSeats = out
+        signInStarted.formIntersection(out)
     }
 
     private func applyOpenRoute(_ route: HostedModel, harness: AgentKind) {
@@ -1201,7 +1744,9 @@ struct NewSessionSheet: View {
         selectedHarness = h
         select(SeatMark(agent: h, number: 1))
         modelTrack = .openWeight
-        if let conn = HostedRoutePicker.connection(for: route, in: model.settings.hostedConnections) {
+        selectedRouteProvider = route.provider
+        // Review R1 #3: the connection that can really start this route (its key there), else the one to fix.
+        if let conn = HostedRoutePicker.usableConnection(for: route, in: model.settings.hostedConnections) {
             hostedConnectionID = conn.id
         } else {
             hostedConnectionID = ""
@@ -1312,7 +1857,8 @@ struct NewSessionSheet: View {
         permMode = nil
         if a.isHosted {
             hostedConnectionID = d.hostedConnectionID ?? model.settings.hostedConnections.first?.id ?? ""
-            modelName = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID })?.model ?? ""
+            // ONR-79 review R2 #2: the first model the connection still offers, never one left out.
+            modelName = model.settings.hostedConnections.first(where: { $0.id == hostedConnectionID })?.sessionModels.first ?? ""
             args = ""; permMode = .manual; startInRepo = true
         }
         refreshOpening()
@@ -1393,10 +1939,10 @@ struct NewSessionSheet: View {
                 }
                 labelled("Permissions") {
                     let a = agent(mark)
-                    let current = permMode ?? model.settings.permissionMode(for: a)
+                    let current = permMode ?? model.settings.launchPermissionMode(for: a)   // ONR-112
                     FieldMenu(title: PermissionMode.hasExplicit(Session.parseArgs(args), agent: a) ? "From arguments" : current.label(for: a)) {
                         ForEach(PermissionMode.allCases) { m in
-                            Button(m.label(for: a) + (m == model.settings.permissionMode(for: a) ? " (default)" : "")) { permMode = m }
+                            Button(m.label(for: a) + (m == model.settings.launchPermissionMode(for: a) ? " (default)" : "")) { permMode = m }
                         }
                     }
                     .help(current.meaning(for: a) + " The default is set in Settings › Permissions; arguments that set a mode win.")
@@ -1631,10 +2177,10 @@ struct NewSessionSheet: View {
             }()
             let a = agent(effectiveMark)
             // LAB-3139: build SessionOrchestration (Auto-Routing, Delegation Roster, Closed-Loop Adversarial Review).
-            let orch: SessionOrchestration? = a.isAgent ? SessionOrchestration(
+            var orch: SessionOrchestration? = a.isAgent ? SessionOrchestration(
                 autoRouted: modelTrack == .auto,
                 routingReason: modelTrack == .auto ? activeAutoRoute.reason : nil,
-                maxSubagents: modelTrack == .auto ? maxSubagents : 0,
+                maxSubagents: subagentMode == .managed ? subagentCap : 0,   // ONR-87: Off adds no helper advice
                 allowMeteredSubagents: allowMeteredSubagents,
                 delegationRoster: activeDelegationRoster,
                 adversarialReviewEnabled: adversarialReview,
@@ -1642,8 +2188,13 @@ struct NewSessionSheet: View {
                 reviewerModel: adversarialReview ? activeReviewerSuggestion.model : nil,
                 maxReviewRounds: maxReviewRounds,
                 reviewPhase: adversarialReview ? .awaitingDeliverable : .inactive,
-                initialCommit: adversarialReview ? AppModel.currentGitHead(repoPath: repo) : nil
+                initialCommit: adversarialReview ? AppModel.currentGitHead(repoPath: repo) : nil,
+                dualReview: adversarialReview ? twoReviewers : nil
             ) : nil
+            // ONR-87: the session's Crew (companions, rounds per change, subagent policy) is saved with it.
+            if a.isAgent, var o = orch { o.crew = crewToSave; orch = o }
+            // ONR-149: the review loop's engine is pinned now (Settings › Permissions › Orchestration engine).
+            if a.isAgent, var o = orch { model.pinEngine(&o); orch = o }
             // LAB-248: a new issue's real key replaces the placeholder (the template is rebuilt unless edited).
             let several = ticket != nil && ticket?.id == useTicket?.id && !moreTickets.isEmpty
             if several {
@@ -1680,9 +2231,16 @@ struct NewSessionSheet: View {
             s.orchestration = orch
             if a.isHosted { s.hostedConnectionID = hostedConnectionID; s.model = modelName; s.startInRepo = true; s.agentArgs = []; s.permissionMode = .manual }
             else if a.isAgent {   // LAB-1600; LAB-1935: the owner's own flags for that mode come along
-                let m = permMode ?? model.settings.permissionMode(for: a)
-                s.permissionMode = m
-                s.permissionFlags = model.settings.permissionFlags(for: a, mode: m)
+                // ONR-112: a mode picked here wins, with the owner's flags for it; else the launch default (R1 #1: a
+                // "No waiting" promotion uses Auto's standard flags).
+                if let m = permMode {
+                    s.permissionMode = m
+                    s.permissionFlags = model.settings.permissionFlags(for: a, mode: m)
+                } else {
+                    let launch = model.settings.launchPermission(for: a)
+                    s.permissionMode = launch.mode
+                    s.permissionFlags = launch.flags
+                }
             }
             if several { s.moreTickets = moreTickets.map { SessionIssue(key: $0.identifier, id: $0.id, team: s.ticketTeam) } }
             if let r = roles.first(where: { $0.id == roleId }) { s.tags = [Sticker.resolve(r.kind).builtIn ? r.kind : "review"] }

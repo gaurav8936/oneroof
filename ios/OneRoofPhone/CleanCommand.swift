@@ -6,7 +6,7 @@ import Foundation
 enum CleanCommand {
     /// Margins agents draw in front of output (Claude's ⏺ ⎿ │, box sides) and a shell prompt.
     private static let margin = try! NSRegularExpression(pattern: #"^\s*(?:[⏺⎿│┃║▌▎•●◦·>]\s*)+"#)
-    private static let prompt = try! NSRegularExpression(pattern: #"^\s*(?:\$|%|❯|➜)\s+"#)
+    private static let prompt = try! NSRegularExpression(pattern: #"^\s*(?:\$|%|❯|➜|!)\s+"#)   // ONR-31: Claude's "! cmd"
     private static let boxOnly = try! NSRegularExpression(pattern: #"^[\s─━═╭╮╰╯┌┐└┘├┤┬┴┼│┃║]+$"#)
 
     /// Text picked off a terminal → a command that runs when pasted.
@@ -56,13 +56,55 @@ enum CleanCommand {
 
     /// Commands visible in a screen's text: `$ …` lines, Claude's `Bash(…)` tool lines, and lines that start with a
     /// well-known command. Newest last, no duplicates.
+    /// ONR-31: a path an agent's narrow screen broke after a "/" ("! bash ~/Projects/" + "  _common/x.sh") is one line.
+    static func joinBrokenPaths(_ lines: [String]) -> [String] {
+        var out: [String] = []
+        for l in lines {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if let last = out.last, last.hasSuffix("/"), !t.isEmpty, !t.contains(" ") || t.first != "/" {
+                let head = t.prefix { !$0.isWhitespace }
+                out[out.count - 1] = last + head + (head.count < t.count ? "\n" + t.dropFirst(head.count).trimmingCharacters(in: .whitespaces) : "")
+                if let nl = out[out.count - 1].firstIndex(of: "\n") {   // keep the rest of the line as its own line
+                    let rest = String(out[out.count - 1][out[out.count - 1].index(after: nl)...])
+                    out[out.count - 1] = String(out[out.count - 1][..<nl])
+                    out.append(rest)
+                }
+            } else {
+                out.append(l)
+            }
+        }
+        return out
+    }
+
+    /// ONR-31: a command inside prose: "Please run ! bash ~/x.sh." or "run `python3 y.py --dry-run` to check".
+    private static let inlineBang = try! NSRegularExpression(pattern: #"(?:^|\s)!\s?([a-z][\w.-]*\s+\S.*?)(?:[.,;:]?(?:\s{2,}|\s+(?=[A-Z])|$))"#)
+    private static let backticks = try! NSRegularExpression(pattern: #"`([^`\n]{3,})`"#)
+
+    static func inline(_ line: String) -> String? {
+        let r = NSRange(line.startIndex..., in: line)
+        if let m = inlineBang.firstMatch(in: line, range: r), let g = Range(m.range(at: 1), in: line) {
+            let c = String(line[g]).trimmingCharacters(in: .whitespaces)
+            if let first = c.split(separator: " ").first, starters.contains(String(first)) {
+                return c.replacingOccurrences(of: #"[.,;:]+$"#, with: "", options: .regularExpression)
+            }
+        }
+        for m in backticks.matches(in: line, range: r) {
+            guard let g = Range(m.range(at: 1), in: line) else { continue }
+            let c = String(line[g]).trimmingCharacters(in: .whitespaces)
+            if let first = c.split(separator: " ").first, starters.contains(String(first)), c.contains(" ") { return c }
+        }
+        return nil
+    }
+
     static func detect(in text: String) -> [String] {
         var out: [String] = []
-        for raw in text.components(separatedBy: "\n") {
+        for raw in joinBrokenPaths(text.components(separatedBy: "\n")) {
             var line = raw
             line = margin.stringByReplacingMatches(in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "")
             var cmd: String?
-            if let r = line.range(of: #"Bash\((.+)\)\s*$"#, options: .regularExpression) {
+            if let c = inline(line) {
+                cmd = c
+            } else if let r = line.range(of: #"Bash\((.+)\)\s*$"#, options: .regularExpression) {
                 cmd = String(line[r].dropFirst(5).dropLast())
             } else if let r = line.range(of: #"^\s*(?:\$|❯)\s+"#, options: .regularExpression) {
                 cmd = String(line[r.upperBound...])

@@ -389,6 +389,7 @@ struct V2InboxPage: View {
             guard let i = loopItem(b) else { return "Loop item" }
             return InboxRowText.loopTitle(i)
         case .waiting:
+            if let d = b.decision, d.isStuck { return d.headline }   // ONR-108: the watchdog's card
             return (b.sessionId.flatMap { model.item($0)?.session.name } ?? "Session") + " · prompt not read yet"
         default:
             let name = b.sessionId.flatMap { model.item($0)?.session.name } ?? "Session"
@@ -754,7 +755,8 @@ struct V2InboxPage: View {
             // LAB-2341: each loop kind in its own panel (4e–4i).
             if let i = loopItem(b) { InboxLoopPanel(model: model, item: i, win: win, select: { id in focused = id }) }
         case .waiting:
-            Text("Waiting for you. One Roof has not read its prompt yet: open the session to answer it there.")
+            Text(b.decision.flatMap { $0.isStuck ? $0.why : nil }
+                 ?? "Waiting for you. One Roof has not read its prompt yet: open the session to answer it there.")
                 .ui(13).foregroundStyle(Self.mt.text2.color)
             if let sid = b.sessionId, let item = model.item(sid) { HStack { RoofButton("Open session ↗", .primary) { model.reveal(item) } } }
         default:
@@ -1178,7 +1180,7 @@ struct V2InboxPage: View {
             handle(s == .nothing ? .focusBox : s, d, b)
         case .setAside: model.setAside(d); drafts.clear(b.id)
         case .closeSession:
-            if let item = model.item(d.sessionId) { model.closeAgent(item) }
+            if let item = model.item(d.sessionId) { model.closeAgent(item, cascade: true) }
             model.setAside(d); drafts.clear(b.id)
         case .approvePlan, .editPlan, .rejectPlan: break
         }

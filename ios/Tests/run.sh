@@ -29,3 +29,15 @@ PATH=/usr/bin:/bin:$PATH swiftc -O -o "$out/roof-seal" ../bridge/seal/roof-seal.
 cp OneRoofPhone/Bridge.swift OneRoofPhone/BridgeV5.swift OneRoofPhone/BridgeKeys.swift OneRoofPhone/Seal.swift OneRoofPhone/RelayTransport.swift OneRoofNotify/SealedAlert.swift OneRoofPhone/DemoMac.swift OneRoofPhone/CleanCommand.swift "$out/seal/"
 cp Tests/seal_tests.swift "$out/seal/main.swift"
 PATH=/usr/bin:/bin:$PATH swiftc -o "$out/s" "$out/seal/"*.swift && ROOF_BRIDGE_DIR="$(cd ../bridge && pwd)" ROOF_SEAL="$out/roof-seal" "$out/s"
+mkdir -p "$out/macactions"   # ONR-98 review R1/R2
+cp OneRoofPad/MacActionsLogic.swift "$out/macactions/"
+cp Tests/mac_actions_tests.swift "$out/macactions/main.swift"
+PATH=/usr/bin:/bin:$PATH swiftc -o "$out/m" "$out/macactions/"*.swift && "$out/m"
+mkdir -p "$out/crew"   # ONR-155 · the iPhone's Crew choice
+cp OneRoofPhone/CrewLogic.swift "$out/crew/"
+cp Tests/crew_tests.swift "$out/crew/main.swift"
+PATH=/usr/bin:/bin:$PATH swiftc -o "$out/c" "$out/crew/"*.swift && "$out/c"
+mkdir -p "$out/bottom"   # ONR-212 · Back to bottom from the agent's screen
+cp OneRoofPhone/BackToBottomLogic.swift "$out/bottom/"
+cp Tests/back_to_bottom_tests.swift "$out/bottom/main.swift"
+PATH=/usr/bin:/bin:$PATH swiftc -o "$out/b" "$out/bottom/"*.swift && "$out/b"

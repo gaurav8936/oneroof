@@ -23,6 +23,7 @@ public enum InboxKind: String, Sendable, CaseIterable {
     }
 
     public static func of(_ d: Decision) -> InboxKind {
+        if d.isStuck { return .waiting }   // ONR-108: the watchdog only reports; the block opens the session, never answers
         if d.isQuestion { return .question }
         if d.isFinished { return .finished }
         if d.isMenu { return .menu }
@@ -233,6 +234,8 @@ public enum Inbox {
                     InboxButton(action: .setAside, title: "Set aside", primary: false, enabled: true,
                                 help: "Nothing more for now: it leaves the Inbox, the session stays open"),
                     InboxButton(action: .closeSession, title: "Close session", primary: false, enabled: true, help: "End this session", danger: true)]
+        case .waiting:
+            return []   // ONR-108: a watchdog card only reports; nothing here answers the prompt
         case .menu:
             return choiceButtons(d.choices ?? [])
                 + [InboxButton(action: .cancel, title: "Cancel esc", primary: false, enabled: true, help: "Cancel the menu (Esc)")]
@@ -324,6 +327,7 @@ public enum Inbox {
         guard !t.isEmpty else { return .nothing }
         switch InboxKind.of(d) {
         case .question, .finished: return .reply(t)
+        case .waiting: return .nothing   // ONR-108: never typed into a waiting prompt from the Inbox
         case .menu:
             if let free = d.choices?.first(where: \.freeText) { return .choice(free, t) }
             return .nothing

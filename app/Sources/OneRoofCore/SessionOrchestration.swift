@@ -24,9 +24,12 @@ public enum ReviewLoopPhase: String, Codable, Equatable, Sendable {
         }
     }
 
-    public var isTerminal: Bool {
-        self == .inactive || self == .passed || self == .needsDecision
-    }
+    /// ONR-83: only "Off" ends the loop. Passed and Needs decision settle one change; the loop keeps watching for the
+    /// session's next change, so closing the session still stops it and Pause still applies.
+    public var isTerminal: Bool { self == .inactive }
+
+    /// The change under review is settled (passed, or sent to the owner).
+    public var isSettled: Bool { self == .passed || self == .needsDecision }
 }
 
 public enum ReviewVerdictKind: String, Codable, Equatable, Sendable {
@@ -47,6 +50,14 @@ public struct ReviewRoundRecord: Codable, Equatable, Identifiable, Sendable {
     public var diffFingerprint: String
     public var startedAt: Date
     public var finishedAt: Date?
+    /// ONR-48: every reviewer's part of this round (two-reviewer rounds have two). Nil on rounds saved before ONR-48,
+    /// which had exactly the one reviewer above.
+    public var reviewers: [ReviewerVerdict]?
+    /// ONR-83: which change this round reviewed and its round number within that change (nil on rounds saved before:
+    /// change 1, round = `round`).
+    public var change: Int?
+    public var roundInChange: Int?
+    public var changeRound: Int { roundInChange ?? round }
 
     public init(
         round: Int,
@@ -57,8 +68,10 @@ public struct ReviewRoundRecord: Codable, Equatable, Identifiable, Sendable {
         details: String = "",
         diffFingerprint: String = "",
         startedAt: Date = Date(),
-        finishedAt: Date? = nil
+        finishedAt: Date? = nil,
+        reviewers: [ReviewerVerdict]? = nil
     ) {
+        self.reviewers = reviewers
         self.round = round
         self.reviewerAgent = reviewerAgent
         self.reviewerSessionId = reviewerSessionId
@@ -120,7 +133,123 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
     public var baselineFingerprint: String?
     /// ONR-19: HEAD when the baseline was taken; commits after it count only when they are this session's own.
     public var baselineHead: String?
+    /// ONR-65: per-repo baselines for every repo the session changed (nil on sessions saved before).
+    public var reviewBaselines: [String: ReviewTargets.Baseline]?
+    /// ONR-67: how long one reviewer may take before the round goes on without it (nil = ReviewHold.defaultMinutes).
+    public var reviewerTimeoutMinutes: Int?
+    /// ONR-67: the owner's "Go on with the verdicts in hand": the round stops waiting for reviewers still at work.
+    public var goOnWithVerdictsInHand: Bool?
+    /// ONR-166: a reviewer ran out of usage; no new round starts before this time (its own "try again at").
+    public var reviewerOutUntil: Date?
     public var rounds: [ReviewRoundRecord]
+    /// ONR-48: two different agents review each round at the same time (nil on sessions saved before: one reviewer).
+    public var dualReview: Bool?
+    /// ONR-48: the second reviewer, a different vendor from the coder and the first reviewer.
+    public var secondReviewerAgent: AgentKind?
+    /// ONR-44: the next round opens a fresh reviewer session even if the current one could continue.
+    public var freshReviewerNext: Bool?
+    /// ONR-115: when One Roof started this session's companions on standby (with the lead, before the first change).
+    public var standbyStartedAt: Date?
+    /// ONR-149 · the engine this session's review loop decides on, pinned when the session starts (wire value:
+    /// native | openai_agents | langgraph). Nil on sessions saved before = native.
+    public var engine: String?
+    /// ONR-149 · every decision the engine made for this session (newest last; the opt-in engines also keep their own).
+    public var engineDecisions: [EngineDecision]?
+    /// ONR-149 · why the session is not on the engine chosen in Settings, or why its review paused (runtime missing).
+    public var engineNotice: String?
+
+    /// The pinned engine (native when none was pinned, or the saved value is unknown).
+    public var pinnedEngine: OrchestrationSDKBackend { engine.flatMap(OrchestrationSDKBackend.init(wire:)) ?? .native }
+
+    /// Records a decision, keeping the newest 200.
+    public mutating func record(_ d: EngineDecision) {
+        var all = engineDecisions ?? []
+        all.append(d)
+        engineDecisions = Array(all.suffix(200))
+    }
+    /// ONR-85 · the session's Crew (companions, rounds per change, subagent policy). Nil on sessions saved before:
+    /// `crewSetup` then builds it from the fields above.
+    /// Review R6 #2 · the one round limit every check reads: a saved Crew's rounds per change, else the session's own
+    /// (a record decoded from JSON never runs `didSet`, so the stored field alone could disagree with its Crew).
+    public var roundLimit: Int { max(1, min(5, crew.map(\.roundsPerChange) ?? maxReviewRounds)) }
+
+    public var crew: CrewSetup? {
+        // Review R5 #4: a saved Crew's rounds per change is the loop's limit everywhere (launch, prompts, transitions).
+        didSet { if let c = crew { maxReviewRounds = c.roundsPerChange } }
+    }
+    /// ONR-83 · the review loop works per change: `currentRound` when the change under review began (nil = 0 on
+    /// sessions saved before), and how many changes have been reviewed. After a pass or a "Needs decision" the loop
+    /// waits for the session's next change instead of switching off.
+    public var changeStartRound: Int?
+    public var changeCount: Int?
+
+    /// Rounds spent on the change under review (the round cap applies to this, not to the whole session).
+    public var roundsThisChange: Int { max(0, currentRound - (changeStartRound ?? 0)) }
+
+    /// The next round starts a new change: the last one passed or went to the owner, or nothing was reviewed yet.
+    public var nextRoundStartsNewChange: Bool {
+        currentRound == 0 || reviewPhase == .passed || reviewPhase == .needsDecision
+    }
+
+    /// Records the start of round `currentRound + 1`, beginning a new change when the last one is settled.
+    /// `sameChange`: the owner re-runs the review of content already reviewed; it stays the same change (review R2 #4).
+    public mutating func beginRound(sameChange: Bool = false) {
+        if nextRoundStartsNewChange && !(sameChange && currentRound > 0) {
+            changeStartRound = currentRound
+            changeCount = (changeCount ?? (currentRound == 0 ? 0 : 1)) + 1
+        }
+        currentRound += 1
+    }
+
+    /// ONR-83 review R2 #3 · the owner sends a capped change's findings to the coder anyway: that decision opens a new
+    /// cycle, so the coder's fix is reviewed as round 1 instead of being refused by the exhausted cap.
+    public mutating func ownerSendsFindingsOn() {
+        if reviewPhase == .needsDecision {
+            changeStartRound = currentRound
+            changeCount = (changeCount ?? 1) + 1
+        }
+        reviewPhase = .fixing
+    }
+
+    /// ONR-83 · where Resume (after Pause) returns: nothing reviewed yet, a round still out (review R3 #3: it keeps
+    /// being polled, so a verdict written while paused is not lost), a settled change, or findings being fixed.
+    public var phaseOnResume: ReviewLoopPhase {
+        guard currentRound > 0 else { return .awaitingDeliverable }
+        switch rounds.last?.verdict {
+        case .pending?: return .reviewing
+        case .pass?: return .passed
+        default: return roundsThisChange >= roundLimit ? .needsDecision : .fixing
+        }
+    }
+
+    public enum ManualRound: Equatable, Sendable { case newChange, sameChange, refused }
+
+    /// ONR-83 review R2 #4 · "Run review now": new content after a settled change starts a new change; the same content
+    /// again is a re-run of that change and counts against its rounds (refused at the cap).
+    public func manualRound(fingerprint: String) -> ManualRound {
+        guard adversarialReviewEnabled, reviewPhase != .reviewing else { return .refused }
+        let same = !fingerprint.isEmpty && fingerprint == lastReviewedFingerprint
+        if nextRoundStartsNewChange && !(same && currentRound > 0) { return .newChange }
+        return roundsThisChange < roundLimit ? .sameChange : .refused
+    }
+
+    /// The phase after a merged verdict: a pass settles the change; findings go back to the coder while this change
+    /// has rounds left, else to the owner.
+    public func phaseAfter(_ verdict: ReviewVerdictKind) -> ReviewLoopPhase {
+        switch verdict {
+        case .pass: return .passed
+        case .findings: return roundsThisChange < roundLimit ? .fixing : .needsDecision
+        case .pending, .error: return .needsDecision
+        }
+    }
+
+    /// The reviewers of the round in progress (or the last round).
+    public var activeReviewers: [ReviewerVerdict] {
+        guard let last = rounds.last else { return [] }
+        return last.reviewers ?? [ReviewerVerdict(agent: last.reviewerAgent, sessionId: last.reviewerSessionId,
+                                                  verdictPath: activeVerdictPath ?? "", verdict: last.verdict,
+                                                  summary: last.summary, details: last.details)]
+    }
 
     public init(
         autoRouted: Bool = false,
@@ -141,8 +270,12 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         baselineRepo: String? = nil,
         baselineFingerprint: String? = nil,
         baselineHead: String? = nil,
-        rounds: [ReviewRoundRecord] = []
+        rounds: [ReviewRoundRecord] = [],
+        dualReview: Bool? = nil,
+        secondReviewerAgent: AgentKind? = nil
     ) {
+        self.dualReview = dualReview
+        self.secondReviewerAgent = secondReviewerAgent
         self.autoRouted = autoRouted
         self.routingReason = routingReason
         self.maxSubagents = maxSubagents
@@ -164,29 +297,87 @@ public struct SessionOrchestration: Codable, Equatable, Sendable {
         self.rounds = rounds
     }
 
-    /// ONR-19: one gate for every entry point (automatic and "Run review now"): never past `maxReviewRounds`.
+    /// ONR-19 + ONR-83: one gate for every entry point (automatic and "Run review now"): a change never gets more than
+    /// `maxReviewRounds`; a settled change (passed / needs decision) lets the next change start its own rounds.
     public var canStartReviewRound: Bool {
-        adversarialReviewEnabled && reviewPhase != .reviewing && currentRound < maxReviewRounds
+        adversarialReviewEnabled && reviewPhase != .reviewing
+            && (nextRoundStartsNewChange || roundsThisChange < roundLimit)
     }
+
+    /// "change 2 · " once more than one change has been reviewed.
+    private var changePrefix: String { (changeCount ?? 1) > 1 ? "change \(changeCount ?? 1) · " : "" }
 
     public var statusLine: String {
         guard adversarialReviewEnabled else {
             return maxSubagents > 0 ? "Delegation up to \(maxSubagents)" : ""
         }
-        let who = reviewerAgent?.displayName ?? "Reviewer"
+        let who = [reviewerAgent, dualReview == true ? secondReviewerAgent : nil].compactMap { $0?.displayName }
+            .joined(separator: " + ").nonEmptyOr("Reviewer")
         switch reviewPhase {
         case .inactive: return ""
-        case .awaitingDeliverable: return "Review loop armed · \(who) (0/\(maxReviewRounds))"
-        case .reviewing: return "Adversarial review · \(who) (round \(currentRound)/\(maxReviewRounds))"
-        case .fixing: return "Fixing findings · round \(currentRound)/\(maxReviewRounds)"
-        case .passed: return "Verified ✓ by \(who) (round \(currentRound)/\(maxReviewRounds))"
-        case .needsDecision: return "Needs decision · \(who) findings after \(currentRound)/\(maxReviewRounds) rounds"
-        case .paused: return "Review loop paused (round \(currentRound)/\(maxReviewRounds))"
+        case .awaitingDeliverable: return "Review loop armed · \(who) (0/\(roundLimit))"
+        case .reviewing: return "Adversarial review · \(who) (\(changePrefix)round \(roundsThisChange)/\(roundLimit))"
+        case .fixing: return "Fixing findings · \(changePrefix)round \(roundsThisChange)/\(roundLimit)"
+        case .passed: return "Verified ✓ by \(who) (\(changePrefix)round \(roundsThisChange)/\(roundLimit)) · watching for the next change"
+        case .needsDecision: return "Needs decision · \(who) findings after \(roundsThisChange)/\(roundLimit) rounds · watching for the next change"
+        case .paused: return "Review loop paused (\(changePrefix)round \(roundsThisChange)/\(roundLimit))"
         }
     }
 }
 
 /// Pure, unit-testable planning, roster construction, prompt generation, and verdict parsing for `SessionOrchestration`.
+/// ONR-166 (2026-12-17): a reviewer that ran out of usage wrote no verdict, and One Roof only said "finished without
+/// writing its verdict", then started a new round for every change, each failing the same way. The reviewer's own
+/// screen says why and when it can try again.
+public enum ReviewerOutage {
+    static let patterns = [
+        #"hit your usage limit"#, #"usage limit reached"#, #"you've reached your (usage|rate) limit"#,
+        #"(5-hour|weekly|daily) limit reached"#, #"\blimit reached\b.*\bresets?\b"#,
+        #"quota (exceeded|exhausted)"#, #"out of (credits|usage)"#, #"limit will reset"#,
+    ]
+
+    /// Claude review 2026-12-17 #2: only the reviewer's own last lines count, never the diff it was reading (lines
+    /// that start like a diff or a quote), so a change that mentions "usage limit" is not taken for an outage.
+    static func tail(_ screen: String) -> String {
+        let lines = screen.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return lines.suffix(8).filter { l in
+            !(l.hasPrefix("+") || l.hasPrefix("-") || l.hasPrefix("@@") || l.hasPrefix(">") || l.hasPrefix("\"") || l.hasPrefix("//"))
+        }.joined(separator: "\n")
+    }
+
+    /// The reason line, e.g. "Codex hit its usage limit (try again at 10:28 PM)", or nil when the screen shows none.
+    public static func reason(screen: String, agent: AgentKind) -> String? {
+        let low = tail(screen).lowercased()
+        guard patterns.contains(where: { low.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }) else { return nil }
+        if let t = retryTime(tail(screen)) { return "\(agent.displayName) hit its usage limit (try again at \(t))" }
+        return "\(agent.displayName) hit its usage limit"
+    }
+
+    /// "10:28 PM" from "try again at 10:28 PM", "Resets at 22:28" or "resets 3am" (any case).
+    public static func retryTime(_ screen: String) -> String? {
+        let re = try? NSRegularExpression(pattern: #"(?:try again at|resets?(?:\s+at)?)\s+(\d{1,2}(?::\d{2})?\s?(?:[ap]m)?)\b"#,
+                                          options: [.caseInsensitive])
+        let ns = screen as NSString
+        guard let m = re?.firstMatch(in: screen, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let t = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+        return t.contains(":") || t.lowercased().hasSuffix("m") ? t : nil   // a bare number is no time
+    }
+
+    /// When the reviewer can try again: the next occurrence of its retry time, else one hour from now.
+    /// Claude review 2026-12-17 #1: a retry time that has just passed (up to 12 h ago) means "now", not tomorrow.
+    public static func until(screen: String, now: Date = Date()) -> Date {
+        if let t = retryTime(tail(screen)), let at = ScheduleTime.parse(t) {
+            var c = Calendar.current.dateComponents([.year, .month, .day], from: now)
+            c.hour = at.hour; c.minute = at.minute
+            if let d = Calendar.current.date(from: c) {
+                if d > now { return d }
+                return now.timeIntervalSince(d) <= 12 * 3600 ? now : d.addingTimeInterval(86_400)
+            }
+        }
+        return now.addingTimeInterval(3600)
+    }
+}
+
 public enum OrchestrationPlanner {
 
     /// Pick a cross-family adversarial reviewer for `coder`, respecting live quota, routing policy, and Gemini opt-in.
@@ -205,12 +396,19 @@ public enum OrchestrationPlanner {
             avoid: coder,
             claudeSeats: claudeSeats
         )
-        if settings.isAgentEnabled(suggestion.agent), suggestion.agent.vendorFamily != coder.vendorFamily {
+        // ONR-165 (crew run 3, 2026-12-17): with "No waiting: trust and fences" on, a reviewer must be an agent One
+        // Roof can fence read-only. The router picked Kimi (free capacity), which has no fence, so round 1 errored and
+        // the crew had one reviewer instead of two.
+        let fenceable: (AgentKind) -> Bool = { a in
+            !settings.noWaitingTrustAndFences
+                || RoleProfile.companion(agent: a, leadTree: "/", scratch: "/", verdictFolder: "/").unavailable == nil
+        }
+        if settings.isAgentEnabled(suggestion.agent), suggestion.agent.vendorFamily != coder.vendorFamily, fenceable(suggestion.agent) {
             return suggestion
         }
         // Fallback across enabled subscription seats in a different vendor family.
         let fallbacks: [AgentKind] = [.codex, .claude, .agy, .kimi]
-            .filter { settings.isAgentEnabled($0) && $0.vendorFamily != coder.vendorFamily }
+            .filter { settings.isAgentEnabled($0) && $0.vendorFamily != coder.vendorFamily && fenceable($0) }
         let pick = fallbacks.first ?? (coder == .claude ? .codex : .claude)
         return RouteSuggestion(agent: pick, account: pick == .claude ? claudeSeats.first : nil, model: nil,
                                reason: "cross-family adversarial reviewer for \(coder.displayName)")
@@ -268,12 +466,11 @@ public enum OrchestrationPlanner {
                 if slots.count >= maxSubagents { break }
                 if addedModels.contains(hm.displayName) { continue }
                 addedModels.insert(hm.displayName)
-                let cap = Int(connByProvider[hm.provider]?.sessionBudgetUSD ?? 1)
                 slots.append(DelegationSlot(
                     id: "api-\(hm.provider.rawValue)-\(hm.displayName)",
                     agent: .opencode,
                     model: hm.id,
-                    label: "OpenCode · \(hm.displayName) ($\(cap) cap)",
+                    label: "OpenCode · \(hm.displayName) (API, no cap)",
                     roleHint: "low-cost bulk edits & parallel checks via \(hm.provider.displayName)",
                     meteredAPI: true
                 ))
@@ -286,7 +483,10 @@ public enum OrchestrationPlanner {
     /// Generates the concise Agents-as-Tools delegation instructions appended to the Lead session's opening prompt.
     public static func delegationPromptBlock(for orch: SessionOrchestration) -> String {
         var lines: [String] = []
-        if orch.maxSubagents > 0, !orch.delegationRoster.isEmpty {
+        // ONR-86: a managed Crew replaces the advice below with the one enforced door.
+        if let p = orch.crew?.subagents, p.mode == .managed {
+            lines += Delegation.brief(p)
+        } else if orch.maxSubagents > 0, !orch.delegationRoster.isEmpty {
             let billing = orch.allowMeteredSubagents
                 ? "Subscription seats + opted-in metered open-weight API models (respect per-session $ cap)."
                 : "Subscription seats ONLY ($0 API; do NOT call metered API endpoints)."
@@ -301,9 +501,11 @@ public enum OrchestrationPlanner {
             }
         }
         if orch.adversarialReviewEnabled, let rev = orch.reviewerAgent {
-            lines.append("Adversarial Review Loop (automated by One Roof, up to \(orch.maxReviewRounds) rounds):")
+            lines.append("Adversarial Review Loop (automated by One Roof, up to \(orch.roundLimit) rounds):")
             lines.append("- When you finish with a diff, One Roof will automatically trigger a read-only cross-family adversarial review by \(rev.displayName).")
-            lines.append("- If findings come back, fix them cleanly with evidence and tests; One Roof will re-verify until PASS or round \(orch.maxReviewRounds). Never push or merge automatically.")
+            // ONR-67 (owner 12-15): the parent waits for its review.
+            lines.append("- Then STOP and WAIT: end your turn and do not start other work, commit more or push until One Roof sends you the review result.")
+            lines.append("- If findings come back, fix them cleanly with evidence and tests; One Roof will re-verify until PASS or round \(orch.roundLimit). Never push or merge automatically.")
         }
         return lines.joined(separator: "\n")
     }
@@ -318,15 +520,19 @@ public enum OrchestrationPlanner {
         round: Int,
         maxRounds: Int,
         verdictPath: String,
-        diffSummary: String
+        diffSummary: String,
+        role: CompanionRole = .reviewer
     ) -> String {
         let doneLine = doneWhen.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "(none specified — verify correctness, regressions, edge cases, and tests)"
             : doneWhen
+        // ONR-85: the companion's role (from companions.json) says what it is; the rules and verdict format stay One Roof's.
+        let header = role.id == CompanionRole.reviewer.id ? "ADVERSARIAL REVIEW" : role.title.uppercased()
         return """
-        ADVERSARIAL REVIEW — ROUND \(round) OF \(maxRounds) (READ-ONLY)
+        \(header) — ROUND \(round) OF \(maxRounds) (READ-ONLY)
 
-        You are an independent, adversarial QA & code reviewer checking the work of \(coderAgent.displayName) ("\(coderName)").
+        \(role.instructions)
+        You are checking the work of \(coderAgent.displayName) ("\(coderName)").
         Target repository: \(repoPath)
         Task objective: \(objective)
         Done when: \(doneLine)
@@ -384,6 +590,39 @@ public enum OrchestrationPlanner {
         return now.timeIntervalSince(m) >= settle
     }
 
+    /// ONR-163 (live crew test 2026-12-17): the lead is told to STOP and WAIT for the review result, but a PASS, or
+    /// FINDINGS on the last allowed round (the owner decides), sent it nothing, so it waited forever ("static"). Now
+    /// every settled round tells the lead its outcome.
+    public static func coderSettledMessage(round: Int, maxRounds: Int, passed: Bool, summary: String,
+                                           failed: Bool = false) -> String {
+        let s = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        // ONR-166: a review that could not finish (a reviewer wrote nothing, ran out of usage) is not "findings".
+        if failed {
+            return """
+            [One Roof Orchestrator · Adversarial Review Round \(round)/\(maxRounds) — REVIEW COULD NOT FINISH]
+
+            \(s.isEmpty ? "A reviewer did not answer." : s)
+            Nothing was found or approved. The owner decides whether to run the review again. Change nothing more until
+            they answer, and do not push or merge.
+            """
+        }
+        if passed {
+            return """
+            [One Roof Orchestrator · Adversarial Review Round \(round)/\(maxRounds) — PASS]
+
+            The review passed\(s.isEmpty ? "." : ": " + s)
+            You may finish this task. Do not push or merge.
+            """
+        }
+        return """
+        [One Roof Orchestrator · Adversarial Review Round \(round)/\(maxRounds) — FINDINGS, round limit reached]
+
+        The review found issues\(s.isEmpty ? "." : ": " + s)
+        This was the last round One Roof runs on its own: the owner decides what happens next. Change nothing more until
+        they answer, and do not push or merge.
+        """
+    }
+
     /// Structured feedback message sent automatically into the live primary coding agent when a review returns FINDINGS.
     public static func coderFixPrompt(
         round: Int,
@@ -422,13 +661,78 @@ public enum ReviewDiff {
     /// The commits (`<sha> <subject>` lines) that belong to this session: their subject names one of its keys (its
     /// ticket key, e.g. `ONR-19`, or its workstream tag, e.g. `[lab-oneroof-bugs]`). Another session's commit on a
     /// shared branch moves HEAD but is not this coder's deliverable. No keys = no commit can be attributed.
+    ///
+    /// ONR-129 (2026-12-17): several sessions share a project tag, so a tag alone claimed other sessions' commits. A commit
+    /// made inside a One Roof session carries `One-Roof-Thread: <thread_id>` (the commit hook adds it from the session's
+    /// ONEROOF_THREAD_ID); such a commit belongs to that session only. Logs read with `logFormat` carry the trailer after
+    /// a tab; a `thread:<id>` entry in `keys` names this session's thread. Commits without the trailer keep the key rule.
     public static func ownCommits(_ log: [String], keys: [String]) -> [String] {
-        let ks = keys.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
-        guard !ks.isEmpty else { return [] }
-        return log.filter { line in
+        let (thread, rest) = splitThread(keys)
+        let ks = rest.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        return log.compactMap { raw -> String? in
+            let (line, trailers) = splitTrailers(raw)
+            if !trailers.isEmpty { return thread.map { trailers.contains($0) } == true ? line : nil }
+            guard !ks.isEmpty else { return nil }
             let subject = line.split(separator: " ", maxSplits: 1).dropFirst().first.map { String($0).lowercased() } ?? ""
-            return ks.contains { subject.contains($0) }
+            return ks.contains { containsKey(subject, $0) } ? line : nil
         }
+    }
+
+    /// `git log --format` that adds the session trailer after a tab (empty when the commit has none).
+    public static let logFormat = "%h %s%x09%(trailers:key=One-Roof-Thread,valueonly,separator=%x2C)"
+    public static func threadKey(session: String) -> String { "thread:" + TraceIDs.threadId(session: session) }
+
+    static func splitThread(_ keys: [String]) -> (String?, [String]) {
+        let t = keys.first { $0.hasPrefix("thread:") }.map { String($0.dropFirst("thread:".count)).lowercased() }
+        return (t, keys.filter { !$0.hasPrefix("thread:") })
+    }
+
+    static func splitTrailers(_ raw: String) -> (String, [String]) {
+        guard let tab = raw.firstIndex(of: "\t") else { return (raw, []) }
+        let t = raw[raw.index(after: tab)...].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        return (String(raw[..<tab]), t)
+    }
+
+    /// Review R2 #2 · a ticket key ("onr-5") matches only as a whole token, never inside "onr-56"; a bracketed workstream
+    /// tag ("[onr-review-sessions]") carries its own edges and matches as written.
+    static func containsKey(_ subject: String, _ key: String) -> Bool {
+        if key.hasPrefix("[") { return subject.contains(key) }
+        var from = subject.startIndex
+        while let r = subject.range(of: key, range: from..<subject.endIndex) {
+            let before = r.lowerBound == subject.startIndex ? nil : subject[subject.index(before: r.lowerBound)]
+            let after = r.upperBound == subject.endIndex ? nil : subject[r.upperBound]
+            let edge: (Character?) -> Bool = { c in c.map { !($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") } ?? true }
+            if edge(before) && edge(after) { return true }
+            from = r.upperBound
+        }
+        return false
+    }
+
+    /// ONR-65 review R1 #3 · the commits since the baseline that are this session's work: those carrying its keys;
+    /// with no keys to tell, every one (reviewing other sessions' commits beats reviewing nothing, which is what a
+    /// keyless session got: R1's Codex PASS covered an empty scope).
+    public static func deliverableCommits(_ log: [String], keys: [String]) -> [String] {
+        let (thread, rest) = splitThread(keys)
+        let hasKeys = rest.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        if hasKeys { return ownCommits(log, keys: keys) }
+        // ONR-129: no keys: every commit, except those another session's trailer names.
+        return log.compactMap { raw -> String? in
+            let (line, trailers) = splitTrailers(raw)
+            guard !line.isEmpty else { return nil }
+            if !trailers.isEmpty { return thread.map { trailers.contains($0) } == true ? line : nil }
+            return line
+        }
+    }
+
+    /// Something to review: uncommitted edits, or this session's own commits. A HEAD moved only by other sessions'
+    /// commits is not (review R1 #3b: a clean repo another session committed to started a round).
+    public static func hasDeliverable(dirty: Bool, own: [String]) -> Bool { dirty || !own.isEmpty }
+
+    /// ONR-83 review R2 #2 · the keys that claim a worktree for a session: its ticket when it has one (two sessions of
+    /// one workstream never claim each other's worktrees), else its workstream tag.
+    public static func worktreeKeys(ticket: String?, workstream: String?) -> [String] {
+        if let t = ticket?.trimmingCharacters(in: .whitespaces), !t.isEmpty { return [t] }
+        return commitKeys(ticket: nil, workstream: workstream)
     }
 
     /// The keys a session's commits carry: its ticket key and its workstream code as a `[tag]`.
@@ -446,4 +750,9 @@ public enum ReviewDiff {
         if let b = baseline, current == b { return false }
         return current != lastReviewed
     }
+}
+
+extension String {
+    /// `self`, or `fallback` when empty.
+    func nonEmptyOr(_ fallback: String) -> String { isEmpty ? fallback : self }
 }

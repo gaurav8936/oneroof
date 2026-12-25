@@ -8,19 +8,41 @@ public enum LaunchPlan {
         /// Rule zero: agents start only inside ~/Projects.
         case outsideProjects(String)
         case hostedSetupRequired
+        /// ONR-131: an OpenCode companion's fenced run cannot be built (unknown model, bad executable).
+        case openCode(String)
         public var description: String {
             switch self {
             case .outsideProjects(let d): return "Agents start only inside ~/Projects. \(d) is outside it."
             case .hostedSetupRequired: return "Set up a guarded hosted connection before launching this agent."
+            case .openCode(let why): return why
             }
         }
     }
+
+    /// ONR-131 · the private OpenCode home of a companion session (inside its scratch folder, so it is in its fence).
+    public static func openCodeHome(work: String) -> String { (work as NSString).appendingPathComponent(".opencode-home") }
 
     /// - Parameters:
     ///   - stored: every stored session (names another session owns are never adopted).
     ///   - command: a command to type into a plain terminal once its shell is up (a Fix button).
     ///   - deliverOpening: hand the opening message to the runtime (roofd sends it when the agent is ready).
     public static func spec(_ s: Session, stored: [Session], command: String? = nil, deliverOpening: Bool = false) -> Result<LaunchSpec, Refusal> {
+        // ONR-131: an OpenCode companion runs OpenCode directly in its fence, from its scratch folder (not the hosted launcher).
+        if s.agent == .opencode, let run = s.openCodeRun {
+            let dir = s.launchDirectory
+            guard Workspace.isInsideProjects(dir) else { return .failure(.outsideProjects(dir)) }
+            let argv: [String]
+            switch OpenCodeLauncher.argv(run, workFolder: dir, home: openCodeHome(work: dir)) {
+            case .failure(let r): return .failure(.openCode(r.description))
+            case .success(let a): argv = a
+            }
+            var spec = LaunchSpec(id: Session.runtimeName(for: s.id), label: s.name, cwd: dir, env: [:], agent: s.agent,
+                                  args: Array(argv.dropFirst()), previousGroup: s.runtimeGroup, adoptOrphan: s.runtimeId == nil,
+                                  claimed: Set(stored.compactMap { $0.id == s.id ? nil : $0.runtimeId }))
+            spec.executableOverride = argv[0]
+            if deliverOpening, !s.openingMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { spec.opening = s.openingMessage }
+            return .success(spec)
+        }
         let dir = s.agent.isHosted ? Workspace.expand(s.repoPath) : s.launchDirectory
         guard Workspace.isInsideProjects(dir) else { return .failure(.outsideProjects(dir)) }
         if s.agent.isHosted {

@@ -454,15 +454,39 @@ extension AppModel {
 extension AppModel {
     /// Every 3 s: send each live session's waiting messages once its agent is at its prompt (LAB-474), as one message.
     func deliverPendingMessages() {
-        for item in items where !item.session.pendingMessages.isEmpty {
+        for item in items where !item.session.pendingMessages.isEmpty && !Self.pendingDeliveryInFlight.contains(item.id) {
             guard let agent = item.liveAgent else { continue }
-            guard Session.canDeliver(item.status) else { continue }
-            let text = item.session.pendingMessages.joined(separator: "\n\n")
+            let snap = lastSnapshotSessions[agent]
+            // Claude review #5: only for a quiet Antigravity session marked working is its screen read.
+            let quietAgy = item.session.agent == .agy && item.status == .running
+                && Date().timeIntervalSince(snap?.activeAt ?? Date()) >= Session.quietSeconds
+            let screen = quietAgy ? (try? runtime.read(pane: agent, lines: 12)) : nil
+            guard Session.canDeliver(item.status, agent: item.session.agent, ready: snap?.ready ?? false,
+                                     lastOutput: snap?.activeAt, screen: screen) else { continue }   // ONR-161
+            let batch = item.session.pendingMessages
+            let text = batch.joined(separator: "\n\n")
             update(item) { $0.pendingMessages = [] }
-            let r = runtime
-            DispatchQueue.global().async { try? r.submit(agent, text: text) }
+            let r = runtime, id = item.id
+            Self.pendingDeliveryInFlight.insert(id)
+            DispatchQueue.global().async { [weak self] in
+                var failed = false
+                do { try submitOnce(r, agent, text: text) } catch is SubmitEnterNotSent {
+                    NSLog("One Roof: queued messages typed in but Enter failed twice; not retyped (ONR-149 review R3 #4)")
+                } catch {
+                    failed = true
+                    NSLog("One Roof: could not deliver queued messages (\(error)); kept for the next try (ONR-149 review R2 #6)")
+                }
+                DispatchQueue.main.async {
+                    defer { Self.pendingDeliveryInFlight.remove(id) }
+                    // A failed batch goes back in front of anything queued meanwhile, never twice.
+                    guard failed, let self, let fresh = self.item(id) else { return }
+                    self.update(fresh) { s in s.pendingMessages = batch + s.pendingMessages }   // review R3 #3: keep every message
+                }
+            }
         }
     }
+    /// Sessions whose queued messages are being typed in right now (one delivery at a time per session).
+    static var pendingDeliveryInFlight = Set<String>()
 }
 
 extension AppModel {

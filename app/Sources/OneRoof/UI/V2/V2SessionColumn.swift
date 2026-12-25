@@ -94,6 +94,17 @@ private struct V2SessionList: View {
     let overlay: Bool
     @State private var popoverFor: String?
     @State private var showAllExited = false
+    /// ONR-66 (owner 12-15, option D): a parent's reviewers show under it on a tree. ONR-109 (owner 12-17): they are
+    /// the card's Companions group, closed by default; opening that group shows the tree (remembered per session).
+    @AppStorage("v2SessionAgentGroupsOpen") private var groupsOpenRaw = ""
+    private func companionsOpen(_ parents: Set<String>) -> Set<String> {
+        let open = SessionAgentGroups.decodeOpen(groupsOpenRaw)
+        return parents.filter { open.contains(SessionAgentGroupsView.key("card", $0, .companions)) }
+    }
+    /// Parents in `rows` with reviewers listed under them.
+    private func reviewParents(_ rows: [BoardItem], listed: Set<String>) -> Set<String> {
+        Set(rows.filter { ReviewFold.isReview($0.session) }.compactMap(\.session.parentSessionId)).intersection(listed)
+    }
     @FocusState private var searchFocused: Bool
 
     /// Exited rows shown before "+ n more ›" (A1.1 shows four).
@@ -103,6 +114,7 @@ private struct V2SessionList: View {
         let now = Date()
         let groups = model.groups(in: win)
         let terms = model.terminals(in: win)
+        let kids = model.sessionKids()   // ONR-109: every session by parent, once per draw
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 switcher
@@ -132,10 +144,23 @@ private struct V2SessionList: View {
                         let tiers = g.title == "Active" ? Board.activeTiers(rows) : [:]
                         let tiered = Set(tiers.values).count > 1
                         Section {
-                            ForEach(Array(rows.enumerated()), id: \.element.id) { n, item in
-                                let tier = tiers[item.id] ?? .now
-                                if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
-                                row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
+                            // ONR-45: each parent's review sessions fold to one line under it.
+                            let index = Dictionary(rows.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+                            let listed = Set(rows.map(\.id))   // ONR-55 review R1 #4
+                            let parents = reviewParents(rows, listed: listed)
+                            ForEach(ReviewFold.entries(rows, expanded: companionsOpen(parents))) { entry in
+                                switch entry {
+                                case .row(let item) where ReviewFold.isReview(item.session) && parents.contains(item.session.parentSessionId ?? ""):
+                                    EmptyView()   // ONR-66: drawn by its parent's tree
+                                case .row(let item):
+                                    let n = index[item.id] ?? 0
+                                    let tier = tiers[item.id] ?? .now
+                                    if tiered, n == 0 || tiers[rows[n - 1].id] != tier { tierHeader(tier, count: tiers.values.filter { $0 == tier }.count) }
+                                    row(item, now: now, tabs: terms.tabs[item.id]?.count ?? 0, listed: listed, kids: kids,
+                                        reviewers: ReviewFold.sectionReviewers(of: item.id, in: rows)).opacity(item.status == .exited ? 0.6 : tier == .parked ? 0.72 : 1)
+                                case .reviews:
+                                    EmptyView()   // ONR-109 tree (owner 12-17): reviewers live in the card's Companions group
+                                }
                             }
                             if exited && !showAllExited && g.items.count > rows.count {
                                 Button { showAllExited = true } label: {
@@ -319,13 +344,99 @@ private struct V2SessionList: View {
         .padding(.top, 6)
     }
 
-    private func row(_ item: BoardItem, now: Date, tabs: Int = 0) -> some View {
+    /// ONR-66 (option D) · the parent's reviewers on a tree line under it: each a normal row with a REVIEWER tag and
+    /// its own state (working · PASS · FINDINGS n · no answer), no round counter.
+    private func reviewTree(parent: String, items: [BoardItem], now: Date) -> some View {
+        let orch = model.item(parent)?.session.orchestration
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(items) { rev in
+                HStack(spacing: 0) {
+                    Rectangle().fill(t.text3.color.opacity(0.55)).frame(width: 10, height: 2)
+                    VStack(alignment: .leading, spacing: 3) {
+                        row(rev, now: now)
+                        // ONR-66: the REVIEWER tag and the reviewer's state on their own line under the row. Never wrapped:
+                        // when the column is narrow they shorten to R · F17 / ✓ / 4m (owner 12-15).
+                        let st = ReviewHold.state(of: rev.id, in: orch, now: now)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) { reviewerTag("REVIEWER"); reviewerBadge(st, compact: false) }
+                            HStack(spacing: 4) { reviewerTag("R"); reviewerBadge(st, compact: true) }
+                        }
+                        .padding(.leading, 50).padding(.bottom, 4)
+                    }
+                }
+            }
+        }
+        .padding(.leading, 2)
+        .overlay(alignment: .leading) { Rectangle().fill(t.text3.color.opacity(0.55)).frame(width: 2).padding(.vertical, 2) }
+        .padding(.leading, 26)
+        .padding(.bottom, 4)
+    }
+
+    /// ONR-109 · the card's agent groups (Companions · Subagents · Helpers · Background), closed by default. The
+    /// Companions group replaces ONR-66's "▾ N reviewers" pill: open, the same reviewer tree shows under the card.
+    private func agentGroups(_ item: BoardItem, reviewers: [BoardItem], kids: [String: [BoardItem]], now: Date) -> AnyView? {
+        guard !Board.isTerminal(item.session) else { return nil }
+        let orch = item.session.orchestration
+        let companions = reviewers.map { r in
+            // "Reviewer · Codex: <lead's name>" → "Reviewer · Codex"; the second line says what it is doing now.
+            SessionAgentGroups.CompanionInput(id: r.id, title: String(r.session.name.split(separator: ":", maxSplits: 1).first ?? Substring(r.session.name)),
+                                              agent: r.session.agent,
+                                              status: CompanionStatus.from(ReviewHold.state(of: r.id, in: orch, now: now)),
+                                              detail: model.caption(for: r).text, sessionId: r.id,
+                                              startedAt: r.session.launchedAt)   // ONR-114: the row's age
+        }
+        let groups = model.agentGroups(for: item, companions: companions, kids: kids)
+        guard !groups.isEmpty else { return nil }
+        return AnyView(SessionAgentGroupsView(groups: groups, place: "card", sessionId: item.id,
+                                              compact: true, tree: true,
+                                              info: { m, g in model.traceInfo(lead: item, member: m, group: g) }) { target in
+            model.openAgentGroupTarget(target, in: win)
+            controller.v2Open(.sessions)
+            if overlay { controller.v2HideEdgeReveal() }
+        })
+    }
+
+    private func reviewerTag(_ text: String) -> some View {
+        Text(text).ui(9.5, .bold).tracking(0.5).lineLimit(1).fixedSize()
+            .foregroundStyle(t.card.color)
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(t.accentText.color))
+            .accessibilityLabel("Reviewer")
+            .help("Reviewer: an adversarial review session of the session above")
+    }
+
+    /// ONR-66 · a reviewer's state: full ("FINDINGS · 17") or, in a narrow column, compact ("F17"); one line always.
+    @ViewBuilder private func reviewerBadge(_ st: ReviewHold.ReviewerState, compact: Bool) -> some View {
+        let (full, short, colour): (String, String, Color) = {
+            switch st {
+            case .working(let s): return ("reviewing \(ReviewHold.elapsedLabel(s))", ReviewHold.elapsedLabel(s), t.accentText.color)
+            case .pass: return ("PASS", "✓", t.statusDone.color)
+            case .findings(let n): return ("FINDINGS · \(n)", "F\(n)", t.needsText.color)
+            case .notAnswered: return ("no answer", "–", t.text2.color)
+            case .idle: return ("", "", t.text3.color)
+            }
+        }()
+        if !full.isEmpty {
+            Text(compact ? short : full).ui(10.5, .bold).lineLimit(1).fixedSize()
+                .foregroundStyle(colour)
+                .padding(.horizontal, compact ? 5 : 7).padding(.vertical, 2)
+                .background(Capsule().fill(colour.opacity(0.14)))
+                .overlay(Capsule().strokeBorder(colour.opacity(0.5), lineWidth: 1))
+                .help(full)
+                .accessibilityLabel("Review state: \(full)")
+        }
+    }
+
+    private func row(_ item: BoardItem, now: Date, tabs: Int = 0, listed: Set<String> = [], kids: [String: [BoardItem]]? = nil,
+                     reviewers: [BoardItem] = []) -> some View {
         // LAB-2517: the row stays selected while one of its terminal tabs is in front.
         let sel = win.selectedId == item.id || (win.selectedId.flatMap { model.item($0) }?.session.parentSessionId == item.id)
         return SessionRow(row: model.rowData(item, now: now), density: .full, selected: sel, ring: t.sidebar,
                    onRename: { model.rename(item, $0) }, onClose: closeAction(item),
-                   closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)")
-            .modifier(RunTerminalIndent(isRun: item.session.parentSessionId != nil, colour: t.text2.color))
+                   closeHelp: item.liveAgent != nil ? "Close session (asks first)" : "Remove from this list: it stays in All sessions (⇧⌘T brings it back)",
+                   footer: kids.flatMap { agentGroups(item, reviewers: reviewers, kids: $0, now: now) },
+                   info: { model.traceInfo(lead: item) })
+            .modifier(RunTerminalIndent(isRun: ReviewFold.isIndented(parentId: item.session.parentSessionId, listed: listed), colour: t.text2.color))
             .overlay(alignment: .bottomTrailing) {
                 if tabs > 0 {   // LAB-2517: this session's terminals (its tabs)
                     // LAB-2881: the same accent pill as the session's Shell tabs, big enough to see at a glance.

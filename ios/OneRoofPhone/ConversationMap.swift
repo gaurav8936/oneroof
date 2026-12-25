@@ -38,6 +38,14 @@ final class MapModel {
         return "\(dur) · \(t.turns ?? milestones.count) turns"
     }
 
+    /// ONR-35: one even slot per turn (top = first, bottom = latest), so every turn can be picked with a finger; the
+    /// time is in the preview instead. Placing them by time piled busy minutes into one spot.
+    func slots() -> [Double] {
+        let n = milestones.count
+        guard n > 0 else { return [] }
+        return n == 1 ? [1] : (0..<n).map { Double($0) / Double(n - 1) }
+    }
+
     /// Where each milestone sits between the session's start (0) and now (1).
     func positions(now: Double = Date().timeIntervalSince1970) -> [Double] {
         guard let t = timeline, !milestones.isEmpty else { return [] }
@@ -84,16 +92,23 @@ final class MapModel {
 }
 
 /// The right-edge timeline: a tick per turn and a dot for now. Drag along it for a preview; let go to jump there.
+/// ONR-35 (owner 14 Dec: "the navigation is not very clear"): evenly spaced turns, a "N turns" pill on top that says
+/// what it is, a drag (not a touch) starts the preview, a tap opens the conversation at the latest turn, and the
+/// terminal keeps clear of it (SessionView).
 struct ProgressRail: View {
     var map: MapModel
     let status: Color
     let onJump: (String) -> Void
     @State private var scrubbing: Int?
+    @State private var restedSince = Date()   // ONR-41 → ONR-70: when the finger last moved (not when the turn changed)
+    @State private var lastDragPoint: CGPoint?
+    @State private var flick = false          // ONR-70: this drag began as a fast flick: a scroll, never the rail
+    static let width: CGFloat = 16
 
     var body: some View {
         GeometryReader { g in
             let h = g.size.height
-            let ticks = map.positions()
+            let ticks = map.slots()
             ZStack(alignment: .topTrailing) {
                 // the rail itself, 4 pt, at the far right
                 ZStack(alignment: .top) {
@@ -115,7 +130,7 @@ struct ProgressRail: View {
                 if let i = scrubbing, i < map.milestones.count {
                     let m = map.milestones[i]
                     PreviewBubble(milestone: m, index: i + 1, total: map.milestones.count)
-                        .frame(width: min(250, g.size.width * 0.7))
+                        .frame(width: min(250, g.size.width * 0.75))
                         .offset(x: -22, y: max(0, min(h - 96, h * CGFloat(ticks[i]) - 40)))
                         .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .trailing)))
                         .allowsHitTesting(false)
@@ -124,36 +139,74 @@ struct ProgressRail: View {
             .frame(width: g.size.width, height: h, alignment: .topTrailing)
         }
         .frame(width: 280)
-        .padding(.vertical, 6)
-        // Only the right-edge strip takes touches; the rest of the 280 pt is room for the bubble.
+        .padding(.top, map.milestones.isEmpty ? 6 : 30)
+        .padding(.bottom, 6)
+        // The "N turns" pill: says what the rail is; a tap opens the conversation at the latest turn.
+        .overlay(alignment: .topTrailing) {
+            if !map.milestones.isEmpty {
+                Button { if let last = map.milestones.last { onJump(last.id) } } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "text.bubble").font(.system(size: 9, weight: .semibold))
+                        Text("\(map.milestones.count)").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    }
+                    .padding(.horizontal, 5).padding(.vertical, 3)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .foregroundStyle(Look.current.terminalFG.opacity(0.85))
+                }
+                .accessibilityLabel("\(map.milestones.count) turns: open the conversation")
+            }
+        }
+        // Only the right-edge strip takes touches; the rest of the 280 pt is room for the bubble. A drag scrubs
+        // (6 pt before it starts, so a tap or a scroll near the edge never jumps); a tap opens the latest turn.
         .overlay(alignment: .trailing) {
             GeometryReader { g in
+                // ONR-57 → ONR-69 (owner 12-15): the turn previews come back on a drag, straight away, but only from the
+                // rail itself: a 12 pt strip at the very edge, so a scroll in the text never lands on it.
                 Color.clear.contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { v in pick(y: v.location.y, height: g.size.height) }
+                    .gesture(DragGesture(minimumDistance: 4)
+                        .onChanged { v in
+                            // ONR-70 (reproduced 12-15 in the simulator): a thumb flick that starts on the edge is a
+                            // scroll; it never wakes the rail.
+                            if scrubbing == nil, lastDragPoint == nil, abs(v.velocity.height) > 700 { flick = true }
+                            guard !flick else { return }
+                            // "Resting" is the finger standing still, not the turn staying the same: with one or two
+                            // turns the turn never changed, so any swipe over 0.45 s counted as a rest and opened the
+                            // reader (the owner's "panel from the right").
+                            if let p = lastDragPoint, hypot(v.location.x - p.x, v.location.y - p.y) > 3 { restedSince = Date() }
+                            lastDragPoint = v.location
+                            pick(y: v.location.y, height: g.size.height)
+                        }
                         .onEnded { _ in
-                            if let i = scrubbing, i < map.milestones.count { onJump(map.milestones[i].id) }
+                            // ONR-41: the finger has to rest on a turn (0.45 s, still) before letting go.
+                            if !flick, let i = scrubbing, i < map.milestones.count, Date().timeIntervalSince(restedSince) >= 0.45 {
+                                onJump(map.milestones[i].id)
+                            }
+                            flick = false; lastDragPoint = nil
                             withAnimation(.easeOut(duration: 0.15)) { scrubbing = nil }
                         })
+                    .onTapGesture { if let last = map.milestones.last { onJump(last.id) } }
             }
-            .frame(width: 30)
-            .padding(.vertical, 6)
+            .frame(width: 12)
+            .padding(.top, map.milestones.isEmpty ? 6 : 30)
+            .padding(.bottom, 6)
         }
         .accessibilityElement()
         .accessibilityLabel(map.elapsedText() ?? "Conversation")
-        .accessibilityHint("Drag to preview a turn, let go to read it.")
+        .accessibilityHint("Drag to preview a turn; hold on it, then let go to read it.")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { if let last = map.milestones.last { onJump(last.id) } }
     }
 
     /// The turn nearest the finger; a light tick each time it changes.
     private func pick(y: CGFloat, height: CGFloat) {
-        let ticks = map.positions()
+        let ticks = map.slots()
         guard !ticks.isEmpty, height > 0 else { return }
         let f = Double(max(0, min(1, y / height)))
         let i = ticks.enumerated().min { abs($0.element - f) < abs($1.element - f) }?.offset ?? 0
         if i != scrubbing {
+            if scrubbing == nil { ConversationMapTest.previewsShown += 1 }   // ONR-69 battery: a preview opened
             UISelectionFeedbackGenerator().selectionChanged()
+            restedSince = Date()
             withAnimation(.easeOut(duration: 0.12)) { scrubbing = i }
         }
     }
@@ -177,6 +230,7 @@ struct PreviewBubble: View {
                 .font(.callout).lineLimit(3)
             Text("\(milestone.steps.count) steps" + (milestone.seconds.map { $0 >= 60 ? " · \(Int($0) / 60) m" : "" } ?? ""))
                 .font(.caption2).foregroundStyle(.secondary)
+            Text("Hold, then let go to read").font(.caption2.weight(.medium)).foregroundStyle(.teal)   // ONR-35
         }
         .padding(10)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -222,7 +276,11 @@ struct ConversationView: View {
     @Environment(\.dismiss) private var dismiss
     let session: RemoteSession
     let start: String
+    /// ONR-32: opened by a drag on the live terminal: show the newest end (bottom of the latest turn), read upwards.
+    var atNewest = false
     let onAsk: (String) -> Void
+    /// ONR-43: shown in place over the live terminal (no navigation, nothing sent to the Mac); "↓ Current" calls this.
+    var onCurrent: (() -> Void)? = nil
     @AppStorage("compactConversation") private var compact = true
     @AppStorage("terminalTextSize") private var fontSize: Double = 13
     @State private var turns: [Conversation.Turn] = []
@@ -234,6 +292,54 @@ struct ConversationView: View {
     @State private var scrolledTo = false
 
     var body: some View {
+        if let onCurrent {
+            reader
+                .overlay(alignment: .bottom) {
+                    Button(action: onCurrent) {
+                        Label("Current", systemImage: "arrow.down")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .background(.regularMaterial, in: Capsule())
+                            .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                    }
+                    .padding(.bottom, 12)
+                    .accessibilityLabel("Back to the live terminal")
+                }
+        } else {
+            reader
+                .navigationTitle(session.displayName)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Look.current.terminalBG, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(Look.current.terminalIsDark ? .dark : .light, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Toggle(isOn: Binding(get: { !compact }, set: { compact = !$0 })) {
+                            Label("Show code", systemImage: "chevron.left.forwardslash.chevron.right")
+                        }
+                        .toggleStyle(.button)
+                        .accessibilityLabel(compact ? "Show code" : "Hide code")
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        Button { dismiss() } label: { Label("Back to live", systemImage: "dot.radiowaves.left.and.right") }
+                    }
+                }
+        }
+    }
+
+    private var reader: some View {
+        readerList
+            .overlay {
+                // ONR-57: never a blank screen while the conversation loads.
+                if turns.isEmpty && error == nil {
+                    ProgressView("Loading the conversation…")
+                        .tint(Look.current.terminalFG)
+                        .foregroundStyle(Look.current.terminalFG.opacity(0.8))
+                }
+            }
+    }
+
+    private var readerList: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
@@ -256,6 +362,8 @@ struct ConversationView: View {
                         .onAppear { Task { await loadLater() } }
                     }
                     if let error { Text(error).font(.caption).foregroundStyle(.orange) }
+                    if onCurrent != nil { Color.clear.frame(height: 56) }   // room above the Current button
+                    Color.clear.frame(height: 1).id("newest-end")
                 }
                 .padding(12)
             }
@@ -263,31 +371,16 @@ struct ConversationView: View {
             .onChange(of: turns.count) {
                 guard !scrolledTo, turns.contains(where: { $0.id == start }) else { return }
                 scrolledTo = true
-                DispatchQueue.main.async { proxy.scrollTo(start, anchor: .top) }
-            }
-        }
-        .navigationTitle(session.displayName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(Look.current.terminalBG, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(Look.current.terminalIsDark ? .dark : .light, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Toggle(isOn: Binding(get: { !compact }, set: { compact = !$0 })) {
-                    Label("Show code", systemImage: "chevron.left.forwardslash.chevron.right")
+                DispatchQueue.main.async {
+                    if atNewest { proxy.scrollTo("newest-end", anchor: .bottom) } else { proxy.scrollTo(start, anchor: .top) }
                 }
-                .toggleStyle(.button)
-                .accessibilityLabel(compact ? "Show code" : "Hide code")
-            }
-            ToolbarItem(placement: .bottomBar) {
-                Button { dismiss() } label: { Label("Back to live", systemImage: "dot.radiowaves.left.and.right") }
             }
         }
         .task { await loadAround(start) }
         .onChange(of: compact) { Task { scrolledTo = false; await loadAround(turns.first?.id ?? start) } }
     }
 
-    private func ask(_ text: String) { onAsk(text); dismiss() }
+    private func ask(_ text: String) { onAsk(text); if let onCurrent { onCurrent() } else { dismiss() } }
 
     private func loadAround(_ m: String) async {
         guard let c = model.client(for: session) else { return }
@@ -483,4 +576,10 @@ struct ProseText: View {
         if !buf.isEmpty { out.append(Part(text: buf.joined(separator: "\n"), code: inCode, lang: inCode ? lang : "")) }
         return out
     }
+}
+
+/// ONR-69 · for the simulator battery only: how many times a turn preview opened on the rail (read through the
+/// session's test readout; the preview itself is gone once the finger lifts).
+enum ConversationMapTest {
+    nonisolated(unsafe) static var previewsShown = 0
 }

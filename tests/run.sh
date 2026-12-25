@@ -43,7 +43,8 @@ check "settings: other keys kept" python3 -c "import json,sys; d=json.load(open(
 check "settings: hook entries not duplicated by second install" python3 -c "import json,sys; d=json.load(open('$HOME/.claude/settings.json')); sys.exit(0 if len(d['hooks']['UserPromptSubmit'])==1 else 1)"
 check "settings backup written" ls "$HOME/.claude/"settings.json.before-oneroof-*
 check "codex stand-in written" test -x "$CFG/bin/codex"
-check "oneroof-session skill linked for claude (LAB-2924)" test -L "$HOME/.claude/skills/oneroof-session"
+# ONR-203: One Roof keeps no skills (they are cards in the agentic-engineering kit, installed by `ae init`), so install links none.
+check "install links no One Roof skill (ONR-203: skills are cards, ae init installs them)" test ! -e "$HOME/.claude/skills/oneroof-session"
 check "kimi stand-in written" test -x "$CFG/bin/kimi"
 
 echo "== claude hook (layer 3)"

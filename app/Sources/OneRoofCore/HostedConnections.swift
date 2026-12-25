@@ -5,6 +5,15 @@ import CryptoKit
 public enum HostedProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     case together, fireworks, openrouter
     public var id: String { rawValue }
+    /// Owner 2026-12-17: Fireworks is the primary open-weight provider; OpenRouter is the fallback, then Together. A model
+    /// offered by several providers defaults to the first one that can start, in this order; price decides only within one.
+    public var preference: Int {
+        switch self { case .fireworks: return 0; case .openrouter: return 1; case .together: return 2 }
+    }
+    /// Routes in the default order: provider preference, then price.
+    public static func preferred(_ a: HostedModel, _ b: HostedModel) -> Bool {
+        (a.provider.preference, a.inputPerMillion) < (b.provider.preference, b.inputPerMillion)
+    }
     public var displayName: String {
         switch self { case .together: return "Together AI"; case .fireworks: return "Fireworks"; case .openrouter: return "OpenRouter" }
     }
@@ -36,6 +45,9 @@ public struct HostedModel: Equatable, Identifiable, Sendable {
     public let outputPerMillion: Double
     public let verified: String
     public let priceSource: String
+    /// ONR-200 · the context window the provider's own model page states (checked 2026-12-18); nil = not verified, and
+    /// OpenCode keeps the kit's fixed 32768.
+    public var contextTokens: Int? = nil
 
     public var priceLabel: String {
         func usd(_ v: Double) -> String { v < 0.1 ? String(format: "$%.3f", v) : String(format: "$%.2f", v) }
@@ -45,35 +57,71 @@ public struct HostedModel: Equatable, Identifiable, Sendable {
     // MODEL-LIST-BEGIN (the table in docs/help/hosted-agents.md; keep in step with the kit's ae/hostedmodels.py)
     public static let verified: [HostedModel] = [
         HostedModel(provider: .together, id: "zai-org/GLM-5.3-Flash", displayName: "GLM-5.3-Flash", inputPerMillion: 0.15, outputPerMillion: 0.5, verified: "2026-10-31",
-                    priceSource: "https://api.together.ai/v1/models"),
+                    priceSource: "https://api.together.ai/v1/models", contextTokens: 1_000_000),
         HostedModel(provider: .together, id: "deepseek-ai/DeepSeek-V4.1-Flash", displayName: "DeepSeek V4.1 Flash", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-10-31",
                     priceSource: "https://api.together.ai/v1/models"),
         HostedModel(provider: .together, id: "openai/gpt-oss-120b", displayName: "gpt-oss-120b", inputPerMillion: 0.15, outputPerMillion: 0.6, verified: "2026-10-31",
                     priceSource: "https://api.together.ai/v1/models"),
         HostedModel(provider: .together, id: "MiniMaxAI/MiniMax-M3", displayName: "MiniMax M3", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-10-31",
                     priceSource: "https://api.together.ai/v1/models"),
-        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/glm-5p3-flash", displayName: "GLM-5.3-Flash", inputPerMillion: 0.15, outputPerMillion: 0.5, verified: "2026-10-31",
-                    priceSource: "https://fireworks.ai/models/fireworks/glm-5p3-flash"),
+        // ONR-79 · Fireworks: the cost/perf lab's open-weight models that passed the coding check (fix a failing test,
+        // tool calls, our own run of the unchanged test) on OpenCode AND Goose, 2026-12-16; Standard-tier prices
+        // (fireworks.ai/pricing, each model's page) as the lab checked them (2026-12-14/15). Not offered: Inkling 2 Mini (failed on OpenCode twice);
+        // Qwen 4 Max (no published open weights: API-only, not an open-weight model).
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/glm-5p3-flash", displayName: "GLM-5.3-Flash", inputPerMillion: 0.15, outputPerMillion: 0.5, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/glm-5p3-flash", contextTokens: 1_040_000),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/glm-5p3", displayName: "GLM-5.3", inputPerMillion: 1.4, outputPerMillion: 4.4, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/glm-5p3", contextTokens: 1_040_000),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/kimi-k3", displayName: "Kimi K3", inputPerMillion: 3, outputPerMillion: 15, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/kimi-k3"),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/deepseek-v4p1-flash", displayName: "DeepSeek V4.1 Flash", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/deepseek-ai/deepseek-v4p1-flash"),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/minimax-m3", displayName: "MiniMax M3", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/minimax-m3"),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/minimax-m3p1-flash", displayName: "MiniMax M3.1 Flash", inputPerMillion: 0.15, outputPerMillion: 0.6, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/minimax-m3p1-flash"),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/inkling-2-small", displayName: "Inkling 2 Small", inputPerMillion: 0.3, outputPerMillion: 1, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/inkling-2-small"),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b", displayName: "Nemotron Lightning 3.5", inputPerMillion: 0.05, outputPerMillion: 0.2, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/nemotron-lightning-3p5-30b-a3b"),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/hy4-flash", displayName: "HY4 Flash", inputPerMillion: 0.07, outputPerMillion: 0.281, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/hy4-flash"),
+        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/muse-spark-open", displayName: "Muse Spark Open", inputPerMillion: 1.25, outputPerMillion: 4.25, verified: "2026-12-16",
+                    priceSource: "https://fireworks.ai/models/fireworks/muse-spark-open"),
         HostedModel(provider: .fireworks, id: "accounts/fireworks/models/gpt-oss-120b", displayName: "gpt-oss-120b", inputPerMillion: 0.15, outputPerMillion: 0.6, verified: "2026-10-31",
                     priceSource: "https://fireworks.ai/models/fireworks/gpt-oss-120b"),
-        HostedModel(provider: .fireworks, id: "accounts/fireworks/models/minimax-m3", displayName: "MiniMax M3", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-10-31",
-                    priceSource: "https://fireworks.ai/models/fireworks/minimax-m3"),
-        HostedModel(provider: .openrouter, id: "z-ai/glm-5.3-flash", displayName: "GLM-5.3-Flash", inputPerMillion: 0.0163, outputPerMillion: 0.1479, verified: "2026-10-31",
+        // ONR-81 · OpenRouter prices refreshed from its live catalogue 2026-12-16 (openrouter.ai/api/v1/models).
+        // Devstral 2 (2512) left: OpenRouter no longer serves it (2026-12-16).
+        HostedModel(provider: .openrouter, id: "z-ai/glm-5.3-flash", displayName: "GLM-5.3-Flash", inputPerMillion: 0.074, outputPerMillion: 0.24, verified: "2026-10-31",
                     priceSource: "https://openrouter.ai/api/v1/models"),
         HostedModel(provider: .openrouter, id: "qwen/qwen3-coder-next", displayName: "Qwen3-Coder-Next", inputPerMillion: 0.12, outputPerMillion: 0.8, verified: "2026-10-31",
                     priceSource: "https://openrouter.ai/api/v1/models"),
-        HostedModel(provider: .openrouter, id: "moonshotai/kimi-k2.7-code", displayName: "Kimi K2.7 Code", inputPerMillion: 0.6, outputPerMillion: 3.5, verified: "2026-10-31",
+        HostedModel(provider: .openrouter, id: "moonshotai/kimi-k2.7-code", displayName: "Kimi K2.7 Code", inputPerMillion: 0.63, outputPerMillion: 3.5, verified: "2026-10-31",
                     priceSource: "https://openrouter.ai/api/v1/models"),
-        HostedModel(provider: .openrouter, id: "deepseek/deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash", inputPerMillion: 0.045, outputPerMillion: 0.5, verified: "2026-10-31",
+        HostedModel(provider: .openrouter, id: "deepseek/deepseek-v4.1-flash", displayName: "DeepSeek V4.1 Flash", inputPerMillion: 0.05, outputPerMillion: 0.48, verified: "2026-10-31",
                     priceSource: "https://openrouter.ai/api/v1/models"),
-        HostedModel(provider: .openrouter, id: "openai/gpt-oss-120b", displayName: "gpt-oss-120b", inputPerMillion: 0.15, outputPerMillion: 0.6, verified: "2026-10-31",
-                    priceSource: "https://openrouter.ai/api/v1/models"),
-        HostedModel(provider: .openrouter, id: "mistralai/devstral-2512", displayName: "Devstral 2 (2512)", inputPerMillion: 0.4, outputPerMillion: 2, verified: "2026-10-31",
+        HostedModel(provider: .openrouter, id: "openai/gpt-oss-120b", displayName: "gpt-oss-120b", inputPerMillion: 0.09, outputPerMillion: 0.36, verified: "2026-10-31",
                     priceSource: "https://openrouter.ai/api/v1/models"),
         HostedModel(provider: .openrouter, id: "minimax/minimax-m3", displayName: "MiniMax M3", inputPerMillion: 0.3, outputPerMillion: 1.2, verified: "2026-10-31",
                     priceSource: "https://openrouter.ai/api/v1/models"),
     ]
     // MODEL-LIST-END
+
+    /// ONR-79 · checked and left out (the help page's "left out" list): never offered for a new session, and a saved
+    /// session on one is told why instead of "choose a verified model".
+    public static let notOffered: [String: String] = [
+        "Qwen/Qwen3-Coder-Next-FP8": "Together AI rejected it (HTTP 400; not served on demand)",
+        "moonshotai/Kimi-K2.7-Code": "Together AI rejected it (HTTP 400; not served on demand)",
+        "accounts/fireworks/models/inkling-2-mini": "it failed One Roof's coding check on OpenCode",
+        "accounts/fireworks/models/qwen4-max": "it has no published open weights (API-only)",
+        "mistralai/devstral-2512": "OpenRouter no longer serves it",
+    ]
+
+    /// Why `id` can't start a hosted session, in words: left out (with the reason), or not in the provider's list.
+    public static func unavailableReason(_ id: String?) -> String {
+        if let id, let why = notOffered[id] { return "\(id) is no longer offered: \(why). Pick another model for this session." }
+        return "Choose one of the connection's verified models for this hosted session."
+    }
 }
 
 /// References and explicit limits only. There is deliberately no API-key value property.
@@ -93,18 +141,26 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
     public var maxOutputTokens: Int
     public var maxRequestBytes: Int
     public var maxTurns: Int
+    /// ONR-79 review R2 #3 · the owner saved this connection in Settings; an adopted one then keeps the owner's model
+    /// and prices instead of following the catalogue (nil on connections saved before).
+    public var ownerEdited: Bool?
 
     public init(id: String = UUID().uuidString, name: String, provider: HostedProvider,
                 model: String, keyFile: String) {
         self.id = id; self.name = name; self.provider = provider; self.model = model; self.keyFile = keyFile
         inputPerMillion = 0; outputPerMillion = 0; priceChecked = ""; priceSource = nil
-        sessionBudgetUSD = 1; sharedBudgetUSD = 10
+        sessionBudgetUSD = 1; sharedBudgetUSD = 10   // ONR-200: kept for saved settings only; no ceiling is applied
         maxRequests = 80; maxOutputTokens = 8192; maxRequestBytes = 180000; maxTurns = 12
     }
 
+    /// ONR-200 · the context window OpenCode is told for this connection's model (when it summarises, not a stop): the
+    /// provider page's verified window. Nil for a model with no verified window (the kit then keeps 32768).
+    public var contextTokens: Int? { provider.verifiedModel(model)?.contextTokens }
+
     /// Models a session on this connection may use: its own model first, then its provider's verified list (LAB-1930).
     public var sessionModels: [String] {
-        [model] + provider.verifiedModels.map(\.id).filter { $0 != model }
+        // ONR-79 review R1 #2: a model that is no longer offered is not offered again, even as the connection's own.
+        ([model] + provider.verifiedModels.map(\.id).filter { $0 != model }).filter { HostedModel.notOffered[$0] == nil }
     }
 
     /// This connection with `id` chosen for one session: same key reference, ceilings and shared ledger, that verified
@@ -117,6 +173,18 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
         var c = self
         c.model = m.id; c.inputPerMillion = m.inputPerMillion; c.outputPerMillion = m.outputPerMillion; c.priceSource = m.priceSource
         return c
+    }
+
+    /// ONR-58 review R1 #1: the date the launcher sees. Catalogue prices count as checked today (the kit's
+    /// `ae.hosted.load` refuses any other date); owner-entered prices keep the date they were checked.
+    public func effectivePriceChecked(_ now: Date = Date()) -> String {
+        pricesFromVerifiedCatalogue ? Self.today(now) : priceChecked
+    }
+
+    /// ONR-58: the model is in its provider's verified catalogue and these are exactly its catalogue prices.
+    public var pricesFromVerifiedCatalogue: Bool {
+        guard let m = provider.verifiedModel(model) else { return false }
+        return m.inputPerMillion == inputPerMillion && m.outputPerMillion == outputPerMillion
     }
 
     public static func today(_ now: Date = Date()) -> String {
@@ -134,16 +202,31 @@ public struct HostedConnection: Codable, Equatable, Identifiable, Sendable {
         if !inputPerMillion.isFinite || !outputPerMillion.isFinite || inputPerMillion <= 0 || outputPerMillion <= 0 {
             errors.append("Enter verified positive input/output prices per million tokens.")
         }
-        if priceChecked != Self.today(now) { errors.append("Verify this model's prices today before starting paid work.") }
-        if !sessionBudgetUSD.isFinite || !sharedBudgetUSD.isFinite || sessionBudgetUSD <= 0 || sharedBudgetUSD <= 0 || sessionBudgetUSD > sharedBudgetUSD {
-            errors.append("Set positive session/shared reservation ceilings, with the session no larger than the shared ceiling.")
+        // ONR-58: prices equal to One Roof's verified catalogue need no check every morning; any other price does.
+        if priceChecked != Self.today(now) && !pricesFromVerifiedCatalogue {
+            errors.append("Verify this model's prices today before starting paid work.")
         }
-        if min(maxRequests, maxOutputTokens, maxRequestBytes, maxTurns) <= 0 { errors.append("Request, output, context and turn limits must be positive.") }
+        // ONR-200 · owner 2026-12-18: no dollar ceilings ("remove the ceiling entirely"), so the stored session/shared
+        // ceiling values are neither checked nor used.
+        // ONR-200 · owner 2026-12-18: no limits of One Roof's own (requests, request size, turns); the provider key's
+        // limits are the only ones. The reply length is a model setting (Fireworks defaults to 2,048 without it).
+        if maxOutputTokens <= 0 { errors.append("Reply length (output tokens per request) must be positive.") }
         return errors
     }
 }
 
 public extension Array where Element == HostedConnection {
+    /// ONR-147 · a request names an open-weight model by a short name ("glm", "deepseek", "kimi"): the saved connection
+    /// that can run a verified model whose id contains it, Fireworks first (ONR-139), then the cheapest. Nil when none.
+    func picking(model name: String) -> HostedConnection? {
+        let q = name.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return nil }
+        let options = flatMap { c -> [HostedConnection] in
+            ([c.model] + c.provider.verifiedModels.map(\.id)).filter { $0.lowercased().contains(q) }.compactMap { c.choosing(model: $0) }
+        }
+        return options.min { ($0.provider.preference, $0.inputPerMillion) < ($1.provider.preference, $1.inputPerMillion) }
+    }
+
     /// The saved connection `id` with the session's model chosen (LAB-1930); nil when either is unknown.
     func resolved(id: String?, model: String?) -> HostedConnection? {
         first(where: { $0.id == id })?.choosing(model: model)
@@ -221,7 +304,8 @@ public enum HostedPreparation {
 
     public static func plan(connection c: HostedConnection, runtime r: HostedRuntimeConfiguration,
                             agent: AgentKind, repo: String, sharedDocs: String, now: Date = Date(),
-                            workspace: String = Workspace.projectsRoot) throws -> HostedPreparationPlan {
+                            workspace: String = Workspace.projectsRoot, otherKeyFiles: [String] = [],
+                            kitDenyRules: [[String: String]]? = nil, unattended: Bool = false) throws -> HostedPreparationPlan {
         var errors = c.configurationErrors(now: now)
         if !agent.isHosted { errors.append("Choose OpenCode or Goose for a hosted connection.") }
         guard let native = r.nativeExecutables[agent.rawValue], native.hasPrefix("/") else {
@@ -250,21 +334,51 @@ public enum HostedPreparation {
         if inside(credential, root) {
             if atWorkspace { protectedRead.append(credential) } else { errors.append("Keep the provider credential outside the agent's repository.") }
         }
+        // ONR-78 (+ review R1 #1): the packaged kit's own credentials-folder read rule carries a neutral name (the public
+        // build names no key folder, LAB-2164). One Roof puts it back from the owner's own key locations: every folder
+        // holding a key it knows (this connection's and every Evals key, wherever the chosen key lives) is protected by
+        // path, and by name anywhere in the workspace when it sits inside the workspace.
+        let keyGuard = credentialFolderGuard(keyFiles: [c.keyFile] + otherKeyFiles, root: root, workspace: workspace)
+        for f in keyGuard.paths where !protectedRead.contains(f) { protectedRead.append(f) }
+        // ONR-82 review R1 #1: the chosen key and One Roof's pasted-keys folder are protected wherever they are (a read
+        // root such as shared docs or the kit could otherwise hold them). Not the whole storage: the agent's home is there.
+        // Review R2 #1: every key file One Roof knows (all connections, Evals), not only the chosen one.
+        for f in [credential, fullPath(HostedKeyStore.folder)] + otherKeyFiles.filter { !$0.isEmpty }.map(fullPath)
+        where !protectedRead.contains(f) { protectedRead.append(f) }
         if !errors.isEmpty { throw HostedSetupError.invalid(errors) }
         let connectionDir = storage + "/connections/" + c.id
         let run = connectionDir + "/runs/" + UUID().uuidString
         let home = run + "/home", profilePath = run + "/hosted.json", configPath = run + "/ae.config.json"
         let record = run + "/usage.json", docs = fullPath(sharedDocs)
-        let profile: [String: Any] = ["provider": c.provider.rawValue, "model": c.model, "key_file": credential,
-            "input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion, "price_checked": c.priceChecked,
-            "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "ledger": run + "/phase-ledger.json",
-            "shared_ledger": connectionDir + "/aggregate-ledger.json", "max_requests": c.maxRequests,
-            "max_output_tokens": c.maxOutputTokens, "max_request_bytes": c.maxRequestBytes, "max_turns": c.maxTurns]
+        var profile: [String: Any] = ["provider": c.provider.rawValue, "model": c.model, "key_file": credential,
+            "input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion, "price_checked": c.effectivePriceChecked(now),
+            // ONR-200 · owner 2026-12-18: no limits of One Roof's own ("the limits are set directly in the Fireworks
+            // API key"): no dollar ceiling, request count, request size or turn count. The kit still counts requests and
+            // writes each answered request's real cost; the connection's spend goes to a fresh ledger (the old
+            // aggregate-ledger.json held never-released worst-case reservations and a capped identity).
+            "uncapped": true, "ledger": run + "/phase-ledger.json",
+            "shared_ledger": connectionDir + "/spend-ledger.json", "max_output_tokens": c.maxOutputTokens]
+        if let window = c.contextTokens { profile["context_tokens"] = window }
+        // ONR-143: "No waiting: trust and fences" on: the open-weight agent runs shell and edits without asking; the
+        // kit's guard plugin still refuses anything outside its roots, protected paths and compound commands.
+        if unattended { profile["unattended"] = true }
         var agents: [String: Any] = [:]
         for name in ["claude", "codex", "gemini", "kimi", "antigravity", "opencode", "goose"] {
             agents[name] = ["enabled": name == agent.rawValue, "bin": native]
         }
         var permissions: [String: Any] = ["interactive_review": true, "read_roots": [docs], "write_roots": [docs + "/next-session-handoff"]]
+        var deny = keyGuard.patterns.map { ["action": "read", "pattern": $0, "why": "a folder that holds provider keys (One Roof)"] }
+        // One Roof review R3 #1: the bundled kit's own credentials-folder rule carries a neutral name, so a credentials
+        // folder One Roof holds no key for would lose it. A kit checked out in the workspace (the owner's own) keeps its
+        // real read/edit rules: they are added as they are, whatever keys are configured.
+        let kitRules = kitDenyRules ?? Self.workspaceKitDenyRules(workspace: workspace)
+        for r in kitRules
+        where !deny.contains(where: { $0["pattern"] == r["pattern"] && $0["action"] == r["action"] }) { deny.append(r) }
+        if !deny.isEmpty { permissions["deny"] = deny }
+        // Review R4 (Codex #2 / Antigravity #2): the kit's shell check (cat, rg, …) enforces protected_read paths but
+        // not deny patterns, so every folder a "**/<name>/**" rule names is also protected by its real path.
+        for f in Self.foldersNamed(by: kitRules.map { $0["pattern"] ?? "" } + keyGuard.patterns, in: workspace)
+        where !protectedRead.contains(f) && !inside(root, f) { protectedRead.append(f) }
         if !protectedRead.isEmpty { permissions["protected_read"] = protectedRead }
         if !protectedWrite.isEmpty { permissions["protected_write"] = protectedWrite }
         let config: [String: Any] = ["version": 1, "scope": "user", "install": "link", "profile": "standard", "packs": ["kit"],
@@ -278,10 +392,93 @@ public enum HostedPreparation {
         // source contributes MCP definitions only through the supervisor setup helper.
         let args = ["-m", "ae.hostedsession", "--agent", agent.rawValue, "--binary", native, "--home", home,
                     "--cwd", root, "--profile", profilePath, "--record", record, "--timeout", String(r.timeoutSeconds)]
-        let env = ["PYTHONPATH": fullPath(r.kitDirectory)]
+        // One Roof review R3 #3: the kit may sit inside the signed app; Python must never write __pycache__ there.
+        let env = ["PYTHONPATH": fullPath(r.kitDirectory), "PYTHONDONTWRITEBYTECODE": "1"]
         return HostedPreparationPlan(connectionID: c.id, agent: agent, model: c.model, provider: c.provider,
             runDirectory: run, homeDirectory: home, profilePath: profilePath, configPath: configPath,
             recordPath: record, executable: r.pythonExecutable, arguments: args, environment: env, profile: profile, kitConfig: config)
+    }
+}
+
+public extension HostedPreparation {
+    /// One Roof review R3 #1 · the read/edit deny rules of every agentic-engineering kit checked out in the workspace
+    /// (`<ws>/<x>/kit/permissions/*.yaml` or `<ws>/<x>/<y>/kit/permissions/*.yaml`, `- {action: …, pattern: "…", why: …}`
+    /// lines). On a Mac with the owner's kit this restores the kit's real folder names; elsewhere it finds nothing.
+    /// Review R4 · the real folders under `workspace` (four levels down, skipping hidden, build and dependency folders)
+    /// whose name a `**/<name>/**` pattern gives, by full path.
+    static func foldersNamed(by patterns: [String], in workspace: String, depth: Int = 4) -> [String] {
+        let names = Set(patterns.compactMap { p -> String? in
+            guard p.hasPrefix("**/"), p.hasSuffix("/**") else { return nil }
+            let n = String(p.dropFirst(3).dropLast(3))
+            return n.isEmpty || n.contains("/") || n.contains("*") ? nil : n
+        })
+        guard !names.isEmpty else { return [] }
+        let fm = FileManager.default, skip: Set<String> = ["node_modules", ".build", "build", "dist", "DerivedData", "Pods", ".venv", "venv"]
+        var out: [String] = []
+        func walk(_ dir: String, _ level: Int) {
+            guard level < depth, let items = try? fm.contentsOfDirectory(atPath: dir) else { return }
+            for n in items where !n.hasPrefix(".") && !skip.contains(n) {
+                let p = dir + "/" + n
+                var d: ObjCBool = false
+                guard fm.fileExists(atPath: p, isDirectory: &d), d.boolValue else { continue }
+                if names.contains(n) { out.append(fullPath(p)); continue }
+                walk(p, level + 1)
+            }
+        }
+        walk((Workspace.expand(workspace) as NSString).standardizingPath, 0)
+        return out.sorted()
+    }
+
+    static func workspaceKitDenyRules(workspace: String) -> [[String: String]] {
+        let fm = FileManager.default
+        let ws = (Workspace.expand(workspace) as NSString).standardizingPath
+        func dirs(_ p: String) -> [String] {
+            ((try? fm.contentsOfDirectory(atPath: p)) ?? []).filter { !$0.hasPrefix(".") }.map { p + "/" + $0 }
+                .filter { var d: ObjCBool = false; return fm.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }
+        }
+        let level1 = dirs(ws)
+        let roots = level1 + level1.flatMap(dirs)
+        let rule = try? NSRegularExpression(pattern: #"^\s*-\s*\{\s*action:\s*(read|edit)\s*,\s*pattern:\s*"([^"]+)""#)
+        var out: [[String: String]] = []
+        for r in roots {
+            let perms = r + "/kit/permissions"
+            for f in ((try? fm.contentsOfDirectory(atPath: perms)) ?? []).sorted() where f.hasSuffix(".yaml") {
+                guard let text = try? String(contentsOfFile: perms + "/" + f, encoding: .utf8) else { continue }
+                // Review R4 (Codex #3): only entries under the top-level `deny:` section (allow / ask entries are not denies).
+                var inDeny = false
+                for line in text.split(separator: "\n").map(String.init) {
+                    if let c = line.first, !c.isWhitespace, c != "#", c != "-" { inDeny = line.hasPrefix("deny:") }
+                    guard inDeny else { continue }
+                    let ns = line as NSString
+                    guard let m = rule?.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
+                    let rr: [String: String] = ["action": ns.substring(with: m.range(at: 1)), "pattern": ns.substring(with: m.range(at: 2)),
+                                                "why": "the workspace kit's own rule (One Roof)"]
+                    if !out.contains(where: { $0["pattern"] == rr["pattern"] && $0["action"] == rr["action"] }) { out.append(rr) }
+                }
+            }
+        }
+        return out
+    }
+
+    /// ONR-78 review R1 #1 · the credential folders to keep off limits: `paths` (each key's folder inside the session's
+    /// root, never the root itself or a folder that contains it) and `patterns` ("**/<name>/**" for a key folder inside the
+    /// workspace, so the same-named folder in any repository is denied too). A name that would cover the session's own
+    /// root, or the workspace, gives no pattern.
+    static func credentialFolderGuard(keyFiles: [String], root: String, workspace: String = Workspace.projectsRoot)
+        -> (paths: [String], patterns: [String]) {
+        let ws = fullPath(workspace), home = fullPath(NSHomeDirectory())
+        var paths: [String] = [], patterns: [String] = []
+        for kf in keyFiles where kf.hasPrefix("/") || kf.hasPrefix("~/") {
+            let folder = (fullPath(kf) as NSString).deletingLastPathComponent
+            guard folder != "/", folder != home, folder != ws, !inside(root, folder) else { continue }
+            if inside(folder, root), !paths.contains(folder) { paths.append(folder) }
+            let name = (folder as NSString).lastPathComponent
+            guard inside(folder, ws), !name.isEmpty, !name.contains("*"),
+                  !(root + "/").contains("/" + name + "/"), !(ws + "/").contains("/" + name + "/") else { continue }
+            let pattern = "**/" + name + "/**"
+            if !patterns.contains(pattern) { patterns.append(pattern) }
+        }
+        return (paths, patterns)
     }
 }
 
@@ -311,6 +508,7 @@ public extension HostedPreparation {
         if env["PATH"] == nil { env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" }
         if env["USER"] == nil { env["USER"] = NSUserName() }
         for (key, value) in extra where key == "PYTHONPATH" { env[key] = value }
+        env["PYTHONDONTWRITEBYTECODE"] = "1"   // review R3 #3: never into the signed app's bundled kit
         return env
     }
 
@@ -348,6 +546,15 @@ public extension HostedPreparation {
               object["ready"] as? Bool == true, object["agent"] as? String == p.agent.rawValue,
               object["provider"] as? String == p.provider.rawValue, object["model"] as? String == p.model else {
             throw HostedSetupError.failed("Hosted setup did not verify the guard, pinned agent and remaining reservation budget. Check the runtime installation, current prices and connection limits.")
+        }
+        // ONR-141: OpenCode's plugin package comes from One Roof's read-only cache (built once per version), cloned into
+        // this run's own home, instead of a 55 s install on first start. No cache yet: OpenCode installs it as before.
+        if p.agent == .opencode, let v = object["version"] as? String {
+            var storage = p.runDirectory as NSString   // <storage>/connections/<id>/runs/<run>
+            for _ in 0..<4 { storage = storage.deletingLastPathComponent as NSString }
+            if HostedDepsCache.apply(cache: HostedDepsCache.cacheDirectory(storage: storage as String, version: v), home: p.homeDirectory) {
+                NSLog("One Roof: OpenCode %@ plugin package cloned from the cache into the run home (ONR-141)", v)
+            }
         }
         return HostedPreparedLaunch(connectionID: p.connectionID, agent: p.agent, provider: p.provider, model: p.model,
             executable: p.executable, arguments: p.arguments, environment: p.environment, homeDirectory: p.homeDirectory,
@@ -403,7 +610,10 @@ public extension HostedPreparedLaunch {
         let flags = ["--agent", "--binary", "--home", "--cwd", "--profile", "--record", "--timeout"]
         guard arguments.count == 2 + flags.count * 2,
               Array(arguments.prefix(2)) == ["-m", "ae.hostedsession"],
-              executable.hasPrefix("/"), environment.count == 1,
+              executable.hasPrefix("/"),
+              // PYTHONPATH, plus (One Roof review R3 #3) PYTHONDONTWRITEBYTECODE=1 on launches prepared since; nothing else.
+              Set(environment.keys).isSubset(of: ["PYTHONPATH", "PYTHONDONTWRITEBYTECODE"]),
+              environment["PYTHONDONTWRITEBYTECODE"].map({ $0 == "1" }) ?? true,
               let kit = environment["PYTHONPATH"], kit.hasPrefix("/") else { return false }
         var values: [String: String] = [:]
         for (i, flag) in flags.enumerated() {
@@ -429,9 +639,32 @@ public extension HostedPreparedLaunch {
 /// Small read-only usage view. Reservations are estimates; provider billing is never inferred.
 public struct HostedSessionUsage: Equatable, Sendable {
     public var requests: Int
+    /// What the ledger holds: confirmed spend plus the whole estimate of every failed or in-flight request.
     public var reservedUSD: Double
-    public var ceilingUSD: Double
+    /// Nil: no dollar ceiling (ONR-200).
+    public var ceilingUSD: Double?
     public var reportedTokens: Int?
+    /// Review (Codex, loop 3): the provider-reported cost of answered requests only (the kit's `settled_usd`); nil on a
+    /// ledger written before the kit recorded it.
+    public var settledUSD: Double? = nil
+    /// Review (Antigravity, loop 3 R2): the estimates of failed and in-flight requests, as the kit records them
+    /// (`held_usd`); nil on older ledgers, where it can only be derived (inexact when an answer cost more than its bound).
+    public var heldUSD: Double? = nil
+
+    /// The one line the session popover shows. Only `settledUSD` is called spent; the rest is labelled as estimates.
+    public var line: String {
+        if let cap = ceilingUSD {
+            return String(format: "%d requests · $%.4f reserved / $%.2f session ceiling", requests, reservedUSD, cap)
+        }
+        guard let spent = settledUSD else {
+            return String(format: "%d requests · $%.4f held (estimates; provider cost not recorded) · no ceiling", requests, reservedUSD)
+        }
+        let held = heldUSD ?? max(0, reservedUSD - spent)
+        return held < 0.00005
+            ? String(format: "%d requests · $%.4f spent (provider-reported) · no ceiling", requests, spent)
+            : String(format: "%d requests · $%.4f spent (provider-reported) + $%.4f held (estimates for failed or in-flight requests) · no ceiling",
+                     requests, spent, held)
+    }
 
     public static func read(_ launch: HostedPreparedLaunch) -> HostedSessionUsage? {
         func object(_ path: String) -> [String: Any]? {
@@ -441,10 +674,11 @@ public struct HostedSessionUsage: Equatable, Sendable {
             return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         }
         guard let profile = object(launch.profilePath), profile["model"] as? String == launch.model,
-              let cap = profile["budget_usd"] as? Double, let ledger = profile["ledger"] as? String else { return nil }
+              let ledger = profile["ledger"] as? String else { return nil }
+        let cap = profile["budget_usd"] as? Double
         let counters = object(ledger)
         if FileManager.default.fileExists(atPath: ledger), counters == nil { return nil }
-        guard cap.isFinite, cap > 0 else { return nil }
+        if let cap, !(cap.isFinite && cap > 0) { return nil }
         let record = object(launch.recordPath)
         let rows = record?["requests"] as? [[String: Any]] ?? []
         let totals = rows.compactMap { ($0["usage"] as? [String: Any])?["total_tokens"] as? Int }.filter { $0 >= 0 }
@@ -452,7 +686,8 @@ public struct HostedSessionUsage: Equatable, Sendable {
         for n in totals { let sum = total.addingReportingOverflow(n); total = sum.partialValue; overflow = overflow || sum.overflow }
         return HostedSessionUsage(requests: counters?["requests"] as? Int ?? 0,
             reservedUSD: counters?["reserved_usd"] as? Double ?? 0, ceilingUSD: cap,
-            reportedTokens: totals.isEmpty || overflow ? nil : total)
+            reportedTokens: totals.isEmpty || overflow ? nil : total, settledUSD: counters?["settled_usd"] as? Double,
+            heldUSD: counters?["held_usd"] as? Double)
     }
 }
 
@@ -469,12 +704,14 @@ public extension HostedPreparedLaunch {
               let data = try? Data(contentsOf: URL(fileURLWithPath: profilePath)),
               let profile = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               profile["key_file"] as? String == HostedPreparation.fullPath(c.keyFile),
-              profile["price_checked"] as? String == c.priceChecked,
-              c.priceChecked == HostedConnection.today() else { return false }
+              profile["price_checked"] as? String == c.effectivePriceChecked(),
+              c.effectivePriceChecked() == HostedConnection.today() else { return false }
         let expected: [String: Double] = ["input_per_million": c.inputPerMillion, "output_per_million": c.outputPerMillion,
-            "budget_usd": c.sessionBudgetUSD, "shared_budget_usd": c.sharedBudgetUSD, "max_requests": Double(c.maxRequests),
-            "max_output_tokens": Double(c.maxOutputTokens), "max_request_bytes": Double(c.maxRequestBytes), "max_turns": Double(c.maxTurns)]
-        return expected.allSatisfy { (profile[$0.key] as? Double) == $0.value }
+            "max_output_tokens": Double(c.maxOutputTokens)]
+        guard (profile["context_tokens"] as? Int) == c.contextTokens, profile["uncapped"] as? Bool == true,
+              profile["budget_usd"] == nil, profile["max_requests"] == nil, profile["max_turns"] == nil else { return false }
+        // Review R1: JSON brings 0.0163 back as 0.016299999999999999; compare within a rounding margin, not exactly.
+        return expected.allSatisfy { e in (profile[e.key] as? Double).map { abs($0 - e.value) <= 1e-9 * max(1, abs(e.value)) } ?? false }
     }
 }
 
@@ -499,9 +736,10 @@ public enum HostedRoutePicker {
         return errors(route, c, now).first
     }
 
-    /// The route a family defaults to: the cheapest launchable one, else the cheapest with a saved connection, else the cheapest.
+    /// The route a family defaults to: the first launchable one, else the first with a saved connection, else the first,
+    /// in provider preference order (Fireworks, OpenRouter, Together), cheapest first within a provider.
     public static func best(_ routes: [HostedModel], in connections: [HostedConnection], now: Date = Date()) -> HostedModel? {
-        let sorted = routes.sorted { $0.inputPerMillion < $1.inputPerMillion }
+        let sorted = routes.sorted(by: HostedProvider.preferred)
         return sorted.first { isLaunchable($0, in: connections, now: now) }
             ?? sorted.first { r in connections.contains { $0.provider == r.provider } }
             ?? sorted.first

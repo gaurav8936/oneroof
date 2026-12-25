@@ -219,6 +219,13 @@ enum SelfTestScript {
         case "table": app.main.terminalArea.toggleTable(app.main.terminalArea.focusedPane); delay = 2.5
         case "compose": app.main.terminalArea.toggleComposer(app.main.terminalArea.focusedPane); delay = 1.5
         case "tablescroll": app.main.terminalArea.scrollTables(toEnd: arg == "right"); delay = 0.8
+        case "columnwidth":   // ONR-54: `columnwidth <pt>`: the Sessions column at a known width, so a journey can grab its edge
+            if let w = Double(arg) { app.main.win.columnWidth = w; app.main.v2ApplyLayout(animated: false) }
+            delay = 1
+        case "railwidth":   // ONR-198: `railwidth <pt>`: the rail open at a known width, so a journey's points don't move
+            // with the width the profile copied from the owner's own window (66 = V2Layout.railWidth, the default).
+            if let w = Double(arg) { app.main.win.railFolded = false; app.main.win.railWidth = w; app.main.v2ApplyLayout(animated: false) }
+            delay = 1
         case "strayfiles": app.main.filesItemRef.isCollapsed = false; delay = 1   // LAB-1306: the classic panel shows
         case "togglefiles": app.main.toggleFiles(); delay = 1.5
         case "panels":

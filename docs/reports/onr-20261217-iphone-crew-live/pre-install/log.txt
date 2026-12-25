@@ -1,0 +1,2 @@
+19:21:07 FAIL V0 the Mac advertises session.new.crew and the helper returns crewArgs=true · {"version": "2.2.6-dev.16+fcc2b315", "actions": ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue", "session.schedule", "session.new", "work.plan", "work.start"], "crewArgs": null, "roles": 0}
+19:21:07 NOT READY · this Mac/helper is on the legacy path (install One Roof with ONR-154 and helper 0.23.2); exit 2

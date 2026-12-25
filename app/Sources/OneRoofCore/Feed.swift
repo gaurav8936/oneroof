@@ -1,7 +1,7 @@
 import Foundation
 
 // The FYI feed (v2, ENGINES §2): what happened across all windows, newest first. It never asks for input; anything
-// that needs a reply becomes a Decision instead. 200 events in memory, 7 days in SQLite (SessionStore.pruneFeed).
+// that needs a reply becomes a Decision instead. 200 events in memory; SQLite keeps every event (ONR-101: no age-based purge).
 
 public enum FeedKind: String, Codable, CaseIterable, Sendable {
     case stepDone, finding, choice, subagents, done, rotated, error

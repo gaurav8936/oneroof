@@ -130,6 +130,14 @@ enum DemoMac {
             return ["issues": [] as [Any]]
         case ("POST", 1, "sessions"):
             throw BridgeError(message: "The demo Mac can't start sessions. Pair your own Mac to start one.")
+        case ("GET", 2, "mac") where rest[1] == "actions":   // ONR-155: the Mac's app takes a Crew (helper 0.23.2)
+            return ["reading": true, "version": "demo", "actions": ["session.new", "session.new.crew"], "crewArgs": true,
+                    "roles": [["id": "reviewer", "title": "Reviewer", "about": "Finds what is wrong with each change before you see it.", "trigger": "eachChange"],
+                              ["id": "verifier", "title": "Verifier", "about": "Runs the checks and confirms the change does what it says.", "trigger": "eachChange"],
+                              ["id": "test-writer", "title": "Test writer", "about": "Adds the missing tests for each change.", "trigger": "eachChange"],
+                              ["id": "plan-reviewer", "title": "Plan reviewer", "about": "Reads the plan before any code.", "trigger": "plan"]]]
+        case ("POST", 2, "mac") where rest[1] == "session":
+            throw BridgeError(message: "The demo Mac can't start sessions, with or without a crew. Pair your own Mac to start one.")
         case ("GET", 1, "files"):   // LAB-2828
             return ["files": demoFiles.map(\.row), "sessions": fakes.count]
         default:

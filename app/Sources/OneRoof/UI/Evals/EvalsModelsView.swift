@@ -51,20 +51,32 @@ struct OpenWeightFamily: Identifiable, Equatable {
         v < 0.1 ? String(format: "%.3f", v) : String(format: "%.2f", v)
     }
 
-    /// Grouped open-weight catalog derived directly from `HostedModel.verified`, ordered lowest-cost first.
+    /// Grouped open-weight catalog derived directly from `HostedModel.verified`. ONR-79: every model in the verified
+    /// list gets a card (known ones in this order, any new one after them); a model with no verified route has none.
     static let all: [OpenWeightFamily] = {
+        let checked = "Passed One Roof's coding check on OpenCode and Goose (2026-12-16)."
         let meta: [(name: String, lab: String, note: String, sub: AgentKind?)] = [
-            ("GLM-5.3-Flash", "Z.ai", "Fastest & cheapest verified open-weight coding model; 9× cheaper on OpenRouter than Together/Fireworks.", nil),
-            ("DeepSeek V4.1 Flash", "DeepSeek", "Strong reasoning & code generation at $0.045/M input on OpenRouter.", nil),
+            ("GLM-5.3-Flash", "Z.ai", "Fastest & cheapest verified open-weight coding model. " + checked, nil),
+            ("DeepSeek V4.1 Flash", "DeepSeek", "Strong reasoning & code generation at a low input price. " + checked, nil),
             ("Qwen3-Coder-Next", "Alibaba · Qwen", "Code-specialized Qwen3 family. Use OpenRouter (Together rejected FP8 HTTP 400).", nil),
             ("gpt-oss-120b", "OpenAI OSS", "Open-weight 120B model verified across Together, Fireworks, and OpenRouter.", nil),
             ("MiniMax M3", "MiniMax", "Long-context open-weight model verified across all three hosted providers.", nil),
-            ("Devstral 2 (2512)", "Mistral AI", "Mistral's agentic software-engineering model, verified on OpenRouter.", nil),
             ("Kimi K2.7 Code", "Moonshot AI", "Available via flat Kimi Code subscription ($0 API) or pay-as-you-go on OpenRouter.", .kimi),
+            ("MiniMax M3.1 Flash", "MiniMax", "Low-cost MiniMax; the least steady in the check (one Goose retry). " + checked, nil),
+            ("Nemotron Lightning 3.5", "NVIDIA", "30B (3B active) model, the cheapest per token. " + checked, nil),
+            ("HY4 Flash", "Tencent", "Low-cost Tencent model. " + checked, nil),
+            ("Inkling 2 Small", "Thinking Machines", "Listed as general-purpose, yet fixed the bug on both harnesses. " + checked, nil),
+            ("GLM-5.3", "Z.ai", "The full GLM 5.3 (the cost/perf lab's default). " + checked, nil),
+            ("Muse Spark Open", "Meta", "Capable but the slowest in the check (151 s on OpenCode). " + checked, nil),
+            ("Kimi K3", "Moonshot AI", "Moonshot's flagship; the highest output price here. " + checked, nil),
         ]
         let byName = Dictionary(grouping: HostedModel.verified, by: \.displayName)
-        return meta.map { item in
+        let known = Set(meta.map(\.name))
+        let extra = byName.keys.filter { !known.contains($0) }.sorted()
+            .map { (name: $0, lab: byName[$0]?.first?.provider.displayName ?? "", note: "Verified open-weight coding model.", sub: AgentKind?.none) }
+        return (meta + extra).compactMap { item in
             let routes = (byName[item.name] ?? []).sorted { $0.inputPerMillion < $1.inputPerMillion }
+            guard !routes.isEmpty else { return nil }
             return OpenWeightFamily(id: item.name, displayName: item.name, lab: item.lab, note: item.note, hasSubscriptionCLI: item.sub, routes: routes)
         }
     }()
@@ -73,6 +85,18 @@ struct OpenWeightFamily: Identifiable, Equatable {
 /// LAB-3134 · `Evals › Models` — side-by-side comparison of closed-weight subscriptions and verified open-weight models
 /// across Together AI, Fireworks, and OpenRouter, with cost intelligence, empirical rejections, and 1-click session launch.
 struct EvalsModelsView: View {
+    /// The cheapest and dearest route (by input price) of each model with more than one, from `HostedModel.verified`.
+    static var costSpread: String {
+        let lines = OpenWeightFamily.all.compactMap { f -> String? in
+            let r = f.routes.sorted { $0.inputPerMillion < $1.inputPerMillion }
+            guard let lo = r.first, let hi = r.last, r.count > 1, lo.inputPerMillion > 0, hi.inputPerMillion > lo.inputPerMillion else { return nil }
+            let x = hi.inputPerMillion / lo.inputPerMillion
+            return "\(f.displayName): \(lo.provider.displayName) $\(OpenWeightFamily.fmt(lo.inputPerMillion)) / $\(OpenWeightFamily.fmt(lo.outputPerMillion)) per M, "
+                + "~\(String(format: x < 10 ? "%.1f" : "%.0f", x))× cheaper on input than \(hi.provider.displayName) ($\(OpenWeightFamily.fmt(hi.inputPerMillion)))."
+        }
+        return lines.isEmpty ? "Each model is offered on one provider." : lines.prefix(3).joined(separator: " ")
+    }
+
     @ObservedObject var model: AppModel
     @ObservedObject var win: WindowState
     @Environment(\.theme) private var t
@@ -435,7 +459,7 @@ struct EvalsModelsView: View {
                 )
                 findingCard(
                     title: "Cost spreads across providers",
-                    body: "GLM-5.3-Flash on OpenRouter ($0.0163 / $0.1479 per M) is ~9× cheaper on input than Together AI or Fireworks ($0.15 / $0.50). DeepSeek V4.1 Flash on OpenRouter ($0.045 / $0.50) is ~6.7× cheaper on input than Together ($0.30 / $1.20).",
+                    body: Self.costSpread,   // ONR-79 review R1 #3: from the verified list, never stale numbers
                     icon: "chart.line.downtrend.xyaxis"
                 )
                 findingCard(
