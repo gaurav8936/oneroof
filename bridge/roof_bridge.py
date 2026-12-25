@@ -4201,8 +4201,10 @@ class Handler(BaseHTTPRequestHandler):
                 if method == "GET" and parts == ["ship", "targets"]:
                     return 200, runplus2.targets()
                 if method == "GET" and parts == ["ship", "package"]:
-                    projects = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
-                    return 200, runplus2.package(projects, (q.get("project") or [""])[0])
+                    # ONR-237/232: never name it `projects`: that makes the module's projects() a local in route()
+                    # and GET /api/projects (the phone's folder search) failed with UnboundLocalError since 0.23.0.
+                    plist = buildplus.projects(sandbox.project_roots(), parity.read_defaults())
+                    return 200, runplus2.package(plist, (q.get("project") or [""])[0])
                 if method == "GET" and parts == ["loops"]:
                     return 200, runplace.loops(root, ledger)
                 if method == "POST" and len(parts) == 3 and parts[1] == "outcomes":

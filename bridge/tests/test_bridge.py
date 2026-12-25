@@ -440,6 +440,16 @@ class ReviewFixes(unittest.TestCase):
         finally:
             shutil.rmtree(d)
 
+class RouteNames(unittest.TestCase):
+    """ONR-232: route() calls module functions by name (projects() for GET /api/projects); a local of the same name
+    shadows them for the whole function (UnboundLocalError, 0.23.0 to 0.24.0)."""
+
+    def test_route_does_not_shadow_module_functions(self):
+        local = set(rb.Handler.route.__code__.co_varnames)
+        shadowed = sorted(n for n in local if callable(getattr(rb, n, None)) and not isinstance(getattr(rb, n), type))
+        self.assertNotIn("projects", local)
+        self.assertEqual(shadowed, [], "locals in route() hide module functions: %s" % shadowed)
+
 
 if __name__ == "__main__":
     unittest.main()
