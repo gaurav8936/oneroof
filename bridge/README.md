@@ -566,3 +566,11 @@ Tests: `tests/test_studio.py` (also checks the built-in recipe ids still match t
 
 Not through the relay yet: a localhost page opens through the preview proxy, which needs home Wi-Fi or Tailscale.
 Tests: `tests/test_machine.py`, `tests/test_runplace.py`.
+
+### 0.24.0 · iPhone windows and session activity
+
+Run `bash bridge/install.sh` from the checkout on the paired Mac to update the login
+helper. This restarts the helper and keeps pairing. The app needs no Mac production release.
+GET /api/sessions optionally includes ordered windows (id, name, older) and windowId on
+mapped rows. GET /api/sessions/{id}/subagents may include live descendant processes
+(pid, executable name and elapsed time). Missing fields mean unavailable data.

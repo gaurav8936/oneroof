@@ -7,6 +7,7 @@
 //   swift scripts/ax-drive.swift <pid> tree [depth]                 print the window's element tree (role, title, value)
 //   swift scripts/ax-drive.swift <pid> texts                        every static text in the main window, in order
 //   swift scripts/ax-drive.swift <pid> press "<button title>"       press the first button with that title
+//   AX_WINDOW="QA" swift scripts/ax-drive.swift <pid> texts          aim at the window with that title (default: "One Roof", else the first)
 import ApplicationServices
 import Foundation
 
@@ -44,6 +45,11 @@ func menuItems(_ top: AXUIElement) -> [AXUIElement] {
 }
 func mainWindow() -> AXUIElement? {
     let wins = (attr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+    // ONR-149 QA: AX_WINDOW=<title> aims at that window (exact title, then prefix); One Roof's QA runs open their own
+    // "QA" window, and the first window is often another one.
+    if let want = ProcessInfo.processInfo.environment["AX_WINDOW"], !want.isEmpty {
+        if let w = wins.first(where: { str($0, kAXTitleAttribute) == want }) ?? wins.first(where: { str($0, kAXTitleAttribute).hasPrefix(want) }) { return w }
+    }
     return wins.first { str($0, kAXTitleAttribute) == "One Roof" } ?? wins.first
 }
 func walk(_ e: AXUIElement, depth: Int = 0, max: Int, visit: (AXUIElement, Int) -> Bool) {

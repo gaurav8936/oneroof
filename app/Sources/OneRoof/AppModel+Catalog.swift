@@ -27,13 +27,28 @@ extension AppModel {
             i = back
         }
         let action = SessionCatalog.resume(for: i.session, state: catalogState(i))
-        if action != .open { catalogNotes[id] = .starting(Date()); catalogPending = id }
+        // ONR-80 (review R1 #3): errors raised while this call runs belong to this row; later ones arrive by id.
+        catalogResume.begin(id, waits: action != .open)
+        defer { catalogResume.endCall() }
         switch action {
-        case .open: catalogNotes[id] = nil; reveal(i)
+        case .open: reveal(i)
         case .claude: resume(i)
+        case .agent: resumeAgent(i)   // ONR-80
         case .terminal, .launch: launch(i)
         case let r: lastError = r.why
         }
+    }
+
+    /// ONR-90 · View from All sessions: the session in its window, on its Crew tab. Nothing starts or resumes; an
+    /// archived one is only shown (it stays archived).
+    func catalogView(_ id: String) {
+        guard let i = item(id) else { return }
+        reveal(i)
+        let w = window(workspaceId(of: i)) ?? active
+        w.selectedId = i.id
+        w.traceFocus = i.id
+        w.v2Trace = false
+        show(.subagents, in: w)
     }
 
     /// LAB-1538 · Close from All sessions: end what runs for it (agent, shell, holder); the row stays.
@@ -92,8 +107,3 @@ extension SessionSearch {
     }
 }
 
-/// LAB-1584 · the answer to a catalog row's Resume, shown on the row.
-enum CatalogNote: Equatable {
-    case starting(Date)
-    case failed(String)
-}

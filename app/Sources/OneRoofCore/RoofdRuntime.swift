@@ -388,7 +388,8 @@ public final class RoofdRuntime: SessionRuntime, @unchecked Sendable {
         let bytes = agent.map { AgentTyping.payload(text, agent: $0) } ?? Array(text.utf8)
         try call("input", ["id": id, "bytes_b64": Data(bytes).base64EncodedString()])
         usleep(useconds_t(AgentTyping.enterDelay(bytes: bytes.count) * 1_000_000))
-        try call("input", ["id": id, "text": "\r"])
+        // ONR-149 review R3 #4: the text is in; only Enter failed. Say so, so a retry presses Enter, not pastes again.
+        do { try call("input", ["id": id, "text": "\r"]) } catch { throw SubmitEnterNotSent(underlying: "\(error)") }
     }
 
     public func type(pane: String, text: String) throws { try call("input", ["id": pane, "text": text]) }

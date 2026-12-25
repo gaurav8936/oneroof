@@ -1,0 +1,161 @@
+{
+  "id": "onr-bugs-and-asks-20261216",
+  "title": "ONR bugs and asks (2026-12-16): open-weight, keys, resume, review loop",
+  "summary": "Checks the enhancements shipped in 2.2.6-dev.7 through One Roof itself: open-weight sessions on Fireworks coding models (ONR-78, ONR-79), a missing key or sign-in said and fixed in place (ONR-82), Resume for every agent (ONR-80), the review loop following worktree work per change (ONR-83), and QA › Run itself (ONR-89).",
+  "project": "ONR-BUGS-AND-ASKS",
+  "initiative": "One Roof",
+  "issues": [
+    "ONR-78",
+    "ONR-79",
+    "ONR-80",
+    "ONR-82",
+    "ONR-83",
+    "ONR-89"
+  ],
+  "agent": "claude",
+  "skill": "verifier",
+  "context": [
+    "The app under test is /Applications/One Roof.app (check its version first, scenario release-01). Its source is ~/Projects/labs/oneroof; its help pages are in /Applications/One Roof.app/Contents/Resources/help/.",
+    "You can drive the running app through the macOS Accessibility API: swift ~/Projects/labs/oneroof/app/scripts/ax-drive.swift <pid> menus | menu \"<Menu>\" \"<Item>\" | texts | tree [depth] | press \"<button title>\". Get the pid with: pgrep -f '/Applications/One Roof.app/Contents/MacOS/OneRoof'. If it says Accessibility is not allowed, mark the scenarios that need it blocked with that reason.",
+    "One Roof's data: sessions in ~/Library/Application Support/One Roof/sessions.sqlite (table sessions: id, json, updated) — open it read-only (sqlite3 -readonly). Hosted runtime: ~/Library/Application Support/One Roof/HostedRuntime. Pasted keys: ~/Library/Application Support/One Roof/HostedKeys.",
+    "Never paste or read an API key value, never print a key file. Do not start paid model calls. Close every sheet you open (Cancel) and every session you start, unless a scenario says otherwise.",
+    "Files you make go in the run's files folder named in the Rules below (screens as text dumps are fine)."
+  ],
+  "scenarios": [
+    {
+      "id": "release-01",
+      "title": "The installed app is the dev build under test",
+      "area": "release",
+      "issue": "ONR-89",
+      "steps": [
+        "Run: bash ~/Projects/_common/scripts/release/oneroof-install.sh --check",
+        "Note the installed and running versions."
+      ],
+      "expected": "Installed and running versions match and are 2.2.6-dev.7+9108a2ee or later (a later dev build includes QA › Run).",
+      "evidence": "The --check output."
+    },
+    {
+      "id": "openweight-01",
+      "title": "Open-Weight offers the Fireworks coding models, and only open-weight coding ones",
+      "area": "open-weight",
+      "issue": "ONR-79",
+      "steps": [
+        "Read the model table in /Applications/One Roof.app/Contents/Resources/help/hosted-agents.md (between MODEL-TABLE-BEGIN and MODEL-TABLE-END) and the 'left out' list after it.",
+        "With ax-drive: open File › New Session (find the exact menu item with `menus`), choose the Open-Weight tab (press \"Open-Weight\"), dump `texts`, then press Cancel.",
+        "Compare the card names on screen with the table."
+      ],
+      "expected": "Fireworks rows include GLM-5.3-Flash, GLM-5.3, Kimi K3, DeepSeek V4.1 Flash, MiniMax M3, MiniMax M3.1 Flash, Inkling 2 Small, Nemotron Lightning 3.5, HY4 Flash, Muse Spark Open and gpt-oss-120b. Inkling 2 Mini, Qwen 4 Max and Devstral 2 are listed as left out with reasons and do not appear as cards. Each card on screen has at least one route.",
+      "evidence": "The table rows you counted and the on-screen card names.",
+      "drivesUI": true
+    },
+    {
+      "id": "openweight-02",
+      "title": "The app carries what OpenCode and Goose need to start",
+      "area": "open-weight",
+      "issue": "ONR-78",
+      "steps": [
+        "ls '/Applications/One Roof.app/Contents/Resources/agentic_engineering' and look for ae/hostedsession.py and kit/ inside the bundled deck (find it with: find '/Applications/One Roof.app/Contents/Resources/agentic_engineering' -name hostedsession.py -maxdepth 4).",
+        "Run \"$HOME/Library/Application Support/One Roof/HostedRuntime/bin/opencode\" --version and \"$HOME/Library/Application Support/One Roof/HostedRuntime/bin/goose\" --version.",
+        "Read the saved hosted runtime's kit folder from Settings (ax-drive: open Settings, find Hosted coding / Seats & accounts) or skip that step if it is not reachable, saying so."
+      ],
+      "expected": "The bundled deck holds ae/hostedsession.py and kit/; OpenCode reports 1.19.5 and Goose 1.57.0.",
+      "evidence": "The find and --version output."
+    },
+    {
+      "id": "keys-01",
+      "title": "A missing Fireworks key is said in place, with Add key",
+      "area": "keys",
+      "issue": "ONR-82",
+      "steps": [
+        "Check whether a Fireworks key file is saved: ls -l \"$HOME/Library/Application Support/One Roof/HostedKeys/\" (names only).",
+        "With ax-drive: open New Session, Open-Weight tab, pick a card that has a Fireworks route (e.g. press \"Kimi K3\"), press the Fireworks route, dump `texts`.",
+        "Do NOT press Add key and never paste anything. Press Cancel."
+      ],
+      "expected": "If no Fireworks key is saved, the sheet says 'Fireworks key missing' and offers 'Add Fireworks key…', and Launch is not available. If a key is saved, the route shows ready instead — say which case you saw.",
+      "evidence": "The texts dump lines about the route and key.",
+      "drivesUI": true
+    },
+    {
+      "id": "keys-02",
+      "title": "A signed-out subscription seat says so, with Sign in",
+      "area": "keys",
+      "issue": "ONR-82",
+      "steps": [
+        "Find which Codex homes exist: ls -d ~/.codex ~/.codex-* and which hold auth.json (names only, never contents).",
+        "With ax-drive: open New Session, Closed-Weight tab, press \"Codex\", then each Codex seat chip shown; dump `texts` each time. Press Cancel.",
+        "Do not press Sign in."
+      ],
+      "expected": "A seat whose home has no auth.json with a token shows '<seat> is not signed in' and 'Sign in…'; a signed-in seat shows no such notice. Gemini never shows the notice (it may use an API key).",
+      "evidence": "Which homes have auth.json, and the notice lines per seat.",
+      "drivesUI": true
+    },
+    {
+      "id": "resume-01",
+      "title": "Older sessions of every agent offer Resume",
+      "area": "resume",
+      "issue": "ONR-80",
+      "steps": [
+        "Read-only, count History rows per agent: sqlite3 -readonly \"$HOME/Library/Application Support/One Roof/sessions.sqlite\" \"select json_extract(json,'$.agent'), count(*) from sessions group by 1\".",
+        "With ax-drive: open All sessions (find it with `menus`, or the Sessions place), dump `texts`, and look at older Codex, Kimi, Antigravity, Gemini, OpenCode and Goose rows and their buttons.",
+        "Hover help is not needed; the button titles are enough."
+      ],
+      "expected": "Codex, Kimi, Antigravity and Gemini History rows show Resume (not 'Can't resume'); OpenCode/Goose rows say they start fresh; Claude rows show Resume.",
+      "evidence": "The counts and the rows/buttons you saw.",
+      "drivesUI": true
+    },
+    {
+      "id": "resume-02",
+      "title": "Resuming an older Codex session continues its own conversation",
+      "area": "resume",
+      "issue": "ONR-80",
+      "mayChange": true,
+      "steps": [
+        "Pick one Codex History row from the last 2 weeks whose folder and launch time have a rollout: rollouts are ~/.codex*/sessions/YYYY/MM/DD/rollout-*.jsonl, first line session_meta with id, cwd, timestamp (read only the first line).",
+        "Press its Resume in All sessions (ax-drive press on the row's Resume, or select the row and use the menu item if there is one).",
+        "Read the new terminal with ax-drive `texts` or the session's screen: the command should be codex … resume <the id you found>.",
+        "Close that session afterwards (do not send it any prompt)."
+      ],
+      "expected": "A Codex session starts in the row's folder and account with `resume <id>` matching the rollout you picked; no opening message is re-sent.",
+      "evidence": "The rollout id you expected and the command/screen you saw.",
+      "drivesUI": true
+    },
+    {
+      "id": "review-01",
+      "title": "The review loop counts rounds per change and keeps watching",
+      "area": "review-loop",
+      "issue": "ONR-83",
+      "steps": [
+        "Read-only: find the session named 'ONR: Bug Fixes - Open Weight Models & Older sessions (resume)' in sessions.sqlite and print its orchestration's reviewPhase, currentRound, changeCount, changeStartRound, reviewBaselines keys.",
+        "Run the loop's tests in a fresh build folder: cd ~/Projects/labs/oneroof/app && swift test --filter 'ReviewPerChangeTests' (it may take a few minutes).",
+        "Check the help or popover text if reachable (optional)."
+      ],
+      "expected": "ReviewPerChangeTests pass. A session that has been reviewed shows per-change fields once a round ran on this build; a session saved before has none yet (say which you saw).",
+      "evidence": "The orchestration fields and the test summary line."
+    },
+    {
+      "id": "units-01",
+      "title": "The changed parts' own tests pass on this tree",
+      "area": "units",
+      "issue": "ONR-82",
+      "steps": [
+        "cd ~/Projects/labs/oneroof/app && swift test --filter 'MissingAccessTests|AgentResumeTests|HostedModelListTests|HostedKeyAdoptionTests|HostedWorkspaceRootTests|SessionCatalogTests|QARunTests'"
+      ],
+      "expected": "Every selected test passes (0 failures).",
+      "evidence": "The last 'Executed N tests' line and any failure lines."
+    },
+    {
+      "id": "qa-01",
+      "title": "This run itself: started from QA, in Sessions, results flowing back",
+      "area": "qa",
+      "issue": "ONR-89",
+      "steps": [
+        "Read-only: in sessions.sqlite find the session whose tags include 'qa-run:' plus this run's id; note its name and agent.",
+        "Read ~/Library/Application Support/One Roof/qa/runs/<run id>/run.json and check its sessionId is that session.",
+        "After you have written at least 3 result lines, with ax-drive open QA (place QA), press \"Run\", then \"Results\", dump `texts`, and check your results show."
+      ],
+      "expected": "The run's session is a normal Claude session in Sessions (tagged qa-run:<id>), run.json points at it, and QA › Run › Results lists this run with the results written so far.",
+      "evidence": "The session row, run.json sessionId, and the Results texts.",
+      "drivesUI": true
+    }
+  ]
+}

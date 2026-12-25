@@ -76,6 +76,7 @@ struct PadHome: View {
             }
         }
         ticker(page)
+        DeskHome(mac: mac, page: page) // ONR-94
         HStack(alignment: .top, spacing: 14) {
             column("Needs you", page.needsYou, symbol: "tray.full", empty: "Nothing waits for you.")
             column("Working", page.working, symbol: "bolt.horizontal", empty: "No agent is working right now.")
@@ -181,6 +182,8 @@ struct PadHome: View {
     private func kindLabel(_ k: String) -> String {
         switch k {
         case "needsYou": return "DECIDE NOW"
+        case "seat": return "SEAT USAGE"
+        case "issue": return "WAITING IN LINEAR"
         case "loopsFailed": return "OVERNIGHT"
         case "loopsDecide": return "LOOPS TO DECIDE"
         case "mac": return "THE MAC"

@@ -10,6 +10,9 @@ struct PadProjectsList: View {
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @AppStorage("padProjectsTeam") private var team = ""
     @Binding var selected: String?
+    @State private var workspace = ""  // ONR-97
+    private var scoped: [RoadTeam] { teams.filter { workspace.isEmpty || $0.workspace == workspace } }
+    private var spaces: [String] { Array(Set(teams.compactMap(\.workspace))).sorted() }
     @State private var teams: [RoadTeam] = []
     @State private var error: String?
     @State private var loaded = false
@@ -17,9 +20,9 @@ struct PadProjectsList: View {
     private var look: Look { Look(stored: lookName) }
 
     private var shown: [RoadTeam] {
-        teams.filter { team.isEmpty || $0.key == team }.map { t in
+        scoped.filter { team.isEmpty || $0.id == team }.map { t in
             RoadTeam(key: t.key, name: t.name, projects: query.isEmpty ? t.projects : t.projects.filter {
-                $0.name.localizedCaseInsensitiveContains(query) })
+                $0.name.localizedCaseInsensitiveContains(query) }, workspace: t.workspace, workspaceName: t.workspaceName)
         }.filter { !$0.projects.isEmpty }
     }
 
@@ -28,22 +31,38 @@ struct PadProjectsList: View {
             Section {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
+                        if spaces.count > 1 {
+                            ForEach([""] + spaces, id: \.self) { id in
+                                Button(id.isEmpty ? "All workspaces" : teams.first { $0.workspace == id }?.workspaceName ?? id) {
+                                    workspace = id; team = ""
+                                    selected = shown.first.flatMap { t in t.projects.first.map { t.selection($0.code) } }
+                                }.buttonStyle(.bordered).tint(workspace == id ? look.accent : look.text2)
+                            }
+                            Divider()
+                        }
                         chip("All", "")
-                        ForEach(teams) { chip($0.key, $0.key) }
+                        ForEach(scoped) { chip($0.key + $0.suffix, $0.id) }
                     }
                 }
             }
             .listRowBackground(Color.clear)
             if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout) }
             if !loaded { ProgressView() }
+            if loaded && shown.isEmpty && error == nil {
+                Text("No open Linear projects match. Check your filters or Linear settings on the Mac.")
+                    .foregroundStyle(.secondary)
+            }
             ForEach(shown) { t in
                 Section {
                     ForEach(t.projects) { p in
-                        ProjectRow(project: p).tag(p.code)
-                            .listRowBackground(selected == p.code ? look.accent.opacity(0.22) : look.surface)
+                        VStack(alignment: .leading) {
+                            ProjectRow(project: p)
+                            if !t.suffix.isEmpty { Text(t.suffix).font(.caption).foregroundStyle(look.text2) }
+                        }.tag(t.selection(p.code))
+                            .listRowBackground(selected == t.selection(p.code) ? look.accent.opacity(0.22) : look.surface)
                     }
                 } header: {
-                    Text("\(t.key) · \(t.name) · \(t.projects.count)").font(.caption.weight(.bold)).foregroundStyle(look.text2)
+                    Text("\(t.key)\(t.suffix) · \(t.name) · \(t.projects.count)").font(.caption.weight(.bold)).foregroundStyle(look.text2)
                 }
             }
         }
@@ -72,8 +91,10 @@ struct PadProjectsList: View {
         do {
             let r = try await c.roadmap()
             teams = r.teams
-            error = r.linear == false ? (r.message ?? "Linear is not set up on this Mac") : nil
-            if selected == nil { selected = shown.first?.projects.first?.code }
+            error = r.message
+            if !spaces.contains(workspace) { workspace = "" }
+            if !scoped.contains(where: { $0.id == team }) { team = "" }
+            if selected == nil { selected = shown.first.flatMap { t in t.projects.first.map { t.selection($0.code) } } }
         } catch { self.error = DeskError.explain(error) }
         loaded = true
     }
@@ -143,6 +164,10 @@ struct PadProjectDetail: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     let code: String?
+    private var workspace: String {
+        guard let code, code.contains("|") else { return "primary" }
+        return String(code.prefix { $0 != "|" })
+    }
     @State private var project: RoadProject?
     @State private var error: String?
     @State private var states: [String] = []   // the project's team states (one call per project)
@@ -233,7 +258,7 @@ struct PadProjectDetail: View {
             } label: {
                 StatusChip(text: i.status ?? "", type: i.statusType)
             }
-            Button { newFrom = Ticket(key: i.key, title: i.title, status: i.status, project: project?.code, url: i.url) } label: {
+            Button { newFrom = Ticket(key: i.key, title: i.title, status: i.status, project: project?.code, url: i.url, workspace: workspace) } label: {
                 Image(systemName: "play.fill")
             }
             .buttonStyle(.borderless)
@@ -247,8 +272,8 @@ struct PadProjectDetail: View {
 
     private func load() async {
         guard let code, let c = model.client else { return }
-        do { project = try await c.project(code) } catch { self.error = DeskError.explain(error) }
-        if states.isEmpty, let first = project?.milestones?.flatMap(\.issues).first, let s = try? await c.states(first.key) {
+        do { project = try await c.project(code.components(separatedBy: "|").last ?? code, workspace: workspace) } catch { self.error = DeskError.explain(error) }
+        if states.isEmpty, let first = project?.milestones?.flatMap(\.issues).first, let s = try? await c.states(first.key, workspace: workspace) {
             states = s.states
         }
     }
@@ -256,7 +281,7 @@ struct PadProjectDetail: View {
     private func move(_ i: RoadIssue, to state: String) async {
         guard let c = model.client else { return }
         do {
-            let r = try await c.setState(i.key, state)
+            let r = try await c.setState(i.key, state, workspace: workspace)
             note = "\(r.key) → \(r.status)"
             await load()
         } catch { note = nil; self.error = DeskError.explain(error) }

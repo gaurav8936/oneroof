@@ -41,7 +41,7 @@ final class LoopScheduleTests: XCTestCase {
         let r = ScheduleRecord(sessionId: "s", schedule: .every(minutes: 60), armedAt: t0)
         XCTAssertTrue(ScheduleClock.rowLabel(r, now: t0)?.hasSuffix(" · every 1 h") == true)
         var once = ScheduleRecord(sessionId: "s", schedule: .tonight(hour: 2, minute: 0), armedAt: t0)
-        XCTAssertEqual(ScheduleClock.rowLabel(once, now: t0), "2:00 AM")
+        XCTAssertEqual(ScheduleClock.rowLabel(once, now: t0), "Scheduled · 2:00 AM")   // ONR-111
         once.lastRun = t0
         XCTAssertNil(ScheduleClock.rowLabel(once, now: t0))
     }

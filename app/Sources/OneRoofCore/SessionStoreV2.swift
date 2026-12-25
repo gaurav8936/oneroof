@@ -212,9 +212,10 @@ extension SessionStore {
         }
     }
 
-    /// Drops feed events and History's handover events older than `days` (30 by default, LAB-2046; was 7).
-    /// Decisions are kept: the action log is the record (LAB-2048, agent decision 2026-11-01).
-    public func pruneFeed(now: Date = Date(), days: Int = HistoryFeed.retentionDays) {
+    /// Drops feed events and History's handover events older than `days`. nil, the default since ONR-101 (was 30 days,
+    /// LAB-2046), drops nothing: every moment is kept. Decisions are always kept: the action log is the record (LAB-2048).
+    public func pruneFeed(now: Date = Date(), days: Int? = HistoryFeed.retentionDays) {
+        guard let days else { return }
         let cut = now.addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970
         run("DELETE FROM feed WHERE at < ?", [.real(cut)])
         run("DELETE FROM history_events WHERE at < ?", [.real(cut)])

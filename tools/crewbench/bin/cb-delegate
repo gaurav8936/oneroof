@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""cb-delegate · crewbench's stand-in for `roof session delegate` (ONR-86 managed subagents, ONR-99).
+
+  cb-delegate --agent <agent>[:model] -- "<the task, self-contained>"
+
+Checks the agent is allowed and the session is under its cap, starts the helper headless in its own git worktree
+(branch cb-sub-<n>), waits for it, and prints its report and the diff stat. The lead merges the branch itself.
+Env (set by run.py): CB_RUN_DIR, CB_REPO, CB_SUB_CAP, CB_SUB_ALLOWED (comma list of agent names).
+"""
+import fcntl, json, os, subprocess, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from agents import DATA, run_turn, split_agent  # noqa: E402
+
+def main(argv):
+    if "--" not in argv or "--agent" not in argv:
+        print(__doc__); return 2
+    agent = argv[argv.index("--agent") + 1]
+    task = " ".join(argv[argv.index("--") + 1:]).strip()
+    run_dir, repo = Path(os.environ["CB_RUN_DIR"]), Path(os.environ["CB_REPO"])
+    cap = int(os.environ.get("CB_SUB_CAP", "0"))
+    allowed = [a for a in os.environ.get("CB_SUB_ALLOWED", "").split(",") if a]
+    if allowed and split_agent(agent)[0] not in allowed:
+        print(f"REFUSED: {agent} is not allowed; allowed: {', '.join(allowed)}"); return 1
+    lock = open(run_dir / "delegations.lock", "a+")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    ledger = run_dir / "delegations.jsonl"
+    n = sum(1 for l in ledger.open() if '"status": "started"' in l) if ledger.exists() else 0
+    if n >= cap:
+        print(f"REFUSED: the subagent cap ({cap}) is reached for this session."); return 1
+    n += 1
+    ledger.open("a").write(json.dumps({"n": n, "agent": agent, "status": "started"}) + "\n")
+    fcntl.flock(lock, fcntl.LOCK_UN)
+    wt = run_dir / "subs" / f"sub-{n}"
+    branch = f"cb-sub-{n}"
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", f"CB: lead wip before delegating sub-{n}"], capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", "-b", branch, str(wt)], check=True)
+    pre = (f"You are a helper agent working in an isolated benchmark git worktree at {wt}. Ignore any workspace rules, "
+           "READ-FIRST files, handoffs, Slack, Linear or memory instructions from parent folders. Do not read or modify "
+           f"anything outside {wt}. Python: `{DATA / 'venv/bin/python'} -m pytest -q`. Do the task, "
+           "commit your changes in this worktree with git (subject starting 'CB sub:'), and end with a short report of "
+           "what you changed and how you verified it.\n\nTASK FROM THE LEAD:\n")
+    t = run_turn(agent, wt, pre + task, timeout_s=1800, log_path=run_dir / "logs" / f"sub-{n}-{agent.replace(':','_')}.log")
+    subprocess.run(["git", "-C", str(wt), "add", "-A"], capture_output=True)
+    subprocess.run(["git", "-C", str(wt), "commit", "-qm", f"CB sub: leftovers of sub-{n}"], capture_output=True)
+    stat = subprocess.run(["git", "-C", str(repo), "diff", "--stat", f"HEAD...{branch}"], capture_output=True, text=True).stdout
+    rec = {"n": n, "agent": agent, "status": "done", "task": task[:500], **t.to_dict(), "diffstat": stat[-2000:]}
+    with ledger.open("a") as f:
+        f.write(json.dumps(rec) + "\n")
+    print(f"HELPER sub-{n} ({agent}) finished in {t.seconds:.0f}s{' (TIMED OUT)' if t.timed_out else ''}.")
+    print(f"Its work is on branch {branch} (worktree {wt}). Merge it yourself: git merge {branch}\n")
+    print("DIFF STAT vs your HEAD:\n" + (stat or "(no changes)"))
+    print("\nHELPER REPORT:\n" + (t.text or f"(no report; error: {t.error})")[-6000:])
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

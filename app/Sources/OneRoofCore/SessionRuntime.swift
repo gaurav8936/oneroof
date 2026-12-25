@@ -5,6 +5,22 @@ import Foundation
 /// A session's address in its runtime: roofd session id ("roof-1a2b3c4d"); old rows may hold herdr's "term:<id>".
 public typealias RuntimeID = String
 
+/// ONR-149 review R3 #4: `submit` typed the text but could not press Enter. Retry with Enter only (never retype).
+public struct SubmitEnterNotSent: Error, CustomStringConvertible {
+    public let underlying: String
+    public init(underlying: String) { self.underlying = underlying }
+    public var description: String { "Enter was not sent after the text: \(underlying)" }
+}
+
+/// Submits `text`; if only Enter failed, presses Enter once more. Throws only when the text itself was not typed in
+/// (then the caller may queue the whole text again), or when Enter fails twice (`SubmitEnterNotSent`: never retype).
+public func submitOnce(_ r: SessionRuntime, _ id: RuntimeID, text: String) throws {
+    do { try r.submit(id, text: text) } catch is SubmitEnterNotSent {
+        usleep(300_000)
+        do { try r.keys(pane: id, [.enter]) } catch { throw SubmitEnterNotSent(underlying: "\(error)") }
+    }
+}
+
 public enum RuntimeKind: String, Codable, Sendable {
     case roofd, fake
     public var displayName: String { rawValue }

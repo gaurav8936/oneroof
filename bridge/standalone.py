@@ -53,7 +53,9 @@ def frame(kind, payload=b""):
     return bytes([kind]) + struct.pack("!I", len(payload)) + payload
 
 
-REPLY_RE = re.compile(rb"^\x1b(?:[P\]].*|\[(?:[?>][0-9;]*c|[0-9]+;[0-9]+R|[0-9]*n|\??[0-9;]*\$y|[0-9;]*t|O))$", re.S)
+# ONR-42: `ESC [ ? flags u` is the kitty keyboard reply to a program's `ESC [ ? u` query (Antigravity asks on every
+# resize); a real kitty keypress is `ESC [ code;mods u`, never with `?`.
+REPLY_RE = re.compile(rb"^\x1b(?:[P\]].*|\[(?:[?>][0-9;]*c|[0-9]+;[0-9]+R|[0-9]*n|\??[0-9;]*\$y|[0-9;]*t|O|\?[0-9]+u))$", re.S)
 
 
 def keypress(data):

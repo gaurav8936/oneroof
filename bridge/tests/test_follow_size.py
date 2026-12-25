@@ -70,6 +70,9 @@ class PhoneWS:
     def resize(self, c, r):
         self.q.put({"type": "resize", "cols": c, "rows": r})
 
+    def take(self):
+        self.q.put({"type": "take"})
+
     def leave(self):
         self.q.put(None)
 
@@ -162,6 +165,40 @@ class BuiltInHolder(unittest.TestCase):
         ws.leave()
         t.join(5)
         self.assertTrue(wait(lambda: self.size() == (100, 30)), "the phone left: the Mac's size")
+
+    def test_terminal_replies_never_move_the_size(self):
+        """ONR-42/52: Antigravity asks `ESC [ ? u` after every resize; both terminals answer by themselves. Neither
+        answer may move the size, or the two screens fight over it (the owner's flashing, 12-14)."""
+        ws = PhoneWS()
+        t = run_terminal(ws, self.sid, 40, 20, follow=True)
+        self.assertTrue(wait(lambda: ws.sizes()))
+        ws.type(b"\x1b[?0u")                     # the phone's SwiftTerm answering: not typing
+        time.sleep(0.4)
+        self.assertEqual(self.size(), (100, 30))
+        ws.type(b"\x1b[I")                        # the phone's terminal reporting focus (Gemini asks): not typing
+        time.sleep(0.4)
+        self.assertEqual(self.size(), (100, 30))
+        ws.type(b"x")                             # the phone types: takes it
+        self.assertTrue(wait(lambda: self.size() == (40, 20)), self.size())
+        self.mac.send(sa.INPUT, b"\x1b[?0u")      # the Mac's terminal answering: not a keypress
+        time.sleep(0.4)
+        self.assertEqual(self.size(), (40, 20))
+        ws.leave()
+        t.join(5)
+
+    def test_phone_takes_the_size_without_typing(self):
+        """0.17.1 · ONR-29: a session much wider than the phone: the phone takes its size on open, no keypress."""
+        ws = PhoneWS()
+        t = run_terminal(ws, self.sid, 40, 20, follow=True)
+        self.assertTrue(wait(lambda: ws.sizes()))
+        ws.take()
+        self.assertTrue(wait(lambda: self.size() == (40, 20)), self.size())
+        self.assertTrue(wait(lambda: (40, 20, True) in ws.sizes()), ws.sizes())
+        self.mac.send(sa.INPUT, b"y")           # the Mac types: its size comes back
+        self.assertTrue(wait(lambda: self.size() == (100, 30)), self.size())
+        ws.leave()
+        t.join(5)
+        self.assertTrue(wait(lambda: self.size() == (100, 30)))
 
     def test_old_phone_keeps_todays_behaviour(self):
         """iPhone 1.1 (no follow): its size counts while no terminal is attached, as before 0.10.1."""
@@ -264,12 +301,44 @@ class OlderRoofd(unittest.TestCase):
         t.join(5)
 
 
+class FollowInput(unittest.TestCase):
+    """ONR-52 review: Follow.input decides alone whether the phone's bytes take the size; every byte is forwarded.
+    Frames to the holder are recorded in order: kind 3 = resize (the phone's size), kind 2 = input."""
+
+    def setUp(self):
+        self.frames = []
+        self.f = rb.Follow((40, 20), lambda b: self.frames.append((b[0], bytes(b[5:]))), lambda m: None)
+        self.f.welcome({"follow": True, "cols": 100, "rows": 30, "yours": False})
+
+    def test_terminal_replies_forward_without_taking(self):
+        for b in (b"\x1b[?0u", b"\x1b[?31u", b"\x1b[I", b"\x1b[O"):
+            self.frames.clear()
+            self.f.input(b)
+            self.assertFalse(self.f.yours, b)
+            self.assertEqual(self.f.taken, 0, b)
+            self.assertEqual([p for k, p in self.frames if k == 2], [b], "forwarded as is")
+            self.assertNotIn(3, [k for k, p in self.frames], "no resize")
+
+    def test_scroll_never_takes(self):
+        self.f.input(b"\x1b[<64;10;5M", scroll=True)
+        self.f.input(b"a", scroll=True)
+        self.assertEqual(self.f.taken, 0)
+        self.assertNotIn(3, [k for k, p in self.frames])
+
+    def test_a_kitty_keypress_takes_the_size_before_it_is_forwarded(self):
+        self.f.input(b"\x1b[97;5u")
+        self.assertTrue(self.f.yours)
+        self.assertEqual(self.f.taken, 1)
+        self.assertEqual(self.frames, [(3, struct.pack("!HH", 40, 20)), (2, b"\x1b[97;5u")],
+                         "the phone's size first, then the key")
+
+
 class Rules(unittest.TestCase):
     def test_keypress_vs_terminal_replies(self):
-        for b in (b"a", b"\r", b"\x03", b"\x1b[A", b"\x1b[I", b"\x1b[<64;10;5M", b"\x1b"):
+        for b in (b"a", b"\r", b"\x03", b"\x1b[A", b"\x1b[I", b"\x1b[<64;10;5M", b"\x1b", b"\x1b[97;5u", b"\x1b[13u"):
             self.assertTrue(sa.keypress(b), b)
         for b in (b"\x1b[O", b"\x1b[?62;22c", b"\x1b[>1;10;0c", b"\x1b[12;40R", b"\x1b[0n", b"\x1b]11;rgb:0/0/0\x1b\\",
-                  b"\x1bP1$r0m\x1b\\", b"\x1b[?1049;2$y", b"\x1b[8;24;80t", b""):
+                  b"\x1bP1$r0m\x1b\\", b"\x1b[?1049;2$y", b"\x1b[8;24;80t", b"\x1b[?0u", b"\x1b[?31u", b""):
             self.assertFalse(sa.keypress(b), b)
 
     def test_tty_size_of_a_real_session(self):

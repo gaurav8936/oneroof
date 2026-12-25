@@ -1,0 +1,11 @@
+One Roof on iPad catches up with One Roof for Mac 2.2.6, and can now act on the Mac's sessions.
+
+• Act on the Mac from the iPad: go on with the verdicts in hand or stop a session's reviews, rename it, toggle its stickers, attach a Linear issue, start a session with an adversarial review and helpers, and plan and start agentless work (+ › New work…). One Roof must be open on the Mac; it does each action itself.
+• Sessions: see who started whom (Agent Analysis), a session's own terminals and subagents, its Crew (companions and subagent policy), the plan panel, and the full conversation of a finished session.
+• Inbox and Home: every card kind with priority and age, loop items you can act on, Decided, Flashback ("Since yesterday"), and seat usage for each account.
+• Run: trace spans and settings, ship targets and gates, loop runs and tonight's schedule, all browser tabs in Resources.
+• Build and Sandbox: Tools, Experiments, agent architecture, the model router, the Evals model list, intake examples and a test request, the emulator's system, dataset and endpoints, capabilities on every Build place, and QA with its runs and results.
+• Projects and Settings: several Linear workspaces, Use Cases, Settings › Connectors, and a New Session sheet that picks a model first and says when a seat is not signed in.
+• The review tree and typed Inbox cards match the Mac.
+
+The new pages need the One Roof helper 0.23.0 on your Mac, and the actions need One Roof for Mac 2.2.6 or later; with older ones they say so and the rest works as before.

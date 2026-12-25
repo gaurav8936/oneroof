@@ -67,8 +67,15 @@ final class WindowState: ObservableObject, Identifiable {
     }
     @Published var selectedId: String? {
         // LAB-2927: every session you look at, for Back / Forward (not while moving through the history itself).
-        didSet { if !walkingHistory, let id = selectedId, id != oldValue { selectionHistory.push(id) } }
+        // ONR-182: picking any session (the lead included) shows its own terminal again, not a subagent's stream.
+        didSet {
+            if !walkingHistory, let id = selectedId, id != oldValue { selectionHistory.push(id) }
+            if selectedSubagent != nil { selectedSubagent = nil }
+        }
     }
+    /// ONR-182: the subagent whose own stream fills the session panel, "<session>/<subagent>" (nil = the lead's terminal).
+    /// Set after `selectedId` (which clears it), as a subagent row does.
+    @Published var selectedSubagent: String?
     var selectionHistory = SelectionHistory()
     var walkingHistory = false
     /// A file or folder in the centre (Editor, or the viewer for Markdown, images, HTML and folders).

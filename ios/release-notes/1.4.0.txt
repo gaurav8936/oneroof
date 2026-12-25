@@ -1,0 +1,10 @@
+One Roof on iPad catches up with One Roof for Mac 2.2.6.
+
+• Sessions: see who started whom (Agent Analysis), a session's own terminals and subagents, its Crew (companions and subagent policy), the plan panel, and the full conversation of a finished session.
+• Inbox and Home: every card kind with priority and age, loop items you can act on, Decided, Flashback ("Since yesterday"), and seat usage for each account.
+• Run: trace spans and settings, ship targets and gates, loop runs and tonight's schedule, all browser tabs in Resources.
+• Build and Sandbox: Tools, Experiments, agent architecture and runs, the model router, the Evals model list, intake examples, the emulator, capabilities, and QA with its runs and results.
+• Projects and Settings: several Linear workspaces, Use Cases, Settings › Connectors, and a New Session sheet that picks a model first and says when a seat is not signed in.
+• The review tree and typed Inbox cards match the Mac.
+
+The new pages need the One Roof helper 0.21.0 on your Mac; with an older helper they say so and the rest works as before.

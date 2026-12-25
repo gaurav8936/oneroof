@@ -82,6 +82,7 @@ struct PadLoopsList: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @AppStorage("padLoopsFilter") private var filter = "on"
+    @State private var showRuns = false  // ONR-95
     @Binding var selected: String?
     let loops: LoopsModel
     @State private var query = ""
@@ -96,6 +97,13 @@ struct PadLoopsList: View {
 
     var body: some View {
         List(selection: $selected) {
+            Button("Today, runs and tonight’s schedules") { showRuns = true }
+                .sheet(isPresented: $showRuns) {
+                    NavigationStack {
+                        PadRunPlus(title: "Loops", path: "/api/loops/runs")
+                            .toolbar { Button("Done") { showRuns = false } }
+                    }
+                }
             Section {
                 Picker("Show", selection: $filter) {
                     Text("On \(loops.rows.filter(\.on).count)").tag("on")

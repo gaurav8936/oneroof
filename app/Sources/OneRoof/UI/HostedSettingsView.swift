@@ -45,11 +45,8 @@ struct HostedSettingsView: View {
             TextField("Output USD / million tokens", value: $draft.outputPerMillion, format: .number)
             TextField("Prices verified on (YYYY-MM-DD)", text: $draft.priceChecked)
             TextField("Price source URL", text: Binding(get: { draft.priceSource ?? "" }, set: { draft.priceSource = $0 }))
-            TextField("Session reservation ceiling (USD)", value: $draft.sessionBudgetUSD, format: .number)
-            TextField("Shared connection ceiling (USD)", value: $draft.sharedBudgetUSD, format: .number)
-            TextField("Maximum requests / session", value: $draft.maxRequests, format: .number)
-            TextField("Maximum output tokens / request", value: $draft.maxOutputTokens, format: .number)
-            Text("Ceilings reserve a conservative maximum before each request; they are not a provider balance or final billed cost. The shared ceiling covers every session using this connection.")
+            TextField("Reply length (output tokens per request)", value: $draft.maxOutputTokens, format: .number)
+            Text("No limits of One Roof's own (dollars, requests, turns, session time): the provider key's own limits apply. One Roof records each request's real cost as the provider reports it.")
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup("Runtime installation") {
                 TextField("Python with PyYAML", text: $python)
@@ -85,6 +82,7 @@ struct HostedSettingsView: View {
     private func save() {
         let errors = draft.configurationErrors()
         guard errors.isEmpty else { message = errors.joined(separator: "\n"); return }
+        var draft = draft; draft.ownerEdited = true   // ONR-79 review R2 #3: the catalogue never overwrites it
         if let i = model.settings.hostedConnections.firstIndex(where: { $0.id == draft.id }) { model.settings.hostedConnections[i] = draft }
         else { model.settings.hostedConnections.append(draft) }
         model.settings.hostedRuntime = runtime

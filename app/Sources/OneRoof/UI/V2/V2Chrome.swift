@@ -410,22 +410,24 @@ struct V2SeatChip: View {
                 .foregroundStyle(hasText ? t.text2.color : t.text3.color)
                 .lineLimit(1).fixedSize()
         }
-        .opacity(hasText ? 1 : 0.55)
+        .opacity(!hasText ? 0.55 : (usage?.stale == true ? 0.65 : 1))
         .help(Self.help(mark, usage, hostedModel: hostedModel))
         .accessibilityLabel(Self.help(mark, usage, hostedModel: hostedModel))
     }
 
     static func label(_ u: SeatUsage?, mark: SeatMark, hostedModel: String? = nil) -> String {
-        if mark == .antigravity, let worst = u?.worst {
-            return "\(Int(worst.rounded()))% · \(worst == u?.sevenDay ? "week" : "5h")"
+        if let worst = u?.worst {
+            if mark == .antigravity || (u?.worstWindow == "week" && (u?.fiveHour == nil || worst >= SeatLevel.warn)) {
+                return "\(Int(worst.rounded()))% · \(u?.worstWindow ?? "5h")"
+            }
         }
-        if let f = u?.fiveHour { return "\(Int(f))% · 5h" }
-        if let w = u?.sevenDay { return "\(Int(w))% · week" }
+        if let f = u?.fiveHour { return "\(Int(f.rounded()))% · 5h" }
+        if let w = u?.sevenDay { return "\(Int(w.rounded()))% · week" }
         if let hm = hostedModel, !hm.isEmpty { return hm }
         return "–"
     }
 
-    static func help(_ m: SeatMark, _ u: SeatUsage?, hostedModel: String? = nil) -> String {
+    static func help(_ m: SeatMark, _ u: SeatUsage?, hostedModel: String? = nil, now: Date = Date()) -> String {
         let who = m.accountID.map { "\(m.mono) · " + AgentAccounts.label(of: $0, agent: m.agent) } ?? m.mono
         guard let u, u.worst != nil else {
             if let hm = hostedModel, !hm.isEmpty {
@@ -434,9 +436,12 @@ struct V2SeatChip: View {
             return "\(who): quota unavailable in One Roof"
         }
         var parts: [String] = []
-        if let f = u.fiveHour { parts.append("5 h \(Int(f))%") }
-        if let w = u.sevenDay { parts.append("7 d \(Int(w))%") }
-        if let r = u.fiveHourResets { parts.append("resets \(r.formatted(date: .omitted, time: .shortened))") }
+        if let f = u.fiveHour { parts.append("5 h \(Int(f.rounded()))%") }
+        if let w = u.sevenDay { parts.append("7 d \(Int(w.rounded()))%") }
+        if let r = u.fiveHourResets, r > now { parts.append("5 h resets \(r.formatted(date: .omitted, time: .shortened))") }
+        if let r = u.sevenDayResets, r > now { parts.append("7 d resets \(r.formatted(date: .abbreviated, time: .shortened))") }
+        let age = u.ageLabel(now: now)
+        parts.append(u.isStale(now: now) ? "stale · \(age)" : "updated \(age)")
         return "\(u.seat): " + parts.joined(separator: " · ")
     }
 }
@@ -692,7 +697,7 @@ struct V2RailConsumptionCard: View {
                         }
                     }
                     .frame(height: 20)
-                    .opacity(usage[m] == nil && hm == nil ? 0.7 : 1)
+                    .opacity((usage[m] == nil && hm == nil) ? 0.7 : (usage[m]?.stale == true ? 0.65 : 1))
                     .help(V2SeatChip.help(m, usage[m], hostedModel: hm))
                 }
                 footRow(more: c.more)
@@ -716,17 +721,31 @@ struct V2RailConsumptionCard: View {
             .overlay(alignment: .bottom) {
                 if win.railCardOpen {
                     VStack(spacing: 3) {
-                        Button { toggle() } label: {
-                            ZStack(alignment: .trailing) {
+                        ZStack {
+                            Button { toggle() } label: {
                                 Text("USAGE").ui(9.5, .bold).tracking(0.5).foregroundStyle(t.text2.color).lineLimit(1).fixedSize()
                                     .frame(maxWidth: .infinity, alignment: .center)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Close agent consumption")
+                            HStack(spacing: 0) {
+                                Button { model.refreshSeats(forceLive: true) } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 8.5, weight: .semibold))
+                                        .foregroundStyle(model.refreshingUsage ? t.accentText.color : t.text3.color)
+                                        .frame(width: 14, height: 14)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(model.refreshingUsage)
+                                .help(model.refreshingUsage ? "Refreshing agent usage…" : "Refresh agent usage now")
+                                .accessibilityLabel("Refresh agent usage")
+                                Spacer(minLength: 0)
                                 if warn { Circle().fill(t.statusColor(.needsYou).color).frame(width: 6, height: 6).padding(.trailing, 2) }
                             }
-                            .frame(height: V2Layout.Rail.label)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Close agent consumption")
+                        .frame(height: V2Layout.Rail.label)
 
                         V2RailConsumptionPanel(
                             marks: RailConsumption.ranked(marks) { usage[$0]?.worst },
@@ -736,7 +755,9 @@ struct V2RailConsumptionCard: View {
                             embedded: true,
                             hostedLabels: Dictionary(uniqueKeysWithValues: marks.compactMap { m in
                                 V2Seats.hostedModelLabel(model, for: m.agent).map { (m, $0) }
-                            })
+                            }),
+                            refreshing: model.refreshingUsage,
+                            lastRefresh: model.lastUsageRefresh
                         )
                         Button { toggle() } label: { footRow(more: 0).contentShape(Rectangle()) }
                             .buttonStyle(.plain).accessibilityLabel("Show fewer seats")
@@ -781,7 +802,9 @@ struct V2RailConsumptionCard: View {
     }
 
     private func toggle() {
+        let opening = !win.railCardOpen
         if Motion.reduce { win.railCardOpen.toggle() } else { withAnimation(.easeOut(duration: 0.12)) { win.railCardOpen.toggle() } }
+        if opening { model.refreshSeats(liveIfOlderThan: AppModel.wakeQuotaThrottle) }
     }
 }
 
@@ -813,6 +836,9 @@ struct V2RailConsumptionPanel: View {
     var embedded = false
     /// LAB-3134: active open-weight model names for hosted harnesses (`OC`, `GS`).
     var hostedLabels: [SeatMark: String] = [:]
+    /// ONR-189: live refresh status shown in the expanded panel footer.
+    var refreshing: Bool = false
+    var lastRefresh: Date? = nil
 
     var body: some View {
         let rows = VStack(spacing: 6) { ForEach(marks, id: \.self) { row($0) } }
@@ -820,11 +846,24 @@ struct V2RailConsumptionPanel: View {
         if embedded {
             VStack(spacing: 5) {
                 if natural > cap { ScrollView(.vertical, showsIndicators: false) { rows }.frame(height: max(60, cap - 30)) } else { rows }
+                if let note = freshnessNote {
+                    Text(note).ui(8.5).foregroundStyle(t.text3.color).lineLimit(1).minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
                 seatsLink
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Agent consumption, every seat")
         } else { floating(rows, natural: natural) }
+    }
+
+    private var freshnessNote: String? {
+        if refreshing { return "refreshing…" }
+        guard let lastRefresh else { return nil }
+        let secs = max(0, Date().timeIntervalSince(lastRefresh))
+        if secs < 60 { return "live · now" }
+        let mins = Int(secs / 60)
+        return mins < 60 ? "live · \(mins)m ago" : "live · \(mins / 60)h ago"
     }
 
     private var seatsLink: some View {
@@ -879,7 +918,7 @@ struct V2RailConsumptionPanel: View {
                 Text(hm ?? Self.windows(u)).ui(9.5).foregroundStyle(t.text2.color).lineLimit(1).minimumScaleFactor(0.65)
             }
             .frame(height: 36)
-            .opacity(u == nil && hm == nil ? 0.7 : 1)
+            .opacity((u == nil && hm == nil) ? 0.7 : (u?.stale == true ? 0.65 : 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -887,10 +926,12 @@ struct V2RailConsumptionPanel: View {
         .accessibilityLabel(V2SeatChip.help(m, u, hostedModel: hm))
     }
 
-    /// "5h 27 · wk 40", what the seat reports; "no reading" without one.
-    static func windows(_ u: SeatUsage?) -> String {
-        let parts = [u?.fiveHour.map { "5h \(Int($0.rounded()))" }, u?.sevenDay.map { "wk \(Int($0.rounded()))" }].compactMap { $0 }
-        return parts.isEmpty ? "no reading" : parts.joined(separator: " · ")
+    /// "5h 27 · wk 40", what the seat reports; "no reading" without one; flags stale readings.
+    static func windows(_ u: SeatUsage?, now: Date = Date()) -> String {
+        guard let u else { return "no reading" }
+        let parts = [u.fiveHour.map { "5h \(Int($0.rounded()))" }, u.sevenDay.map { "wk \(Int($0.rounded()))" }].compactMap { $0 }
+        guard !parts.isEmpty else { return "no reading" }
+        return parts.joined(separator: " · ") + (u.isStale(now: now) ? " · stale" : "")
     }
 }
 

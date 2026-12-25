@@ -27,7 +27,10 @@
 
 <p align="center"><sub>Free · open source · MIT · signed and notarized · needs macOS 14 or later on Apple silicon</sub></p>
 
-> **Status: version 2.2.2.** Free and open source under the MIT licence. Tested on Apple-silicon Macs only.
+> **Status: version 2.2.6.** Free and open source under the MIT licence. Tested on Apple-silicon Macs only.
+> New in 2.2.6: a Crew for every session (reviewers from another vendor, helpers you can cap), QA › Run, open-weight
+> coding models on Fireworks, Resume for every agent, and the helper (0.24.0) that One Roof for iPhone and iPad 1.5.1
+> needs; the full list is in [CHANGELOG.md](CHANGELOG.md).
 > Evals is still a draft, and is marked as one in the app. Please
 > [open an issue](https://github.com/gaurav8936/oneroof/issues) with anything that breaks or reads badly; see
 > [CONTRIBUTING.md](CONTRIBUTING.md).

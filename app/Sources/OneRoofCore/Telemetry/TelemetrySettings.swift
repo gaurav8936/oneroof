@@ -3,8 +3,15 @@ import Foundation
 /// LAB-2965 · the owner's observability settings (Trace › Settings), in `telemetry/settings.json` in One Roof's data
 /// folder. The Langfuse secret key is never in this file: the app keeps it in the Keychain.
 public struct TelemetrySettings: Codable, Equatable, Sendable {
-    /// Days of spans kept on this Mac (LAB-2998: 14 by default).
+    /// ONR-101: spans and metrics are kept forever unless the owner turns a limit on (an explicit opt-in).
+    public var keepForever = true
+    /// Days of spans kept when `keepForever` is off (LAB-2998), and the window Langfuse export sends.
     public var retentionDays = 14
+    /// The old default (LAB-2998). A stored 14 from before ONR-101 cannot be told apart from "never touched", so it
+    /// moves to forever; any other stored number was picked with the stepper and stays as an opt-in limit.
+    public static let legacyDefaultDays = 14
+    /// Days to prune to: nil = keep everything.
+    public var pruneDays: Int? { keepForever ? nil : retentionDays }
     /// Share of ordinary app spans kept (1 = all). Errors, agent and tool spans are always kept.
     public var sampleRate = 1.0
     public var redaction = RedactionRules()
@@ -17,7 +24,14 @@ public struct TelemetrySettings: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = TelemetrySettings()
-        retentionDays = (try? c.decode(Int.self, forKey: .retentionDays)) ?? d.retentionDays
+        let stored = try? c.decode(Int.self, forKey: .retentionDays)
+        retentionDays = stored ?? d.retentionDays
+        if let k = try? c.decode(Bool.self, forKey: .keepForever) {
+            keepForever = k
+        } else {
+            // Saved before ONR-101: only a number the owner changed on purpose is kept as a limit.
+            keepForever = stored == nil || stored == Self.legacyDefaultDays
+        }
         sampleRate = (try? c.decode(Double.self, forKey: .sampleRate)) ?? d.sampleRate
         redaction = (try? c.decode(RedactionRules.self, forKey: .redaction)) ?? d.redaction
         alerts = (try? c.decode(AlertThresholds.self, forKey: .alerts)) ?? d.alerts

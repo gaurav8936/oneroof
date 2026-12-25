@@ -25,7 +25,11 @@ struct TraceSettingsPage: View {
             Section("Kept on this Mac") {
                 Text("Spans and metrics are written to \(Tracer.shared.store.dir.replacingOccurrences(of: NSHomeDirectory(), with: "~")) (\(ResourceFormat.bytes(UInt64(bytes))) now). Nothing leaves the Mac unless you turn on the export below.")
                     .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                Stepper("Keep spans for \(s.retentionDays) days", value: $s.retentionDays, in: 1...180)
+                // ONR-101: kept forever by default; a limit is an explicit opt-in.
+                Toggle("Keep spans forever", isOn: $s.keepForever)
+                if !s.keepForever {
+                    Stepper("Delete spans older than \(s.retentionDays) days", value: $s.retentionDays, in: 1...180)
+                }
                 Stepper("Read agent transcripts from the last \(s.transcriptDays) days", value: $s.transcriptDays, in: 1...30)
                 Picker("Keep ordinary One Roof spans", selection: $s.sampleRate) {
                     Text("All").tag(1.0); Text("Half").tag(0.5); Text("One in ten").tag(0.1)

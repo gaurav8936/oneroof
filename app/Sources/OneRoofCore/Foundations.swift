@@ -425,3 +425,11 @@ public extension Workspace {
     /// Claude's folder naming: every non-alphanumeric character becomes "-".
     static func mangle(_ path: String) -> String { String(path.map { $0.isLetter || $0.isNumber ? $0 : "-" }) }
 }
+
+/// ONR-122 (2026-12-17) · whether anyone at the Mac is watching a launch. A launch nobody is watching never gets a
+/// blocking question (a modal dialog stops every timer: requests, review loops, companions and scheduled runs).
+public enum LaunchAttention {
+    public static func unattended(hasParent: Bool, isReview: Bool, scheduled: Bool, requested: Bool, appActive: Bool) -> Bool {
+        hasParent || isReview || scheduled || requested || !appActive
+    }
+}

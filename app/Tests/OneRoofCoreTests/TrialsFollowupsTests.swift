@@ -57,16 +57,19 @@ final class TrialsFollowupsTests: XCTestCase {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         p.arguments = ["python3", Self.checkout + "/tools/export-reference.py", "--labs", labs, "--out", out, "--date", date]
         let pipe = Pipe(); p.standardOutput = pipe; p.standardError = pipe
-        try p.run(); p.waitUntilExit()
+        // ONR-88: read to the end before waiting (a full pipe would block the child, and the test, forever).
+        try p.run()
         let log = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        XCTAssertEqual(p.terminationStatus, 0, log)
+        p.waitUntilExit()
+        XCTAssertEqual(p.terminationStatus, 0, "the exporter failed (missing lab environments? run: bash tools/setup-reference-labs.sh)\n\(log)")
         XCTAssertTrue(FileManager.default.fileExists(atPath: out + "/conformance/roles/matcher.json"), "the matcher fixtures are kept")
         let diff = Process()
         diff.executableURL = URL(fileURLWithPath: "/usr/bin/diff")
-        diff.arguments = ["-r", Self.reference, out]
+        diff.arguments = ["-rq", Self.reference, out]   // file names only: short, and enough to act on
         let dp = Pipe(); diff.standardOutput = dp; diff.standardError = dp
-        try diff.run(); diff.waitUntilExit()
+        try diff.run()
         let d = String(decoding: dp.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        diff.waitUntilExit()
         XCTAssertEqual(diff.terminationStatus, 0, "a full export differs from the reference:\n\(d.prefix(2000))")
     }
 

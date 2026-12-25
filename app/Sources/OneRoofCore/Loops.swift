@@ -173,6 +173,9 @@ public struct Loop: Codable, Identifiable, Equatable, Sendable {
     public var model: String?
     public var hostedConnection: HostedConnection?
     public var hostedRuntime: HostedRuntimeConfiguration?
+    /// ONR-78 review R3 #1 · every saved connection's key file when the loop was saved (roofd cannot read the app's
+    /// settings), so a hosted round keeps each credential folder off limits like New Session does.
+    public var hostedKeyFiles: [String]?
     public var account: String?
     /// Extra instructions added to every round's prompt (the goal, check and last output are always included).
     public var roundPrompt: String
@@ -224,7 +227,7 @@ public struct Loop: Codable, Identifiable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, title, origin, goal, check, repoPath, agent, model, hostedConnection, hostedRuntime, account, roundPrompt, trigger, limits, pinned, state,
+        case id, name, title, origin, goal, check, repoPath, agent, model, hostedConnection, hostedRuntime, hostedKeyFiles, account, roundPrompt, trigger, limits, pinned, state,
              createdAt, checkTimeout, run, runRequested, lastRunAt, stopReason, failureSeenAt, specFile, externalSchedule, harvestBase, kind, act, tags
     }
 
@@ -248,6 +251,7 @@ public struct Loop: Codable, Identifiable, Equatable, Sendable {
         model = try c.decodeIfPresent(String.self, forKey: .model)
         hostedConnection = try c.decodeIfPresent(HostedConnection.self, forKey: .hostedConnection)
         hostedRuntime = try c.decodeIfPresent(HostedRuntimeConfiguration.self, forKey: .hostedRuntime)
+        hostedKeyFiles = try c.decodeIfPresent([String].self, forKey: .hostedKeyFiles)
         account = try c.decodeIfPresent(String.self, forKey: .account)
         roundPrompt = try c.decodeIfPresent(String.self, forKey: .roundPrompt) ?? ""
         trigger = try c.decodeIfPresent(LoopTrigger.self, forKey: .trigger) ?? .untilDone(everyMinutes: 0)

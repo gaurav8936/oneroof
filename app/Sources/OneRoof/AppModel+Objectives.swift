@@ -161,12 +161,18 @@ extension AppModel {
             }
             // Only when the agent is between turns: One Roof never types into a working agent.
             guard o.rotations[step.id, default: 0] < Self.maxRotations, item.status == .idle || item.status == .done else { continue }
+            let now = Date()
             let seatName = item.session.agent == .claude ? (item.account ?? "Claude1") : item.session.agent == .codex ? "Codex" : nil
-            guard let seat = seats.first(where: { $0.seat == seatName && !$0.stale }),
-                  (seat.fiveHour ?? 0) >= policy.skipFiveHour || (seat.sevenDay ?? 0) >= policy.skipSevenDay,
-                  let agentName = item.liveAgent else { continue }
+            guard let rawSeat = seats.first(where: { $0.seat == seatName && !$0.isStale(now: now) }) else { continue }
+            let seat = rawSeat.pruningExpiredWindows(at: now)
+            let hitFive = (seat.fiveHour ?? 0) >= policy.skipFiveHour
+            let hitWeek = (seat.sevenDay ?? 0) >= policy.skipSevenDay
+            guard hitFive || hitWeek, let agentName = item.liveAgent else { continue }
             o.rotating[step.id] = item.session.agent.rawValue
-            let text = "Your usage window is nearly full (\(seat.seat): \(seat.fiveHour.map { "\(Int($0))%" } ?? "?") of 5 h). Stop at a safe point. Write a handoff for the next agent to \(handoff): what is done, what is left, files touched, how to check. Then stop; do not write the .done marker."
+            let detail = hitFive
+                ? "\(seat.fiveHour.map { "\(Int($0))%" } ?? "?") of 5 h"
+                : "\(seat.sevenDay.map { "\(Int($0))%" } ?? "?") of 7 d"
+            let text = "Your usage window is nearly full (\(seat.seat): \(detail)). Stop at a safe point. Write a handoff for the next agent to \(handoff): what is done, what is left, files touched, how to check. Then stop; do not write the .done marker."
             let r = runtime
             DispatchQueue.global().async { try? r.submit(agentName, text: text) }
         }

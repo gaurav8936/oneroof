@@ -27,6 +27,7 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var group: String?          // pinned · needsYou · active · next · planned · exited · dnu
     var tier: String?           // now · parked · shipped (inside Active)
     var tags: [Sticker]?
+    var repo: String?  // ONR-97
     var workstream: String?
     var caption: String?
     var badge: SeatBadge?
@@ -38,8 +39,30 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     var place: String?
     /// LAB-2667: which paired Mac the row came from (set on the phone, not by the bridge).
     var mac: String?
+    /// ONR-69 (owner 12-15): a loop's round (tagged `loop:<id>`, the Mac's SessionScope.isLoop) is not a session the
+    /// owner works in; the Mac keeps it out of its list and so does the phone.
+    var isLoopRound: Bool {
+        (tags ?? []).contains { $0.id.hasPrefix("loop:") || $0.label.hasPrefix("loop:") }
+    }
     /// LAB-2775 (helper 0.7.0+): where the session lives: oneroof · roof-phone · tmux · terminal · iterm.
     var source: String?
+    /// ONR-40 (helper 0.19.0+): the row of the session that started this one (an adversarial review round's author).
+    var windowId: String?
+    var relationship: String?
+    var roleTitle: String?
+    var familyKind: AgentGroupKind {
+        relationship.flatMap(AgentGroupKind.init(rawValue:)) ?? .of(reviewer: reviewer, name: displayName)
+    }
+    var parent: String?
+    /// ONR-73 (helper 0.20.0+, iPad parity G-01): the Mac's review tree (option D): a reviewer row, its badge, and a
+    /// parent's review loop.
+    var reviewer: Bool?
+    /// ONR-73 (G-13): the model the session runs (an open-weight id, Hermes, or the seat's model name).
+    var model: String?
+    var review: ReviewBadge?
+    var reviewLoop: ReviewLoopInfo?
+    /// ONR-98: the Mac's own id for a saved session (a launch the app made from the iPad is found by it).
+    var uuid: String?
     /// The badge text for a session that isn't One Roof's own (nil for One Roof rows and older helpers).
     var sourceLabel: String? {
         switch source {
@@ -65,6 +88,8 @@ struct RemoteSession: Codable, Identifiable, Hashable {
         case "kimi": return "Kimi"
         case "agy": return "Antigravity"
         case "gemini": return "Gemini"
+        case "opencode": return "Open-weight"
+        case "hermes": return "Hermes"
         case nil: return "Terminal"
         case let a?: return a.capitalized
         }
@@ -94,6 +119,8 @@ struct Seat: Codable, Hashable, Identifiable {
     let name: String
     let badge: SeatBadge
     let permission: String
+    var signedIn: Bool?  // ONR-97
+    var usage: Int?
     var isShell: Bool { agent == "shell" }
 }
 
@@ -463,7 +490,16 @@ final class BridgeClient {
     var onRelay: Bool { route.onRelay }
 
     struct Older: Codable { let sessions: Int; let terminals: Int }
-    private struct SessionList: Codable { let sessions: [RemoteSession]; let older: Older? }
+    struct MacWindow: Codable, Equatable, Identifiable {
+        let id: String
+        let name: String
+        let older: Int
+    }
+    struct SessionList: Codable {
+        let sessions: [RemoteSession]
+        let older: Older?
+        let windows: [MacWindow]?
+    }
     private struct ProjectList: Codable { let projects: [Project] }
     private struct SeatList: Codable { let seats: [Seat] }
     private struct OK: Codable { let ok: Bool? }
@@ -471,9 +507,9 @@ final class BridgeClient {
     func hello() async throws -> Hello { try await request("GET", "/api/hello") }
     /// The Mac's rows; day-old exited ones only when `older` (bridge 0.4.0 counts them otherwise, to keep the poll
     /// small on cellular).
-    func sessions(older: Bool = false) async throws -> ([RemoteSession], Older?) {
+    func sessions(older: Bool = false) async throws -> SessionList {
         let l: SessionList = try await request("GET", older ? "/api/sessions?older=1" : "/api/sessions")
-        return (l.sessions, l.older)
+        return l
     }
     func projects() async throws -> [Project] { try await (request("GET", "/api/projects") as ProjectList).projects }
     func seats() async throws -> [Seat] { try await (request("GET", "/api/seats") as SeatList).seats }
@@ -508,4 +544,28 @@ final class BridgeClient {
         if let seat { body["seat"] = seat }
         return try await request("POST", "/api/sessions", body: body)
     }
+}
+
+
+/// ONR-73 · a reviewer row's state, as the Mac's ReviewHold.state says it (working · pass · findings · notAnswered · idle).
+struct ReviewBadge: Codable, Hashable {
+    let state: String
+    var seconds: Int?
+    var count: Int?
+    var text: String {
+        switch state {
+        case "working": let s = seconds ?? 0; return "reviewing " + (s < 60 ? "\(s)s" : "\(s / 60)m")
+        case "pass": return "PASS ✓"
+        case "findings": return "FINDINGS · \(count ?? 1)"
+        case "notAnswered": return "no verdict"
+        default: return "idle"
+        }
+    }
+}
+
+/// ONR-73 · a session's adversarial review loop (phase: inactive · awaitingDeliverable · reviewing · fixing · needsDecision …).
+struct ReviewLoopInfo: Codable, Hashable {
+    let phase: String
+    let round: Int
+    let maxRounds: Int
 }

@@ -9,7 +9,11 @@ import OneRoofCore
 // Pure views over OneRoofCore; the app hands in the project and the actions.
 
 /// Check (the V1 page) or Build (the workbench), per place (§ 4.2).
-public enum PlaceMode: String, CaseIterable, Sendable { case check, build }
+/// ONR-89: Run (QA runs its plans as new sessions and shows the results); a place opts in through `ModeSwitch(modes:)`.
+public enum PlaceMode: String, CaseIterable, Sendable {
+    case check, build, run
+    public var title: String { rawValue.capitalized }
+}
 
 /// The Factory's Build tabs (§ 4.2: Library · Designer · Rehearse · In flight). Rehearse is F4's overlay on the open
 /// recipe; In flight is F7's (§ 12.2): the recipe's live cases on the same canvas.
@@ -84,21 +88,25 @@ public struct FactoryBuildHeader<Trailing: View>: View {
 public struct ModeSwitch: View {
     @Binding var mode: PlaceMode
     var interactive = true
+    /// The modes this place has (ONR-89: QA adds Run; the others keep Check | Build).
+    var modes: [PlaceMode] = [.check, .build]
     @Environment(\.wbTheme) private var t
 
-    public init(mode: Binding<PlaceMode>, interactive: Bool = true) { _mode = mode; self.interactive = interactive }
+    public init(mode: Binding<PlaceMode>, interactive: Bool = true, modes: [PlaceMode] = [.check, .build]) {
+        _mode = mode; self.interactive = interactive; self.modes = modes
+    }
 
     public var body: some View {
         HStack(spacing: 0) {
-            ForEach(PlaceMode.allCases, id: \.self) { m in
+            ForEach(modes, id: \.self) { m in
                 let on = mode == m
-                let label = Text(m == .check ? "Check" : "Build").wbFont(12.5, .semibold)
+                let label = Text(m.title).wbFont(12.5, .semibold)
                     .foregroundStyle((on ? t.window : t.text).color)
                     .padding(.horizontal, 14).padding(.vertical, 5)
                     .background((on ? t.text : t.window.opacity(0)).color, in: RoundedRectangle(cornerRadius: 6))
                 if interactive {
                     Button { mode = m } label: { label }.buttonStyle(.plain)
-                        .accessibilityLabel(m == .check ? "Check, command 1" : "Build, command 2")
+                        .accessibilityLabel("\(m.title), command \((modes.firstIndex(of: m) ?? 0) + 1)")
                         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                         .accessibilityIdentifier("place.mode.\(m.rawValue)")
                 } else { label }

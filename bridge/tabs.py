@@ -425,3 +425,41 @@ class TabsBackend:
 
     def m_hello(self, p):
         return {"backend": "tabs", "sessions": len(self._rows())}
+
+
+# 0.21.0 · ONR-95 · BrowserTabs.listScript. Only called on explicit "Show browser tabs".
+def browser_tabs(runner=_procs.run):
+    browsers = ("Google Chrome", "Chromium", "Brave Browser", "Microsoft Edge", "Arc",
+                "Vivaldi", "Opera", "Safari", "Safari Technology Preview")
+    for app in browsers:
+        if runner(["/usr/bin/pgrep", "-x", app])[0]:
+            continue
+        safari = app.startswith("Safari")
+        active = "index of current tab of w" if safari else "active tab index of w"
+        title = "name" if safari else "title"
+        script = f'''if application "{app}" is not running then return ""
+set fs to character id 31
+set rs to character id 30
+set outputText to ""
+tell application "{app}"
+    repeat with w in windows
+        set wid to id of w
+        set ai to {active}
+        set urls to URL of every tab of w
+        set names to {title} of every tab of w
+        repeat with i from 1 to count of urls
+            set u to item i of urls
+            if u is missing value then set u to ""
+            set outputText to outputText & wid & fs & i & fs & (i = ai) & fs & u & fs & (item i of names) & rs
+        end repeat
+    end repeat
+end tell
+return outputText'''
+        rc, out, err = runner(osa_argv(script), timeout=OSA_TIMEOUT)
+        if rc:
+            msg = ("Allow the helper to control " + app + " in Privacy & Security › Automation."
+                   if permission_error(err) else "Could not read tabs. Pull to retry.")
+            yield app, [], msg
+            continue
+        fields = [r.split(US, 4) for r in out.split(RS)]
+        yield app, [r for r in fields if len(r) == 5], "No tabs open."

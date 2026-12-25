@@ -1,0 +1,9 @@
+One Roof on iPhone catches up with the Mac's crews: start a session with companions and helpers from your phone, and see who is working on it.
+
+• New Session › Crew: Solo, Reviewed, Reviewed + verified or Team, each with the agents it will use for this lead. Pick the reviewer, add a second one, and say how many rounds on one change before it asks you.
+• Edit crew: every companion with its role and agent (reviewer, verifier, test writer, security, QA, docs, performance, UX and more, as set on your Mac), add or remove one.
+• Subagents: the model's own, or Manual: up to 1, 2, 3 or 5 helpers started through One Roof, on the agents you switch on.
+• A session's ⋯ menu: Crew and helpers (the lead, each companion with what it is doing and its verdict, the helpers it started) and Agent tree (who started whom).
+• The session list groups a lead's agents: Companions, Helpers and Subagents.
+
+Crews need One Roof for Mac 2.2.6-dev.15 or later and the helper 0.23.2, with One Roof open on the Mac; with older ones New Session keeps its review switch and the rest works as before.

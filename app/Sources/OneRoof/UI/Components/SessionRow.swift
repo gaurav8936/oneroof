@@ -42,7 +42,9 @@ extension AppModel {
         }
         return RowData(id: i.id, name: i.session.name, mark: SeatMark(agent: i.session.agent, account: i.account ?? i.session.account), status: i.status,
                        caption: caption(for: i), account: i.account ?? i.session.agent.displayName, meta: meta.joined(separator: " · "),
-                       stickers: Sticker.forSession(i.session, status: i.status).filter { $0.id != "dnu" && !($0.id == "next" && i.status == .next) },
+                       stickers: Sticker.forSession(i.session, status: i.status).filter { $0.id != "dnu" && !($0.id == "next" && i.status == .next)
+                           // ONR-66: a reviewer row says REVIEWER in its own tag; its "review"/"adversarial" stickers repeat it.
+                           && !(ReviewFold.isReview(i.session) && ["review", "adversarial"].contains($0.id)) },
                        age: ageText(lastActiveDate(i), now: now), unread: isUnread(i), pinned: i.session.pinned,
                        scheduled: scheduleLabel(i), tint: settings.tintRows ? Pastel.named(i.session.color) : nil,
                        icon: i.session.icon, busy: busy.contains(i.id), ticket: i.session.ticketChip, workstream: i.session.workstream,
@@ -62,6 +64,10 @@ struct SessionRow: View {
     /// The row's ✕ (LAB-460), shown on hover or when selected: close a live session (asks first) or remove a stopped one.
     var onClose: (() -> Void)?
     var closeHelp = "Close"
+    /// ONR-66: an extra line inside the card, under everything else (the parent's "▾ 2 reviewers" pill).
+    var footer: AnyView? = nil
+    /// ONR-151: the "More information" button (the IDs for debugging).
+    var info: (() -> TraceInfo)? = nil
     @State private var editing = false
     @State private var hovering = false
     @Environment(\.colorSchemeContrast) private var contrast
@@ -134,6 +140,7 @@ struct SessionRow: View {
                     if let s = row.scheduled { StatusPill(status: row.status, scheduled: s) }
                     else if [.next, .planned, .doNotUse].contains(row.status) { StatusPill(status: row.status) }
                     Text(row.age).ui(11).foregroundStyle(t.text3.color)
+                    if let info { TraceInfoButton(info: info, size: 10) }
                     if let onClose {
                         let show = hovering || selected
                         Button(action: onClose) {
@@ -174,6 +181,7 @@ struct SessionRow: View {
                     }
                     .opacity(dimmed ? 0.8 : 1)
                 }
+                if let footer { footer.padding(.top, 3) }
             }
         }
         .padding(.vertical, 7).padding(.horizontal, 8)
@@ -249,7 +257,9 @@ struct InlineRenameField: NSViewRepresentable {
             w.makeFirstResponder(f)
             if let editor = f.currentEditor() as? NSTextView {
                 editor.insertionPointColor = caretColor
-                editor.selectAll(nil)
+                // ONR-150: caret at the end, nothing selected. A selection hides the caret (owner: "impossible to
+                // know where you are"); ⌘A still selects all.
+                editor.setSelectedRange(NSRange(location: (f.stringValue as NSString).length, length: 0))
             }
         }
         return f
@@ -332,14 +342,22 @@ enum SessionRenameDialog {
         a.addButton(withTitle: "Cancel")
         a.layout()
         a.window.initialFirstResponder = f
-        DispatchQueue.main.async {
+        // ONR-150: after the modal window is on screen, focus the field with a visible caret at the end of the name
+        // and nothing selected (a selection hides the caret). Runs in the modal run loop mode so it fires.
+        RunLoop.main.perform(inModes: [.modalPanel, .common]) {
             a.window.makeFirstResponder(f)
-            if let editor = f.currentEditor() as? NSTextView {
-                editor.insertionPointColor = .controlAccentColor
-                editor.selectAll(nil)
-            }
+            SessionRenameDialog.placeCaretAtEnd(f)
         }
         guard a.runModal() == .alertFirstButtonReturn else { return nil }
         return f.stringValue
+    }
+
+    /// ONR-150: the caret is visible (accent colour) at the end of the text, with no selection.
+    @MainActor
+    static func placeCaretAtEnd(_ f: NSTextField) {
+        guard let editor = f.currentEditor() as? NSTextView else { return }
+        editor.insertionPointColor = .controlAccentColor
+        editor.setSelectedRange(NSRange(location: (f.stringValue as NSString).length, length: 0))
+        editor.updateInsertionPointStateAndRestartTimer(true)
     }
 }

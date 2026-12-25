@@ -28,10 +28,12 @@ case "$DIR" in
 esac
 "$ZIG" build --release=fast
 OUT="$APP/build/RoofVT"
-rm -rf "$OUT" && mkdir -p "$OUT/include"
+# ONR-42 (Xcode 27.2): headers in include/RoofVT/, so SwiftPM's copy does not collide with GhosttyKit's
+# include/module.modulemap ("Multiple commands produce …/include/module.modulemap").
+rm -rf "$OUT" && mkdir -p "$OUT/include/RoofVT"
 "$APP/scripts/toolshim/libtool" -static -o "$OUT/libroofvt.a" zig-out/lib/libroofvt.a zig-out/lib/libsimdutf.a zig-out/lib/libhighway.a zig-out/lib/libutfcpp.a 2>/dev/null
-cp include/RoofVT.h "$OUT/include/"
-cat > "$OUT/include/module.modulemap" <<'MAP'
+cp include/RoofVT.h "$OUT/include/RoofVT/"
+cat > "$OUT/include/RoofVT/module.modulemap" <<'MAP'
 module RoofVT {
     header "RoofVT.h"
     link "c++"

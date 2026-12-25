@@ -1,0 +1,9 @@
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+*.egg-info/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.venv-*/

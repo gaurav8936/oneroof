@@ -36,6 +36,9 @@ final class EngineHub {
     }
 
     private let q = DispatchQueue(label: "oneroof.engines", qos: .utility)
+    /// ONR-185: when each running managed helper's screen was last copied to HelperScreens.
+    private var lastHelperShot: [String: Date] = [:]
+    private var prunedHelperScreens = false
     private weak var model: AppModel?
     private let store: SessionStore?
     private let runtime: SessionRuntime
@@ -49,9 +52,17 @@ final class EngineHub {
     private var decisions: [Decision] = []
     private var chapters: [String: [Chapter]] = [:]
     private var lastSubagentScan: [String: Date] = [:]
+    /// ONR-186: each Codex session's own thread id, and every rollout's meta read so far (nil: not a subagent's).
+    private var codexThreads: [String: String] = [:]
+    private var codexMetas: [String: CodexSubagents.Meta?] = [:]
+    /// ONR-187: a Gemini lead's chat session id, or a Kimi lead's session folder.
+    private var otherLeads: [String: String] = [:]
     private var scannedStatus: [String: SessionStatus] = [:]
     private var subagents: [String: [Subagent]] = [:]
     private var lastCaption: [String: Caption] = [:]
+    /// ONR-108 · the stuck-prompt watchdog: per-session timers and when each session's screen was last checked.
+    private var stuckWatch = StuckPromptWatch()
+    private var lastStuckCheck: [String: Date] = [:]
     /// LAB-2046 · History: what was last written to `history_sessions` per session (name, launch), the sessions in the
     /// last tick, those already recorded closed, and the handover events seen this run (so a tick writes nothing new).
     private var historyKnown: [String: (name: String, launched: Date?)] = [:]
@@ -115,6 +126,7 @@ final class EngineHub {
             setTranscript(id, nil)
         }
         var changed = false
+        keepHelperScreens(live, now: now)
         for s in live {
             let old = statuses[s.id]
             if old != s.status {
@@ -151,6 +163,7 @@ final class EngineHub {
                 revisions[s.id] = r
             }
         }
+        if watchStuckPrompts(live, now: now) { changed = true }
         let due = scheduler.take(now: now)
         let byId = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for id in due {
@@ -167,7 +180,86 @@ final class EngineHub {
             lastSubagentScan[s.id] = now
             if scanSubagents(s, now: now) { changed = true }
         }
+        // ONR-186: Codex subagents (its multi-agent tools, its guardian reviewer), from rollouts naming the lead's thread.
+        // ONR-187: Gemini (chats/<lead>/) and Kimi (agents/agent-<n>/) the same way.
+        for s in live where [.codex, .gemini, .kimi].contains(s.agent) && s.status.isLive
+            && now.timeIntervalSince(lastSubagentScan[s.id] ?? .distantPast) > (s.visible ? 5 : 20) {
+            lastSubagentScan[s.id] = now
+            switch s.agent {
+            case .codex: if scanCodexSubagents(s, now: now) { changed = true }
+            default: if scanOtherSubagents(s, now: now) { changed = true }
+            }
+        }
         if changed { publishAll() }
+    }
+
+    // MARK: Stuck-prompt watchdog (ONR-108)
+
+    /// Every session One Roof launched that shows a trust or permission prompt for more than 20 s becomes ONE Inbox
+    /// card (unless it already has an open ask). The card leaves when the prompt does. It never answers anything.
+    /// Screens are read every 5 s per session, only while it is not working (or in its first 3 minutes, when a trust
+    /// prompt shows up).
+    private func watchStuckPrompts(_ live: [Live], now: Date) -> Bool {
+        var changed = false
+        let ids = Set(live.map(\.id))
+        for id in stuckWatch.watched where !ids.contains(id) { _ = stuckWatch.forget(id); lastStuckCheck[id] = nil }
+        for s in live where s.agent.isAgent && !s.isLoop && s.launchedAt != nil && s.pane != nil {
+            if [.exited, .doNotUse, .planned, .next].contains(s.status) {
+                if case .cleared? = stuckWatch.forget(s.id), let open = openDecision[s.id], decisions.first(where: { $0.id == open })?.isStuck == true {
+                    closeDecision(open, answeredInTerminal: false, session: s); changed = true
+                }
+                continue
+            }
+            let young = now.timeIntervalSince(s.launchedAt ?? now) < 180
+            guard s.status != .running || young, now.timeIntervalSince(lastStuckCheck[s.id] ?? .distantPast) >= 5 else { continue }
+            lastStuckCheck[s.id] = now
+            let seen = StuckPrompt.read(text(s, lines: 60), agent: s.agent)
+            switch stuckWatch.observe(sessionId: s.id, seen: seen, now: now) {
+            case .report(let r)?:
+                if fileStuck(r, s, now: now) { changed = true }
+            case .cleared?:
+                if let open = openDecision[s.id], decisions.first(where: { $0.id == open })?.isStuck == true {
+                    closeDecision(open, answeredInTerminal: true, session: s); changed = true
+                }
+            case nil:
+                // A card left open from before a restart, its prompt gone: close it.
+                if seen == nil, let open = openDecision[s.id], decisions.first(where: { $0.id == open })?.isStuck == true {
+                    closeDecision(open, answeredInTerminal: true, session: s); changed = true
+                }
+                // Its card was closed by a status change while the prompt is still there: file it again.
+                if let seen, stuckWatch.isReported(s.id), openDecision[s.id] == nil,
+                   fileStuck(StuckPrompt.Report(sessionId: s.id, kind: seen.kind, question: seen.question, since: now), s, now: now) {
+                    changed = true
+                }
+            }
+        }
+        return changed
+    }
+
+    private func fileStuck(_ r: StuckPrompt.Report, _ s: Live, now: Date) -> Bool {
+        guard openDecision[s.id] == nil else { return false }   // it already has a card in the Inbox
+        let d = StuckPrompt.decision(r, name: s.name, agent: s.agent, repo: s.repoPath, now: now)
+        decisions.append(d)
+        openDecision[s.id] = d.id
+        store?.save(d, sessionName: s.name)
+        return true
+    }
+
+    // MARK: Helper screens (ONR-185)
+
+    /// Copies each running managed helper's screen to disk every `HelperScreens.interval`, under its session id and its
+    /// runtime id, so its row still shows its own work after the helper's session is gone.
+    private func keepHelperScreens(_ live: [Live], now: Date) {
+        if !prunedHelperScreens { prunedHelperScreens = true; HelperScreens.prune(now: now) }
+        let ids = Set(live.map(\.id))
+        for id in lastHelperShot.keys where !ids.contains(id) { lastHelperShot[id] = nil }
+        for s in live where Delegation.isDelegated(label: s.name) {
+            guard let pane = s.pane, now.timeIntervalSince(lastHelperShot[s.id] ?? .distantPast) >= HelperScreens.interval else { continue }
+            lastHelperShot[s.id] = now
+            let screen = text(s, lines: 2000)
+            HelperScreens.save(screen, for: s.id)
+            if pane != s.id { HelperScreens.save(screen, for: pane) }
+        }
     }
 
     // MARK: Captions (ENGINES §1)
@@ -502,7 +594,7 @@ final class EngineHub {
             let tail = Self.tail(path, bytes: tailBytes).map { String(decoding: $0, as: UTF8.self) } ?? ""
             // A long file's tail misses its first line (start time, prompt): read that separately.
             let head = fs.size > UInt64(tailBytes) ? Self.firstLine(path, bytes: 256 << 10) : ""
-            let file = SubagentFile(meta: meta, head: head, tail: tail, modified: fs.modified)
+            let file = SubagentFile(meta: meta, head: head, tail: tail, modified: fs.modified, path: path)
             seen[path] = (fs, file)
             files.append(file)
         }
@@ -515,6 +607,73 @@ final class EngineHub {
         let started = list.filter { !before.contains($0.id) && $0.ended == nil }.map(\.name)
         if !started.isEmpty, let e = FeedSignals.subagentsStarted(sessionId: s.id, names: started, at: now) { add(e) }
         guard list != subagents[s.id] ?? [] else { return false }
+        subagents[s.id] = list
+        return true
+    }
+
+    /// ONR-186: a Codex lead's subagents. Its thread is found once (as Resume finds it: folder, launch time, account);
+    /// rollout metas are read once per file and kept; a child's tail is read each scan for its status and words.
+    private func scanCodexSubagents(_ s: Live, now: Date) -> Bool {
+        guard let launched = s.launchedAt else { return false }
+        let number = AgentAccounts.number(s.account, agent: .codex)
+        if codexThreads[s.id] == nil,
+           let id = AgentResume.find(.codex, folder: s.launchDirectory, launchedAt: launched, number: number) { codexThreads[s.id] = id }
+        guard let lead = codexThreads[s.id] else { return false }
+        let fm = FileManager.default
+        var metas: [CodexSubagents.Meta] = []
+        for dir in CodexSubagents.dayFolders(home: AgentAccounts.folder(.codex, number), from: launched, to: now) {
+            for f in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where f.hasPrefix("rollout-") && f.hasSuffix(".jsonl") {
+                let path = dir + "/" + f
+                if codexMetas[path] == nil { codexMetas[path] = .some(CodexSubagents.readMeta(path).flatMap { $0.parent == nil ? nil : $0 }) }
+                if case .some(.some(let m)) = codexMetas[path] { metas.append(m) }
+            }
+        }
+        let list = CodexSubagents.subagents(lead: lead, metas: metas, sessionId: s.id, now: now,
+            tail: { String(decoding: Self.tail($0, bytes: 512 << 10) ?? Data(), as: UTF8.self) },
+            modified: { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date })
+        guard list != subagents[s.id] ?? [] else { return false }
+        let before = Set((subagents[s.id] ?? []).map(\.id))
+        let started = list.filter { !before.contains($0.id) && $0.ended == nil }.map(\.name)
+        if !started.isEmpty, let e = FeedSignals.subagentsStarted(sessionId: s.id, names: started, at: now) { add(e) }
+        subagents[s.id] = list
+        return true
+    }
+
+    /// ONR-187: a Gemini or Kimi lead's subagents. The lead's own record is found once and kept.
+    private func scanOtherSubagents(_ s: Live, now: Date) -> Bool {
+        guard let launched = s.launchedAt else { return false }
+        let fm = FileManager.default
+        let read: (String) -> String = { p in
+            let cap = 4 << 20
+            guard let h = FileHandle(forReadingAtPath: p) else { return "" }
+            defer { try? h.close() }
+            return String(decoding: h.readData(ofLength: cap), as: UTF8.self)
+        }
+        let modified: (String) -> Date? = { (try? fm.attributesOfItem(atPath: $0))?[.modificationDate] as? Date }
+        var list: [Subagent] = []
+        switch s.agent {
+        case .gemini:
+            guard let project = GeminiSubagents.projectDir(for: s.launchDirectory) else { return false }
+            let chats = project + "/chats"
+            if otherLeads[s.id] == nil { otherLeads[s.id] = GeminiSubagents.leadSession(chats: chats, launchedAt: launched) }
+            guard let lead = otherLeads[s.id] else { return false }
+            list = GeminiSubagents.subagents(chats: chats, lead: lead, sessionId: s.id, now: now, read: read, modified: modified)
+        case .kimi:
+            let number = AgentAccounts.number(s.account, agent: .kimi)
+            let account = AgentAccounts.folder(.kimi, number)
+            if otherLeads[s.id] == nil,
+               let id = AgentResume.find(.kimi, folder: s.launchDirectory, launchedAt: launched, number: number) {
+                otherLeads[s.id] = KimiSubagents.sessionDir(index: account + "/session_index.jsonl", sessionId: id)
+            }
+            guard let dir = otherLeads[s.id] else { return false }
+            list = KimiSubagents.subagents(sessionDir: dir, sessionId: s.id, now: now, read: read, modified: modified)
+        default:
+            return false
+        }
+        guard list != subagents[s.id] ?? [] else { return false }
+        let before = Set((subagents[s.id] ?? []).map(\.id))
+        let started = list.filter { !before.contains($0.id) && $0.ended == nil }.map(\.name)
+        if !started.isEmpty, let e = FeedSignals.subagentsStarted(sessionId: s.id, names: started, at: now) { add(e) }
         subagents[s.id] = list
         return true
     }

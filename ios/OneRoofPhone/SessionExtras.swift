@@ -20,9 +20,12 @@ struct QuestionCard: View {
         Group {
             if let q = question, !q.choices.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let card = q.card, card.title != nil {   // ONR-73 (G-04): the Mac's typed card, laid out
+                        TypedCardHeader(card: card, risky: q.isRisky)
+                    }
                     HStack(alignment: .top, spacing: 6) {
                         Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
-                        Text(q.text.isEmpty ? "\(session.agentName) is asking" : q.text)
+                        Text(q.card?.title != nil ? "\(session.agentName) asks to go ahead" : q.text.isEmpty ? "\(session.agentName) is asking" : q.text)
                             .font(.callout).lineLimit(4).foregroundStyle(Look.current.terminalFG)
                         Spacer(minLength: 0)
                         SpeakButton(text: ([q.text] + q.choices.map(\.label)).joined(separator: ". "), id: "q-\(session.id)")   // LAB-2783
@@ -396,4 +399,39 @@ struct WebPage: UIViewRepresentable {
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator { var reload = 0 }
+}
+
+
+/// ONR-73 (iPad parity G-04) · a typed card from roofd's ask queue as the Mac's Inbox shows it: the kind chip coloured by
+/// risk, the title, why, and the detail (folded past a few lines).
+struct TypedCardHeader: View {
+    let card: Question.Card
+    let risky: Bool
+    @State private var more = false
+    private var color: Color {
+        switch card.kind {
+        case "Files", "Send": return .teal
+        case "Shell", "Spend", "Account": return .red
+        default: return .orange
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(card.kind.uppercased()).font(.caption2.weight(.heavy)).foregroundStyle(color)
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(color.opacity(0.15), in: Capsule())
+                if risky { Text("RISKY").font(.caption2.weight(.heavy)).foregroundStyle(.red) }
+                if let src = card.source, !src.isEmpty { Text(src).font(.caption2).foregroundStyle(.secondary) }
+            }
+            if let t = card.title, !t.isEmpty { Text(t).font(.callout.weight(.semibold)).foregroundStyle(Look.current.terminalFG) }
+            if let w = card.why, !w.isEmpty { Text(w).font(.caption).foregroundStyle(Look.current.terminalFG.opacity(0.8)) }
+            if let d = card.detail, !d.isEmpty {
+                Text(d).font(.caption.monospaced()).lineLimit(more ? nil : 4).foregroundStyle(Look.current.terminalFG.opacity(0.85))
+                    .textSelection(.enabled)
+                if d.split(separator: "\n").count > 4 || d.count > 300 {
+                    Button(more ? "Less" : "More") { more.toggle() }.font(.caption.weight(.semibold))
+                }
+            }
+        }
+    }
 }

@@ -180,6 +180,8 @@ final class Holder {
         // LAB-2926: links a program opens by itself (gh auth login, a dev server, python webbrowser) go to this
         // session's Viewer. ONEROOF_KEEP_BROWSER=1 in the spec keeps the owner's own BROWSER.
         if spec.env["ONEROOF_KEEP_BROWSER"] != "1", let open = OpenURL.ensureLink() { env["BROWSER"] = open }
+        // ONR-121: `roof` (agents' door to One Roof: delegate, run, wait, capture) is on the session's PATH.
+        if RoofCommand.ensureLink(RoofCommand.linkPath) != nil { env["PATH"] = RoofCommand.path(env["PATH"]) }
         env["ONEROOF_ROOFD"] = Paths.control
         env["ONEROOF_ROOFD_BIN"] = Daemon.selfPath()   // what agent hooks call: `$ONEROOF_ROOFD_BIN report claude`
         // LAB-2006 · LAB-2241: which agent this session is, by name ("Claude", "Codex"…), so the commit hook can sign the
@@ -665,6 +667,9 @@ final class Holder {
             if digits(m.first == 0x3F ? m.dropFirst() : m) { return false }
         }
         if last == 0x74, digits(mid) { return false }                                           // window ops
+        // ONR-42: the kitty keyboard reply (CSI ? flags u) to a program's `CSI ? u` query (Antigravity asks on every
+        // resize). A real kitty keypress is CSI code;mods u, never with `?`. Counting it gave the size back to the Mac.
+        if last == 0x75, mid.first == 0x3F, mid.count >= 2, digits(mid.dropFirst()) { return false }
         return true
     }
 

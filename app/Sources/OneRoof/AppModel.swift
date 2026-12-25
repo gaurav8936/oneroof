@@ -60,11 +60,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var daemonVersion: String?
     @Published var lastError: String? {
         // LAB-1584: an error while a catalog row is resuming belongs on that row, where the button was pressed.
-        didSet { if let e = lastError, let id = catalogPending { catalogNotes[id] = .failed(e); catalogPending = nil } }
+        // ONR-80 (review R1 #3): only an error raised while that row's Resume runs; later answers go by session id
+        // (catalogFinished), so overlapping resumes never take each other's errors.
+        didSet { if let e = lastError { catalogResume.error(e) } }
     }
-    /// LAB-1584 · what Resume did, per catalog row, and the row waiting for its answer.
-    @Published var catalogNotes: [String: CatalogNote] = [:]
-    var catalogPending: String?
+    /// LAB-1584 · what Resume did, per catalog row, and the rows waiting for their answer (ONR-80: by session id).
+    @Published var catalogResume = CatalogResumeTracker()
+    var catalogNotes: [String: CatalogNote] { catalogResume.notes }
+
+    /// ONR-80 (review R1 #3) · a launch or resume finished for `id`: a waiting row shows its own failure, or clears.
+    func catalogFinished(_ id: String, error: String?) { catalogResume.finished(id, error: error) }
     @Published var busy: Set<String> = []
     /// A Learn page to open (e.g. a skill's page from Foundations › Skills).
     @Published var learnTarget: String?
@@ -82,14 +87,23 @@ final class AppModel: ObservableObject {
     /// Sessions whose terminal is in its own window (runtime ids).
     @Published var poppedOut: Set<String> = []
     @Published var workstreams: [LinearWorkstream] = []
-    /// Usage windows per seat (Claude1, Claude2, Codex), refreshed every 30 s.
+    /// Usage windows per seat (Claude1, Claude2, Codex, Antigravity), refreshed from local feeds every 30 s and live
+    /// from provider APIs / CLIs every 3 min (plus on wake, foreground, panel open, or manual refresh).
     @Published var seats: [SeatUsage] = []
+    /// ONR-189: true while live provider usage probes are running.
+    @Published var refreshingUsage = false
+    /// ONR-189: when the last live provider usage refresh completed.
+    @Published var lastUsageRefresh: Date?
     /// LAB-1998: which agents are set up on this Mac (for the bottom bar); refreshed with the seats, at most every 10 min.
     @Published var dockFacts: DockSeats.Facts?
     /// LAB-3134: optional pre-selected model/provider/harness when opening New Session from `Evals › Models`.
     var pendingSessionPreset: NewSessionPreset?
-    private var antigravityQuotaAt = Date.distantPast
-    private var antigravityQuota: SeatUsage?
+    /// ONR-189: automatic live provider refresh interval (3 min) and wake/foreground throttle (60 s).
+    static let liveQuotaInterval: TimeInterval = 180
+    static let wakeQuotaThrottle: TimeInterval = 60
+    private var liveQuotaAt = Date.distantPast
+    private var liveQuotaInFlight = false
+    private var cachedLiveSeats: [String: SeatUsage] = [:]
     private var dockFactsAt = Date.distantPast
     /// v2 (CAP-26): the rule just learned from Always allow on a terminal's approval card, offered for Undo for 5 s.
     @Published var v2UndoRule: (decision: Decision, window: String)? = nil
@@ -199,6 +213,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var foundationsCheckedAt: Date?
     /// Set when the owner chose "Launch anyway" for this run of the app.
     var foundationsOverride = false
+    /// ONR-122: launches nobody at the Mac is watching (requests from agents, the iPad, the schedule-session skill).
+    var unattendedLaunches = Set<String>()
 
     /// When each row last changed status or was working (in memory; falls back to the launch time). Not published
     /// (LAB-1314): it moves every second while an agent works; views read it when they redraw for a real change.
@@ -272,8 +288,18 @@ final class AppModel: ObservableObject {
                                                             object: nil, queue: .main) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self?.applyAppearance() }
         }
+        // ONR-189: refresh live usage on wake from sleep and when returning to the app (throttled to 60 s).
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            self?.refreshSeats(liveIfOlderThan: Self.wakeQuotaThrottle)
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.refreshSeats(liveIfOlderThan: Self.wakeQuotaThrottle)
+        }
         applyAppearance()
         resources.start(model: self)
+        adoptHostedKeys()   // ONR-58
         ResourceMonitor.stopLeftoverLocalModel()
         queue.async { [weak self] in
             guard let self else { return }
@@ -292,13 +318,16 @@ final class AppModel: ObservableObject {
             ticks += 1
             // LAB-1323: with no window on screen (hidden, minimised or covered), poll every 3 s instead of every second.
             if ticks % 3 == 0 || Self.anyWindowOnScreen { self?.queue.async { self?.poll() } }
-            if ticks % 3 == 0 { self?.tickObjectives(); self?.tickFactory(); self?.deliverPendingMessages(); self?.applyIssueRequests(); self?.tickAdversarialReviewLoops() }
+            if ticks % 3 == 0 { self?.tickObjectives(); self?.tickFactory(); self?.deliverPendingMessages(); self?.applyIssueRequests(); self?.tickAdversarialReviewLoops(); self?.tickTraceTurns() }
             if ticks % 30 == 1 { self?.refreshSeats() }
             if ticks % 10 == 2 { self?.refreshRepoStats() }
             if ticks % 30 == 5 { self?.tickSchedules() }
             if ticks % 60 == 40 { self?.closeIdleFinishedShells(); self?.closeIdleSessions(); self?.closeOrphanShells() }   // LAB-1524 · LAB-1535 · LAB-2311: once a minute
             if ticks % 30 == 15 { self?.checkRoofdOwner() }
             if ticks % 60 == 40 { self?.tickCommitWatch() }
+            if ticks % 600 == 50 { self?.adoptHostedKeys() }   // ONR-58
+            self?.tickPhoneRequests()   // ONR-98: the iPad's Mac-only actions
+            if ticks % 15 == 7 { self?.closeChildrenOfEndedParents() }   // ONR-62: reviewers and helpers end with their parent
             if ticks % 15 == 3 { self?.refreshLoopInbox() }   // LAB-1866 · LAB-1919: loop items for Needs you
             if ticks % 1800 == 120 && !SelfTest.isActive { AgentRecordCenter.shared.collect() }   // LAB-2383: the record stays current
             if ticks % 900 == 20 { FlashbackState.tick(first: ticks == 20) }   // LAB-2954 · LAB-2955: archive sessions, register the nightly loop
@@ -615,6 +644,10 @@ final class AppModel: ObservableObject {
     /// The sheet is up in one window (several windows share the model).
     var rebootSheetShown = false
     private var rebootChecked = false
+    /// ONR-62: parent id → when its agent was first seen gone (ParentEndedSweep).
+    var parentEndedSince: [String: Date] = [:]
+    /// ONR-62: children already asked to close, so a slow close is not asked twice.
+    var parentSweepClosing: Set<String> = []
     private var liveSnapshotWritten: RebootResume.LiveSnapshot?
     /// LAB-2926: roof-open requests being shown (session:seq), so one is never opened twice.
     var openRequestsInFlight: Set<String> = []
@@ -688,6 +721,7 @@ final class AppModel: ObservableObject {
     /// closed. Nothing is deleted — Delete forever in All sessions does that. ⇧⌘T brings it back.
     func delete(_ item: BoardItem) {
         guard !item.adopted else { return }
+        closeStartedSessions(of: item)   // ONR-47
         rememberClosed(item.session)
         closeOnRemove(item, forever: false)
         guard let k = stored.firstIndex(where: { $0.id == item.id }) else { return }
@@ -699,6 +733,7 @@ final class AppModel: ObservableObject {
     /// LAB-1537 · Delete forever (All sessions only, asked first): the record itself goes.
     func deleteForever(_ item: BoardItem) {
         guard !item.adopted else { return }
+        closeStartedSessions(of: item)   // ONR-47
         rememberClosed(item.session)
         closeOnRemove(item, forever: true)
         stored.removeAll { $0.id == item.id }
@@ -803,6 +838,21 @@ final class AppModel: ObservableObject {
         let reds = foundations.filter { $0.level == .fail }
         let fixes = reds.compactMap(\.fix)
         let canFix = !triedFix && !fixes.isEmpty && fixes.count == reds.count
+        // ONR-122 (2026-12-17): never block the app. A modal dialog stopped every timer: requests, review loops, standby
+        // companions and scheduled runs all waited on a click nobody was there to give. A launch nobody is watching (a
+        // companion or helper, a scheduled run, a request from an agent or the iPad, or One Roof not in front) starts
+        // anyway and says so; one the owner started at the Mac asks in a sheet on its window, and the app keeps running.
+        let unattended = LaunchAttention.unattended(hasParent: item.session.parentSessionId != nil, isReview: ReviewFold.isReview(item.session),
+                                                    scheduled: scheduleRecords[item.id] != nil, requested: unattendedLaunches.contains(item.id),
+                                                    appActive: NSApp.isActive)
+        let problems = reds.map { "\($0.title): \($0.detail)" }.joined(separator: "; ")
+        guard !unattended, let window = NSApp.keyWindow ?? NSApp.mainWindow else {
+            unattendedLaunches.remove(item.id)
+            NSLog("One Roof: foundations check red (\(problems)); \(item.session.name) starts anyway: nobody is watching this launch (ONR-122)")
+            lastError = "Foundations check found problems (\(problems)). \(item.session.name) started anyway; see Window › Foundations."
+            launch(item, foundationsChecked: true)
+            return
+        }
         let a = NSAlert()
         a.messageText = triedFix ? "The fix did not clear every problem" : "The foundations check found problems"
         a.informativeText = reds.map { "• \($0.title): \($0.detail)" }.joined(separator: "\n")
@@ -812,27 +862,30 @@ final class AppModel: ObservableObject {
         a.addButton(withTitle: "Open Foundations")
         a.addButton(withTitle: "Launch anyway")
         a.addButton(withTitle: "Cancel")
-        var choice = a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        if !canFix { choice += 1 }
-        switch choice {
-        case 0:
-            busy.insert(item.id)
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard let self else { return }
-                for fix in fixes { _ = Foundations.run("/bin/zsh", ["-lc", fix], cwd: Workspace.projectsRoot, timeout: 120) }
-                let r = self.checkFoundationsNow()
-                DispatchQueue.main.async {
-                    self.foundations = r
-                    self.foundationsCheckedAt = Date()
-                    self.busy.remove(item.id)
-                    guard let fresh = self.item(item.id) else { return }
-                    if Foundations.overall(r) == .fail { self.askAboutFoundations(fresh, triedFix: true) }
-                    else { self.launch(fresh, foundationsChecked: true) }
+        a.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            var choice = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            if !canFix { choice += 1 }
+            switch choice {
+            case 0:
+                self.busy.insert(item.id)
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let self else { return }
+                    for fix in fixes { _ = Foundations.run("/bin/zsh", ["-lc", fix], cwd: Workspace.projectsRoot, timeout: 120) }
+                    let r = self.checkFoundationsNow()
+                    DispatchQueue.main.async {
+                        self.foundations = r
+                        self.foundationsCheckedAt = Date()
+                        self.busy.remove(item.id)
+                        guard let fresh = self.item(item.id) else { return }
+                        if Foundations.overall(r) == .fail { self.askAboutFoundations(fresh, triedFix: true) }
+                        else { self.launch(fresh, foundationsChecked: true) }
+                    }
                 }
+            case 1: NotificationCenter.default.post(name: .openFoundations, object: nil)
+            case 2: self.foundationsOverride = true; self.launch(item, foundationsChecked: true)
+            default: break
             }
-        case 1: NotificationCenter.default.post(name: .openFoundations, object: nil)
-        case 2: foundationsOverride = true; launch(item, foundationsChecked: true)
-        default: break
         }
     }
 
@@ -858,29 +911,84 @@ final class AppModel: ObservableObject {
         createPlanned(s, launchNow: true)
     }
 
-    func refreshSeats(facts: Bool = false) {
+    func refreshSeats(facts: Bool = false, forceLive: Bool = false, liveIfOlderThan: TimeInterval? = nil) {
         let settings = self.settings
-        let wantFacts = facts || Date().timeIntervalSince(dockFactsAt) > 600
-        if wantFacts { dockFactsAt = Date() }
-        let shouldReadQuota = !SelfTest.isActive && Date().timeIntervalSince(antigravityQuotaAt) > 300
-            && ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_DEMO"] != "1"
-        if shouldReadQuota { antigravityQuotaAt = Date() }
+        let now = Date()
+        let wantFacts = facts || now.timeIntervalSince(dockFactsAt) > 600
+        if wantFacts { dockFactsAt = now }
+        let threshold = liveIfOlderThan ?? Self.liveQuotaInterval
+        let liveAllowed = !SelfTest.isActive && ProcessInfo.processInfo.environment["ONEROOF_SELFTEST_DEMO"] != "1"
+        let shouldReadLive = liveAllowed && !liveQuotaInFlight && (forceLive || now.timeIntervalSince(liveQuotaAt) >= threshold)
+        if shouldReadLive {
+            liveQuotaInFlight = true
+            liveQuotaAt = now
+            refreshingUsage = true
+        }
+        let prevLive = cachedLiveSeats
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let u = Usage.all()
+            let passive = Usage.all()
             let f = wantFacts ? DockSeats.facts(settings: settings) : nil
+            let fastMerged = Usage.merge(passive: passive, live: [], previousLive: prevLive)
             DispatchQueue.main.async {
                 guard let self else { return }
-                let seats = u + [self.antigravityQuota].compactMap { $0 }
-                if self.seats != seats { self.seats = seats }
+                if self.seats != fastMerged { self.seats = fastMerged }
                 if let f, self.dockFacts != f { self.dockFacts = f }
             }
-            if shouldReadQuota, (f?.installed.contains(.agy) ?? AccountResolver.installed("agy")) {
-                let quota = Usage.antigravity()
+            guard shouldReadLive else { return }
+
+            let installed = f?.installed
+            let hasCodex = settings.isAgentEnabled(.codex) && (installed?.contains(.codex) ?? AccountResolver.installed("codex"))
+            let hasAgy = settings.isAgentEnabled(.agy) && (installed?.contains(.agy) ?? AccountResolver.installed("agy"))
+            let claudeAccounts = settings.isAgentEnabled(.claude) ? (f?.claudeAccounts ?? AccountResolver.claudeAccounts()) : []
+
+            final class LiveBox: @unchecked Sendable {
+                private let lock = NSLock()
+                var readings: [SeatUsage] = []
+                func add(_ list: [SeatUsage]) { lock.lock(); readings.append(contentsOf: list); lock.unlock() }
+                func add(_ item: SeatUsage?) { if let item { add([item]) } }
+            }
+            let box = LiveBox()
+            let group = DispatchGroup()
+
+            if hasCodex {
+                group.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    box.add(Usage.codexLiveAll())
+                    group.leave()
+                }
+            }
+            if !claudeAccounts.isEmpty {
+                group.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    box.add(Usage.claudeLive(accounts: claudeAccounts))
+                    group.leave()
+                }
+            }
+            if hasAgy {
+                group.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    box.add(Usage.antigravity())
+                    group.leave()
+                }
+            }
+
+            group.notify(queue: DispatchQueue.global(qos: .utility)) { [weak self] in
+                let freshPassive = Usage.all()
+                let freshLive = box.readings
+                let finishAt = Date()
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.antigravityQuota = quota
-                    let seats = self.seats.filter { $0.seat != AgentKind.agy.displayName } + [quota].compactMap { $0 }
-                    if self.seats != seats { self.seats = seats }
+                    for u in freshLive { self.cachedLiveSeats[u.seat] = u }
+                    let merged = Usage.merge(passive: freshPassive, live: freshLive, previousLive: self.cachedLiveSeats, now: finishAt)
+                    if self.seats != merged { self.seats = merged }
+                    if !freshLive.isEmpty { self.lastUsageRefresh = finishAt }
+                    self.refreshingUsage = false
+                    self.liveQuotaInFlight = false
+                    if !freshLive.isEmpty {
+                        DispatchQueue.global(qos: .utility).async {
+                            Usage.saveLiveSnapshot(merged, now: finishAt)
+                        }
+                    }
                 }
             }
         }
@@ -1031,8 +1139,9 @@ final class AppModel: ObservableObject {
     func createPlanned(_ s: Session, launchNow: Bool, in window: WindowState? = nil, select: Bool = true) {
         var s = s
         if s.agent.isAgent, s.permissionMode == nil, !PermissionMode.hasExplicit(s.agentArgs, agent: s.agent) {
-            s.permissionMode = settings.permissionMode(for: s.agent)
-            s.permissionFlags = settings.permissionFlags(for: s.agent, mode: settings.permissionMode(for: s.agent))   // LAB-1935
+            let launch = settings.launchPermission(for: s.agent)   // ONR-112: Auto (standard flags) when "No waiting" is on
+            s.permissionMode = launch.mode
+            s.permissionFlags = launch.flags   // LAB-1935
         }
         assign(s.id, to: window)
         save(s)
@@ -1050,14 +1159,18 @@ final class AppModel: ObservableObject {
             return
         }
         AppTelemetry.shared.sessionLaunched(item)   // LAB-2994
-        if s.agent.isHosted {
+        // ONR-131: an OpenCode companion runs OpenCode directly in its fence (LaunchPlan), not through a hosted connection.
+        let viaHostedLauncher = s.agent.isHosted && s.openCodeRun == nil
+        if viaHostedLauncher {
+            // ONR-79 review R2 #1: a model left out says so before anything else.
+            if let m = s.model, HostedModel.notOffered[m] != nil { lastError = HostedModel.unavailableReason(m); return }
             guard let connection = settings.hostedConnections.resolved(id: s.hostedConnectionID, model: s.model),
                   connection.model == s.model, connection.configurationErrors().isEmpty else {
                 lastError = "Choose a saved hosted connection with today's verified prices and its exact model."
                 return
             }
         }
-        if s.agent.isHosted {
+        if viaHostedLauncher {
             guard let runtime = settings.hostedRuntime,
                   let connection = settings.hostedConnections.resolved(id: s.hostedConnectionID, model: s.model) else {
                 lastError = "Configure the hosted runtime and connection in Settings › Seats & accounts."
@@ -1074,17 +1187,23 @@ final class AppModel: ObservableObject {
         case .success(var sp):
             sp.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)   // LAB-2311
             if settings.shellCards, s.agent.isAgent { sp.env[AskPolicy.shellCardsEnv] = "1" }   // ONR-20
+            if settings.noWaitingTrustAndFences, s.agent.isAgent, !s.agent.isHosted { sp.env[Delegation.noWaitingEnv] = "1" }   // ONR-108
+            for (k, v) in traceEnv(for: s) { sp.env[k] = v }   // ONR-151: thread / trace / run / parent run
             spec = sp
         }
         lastError = nil
         busy.insert(s.id)
-        let briefRuntime = InterimBrief.needsOpeningBrief(s.agent) && !SelfTest.isActive ? settings.hostedRuntime : nil
+        let trustFirst = settings.noWaitingTrustAndFences && s.agent.isAgent && !s.agent.isHosted && !SelfTest.isActive
+        let briefRuntime = InterimBrief.needsOpeningBrief(s.agent) && viaHostedLauncher && !SelfTest.isActive ? settings.hostedRuntime : nil
         queue.async { [weak self] in
             guard let self else { return }
             var spec = spec
+            // ONR-108: "No waiting: trust and fences" on: the folder this agent starts in goes into its tool's own trust
+            // list first, so it never stops on "trust this folder?" (only folders One Roof launches into).
+            if trustFirst { AgentTrust.register(folder: spec.cwd, agent: s.agent, account: s.account) }
             // LAB-1971: OpenCode and Goose have no session-start hook; the interim brief rides in the opening message.
             if let r = briefRuntime { spec.opening = InterimBrief.opening(brief: InterimBrief.fetch(runtime: r, cwd: (s.repoPath as NSString).expandingTildeInPath), opening: spec.opening) }
-            do { self.finishLaunch(s, .success(try self.runtime.start(spec))) }
+            do { self.finishLaunch(s, .success(try self.startKeepingConversations(spec))) }
             catch { self.finishLaunch(s, .failure(error)) }
         }
     }
@@ -1110,10 +1229,10 @@ final class AppModel: ObservableObject {
         let todo: [Session] = stored.filter { $0.agent == .claude && $0.conversationId == nil && $0.launchedAt != nil }
         guard !todo.isEmpty, !SelfTest.isActive else { done(0, todo.count); return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let dirs = ConversationBackfill.configDirs()
             var found: [(String, ConversationBackfill.Candidate)] = []
             for s in todo {
-                let candidates = ConversationBackfill.candidates(for: s, configDirs: dirs)
+                // One Roof review R3 #4: only the row's own account.
+                let candidates = ConversationBackfill.candidates(for: s, configDirs: ConversationBackfill.accountDirs(for: s))
                 if case .found(let c) = ConversationBackfill.match(s, candidates) { found.append((s.id, c)) }
             }
             DispatchQueue.main.async {
@@ -1194,7 +1313,8 @@ final class AppModel: ObservableObject {
             guard let id = onScreen ?? known else {
                 DispatchQueue.main.async {
                     self.busy.remove(s.id)
-                    self.lastError = "No Claude conversation found to resume for \(s.name). Start a new session instead."
+                    let why = "No Claude conversation found to resume for \(s.name). Start a new session instead."
+                    self.catalogFinished(s.id, error: why); self.lastError = why
                 }
                 return
             }
@@ -1204,12 +1324,15 @@ final class AppModel: ObservableObject {
                     try self.runtime.type(pane: shell, text: "\u{15}")   // clear a half-typed line first (Ctrl-U)
                     try self.runtime.submit(shell, text: command)
                     DispatchQueue.main.async {
-                        self.busy.remove(s.id)
+                        self.busy.remove(s.id); self.catalogFinished(s.id, error: nil)
                         s.launchedAt = Date()   // "starting" until Claude is back in the foreground
                         self.save(s)
                     }
                 } catch {
-                    DispatchQueue.main.async { self.busy.remove(s.id); self.lastError = "Resume failed: \(error)" }
+                    DispatchQueue.main.async {
+                        self.busy.remove(s.id); self.catalogFinished(s.id, error: "Resume failed: \(error)")
+                        self.lastError = "Resume failed: \(error)"
+                    }
                 }
                 return
             }
@@ -1217,12 +1340,102 @@ final class AppModel: ObservableObject {
             resumed.agentArgs = ClaudeResume.args(s.agentArgs, sessionId: id)
             DispatchQueue.main.async {
                 switch LaunchPlan.spec(resumed, stored: self.stored, command: nil, deliverOpening: false) {
-                case .failure(let refusal): self.busy.remove(s.id); self.lastError = refusal.description
+                case .failure(let refusal):
+                    self.busy.remove(s.id); self.catalogFinished(s.id, error: refusal.description)
+                    self.lastError = refusal.description
                 case .success(var spec):
                     spec.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)   // LAB-2311
                     self.queue.async {
-                        do { self.finishLaunch(s, .success(try self.runtime.start(spec))) }
+                        do { self.finishLaunch(s, .success(try self.startKeepingConversations(spec))) }
                         catch { self.finishLaunch(s, .failure(error)) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// ONR-80 · continue an older session of any agent that can resume: find the conversation it started in the agent's
+    /// own records (same folder, started within 10 minutes of its launch), remember it, and start the agent on it in the
+    /// same folder and account, without the opening message. A Claude row found this way then takes Claude's own path.
+    func resumeAgent(_ item: BoardItem) {
+        let s = item.session
+        guard let launchedAt = s.launchedAt else { launch(item); return }
+        let folder = s.launchDirectory, agent = s.agent, known = s.conversationId
+        // Review R1 #1: Gemini can only continue a folder's latest session; a newer Gemini session there means no.
+        if agent == .gemini, stored.contains(where: { $0.id != s.id && $0.agent == .gemini && $0.launchDirectory == folder
+                                                      && AgentAccounts.number($0.account, agent: .gemini) == AgentAccounts.number(s.account, agent: .gemini)
+                                                      && ($0.launchedAt ?? .distantPast) > launchedAt }) {   // review R3 #1: per account
+            let why = "Gemini can only continue the latest session in \(AgentAccounts.short(folder)), and a newer Gemini session ran there. Start a new session instead."
+            catalogFinished(s.id, error: why); lastError = why
+            return
+        }
+        if agent == .gemini, AgentResume.geminiNewerConversation(after: launchedAt, number: AgentAccounts.number(s.account, agent: .gemini), folder: folder) {
+            // One Roof review R3 #3: a newer Gemini conversation (even one started outside One Roof) would open instead.
+            let why = "Gemini can only continue its latest conversation, and a newer one exists on this account, so Resume would open that one. Start a new session instead."
+            catalogFinished(s.id, error: why); lastError = why
+            return
+        }
+        let number = AgentAccounts.number(s.account, agent: agent)
+        // Review R2 #2: rivals are launches on the same account (another seat has its own records).
+        let others = stored.filter { $0.id != s.id && $0.agent == agent && AgentAccounts.number($0.account, agent: agent) == number }.compactMap { o in
+            o.launchedAt.map { AgentResume.Launch(folder: o.launchDirectory, at: $0) }
+        }
+        busy.insert(s.id)   // review R1 #6: stays busy until the launch finishes (finishLaunch clears it)
+        queue.async { [weak self] in
+            // One Roof review R3 #2: Claude uses the catalog's matcher (time AND the opening message), on the row's own
+            // account; a transcript that contradicts the row is never taken.
+            let claudeId: () -> String? = {
+                if case .found(let c) = ConversationBackfill.match(s, ConversationBackfill.candidates(for: s, configDirs: ConversationBackfill.accountDirs(for: s))) { return c.id }
+                return nil
+            }
+            let id = known ?? (agent == .claude ? claudeId() : AgentResume.find(agent, folder: folder, launchedAt: launchedAt, number: number, others: others))
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Review R1 #7: the row may have been deleted while looking; then nothing is saved or started.
+                guard self.item(s.id) != nil else { self.busy.remove(s.id); return }
+                let notFound = "No \(agent.displayName) conversation found to resume for \(s.name) (looked in \(AgentAccounts.short(folder)) around its start). Start a new session instead."
+                if agent == .claude {
+                    self.busy.remove(s.id)
+                    guard let id, var fresh = self.item(s.id)?.session else {
+                        self.catalogFinished(s.id, error: notFound); self.lastError = notFound
+                        return
+                    }
+                    fresh.conversationId = id; self.save(fresh)
+                    NSLog("One Roof: found Claude conversation \(id) for \(s.name) (ONR-80)")
+                    if let i = self.item(s.id) { self.resume(i) }
+                    return
+                }
+                guard let args = AgentResume.args(agent, id: id, existing: s.agentArgs), var saved = self.item(s.id)?.session else {
+                    self.busy.remove(s.id)
+                    self.catalogFinished(s.id, error: notFound); self.lastError = notFound
+                    return
+                }
+                if let id { saved.conversationId = id; self.save(saved) }
+                var resumed = saved
+                resumed.agentArgs = args
+                resumed.openingMessage = ""
+                switch LaunchPlan.spec(resumed, stored: self.stored, command: nil, deliverOpening: false) {
+                case .failure(let refusal):
+                    self.busy.remove(s.id)
+                    self.catalogFinished(s.id, error: refusal.description); self.lastError = refusal.description
+                case .success(var spec):
+                    spec.replaces = OrphanSessions.replaced(liveAgent: item.liveAgent, runtimeId: s.runtimeId)
+                    NSLog("One Roof: resuming \(agent.displayName) \(id ?? "latest") for \(s.name) (ONR-80)")
+                    self.queue.async {
+                        do {
+                            let ref = try self.startKeepingConversations(spec)
+                            // Review R2 #4: deleted while it started — end what started, never bring the row back.
+                            DispatchQueue.main.async {
+                                guard self.item(saved.id) != nil else {
+                                    self.busy.remove(saved.id)
+                                    let r = self.runtime
+                                    self.queue.async { try? r.close(ref.id, group: ref.groupId) }
+                                    NSLog("One Roof: \(saved.name) was deleted while it resumed; closed what started (ONR-80)")
+                                    return
+                                }
+                                self.finishLaunch(saved, .success(ref))
+                            }
+                        } catch { self.finishLaunch(saved, .failure(error)) }
                     }
                 }
             }
@@ -1240,20 +1453,38 @@ final class AppModel: ObservableObject {
         case .success(var spec):
             spec.replaces = OrphanSessions.replaced(liveAgent: nil, runtimeId: s.runtimeId)
             queue.async {
-                do { self.finishLaunch(saved, .success(try self.runtime.start(spec))) }
+                do { self.finishLaunch(saved, .success(try self.startKeepingConversations(spec))) }
                 catch { self.finishLaunch(saved, .failure(error)) }
             }
         }
+    }
+
+    /// ONR-101: before a Claude session starts, its account home keeps conversations forever (`cleanupPeriodDays`),
+    /// so Claude never deletes the transcripts Resume needs. Runs on the launch queue; never blocks or fails a launch.
+    private func startKeepingConversations(_ spec: LaunchSpec) throws -> RuntimeSessionRef {
+        if spec.agent == .claude { ConversationRetention.keepForever(configDirs: [spec.env["CLAUDE_CONFIG_DIR"]]) }
+        return try runtime.start(spec)
     }
 
     private func finishLaunch(_ session: Session, _ result: Result<RuntimeSessionRef, Error>) {
         DispatchQueue.main.async {
             var s = session
             self.busy.remove(s.id)
+            // ONR-80 review R3 #3: a row deleted while its agent started is never saved back; what started is closed.
+            guard self.item(s.id) != nil else {
+                if case .success(let ref) = result {
+                    let r = self.runtime
+                    self.queue.async { try? r.close(ref.id, group: ref.groupId) }
+                }
+                NSLog("One Roof: \(s.name) was deleted while it started; nothing saved (ONR-80)")
+                return
+            }
             let ref: RuntimeSessionRef
             switch result {
-            case .failure(let error): self.lastError = "Launch failed: \(error)"; return
-            case .success(let r): ref = r
+            case .failure(let error):
+                self.catalogFinished(s.id, error: "Launch failed: \(error)")
+                self.lastError = "Launch failed: \(error)"; return
+            case .success(let r): ref = r; self.catalogFinished(s.id, error: nil)
             }
             let name = ref.id, workspaceId = ref.groupId, adopted = ref.adopted
             // Fold the auto-saved "started outside One Roof" row for this agent into the session.
@@ -1282,8 +1513,11 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// End the session in the runtime (its agent or shell process).
-    func closeAgent(_ item: BoardItem, remember: Bool = true) {
+    /// End the session in the runtime (its agent or shell process). `cascade` (ONR-47, set by the owner's own Close and
+    /// Delete): every agent session it started (its reviewers, its helpers, theirs) ends with it, and its review loop
+    /// stops. The quiet rules (idle, finished) never cascade: a reviewer may still be working after its coder went idle.
+    func closeAgent(_ item: BoardItem, remember: Bool = true, cascade: Bool = false) {
+        if cascade { closeStartedSessions(of: item) }
         let group = item.workspaceId ?? item.session.runtimeGroup
         // LAB-1545: a finished session (agent gone, shell open) has neither a live agent nor a group under roofd; its
         // shell's runtime id is what to close. Without this, "Close finished" and the 10-minute rule did nothing.
@@ -1383,4 +1617,56 @@ extension Notification.Name {
     static let newObjective = Notification.Name("oneroof.newObjective")
     static let panelCommand = Notification.Name("oneroof.panelCommand")
     static let shortcutsChanged = Notification.Name("oneroof.shortcutsChanged")
+}
+
+// MARK: ONR-47 · closing a parent closes the sessions it started
+
+extension AppModel {
+    /// The live agent sessions `item` started, directly or through them (reviewers, helpers), nearest first.
+    /// ONR-117: plain sessions its agent started with `roof session run` (adopted under it) go too; terminals the owner
+    /// opened stay, closed on their own.
+    func startedSessions(of item: BoardItem) -> [BoardItem] {
+        let ids = SessionTree.descendants(of: item.id, parents: items.map { ($0.id, $0.session.parentSessionId) })
+        return ids.compactMap { self.item($0) }.filter {
+            ($0.session.agent.isAgent || ($0.adopted && $0.session.parentSessionId != nil)) && ($0.liveAgent != nil || $0.endedShell != nil)
+        }
+    }
+
+    /// Stop `item`'s review loop and end every session it started. Recorded in the log, one line per session.
+    func closeStartedSessions(of item: BoardItem) {
+        if let o = item.session.orchestration, o.adversarialReviewEnabled, !o.reviewPhase.isTerminal { stopAdversarialReview(item) }
+        for child in startedSessions(of: item) {
+            NSLog("One Roof: closing \(child.session.name) with its parent \(item.session.name) (ONR-47)")
+            closeAgent(child, remember: false, cascade: false)
+        }
+    }
+    /// ONR-62 · However a parent ended (Mac Close, the agent's /exit, the iPhone's power button, a bridge close, a
+    /// crash), the agent sessions it started end a minute later. Never while the restart offer is still open.
+    func closeChildrenOfEndedParents(now: Date = Date()) {
+        guard !SelfTest.isActive, rebootChecked, rebootCandidates.isEmpty else { return }
+        let rows = items.map { i in
+            ParentEndedSweep.Row(id: i.id, parentId: i.session.parentSessionId, isAgent: i.session.agent.isAgent,
+                                 agentLive: i.liveAgent != nil, hasRuntime: i.liveAgent != nil || i.endedShell != nil,
+                                 // ONR-117: an adopted plain session with a parent was started by that parent's agent.
+                                 startedByAgent: i.adopted && !i.session.agent.isAgent && i.session.parentSessionId != nil)
+        }
+        parentSweepClosing.formIntersection(rows.filter(\.hasRuntime).map(\.id))
+        defer {
+            // Review R1 #5: an ended parent's own review loop stops too, not just its reviewers.
+            for p in ParentEndedSweep.endedPastGrace(endedSince: parentEndedSince, now: now) {
+                guard let parent = item(p), parent.liveAgent == nil, let o = parent.session.orchestration,
+                      o.adversarialReviewEnabled, !o.reviewPhase.isTerminal else { continue }
+                NSLog("One Roof: stopping the review loop of \(parent.session.name): it ended (ONR-62)")
+                stopAdversarialReview(parent)
+            }
+        }
+        for id in ParentEndedSweep.due(rows: rows, endedSince: &parentEndedSince, now: now) where !parentSweepClosing.contains(id) {
+            guard let child = item(id) else { continue }
+            parentSweepClosing.insert(id)
+            let parent = child.session.parentSessionId ?? "?"
+            NSLog("One Roof: closing \(child.session.name): its parent \(parent) ended (ONR-62)")
+            if let o = child.session.orchestration, o.adversarialReviewEnabled, !o.reviewPhase.isTerminal { stopAdversarialReview(child) }
+            closeAgent(child, remember: false, cascade: false)
+        }
+    }
 }

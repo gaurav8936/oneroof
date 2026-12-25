@@ -79,7 +79,7 @@ struct SettingsView: View {
             })) {
                 ForEach(ConversationRetention.choices, id: \.label) { c in Text(c.label).tag(c.days) }
             }
-            Text(verbatim: "Resume needs an agent's conversation file. By default Claude Code deletes its conversations on this Mac (~/.claude/projects) after 30 days, so older sessions can no longer be resumed. One Roof sets this for every Claude account. Codex (~/.codex/sessions) and Kimi (~/.kimi-code/sessions) keep theirs until you delete them; there is no limit to set. Lowering the limit lets Claude delete older conversations the next time it starts.")
+            Text(verbatim: "Resume needs an agent's conversation file. On its own, Claude Code deletes its conversations on this Mac (~/.claude/projects) after 30 days; One Roof keeps them forever by setting every Claude account it launches to keep them. Codex (~/.codex/sessions) and Kimi (~/.kimi-code/sessions) keep theirs until you delete them; there is no limit to set. Choosing a shorter limit here is an opt-in: Claude deletes older conversations the next time it starts.")
                 .font(.caption).foregroundStyle(.secondary)
             if let retentionError { Text(retentionError).font(.caption).foregroundStyle(.red) }
                 LabeledContent("Sessions") { Text(model.runtimeState).foregroundStyle(model.runtimeOK ? .green : .red) }
@@ -217,7 +217,7 @@ struct SettingsView: View {
     }
 
     private func setRetention(_ days: Int?) {
-        do { try ConversationRetention.apply(days); retention = days; retentionError = nil }
+        do { try ConversationRetention.apply(days); ConversationRetention.remember(days); retention = days; retentionError = nil }
         catch { retentionError = "Could not update Claude's settings: \(error.localizedDescription)" }
     }
 
@@ -446,11 +446,25 @@ struct SettingsView: View {
         Form {
             Text("How much each agent may do without asking. Auto lets routine work run; Full never asks. A new profile starts every agent in Manual (asks before it acts); pick Auto or Full here. Every new session starts in its agent's mode; the New session sheet can change it for one session, and arguments that set a mode win. Type your own flags to replace a mode's flags; Reset puts the standard ones back. Loops and objective steps keep their own setting; the objective planner uses Claude's mode.")
                 .font(.caption).foregroundStyle(.secondary)
+            // ONR-108 · off by default (owner 2026-12-17). ONR-112: moved here from Seats & accounts, and it now also
+            // starts leads left on Manual in Auto (owner 2026-12-17: "the whole idea was that I wouldn't need to approve").
+            Section("No waiting") {
+                Toggle("No waiting: trust and fences", isOn: $model.settings.noWaitingTrustAndFences)
+                    .accessibilityLabel("No waiting: trust and fences")
+                Text("On: no agent stops to ask you. One Roof answers 'trust this folder?' for every folder it starts an agent in. The lead starts in Auto when its mode below is Manual (Claude, Codex, Antigravity; a safety check or sandbox still stops risky actions). Companions and helpers start without prompts inside their fence. Off: agents start in the modes below and may stop and ask.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if model.settings.noWaitingTrustAndFences {
+                    Text("Fences: lead · session folder · helper · own worktree · companion · read-only · scratch. Plan and Full stay as chosen; Kimi and Gemini keep their mode. Kimi cannot be a companion or a helper while this is on (no fence for it yet). A mode picked in the New session sheet wins. Applies to sessions started after you change it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Shell cards") {
                 Toggle("Let sessions hand me commands as Inbox cards", isOn: $model.settings.shellCards)
                 Text("On: when an agent needs a command only you may run, it can send it with `roof ask --script` as a Shell card (Mac, iPhone, iPad): the exact script, why, Allow once or Deny. One Roof runs it once, as you, if it is unchanged, and the agent carries on. Off: nothing changes; agents hand you the command as text. Applies to sessions started after you change it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            // ONR-148/149 · Orchestration engine: native (default) · OpenAI Agents SDK · LangGraph.
+            OrchestrationEngineSection(model: model)
             ForEach(AgentKind.allCases.filter { $0.isAgent && model.settings.isAgentEnabled($0) }) { agent in
                 Section(agent.displayName) {
                     Picker("Mode", selection: Binding(
@@ -479,6 +493,10 @@ struct SettingsView: View {
                         }
                     }
                     Text(m.meaning(for: agent)).font(.caption).foregroundStyle(.secondary)
+                    if model.settings.launchPermissionMode(for: agent) != m {   // ONR-112
+                        Text("New sessions start in \(model.settings.launchPermissionMode(for: agent).label(for: agent)): No waiting is on.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
             PermissionRulesSection(model: model)   // LAB-2110: moved here from the Action log
@@ -679,5 +697,38 @@ final class SettingsWindowController: NSWindowController {
         w.isReleasedWhenClosed = false
         self.init(window: w)
         w.center()
+    }
+}
+
+/// ONR-149 · Settings › Permissions › Orchestration engine (three-way; native is the default).
+struct OrchestrationEngineSection: View {
+    @ObservedObject var model: AppModel
+    @State private var runtime: ReviewEngineRuntimeStatus? = AppModel.engineRuntime
+
+    var body: some View {
+        Section("Orchestration engine") {
+            Picker("Engine", selection: $model.settings.orchestrationSDK) {
+                ForEach(OrchestrationSDKBackend.allCases) { engine in
+                    Text(engine.displayName).tag(engine)
+                }
+            }
+            .accessibilityLabel("Orchestration engine")
+            Text(model.settings.orchestrationSDK.summary)
+                .font(.caption).foregroundStyle(.secondary)
+            Text(availability)
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityLabel("Engine availability: \(availability)")
+            Text("Applies to sessions started after you change it: a running session keeps the engine it started on. Every engine starts the same visible lead and reviewer sessions; only who decides the review loop's next step changes. If the opt-in engines' runtime is missing, new sessions start on One Roof native with a notice.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear { model.refreshEngineRuntime { runtime = $0 } }
+        .onChange(of: model.settings.orchestrationSDK) { _, _ in model.refreshEngineRuntime { runtime = $0 } }
+    }
+
+    private var availability: String {
+        let e = model.settings.orchestrationSDK
+        guard e.needsRuntime else { return "Available: built into One Roof." }
+        guard let r = runtime else { return "Checking the runtime…" }
+        return r.available ? "Available: runtime \(r.detail)." : "Not available: \(r.detail). New sessions start on One Roof native."
     }
 }
