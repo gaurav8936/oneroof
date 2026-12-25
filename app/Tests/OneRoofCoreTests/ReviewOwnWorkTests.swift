@@ -114,7 +114,7 @@ final class ReviewOwnWorkTests: XCTestCase {
         XCTAssertEqual(view(), passed, "a scan's report is not the session's change")
 
         try "other".write(toFile: repo + "/other.md", atomically: true, encoding: .utf8)
-        git("add", "other.md"); git("commit", "-qm", "CMN-1 · [other] another session's commit")
+        git("add", "other.md"); git("commit", "-qm", "OTH-1 · [other] another session's commit")
         XCTAssertEqual(view(), passed, "another session's commit is not the session's change")
 
         git("add", "notes/handoff.txt"); git("commit", "-qm", "ONR-210 · [onr-bugs] my commit")

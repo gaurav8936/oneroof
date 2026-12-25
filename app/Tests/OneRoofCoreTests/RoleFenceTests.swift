@@ -44,7 +44,7 @@ final class RoleFenceTests: XCTestCase {
     func test_agyDenies_leadTreeContainsReviewFolder_keepsVerdictAndScratchWritable() {
         let tree: [String: [String]] = [
             "/P": ["labs", "veylan", "notes.md"],
-            "/P/labs": ["oneroof", "labs-data"],
+            "/P/labs": ["oneroof", "shared-data"],
             "/P/labs/oneroof": ["app", "scratchpad"],
             "/P/labs/oneroof/scratchpad": ["review-loops", "other"],
             "/P/labs/oneroof/scratchpad/review-loops": ["S1", "S2"],
@@ -52,7 +52,7 @@ final class RoleFenceTests: XCTestCase {
         let verdict = "/P/labs/oneroof/scratchpad/review-loops/S1"
         let scratch = verdict + "/companions/reviewer-1"
         let d = RoleProfile.agyWriteDenies(leadTree: "/P", writable: [scratch, verdict], list: { tree[$0] ?? [] })
-        XCTAssertEqual(Set(d), ["/P/veylan", "/P/notes.md", "/P/labs/labs-data", "/P/labs/oneroof/app",
+        XCTAssertEqual(Set(d), ["/P/veylan", "/P/notes.md", "/P/labs/shared-data", "/P/labs/oneroof/app",
                                 "/P/labs/oneroof/scratchpad/other", "/P/labs/oneroof/scratchpad/review-loops/S2"])
         for w in [verdict, scratch, verdict + "/round-1/verdict.md"] {
             XCTAssertFalse(d.contains { w == $0 || w.hasPrefix($0 + "/") }, "\(w) must stay writable")

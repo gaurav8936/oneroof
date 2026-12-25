@@ -18,7 +18,7 @@ import shlex
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)   # ONR-203: lives next to macrequests.py; the schedule-session skill is a card in labs-agentic-engineering
+sys.path.insert(0, HERE)   # ONR-203: lives next to macrequests.py; the schedule-session skill is a card in the agentic-engineering kit
 import macrequests  # noqa: E402
 
 # The app's own folder (where it reads requests). Not ONEROOF_DATA: on a One Roof Mac that names the release data folder

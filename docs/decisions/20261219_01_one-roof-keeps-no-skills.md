@@ -1,8 +1,8 @@
-# One Roof keeps no skills of its own: every skill is a card in labs-agentic-engineering
+# One Roof keeps no skills of its own: every skill is a card in the agentic-engineering kit
 
 **Date:** 2026-12-19 · **Status:** accepted (owner, 2026-12-19: "yes, consolidate everything into the Agentic Engineering repo") · **Issues:** ONR-203 (done), ONR-204 (narration), ONR-206 (kit tests), ONR-202 (last-call-and-continue)
 
-> **One line:** skills are authored in one place, `labs/labs-agentic-engineering/content/cards/<track>/<slug>/`; One Roof's four skills moved there as workspace Command cards, the code they call stays in One Roof (`bridge/`), and `ae init` links them into all 15 agent skills folders.
+> **One line:** skills are authored in one place, `agentic-engineering/content/cards/<track>/<slug>/`; One Roof's four skills moved there as workspace Command cards, the code they call stays in One Roof (`bridge/`), and `ae init` links them into all 15 agent skills folders.
 
 ## Context
 
@@ -17,7 +17,7 @@ Two Codex homes were also stale (41 skills instead of 47), and the note `roof sy
 
 ## How skills are defined and distributed (as of this decision)
 
-- **Source:** `labs/labs-agentic-engineering/content/cards/<track>/<slug>/` holds `SKILL.md`, `spec.json`, `video.yaml`, the page and narration. `skills/` in that repo is only a link to `content/cards`. `content/catalog.json` is the generated map.
+- **Source:** `agentic-engineering/content/cards/<track>/<slug>/` holds `SKILL.md`, `spec.json`, `video.yaml`, the page and narration. `skills/` in that repo is only a link to `content/cards`. `content/catalog.json` is the generated map.
 - **Kinds:** every card has `kind:`. Commands and Automatic cards are installed as skills; Rules are rendered into the always-on `AGENTS.md` / `CLAUDE.md`; Lessons open through `/learn`. Workspace-only Commands carry `scope: workspace`.
 - **Install:** `python3 -m ae init --yes` (folders per agent in `ae/agents.py`) or `make sync` (`scripts/sync-skills.py`):
   - Claude: each Claude home's `skills/` (`~/.claude`, `~/.claude-2`, `~/.claude-max-1…4`)
@@ -37,7 +37,7 @@ Two Codex homes were also stale (41 skills instead of 47), and the note `roof sy
 
 | Repo | Commit | What |
 |---|---|---|
-| labs-agentic-engineering | `1736915b` | the four cards, catalog, `kit/skills` links |
+| the agentic-engineering kit | `1736915b` | the four cards, catalog, `kit/skills` links |
 | labs/oneroof | `2dee1382` | scheduler moved to `bridge/schedule_session.py`, tests repointed (7/7), `skills/` removed, `bin/roof` note, docs |
 | _common | `1441dd1` | `_common/skills` removed; `CLAUDE.md`/`AGENTS.md` Skills paragraph; the 2026-09-29 skills architecture doc marked replaced |
 

@@ -47,7 +47,7 @@ live run.
 ## Measured (22 Dec, owner's live run, real model)
 
 Errand: SFO → SEA nonstop flights, out Thu 7 Jan 2027 evening, back Sun 10 Jan 2027 morning. Folder
-`labs-data/agent-frameworks/errands/20261222_sfo-sea-flights/`.
+`<data folder>/agent-frameworks/errands/20261222_sfo-sea-flights/`.
 
 | Run | Model | Calls | Tokens in / out | Cost | Result |
 |---|---|---|---|---|---|
@@ -60,7 +60,7 @@ sites (alaskaair.com, delta.com, united.com) timed out or returned 404; Google F
 ## Log (continued)
 
 - **2026-12-22:** Owner's live run. Fixes on the way: uv Python 3.14 reinstalled; broken bundled node moved aside;
-  key_file moved off the retired access_admin file (now personal Bitwarden via `secret file`); default profile switched
+  key_file moved off the retired admin credentials file (now personal Bitwarden via `secret file`); default profile switched
   to Claude Haiku 5.5 with a $10/day cap (Anthropic's terms do not allow the Claude subscription for third-party agents,
   so it uses an API key). Backups: `profile.json.bak-20261222`, `profile.json.bak-fireworks`.
 - **2026-12-22/23:** `roof hermes` said "unknown command hermes" in One Roof terminals: ONR-121 put roofd's own `roof`

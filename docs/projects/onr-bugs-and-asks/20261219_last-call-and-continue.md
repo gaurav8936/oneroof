@@ -18,7 +18,7 @@ different lead or reviewer.
 
 | Piece | Where | What it does |
 |---|---|---|
-| The skill | `labs/labs-agentic-engineering/content/cards/rhythms/last-call-and-continue/` | Settle N and overrides → run `last-call` in full → dry run → start → report |
+| The skill | `agentic-engineering/content/cards/rhythms/last-call-and-continue/` | Settle N and overrides → run `last-call` in full → dry run → start → report |
 | The command | `labs/oneroof/bridge/continue_session.py` | Checks the handoff (non-empty, inside `~/Projects`), N in 1..10, builds the opening message, sends `session.continue` for `$ONEROOF_SESSION` |
 | The request | `bridge/macrequests.py` → `~/Library/Application Support/One Roof/phone-requests/` | The same folder the iPhone and iPad use; the app must be open |
 | The app action | `app/Sources/OneRoof/AppModel+PhoneRequests.swift` · `continueSessionFromRequest` | Finds the session (app id or runtime id), applies overrides, pins the engine, starts the session (or answers a dry run) |
