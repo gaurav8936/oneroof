@@ -9,6 +9,9 @@ The sessions on your Mac, on your phone or iPad. See them, start one and answer 
   3. `python3 asc-screenshots.py list`, and `asc-screenshots.py upload --display-type APP_IPAD_PRO_3GEN_129 --dir <pngs> --submit`
      for a missing or outdated set (iPhone APP_IPHONE_61 / 67, iPad 13" APP_IPAD_PRO_3GEN_129; Apple needs an iPad set);
   4. the same as step 1 with `--submit`. Expect WAITING_FOR_REVIEW; release type stays after approval.
+  These writes need an **App Manager** API key (`ONEROOF_ASC_*` in `~/.config/oneroof/sign.env`, set once by the owner
+  with `bash asc-manager-key.sh <AuthKey_XXXX.p8>`); the notary key (Developer role) gets HTTP 403 "The API key in use
+  does not allow this request" on every App Store write (found 24 Dec 2026, ONR-232).
   The App Store What's New covers everything since the last App Store version (`release-notes/1.5.1-app-store.txt`
   covers 1.4.0 to 1.5.1 for people on 1.2); the other `release-notes/*.txt` are per-TestFlight-build notes.
   On the App Store: 1.0, 1.2 (7 Dec 2026); 1.5.1 submitted 24 Dec 2026 (needs One Roof for Mac 2.2.6, helper 0.23.2).

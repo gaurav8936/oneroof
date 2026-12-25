@@ -4,7 +4,8 @@
   python3 ios/asc-build-state.py --build 202612141300 [--wait 1800]
 
 Stdlib only: the App Store Connect token is an ES256 JWT signed with `openssl` using the API key in
-~/.config/oneroof/sign.env (ONEROOF_NOTARY_KEY / _KEY_ID / _ISSUER). App "One Roof Sessions" = 6842314793.
+~/.config/oneroof/sign.env (ONEROOF_ASC_KEY / _KEY_ID / _ISSUER, an App Manager key, when set; else ONEROOF_NOTARY_KEY /
+_KEY_ID / _ISSUER). App "One Roof Sessions" = 6842314793.
 """
 import argparse, base64, json, os, re, subprocess, sys, time, urllib.request, urllib.error
 
@@ -17,6 +18,10 @@ def env():
         m = re.match(r'\s*(?:export\s+)?([A-Z_]+)=(.*)', line)
         if m:
             vals[m.group(1)] = os.path.expandvars(os.path.expanduser(m.group(2).strip().strip('"').strip("'")))
+    # ONR-232: an App Manager key (ONEROOF_ASC_*) when there is one: App Store versions, text, screenshots and review
+    # submissions need that role; the notary key (Developer) only reads and uploads builds. Set by ios/asc-manager-key.sh.
+    if vals.get("ONEROOF_ASC_KEY") and vals.get("ONEROOF_ASC_KEY_ID"):
+        return vals["ONEROOF_ASC_KEY"], vals["ONEROOF_ASC_KEY_ID"], vals.get("ONEROOF_ASC_ISSUER") or vals["ONEROOF_NOTARY_ISSUER"]
     return vals["ONEROOF_NOTARY_KEY"], vals["ONEROOF_NOTARY_KEY_ID"], vals["ONEROOF_NOTARY_ISSUER"]
 
 
