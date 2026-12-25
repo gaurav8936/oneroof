@@ -190,6 +190,12 @@ struct CatalogView: View {
             }
             Spacer(minLength: 8)
             Text((e.state == .planned ? "created " : "") + Self.when.localizedString(for: e.when, relativeTo: Date())).ui(11.5).foregroundStyle(t.text3.color)
+            // ONR-90 · View: a finished session, read-only, on its Crew tab (companions, verdicts, helpers); starts nothing.
+            if e.state == .history || e.state == .finishedShell {
+                RoofButton("View", .plain) { model.catalogView(e.id) }
+                    .help("Open this session as it was: its companions and their verdicts, its helpers and their reports. Nothing starts.")
+                    .accessibilityLabel("View \(e.name)")
+            }
             if case .starting(let at)? = model.catalogNotes[e.id], e.state == .history {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     if ctx.date.timeIntervalSince(at) < 40 {
@@ -228,6 +234,7 @@ struct CatalogView: View {
         case .claude(let id): return "claude --resume \(id) — in its open shell, else a new terminal in the same folder and account."
         case .terminal: return "A new terminal in the same folder."
         case .launch: return "Planned and never started: start it now."
+        case .agent(let a): return "Continue its \(a) conversation: One Roof finds it by folder and start time, in the same account."
         default: return e.resume.why ?? ""
         }
     }

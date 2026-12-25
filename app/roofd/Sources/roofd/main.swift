@@ -15,6 +15,13 @@ import RoofVT
 let args = Array(CommandLine.arguments.dropFirst())
 // LAB-2926: run as `roof-open` (the link BROWSER names in a session), open the address in the session's Viewer.
 if (CommandLine.arguments[0] as NSString).lastPathComponent == "roof-open" { OpenURL.run(args) }
+// ONR-121: run as `roof` (the link every session has on its PATH): `roof session <cmd>` = `roofd ctl <cmd>`, and
+// `roof ask …` = `roofd ask …`. Before this, the delegation instructions named a `roof` command no Mac had.
+if (CommandLine.arguments[0] as NSString).lastPathComponent == "roof" {
+    let sub = RoofCommand.route(args)
+    if sub.ask { AskCommand.run(sub.args) }
+    SessionCtl.main(sub.args)
+}
 
 // Whoever started roofd may have ignored or blocked signals (an app launched from some shells ignores SIGTERM):
 // take the defaults back, so `kill`, launchd and logout can always stop it.

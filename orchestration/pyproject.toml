@@ -1,0 +1,16 @@
+[project]
+name = "oneroof-orchestration-workspace"
+version = "0.1.0"
+description = "One Roof orchestration workspace: libs/oneroof-graphs (portable LangGraph graphs) + packages/oneroof-orchestration (the app's runtime and CLI)"
+requires-python = ">=3.13"
+dependencies = ["oneroof-orchestration"]
+
+[tool.uv.workspace]
+members = [
+    "packages/*",
+    "libs/*",
+]
+
+[tool.uv.sources]
+oneroof-orchestration = { workspace = true }
+oneroof-graphs = { workspace = true }

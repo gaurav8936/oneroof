@@ -379,8 +379,9 @@ public enum HistoryPaging {
 // MARK: Building the moments
 
 public enum HistoryFeed {
-    /// How long History keeps moments (LAB-2046: 30 days, was 7).
-    public static let retentionDays = 30
+    /// How long History keeps moments: nil = forever (ONR-101; was 30 days, LAB-2046). Deleting a session by hand still
+    /// removes it.
+    public static let retentionDays: Int? = nil
 
     /// Every moment, oldest first: feed events, finished steps (chapters, for sessions that have them), asks with your
     /// answers, and handover events. `isLoop` says whether a session is a loop round (nil = unknown, kept: a session

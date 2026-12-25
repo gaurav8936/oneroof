@@ -72,7 +72,10 @@ final class SessionOrchestrationTests: XCTestCase {
             usage: []
         )
         XCTAssertEqual(withAPI.count, 5)
-        XCTAssertTrue(withAPI.contains { $0.meteredAPI && $0.label.contains("GLM-5.3-Flash") })
+        // ONR-79: the catalogue grew (Fireworks lab models); the rule is "the lowest-cost verified model", not a name.
+        let cheapest = HostedModel.verified.min { $0.inputPerMillion < $1.inputPerMillion }!.inputPerMillion
+        let cheapestNames = Set(HostedModel.verified.filter { $0.inputPerMillion == cheapest }.map(\.displayName))
+        XCTAssertTrue(withAPI.contains { s in s.meteredAPI && cheapestNames.contains { s.label.contains($0) } }, "\(withAPI.map(\.label))")
     }
 
     func test_parseVerdict_handlesPassFindingsMarkdownAndEmpty() {

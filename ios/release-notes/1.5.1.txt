@@ -1,0 +1,6 @@
+One Roof on iPhone 1.5.1: crew fixes.
+
+• Picking Solo, Reviewed or Reviewed + verified after Team now turns the extra helpers off again (Subagents back to the model's own), and each preset's summary line shows only what that preset will do.
+• Crews never use an Operator (such as Hermes) as a reviewer, verifier or helper.
+
+Needs One Roof for Mac 2.2.6-dev.19 or later with the helper 0.23.2.

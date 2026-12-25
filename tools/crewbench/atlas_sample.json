@@ -1,0 +1,14 @@
+[
+ {"task": "Bug hunt", "finding": "550-deep nested JSON makes enqueue fail after inserting the job", "class": "Real, exotic"},
+ {"task": "Bug hunt", "finding": "A circular list raises ValueError; the README requires TypeError", "class": "Real, in the spec"},
+ {"task": "Regex engine", "finding": "Unicode case folding (ſ, ı) under IGNORECASE", "class": "Outside the graded scope"},
+ {"task": "Security hardening", "finding": "A ZIP member name cut at a NUL byte passes validation", "class": "Real, in the spec"},
+ {"task": "Security hardening", "finding": "Valid LZMA ZIPs rejected after an earlier fix", "class": "Real, in the spec"},
+ {"task": "Research brief", "finding": "An overrun claim cites the pricing but not the cost inputs", "class": "Real, quality"},
+ {"task": "Security hardening", "finding": "An understated ZIP size caps the decompression counter", "class": "Real, exotic"},
+ {"task": "Concurrency", "finding": "Float rounding at exactly ttl + swr keeps a dead entry", "class": "Real, exotic"},
+ {"task": "Security hardening", "finding": "NUL in a ZIP name (the verifier, independently)", "class": "Real, in the spec"},
+ {"task": "Codebase ticket", "finding": "Draft lines break 'at all times qty = sum' (criterion 4)", "class": "Real, contradiction in the ticket"},
+ {"task": "Cron + DST", "finding": "5,000-digit numbers leak ValueError", "class": "Real, exotic"},
+ {"task": "Ledger feature", "finding": "28-digit precision loses a 1 in a 10^28 sum", "class": "Real, exotic"}
+]

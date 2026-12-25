@@ -144,6 +144,7 @@ def intake(support, system_id=None, get=_get):
     intents = data.get("intents")
     out["intents"] = _list(intents, "intents")
     out["dataClasses"] = _list(intents, "data_classes") if isinstance(intents, dict) else []
+    out["threshold"] = intents.get("threshold") if isinstance(intents, dict) else None   # 0.22.0 · ONR-100 Intake › Examples
     out["control"] = data.get("control") if isinstance(data.get("control"), dict) else None
     out["failed"] = failed
     return out

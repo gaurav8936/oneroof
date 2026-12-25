@@ -84,7 +84,7 @@ Order: measure first, then the cheapest high-value Mac work, then the agent surf
    - Exit codes copy Rex's: 0 ok, 2 bad input, 3 not found, 4 roofd unreachable, 5 denied, 130 interrupted.
    - Tests: a RoofdTests case per verb, and a test that a `send` into another session raises an ask.
 2. **Skill + hook (LAB-2924).**
-   - A `oneroof-session` skill (SKILL.md) synced by `roof sync-skills` to every seat.
+   - A `oneroof-session` skill (SKILL.md) synced by `roof sync-skills` to every seat. (ONR-203: now the `oneroof-session` card in the agentic-engineering kit, installed by `ae init`.)
    - A SessionStart hook line: "You are in One Roof session <name> (<id>) in <repo>; use `roof session` …", added to the kit hook beside the session-orientation hook.
    - Prove it with a fresh Claude seat and a fresh Codex seat.
 3. **Self-describing API (LAB-2925).**

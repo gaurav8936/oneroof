@@ -82,6 +82,8 @@ enum KeymapV2 {
     /// V2 F3 (§ 4.2): Check and Build in a place that has both. Hidden view shortcuts, not menu items: the key window
     /// answers before the menu, so they win over View › Group by (⌘1 / ⌘2) only while the Factory shows.
     static let checkMode = Key("1"), buildMode = Key("2")
+    /// ONR-89: QA's third mode, Run (the same hidden-shortcut rule while QA shows).
+    static let runMode = Key("3")
     static let dockToggle = Key("j", [.control, .command])
 
     // Duplicate check (TEST_CHECKLIST K1): walk NSApp.mainMenu after MenuSpecV2.install and assert no two visible,

@@ -246,20 +246,33 @@ final class HistoryQueryTests: XCTestCase {
         XCTAssertEqual(e.first?.answer, "Allowed once")
     }
 
-    func test_LAB2046_retentionIs30Days() throws {
+    /// ONR-101 (was LAB-2046's 30 days): by default History keeps every moment, however old.
+    func test_ONR101_historyKeepsEverythingByDefault() throws {
         let store = try SessionStore(path: path)
-        store.append(FeedEvent(at: now.addingTimeInterval(-29 * 86_400), sessionId: "s", kind: .done, text: "kept"))
-        store.append(FeedEvent(at: now.addingTimeInterval(-31 * 86_400), sessionId: "s", kind: .done, text: "pruned"))
+        store.append(FeedEvent(at: now.addingTimeInterval(-29 * 86_400), sessionId: "s", kind: .done, text: "recent"))
+        store.append(FeedEvent(at: now.addingTimeInterval(-31 * 86_400), sessionId: "s", kind: .done, text: "month"))
+        store.append(FeedEvent(at: now.addingTimeInterval(-400 * 86_400), sessionId: "s", kind: .done, text: "year"))
         store.appendHistory(HistoryEvent(id: "old", at: now.addingTimeInterval(-31 * 86_400), sessionId: "s", kind: .sessionStarted, text: ""))
         store.appendHistory(HistoryEvent(id: "new", at: now.addingTimeInterval(-86_400), sessionId: "s", kind: .sessionStarted, text: ""))
         let old = Decision(sessionId: "s", agent: .claude, kind: .runCommand, why: "w", touches: "t", risk: .low, ifNo: "n", pattern: "p", repo: "r",
                            askedAt: now.addingTimeInterval(-90 * 86_400), answeredAt: now.addingTimeInterval(-90 * 86_400), answer: .deny)
         store.save(old)
-        store.pruneFeed(now: now)
-        XCTAssertEqual(HistoryFeed.retentionDays, 30)
-        XCTAssertEqual(store.recentFeed().map(\.text), ["kept"])
-        XCTAssertEqual(store.historyEvents(from: .distantPast, to: .distantFuture).map(\.id), ["new"])
+        store.pruneFeed(now: now)                                                       // what EngineHub calls at load
+        XCTAssertNil(HistoryFeed.retentionDays)
+        XCTAssertEqual(store.recentFeed().map(\.text), ["recent", "month", "year"])
+        XCTAssertEqual(Set(store.historyEvents(from: .distantPast, to: .distantFuture).map(\.id)), ["old", "new"])
         XCTAssertNotNil(store.decision(id: old.id), "decisions are kept forever (the action log)")
+    }
+
+    /// An explicit limit still works (nothing calls it by default).
+    func test_ONR101_explicitLimitStillPrunes() throws {
+        let store = try SessionStore(path: path)
+        store.append(FeedEvent(at: now.addingTimeInterval(-29 * 86_400), sessionId: "s", kind: .done, text: "kept"))
+        store.append(FeedEvent(at: now.addingTimeInterval(-31 * 86_400), sessionId: "s", kind: .done, text: "pruned"))
+        store.appendHistory(HistoryEvent(id: "old", at: now.addingTimeInterval(-31 * 86_400), sessionId: "s", kind: .sessionStarted, text: ""))
+        store.pruneFeed(now: now, days: 30)
+        XCTAssertEqual(store.recentFeed().map(\.text), ["kept"])
+        XCTAssertTrue(store.historyEvents(from: .distantPast, to: .distantFuture).isEmpty)
     }
 
     func test_LAB2046_indexesAndColumnsAreAddedIdempotently() throws {

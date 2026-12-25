@@ -8,6 +8,16 @@
 # seal/roof-seal.swift (or roof-seal.swift next to this file); a prebuilt roof-seal next to this file is used as is.
 # Without either, the helper runs in token mode only and says so in /api/hello. 0.9.0 also copies roofrelay.py (LAB-2807).
 # 0.12.0 copies machine.py and runplace.py (the iPad's Resources, the localhost list, Loops, Trace, Ship: LAB-ONEROOF-IPAD v3).
+# 0.23.1 adds GET /api/mac/requests/<op>: a read-only status for one iPad operation (ONR-105 review R4).
+# 0.23.2 (ONR-154) passes the iPhone's Crew on with session.new (crew, companions, helpers, issue) and lists the
+# Mac's companion roles in GET /api/mac/actions.
+# 0.23.0 copies macrequests.py (ONR-98: Go on / Stop reviews, rename, stickers, attach issue, a session started with
+#        review, Work plan / Start, all done by the One Roof app through its phone-requests folder).
+# 0.22.0 copies buildparked.py and buildparked.json (ONR-100: Agents › Architecture, Evals › Models, Intake › Examples and
+#        Preview, Emulator › The system / dataset / endpoints, BUILD › Capabilities).
+# 0.21.0 copies sessionplus.py, deskplus.py, runplus2.py, buildmore.py, workplus.py (iPad catch-up to Mac 2.2.6, ONR-92:
+#        session tabs and View, Inbox/Flashback/usage, Trace/Ship/Loops/Resources, QA › Run/Router/Agent runs, Use Cases/New Session).
+# 0.20.0 copies buildplus.py (the iPad's Tools, Experiments and Settings › Connectors: ONR-IPHONE iPad parity).
 # 0.16.0 copies nothing new (studio.py, sandbox.py: decide a case, start a trial).
 # 0.15.0 copies parity.py (the iPad's Settings panes and Workbench map: LAB-ONEROOF-IPAD v6).
 # 0.14.0 copies sandbox.py (the iPad's SANDBOX places: Emulator, Trials, Learn: LAB-ONEROOF-IPAD v5).
@@ -35,7 +45,7 @@ fi
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$DEST" "$HOME/Library/LaunchAgents" "$HOME/.local/bin"
-for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roofrelay.py artifacts.py desk.py machine.py runplace.py browse.py studio.py sandbox.py parity.py roof-phone roof-share; do
+for f in roof_bridge.py standalone.py procs.py tmuxsrc.py tabs.py roofkeys.py roofrelay.py artifacts.py desk.py machine.py runplace.py browse.py studio.py sandbox.py parity.py buildplus.py sessionplus.py buildmore.py buildparked.py buildparked.json macrequests.py deskplus.py runplus2.py workplus.py roof-phone roof-share; do
   [ -f "$SRC/$f" ] || { echo "missing $SRC/$f" >&2; exit 1; }
   cp "$SRC/$f" "$DEST/$f"
 done

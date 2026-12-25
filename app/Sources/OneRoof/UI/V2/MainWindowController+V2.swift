@@ -22,11 +22,15 @@ extension MainWindowController {
         splitController.insertSplitViewItem(item, at: 0)
         v2RailItem = item
         filesItemRef.isCollapsed = true
+        // ONR-54: the classic Files item has no width in v2 (the file tree is the Files tab), but as a folded item it
+        // put two dividers on the Sessions column's edge; macOS 27.2 never lets a divider next to a folded zero-width
+        // item move, so the column could not be resized. It leaves the v2 split altogether.
+        splitController.removeSplitViewItem(filesItemRef)
 
-        // Dividers: 0 rail|column · 1 column|files · 2 files|centre · 3 centre|plan.
-        // LAB-1612 / LAB-1829: the folded Files item's edge never drags; the rail's only while the Sessions column is
-        // folded beside it (the grab there is the column's).
-        (splitController as? RoofSplitViewController)?.fixedDividers = [2]
+        // Dividers (ONR-54, no Files item): 0 rail|column · 1 column|centre · 2 centre|plan.
+        // LAB-1829: the rail's edge drags only while the Sessions column is not folded beside it (the grab there is the
+        // column's).
+        (splitController as? RoofSplitViewController)?.fixedDividers = []
         (splitController as? RoofSplitViewController)?.lockedNow = { [weak self] i in
             guard i == 0, let self, let rail = self.v2RailItem else { return false }
             return V2Layout.railEdgeLocked(inSessions: self.win.place == .sessions && self.v2Page == nil,
@@ -243,7 +247,7 @@ extension MainWindowController {
             if self.win.focusLaneSettling { self.win.focusLaneSettling = false }
             if !plan.isCollapsed {
                 let w: CGFloat = planMode.edge ? 28 : CGFloat(V2Layout.planWidth(saved: self.win.planWidth))
-                sv.setPosition(sv.bounds.width - w, ofDividerAt: 3)
+                sv.setPosition(sv.bounds.width - w, ofDividerAt: 2)   // ONR-54: centre|plan
             }
             self.v2PaintBand()
             self.syncPanels()
@@ -280,17 +284,17 @@ extension MainWindowController {
             if w >= V2Layout.railWidth - 0.5 { win.railWidth = V2Layout.railWidth(saved: w) }
         }
         guard win.place == .sessions, v2Page == nil else { return }
-        if i == 1 || i == 2, win.focusStep != .focus, !sideItemRef.isCollapsed { win.columnWidth = Double(sideItemRef.viewController.view.frame.width) }
+        if i == 1, win.focusStep != .focus, !sideItemRef.isCollapsed { win.columnWidth = Double(sideItemRef.viewController.view.frame.width) }
         // LAB-1366: the Focus lane snaps when the drag ends: back to the avatars, or wide enough for the full list.
         // LAB-1601: only after a real drag of it. A click (the Focus button's mouse-up) is also the last event while the
         // step lays out; read as a drag's end, it snapped the lane to 200, the step put it back to 52, and the two
         // fought for ~1,700 layouts (two seconds of a stuck window on every click into Focus).
-        if i == 1 || i == 2, win.focusStep == .focus, NSApp.currentEvent?.type == .leftMouseDragged { v2LaneDragged = true }
-        if i == 1 || i == 2, win.focusStep == .focus, !sideItemRef.isCollapsed, v2LaneDragged, NSApp.currentEvent?.type == .leftMouseUp {
+        if i == 1, win.focusStep == .focus, NSApp.currentEvent?.type == .leftMouseDragged { v2LaneDragged = true }
+        if i == 1, win.focusStep == .focus, !sideItemRef.isCollapsed, v2LaneDragged, NSApp.currentEvent?.type == .leftMouseUp {
             v2LaneDragged = false
             v2SetFocusLane(V2Layout.focusLaneSnap(dragged: Double(sideItemRef.viewController.view.frame.width)))
         }
-        if i == 3, win.focusStep == .full, !planItemRef.isCollapsed, !v2PlanEdge { win.planWidth = Double(planItemRef.viewController.view.frame.width) }
+        if i == 2, win.focusStep == .full, !planItemRef.isCollapsed, !v2PlanEdge { win.planWidth = Double(planItemRef.viewController.view.frame.width) }
     }
 
     /// LAB-1382: at Focus the lane may be dragged (maximum 440), so the split also hands it width it was not asked
@@ -339,12 +343,18 @@ extension MainWindowController {
     /// LAB-1938 · the band as it would be painted now (window points), for the paint and the `barcheck` guard.
     func v2BandSegments() -> [(Double, RGB)] {
         let t = model.themes
-        var cols: [(Double, RGB)] = []
-        let views = splitView.subviews
-        let colours: [RGB] = [t.sidebar.tokens.control, t.sidebar.tokens.sidebar, t.files.tokens.sidebar, t.centre.tokens.window, t.plan.tokens.surface]
-        for (i, v) in views.enumerated() where i < colours.count && !v.isHidden && v.frame.width > 0.5 {
-            cols.append((Double(v.frame.maxX), colours[i]))
-        }
+        // ONR-54 review R1 #2: each pane with its own colour (the v2 split has no Files item any more).
+        var panes: [(item: NSSplitViewItem?, colour: RGB)] = [(v2RailItem, t.sidebar.tokens.control), (sideItemRef, t.sidebar.tokens.sidebar),
+                                                              (centreItemRef, t.centre.tokens.window), (planItemRef, t.plan.tokens.surface)]
+        panes.removeAll { $0.item == nil }
+        let arranged = splitView.arrangedSubviews
+        typealias Pane = (maxX: Double, width: Double, hidden: Bool, colour: RGB)
+        let cols: [(Double, RGB)] = V2Layout.bandColumns(panes.compactMap { p -> Pane? in
+            // AppKit wraps each item's view; the wrapper's frame is the pane's place in the split.
+            let inner = p.item!.viewController.view
+            guard let v = arranged.first(where: { inner === $0 || inner.isDescendant(of: $0) }) else { return nil }
+            return (maxX: Double(v.frame.maxX), width: Double(v.frame.width), hidden: v.isHidden || p.item!.isCollapsed, colour: p.colour)
+        })
         return V2Layout.bandSegments(columns: cols, group: v2RightGroupSpan, groupColour: t.centre.tokens.window,
                                      windowWidth: Double(window?.frame.width ?? 0))
     }

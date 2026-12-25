@@ -124,6 +124,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var removedAccounts: [String]
     /// LAB-3134: Gemini CLI is off by default (Antigravity replaces it for Google models); turn on in Settings if needed.
     public var enableGeminiCLI: Bool
+    /// ONR-108 · Settings › Agents › "No waiting: trust and fences". On: One Roof registers trust for the folders it
+    /// launches agents into (`AgentTrust`) and starts every agent prompt-free inside its role fence (`RoleProfile`).
+    /// Off (default, owner 2026-12-17): launches behave exactly as before. The stuck-prompt watchdog runs either way.
+    public var noWaitingTrustAndFences: Bool
+    /// ONR-128 (ONR-LANGGRAPH Phase 1) · Multi-SDK Switcher: chooses whether new orchestration runs use the native
+    /// OpenAI-SDK-modeled Swift orchestrator (default) or the local LangGraph StateGraph runtime.
+    public var orchestrationSDK: OrchestrationSDKBackend
     /// The look, or nil when the panels were customised one by one.
     public var look: Look? {
         get { Look(rawValue: lookName) }
@@ -144,6 +151,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         accounts = []
         removedAccounts = []
         enableGeminiCLI = false
+        noWaitingTrustAndFences = false
+        orchestrationSDK = .native
         stepReview = false
         alwaysShowComposer = false
         terminalApprovalCard = false
@@ -182,6 +191,25 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// The permission mode new sessions of `agent` start in (LAB-1600; Auto unless the owner chose another).
     public func permissionMode(for agent: AgentKind) -> PermissionMode {
         agent.isHosted ? .manual : (permissionModes[agent.rawValue] ?? PermissionMode.defaultMode(for: agent))
+    }
+
+    /// ONR-112 (owner 2026-12-17): the mode a NEW session of `agent` launches in. With "No waiting: trust and fences"
+    /// on, an agent still on Manual starts in Auto instead (Claude: the classifier-gated mode; Codex: the workspace
+    /// sandbox with approvals reviewed for it; Antigravity: its auto mode), so a lead never stops to ask the owner.
+    /// Plan and Full stay as chosen. Kimi and Gemini keep their mode: their Auto is a never-ask mode with no fence.
+    public func launchPermissionMode(for agent: AgentKind) -> PermissionMode {
+        let m = permissionMode(for: agent)
+        guard noWaitingTrustAndFences, m == .manual, PermissionMode.noWaitingRaisesManual(agent) else { return m }
+        return .auto
+    }
+
+    /// ONR-112 review R1 #1: the mode AND flags a new session of `agent` launches with when nothing else chose them.
+    /// When "No waiting" promotes Manual to Auto, the flags are Auto's STANDARD ones (Claude `--permission-mode auto`,
+    /// Codex `--approve-for-me`, Antigravity `--mode auto`), never the owner's saved Auto override: an override such as
+    /// Codex's sandbox bypass is used only when the owner picks that mode on purpose.
+    public func launchPermission(for agent: AgentKind) -> (mode: PermissionMode, flags: [String]?) {
+        let m = launchPermissionMode(for: agent)
+        return (m, m == permissionMode(for: agent) ? permissionFlags(for: agent, mode: m) : nil)
     }
 
     /// The owner's own flags for `agent` in `mode`, or nil for the mode's standard flags (LAB-1935).
@@ -248,6 +276,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         accounts = (try? c.decodeIfPresent([AgentAccount].self, forKey: .accounts)) ?? []
         removedAccounts = (try? c.decodeIfPresent([String].self, forKey: .removedAccounts)) ?? []
         enableGeminiCLI = (try? c.decodeIfPresent(Bool.self, forKey: .enableGeminiCLI)) ?? false
+        noWaitingTrustAndFences = (try? c.decodeIfPresent(Bool.self, forKey: .noWaitingTrustAndFences)) ?? false
+        orchestrationSDK = (try? c.decodeIfPresent(OrchestrationSDKBackend.self, forKey: .orchestrationSDK)) ?? .native
         permissionDefaultsVersion = (try? c.decodeIfPresent(Int.self, forKey: .permissionDefaultsVersion)) ?? 0
         // LAB-1935 (owner 10-31): Antigravity moves to Full once, even where Auto was saved; a later choice stays.
         if permissionDefaultsVersion < 1 {

@@ -220,7 +220,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         }
         // The v2 window keeps its own layout save: its split view has a rail item 0.5's does not (audit D1).
         if !SelfTest.isActive {
-            let base = isV2 ? "OneRoofSplitV2" : "OneRoofSplit"
+            let base = isV2 ? "OneRoofSplitV2b" : "OneRoofSplit"   // ONR-54: v2 lost its Files item; old frames no longer fit
             split.splitView.autosaveName = win.id == WorkspaceStore.mainId ? base : base + "." + win.id
         }
         if isV2 { v2InstallRailAndToolbar() }
@@ -261,7 +261,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, Observab
         // window's squeeze to its content's smallest size (600 × 584, then 870 wide) was saved over your frame at once,
         // and the line above read that back: every launch and install opened a small box in the screen's corner.
         // Tests and fresh profiles never read or write the owner's saved layout.
-        if !SelfTest.isActive && !Prefs.freshProfile { windowFrameAutosaveName = autosave }
+        if !SelfTest.isActive && !Prefs.freshProfile {
+            windowFrameAutosaveName = autosave
+            // LAB-1281 on macOS 27.2: the controller's name no longer reaches the window there (macOS 14–26 kept it), so
+            // the frame was never saved; name the window directly when the controller's name did not stick.
+            if window.frameAutosaveName != autosave { window.setFrameAutosaveName(autosave) }
+        }
         ownerFrame = window.frame
         // Default widths (WINDOW_SHELL §3) when there is no saved layout: Sessions 300 · Plan 330.
         let saved = !SelfTest.isActive && !Prefs.freshProfile && UserDefaults.standard.object(forKey: "NSSplitView Subview Frames " + (split.splitView.autosaveName ?? "")) != nil
@@ -666,7 +671,22 @@ final class CentreController: NSViewController {
         // LAB-1317: the v2 strip is 34 pt or nothing, known from the centre alone; sized by its intrinsic content it was
         // measured (all five ViewThatFits levels) on every model change: 18 % of the idle main thread.
         strip.sizingOptions = v2 ? [] : [.intrinsicContentSize]
-        for v in [strip, content] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+        // ONR-67: the hold bar under the strip, 58 pt while the selected session's review runs, nothing otherwise.
+        let hold = NSHostingView(rootView: AnyView(CentreThemed(model: m, win: w) { ReviewHoldBar(model: m, win: w) }))
+        hold.sizingOptions = []
+        for v in [strip, hold, content] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+        let holdH = hold.heightAnchor.constraint(equalToConstant: 0)
+        holdH.isActive = true
+        if v2 {
+            // Review R2: the place and the viewer count too (the bar never follows you to Loops or Projects).
+            m.$items.combineLatest(w.$selectedId, w.$centre, w.$viewerPath).receive(on: DispatchQueue.main).sink { [weak m, weak w] _ in
+                DispatchQueue.main.async {
+                    guard let m, let w else { return }
+                    let on = ReviewHoldBar.holding(m, w) != nil ? ReviewHoldBar.height : 0
+                    if holdH.constant != on { holdH.constant = on }
+                }
+            }.store(in: &bag)
+        }
         if v2 {
             let h = strip.heightAnchor.constraint(equalToConstant: 0)
             h.isActive = true
@@ -678,7 +698,9 @@ final class CentreController: NSViewController {
         NSLayoutConstraint.activate([
             strip.topAnchor.constraint(equalTo: root.topAnchor),
             strip.leadingAnchor.constraint(equalTo: root.leadingAnchor), strip.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            content.topAnchor.constraint(equalTo: strip.bottomAnchor), content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            hold.topAnchor.constraint(equalTo: strip.bottomAnchor),
+            hold.leadingAnchor.constraint(equalTo: root.leadingAnchor), hold.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            content.topAnchor.constraint(equalTo: hold.bottomAnchor), content.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             content.leadingAnchor.constraint(equalTo: root.leadingAnchor), content.trailingAnchor.constraint(equalTo: root.trailingAnchor),
         ])
         addChild(terminalArea)
@@ -751,7 +773,7 @@ final class CentreController: NSViewController {
         case .evals: v = AnyView(CentreThemed(model: m, win: w) { EvalsPlace(model: m, win: w) })   // LAB-EVALS; LAB-2061 redesign behind its flag
         case .history: v = AnyView(CentreThemed(model: m, win: w) { V2TracePage(model: m, win: w) })   // LAB-2044; LAB-2332: Trace › History
         case .emulator: v = AnyView(CentreThemed(model: m, win: w) { V2EmulatorPage(model: m) })   // 2.0.16 (E2)
-        case .trials: v = AnyView(CentreThemed(model: m, win: w) { V2TrialsPage() })   // Trials T1 (LAB-2558); QA since LAB-3007
+        case .trials: v = AnyView(CentreThemed(model: m, win: w) { V2TrialsPage(app: m, win: w) })   // Trials T1 (LAB-2558); QA since LAB-3007
         case .experiments: v = AnyView(CentreThemed(model: m, win: w) { V2ExperimentsPage() })   // LAB-3007
         case .web: v = AnyView(CentreThemed(model: m, win: w) { V2ViewerTab(model: m, win: w) })   // LAB-2889: the Viewer
         case .tools: v = AnyView(CentreThemed(model: m, win: w) { V2ToolsPage(model: m) })   // 2.2.0 (LAB-2982): the Tools place

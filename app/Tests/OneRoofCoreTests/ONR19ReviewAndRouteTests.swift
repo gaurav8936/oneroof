@@ -89,9 +89,16 @@ final class ONR19ReviewAndRouteTests: XCTestCase {
         return c
     }
 
+    /// ONR-58: a route whose session prices are not the catalogue's (owner-entered rates) still needs today's check.
+    private func offCatalogue(_ routes: [HostedModel]) -> [HostedModel] {
+        routes.map { HostedModel(provider: $0.provider, id: $0.id + "-custom", displayName: $0.displayName,
+                                 inputPerMillion: $0.inputPerMillion, outputPerMillion: $0.outputPerMillion,
+                                 verified: $0.verified, priceSource: $0.priceSource) }
+    }
+
     func test_routePicker_prefersFreshRouteOverCheaperStaleOne() {
         let now = Date(), today = HostedConnection.today(now)
-        let glm = HostedModel.verified.filter { $0.displayName == "GLM-5.3-Flash" }
+        let glm = offCatalogue(HostedModel.verified.filter { $0.displayName == "GLM-5.3-Flash" })
         let stale = conn(.openrouter, checked: "2026-10-31")      // cheapest GLM route, stale
         let fresh = conn(.together, checked: today)                // dearer, checked today
         let pick = HostedRoutePicker.best(glm, in: [stale, fresh], now: now)
@@ -101,7 +108,7 @@ final class ONR19ReviewAndRouteTests: XCTestCase {
 
     func test_routePicker_staleOnlyFamilyExplainsWhy() {
         let now = Date()
-        let qwen = HostedModel.verified.filter { $0.displayName == "Qwen3-Coder-Next" }
+        let qwen = offCatalogue(HostedModel.verified.filter { $0.displayName == "Qwen3-Coder-Next" })
         let stale = conn(.openrouter, checked: "2026-10-31")
         let pick = HostedRoutePicker.best(qwen, in: [stale], now: now)!
         XCTAssertEqual(pick.provider, .openrouter)

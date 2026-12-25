@@ -342,6 +342,13 @@ public enum V2Layout {
     /// LAB-1938 · a column's band left narrower than this past the group is the group's colour too (no thin sliver).
     public static let bandSliverMin: Double = 24
 
+    /// ONR-54 review R1 #2 · the band's columns from the panes as they are, each pane carrying its own colour (never a
+    /// colour picked by position: removing the v2 Files item shifted every colour after it by one). Hidden or
+    /// zero-width panes are skipped; left to right.
+    public static func bandColumns<C>(_ panes: [(maxX: Double, width: Double, hidden: Bool, colour: C)]) -> [(Double, C)] {
+        panes.filter { !$0.hidden && $0.width > 0.5 }.sorted { $0.maxX < $1.maxX }.map { ($0.maxX, $0.colour) }
+    }
+
     /// LAB-1938 · the toolbar band's segments (right edge, colour), left to right, from the columns under it, with the
     /// right-hand group (player, Single · Grid · Wall · Scroll, the Focus step button, + New: `group`, its left and
     /// right edge) kept on ONE colour: the centre's (`groupColour`), the theme the group is drawn in. Each column's

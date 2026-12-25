@@ -39,4 +39,30 @@ final class InterimBriefTests: XCTestCase {
         let noKit = HostedRuntimeConfiguration(pythonExecutable: "/bin/sh", kitDirectory: "/nonexistent", nativeExecutables: [:], storageDirectory: "/tmp")
         XCTAssertEqual(InterimBrief.fetch(runtime: noKit, cwd: "/tmp") { _, _, _, _ in (0, "x") }, "")
     }
+
+    // ONR-140: a long brief is cut to whole lines within the cap, says how much was cut, and a short one is unchanged.
+    func test_ONR140_longBriefIsCappedForASmallContext() {
+        let long = (1...2000).map { "line \($0) of the interim brief, with some facts about another session" }.joined(separator: "\n")
+        let c = InterimBrief.capped(long)
+        XCTAssertLessThanOrEqual(c.count, InterimBrief.maxChars)
+        XCTAssertTrue(c.hasPrefix("line 1 of"))
+        XCTAssertTrue(c.contains("[brief cut: "), c.suffix(200).description)
+        XCTAssertEqual(InterimBrief.capped("short brief"), "short brief")
+        let o = InterimBrief.opening(brief: long, opening: "Do the task.")!
+        XCTAssertLessThan(o.count, InterimBrief.maxChars + 100)
+        XCTAssertTrue(o.hasSuffix("Do the task."), "the owner's opening is never cut")
+    }
+}
+
+/// ONR-138: a stopped hosted run says why instead of "Idle".
+final class HostedStopTests: XCTestCase {
+    func test_ONR138_stopNoteBecomesAPlainLine() {
+        XCTAssertEqual(HostedStop.message(Data(#"{"stopped":true,"status":"upstream_error","http":401,"at":1}"#.utf8)),
+                       "Stopped: the provider refused the key (HTTP 401)")
+        XCTAssertEqual(HostedStop.message(Data(#"{"stopped":true,"status":"blocked","reason":"hosted per-task envelope exhausted"}"#.utf8)),
+                       "Stopped: hosted per-task envelope exhausted")
+        XCTAssertNil(HostedStop.message(nil))
+        XCTAssertNil(HostedStop.message(Data("{}".utf8)))
+        XCTAssertEqual(HostedStop.path(record: "/r/usage.json"), "/r/usage.json.status.json")
+    }
 }

@@ -390,7 +390,7 @@ class BridgeSources(unittest.TestCase):
     def test_transcript_by_agent_start(self):
         """T4: a claude in a tmux pane: its transcript is found by folder + the agent process's start (no One Roof)."""
         rb.HOME = self.dir
-        folder = os.path.join(self.dir, ".claude", "projects", "-Users-me-Projects-app")
+        folder = os.path.join(self.dir, ".claude", "projects", "-Users-someone-Projects-app")
         os.makedirs(folder)
         old = os.path.join(folder, "old.jsonl")
         new = os.path.join(folder, "new.jsonl")

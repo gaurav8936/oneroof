@@ -31,7 +31,7 @@ struct AskedDecision: Codable, Hashable, Identifiable {
 struct Rule: Codable, Hashable, Identifiable { let id: String; let pattern: String?; let repo: String?; let created: Double? }
 struct ActionLog: Codable { let decisions: [AskedDecision]; let rules: [Rule]; let store: Bool }
 struct CostLine: Codable, Hashable { let loop: String?; let day: String?; let usd: Double; let runs: Int }
-struct CostPage: Codable { let total: Double; let byLoop: [CostLine]; let byDay: [CostLine]; let ledger: Bool }
+struct CostPage: Codable { let total: Double; let byLoop: [CostLine]; let byDay: [CostLine]; let ledger: Bool; let sections: [RunSection]? }
 
 extension BridgeClient {
     func history(days: Int = 30, q: String = "", kind: String = "") async throws -> HistoryPage {
@@ -43,12 +43,14 @@ extension BridgeClient {
     func cost() async throws -> CostPage { try await request("GET", "/api/trace/cost") }
 }
 
-enum TraceTab: String, CaseIterable { case history = "History", decisions = "Decisions", rules = "Rules", cost = "Cost" }
+enum TraceTab: String, CaseIterable { case traces = "Traces", settings = "Settings", history = "History", decisions = "Decisions", rules = "Rules", cost = "Cost" }
 
 struct PadTrace: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue
     @AppStorage("padTraceTab") private var tab: TraceTab = .history
+    // ONR-95
+    @State private var extra: PadRunPlus.Page?
     @State private var history: HistoryPage?
     @State private var log: ActionLog?
     @State private var cost: CostPage?
@@ -62,7 +64,7 @@ struct PadTrace: View {
             List {
                 Section {
                     Picker("Trace", selection: $tab) { ForEach(TraceTab.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                        .pickerStyle(.segmented)
+                        .pickerStyle(.menu)
                     if tab == .history, let kinds = history?.kinds, !kinds.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
@@ -78,19 +80,24 @@ struct PadTrace: View {
                 case .history: historySection
                 case .decisions: decisionsSection
                 case .rules: rulesSection
-                case .cost: costSection
+                case .cost:
+                    RunSections(sections: cost?.sections ?? [])
+                    costSection
+                case .traces, .settings:
+                    if let extra { RunSections(sections: extra.sections) }
+                    else if error == nil { ProgressView() }
                 }
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(look.window)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search moments")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: tab == .traces ? "Search traces and accounts" : "Search moments")
             .navigationTitle("Trace")
             .navigationBarTitleDisplayMode(.inline)
             .refreshable { await load() }
             .task(id: "\(tab.rawValue)|\(kind)|\(query)") {
                 try? await Task.sleep(for: .milliseconds(query.isEmpty ? 0 : 300))
-                await load()
+                if !Task.isCancelled { await load() }
             }
         }
     }
@@ -111,10 +118,20 @@ struct PadTrace: View {
             switch tab {
             case .history: history = try await c.history(q: query, kind: kind)
             case .decisions, .rules: log = try await c.actionLog()
+            case .traces, .settings:
+                extra = nil
+                let term = query.addingPercentEncoding(withAllowedCharacters: BuildPlus.unreserved) ?? ""
+                let path = tab == .traces ? "/api/trace/spans?q=" + term : "/api/trace/settings"
+                let next: PadRunPlus.Page = try await c.request("GET", path)
+                if !Task.isCancelled { extra = next }
             case .cost: cost = try await c.cost()
             }
             error = nil
-        } catch { self.error = DeskError.explain(error).replacingOccurrences(of: DeskError.helperNeeded, with: "0.12.0") }
+        } catch {
+            if !Task.isCancelled {
+                self.error = DeskError.explain(error).replacingOccurrences(of: DeskError.helperNeeded, with: "0.21.0")
+            }
+        }
     }
 
     private static func when(_ t: Double) -> String { Date(timeIntervalSince1970: t).formatted(.relative(presentation: .named)) }
@@ -183,7 +200,7 @@ struct PadTrace: View {
                 HStack(alignment: .bottom, spacing: 3) {
                     ForEach(c.byDay, id: \.day) { d in
                         RoundedRectangle(cornerRadius: 2).fill(look.accent)
-                            .frame(width: 12, height: maxDay > 0 ? max(2, 90 * d.usd / maxDay) : 2)
+                            .frame(maxWidth: 12).frame(height: maxDay > 0 ? max(2, 90 * d.usd / maxDay) : 2)
                             .accessibilityLabel("\(d.day ?? ""): $\(String(format: "%.2f", d.usd))")
                     }
                 }
@@ -199,7 +216,7 @@ struct PadTrace: View {
                     }
                 }
             }
-            Section { Text("Agent-session spend (seats, tokens) and X-ray are planned on the Mac too.").font(.caption).foregroundStyle(look.text3) }
+
         } else {
             ProgressView()
         }
@@ -220,7 +237,7 @@ struct ShipSystem: Codable, Identifiable {
     let evals: JSONValue?
     var key: String { id ?? url }
 }
-struct ShipPage: Codable { let systems: [ShipSystem] }
+struct ShipPage: Codable { let systems: [ShipSystem]; let sections: [RunSection]? }
 
 /// Any JSON, shown as indented text (the systems' own shapes vary).
 enum JSONValue: Codable {
@@ -258,6 +275,10 @@ struct PadShip: View {
         NavigationStack {
             List {
                 if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                // ONR-95
+                NavigationLink("Targets") { PadRunPlus(title: "Targets", path: "/api/ship/targets") }
+                NavigationLink("Package, trials and Path") { PadRunPlus(title: "Package", path: "/api/ship/package") }
+                RunSections(sections: page?.sections ?? [])
                 ForEach(page?.systems ?? [], id: \.key) { s in
                     Section {
                         HStack {

@@ -25,12 +25,15 @@ public enum SessionCatalog {
         case terminal                   // a shell: open a new one in the same folder
         case noConversation             // a Claude row whose conversation id was never seen (LAB-1511 may find it)
         case unsupported(agent: String) // the agent's CLI has no resume One Roof can drive yet
+        /// ONR-80 · Codex, Kimi, Antigravity, Gemini (and a Claude row with no saved id): One Roof finds the conversation
+        /// the session started in the agent's own records when Resume is pressed.
+        case agent(String)
 
         public var buttonTitle: String? {
             switch self {
             case .open: return "Open"
             case .launch: return "Launch"
-            case .claude: return "Resume"
+            case .claude, .agent: return "Resume"
             case .terminal: return "New terminal here"
             case .noConversation, .unsupported: return nil
             }
@@ -38,7 +41,10 @@ public enum SessionCatalog {
         public var why: String? {
             switch self {
             case .noConversation: return "No conversation saved for this session yet, so it cannot be resumed."
-            case .unsupported(let a): return "\(a) sessions cannot be resumed from One Roof yet."
+            case .unsupported(let a):
+                // ONR-80: say why, per agent.
+                return AgentKind.allCases.first(where: { $0.displayName == a }).flatMap { AgentResume.unsupportedReason($0) }
+                    ?? "\(a) sessions cannot be resumed from One Roof yet."
             default: return nil
             }
         }
@@ -88,8 +94,11 @@ public enum SessionCatalog {
         if state == .planned { return .launch }
         if state != .history { return .open }
         switch s.agent {
-        case .claude: return s.conversationId.map { .claude(id: $0) } ?? .noConversation
-        default: return s.agent.isAgent ? .unsupported(agent: s.agent.displayName) : .terminal
+        case .claude: return s.conversationId.map { .claude(id: $0) } ?? (s.launchedAt != nil ? .agent(s.agent.displayName) : .noConversation)
+        default:
+            guard s.agent.isAgent else { return .terminal }
+            // ONR-80: every agent whose CLI can continue a conversation.
+            return AgentResume.unsupportedReason(s.agent) == nil ? .agent(s.agent.displayName) : .unsupported(agent: s.agent.displayName)
         }
     }
 
@@ -163,6 +172,13 @@ public enum ConversationBackfill {
         }
         if near.count == 1 { return .found(near[0]) }
         return near.isEmpty ? .none : .ambiguous(near.count)
+    }
+
+    /// One Roof review R3 #4 · the config folder of the row's own account (Claude1 → ~/.claude, Claude2 → ~/.claude-2):
+    /// a transcript on another account never fills this row.
+    public static func accountDirs(for s: Session, home: String = NSHomeDirectory()) -> [String] {
+        let dir = AgentAccounts.folder(.claude, AgentAccounts.number(s.account, agent: .claude), home: home)
+        return FileManager.default.fileExists(atPath: dir + "/projects") ? [dir] : []
     }
 
     /// Claude's config folders on this Mac (~/.claude, ~/.claude-2, ~/.claude-max-N …) that hold conversations.

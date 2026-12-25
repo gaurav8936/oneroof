@@ -35,7 +35,8 @@ pid_t roof_spawn(const char *const argv[], const char *const envp[], const char 
         sigset_t none; sigemptyset(&none); sigprocmask(SIG_SETMASK, &none, NULL);
         signal(SIGPIPE, SIG_DFL); signal(SIGINT, SIG_DFL); signal(SIGQUIT, SIG_DFL);
         signal(SIGCHLD, SIG_DFL); signal(SIGHUP, SIG_DFL); signal(SIGTERM, SIG_DFL);
-        if (cwd && cwd[0]) chdir(cwd);
+        // One Roof review R8: a session never runs in a folder it was not given (a missing folder ends it, 126).
+        if (cwd && cwd[0] && chdir(cwd) != 0) _exit(126);
         execve(argv[0], (char *const *)argv, (char *const *)envp);
         _exit(127);
     }

@@ -13,6 +13,13 @@ public enum AgentKind: String, Codable, CaseIterable, Identifiable, Sendable {
 
     public var isAgent: Bool { self != .shell }
     public var isHosted: Bool { self == .opencode || self == .goose }
+    /// ONR-131 (owner 2026-12-17) · an Operator acts in the world (Hermes now, OpenClaw next); it is not a coding agent,
+    /// so it never fills a companion or helper slot (docs/architecture/20261212_01_agents-that-do-things-hermes-openclaw.md).
+    public var isOperator: Bool { self == .hermes }
+    /// Any coding agent: subscription CLIs and the open-weight harnesses (OpenCode, Goose); not Operators, not a terminal.
+    public var isCodingAgent: Bool { isAgent && !isOperator }
+    /// The Operators New Session lists under their own heading.
+    public static let operators: [AgentKind] = allCases.filter(\.isOperator)
     /// The process roofd starts owns the session's terminal for its whole life (a supervisor or host, not a CLI in a
     /// shell): roofd treats this kind as the foreground agent while that process lives.
     public var ownsTerminal: Bool { isHosted || self == .hermes }
@@ -253,12 +260,23 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     /// LAB-1935: the owner's own flags for that mode (Settings › Permissions), copied when the session was made; nil = the
     /// mode's standard flags.
     public var permissionFlags: [String]?
+    /// ONR-108: the role fence the session was launched in ("No waiting: trust and fences" on); nil = no fence (as before).
+    public var fenceRole: AgentRole?
+    /// ONR-108: where the agent process starts when it is not `repoPath` (a fenced companion starts in its scratch
+    /// folder and reads `repoPath`); nil = as before.
+    public var workFolder: String?
+    /// ONR-131: an OpenCode companion run directly (not through the hosted launcher), fenced by its own permission config
+    /// and a macOS write fence; the argv is rebuilt from this at every launch (data, never a stored command).
+    public var openCodeRun: OpenCodeRun?
 
     /// Everything after the agent command: the model flag, then any extra arguments, then the permission mode's flags.
     public var launchArgs: [String] {
         guard agent.isAgent else { return [] }
         let m = model?.trimmingCharacters(in: .whitespaces) ?? ""
-        return (m.isEmpty ? [] : ["--model", m]) + PermissionMode.launchArgs(agentArgs, mode: permissionMode, agent: agent, flags: permissionFlags)
+        // ONR-86: managed delegation switches the agent's own subagent tool off (where its CLI can), so One Roof's door
+        // and its cap are the only way helpers start.
+        let args = (m.isEmpty ? [] : ["--model", m]) + PermissionMode.launchArgs(agentArgs, mode: permissionMode, agent: agent, flags: permissionFlags)
+        return orchestration?.crew?.subagents.mode == .managed ? Delegation.withBuiltInOff(args, agent: agent) : args
     }
 
     /// A plain terminal's runtime id; herdr-era rows hold "term:<terminal_id>".
@@ -333,7 +351,8 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         case id, name, agent, account, repoPath, workstream, objective, openingMessage, tags, notes, lifecycle,
              createdAt, launchedAt, startInRepo, openingSent, agentArgs, model, icon, color, pinned, ticket, ticketId, ticketTeam,
              moreTickets, reviewedTickets, pendingMessages, lastRepo, writtenFiles, parentSessionId,
-             conversationId, conversationPath, archived, permissionMode, permissionFlags, hostedConnectionID, hostedLaunch, orchestration
+             conversationId, conversationPath, archived, permissionMode, permissionFlags, hostedConnectionID, hostedLaunch, orchestration,
+             fenceRole, workFolder, openCodeRun
         // Renamed in LAB-15 (herdr → runtime); the stored keys stay, so old rows load unchanged.
         case runtimeId = "herdrAgent", runtimeGroup = "herdrWorkspace"
     }
@@ -380,6 +399,9 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived) ?? false
         permissionMode = try? c.decodeIfPresent(PermissionMode.self, forKey: .permissionMode)
         permissionFlags = try? c.decodeIfPresent([String].self, forKey: .permissionFlags)
+        fenceRole = try? c.decodeIfPresent(AgentRole.self, forKey: .fenceRole)
+        workFolder = try? c.decodeIfPresent(String.self, forKey: .workFolder)
+        openCodeRun = try? c.decodeIfPresent(OpenCodeRun.self, forKey: .openCodeRun)
     }
 
     /// LAB-1516: the launch fields roofd owns when it starts a session (Scheduler, Loops). Saving a row keeps the newer
@@ -403,6 +425,29 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
 
     /// A waiting message can go in now: the agent is at its prompt (not working, not on a permission question).
     public static func canDeliver(_ status: SessionStatus) -> Bool { status == .idle || status == .done }
+
+    /// ONR-161 (live crew test 2026-12-17): roofd can report an Antigravity session as working while it sits at its
+    /// prompt (a standby reviewer stayed "working" 25 min with no output), so its queued round never went out. An
+    /// Antigravity session that is ready and has written nothing for `quietSeconds` counts as at its prompt.
+    public static let quietSeconds: TimeInterval = 60
+    public static func canDeliver(_ status: SessionStatus, agent: AgentKind, ready: Bool, lastOutput: Date?, now: Date = Date(),
+                                  screen: String? = nil) -> Bool {
+        if canDeliver(status) { return true }
+        guard agent == .agy, status == .running, ready, let last = lastOutput else { return false }
+        // Claude review 2026-12-17 #5: a long silent command (swift test) is also quiet; its screen still shows the
+        // working line ("⣽ 3/5 steps · Running command…"), so a screen that shows one is never typed into.
+        if let screen, agyBusy(screen) { return false }
+        return now.timeIntervalSince(last) >= quietSeconds
+    }
+
+    /// Antigravity's working line: a braille spinner, "Running …", or "esc to cancel/interrupt" in its last lines.
+    public static func agyBusy(_ screen: String) -> Bool {
+        let tail = screen.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.suffix(8)
+        return tail.contains { l in
+            l.unicodeScalars.contains { (0x2801...0x28FF).contains($0.value) }
+                || l.range(of: #"\bRunning\b|esc to (cancel|interrupt)"#, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+    }
 
     /// Every issue this session works on, the first one first (LAB-474).
     public var allTickets: [SessionIssue] {
@@ -433,7 +478,10 @@ public struct Session: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// Folder the agent process starts in.
-    public var launchDirectory: String { startInRepo ? repoPath : Workspace.projectsRoot }
+    public var launchDirectory: String {
+        if let w = workFolder, !w.isEmpty { return w }   // ONR-108: a fenced companion's scratch folder
+        return startInRepo ? repoPath : Workspace.projectsRoot
+    }
 
     /// True when an opening message is waiting to be sent.
     public var openingPending: Bool {

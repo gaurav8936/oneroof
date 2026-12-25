@@ -16,9 +16,22 @@ struct LiveCaption: Equatable {
 
 extension AppModel {
     /// The caption for a session: the caption engine's latest, else a status line (never invented output).
+    /// ONR-138 · the stop note of a hosted run, re-read at most every 3 s per run.
+    private static var hostedStops: [String: (Date, String?)] = [:]
+    static func hostedStop(record: String, now: Date = Date()) -> String? {
+        if let c = hostedStops[record], now.timeIntervalSince(c.0) < 3 { return c.1 }
+        let m = HostedStop.message(FileManager.default.contents(atPath: HostedStop.path(record: record)))
+        hostedStops[record] = (now, m)
+        return m
+    }
+
     func caption(for item: BoardItem) -> LiveCaption {
         // A session that has ended says so, whatever its last live caption was ("Idle <1m" under Exited before).
         if item.status == .exited { return LiveCaption(text: "Exited") }
+        // ONR-138: an open-weight run the provider refused (or that hit its budget) says so instead of "Idle".
+        if item.status != .running, let rec = item.session.hostedLaunch?.recordPath, let stop = Self.hostedStop(record: rec) {
+            return LiveCaption(text: stop, tone: .needs)
+        }
         // LAB-2922: the program said what it is doing (OSC 7501): its own words beat a guessed caption.
         if let p = lastSnapshotSessions[item.liveAgent ?? ""]?.program, let line = Self.programCaption(p) {
             return LiveCaption(text: line, tone: p.state == .blocked ? .needs : .normal, source: "reported by " + (p.app ?? "the program"))

@@ -13,6 +13,8 @@ struct SessionView: View {
     @State private var reply = ""
     @State private var error: String?
     @AppStorage("terminalTextSize") private var fontSize: Double = 13
+    /// ONR-71 (owner 12-15): the turn bar is optional, off by default; with it off a swipe simply scrolls the terminal.
+    @AppStorage("showTurnRail") private var showRail = false
     @State private var follow = true
     @State private var confirmClose = false
     @State private var closing = false
@@ -26,11 +28,18 @@ struct SessionView: View {
     @State private var showVoice = false               // LAB-2663
     @State private var showChanges = false             // LAB-2661
     @State private var showFiles = false               // LAB-2828
+    @State private var showCrew = false                // ONR-156: the session's Crew (lead, companions, helpers)
+    @State private var showAgents = false              // ONR-156: the whole agent tree it belongs to
     @State private var viewer: SessionViewerRequest?
     @State private var viewerAfterSelection: URL?
     @State private var showSnippets = false            // LAB-2781
     @State private var context: SessionContext?        // LAB-2665
     @State private var jump: JumpTarget?               // LAB-2684: the turn picked on the rail
+    @AppStorage("terminalAutocorrect") private var autocorrect = true   // ONR-34
+    @State private var runRequest: RunRequest?         // ONR-31: a command picked off the screen
+    @State private var runChoices: [String] = []       // ONR-33: the key bar's Run (commands on the screen)
+    @State private var showRunPicker = false
+    @State private var inPlace: String?                // ONR-43: the phone's own history over the terminal (from turn id)
 
     private let keys: [(String, String?, [UInt8])] = [   // label, bridge key, bytes for the live terminal
         ("1", nil, [0x31]), ("2", nil, [0x32]), ("3", nil, [0x33]), ("⏎", "enter", [0x0D]), ("Esc", "esc", [0x1B]),
@@ -65,11 +74,30 @@ struct SessionView: View {
             if let live, isLive {
                 QuestionCard(session: session)
                 LiveTerminalView(model: live)
+                    .padding(.trailing, !showRail || map.milestones.isEmpty ? 0 : ProgressRail.width)   // ONR-35: text never under the rail
                     .background(Color(uiColor: LiveTerminalModel.background))
                     .overlay(alignment: .trailing) {
-                        // LAB-2684: drag the rail for a preview; let go to read that turn.
-                        ProgressRail(map: map, status: statusColor) { id in live.hideKeyboard(); jump = JumpTarget(id: id) }
-                            .padding(.trailing, 2)
+                        // LAB-2684: drag the rail for a preview; let go to read that turn. ONR-71: only when turned on.
+                        if showRail {
+                            ProgressRail(map: map, status: statusColor) { id in live.hideKeyboard(); jump = JumpTarget(id: id) }
+                                .padding(.trailing, 2)
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        // ONR-71: the one control of simple scrolling: back to the newest line.
+                        TimelineView(.periodic(from: .now, by: 0.4)) { _ in
+                            if live.isAwayFromBottom {
+                                Button { live.backToBottom() } label: {
+                                    Label("Back to bottom", systemImage: "arrow.down")
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 16).padding(.vertical, 9)
+                                        .background(.regularMaterial, in: Capsule())
+                                        .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                                }
+                                .padding(.bottom, 12)
+                                .accessibilityLabel("Back to bottom")
+                            }
+                        }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         // LAB-2513: one tap puts the keyboard away; a tap on the terminal brings it back.
@@ -82,6 +110,13 @@ struct SessionView: View {
                             }
                             .padding(.trailing, 22).padding(.bottom, 10)
                             .accessibilityLabel("Hide the keyboard")
+                        }
+                    }
+                    .overlay {
+                        if let start = inPlace {   // ONR-43: the phone's own history, in place
+                            ConversationView(session: session, start: start, atNewest: true, onAsk: { ask($0) },
+                                             onCurrent: { withAnimation(.easeInOut(duration: 0.18)) { inPlace = nil } })
+                                .transition(.opacity)
                         }
                     }
                 AttachStrip(attach: attach)
@@ -130,8 +165,7 @@ struct SessionView: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { openViewer() } label: { Image(systemName: "globe") }
-                    .accessibilityLabel("Viewer")
+                // ONR-36: the bar had 5 buttons and iOS dropped the last ones (Quit among them); the Viewer is in •••.
                 if !session.exited {
                     AttachButton(sessionId: session.id, attach: attach)
                     Button { confirmClose = true } label: { Image(systemName: "power") }
@@ -142,13 +176,27 @@ struct SessionView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Section {
+                        Button { openViewer() } label: { Label("Viewer", systemImage: "globe") }
                         Button { live?.hideKeyboard(); showSnippets = true } label: { Label("Snippets", systemImage: "text.badge.plus") }
                         Button { openSelect() } label: { Label("Select text", systemImage: "selection.pin.in.out") }
                         Button { live?.hideKeyboard(); jump = JumpTarget(id: map.milestones.last?.id ?? "") } label: {
                             Label("Conversation", systemImage: "text.bubble")
                         }
+                        if let last = map.milestones.last {   // ONR-41: the native reader, by choice only
+                            Button { openInPlace(last.id) } label: {
+                                Label("Read from newest", systemImage: "text.line.last.and.arrowtriangle.forward")
+                            }
+                        }
                         Button { live?.hideKeyboard(); showChanges = true } label: { Label("Changes", systemImage: "plusminus") }
                         Button { live?.hideKeyboard(); showFiles = true } label: { Label("Files", systemImage: "doc.on.doc") }
+                    }
+                    Section("Crew") {   // ONR-156 (needs helper 0.18+ for the session tabs)
+                        Button { live?.hideKeyboard(); showCrew = true } label: { Label("Session activity and crew", systemImage: "person.3") }
+                            .accessibilityIdentifier("session.crew")
+                        Button { live?.hideKeyboard(); showAgents = true } label: { Label("Agent tree", systemImage: "point.3.connected.trianglepath.dotted") }
+                            .accessibilityIdentifier("session.agents")
+                    }
+                    Section {
                         if !session.exited {
                             Button { live?.hideKeyboard(); showVoice = true } label: { Label("Speak", systemImage: "mic") }
                         }
@@ -171,13 +219,21 @@ struct SessionView: View {
                         } label: { Label("Zoom", systemImage: "magnifyingglass") }
                     }
                     if !isLive { Toggle(isOn: $follow) { Label("Follow output", systemImage: "arrow.down.to.line") } }
+                    if isLive {
+                        Toggle(isOn: $autocorrect) { Label("Autocorrect", systemImage: "textformat.abc.dottedunderline") }
+                    }
                     Section {
                         if !session.exited {
                             Button { act { try await $0.interrupt(session.id) } } label: { Label("Interrupt (Ctrl-C)", systemImage: "stop.circle") }
                         }
                         Button { exit() } label: { Label("Leave session view", systemImage: "rectangle.portrait.and.arrow.right") }
+                        if !session.exited {   // ONR-36: an explicit way to end the session (no more typing /exit)
+                            Button(role: .destructive) { live?.hideKeyboard(); confirmClose = true } label: {
+                                Label("Quit session", systemImage: "power")
+                            }
+                        }
                     }
-                } label: { Image(systemName: "ellipsis.circle") }
+                } label: { Image(systemName: "ellipsis.circle").accessibilityIdentifier("session.more") }
             }
         }
         .sheet(item: $selectText,
@@ -192,12 +248,35 @@ struct SessionView: View {
                 selectText = nil
             }
         }
+        .sheet(isPresented: $showCrew) {
+            NavigationStack {
+                PadCrewTab(session: session)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showCrew = false } } }
+            }
+        }
+        .sheet(isPresented: $showAgents) {
+            NavigationStack {
+                PadAgentsTab(sessionId: session.id)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showAgents = false } } }
+            }
+        }
         .sheet(isPresented: $showVoice) {
             VoiceSheet { said in
                 if isLive, let live { live.sendText(said, submit: true) } else { act { try await $0.send(session.id, text: said, submit: true) } }
             }
         }
         .sheet(item: $viewer) { SessionViewerSheet(session: session, initialURL: $0.url) }
+        .sheet(item: $runRequest) { RunSheet(request: $0) }
+        // ONR-33: Run on the key bar: the newest commands on the screen, one tap each, or pick text yourself.
+        .confirmationDialog("Run a command from the screen", isPresented: $showRunPicker, titleVisibility: .visible) {
+            ForEach(runChoices, id: \.self) { c in
+                Button(c.count > 60 ? String(c.prefix(57)) + "…" : c) { runRequest = RunRequest(command: c, session: session) }
+            }
+            Button("Select text…") { openSelect() }
+        } message: {
+            Text("It runs in a new terminal in \(session.place ?? session.cwd), after one look at it.")
+        }
+        .onChange(of: autocorrect) { _, on in live?.setAutocorrect(on && !session.shell) }
         .sheet(isPresented: $showSnippets) {
             SnippetsSheet { s in
                 if isLive, let live { live.sendText(s, submit: true) } else { act { try await $0.send(session.id, text: s, submit: true) } }
@@ -266,7 +345,38 @@ struct SessionView: View {
         let terminal = LiveTerminalModel(client: c, sessionId: session.id, fontSize: fontSize)
         terminal.onOpenViewer = { openViewer($0) }
         terminal.onSelectText = { openSelect() }
+        terminal.onRunCommand = { runRequest = RunRequest(command: $0, session: session) }
+        terminal.onRunPicker = { [weak terminal] in
+            guard let terminal else { return }
+            let cmds = CleanCommand.detect(in: TerminalText.snapshot(terminal.view.getTerminal()))
+            if cmds.isEmpty { openSelect(); return }
+            terminal.hideKeyboard()
+            runChoices = Array(cmds.reversed().prefix(5))
+            showRunPicker = true
+        }
+        terminal.onQuit = { confirmClose = true }
+        terminal.onSnippets = { showSnippets = true }
+        // ONR-43 (owner 12-14): scrolling on the phone never moves the Mac. On an agent's full-screen view (Claude,
+        // Codex: no history on the phone) a downward swipe fades the same area into the phone's own copy of the
+        // conversation, at its newest end; "↓ Current" returns. No navigation, no bytes to the Mac; with no record yet,
+        // the swipe does nothing. Normal-screen sessions (Antigravity, shells) scroll their own history as before.
+        // ONR-71: with the turn bar off (the default) a swipe simply scrolls the terminal; the in-place history only
+        // comes with the turn bar.
+        terminal.onReadEarlier = session.shell || !showRail ? nil : { [weak terminal] in
+            if let last = map.milestones.last {
+                terminal?.hideKeyboard()
+                openInPlace(last.id)
+            }
+            return true
+        }
+        terminal.testExtra = { " inplace=\(inPlace != nil) milestones=\(map.milestones.count) previews=\(ConversationMapTest.previewsShown)" }   // ONR-52 / ONR-69 battery
+        terminal.setAutocorrect(autocorrect && !session.shell)   // ONR-34: a plain shell keeps raw typing
         live = terminal
+    }
+
+    private func openInPlace(_ start: String) {
+        live?.hideKeyboard()
+        withAnimation(.easeInOut(duration: 0.18)) { inPlace = start }
     }
 
     private func openViewer(_ url: URL? = nil) {
@@ -438,3 +548,4 @@ struct HistorySheet: View {
         }
     }
 }
+

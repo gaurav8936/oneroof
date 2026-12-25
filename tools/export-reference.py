@@ -725,26 +725,34 @@ sys.path.insert(0, spec["el2"] + "/src")
 from energy_lab_2.consume import provisions_from_text
 from energy_lab_2.matching import candidates as cand_mod, guard
 from energy_lab_2.matching.align import align
-from energy_lab_2.matching.scorer import load_scorer
+from energy_lab_2.matching.scorer import PairScore, load_scorer
 from labs_core.provenance import span_hash
 
 real = load_scorer(allow_stub=False)
 recordings = {}
 
+asked = [0]
+known = spec.get("known", {})   # ONR-88: answers already recorded are replayed, never re-asked (int8 scores move by machine)
+
 class Recording:
     name = real.name
     def score(self, pairs):
-        res = real.score(pairs)
-        for (a, b), s in zip(pairs, res):
-            recordings[span_hash(a) + "|" + span_hash(b)] = s.as_dict()
+        keys = [span_hash(a) + "|" + span_hash(b) for a, b in pairs]
+        ask = [p for p, k in zip(pairs, keys) if k not in known]
+        asked[0] += len(ask)
+        fresh = iter(real.score(ask) if ask else [])
+        res = [PairScore(**known[k]) if k in known else next(fresh) for k in keys]
+        for k, s in zip(keys, res):
+            recordings[k] = s.as_dict()
         return res
 
 out = {"scorer": real.name, "dockets": [], "guard": []}
 for d in spec["dockets"]:
     old, new = provisions_from_text(d["old"]), provisions_from_text(d["new"])
+    before = asked[0]
     al = align(old, new, scorer=Recording())
     out["dockets"].append({
-        "docket": d["id"],
+        "docket": d["id"], "_fresh": asked[0] > before,
         "cutter": {"old": [{"address": p.address, "heading": p.heading, "hash": p.hash, "order": p.order} for p in old],
                    "new": [{"address": p.address, "heading": p.heading, "hash": p.hash, "order": p.order} for p in new]},
         "shortlist": {str(k): v for k, v in cand_mod.candidates(old, new, k=4).items()},
@@ -784,6 +792,8 @@ def main() -> None:
     ap.add_argument("--labs", default=str(Path.home() / "Projects/labs"))
     ap.add_argument("--out", default=str(Path(__file__).resolve().parents[1] / "references" / REFERENCE))
     ap.add_argument("--date", default=TODAY)
+    ap.add_argument("--rerecord", action="store_true",
+                    help="ask the matcher again for every pair (default: replay data/recordings/matcher.jsonl and ask only for new pairs; the model's int8 scores differ by machine, and the trials depend on the recorded ones)")
     ap.add_argument("--recipes-only", action="store_true",
                     help="rewrite only recipes/, agents/, team.yaml (and REFERENCE.md's section on it) and the model pins (models.yaml, package/manifest.yaml) in an existing reference (no labs needed) and refresh their manifest entries")
     a = ap.parse_args()
@@ -794,6 +804,15 @@ def main() -> None:
     acme, el2 = labs / "acme-lab", labs / "energy-lab-2"
     out = Path(a.out)
     date = a.date
+    # ONR-88: the recorded matcher answers (key "old|new" → output, and when each was recorded), read before the
+    # output folder is cleared below.
+    prior: dict = {}
+    if not a.rerecord and (out / "data/recordings/matcher.jsonl").exists():
+        for line in (out / "data/recordings/matcher.jsonl").read_text().splitlines():
+            if line.strip():
+                r = json.loads(line)
+                prior[r["input_ref"]["old"].removeprefix("sha256:") + "|" + r["input_ref"]["new"].removeprefix("sha256:")] = r
+    prior_dockets = {} if a.rerecord else {f.stem: f.read_bytes() for f in (out / "conformance/dockets").glob("*.json")}
     # Accepted baselines (trials/.baseline; scenarios/.baseline before Trials T0d) are people's decisions, not export
     # output: keep them, in the trials/ layout.
     kept_baselines = None
@@ -873,7 +892,7 @@ def main() -> None:
                    ("At least 10% of capacity shall be reserved.", "At least 15% of capacity shall be reserved."),
                    ("The plan shall be reviewed each year.", "The plan shall be reviewed each year.")]
     el2_cap = run_capture(el2 / ".venv/bin/python", CAPTURE_EL2, {
-        "el2": str(el2), "guard_pairs": guard_pairs,
+        "el2": str(el2), "guard_pairs": guard_pairs, "known": {k: r["output"] for k, r in prior.items()},
         "dockets": [{"id": f, "old": (acme / "data/dockets" / f / "v1.txt").read_text(),
                      "new": (acme / "data/dockets" / f / "v2.txt").read_text()} for _, f, _ in DOCKETS]},
         {"PYTHONPATH": str(el2 / "src")})
@@ -1012,8 +1031,8 @@ def main() -> None:
         o, n = k.split("|")
         matcher.append({"role": "matcher", "key": "sha256:" + hashlib.sha256(k.encode()).hexdigest(),
                         "input_ref": {"old": "sha256:" + o, "new": "sha256:" + n},
-                        "output": v, "recorded_from": {"lab": "energy-lab-2", "model": "ed-minilm-l6-3way",
-                                                       "version": "int8-23MB", "date": date}})
+                        "output": v, "recorded_from": prior[k]["recorded_from"] if k in prior else
+                            {"lab": "energy-lab-2", "model": "ed-minilm-l6-3way", "version": "int8-23MB", "date": date}})
     write_jsonl(rec_dir / "matcher.jsonl", matcher)
     add("data/recordings/matcher.jsonl", "synthetic", "energy-lab-2 cross-encoder, run on this machine at export", "same as One Roof")
     fast, strong = [], []
@@ -1149,7 +1168,14 @@ def main() -> None:
     write_json(cf / "passages_bm25.json", acme_cap["passages"])
     write_json(cf / "guard.json", {"note": "energy-lab-2 matching.guard.deltas and describe", "cases": el2_cap["guard"]})
     for d in el2_cap["dockets"]:
-        write_json(cf / f"dockets/{d['docket']}.json", d, compact=True)
+        fresh = d.pop("_fresh", True)
+        if not fresh and d["docket"] in prior_dockets:
+            # ONR-88: every pair was a recorded answer: keep the recorded result (it was worked out from unrounded
+            # scores; replaying the rounded ones can move a confidence's last digit).
+            (cf / "dockets").mkdir(parents=True, exist_ok=True)
+            (cf / f"dockets/{d['docket']}.json").write_bytes(prior_dockets[d["docket"]])
+        else:
+            write_json(cf / f"dockets/{d['docket']}.json", d, compact=True)
     cases = []
     for r in acme_cap["requests"]:
         c = r.get("case")

@@ -11,6 +11,12 @@ The sessions on your Mac, on your phone. See them, start one and answer it. The 
   - `Commands.swift` + `CleanCommand.swift`: Select mode, clean copy, Run… · `SessionExtras.swift`: question card,
     changes, voice, preview · `Push.swift` + `LiveActivity.swift` + `../OneRoofWidgets/`: alerts and the Live Activity
 - Tests on the Mac, no simulator: `bash Tests/run.sh` (the command cleaner)
+- What 1.5 adds (needs One Roof for Mac 2.2.6-dev.17+ and helper 0.23.2; 1.5.1 needs dev.19) — ONR-153: **crews from
+  the iPhone**. New Session › Crew (Solo · Reviewed · Reviewed + verified · Team), Edit crew (companions by role and
+  agent), Subagents (Model or Manual with chosen helpers), started on the picked seat and model by the Mac's app
+  (`CrewLogic.swift`, `CrewViews.swift`); a session's ⋯ › Crew and helpers + Agent tree; the list groups Companions ·
+  Helpers · Subagents. Design, protocol and how to verify: `../docs/projects/onr-iphone-crew/README.md`. Simulator walk:
+  `bash Tests/phone-crew.sh`.
 - What 1.1 adds (needs helper 0.9.0) — LAB-2807: keys mode falls back to the relay (`RelayTransport.swift`; Settings ›
   Macs says "Connected: Relay (…)", the list shows "Via relay"), alerts through the relay's alert server with the text
   sealed to this iPhone's key, opened by the Notification Service Extension (`../OneRoofNotify/`: `SealedAlert.swift`

@@ -46,7 +46,8 @@ final class AppTelemetry: ObservableObject, @unchecked Sendable {
         var attrs: [String: SpanValue] = ["oneroof.version": .string(AppVersion.current?.number ?? "dev"), "oneroof.selftest": .bool(SelfTest.isActive)]
         attrs["oneroof.windows"] = .int(model.windows.count)
         tracer.event("app.launch", start: Self.processStart() ?? now, end: now, attributes: attrs)
-        DispatchQueue.global(qos: .utility).async { [settings] in Tracer.shared.store.prune(days: settings.retentionDays) }
+        // ONR-101: nothing is pruned unless the owner turned a limit on in Trace › Settings.
+        if let days = settings.pruneDays { DispatchQueue.global(qos: .utility).async { Tracer.shared.store.prune(days: days) } }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in AppTelemetry.shared.minute() }
         timer?.tolerance = 10
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self.minute() }

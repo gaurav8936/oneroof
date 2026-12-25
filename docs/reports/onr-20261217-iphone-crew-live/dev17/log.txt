@@ -1,0 +1,16 @@
+20:48:12 PASS V0 the Mac advertises session.new.crew and the helper returns crewArgs=true · {"version": "2.2.6-dev.17+b259bbfc", "actions": ["review.goOn", "review.stop", "session.rename", "session.sticker", "session.issue", "session.schedule", "session.new", "work.plan", "work.start", "session.new.crew"], "crewArgs": true, "roles": 10}
+20:48:12 PASS a non-default Claude seat exists to launch on · {"seats": ["Claude1", "Claude2"], "picked": "Claude2"}
+20:48:13 session.new reviewed -> 200 {"ok": false, "message": "Claude99 is not a Claude seat on this Mac.", "request": "d83883ef1ccb4db7bc5dcd90a5f475d8"}
+20:48:13 PASS V1 an unknown seat is refused with the reason and saves nothing · {"answer": {"ok": false, "message": "Claude99 is not a Claude seat on this Mac.", "request": "d83883ef1ccb4db7bc5dcd90a5f475d8"}, "rows_before": 403}
+20:48:14 session.new verified -> 200 {"ok": true, "message": "Started CREW-PHONE V2 verified on Claude2 \u00b7 sonnet: Reviewer \u00b7 Kimi \u00b7 Verifier \u00b7 Antigravity.", "request": "a910a73ce9b34025b0178d28d154b38a", "session": "424DAA2C-971A-4611-AF3A-1A1F8653C19F"}
+20:48:14 PASS V2 the Mac answered ok and saved the session · {"answer": {"ok": true, "message": "Started CREW-PHONE V2 verified on Claude2 \u00b7 sonnet: Reviewer \u00b7 Kimi \u00b7 Verifier \u00b7 Antigravity.", "request": "a910a73ce9b34025b0178d28d154b38a", "session": "424DAA2C-971A-4611-AF3A-1A1F8653C19F"}}
+20:48:14 PASS V2 saved on the picked seat · {"account": "Claude2", "seat": "Claude2"}
+20:48:14 PASS V2 saved with the picked model · {"model": "sonnet"}
+20:48:14 PASS V2 a reviewer then a verifier, two different agents, neither the lead · {"companions": [{"role": "reviewer", "agent": "kimi", "id": "reviewer-1"}, {"role": "verifier", "agent": "agy", "id": "verifier-1"}]}
+20:48:14 PASS V2 the review loop is on and subagents are the model's own · {"review": true, "subagents": {"cap": 0, "mode": "off", "allowed": [], "auto": false}}
+20:48:15 session.new team -> 200 {"ok": true, "message": "Started CREW-PHONE V3 team on Claude1: Reviewer \u00b7 Kimi, up to 3 helpers (Codex).", "request": "c3261ed0e08443c391c3b6f7a4c4ec87", "session": "8A6B56F1-7A6D-4542-95E5-945B70177E1C"}
+20:48:15 PASS V3 Team saves Manual helpers, cap 3, only the agents asked for · {"answer": {"ok": true, "message": "Started CREW-PHONE V3 team on Claude1: Reviewer \u00b7 Kimi, up to 3 helpers (Codex).", "request": "c3261ed0e08443c391c3b6f7a4c4ec87", "session": "8A6B56F1-7A6D-4542-95E5-945B70177E1C"}, "subagents": {"cap": 3, "auto": false, "mode": "managed", "allowed": ["codex"]}}
+20:48:15 DONE · 9 checks, 0 failed
+20:48:20 close roof-424daa2c -> 200 {"ok": true}
+20:48:20 close roof-8a6b56f1 -> 200 {"ok": true}
+20:48:20 PASS every session this check started was closed · {"unresolved": []}

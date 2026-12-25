@@ -11,6 +11,17 @@ struct OneRoofPhoneApp: App {
     @AppStorage("filesSeenAt") private var filesSeenAt: Double = 0
     @AppStorage(Look.storageKey) private var lookName = Look.ink.rawValue   // LAB-2785
 
+    /// ONR-52 · the simulator battery (`-OneRoofUITest YES` only), once the app is really launched (not in a prewarmed
+    /// process, which has no launch arguments): no UIKit animations (SwiftTerm's blinking cursor repeats forever, so
+    /// the app never went idle and XCUITest waited 60 s before every gesture), and a marker the test waits for.
+    static func startUITestMode() {
+        guard UserDefaults.standard.bool(forKey: "OneRoofUITest") else { return }
+        UIView.setAnimationsEnabled(false)
+        if let p = UserDefaults.standard.string(forKey: "OneRoofUITestFile") {
+            try? "ready".write(toFile: p + ".ready", atomically: true, encoding: .utf8)
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -51,6 +62,7 @@ struct OneRoofPhoneApp: App {
                 }
             }
             .environment(model)
+            .onAppear { Self.startUITestMode() }   // ONR-52: after the real launch (never in a prewarmed process)
             .preferredColorScheme(Look(stored: lookName).scheme)
             .tint(Look(stored: lookName).accent)
             .onOpenURL { url in

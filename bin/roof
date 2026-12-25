@@ -127,7 +127,8 @@ cmd_install() {
     fi
   done
 
-  # LAB-2924: the One Roof skills (oneroof-session) into every agent's skills home.
+  # LAB-2924: the One Roof skills into every agent's skills home. ONR-203 (2026-12-19): they are cards in
+  # the agentic-engineering kit now, installed by `ae init`; this folder is gone, so this step no longer runs.
   if [ -d "$ROOF_HOME/skills" ]; then
     if [ "$DRY" = 1 ]; then roof_say "  (dry run) roof sync-skills $ROOF_HOME/skills"
     else bash "$ROOF_HOME/tools/sync-skills.sh" "$ROOF_HOME/skills" >/dev/null && roof_ok "skills → every agent (oneroof-session)"; fi

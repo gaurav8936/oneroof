@@ -16,9 +16,12 @@ import subprocess
 
 BUNDLE = "io.github.gaurav8936.oneroof"
 PANES = ["General", "Appearance", "Seats & accounts", "Notifications", "On-device model", "Foundations", "Learn", "Shortcuts",
-         "Updates", "Permissions", "Linear", "Evals"]
+         "Updates", "Permissions", "Linear", "Evals", "Connectors"]   # 0.20.0: Connectors (Mac 2.2.0, LAB-2988)
 # Which pane shows a key (SettingsView's v2 panes); a key not listed goes to General.
 PANE_OF = {
+    # ONR-97 · hostedRuntime contains kitDirectory, storageDirectory and baseConfigPath.
+    "enableGeminiCLI": "Seats & accounts", "shellCards": "Permissions", "linearWorkspaces": "Linear",
+    "kitDirectory": "Seats & accounts", "storageDirectory": "Seats & accounts", "baseConfigPath": "Seats & accounts",
     "lookName": "Appearance", "followSystemAppearance": "Appearance", "tintRows": "Appearance", "stickerStyle": "Appearance",
     "ui2": "Appearance", "ui2Chosen": "Appearance", "panelThemes": "Appearance",
     "accounts": "Seats & accounts", "removedAccounts": "Seats & accounts", "agents": "Seats & accounts", "hostedRuntime": "Seats & accounts",
@@ -56,7 +59,8 @@ def read_defaults(bundle=BUNDLE):
         return {}
 
 
-def settings(domain=None, linear_key=os.path.expanduser("~/.config/linear-commit-hook/api-key")):
+def settings(domain=None, linear_key=os.path.expanduser("~/.config/linear-commit-hook/api-key"),
+             support=os.path.expanduser("~/Library/Application Support/One Roof")):
     d = domain if domain is not None else read_defaults()
     blob = d.get("settings")
     try:
@@ -69,9 +73,24 @@ def settings(domain=None, linear_key=os.path.expanduser("~/.config/linear-commit
             continue
         panes[PANE_OF.get(k, "General")].append({"key": k, "value": _redact(s[k])})
     panes["Linear"].append({"key": "apiKeyOnThisMac", "value": os.path.exists(linear_key)})
+    import workplus
+    home = os.path.dirname(os.path.dirname(os.path.dirname(linear_key)))
+    for wid, (name, path) in workplus.workspaces(home, linear_key).items():
+        panes["Linear"].append({"key": "workspace." + wid, "label": name,
+                                "value": wid + (" · Key present" if workplus.linear_key(path) else " · Missing key on Mac")})
+    for k, values in workplus.mapping(home).items():
+        panes["Linear"].append({"key": k, "value": values or "Mac defaults"})
     evals = {k: d[k] for k in sorted(d) if k.startswith("evals.") and not SECRET.search(k)}
     for k, v in evals.items():
         panes["Evals"].append({"key": k, "value": _redact(v) if not isinstance(v, bytes) else "(data)"})
+    try:   # 0.20.0 · Settings › Connectors: one line per connection (buildplus.py reads connections.yaml)
+        import buildplus
+        for c in buildplus.connections(support)["connections"]:
+            # keyed by the connection's id (unique); `label` is shown as written (the iPad never splits it into words)
+            panes["Connectors"].append({"key": "connector." + c["id"], "label": c["title"],
+                                        "value": "%s · %s · %s" % (c["status"], c["secret"], ", ".join(c["allowed"]) or "no project")})
+    except Exception:  # noqa: BLE001  (the pane stays empty rather than failing every pane)
+        pass
     return {"panes": [{"name": p, "items": panes[p]} for p in PANES], "read": bool(s),
             "note": None if s else "One Roof has not saved its settings on this Mac yet."}
 

@@ -14,6 +14,17 @@ struct Question: Codable, Equatable {
     let choices: [Choice]
     /// LAB-2778 (helper 0.8.0+): the question involves a risky command (rm -rf, push --force, sudo, curl | sh …).
     var risky: Bool?
+    /// ONR-16/20 (helper 0.19+): a typed card from roofd's ask queue (Files · Shell · Send · Spend · Account); 0.20.0 adds
+    /// its title, why and detail (ONR-73 G-04).
+    var card: Card?
+    struct Card: Codable, Equatable {
+        let kind: String
+        var seq: Int?
+        var source: String?
+        var title: String?
+        var why: String?
+        var detail: String?
+    }
 
     /// The Mac's flag, or the phone's own check of the question text for an older helper.
     var isRisky: Bool { risky ?? CleanCommand.isRisky(text) }
@@ -58,7 +69,10 @@ struct Ticket: Codable, Hashable, Identifiable {
     let status: String?
     let project: String?
     let url: String?
-    var id: String { key }
+    var workspace: String?  // ONR-97
+    var workspaceName: String?
+    var id: String { (workspace ?? "primary") + "|" + key }
+    var displayKey: String { key + (workspaceName.map { " (\($0))" } ?? "") }
 }
 
 struct SessionContext: Codable {
@@ -164,10 +178,12 @@ extension BridgeClient {
         c.queryItems = items
         return try await (request("GET", "/api/issues?\(c.percentEncodedQuery ?? "")") as IssueList).issues
     }
-    func start(seat: String?, agent: String, cwd: String, prompt: String, label: String, issue: String?) async throws -> RemoteSession {
+    func start(seat: String?, agent: String, cwd: String, prompt: String, label: String, issue: String?, workspace: String? = nil, modelName: String = "") async throws -> RemoteSession {
         var body: [String: Any] = ["agent": agent, "cwd": cwd, "prompt": prompt, "label": label]
         if let seat { body["seat"] = seat }
         if let issue { body["issue"] = issue }
+        if let workspace { body["workspace"] = workspace }
+        if !modelName.isEmpty { body["model"] = modelName }
         return try await request("POST", "/api/sessions", body: body)
     }
 
