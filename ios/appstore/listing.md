@@ -96,12 +96,16 @@ documentation; guides that list CryptoKit with CommonCrypto and Keychain Service
 only if the app ever ships its own crypto code (not CryptoKit).
 
 ## Screenshots
-App Store Connect holds one iPhone set per version, copied forward to each new version:
-- iPhone (APP_IPHONE_61): 9 on-device screenshots from 1.2 (IMG_5565…5574: list, question card, live terminal,
-  Files, looks). Kept for 1.5.1.
-- iPad 13-inch (APP_IPAD_PRO_3GEN_129, 2064×2752 or 2048×2732): required now that the app is universal. Made in Try
-  the demo by ONR-231 (lane C), uploaded with `ios/asc-screenshots.py upload --display-type APP_IPAD_PRO_3GEN_129
-  --dir <folder> --submit`. `ios/asc-screenshots.py list` shows every set of the editable version.
+For 1.5.1, use the sets ONR-231 (lane C) made in Try the demo on 24 Dec 2026, in `design/store/20261224_appstore-1.5/`
+(git-ignored design folder):
+- iPhone 6.9-inch (APP_IPHONE_67, 1320×2868), `iphone/01…05`: sessions list, live terminal with the question card, New
+  Session with a crew, Subagents and helpers, Edit crew. They replace the 9 on-device APP_IPHONE_61 shots from 1.0/1.2
+  (IMG_5565…5574, before 1.4).
+- iPad 13-inch (APP_IPAD_PRO_3GEN_129, 2064×2752), `iPad/01…05`: sessions and live terminal, grid of live terminals,
+  Inbox, ⌘K, Files. Apple requires an iPad set now that the app is universal.
+Upload after `appstore-submit.py --prepare`: `python3 ios/asc-screenshots.py upload --display-type APP_IPHONE_67 --dir
+design/store/20261224_appstore-1.5/iphone --replace --submit`, then the same with `APP_IPAD_PRO_3GEN_129` and `.../iPad`.
+`ios/asc-screenshots.py list` shows every set of the editable version. Needs the App Manager key (`ios/README.md`).
 
 ## App Review notes [4000]
 One Roof is a remote for coding-agent sessions running on the user's own Mac. It connects to a small helper that comes with One Roof for Mac (https://gaurav8936.github.io/oneroof/iphone/); there is no server or account. One app for iPhone and iPad: on an iPad it shows the iPad layout (a sidebar with the Mac app's places).
