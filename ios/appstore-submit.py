@@ -9,6 +9,10 @@ Steps (App Store Connect API, the same key as ios/asc-build-state.py):
   4. the build is attached and export compliance is answered (no non-exempt encryption: HTTPS only);
   5. a review submission holding that version is created and submitted.
 Apple's review decides when it goes live (release type: after approval). Safe to run again: each step checks first.
+ONR-232 (1.5.1): --listing ios/appstore/listing.md also writes Promotional text, Description, Keywords (every
+localization) and App Review notes from that file; --web-access yes|no answers the age rating's Unrestricted Web
+Access on the editable app info (the one App Store Connect opens with a new version). --prepare makes every change but the review
+submission, so screenshots can be added with ios/asc-screenshots.py first; --submit after it finishes the job.
 Dev vs prod (owner 2026-12-14): ios/dev-release.sh is the fast TestFlight path; this is the prod step after it.
 """
 import argparse, importlib.util, json, os, sys, urllib.error, urllib.request
@@ -33,16 +37,62 @@ def call(method, path, body=None):
         sys.exit("✗ %s %s → HTTP %s: %s" % (method, path, e.code, e.read().decode()[:800]))
 
 
+def soft(method, path, body=None):
+    """call(), but a 404 is None (an App Store version may have no review detail yet)."""
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(API + path, data=data, method=method,
+                                 headers={"Authorization": "Bearer " + asc.token(), "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        sys.exit("✗ %s %s → HTTP %s: %s" % (method, path, e.code, e.read().decode()[:800]))
+
+
+LIMITS = {"promotionalText": 170, "description": 4000, "keywords": 100}
+
+
+def listing_fields(path):
+    """The ## sections of ios/appstore/listing.md: version localization fields + the App Review notes."""
+    secs, cur = {}, None
+    for line in open(path).read().splitlines():
+        if line.startswith("## "):
+            cur = line[3:].split(" [")[0].strip()
+            secs[cur] = []
+        elif cur is not None:
+            secs[cur].append(line)
+    get = lambda k: "\n".join(secs.get(k, [])).strip()
+    fields = {"promotionalText": get("Promotional text"), "description": get("Description"), "keywords": get("Keywords")}
+    for k, n in LIMITS.items():
+        if not fields[k] or len(fields[k]) > n:
+            sys.exit("✗ listing %s must be 1–%d characters (has %d)" % (k, n, len(fields[k])))
+    review = get("App Review notes")
+    if len(review) > 4000:
+        sys.exit("✗ listing App Review notes over 4000 characters")
+    return fields, review
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", required=True, help="the build number (CFBundleVersion) TestFlight already has")
     ap.add_argument("--notes-file", required=True)
     ap.add_argument("--submit", action="store_true", help="without it: print what would happen, change nothing")
+    ap.add_argument("--prepare", action="store_true",
+                    help="make every change (version, text, build, age rating) but do not submit: screenshots next")
+    ap.add_argument("--listing", help="ios/appstore/listing.md: also set promo text, description, keywords, review notes")
+    ap.add_argument("--web-access", choices=["yes", "no"], help="age rating: Unrestricted Web Access")
     a = ap.parse_args()
+    fields, review = listing_fields(a.listing) if a.listing else ({}, "")
+    if fields:
+        print("listing: promo %d · description %d · keywords %d · review notes %d chars"
+              % (len(fields["promotionalText"]), len(fields["description"]), len(fields["keywords"]), len(review)))
     notes = open(a.notes_file).read().strip()
     if not notes or len(notes) > 4000:
         sys.exit("✗ release notes must be 1–4000 characters")
-    dry = not a.submit
+    dry = not (a.submit or a.prepare)
     act = (lambda what: print("  would: " + what)) if dry else (lambda what: print("  doing: " + what))
 
     b = call("GET", "/v1/builds?filter[app]=%s&filter[version]=%s&include=preReleaseVersion&limit=1" % (APP, a.build))
@@ -73,6 +123,9 @@ def main():
         act("create App Store version %s (release after approval)" % ver)
         if dry:
             print("  (dry run stops here: the next steps need the new version's id)")
+            if fields:
+                print("  then: What's New + promo text, description, keywords%s; %s"
+                      % (" + review notes" if review else "", "web access → " + a.web_access if a.web_access else ""))
             print("  notes:\n" + "\n".join("    " + l for l in notes.splitlines()))
             return
         mine = call("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions",
@@ -82,10 +135,39 @@ def main():
     print("version %s · id %s · %s" % (ver, vid, mine["attributes"].get("appStoreState", "new")))
 
     for loc in call("GET", "/v1/appStoreVersions/%s/appStoreVersionLocalizations" % vid).get("data", []):
-        act("What's New (%s, %d chars)" % (loc["attributes"]["locale"], len(notes)))
+        act("What's New%s (%s, %d chars)" % (" + listing fields" if fields else "", loc["attributes"]["locale"], len(notes)))
         if not dry:
             call("PATCH", "/v1/appStoreVersionLocalizations/" + loc["id"],
-                 {"data": {"type": "appStoreVersionLocalizations", "id": loc["id"], "attributes": {"whatsNew": notes}}})
+                 {"data": {"type": "appStoreVersionLocalizations", "id": loc["id"],
+                           "attributes": dict(fields, whatsNew=notes)}})
+
+    if review:
+        rd = soft("GET", "/v1/appStoreVersions/%s/appStoreReviewDetail" % vid)
+        rd = (rd or {}).get("data")
+        if rd:
+            act("App Review notes (%d chars)" % len(review))
+            if not dry:
+                call("PATCH", "/v1/appStoreReviewDetails/" + rd["id"],
+                     {"data": {"type": "appStoreReviewDetails", "id": rd["id"], "attributes": {"notes": review}}})
+        else:
+            print("  ! version %s has no App Review detail yet: review notes not set (add contact + notes in ASC)" % ver)
+
+    if a.web_access:
+        want = a.web_access == "yes"
+        infos = call("GET", "/v1/apps/%s/appInfos" % APP).get("data", [])
+        open_info = next((i for i in infos if (i["attributes"].get("state") or i["attributes"].get("appStoreState"))
+                          not in ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_INFO")), None)
+        if not open_info:
+            print("  ! no editable app info: Unrestricted Web Access not changed")
+        else:
+            ard = call("GET", "/v1/appInfos/%s/ageRatingDeclaration" % open_info["id"])["data"]
+            if ard["attributes"].get("unrestrictedWebAccess") != want:
+                act("age rating: Unrestricted Web Access → %s" % a.web_access)
+                if not dry:
+                    call("PATCH", "/v1/ageRatingDeclarations/" + ard["id"], {"data": {"type": "ageRatingDeclarations",
+                         "id": ard["id"], "attributes": {"unrestrictedWebAccess": want}}})
+            else:
+                print("  ✓ age rating: Unrestricted Web Access already %s" % a.web_access)
 
     if build["attributes"].get("usesNonExemptEncryption") is None:
         act("answer export compliance: no non-exempt encryption")
@@ -96,6 +178,9 @@ def main():
     if not dry:
         call("PATCH", "/v1/appStoreVersions/%s/relationships/build" % vid, {"data": {"type": "builds", "id": build["id"]}})
 
+    if a.prepare and not a.submit:
+        print("prepared: %s is ready in App Store Connect, not submitted (add screenshots, then --submit)" % ver)
+        return
     act("create a review submission with %s and submit it" % ver)
     if dry:
         print("dry run: nothing changed. Add --submit to do it.")

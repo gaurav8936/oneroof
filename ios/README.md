@@ -1,6 +1,17 @@
-# One Roof for iPhone
+# One Roof for iPhone and iPad (App Store: "One Roof Sessions")
 
-The sessions on your Mac, on your phone. See them, start one and answer it. The app talks to roof-bridge on your Mac (`../bridge/`) over home Wi-Fi or over Tailscale when you're away. Nothing goes through a server.
+The sessions on your Mac, on your phone or iPad. See them, start one and answer it. The app talks to roof-bridge on your Mac (`../bridge/`) over home Wi-Fi or over Tailscale when you're away, and through the end-to-end sealed relay elsewhere. One universal app (bundle `io.github.gaurav8936.oneroof.ios`, TARGETED_DEVICE_FAMILY 1,2): on an iPad it shows the iPad shell (`OneRoofPad/`).
+
+- **App Store (prod) release** (ONR-92, ONR-232): one App Store record, 6842314793, for iPhone and iPad. Listing text,
+  age rating, privacy and screenshots: `appstore/listing.md`. Steps, after `dev-release.sh` has a VALID TestFlight build:
+  1. `python3 appstore-submit.py --build <n> --notes-file release-notes/<v>-app-store.txt --listing appstore/listing.md --web-access yes` (dry run);
+  2. the same with `--prepare` (makes the version, sets the text, attaches the build, changes nothing in review);
+  3. `python3 asc-screenshots.py list`, and `asc-screenshots.py upload --display-type APP_IPAD_PRO_3GEN_129 --dir <pngs> --submit`
+     for a missing or outdated set (iPhone APP_IPHONE_61 / 67, iPad 13" APP_IPAD_PRO_3GEN_129; Apple needs an iPad set);
+  4. the same as step 1 with `--submit`. Expect WAITING_FOR_REVIEW; release type stays after approval.
+  The App Store What's New covers everything since the last App Store version (`release-notes/1.5.1-app-store.txt`
+  covers 1.4.0 to 1.5.1 for people on 1.2); the other `release-notes/*.txt` are per-TestFlight-build notes.
+  On the App Store: 1.0, 1.2 (7 Dec 2026); 1.5.1 submitted 24 Dec 2026 (needs One Roof for Mac 2.2.6, helper 0.23.2).
 
 - Build, upload to TestFlight, and the away-from-home check: `../docs/runbooks/20261204_01_iphone-app-bridge-build-upload-and-away-from-home.md`
 - Code: `OneRoofPhone/`
@@ -77,8 +88,9 @@ The sessions on your Mac, on your phone. See them, start one and answer it. The 
 
 ## One Roof for iPad (LAB-ONEROOF-IPAD)
 
-A second app in this project: target **OneRoofPad** (`OneRoofPad/`, bundle `io.github.gaurav8936.oneroof.ipad`, iPad
-only). It grows to the whole Mac app one version at a time (plan: `../docs/strategy/20261207_01_one-roof-for-ipad.md`,
+Since v7 (1.3.0, LAB-2877/LAB-2894) the iPad is not a second app or target: the universal **OneRoofPhone** target
+compiles `OneRoofPad/` and `App.swift` shows this shell on an iPad (the old iPad-only bundle
+`io.github.gaurav8936.oneroof.ipad` is retired). It grows to the whole Mac app one version at a time (plan: `../docs/strategy/20261207_01_one-roof-for-ipad.md`,
 project folder `../docs/projects/lab-oneroof-ipad/`). It compiles this folder's model, connection, terminal, files and
 look code (everything in `OneRoofPhone/` except `App.swift`, the iPhone's entry point; `AppModel.swift` holds the
 shared model) under its own shell: a sidebar shaped like the Mac's rail with its 16 places, Sessions and Inbox in three

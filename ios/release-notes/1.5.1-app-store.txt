@@ -1,0 +1,9 @@
+The first App Store update since 1.2: One Roof is now one app for iPhone and iPad.
+
+• iPad: the Mac app's sidebar and places (Home, Inbox, Sessions, Projects and more), a grid of live terminals and ⌘K. From the iPad you can also go on or stop a session's reviews, rename it, attach a Linear issue and plan new work.
+• Crews from your iPhone: start a session Solo, Reviewed, Reviewed + verified or as a Team, pick the reviewers and helpers, and see each companion's work and verdict.
+• Your Mac's windows: browse sessions by the window they live in, with their companions, subagents and background work. Review rounds fold under the session that started them.
+• Viewer: a browser inside a session that opens pages through your Mac, so its localhost servers and VPN sites work.
+• Easier reading: a swipe scrolls the terminal, Back to bottom brings you home, and reading on the phone never changes the size on your Mac. The turn bar is now optional (Settings). Read the conversation of Claude, Codex, Antigravity and Gemini CLI sessions.
+
+Needs One Roof for Mac 2.2.6 or later (helper 0.23.2). With an older Mac the new parts say so and the rest works as before.

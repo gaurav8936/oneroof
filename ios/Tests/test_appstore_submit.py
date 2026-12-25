@@ -93,6 +93,26 @@ class SubmitTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(any(s.startswith("✓") for s in said))
 
+class ListingFields(unittest.TestCase):
+    """ONR-232 · --listing reads ios/appstore/listing.md's sections within App Store limits."""
+
+    def test_real_listing_parses_within_limits(self):
+        fields, review = sub.listing_fields(os.path.join(HERE, "..", "appstore", "listing.md"))
+        self.assertTrue(fields["description"].startswith("Coding agents"))
+        self.assertNotIn("## ", fields["description"])
+        self.assertLessEqual(len(fields["promotionalText"]), 170)
+        self.assertLessEqual(len(fields["keywords"]), 100)
+        self.assertTrue(review.startswith("One Roof is a remote"))
+        self.assertTrue(review.rstrip().endswith("Sign-in: none required."))
+
+    def test_over_limit_refuses(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
+            f.write("## Promotional text [170]\n" + "x" * 171 + "\n## Description [4000]\nd\n## Keywords [100]\nk\n")
+        with self.assertRaises(SystemExit):
+            sub.listing_fields(f.name)
+        os.unlink(f.name)
+
 
 if __name__ == "__main__":
     unittest.main()

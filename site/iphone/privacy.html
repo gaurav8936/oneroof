@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- ONR-232 · 1.5.1 (24 Dec 2026): iPhone and iPad, the "Crews, windows and the Viewer" section. Publishes with the
+     next GitHub Pages deploy; nothing it adds is collected by us. -->
 <!-- LAB-2830 · 1.2 adds Files (the "Files from your Mac" bullets below, "from version 1.2"): publish with the 1.2
      submission. Matches bridge/README.md § 0.10.0. -->
 <!-- LAB-2807 · draft text for iPhone 1.1 (alerts + relay). Written to stay true for 1.0 as well ("from version 1.1"),
@@ -19,7 +21,7 @@
 <main class="doc">
 <p class="small"><a href="../">One Roof</a> › <a href="./">iPhone</a> › Privacy</p>
 <h1>Privacy policy</h1>
-<p class="lede">One Roof for iPhone · last updated 6 December 2026 (alerts and the relay, version 1.1)</p>
+<p class="lede">One Roof for iPhone and iPad · last updated 24 December 2026 (iPad, crews and the Viewer, version 1.5.1). The same app runs on iPhone and iPad; where this page says iPhone, it means either.</p>
 
 <h2>The short version</h2>
 <p>We collect nothing. The app has no account, no analytics, no ads and no tracking. It talks to the helper you install on your own Mac. From version 1.1, when your iPhone can't reach your Mac directly, and for alerts, the two talk through a relay we run, sealed end to end with keys only your iPhone and your Mac hold: the relay passes along bytes it cannot read.</p>
@@ -35,6 +37,9 @@
 
 <h2>Files from your Mac (from version 1.2)</h2>
 <p>The Files tab lists files your agents made on your Mac (PDFs, spreadsheets, decks, images). The list and the files come from the helper on your Mac, over the same sealed connection as everything else: directly, over Tailscale, or through the relay, which passes along bytes it cannot read and keeps no copy. A file comes to your iPhone only when you open or share it. The helper never offers files from private places on your Mac (for example <code>~/.ssh</code>, <code>~/.config</code>, your keychains, mail and messages) or files that look like keys or passwords. When your Mac sends you a file on purpose (<code>roof-share</code>), the alert works like the others: its text is sealed to your iPhone's key, and the server and Apple see only "One Roof · A file is ready".</p>
+
+<h2>Crews, windows and the Viewer (from version 1.5)</h2>
+<p>Starting a session with a crew, browsing your Mac's windows and acting on the Mac from the iPad send only instructions to the helper on your Mac, over the same sealed connection; your Mac's One Roof app does the work. The Viewer is a browser inside a session: every page it opens is fetched by your Mac through the helper (so your Mac's localhost servers and VPN sites work), over Wi-Fi or Tailscale only, never through our relay. Pages' own cookies and cache are kept in the app on this device, like any browser's.</p>
 
 <h2>What the relay and alert server keep (from version 1.1)</h2>
 <ul>

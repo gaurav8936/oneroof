@@ -1,56 +1,66 @@
-# One Roof for iPhone · App Store listing (LAB-2746; 1.1 draft LAB-2807)
+# One Roof Sessions · App Store listing (LAB-2746; 1.1 LAB-2807; 1.5.1 ONR-232)
 
-Draft for App Store Connect app "One Roof Sessions" (6842314793). Paste field by field. Limits in brackets.
-**1.1 draft (LAB-2807):** alerts for everyone through our alert server (text sealed to the phone's key), works anywhere
-(relay fallback, end to end sealed), per-phone keys, revoke and the activity log. Fields below are the 1.1 text; the
-1.0 text is in git history. The privacy page (site/iphone/privacy.html) says the same and must be live before 1.1 is
-submitted.
+The App Store Connect app "One Roof Sessions" (6842314793): ONE universal record for iPhone and iPad (bundle
+io.github.gaurav8936.oneroof.ios, TARGETED_DEVICE_FAMILY 1,2; on an iPad the app shows the iPad shell, `OneRoofPad/`).
+Limits in brackets. **These fields are what 1.5.1 ships (ONR-APPSTORE-01, 24 Dec 2026).** `ios/appstore-submit.py
+--listing ios/appstore/listing.md` writes Promotional text, Description, Keywords and App Review notes from this file
+into the version it submits, so edit them here, never only in App Store Connect. Earlier text (1.0, 1.1, 1.2) is in
+git history.
 
 ## Name [30]
-One Roof: Agents on Your Mac
+One Roof Sessions
+
+(App Store Connect app info. The 1.0 draft name "One Roof: Agents on Your Mac" was never used.)
 
 ## Subtitle [30]
 See and answer your AI agents
 
 ## Promotional text [170]
-Your coding agents keep working while you're away. Get an alert when one needs you and answer it with one tap, from anywhere. No account, end to end encrypted.
+Your coding agents keep working while you're away from the Mac. See which one needs you, answer with one tap, or start one with a crew. Now on iPad too.
 
 ## Keywords [100]
-claude,codex,ai agent,terminal,coding,remote,mac,developer,ssh,tmux,approve,cli,llm
+claude,codex,ai agent,terminal,coding,remote,mac,developer,ssh,tmux,approve,cli,llm,ipad
 
 ## Description [4000]
-Coding agents like Claude Code and Codex run for an hour, then stop and wait for an answer. One Roof puts every terminal session on your Mac in your pocket: agents and plain shells alike.
+Coding agents like Claude Code and Codex run for an hour, then stop and wait for an answer. One Roof puts every terminal session on your Mac on your iPhone and iPad: agents and plain shells alike.
 
 SEE WHO NEEDS YOU
-• An alert the moment an agent needs you or finishes, with Allow and Deny right on the alert
 • Every session on your Mac in one list, the ones waiting for you on top
 • Answer an agent's question with one tap: Yes, Yes and don't ask again, or tell it what to do
+• An alert when a session needs you or finishes
 • Face ID before anything risky, like a command that deletes files
 
-REVIEW AND STEER
-• Watch any session live, scroll smoothly, type or speak a prompt
-• Saved commands and a key bar with Esc, Tab, Ctrl and arrows
+START AND STEER
+• Start a session on any of your Mac's agents and models, alone or with a crew: reviewers, a verifier and helpers
+• See each companion's work and verdict, who started whom, and review rounds folded under their session
+• Browse by your Mac's windows, with each session's companions, subagents and background work
+• Watch any session live, type or speak a prompt; a swipe scrolls, Back to bottom brings you home
+• Read the whole conversation of Claude, Codex, Antigravity and Gemini CLI sessions
 • See what changed: the files and the diff; long-press a line to tell the agent what to fix
-• A conversation rail on the right edge: slide to any earlier turn and jump straight to it
-• A compact view that hides code until you want it; replies read aloud
-• Attach screenshots and photos to a prompt
+• Attach screenshots and photos to a prompt; saved commands and a key bar with Esc, Tab, Ctrl and arrows
+
+FILES AND PAGES FROM YOUR MAC
+• The PDFs, spreadsheets, decks and images your agents make, listed by session and day; open and share them
+• Viewer: a browser inside a session that opens pages through your Mac, so its localhost servers and VPN sites work
+
+ON IPAD
+• The Mac app's sidebar and places: Home, Inbox, Sessions, Projects and more, a grid of live terminals and ⌘K
+• Act on the Mac from the iPad: go on or stop reviews, rename a session, attach a Linear issue, plan new work
 
 ANY TERMINAL
 • Sessions from the One Roof Mac app, tmux, Terminal and iTerm tabs, or anything you start with roof-phone run
-• Works anywhere: straight to your Mac on home Wi-Fi or Tailscale, and through our end-to-end encrypted relay everywhere else
-• Open the app a session is building, right on the phone
+• Works on home Wi-Fi, with Tailscale, or anywhere through the end-to-end sealed relay
 • Pair more than one Mac and see one list; search across every session
+• Five looks: Ink, Graphite, Night, Lagoon and Indigo
 
 PRIVATE BY DESIGN
-Your iPhone talks to a small helper you install on your own Mac. Each iPhone gets its own key when you pair; every request, every frame of the live terminal and the text of every alert is sealed so only your Mac and your iPhone can read it. When your iPhone can't reach the Mac directly, and for alerts, our relay passes the sealed bytes along without being able to read them. See and remove paired iPhones from the Mac or the app, and review every iPhone action in the Mac's activity log. No account, no analytics.
+Your iPhone or iPad talks to a small helper on your own Mac. There is no account and no analytics. Away from home, an optional relay we run passes along data sealed end to end with keys only your device and your Mac hold; it cannot read it. Alerts work the same way: the alert server and Apple see only "A session needs you".
 
-Setup takes a minute: install the helper with one command, scan a QR code. Or tap Try the demo to look around first.
+Setup takes a minute: One Roof for Mac 2.2.6 or later, then scan a QR code. Or tap Try the demo to look around first.
 
-## What's New (1.1)
-• Alerts: know the moment a session needs you or finishes; answer from the alert (risky commands still ask for Face ID in the app)
-• Works anywhere: when your Mac isn't reachable directly, One Roof connects through an end-to-end encrypted relay
-• Every iPhone has its own key; see and remove paired iPhones, and view your Mac's activity log in Settings
-• Needs the Mac helper 0.9 (roof-phone pair again to switch an older pairing to keys)
+## What's New (1.5.1)
+`ios/release-notes/1.5.1-app-store.txt`: everything since 1.2, the last App Store version (1.4.0 to 1.5.1 went to
+TestFlight only). The per-build TestFlight notes are the other files in `ios/release-notes/`.
 
 ## URLs
 - Support: https://gaurav8936.github.io/oneroof/iphone/
@@ -61,51 +71,47 @@ Setup takes a minute: install the helper with one command, scan a QR code. Or ta
 Primary: Developer Tools · Secondary: Productivity
 
 ## Age rating
-4+ (no objectionable content; user-generated content: none shown from other people; unrestricted web access: NO — the
-preview opens only the user's own Mac's dev server).
-Check against the questionnaire: "Unrestricted Web Access" — the dev-server preview is a WKWebView limited to the Mac's
-proxied ports; answer No.
+**1.5.1 (ONR-232): Unrestricted Web Access = YES.** The Viewer (LAB-2892, `OneRoofPhone/SessionViewer.swift`) is a
+browser with an address bar: any address the user types opens through the Mac's proxy, so it is no longer limited to
+the Mac's own dev servers. Apple asks apps with a general browser to say so; the rating goes up, which costs a
+developer tool nothing, and answering No risks a rejection. `appstore-submit.py --web-access yes` sets it on the
+editable app info. Everything else stays None / No (no user-generated content from other people, no messaging,
+no ads). 1.0 to 1.2 answered No: then the preview opened only the Mac's proxied ports.
 
 ## App Privacy ("nutrition label")
-Data Not Collected (1.1 too: keep the answer). Reasoning to check against Apple's definition ("collect" = transmitted
-off the device in a way that lets us or third parties access it beyond what is needed to service the request in real
-time): keys and settings stay on the device; session content goes to the user's Mac, through the relay only sealed (we
-can't read it); the push token goes to the user's Mac (sealed) and, with each alert, through the relay to APNs, which
-keeps nothing on disk and never logs tokens (relay/README.md § Logs). Owner: confirm before submitting.
+Data Not Collected (unchanged through 1.5.1). Reasoning against Apple's definition ("collect" = transmitted off the
+device in a way that lets us or third parties access it beyond what is needed to service the request in real time):
+keys and settings stay on the device; session content, crews, the Mac's windows and Viewer pages go between the
+device and the user's own Mac, through the relay only sealed (we can't read it); the push token goes to the user's Mac
+(sealed) and, with each alert, through the relay to APNs, which keeps nothing on disk and never logs tokens
+(relay/README.md § Logs). The privacy page (`site/iphone/privacy.html`) says the same and covers iPad.
 
 ## Export compliance
 1.0: only exempt encryption (HTTPS / OS crypto). ITSAppUsesNonExemptEncryption = NO in Info.plist.
-**1.1 (decided 6 Dec):** still exempt. All of the app's own end-to-end encryption (X25519, HKDF-SHA256,
-ChaCha20-Poly1305) goes through Apple's CryptoKit, which Apple counts as encryption within the operating system, the same
-category as HTTPS through URLSession. ITSAppUsesNonExemptEncryption stays NO, so App Store Connect asks nothing and no
-documentation is needed. Sources (checked 6 Dec 2026): Apple's ITSAppUsesNonExemptEncryption documentation; guides that
-list CryptoKit with CommonCrypto and Keychain Services as OS-provided encryption. Revisit only if the app ever ships its
-own crypto code (not CryptoKit).
+**1.1 (decided 6 Dec), unchanged through 1.5.1:** still exempt. All of the app's own end-to-end encryption (X25519,
+HKDF-SHA256, ChaCha20-Poly1305) goes through Apple's CryptoKit, which Apple counts as encryption within the operating
+system, the same category as HTTPS through URLSession. ITSAppUsesNonExemptEncryption stays NO, so App Store Connect asks
+nothing and no documentation is needed. Sources (checked 6 Dec 2026): Apple's ITSAppUsesNonExemptEncryption
+documentation; guides that list CryptoKit with CommonCrypto and Keychain Services as OS-provided encryption. Revisit
+only if the app ever ships its own crypto code (not CryptoKit).
 
 ## Screenshots
-6.9-inch (1320×2868) and 6.5-inch (1284×2778), taken in Try the demo:
-1. List with "Fix the checkout tests · needs you" on top — caption "See who needs you, at a glance"
-2. Question card with the three buttons — "Answer with one tap"
-3. Live terminal (Fix the checkout tests) — "Watch it work, live"
-4. Conversation rail with the preview bubble — "Jump to any turn"
-5. Changes → diff of total.ts — "See exactly what changed"
-6. Settings › Look grid — "Six looks, like the Mac"
+App Store Connect holds one iPhone set per version, copied forward to each new version:
+- iPhone (APP_IPHONE_61): 9 on-device screenshots from 1.2 (IMG_5565…5574: list, question card, live terminal,
+  Files, looks). Kept for 1.5.1.
+- iPad 13-inch (APP_IPAD_PRO_3GEN_129, 2064×2752 or 2048×2732): required now that the app is universal. Made in Try
+  the demo by ONR-231 (lane C), uploaded with `ios/asc-screenshots.py upload --display-type APP_IPAD_PRO_3GEN_129
+  --dir <folder> --submit`. `ios/asc-screenshots.py list` shows every set of the editable version.
 
 ## App Review notes [4000]
-One Roof is a remote for coding-agent sessions running on the user's own Mac. It connects to a small helper the user
-installs on their Mac (https://gaurav8936.github.io/oneroof/iphone/); there is no server or account.
+One Roof is a remote for coding-agent sessions running on the user's own Mac. It connects to a small helper that comes with One Roof for Mac (https://gaurav8936.github.io/oneroof/iphone/); there is no server or account. One app for iPhone and iPad: on an iPad it shows the iPad layout (a sidebar with the Mac app's places).
 
-To review without a Mac: on the first screen tap "Try the demo". It pairs with a built-in demo Mac (no network) with
-three sessions. Suggested path: open "Fix the checkout tests" → answer the question with "Yes" → ⋯ › Changes → tap a
-file for the diff → slide a finger along the right edge for the conversation rail and let go to jump to that turn →
-Settings › Look. Starting new sessions and the dev-server preview need a real Mac and are disabled in the demo.
-Alerts (1.1): the user's Mac sends them through our alert server (relay.zibajoon.com) to APNs; the alert text is
-encrypted to the phone's key and a Notification Service Extension shows it. The demo sends no alerts.
+To review without a Mac: on the first screen tap "Try the demo". It pairs with a built-in demo Mac (no network) with three sessions. Suggested path on iPhone: open "Fix the checkout tests", answer the question with "Yes", then ⋯ › Changes and tap a file for the diff, then Settings › Look. On iPad the same demo opens in the iPad layout: pick Sessions in the sidebar. Starting new sessions (and crews), the Viewer and the iPad's actions on the Mac need a real Mac; in the demo they say so.
 
-Why NSAllowsArbitraryLoads: the app connects to the helper on the user's own Mac, by its local network address
-(e.g. 192.168.1.20:3972, MacBook-Pro.local:3972) or its Tailscale address (100.x.y.z). These are private addresses
-with no public certificate, so App Transport Security can't apply; the app never loads web content from the internet
-(the dev-server preview shows the user's own Mac's local server). The relay (1.1) is reached over TLS (wss://), and
-everything the app sends directly or through it is additionally encrypted end to end.
+Alerts: the user's Mac sends them through our alert server (relay.zibajoon.com) to APNs; the alert text is encrypted to the device's key and a Notification Service Extension shows it. The demo sends no alerts.
+
+Viewer: a browser inside a session. Every page it opens is fetched by the user's own Mac through the helper's proxy (so the Mac's localhost servers work); the app itself loads nothing from the internet directly. We answered Unrestricted Web Access = Yes because the address bar takes any address.
+
+Why NSAllowsArbitraryLoads: the app connects to the helper on the user's own Mac, by its local network address (e.g. 192.168.1.20:3972, MacBook-Pro.local:3972) or its Tailscale address (100.x.y.z). These are private addresses with no public certificate, so App Transport Security can't apply. The relay is reached over TLS (wss://), and everything the app sends directly or through it is additionally encrypted end to end.
 
 Sign-in: none required.
