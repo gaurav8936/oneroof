@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="porcelain">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One Roof for iPhone · Help</title>
+<meta name="description" content="Set up One Roof for iPhone: install the small helper on your Mac, pair your iPhone, and see and answer your coding agents from anywhere.">
+<link rel="icon" type="image/png" href="../assets/favicon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&amp;family=JetBrains+Mono:wght@400&amp;display=swap">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<main class="doc">
+<p class="small"><a href="../">One Roof</a> › iPhone</p>
+<h1>One Roof for iPhone</h1>
+<p class="lede">See and answer the coding agents and terminals running on your Mac, from your iPhone. No account and no cloud server: your iPhone talks to a small helper on your own Mac.</p>
+
+<h2>1 · Install the helper on your Mac</h2>
+<p>Open Terminal on the Mac and run:</p>
+<pre><code>curl -fsSL https://gaurav8936.github.io/oneroof/helper/install.sh | bash</code></pre>
+<p>It needs macOS 12 or later and nothing else (it uses the Python that comes with the Mac's developer tools). It runs in the background and starts again when you log in. Remove it any time with <code>roof-phone uninstall</code>.</p>
+
+<h2>2 · Pair your iPhone</h2>
+<ol>
+  <li>On the Mac, run <code>roof-phone pair</code>. It shows a QR code.</li>
+  <li>Point the iPhone's Camera at it and tap the link. One Roof opens and lists your sessions.</li>
+</ol>
+<p>Only want a look first? Tap <b>Try the demo</b> on the pairing screen: a made-up Mac, on the phone only.</p>
+
+<h2>3 · Start a session you can see on the phone</h2>
+<p><b>With the One Roof Mac app:</b> every session and terminal in One Roof shows on the phone by itself.</p>
+<p><b>Without it:</b> start your agent through the helper, in any terminal:</p>
+<pre><code>roof-phone run claude
+roof-phone run codex
+roof-phone run          # your normal shell</code></pre>
+<p>It runs right there in your terminal as usual, and the phone sees the same session live. Detach with <code>Ctrl-\</code> then <code>d</code>; <code>roof-phone attach</code> brings it back.</p>
+
+<h2>Away from home</h2>
+<p>At home the phone reaches the Mac over Wi-Fi. Away from home, install <a href="https://tailscale.com/download">Tailscale</a> on the Mac and the iPhone and sign in to both with the same account; then run <code>roof-phone pair</code> again so the QR includes the Mac's Tailscale address.</p>
+
+<h2>Alerts</h2>
+<p>Alerts on the Lock Screen ("Claude needs you", "finished") are coming in a later version. Until then, open the app: sessions that need you are at the top of the list.</p>
+
+<h2>Troubleshooting</h2>
+<ul>
+  <li><b>"Can't reach your Mac"</b>: is the Mac awake and on the same Wi-Fi (or Tailscale on, on both)? Run <code>roof-phone status</code> on the Mac.</li>
+  <li><b>No sessions listed</b>: start one with <code>roof-phone run claude</code>, or open the One Roof Mac app.</li>
+  <li><b>Pair again</b>: Settings › Macs › Unpair, then scan a new QR from <code>roof-phone pair</code>.</li>
+</ul>
+
+<h2>Contact</h2>
+<p>Questions or problems: <a href="https://github.com/gaurav8936/oneroof/issues">open an issue on GitHub</a>.</p>
+<p class="small"><a href="privacy.html">Privacy policy</a></p>
+</main>
+</body>
+</html>
