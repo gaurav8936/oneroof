@@ -61,3 +61,19 @@ The App Store release (notes, screenshots, submit for review) is a separate, lat
 | 0.2.1 | 3 Dec | Text view no longer near-empty |
 | 0.3.0 | 4 Dec | All addresses at once (LAB-2503); a live session is the terminal only, typed into directly; text size menu (Aa), default 13 pt (LAB-2504) |
 | 0.3.1 | 4 Dec | Plain http to the Tailscale address (the ATS fix): the actual cellular fix |
+
+## Put a TestFlight build up for App Store review (iPhone + iPad, one app)
+
+One Roof Sessions is one universal App Store app: one submission covers iPhone and iPad. Added 2026-12-27 (1.5.1).
+
+1. **Key.** App Store writes need an **App Manager** Team key; the notary key (Developer role) answers 403
+   "The API key in use does not allow this request". One-time owner setup:
+   `bash ios/asc-manager-key.sh <path>/AuthKey_<KEYID>.p8` (the file name must carry the key id).
+2. **Mac first.** The iOS build's "needs Mac x.y.z" must already be public (`oneroof-release-verify.sh <x.y.z>` 7/7).
+3. **Prepare** (creates the version, What's New, listing, review notes, age rating, attaches the build):
+   `python3 ios/appstore-submit.py --build <n> --notes-file ios/release-notes/<v>-app-store.txt --listing ios/appstore/listing.md --web-access yes --prepare`
+4. **Screenshots** (6.9" iPhone 1320×2868, 13" iPad 2064×2752; take them from Try the demo):
+   `python3 ios/asc-screenshots.py upload --display-type APP_IPHONE_67 --dir <dir>/iphone --replace --submit`, then
+   `--display-type APP_IPAD_PRO_3GEN_129 --dir <dir>/iPad`. Check with `python3 ios/asc-screenshots.py list --version <v>`.
+5. **Submit:** step 3 with `--submit` instead of `--prepare` → `WAITING_FOR_REVIEW`; release type "after approval",
+   so it goes live by itself once Apple approves. On a rejection, read the note in App Store Connect, fix, run step 5 again.
